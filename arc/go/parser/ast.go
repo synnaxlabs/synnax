@@ -119,11 +119,34 @@ func GetLiteralNode(node antlr.ParserRuleContext) ILiteralContext {
 	return nil
 }
 
+// GetMultiplicative returns the multiplicative expression that node reduces to after
+// removing parentheses and unary minus, or nil when node applies any other operator.
+func GetMultiplicative(node antlr.ParserRuleContext) IMultiplicativeExpressionContext {
+	for node != nil {
+		if product, ok := node.(IMultiplicativeExpressionContext); ok &&
+			len(product.AllUnaryExpression()) > 1 {
+			return product
+		}
+		switch ctx := node.(type) {
+		case IPrimaryExpressionContext:
+			if ctx.LPAREN() == nil || ctx.Expression() == nil {
+				return nil
+			}
+			node = ctx.Expression()
+		default:
+			node = literalOperand(node)
+		}
+	}
+	return nil
+}
+
 // literalOperand returns the operand of node that can hold its literal: the only
 // operand of a binary chain, the operand of a negation, or the wrapped expression.
 // Returns nil when node applies any other operator.
 func literalOperand(node antlr.ParserRuleContext) antlr.ParserRuleContext {
 	switch ctx := node.(type) {
+	case IExpressionContext:
+		return ctx.LogicalOrExpression()
 	case ILogicalOrExpressionContext:
 		return soleOperand(ctx.AllLogicalAndExpression())
 	case ILogicalAndExpressionContext:
@@ -283,6 +306,31 @@ func CollectNamedPrimaries(
 	}
 	walk(expr)
 	return primaries
+}
+
+// Unparen returns the expression in the parentheses that wrap all of expr, or expr.
+func Unparen(expr IExpressionContext) IExpressionContext {
+	for {
+		postfix := getPostfixExpression(expr)
+		if postfix == nil || postfix.GetChildCount() != 1 {
+			return expr
+		}
+		primary := postfix.PrimaryExpression()
+		if primary == nil || primary.LPAREN() == nil || primary.Expression() == nil {
+			return expr
+		}
+		expr = primary.Expression()
+	}
+}
+
+// StructValueOf returns the struct value that is the whole of expr, or nil.
+func StructValueOf(expr IExpressionContext) IStructValueContext {
+	postfix := getPostfixExpression(Unparen(expr))
+	if postfix == nil || postfix.GetChildCount() != 1 ||
+		postfix.PrimaryExpression() == nil {
+		return nil
+	}
+	return postfix.PrimaryExpression().StructValue()
 }
 
 // GetPrimaryExpression extracts the primary expression from an expression that has no

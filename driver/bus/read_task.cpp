@@ -22,7 +22,7 @@
 namespace driver::bus {
 Source::Source(
     Acquire acquire,
-    std::unique_ptr<Holders::Claim> claim,
+    std::unique_ptr<common::Holders::Claim> claim,
     Receiver receiver,
     std::vector<common::Input> bound,
     const bool data_saving_disabled
@@ -78,7 +78,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::string &device,
     Acquire acquire,
     const bool datagram,
-    ReadClaims &claims
+    common::ReadClaims &claims
 ) {
     std::set<synnax::icd::Key> icds;
     std::set<synnax::channel::Key> channels;

@@ -40,7 +40,11 @@ describe("Password queries", () => {
     await waitFor(() => expect(before.result.current.data).toEqual([]));
     const create = renderHook(() => Credential.Password.useCreate(), { wrapper });
     await act(async () => {
-      await create.result.current.updateAsync({ subject, username, password: "new" });
+      await create.result.current.updateAsync({
+        subject,
+        username,
+        password: "the-new-password",
+      });
     });
     const invalidate = renderHook(() => Credential.Password.useInvalidate(), {
       wrapper,
@@ -52,7 +56,7 @@ describe("Password queries", () => {
     await waitFor(() =>
       expect(after.result.current.data?.map((p) => p.username)).toEqual([username]),
     );
-    await createTestClientAs(username, "new").auth.sessions.retrieve();
+    await createTestClientAs(username, "the-new-password").auth.sessions.retrieve();
   });
 
   it("should set another user's password", async () => {
@@ -65,8 +69,11 @@ describe("Password queries", () => {
     await viewer.close();
     const set = renderHook(() => Credential.Password.useSet(), { wrapper });
     await act(async () => {
-      await set.result.current.updateAsync({ subject, password: "new" });
+      await set.result.current.updateAsync({ subject, password: "the-new-password" });
     });
-    await createTestClient({ username, password: "new" }).auth.sessions.retrieve();
+    await createTestClient({
+      username,
+      password: "the-new-password",
+    }).auth.sessions.retrieve();
   });
 });

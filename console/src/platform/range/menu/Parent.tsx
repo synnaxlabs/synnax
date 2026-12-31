@@ -82,10 +82,11 @@ export interface ParentProps {
 }
 
 /**
- * Moves the ranges under another range, or to the top level. A new range made here
- * covers the ranges and takes their shared parent, and the ranges move inside it.
+ * The dialog that moves the ranges under another range, or to the top level. A new
+ * range made here covers the ranges and takes their shared parent, and the ranges move
+ * inside it.
  */
-export const Parent = ({ ranges }: ParentProps): ReactElement => {
+export const ParentDialog = ({ ranges }: ParentProps): ReactElement => {
   const openCreate = useCreateModal();
   const { capture } = Analytics.use();
   const canCreate = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
@@ -136,50 +137,55 @@ export const Parent = ({ ranges }: ParentProps): ReactElement => {
     );
   };
   return (
-    <Menu.Sub itemKey="parent" textValue="Parent">
-      <Menu.SubTrigger>
-        <Ranger.ParentIcon />
-        Parent
-      </Menu.SubTrigger>
-      <Select.Frame<ranger.Key, ranger.Range | undefined>
-        value={shared ? (first ?? NONE) : undefined}
-        onChange={handleChange}
-        data={data}
-        getItem={getItem}
-        subscribe={subscribe}
-        onFetchMore={more}
-        closeDialogOnSelect
+    <Select.Frame<ranger.Key, ranger.Range | undefined>
+      value={shared ? (first ?? NONE) : undefined}
+      onChange={handleChange}
+      data={data}
+      getItem={getItem}
+      subscribe={subscribe}
+      onFetchMore={more}
+      closeDialogOnSelect
+    >
+      <Select.Dialog
+        surface="menu"
+        aria-label="Parent"
+        className={CSS.BE("range-menu", "parent")}
       >
-        <Select.Dialog
-          surface="menu"
-          aria-label="Parent"
-          className={CSS.BE("range-menu", "parent")}
+        <Select.Body<ranger.Key>
+          resourceName="range"
+          placeholder="Set parent..."
+          onSearch={search}
+          status={nested.variant === "success" ? status : nested.status}
+          fixedItems={current != null && <Current parent={current} />}
+          footer={
+            <>
+              {canCreate && (
+                <Select.CreateItem<ranger.Key, ranger.Range>
+                  resourceName="range"
+                  onCreate={handleCreate}
+                />
+              )}
+              <Select.Item<ranger.Key> itemKey={NONE} textValue="No parent">
+                <Icon.None />
+                No parent
+              </Select.Item>
+            </>
+          }
         >
-          <Select.Body<ranger.Key>
-            resourceName="range"
-            onSearch={search}
-            status={nested.variant === "success" ? status : nested.status}
-            fixedItems={current != null && <Current parent={current} />}
-            footer={
-              <>
-                <Menu.Divider />
-                {canCreate && (
-                  <Select.CreateItem<ranger.Key, ranger.Range>
-                    resourceName="range"
-                    onCreate={handleCreate}
-                  />
-                )}
-                <Select.Item<ranger.Key> itemKey={NONE} textValue="No parent">
-                  <Icon.None />
-                  No parent
-                </Select.Item>
-              </>
-            }
-          >
-            {item}
-          </Select.Body>
-        </Select.Dialog>
-      </Select.Frame>
-    </Menu.Sub>
+          {item}
+        </Select.Body>
+      </Select.Dialog>
+    </Select.Frame>
   );
 };
+
+/** The item of the range menu that opens the {@link ParentDialog}. */
+export const Parent = ({ ranges }: ParentProps): ReactElement => (
+  <Menu.Sub itemKey="parent" textValue="Parent">
+    <Menu.SubTrigger>
+      <Ranger.ParentIcon />
+      Parent
+    </Menu.SubTrigger>
+    <ParentDialog ranges={ranges} />
+  </Menu.Sub>
+);

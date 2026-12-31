@@ -24,13 +24,55 @@ import {
 import { readPair } from "@/input/time/times";
 import type { Cursor } from "@/input/time/tokens";
 
-/** A date that comes again: a day of the week, or a date with no year. */
-interface Repeat {
+interface Steps {
   /** The first one that starts at `wall` or later. */
   next: (wall: Wall) => Span | null;
   /** The last one that starts at `wall` or earlier. */
   last: (wall: Wall) => Span | null;
 }
+
+/**
+ * A date that comes again: a day of the week, or a date with no year. A step gives null
+ * when the date it lands on does not fit.
+ */
+interface Repeat extends Steps {
+  /** Applies `move` to every date. The moved dates must stay in order. */
+  moved: (move: (span: Span) => Span) => Repeat;
+  /** Keeps the dates that fit, checked before any move. */
+  only: (fits: (span: Span) => boolean) => Repeat;
+}
+
+const createRepeat = (
+  steps: Steps,
+  move: (span: Span) => Span = (span) => span,
+  fits: (span: Span) => boolean = () => true,
+): Repeat => {
+  const later = (span: Span): Span | null => steps.next(span.start + 1);
+  const earlier = (span: Span): Span | null => steps.last(span.start - 1);
+  // Months differ in length, so the size of one move only finds a place to start.
+  const near = (wall: Wall): Span | null => {
+    const span = steps.next(wall) ?? steps.last(wall);
+    return span && steps.last(wall - (move(span).start - span.start));
+  };
+  const place = (span: Span | null): Span | null =>
+    span != null && fits(span) ? move(span) : null;
+  return {
+    next: (wall) => {
+      let span = near(wall);
+      while (span != null && move(span).start >= wall) span = earlier(span);
+      while (span != null && move(span).start < wall) span = later(span);
+      return place(span);
+    },
+    last: (wall) => {
+      let span = near(wall);
+      while (span != null && move(span).start <= wall) span = later(span);
+      while (span != null && move(span).start > wall) span = earlier(span);
+      return place(span);
+    },
+    moved: (next) => createRepeat(steps, (span) => next(move(span)), fits),
+    only: (check) => createRepeat(steps, move, (span) => fits(span) && check(span)),
+  };
+};
 
 /** All of `span`, or one `time` on its first day. */
 export interface DateSide {
@@ -42,7 +84,8 @@ export interface DateSide {
   zone?: Zone;
 }
 
-type DateReader = (cursor: Cursor, today: Wall) => DateSide | null;
+/** With `past`, a weekday and a date can fit in the last year with that date. */
+type DateReader = (cursor: Cursor, today: Wall, past?: boolean) => DateSide | null;
 
 export const dateSide = (span: Span | null, repeat?: Repeat): DateSide | null =>
   span == null ? null : { kind: "date", span, repeat };
@@ -103,7 +146,7 @@ export const readRelation = (cursor: Cursor): number | null => {
   return cursor.lookup(RELATIONS);
 };
 
-const weekday = (day: number): Repeat => {
+const weekday = (day: number): Steps => {
   const next = (wall: Wall): Span => {
     const from = startOf(wall + DAY_MS - 1, "day");
     return spanAt(from + ((day - weekdayOf(from) + 7) % 7) * DAY_MS, "day");
@@ -114,7 +157,7 @@ const weekday = (day: number): Repeat => {
 // February 29 comes again within eight years.
 const LONGEST_REPEAT_YEARS = 8;
 
-const yearly = (at: (year: number) => Span | null): Repeat => ({
+const yearly = (at: (year: number) => Span | null): Steps => ({
   next: (wall) => {
     const year = yearOf(wall);
     for (let i = 0; i <= LONGEST_REPEAT_YEARS; i++) {
@@ -137,7 +180,7 @@ const yearly = (at: (year: number) => Span | null): Repeat => ({
 // days ago.
 const upcoming = (at: (year: number) => Span | null, today: Wall) => {
   const repeat = yearly(at);
-  return dateSide(repeat.next(startOf(today, "month")), repeat);
+  return dateSide(repeat.next(startOf(today, "month")), createRepeat(repeat));
 };
 
 const readDayNumber = (cursor: Cursor): number | null =>
@@ -187,7 +230,7 @@ const readPlace = (cursor: Cursor): number | null => {
 const partOfUnit = (
   unit: Span,
   place: number,
-  part: "day" | "week" | Repeat,
+  part: "day" | "week" | Steps,
 ): Span | null => {
   let start: Wall;
   if (typeof part !== "string") {
@@ -225,7 +268,7 @@ const readPartOfUnit: DateReader = (cursor, today) => {
   return year == null ? upcoming(at, today) : dateSide(at(year));
 };
 
-/** Reads `q1`, which is in this year, `q1 2026`, or `q1 last year`. */
+/** Reads `q1`, `q1 2026`, or `q1 last year`. The span of `q1` is in this year. */
 const readQuarter: DateReader = (cursor, today) => {
   if (cursor.word("q") == null) return null;
   const quarter = cursor.integer(1, 4);
@@ -234,7 +277,7 @@ const readQuarter: DateReader = (cursor, today) => {
     spanAt(Date.UTC(year, (quarter - 1) * 3), "quarter");
   const year = readDateYear(cursor, today);
   if (year != null) return dateSide(at(year));
-  return dateSide(at(yearOf(today)), yearly(at));
+  return dateSide(at(yearOf(today)), createRepeat(yearly(at)));
 };
 
 /** Reads `last weekend` as the Saturday and Sunday of last week. */
@@ -250,9 +293,9 @@ const readWeekOf: DateReader = (cursor, today) => {
   cursor.word("the");
   if (!cursor.words("week of")) return null;
   const date = readMonthDate(cursor, today) ?? readDigits(cursor, today);
-  return date == null || !isDay(date.span)
-    ? null
-    : dateSide(spanAt(date.span.start, "week"));
+  if (date == null || !isDay(date.span)) return null;
+  const weekOf = (day: Span): Span => spanAt(day.start, "week");
+  return dateSide(weekOf(date.span), date.repeat?.moved(weekOf));
 };
 
 // Holidays with one date everywhere. Easter, Thanksgiving, and the like move by region.
@@ -292,7 +335,7 @@ const readWeek: (cursor: Cursor, today: Wall) => Span | null = (cursor, today) =
 };
 
 /** Reads `monday`, `last friday`, `monday aug 17`, or `friday of last week`. */
-const readWeekday: DateReader = (cursor, today) => {
+const readWeekday: DateReader = (cursor, today, past) => {
   const week = cursor.attempt((c) => readWeek(c, today));
   if (week != null) {
     cursor.word("on");
@@ -302,15 +345,20 @@ const readWeekday: DateReader = (cursor, today) => {
   const day = cursor.lookup(WEEKDAYS);
   if (day != null) {
     const date = cursor.attempt((c) => readMonthDate(c, today));
-    if (date != null)
-      return isDay(date.span) && weekdayOf(date.span.start) === day ? date : null;
+    if (date != null) {
+      const fits = (span: Span): boolean =>
+        isDay(span) && weekdayOf(span.start) === day;
+      const repeat = date.repeat?.only(fits);
+      if (fits(date.span)) return dateSide(date.span, repeat);
+      return dateSide((past && repeat?.last(today)) || null, repeat);
+    }
     const of = cursor.attempt((c) => {
       c.word("of");
       return readWeek(c, today);
     });
     const repeat = weekday(day);
     return of == null
-      ? dateSide(repeat.next(today), repeat)
+      ? dateSide(repeat.next(today), createRepeat(repeat))
       : dateSide(repeat.next(of.start));
   }
   cursor.word("the");
@@ -426,26 +474,21 @@ const withPart = (cursor: Cursor, date: DateSide): DateSide => {
   const part = isDay(date.span) ? cursor.lookup(PARTS_OF_DAY) : null;
   if (part == null) return date;
   const { repeat } = date;
-  const offset = part[0] * HOUR_MS;
-  const cut = (day: Span | null): Span | null =>
-    day == null ? null : partOfDay(day, part);
+  const cut = (day: Span): Span => partOfDay(day, part);
   return {
     ...date,
-    span: partOfDay(date.span, part),
-    repeat: repeat && {
-      next: (wall) => cut(repeat.next(wall - offset)),
-      last: (wall) => cut(repeat.last(wall - offset)),
-    },
+    span: cut(date.span),
+    repeat: repeat?.moved(cut),
   };
 };
 
 /** Reads a date on the calendar, counted from `today` when it is relative. */
-export const readDate: DateReader = (cursor, today) => {
+export const readDate: DateReader = (cursor, today, past) => {
   const part = cursor.attempt((c) => readPartOfToday(c, today));
   if (part != null) return part;
   cursor.word("on");
   for (const read of DATE_READERS) {
-    const date = cursor.attempt((c) => read(c, today));
+    const date = cursor.attempt((c) => read(c, today, past));
     if (date != null) return withPart(cursor, date);
   }
   return null;

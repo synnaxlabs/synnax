@@ -9,12 +9,12 @@
 
 // @vitest-environment node
 
+import { elements, text } from "@synnaxlabs/site-common/testutil/hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import TimeRangeDiagram from "@/pages/reference/client/_TimeRangeDiagram.astro";
 import { createContainer } from "@/testutil/container";
-import { elements, text } from "@/testutil/hast";
 
 // The room inside the frame on a phone 360 px wide.
 const PHONE_ROOM = 306;

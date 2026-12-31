@@ -337,7 +337,10 @@ TEST(Client, ReadsMessagesBeforeServerClose) {
     ASSERT_EQ(next(*client), "b");
     const auto err = client->read(TIMEOUT).second;
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    EXPECT_EQ(err.data(), server.url("/feed") + " closed the connection");
+    EXPECT_EQ(
+        err.data(),
+        "the server at " + server.url("/feed") + " closed the connection"
+    );
 }
 
 /// @brief it should fail the connection when the server does not answer a ping in
@@ -363,7 +366,7 @@ TEST(Client, FailsWhenPongIsLate) {
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
     EXPECT_EQ(
         err.data(),
-        server.url("/silent") + " did not answer a ping within " +
+        "the server at " + server.url("/silent") + " did not answer a ping within " +
             cfg.pong_timeout.to_string()
     );
 }

@@ -91,7 +91,10 @@ export const PortPicker = <C extends Channel>({
       <Dialog.Trigger variant="shadow" preview={preview} {...itemStatus}>
         {port == null ? value : terminal(port)}
       </Dialog.Trigger>
-      <Dialog.Dialog className={CSS.BE("labjack-port-picker", "dialog")}>
+      <Dialog.Dialog
+        aria-label="Ports"
+        className={CSS.BE("labjack-port-picker", "dialog")}
+      >
         <Grid<C>
           channelsPath={channelsPath}
           model={model}

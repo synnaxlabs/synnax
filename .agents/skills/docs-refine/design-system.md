@@ -256,10 +256,10 @@ two-color gradient, from `Hero.Hero`.
 
 - Use them rarely. `warning` for a risk to data, hardware, or security. `info` for a
   fact that a reader will miss otherwise. Never two in a row.
-- `Note.Note` from `@/components/note`: the Lyra note with the icon of its variant
-  before the text. The fill is 5% of the note color. Text, links, and code take the note
-  color mixed 70% with the body color, so a link in a note is underlined. The icon keeps
-  the full note color.
+- `Note.Note` from `@synnaxlabs/site-common/note`: the Lyra note with the icon of its
+  variant before the text. The fill is 5% of the note color. Text, links, and code take
+  the note color mixed 70% with the body color, so a link in a note is underlined. The
+  icon keeps the full note color.
 
 ### Downloads
 

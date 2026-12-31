@@ -56,9 +56,8 @@ type RootConfig struct {
 	FileSize telem.Size
 	// Threshold is state.Config.Threshold.
 	Threshold float32
-	// Version0Room returns the free space that a copy of an old data file may use. It
-	// is nil without WithVersion0Rewritable.
-	Version0Room func() telem.Size
+	// Version0Rewritable is true with WithVersion0Rewritable.
+	Version0Rewritable bool
 }
 
 // Recovery reads a root on the pointer log: the newest head that passes its checks,
@@ -1227,12 +1226,14 @@ func StateConfig(cfg *RootConfig) state.Config {
 		Version:    segment.VersionOf,
 		Threshold:  cfg.Threshold,
 		Block:      segment.BlockSize,
+		Packable:   segment.Packable,
+		MaxPacked:  segment.MaxPackedSize,
 		EntryLimit: log.EntryLimitAt(cfg.LogDeleteReserve),
 		Executor:   cfg.Steps,
 		Bounds:     state.Bounds{Length: int64(cfg.FileSize)},
 		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(cfg.Clock.Now()) },
 
-		Version0Rewritable: cfg.Version0Room != nil,
+		Version0Rewritable: cfg.Version0Rewritable,
 	}
 }
 

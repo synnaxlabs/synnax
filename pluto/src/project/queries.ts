@@ -95,6 +95,7 @@ export const formSchema = project.projectZ.partial({ key: true });
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
 const INITIAL_VALUES: z.infer<typeof formSchema> = {
+  handle: "",
   name: "",
 };
 

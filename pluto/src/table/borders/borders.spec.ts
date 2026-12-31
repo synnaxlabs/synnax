@@ -11,6 +11,7 @@ import { table } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Borders } from "@/table/borders";
+import { Merge } from "@/table/merge";
 
 const line = (l: Partial<table.Line> = {}): table.Line => table.lineZ.parse(l);
 
@@ -89,7 +90,7 @@ describe("Borders", () => {
       selected: string[],
       group: Borders.Group,
       l?: table.Line,
-    ): table.Table => apply(t, Borders.set(t.rows, selected, group, l));
+    ): table.Table => apply(t, Borders.set(t.rows, Merge.NONE, selected, group, l));
 
     const BLOCK = ["a1", "b1", "a2", "b2"];
 
@@ -145,12 +146,12 @@ describe("Borders", () => {
 
     it("should write nothing for a line that is already there", () => {
       const t = createTable({ b2: { top: SOLID } });
-      expect(Borders.set(t.rows, ["b2"], "top", SOLID)).toEqual([]);
+      expect(Borders.set(t.rows, Merge.NONE, ["b2"], "top", SOLID)).toEqual([]);
     });
 
     it("should come back whole on undo", () => {
       const t = createTable({ b1: { bottom: THICK }, b2: { top: SOLID } });
-      const actions = Borders.set(t.rows, BLOCK, "all", DASHED);
+      const actions = Borders.set(t.rows, Merge.NONE, BLOCK, "all", DASHED);
       const { next, inverse } = table.reduceAll(t, actions);
       expect(next).not.toEqual(t);
       expect(table.reduceAll(next, inverse).next).toEqual(t);
@@ -163,7 +164,8 @@ describe("Borders", () => {
       selected: string[],
       change: Partial<table.Line>,
       only?: Set<string>,
-    ): table.Table => apply(t, Borders.restyle(t.rows, selected, change, only));
+    ): table.Table =>
+      apply(t, Borders.restyle(t.rows, Merge.NONE, selected, change, only));
 
     it("should change only the lines that are there", () => {
       const t = createTable({ b2: { top: SOLID, left: NONE } });
@@ -196,9 +198,60 @@ describe("Borders", () => {
 
     it("should change only the edges it is given", () => {
       const t = createTable({ b2: { top: SOLID, bottom: SOLID } });
-      const [{ edge }] = Borders.summarize(t.rows, ["b2"]).lines;
+      const [{ edge }] = Borders.summarize(t.rows, Merge.NONE, ["b2"]).lines;
       expect(bordersOf(restyle(t, ["b2"], { width: 2 }, new Set([edge])))).toEqual({
         b2: { top: line({ width: 2 }), bottom: SOLID },
+      });
+    });
+  });
+
+  describe("a merged cell", () => {
+    // a1 and b1 show as one cell.
+    const merges = Merge.construct([
+      ["a1", "b1"].map((key, x) => ({ key, x, mark: "m", isEmpty: true })),
+    ]);
+    const CELLS = ["a1", "b1"];
+
+    it("should show the lines at both of its ends", () => {
+      const { rows } = createTable({
+        a1: { top: SOLID, bottom: SOLID, left: THICK },
+        b1: { top: SOLID, bottom: SOLID },
+        c1: { left: DASHED },
+      });
+      expect(Borders.around(rows, merges, "a1")).toEqual({
+        top: SOLID,
+        right: DASHED,
+        bottom: SOLID,
+        left: THICK,
+      });
+    });
+
+    it("should get no line inside it", () => {
+      const { rows } = createTable();
+      const actions = Borders.set(rows, merges, CELLS, "all", SOLID);
+      expect(bordersOf(apply(createTable(), actions))).toEqual({
+        a1: { top: SOLID, bottom: SOLID, left: SOLID },
+        b1: { top: SOLID, bottom: SOLID, right: SOLID },
+      });
+      expect(Borders.set(rows, merges, CELLS, "between_columns", SOLID)).toEqual([]);
+    });
+
+    it("should not count or change a stored line inside it", () => {
+      const { rows } = createTable({ a1: { right: SOLID } });
+      const { has, lines } = Borders.summarize(rows, merges, CELLS);
+      expect(has("between_columns")).toBeUndefined();
+      expect(lines).toEqual([]);
+      expect(Borders.restyle(rows, merges, CELLS, { width: 3 })).toEqual([]);
+    });
+
+    it("should take lines from another cell only round it", () => {
+      const { rows } = createTable();
+      const box = { top: SOLID, bottom: SOLID, left: SOLID, right: SOLID };
+      const borders = new Map(CELLS.map((key) => [key, box]));
+      const actions = Borders.replace(rows, merges, borders);
+      expect(bordersOf(apply(createTable(), actions))).toEqual({
+        a1: { top: SOLID, bottom: SOLID, left: SOLID },
+        b1: { top: SOLID, bottom: SOLID, right: SOLID },
       });
     });
   });
@@ -208,7 +261,7 @@ describe("Borders", () => {
       t: table.Table,
       borders: Record<string, table.Borders>,
     ): table.Table =>
-      apply(t, Borders.replace(t.rows, new Map(Object.entries(borders))));
+      apply(t, Borders.replace(t.rows, Merge.NONE, new Map(Object.entries(borders))));
 
     it("should put the lines on the cells and take them from the ones beside", () => {
       const t = createTable({ b1: { bottom: THICK }, b2: { left: DASHED } });
@@ -233,7 +286,7 @@ describe("Borders", () => {
 
   describe("summarize", () => {
     const summarize = (t: table.Table, selected: string[]): Borders.Summary =>
-      Borders.summarize(t.rows, selected);
+      Borders.summarize(t.rows, Merge.NONE, selected);
 
     it("should tell which edges are all drawn", () => {
       const t = createTable({ a1: { top: SOLID, bottom: SOLID }, b1: { top: SOLID } });
@@ -267,7 +320,10 @@ describe("Borders", () => {
     it("should name the same edge after its line changes", () => {
       const t = createTable({ b1: { bottom: SOLID } });
       const [{ edge }] = summarize(t, ["b2"]).lines;
-      const next = apply(t, Borders.restyle(t.rows, ["b2"], { style: "dotted" }));
+      const next = apply(
+        t,
+        Borders.restyle(t.rows, Merge.NONE, ["b2"], { style: "dotted" }),
+      );
       expect(summarize(next, ["b2"]).lines).toEqual([
         { edge, line: line({ style: "dotted" }) },
       ]);

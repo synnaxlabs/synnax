@@ -230,7 +230,7 @@ func (p *levelProgram) open(
 		stringsH  = MustSucceed(stlstrings.NewHost(ctx, rt, text, nil))
 		errorsH   = MustSucceed(stlerrors.NewHost(ctx, rt, nil))
 	)
-	MustSucceed(series.NewHost(ctx, rt, samples))
+	MustSucceed(series.NewHost(ctx, rt, samples, text))
 	p.time = MustSucceed(time.NewHost(
 		ctx, rt, text, p.state, func(context.Context, string, string) {},
 	))
@@ -256,6 +256,7 @@ func (p *levelProgram) open(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       text,
+		Series:        samples,
 		Channels:      p.state,
 		NodeKeySetter: statefulH,
 		BatchCapacity: wasm.DefaultBatchCapacity,

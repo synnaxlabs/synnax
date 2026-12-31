@@ -14,9 +14,12 @@ import { Access, Video } from "@synnaxlabs/pluto";
 import { Command } from "@/platform/command";
 import { Video as PlatformVideo } from "@/platform/video";
 
+const RECORDING = "Click a video that has a recording";
+
 const CreateCommand = Command.create({
   key: "video_create",
   name: "Create video",
+  aliases: ["new", "camera"],
   icon: <Video.CreateIcon />,
   useOnSelect: PlatformVideo.useCreate,
   useVisible: () => Access.useCreateGranted(video.TYPE_RESOURCE_ID),
@@ -25,22 +28,31 @@ const CreateCommand = Command.create({
 const PauseCommand = Command.create({
   key: Video.PAUSE_COMMAND,
   name: "Pause or play video",
+  aliases: ["stop", "resume", "hold"],
   icon: <Icon.Pause />,
   keys: ["H"],
+  job: "View",
+  requires: "Click a video that has a channel",
 });
 
 const StepBackCommand = Command.create({
   key: Video.STEP_BACK_COMMAND,
   name: "Step video back one frame",
+  aliases: ["previous"],
   icon: <Icon.StepBack />,
   keys: ["ArrowLeft"],
+  job: "View",
+  requires: RECORDING,
 });
 
 const StepForwardCommand = Command.create({
   key: Video.STEP_FORWARD_COMMAND,
   name: "Step video forward one frame",
+  aliases: ["next"],
   icon: <Icon.StepForward />,
   keys: ["ArrowRight"],
+  job: "View",
+  requires: RECORDING,
 });
 
 export const COMMANDS = [

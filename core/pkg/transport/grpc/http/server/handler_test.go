@@ -44,8 +44,6 @@ func newServer() svcserver.Server {
 			Headers:     []http.Header{},
 			QueryParams: []http.QueryParam{},
 		},
-		Reads:  []svcserver.Read{},
-		Writes: []svcserver.Write{},
 	}
 }
 

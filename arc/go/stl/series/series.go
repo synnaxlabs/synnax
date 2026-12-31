@@ -18,6 +18,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/lsp/doc"
@@ -160,11 +161,13 @@ type Host struct {
 }
 
 // NewHost registers the series module's WASM host bindings with rt. The
-// bindings allocate, read, and mutate series handles against ps.
+// bindings allocate, read, and mutate series handles against ps, and the
+// samples of a str series against stringState.
 func NewHost(
 	ctx context.Context,
 	rt wazero.Runtime,
 	ps *ProgramState,
+	stringState *strings.ProgramState,
 ) (*Host, error) {
 	h := &Host{series: ps}
 	s := ps
@@ -183,7 +186,7 @@ func NewHost(
 	builder = bindF32(builder, s)
 	builder = bindF64(builder, s)
 	builder = bindBool(builder, s)
-	builder = bindCreateEmpty(builder, s, "str", telem.StringT)
+	builder = bindStr(builder, s, stringState)
 	builder = bindIndexConversions(builder)
 	builder = bindHandleOps(builder, s)
 	if _, err := builder.Instantiate(ctx); err != nil {
@@ -233,10 +236,11 @@ func bindHandleOps(
 			length := int(ser.Len())
 			startIdx := sliceBound(start, length)
 			endIdx := max(sliceBound(end, length), startIdx)
-			density := int(ser.DataType.Density())
+			part, _ := ser.SplitAt(int64(endIdx))
+			_, part = part.SplitAt(int64(startIdx))
 			return s.Store(telem.Series{
 				DataType: ser.DataType,
-				Data:     slices.Clone(ser.Data[startIdx*density : endIdx*density]),
+				Data:     slices.Clone(part.Data),
 			})
 		}).Export("slice")
 	return builder.NewFunctionBuilder().

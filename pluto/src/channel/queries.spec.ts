@@ -339,6 +339,18 @@ describe("queries", () => {
       expect(stored.description).toEqual("Old text");
     });
 
+    it("should set a unit and correct it", async () => {
+      const ch = await createVirtual();
+      const set = await edit(ch, { unit: "psi" });
+      expect(set.variant).toEqual("success");
+      expect(set.stored.unit).toEqual("psi");
+      const { stored } = await edit(ch, {
+        unitLabels: [{ key: set.stored.unitKey, unit: "bar" }],
+      });
+      expect(stored.unit).toEqual("bar");
+      expect(stored.description).toEqual("Old text");
+    });
+
     it("should change the data type and leave the description", async () => {
       const { variant, stored } = await edit(await createVirtual(), {
         dataType: DataType.STRING.toString(),
@@ -357,6 +369,40 @@ describe("queries", () => {
       expect(variant).toEqual("error");
       expect(stored.dataType.equals(before.dataType)).toBe(true);
       expect(stored.description).toEqual(before.description);
+    });
+  });
+
+  describe("unit", () => {
+    const createIn = (dataType: DataType, unit: string) =>
+      client.channels.create({ name: id.create(), dataType, virtual: true, unit });
+
+    const unitOf = async (key: number) => {
+      const { result } = renderHook(() => Channel.useResultUnit({ key }), { wrapper });
+      await waitFor(() => expect(result.current.variant).toBe("success"));
+      return result.current.data;
+    };
+
+    it("should follow a change of the unit", async () => {
+      const { key } = await createIn(DataType.FLOAT32, "");
+      const { result } = renderHook(() => Channel.useResultUnit({ key }), { wrapper });
+      await waitFor(() => expect(result.current.data).toBe(""));
+      await act(async () => {
+        await client.channels.dispatch(key, channel.setUnit({ unit: "psi" }));
+      });
+      await waitFor(() => expect(result.current.data).toBe("psi"));
+      expect(Channel.cachedUnit(client, key)).toBe("psi");
+    });
+
+    it("should be empty for a channel that holds no numbers", async () => {
+      const { key } = await createIn(DataType.STRING, "psi");
+      expect(await unitOf(key)).toBe("");
+      expect(Channel.cachedUnit(client, key)).toBe("");
+    });
+
+    it("should be empty for a channel that the client does not hold", async () => {
+      const other = createTestClient();
+      const { key } = await createIn(DataType.FLOAT32, "psi");
+      expect(Channel.cachedUnit(other, key)).toBe("");
     });
   });
 
@@ -434,6 +480,33 @@ describe("queries", () => {
           [first.key, second.key].sort(),
         ),
       );
+    });
+  });
+
+  describe("retrieveList", () => {
+    it("should make the first answer of useResultList current", async () => {
+      const prefix = `rl${id.create()}`;
+      const query = { where: { name: { startsWith: prefix } } };
+      const viewer = createTestClient();
+      const create = async (suffix: string): Promise<channel.Key> => {
+        const { key } = await client.channels.create({
+          name: `${prefix}_${suffix}`,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        });
+        return key;
+      };
+      const keysOf = (channels: channel.Channel[] = []): channel.Key[] =>
+        channels.map(({ key }) => key).sort((a, b) => a - b);
+      const first = await create("a");
+      expect(keysOf(await Channel.retrieveList(viewer, query))).toEqual([first]);
+      // No reader watches the list of the viewer, so it misses this channel.
+      const second = await create("b");
+      await Channel.retrieveList(viewer, query);
+      const { result } = renderHook(() => Channel.useResultList(query), {
+        wrapper: await createAsyncSynnaxWrapper({ client: viewer }),
+      });
+      expect(keysOf(result.current.data)).toEqual([first, second]);
     });
   });
 
@@ -768,6 +841,41 @@ describe("queries", () => {
       expect(result.current.variant).toEqual("success");
       expect(requestsTo(send, "/calculation/create")).toHaveLength(1);
       expect(requestsTo(send, "/channel/dispatch")).toHaveLength(0);
+    });
+
+    describe("an expression that the Core refuses", () => {
+      const refuse = async (key: channel.Key | null) => {
+        const { result } = await renderHookSuspended(
+          () => Channel.useCalculatedForm({ query: key == null ? null : { key } }),
+          { wrapper },
+        );
+        // The field that shows the expression.
+        act(() => {
+          result.current.form.addFocusHandler(cpath.expression, () => {});
+        });
+        const missing = id.create();
+        act(() => {
+          if (key == null) result.current.form.set(cpath.name, id.create());
+          result.current.form.set(cpath.expression, `return ${missing} * 3`);
+        });
+        await act(async () => expect(await result.current.saveAsync()).toBe(false));
+        const { status } = result.current.form.get(cpath.expression);
+        expect(status.variant).toEqual("error");
+        expect(status.message).toMatch(new RegExp(`^Undefined symbol: ${missing}`));
+        expect(result.current.variant).toEqual("success");
+      };
+
+      it("should show the compile error of a create at its field", async () => {
+        await refuse(null);
+      });
+
+      it("should show the compile error of an edit at its field", async () => {
+        const calc = await client.calculations.create({
+          name: id.create(),
+          expression: "return 2",
+        });
+        await refuse(calc.output);
+      });
     });
 
     it("should report a refused create as a failed create", async () => {

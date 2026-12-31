@@ -431,6 +431,48 @@ TEST(AbsCallTest, ReturnsAnUnsignedInteger) {
     );
 }
 
+namespace float_remainder {
+/// @brief runs a remainder by divisor on each value in a function with a channel input.
+template<typename T>
+std::vector<T>
+run(const std::string &type,
+    const x::telem::DataType &dt,
+    const std::string &divisor,
+    const std::vector<T> &values) {
+    Sequence h(
+        "func rem(x chan " + type + ") " + type + " {\n    return x % " + divisor +
+            "\n}\nrem(%sensor%) -> %out%\n",
+        {{"sensor", dt}, {"out", dt}}
+    );
+    std::vector<T> out;
+    for (const auto v: values) {
+        h.push("sensor", x::telem::Series(v));
+        drain(h, "out", out);
+    }
+    return out;
+}
+}
+
+/// @brief it should give a remainder with the sign of the dividend for a float.
+TEST(FloatRemainderTest, KeepsTheSignOfTheDividend) {
+    EXPECT_EQ(
+        float_remainder::run<double>("f64", x::telem::FLOAT64_T, "2.0", {5.5, -5.5}),
+        (std::vector<double>{1.5, -1.5})
+    );
+    EXPECT_EQ(
+        float_remainder::run<float>("f32", x::telem::FLOAT32_T, "2.0", {5.5F, -5.5F}),
+        (std::vector<float>{1.5F, -1.5F})
+    );
+}
+
+/// @brief it should give NaN for a float remainder by zero.
+TEST(FloatRemainderTest, GivesNaNForAZeroDivisor) {
+    const auto
+        out = float_remainder::run<double>("f64", x::telem::FLOAT64_T, "0.0", {5.5});
+    ASSERT_EQ(out.size(), 1);
+    EXPECT_TRUE(std::isnan(out[0]));
+}
+
 /// @brief it should pass the guarded transition when the value is NaN.
 TEST(FloatGuardTest, PassesATransitionOnNaN) {
     EXPECT_EQ(
@@ -5550,6 +5592,27 @@ TEST(NextCompletionTest, AdvancesTheParentOfANestedSequence) {
     EXPECT_EQ(flushed<std::string>(h, "log"), (std::vector<std::string>{"inner"}));
     h.trigger("done_cmd");
     EXPECT_EQ(flushed<std::string>(h, "log"), (std::vector<std::string>{"after"}));
+}
+
+/// @brief it should not return a stateful variable to its initial value after a flow
+/// from another variable wrote it.
+TEST(VariableWriteTest, KeepsTheNewestWrite) {
+    auto h = Sequence(
+        R"(
+    sequence main() {
+        n f64 := 0.0
+        total f64 $= 1.0
+        stage s {
+            5.0 -> n
+            n -> total
+            total -> %out%
+        }
+    }
+    %start_cmd% => main())",
+        {{"start_cmd", x::telem::UINT8_T}, {"out", x::telem::FLOAT64_T}}
+    );
+    h.trigger("start_cmd");
+    EXPECT_EQ(flushed<double>(h, "out"), (std::vector<double>{0, 5}));
 }
 
 /// @brief it should keep a stage active when the sequence declared inside it ends.

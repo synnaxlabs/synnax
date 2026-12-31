@@ -288,7 +288,8 @@ def _commentable(patch: str) -> set[int]:
     """Returns the lines of the new file that a review comment can anchor to."""
     lines: set[int] = set()
     n = 0
-    for row in patch.splitlines():
+    # `str.splitlines` also splits inside a line, as at a form feed.
+    for row in patch.split("\n"):
         if m := re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", row):
             n = int(m[1])
         elif row.startswith(("+", " ")):

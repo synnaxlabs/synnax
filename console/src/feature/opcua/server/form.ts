@@ -35,14 +35,7 @@ const path = deep.path<FormValues>();
 export const ZERO_FORM_VALUES: FormValues = {
   rack: 0,
   name: "",
-  connection: {
-    endpoint: "opc.tcp://",
-    auth: { type: "anonymous" },
-    security: { mode: "none" },
-    clientTimeout: 5_000_000_000,
-    secureChannelLifetime: 600_000_000_000,
-    sessionTimeout: 1_200_000_000_000,
-  },
+  connection: opcua.server.connectionZ.parse({ endpoint: "opc.tcp://" }),
 };
 
 export type FormQuery = { key: opcua.server.Key };

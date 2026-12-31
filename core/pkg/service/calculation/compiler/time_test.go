@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -47,9 +48,7 @@ var _ = Describe("CallsTimeOf", func() {
 var _ = Describe("time.of", func() {
 	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch
 	}
 	// timed creates a stored channel.
@@ -260,7 +259,7 @@ var _ = Describe("time.of", func() {
 		Expect(body(mod)).To(ContainSubstring(fmt.Sprintf("((time_of_%d))", a.Key())))
 	})
 
-	It("Should fail on a local with a type error that names a channel", func(
+	It("Should fail on a local that is not a channel", func(
 		ctx SpecContext,
 	) {
 		a := timed(ctx, "time_of_local_a")
@@ -269,7 +268,7 @@ var _ = Describe("time.of", func() {
 			"time_of_local",
 			a,
 			"x := 1.0\nreturn time.of(x)",
-		)).Error().To(MatchError(ContainSubstring("expected a channel, got f64")))
+		)).Error().To(MatchError(ContainSubstring("must be a channel")))
 	})
 
 	DescribeTable("Should fail when a local takes the name of the input of a call",

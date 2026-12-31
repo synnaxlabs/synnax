@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, xy } from "@synnaxlabs/x";
+import { box, location, xy } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Color } from "@/color";
@@ -34,6 +34,7 @@ export const Number = ({
 }: KindProps): ReactElement => {
   const {
     nodeKey,
+    look,
     config: {
       channel,
       rollingAverage,
@@ -41,8 +42,6 @@ export const Number = ({
       notation,
       redline,
       stalenessTimeout,
-      level,
-      textColor,
       strokeColor,
       fillColor,
       inlineSize,
@@ -57,22 +56,29 @@ export const Number = ({
     BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const [offNominal, setOffNominal] = useState(false);
   const faded = Lens.useFaded(nodeKey);
-  const source = telem.streamChannelValue({ channel, rollingAverage });
-  const { width, groupWidth, stale, received } = Value.use({
+  const source = telem.streamChannelValue({ channel, rollingAverage, units });
+  const { unit } = Readout.useUnit(channel, units);
+  const {
+    width,
+    groupWidth,
+    stale,
+    received,
+    units: shown = unit,
+  } = Value.use({
     aetherKey: nodeKey,
     faded,
-    color: resolve(textColor),
+    look,
     fill: resolve(fillColor),
-    level,
     box: loading ? box.ZERO : content,
     telem: source,
     precision,
     notation,
     group: {
       width: inlineSize,
-      range: units === "%" ? PERCENT : undefined,
-      units,
+      range: unit === "%" ? PERCENT : undefined,
+      units: unit,
     },
+    location: location.CENTER,
     stalenessTimeout,
     placeholder: Readout.PLACEHOLDER,
   });
@@ -90,7 +96,7 @@ export const Number = ({
       unreadable={unreadable}
       width={groupWidth == null ? undefined : width}
       minWidth={groupWidth ?? inlineSize}
-      units={units}
+      units={shown}
       strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
       strip={

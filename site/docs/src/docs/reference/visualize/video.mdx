@@ -6,7 +6,7 @@ description: "Watch a camera live in a Console tab, and play back what it record
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A video view shows the picture of one camera, live or recorded. Put it in a tab beside
@@ -69,7 +69,7 @@ reaches a camera that still records goes on live.
 Give the view a [range](/reference/ranges) to open it at a recorded operation, not at
 the live picture.
 
-1. Press **V** to open the component toolbar.
+1. Press **Alt+B** (**Option+B** on macOS) to open the component toolbar.
 2. In the **Range** field, select a range.
 
 The view opens paused at the start of the range, and the time strip shows all of it. The

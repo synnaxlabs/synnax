@@ -11,6 +11,7 @@ package state
 
 import (
 	"math"
+	"slices"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -35,11 +36,14 @@ type core struct {
 	threshold float32
 	block     int64
 	pointers  int
+	// packable is that of the Config, or nil, and maxPacked that of the Config, or its
+	// default.
+	packable  func(dataType uint8) bool
+	maxPacked func(n int64) int64
 	// takesOld is true when a rewrite takes a version 0 segment that has its checks.
 	takesOld bool
-	// candidates holds the segments that pass the candidate test, with what a rewrite
-	// of each does.
-	candidates map[uint64]candidacy
+	// candidates holds the segments that pass the candidate test.
+	candidates candidateSet
 	// count counts the publishes of the owner for readers of more than one Channel.
 	count    *pubCount
 	channels map[uint32]*keyEntry
@@ -85,14 +89,16 @@ type core struct {
 func (c *core) headParts() []Part { return *c.parts.Load() }
 
 func newCore(cfg Config) *core {
-	return &core{
+	c := &core{
 		versions:   cfg.Versions,
 		version:    cfg.Version,
 		threshold:  cfg.Threshold,
 		takesOld:   cfg.Version0Rewritable,
+		packable:   cfg.Packable,
+		maxPacked:  cfg.MaxPacked,
 		block:      int64(cfg.Block),
 		pointers:   log.ReplacePointers(cfg.EntryLimit),
-		candidates: map[uint64]candidacy{},
+		candidates: newCandidateSet(),
 		count:      &pubCount{},
 		channels:   map[uint32]*keyEntry{},
 		segments:   map[uint64]*segEntry{},
@@ -103,6 +109,10 @@ func newCore(cfg Config) *core {
 		dropped:    map[uint32]uint64{},
 		stretches:  map[uint32]Stretch{},
 	}
+	if c.maxPacked == nil {
+		c.maxPacked = c.padded
+	}
+	return c
 }
 
 func (c *core) channel(key uint32) *keyEntry {
@@ -135,7 +145,7 @@ func (c *core) addSegment(s *segEntry) {
 // the candidates.
 func (c *core) removeSegment(s *segEntry) {
 	delete(c.segments, s.vis.ID)
-	delete(c.candidates, s.vis.ID)
+	c.candidates.put(s.vis.ID, candidacy{})
 	timed := c.clocks[s.vis.Clock]
 	if timed.Remove(s); len(timed) == 0 {
 		delete(c.clocks, s.vis.Clock)
@@ -265,7 +275,8 @@ func (c *core) create(r *log.Create) error {
 		return refuse("create of segment %d of version 0, which only a conversion "+
 			"makes", r.Segment)
 	case s != nil && (s.key != r.Key || s.vis.Clock != r.Clock ||
-		s.vis.Version != r.Version || s.vis.DataType != r.DataType):
+		s.vis.Version != r.Version || s.vis.DataType != r.DataType ||
+		s.vis.Unit != r.Unit):
 		return refuse("create of segment %d differs from the segment it names",
 			r.Segment)
 	case s != nil:
@@ -277,6 +288,7 @@ func (c *core) create(r *log.Create) error {
 		Clock:    r.Clock,
 		Version:  r.Version,
 		DataType: r.DataType,
+		Unit:     r.Unit,
 	}, visSpan: noSpan(), dur: durable{created: true, span: noSpan()}}
 	c.addSegment(s)
 	c.channel(r.Key).insert(s)
@@ -475,6 +487,7 @@ func (c *core) drop(key uint32) error {
 }
 
 func (c *core) restart() {
+	waited := len(c.candidates.queue)
 	for _, s := range c.segments {
 		if s.dur.created {
 			s.dur.sealed = true
@@ -482,6 +495,8 @@ func (c *core) restart() {
 			c.bury(s)
 		}
 	}
+	// The order of a map cannot choose the one to try first.
+	slices.Sort(c.candidates.queue[waited:])
 }
 
 func (c *core) intent(r *log.Intent) error {

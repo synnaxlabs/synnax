@@ -21,7 +21,6 @@ import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
-import { Indicator } from "@/schematic/node/common/indicator";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Shell } from "@/schematic/node/common/shell";
 import { Toggle } from "@/schematic/node/common/toggle";
@@ -41,6 +40,7 @@ import { Coil } from "@/schematic/node/vessels/coil";
 import { Tooltip } from "@/schematic/tooltip";
 import { Command } from "@/vis/command";
 import { Options } from "@/vis/options";
+import { Problem } from "@/vis/problem";
 
 type Config = schematic.SymbolNodeConfig;
 
@@ -345,6 +345,8 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   };
   const bound = useBound(resolved, states);
   const readout = readoutOf(resolved, bound, config);
+  const targets =
+    bound.spec == null ? [] : Bind.commandTargets(bound.spec, states, config.commands);
   const commandChannels =
     bound.spec == null ? [] : Bind.commandChannels(bound.spec, states, config.commands);
   const controlled = config.disabled ? [] : commandChannels;
@@ -352,7 +354,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   const { readings, commanded, deleted, set } = Bind.use({
     aetherKey: nodeKey,
     states,
-    commands: commandChannels,
+    commands: targets,
     stalenessTimeout,
   });
   const lastSent = Command.useLastSent({ reported: commanded, lost: taken });
@@ -362,7 +364,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   Tooltip.useHidden(promptVisible);
   const send = ({ target, value: v }: Sendable): void => {
     if (target.type === "channel") {
-      const key = target.channel.toString();
+      const key = Bind.targetKey(target);
       set(key, v);
       lastSent.record(key, v);
     } else
@@ -373,7 +375,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       });
   };
   const newest = (target: Bind.Target): number | null =>
-    target.type === "channel" ? lastSent.get(target.channel.toString()) : null;
+    target.type === "channel" ? lastSent.get(Bind.targetKey(target)) : null;
   const actions = {
     send,
     ask: (r: Request) => {
@@ -411,6 +413,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     const { enumeration, entry } = entries.get(key) ?? {};
     return enumeration != null && entry === null;
   });
+  const isDeleted = deleted.length > 0;
   Lens.useReport(nodeKey, {
     active:
       bound.spec != null &&
@@ -419,7 +422,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     control: commandChannels.length > 0 && !config.disabled,
     reading: bound.spec != null && isReading(bound.spec, states),
     offNominal: found.some(({ entry }) => entry?.abnormal === true),
-    lost: taken || deleted || Indicator.isShown({ stale, missing, unmatched }),
+    lost: taken || Problem.isShown({ stale, missing, unmatched, deleted }),
   });
   const names = useNames(readout, entries);
   const fitted = Coil.useFitted().has(nodeKey);
@@ -465,7 +468,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         nodeKey={nodeKey}
         config={config.control ?? DEFAULT_CONTROL}
         channels={controlled}
-        deleted={deleted}
+        deleted={isDeleted}
       />
       <Drawn
         {...bound}
@@ -477,10 +480,10 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         defaulted={Bind.defaulted(states)}
         readings={readings}
         onClick={onClick}
-        partClicks={deleted ? undefined : partClicks}
+        partClicks={isDeleted ? undefined : partClicks}
         onClickDelay={config.onClickDelay}
         anchorRef={setAnchor}
-        disabled={deleted}
+        disabled={isDeleted}
       />
       <Dialog.Frame
         visible={promptVisible}

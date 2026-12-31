@@ -10,8 +10,8 @@
 import { capture } from "@/index";
 
 /**
- * Docs `console/schematics/symbol-create-group`: in the symbols browser, click New
- * group at the end of the group list, name the group, and create it; the new group
+ * Docs `console/schematics/symbol-create-group`: in the symbols browser, click Create
+ * folder at the end of the folder list, name the folder, and create it; the new folder
  * joins the library and opens empty.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
@@ -24,7 +24,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.startShot(session, { hold: 1800 });
 
   await session.click(
-    page.getByRole("button", { name: "New group", exact: true }).first(),
+    page.getByRole("button", { name: "Create folder", exact: true }).first(),
     { zoom: false },
   );
   const name = page.locator(capture.MODAL).getByPlaceholder("Name").first();
@@ -44,12 +44,12 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     .filter({ hasText: "Test stand" })
     .first();
   await session.waitFor(group);
-  // Custom groups come last in the group list, which scrolls.
+  // Custom folders come last in the folder list, which scrolls.
   await group.scrollIntoViewIfNeeded();
   await session.hold(800);
   await session.click(group, { text: true, zoom: false });
   await session.hold(600);
-  // Clear the cursor off the new group so its name stays readable.
+  // Clear the cursor off the new folder so its name stays readable.
   await session.moveTo({ x: 800, y: 450 });
   await session.hold(2800);
 };

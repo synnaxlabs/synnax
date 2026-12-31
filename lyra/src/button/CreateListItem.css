@@ -21,11 +21,11 @@
     }
 
     &.lyra-create-list-item--medium {
-        margin: 0 1.5rem 1.5rem;
-        padding: 0 2.5rem;
-        min-height: 7rem;
+        margin: 0 1rem 1rem;
+        padding: 1rem 2rem;
+        min-height: 5.5rem;
         border-radius: var(--pluto-border-radius-small);
-        gap: 1.5rem;
+        gap: 1rem;
     }
 
     &.lyra-create-list-item--small {

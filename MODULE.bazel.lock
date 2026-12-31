@@ -593,6 +593,47 @@
         }
       }
     },
+    "//vendor:openssl_fips.bzl%openssl_fips": {
+      "general": {
+        "bzlTransitiveDigest": "EKf7nQZtHKmOSvBgZYHCsJr0wr+3EIS+jrupxC3a3QI=",
+        "usagesDigest": "xWgwvgRkXBEnXmud8iXkvYx5v9ff68pO2TCle6OScrA=",
+        "recordedInputs": [
+          "REPO_MAPPING:,bazel_tools bazel_tools"
+        ],
+        "generatedRepoSpecs": {
+          "openssl_fips_linux": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://github.com/synnaxlabs/synnax/releases/download/openssl-fips/v3.5.9/openssl-fips-v3.5.9-linux.tar.gz"
+              ],
+              "sha256": "dca9b8f39f7d84da92d06b5c684693e3c5ecba132ef99c62f521c3b3a4819a14",
+              "build_file_content": "\nfilegroup(\n    name = \"files\",\n    srcs = glob([\"fips.*\"]) + glob([\"vcruntime140.dll\"], allow_empty = True),\n    visibility = [\"//visibility:public\"],\n)\n"
+            }
+          },
+          "openssl_fips_macos": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://github.com/synnaxlabs/synnax/releases/download/openssl-fips/v3.5.9/openssl-fips-v3.5.9-macos.tar.gz"
+              ],
+              "sha256": "56a52ab2992778e6835bac5139e6304471c5cc53cf66af9788442844f225174a",
+              "build_file_content": "\nfilegroup(\n    name = \"files\",\n    srcs = glob([\"fips.*\"]) + glob([\"vcruntime140.dll\"], allow_empty = True),\n    visibility = [\"//visibility:public\"],\n)\n"
+            }
+          },
+          "openssl_fips_windows": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://github.com/synnaxlabs/synnax/releases/download/openssl-fips/v3.5.9/openssl-fips-v3.5.9-windows.tar.gz"
+              ],
+              "sha256": "45041cd78ac57e8f39701be62c4c7eb8719f68730de7860d1a14c021885c43ee",
+              "build_file_content": "\nfilegroup(\n    name = \"files\",\n    srcs = glob([\"fips.*\"]) + glob([\"vcruntime140.dll\"], allow_empty = True),\n    visibility = [\"//visibility:public\"],\n)\n"
+            }
+          }
+        }
+      }
+    },
     "@@envoy_api+//bazel:extensions.bzl%non_module_deps": {
       "general": {
         "bzlTransitiveDigest": "ymFxRKT8VYZB7bl2LdEEetpVTAF/Vaa9uW9sSZFWzzo=",

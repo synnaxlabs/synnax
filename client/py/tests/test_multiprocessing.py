@@ -153,7 +153,13 @@ class _FakeCoreHandler(BaseHTTPRequestHandler):
         elif "/auth/password/set" in self.path:
             res = {"token": "token", "session": session}
         elif "/auth/api-key/rotate" in self.path:
-            key = {"subject": subject, "name": "k", "created": 0, "expires": 1}
+            key = {
+                "subject": subject,
+                "name": "k",
+                "created": 0,
+                "rotated": 0,
+                "expires": 1,
+            }
             res = {"token": "syk_rotated", "key": key}
         elif "/auth/session/delete" in self.path:
             core.logouts += 1
@@ -257,9 +263,9 @@ class TestPickle:
     def test_changed_password(self, core: _FakeCore) -> None:
         """Should log in with the password that the client set for itself."""
         client = core.connect()
-        client.auth.passwords.set("new", current_password=_PASSWORD)
+        client.auth.passwords.set("the-new-password", current_password=_PASSWORD)
         assert _send(client).auth.authenticated
-        uses_new = core.proofs[1]["password"] == "new"
+        uses_new = core.proofs[1]["password"] == "the-new-password"
         assert uses_new
 
     def test_rotated_api_key(self, core: _FakeCore) -> None:

@@ -19,7 +19,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -59,22 +58,6 @@ func oldPathsOf(fs xfs.FS) ([]string, error) {
 	return olds, nil
 }
 
-// noRenameFS refuses each rename of a file of an old compaction, as Windows does while
-// a reader holds the file.
-type noRenameFS struct{ xfs.FS }
-
-func (f noRenameFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	return noRenameFS{FS: sub}, err
-}
-
-func (f noRenameFS) Rename(oldPath, newPath string) error {
-	if strings.HasSuffix(oldPath, ".domain_temp") {
-		return errors.New("injected fault of a rename")
-	}
-	return f.FS.Rename(oldPath, newPath)
-}
-
 var _ = Describe("Copies of old data files", func() {
 	const (
 		oldIndex cesium.ChannelKey = 1
@@ -95,14 +78,18 @@ var _ = Describe("Copies of old data files", func() {
 	})
 	roomy := func() telem.Size { return math.MaxInt64 }
 	// options returns opts after those of a DB with fast copies, and with
-	// WithVersion0Rewritable when room is not nil.
+	// WithVersion0Rewritable and room when room is not nil.
 	options := func(room func() telem.Size, opts ...cesium.Option) []cesium.Option {
 		all := []cesium.Option{
 			cesium.WithGCConfig(rewrite.GCConfig{Rate: math.MaxInt64}),
 			errs.handler(),
 		}
 		if room != nil {
-			all = append(all, cesium.WithVersion0Rewritable(room))
+			all = append(
+				all,
+				cesium.WithVersion0Rewritable(),
+				cesium.WithRewriteRoom(room),
+			)
 		}
 		return append(all, opts...)
 	}
@@ -137,6 +124,15 @@ var _ = Describe("Copies of old data files", func() {
 		return MustSucceed(disk.Crash(fault.CrashConfig{RunKey: 1}))
 	}
 	stamp := func(i int) telem.TimeStamp { return telem.TimeStamp(i+1) * telem.SecondTS }
+	// valueAt returns sample i of the data channel, its position by default.
+	var valueAt func(i int) float64
+	BeforeEach(func() { valueAt = func(i int) float64 { return float64(i) } })
+	// noise makes the samples of the data channel random, so that no method shrinks
+	// them.
+	noise := func() {
+		r := rand.New(rand.NewPCG(3, 4))
+		valueAt = func(int) float64 { return r.NormFloat64() }
+	}
 	// writeAt writes to disk, in the old layout, the index and the data channel with a
 	// sample at each of stamps, each channel in one file, with each samples a pointer.
 	writeAt := func(stamps []telem.TimeStamp, each int) {
@@ -144,7 +140,7 @@ var _ = Describe("Copies of old data files", func() {
 		n := len(stamps)
 		values := make([]float64, n)
 		for i := range n {
-			values[i] = float64(i)
+			values[i] = valueAt(i)
 		}
 		ptrs := make([]oldlayout.Pointer, 0, n/each)
 		for i := 0; i < n; i += each {
@@ -238,8 +234,8 @@ var _ = Describe("Copies of old data files", func() {
 		Entry("three samples", "three-samples"),
 	)
 
-	It("Should copy a clock whose stamps encode to no progression, and try to encode "+
-		"the copy once", func(ctx SpecContext) {
+	It("Should pack the copy of data, and of a clock whose stamps encode to no "+
+		"progression", func(ctx SpecContext) {
 		// Stamps with no two equal steps encode to no progression.
 		stamps := make([]telem.TimeStamp, oldSamples)
 		jitter := rand.New(rand.NewPCG(1, 2))
@@ -255,17 +251,110 @@ var _ = Describe("Copies of old data files", func() {
 			}
 		}}
 		_, closeDB := openConverted(ctx, fs, options(roomy)...)
-		// The copy of the clock takes a failed try and a raw file, and that raw file
-		// one more try. The copy of the data takes one file.
-		Eventually(created.Load).Should(BeEquivalentTo(4))
+		// The copy of the clock takes a failed try as progressions and a packed file,
+		// and that of the data a packed file.
+		Eventually(created.Load).Should(BeEquivalentTo(3))
 		Eventually(olds).Should(BeEmpty())
 		closeDB()
 		db, _ := openConverted(ctx, fs, options(roomy)...)
-		Consistently(created.Load).Should(BeEquivalentTo(4))
+		Consistently(created.Load).Should(BeEquivalentTo(3))
 		Expect(bytesOf(ctx, db, keys)).To(Equal(held))
-		Expect(segments(disk, oldIndex)).To(HaveLen(1))
+		for _, key := range keys {
+			Expect(segmentSizes(disk, key)).
+				To(ConsistOf(BeNumerically("<=", 8*oldSamples*4/5)))
+		}
 		Expect(errs.sent()).To(BeEmpty())
 	})
+
+	DescribeTable("Should keep the copy of a clock that repeats stamps raw, and read "+
+		"from inside it as before",
+		func(ctx SpecContext, each int) {
+			// The groups of equal stamps cross the edges of the blocks.
+			stamps := make([]telem.TimeStamp, oldSamples)
+			jitter := rand.New(rand.NewPCG(1, 2))
+			var last telem.TimeStamp
+			for i := range stamps {
+				if i == 0 || (i+1)%each == 0 {
+					last = stamp((i+1)/each) + telem.TimeStamp(jitter.IntN(1e8))
+				}
+				stamps[i] = last
+			}
+			writeAt(stamps, len(stamps))
+			var (
+				middle = stamps[3*blockSamples+77]
+				edge   = stamps[4*blockSamples]
+				parts  = []telem.TimeRange{
+					middle.Range(telem.TimeStampMax),
+					edge.Range(telem.TimeStampMax),
+					telem.TimeStamp(0).Range(middle),
+				}
+			)
+			db, closeDB := open(ctx, nil)
+			Eventually(func() (map[cesium.ChannelKey]int, error) {
+				return checkFiles(disk, keys...)
+			}).Should(HaveEach(1))
+			held := bytesIn(ctx, db, keys, parts...)
+			closeDB()
+			db, _ = open(ctx, roomy)
+			Eventually(olds).Should(BeEmpty())
+			Expect(bytesIn(ctx, db, keys, parts...)).To(Equal(held))
+			Expect(segmentSizes(disk, oldIndex)).
+				To(ConsistOf(BeNumerically(">", 8*oldSamples)))
+			Expect(errs.sent()).To(BeEmpty())
+		},
+		Entry("twice", 2),
+		Entry("ten times", 10),
+	)
+
+	It("Should copy data that no method shrinks raw, and try to pack the copy once",
+		func(ctx SpecContext) {
+			noise()
+			write(oldSamples)
+			held := check(ctx, 1)
+			var created atomic.Int32
+			fs := createFS{FS: disk, onCreate: func(name string) {
+				if strings.HasSuffix(name, ".seg") {
+					created.Add(1)
+				}
+			}}
+			_, closeDB := openConverted(ctx, fs, options(roomy)...)
+			Eventually(olds).Should(BeEmpty())
+			closeDB()
+			// The copy of the clock took a file of progressions. That of the data took
+			// a failed try and a raw file, and the raw file takes one more try.
+			_, closeDB = openConverted(ctx, fs, options(roomy)...)
+			Eventually(created.Load).Should(BeEquivalentTo(4))
+			closeDB()
+			db, _ := openConverted(ctx, fs, options(roomy)...)
+			Consistently(created.Load).Should(BeEquivalentTo(4))
+			Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+			Expect(segmentSizes(disk, oldData)).
+				To(ConsistOf(BeNumerically(">", 8*oldSamples)))
+			Expect(errs.sent()).To(BeEmpty())
+		})
+
+	It(
+		"Should copy each file raw with encoding off, and pack the copies once it is on "+
+			"again",
+		func(ctx SpecContext) {
+			write(oldSamples)
+			held := check(ctx, 1)
+			_, closeDB := open(ctx, roomy, cesium.WithEncodingDisabled())
+			Eventually(olds).Should(BeEmpty())
+			closeDB()
+			for _, key := range keys {
+				Expect(segmentSizes(disk, key)).
+					To(ConsistOf(BeNumerically(">", 8*oldSamples)))
+			}
+			db, _ := open(ctx, roomy)
+			for _, key := range keys {
+				Eventually(func() []int64 { return segmentSizes(disk, key) }).
+					Should(ConsistOf(BeNumerically("<=", 8*oldSamples*4/5)))
+			}
+			Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+			Expect(errs.sent()).To(BeEmpty())
+		},
+	)
 
 	It("Should change no file of the old layout without the option",
 		func(ctx SpecContext) {
@@ -515,19 +604,11 @@ var _ = Describe("Copies of old data files", func() {
 		It("Should copy a file that frees nothing only when the copy fits", func(
 			ctx SpecContext,
 		) {
-			probe := copyOf()
-			_, closeDB := openConverted(ctx, probe, options(roomy)...)
-			Eventually(oldPathsOf).WithArguments(probe).Should(BeEmpty())
-			closeDB()
-			size := int64(0)
-			for name, b := range filesOf(probe) {
-				if strings.HasPrefix(name, "2/") && strings.HasSuffix(name, ".seg") {
-					size += int64(len(b))
-				}
-			}
-			Expect(size).To(BeNumerically(">", 8*oldSamples))
+			// The copy waits for the room of a raw one, 8 blocks and their checksums,
+			// since no try has shown yet that it packs.
+			const size = 8 * 65_540
 			room.Store(size - 1)
-			_, closeDB = open(ctx, free)
+			_, closeDB := open(ctx, free)
 			Eventually(asked.Load).Should(BeNumerically(">=", 1))
 			closeDB()
 			Expect(olds()).To(Equal([]string{"1/1.domain", "2/1.domain"}))
@@ -582,18 +663,9 @@ var _ = Describe("Copies of old data files", func() {
 		It("Should try a file again once a deleted one leaves the disk", func(
 			ctx SpecContext,
 		) {
-			gate := &removeGateFS{
-				FS:      disk,
-				refuse:  &atomic.Pointer[string]{},
-				hold:    &atomic.Pointer[string]{},
-				held:    make(chan struct{}, 1),
-				release: make(chan struct{}),
-			}
-			dir := "2"
-			gate.hold.Store(&dir)
-			db, _ := openConverted(ctx, gate, options(free)...)
-			release := sync.OnceFunc(func() { close(gate.release) })
-			DeferCleanup(release)
+			calls := fstestutil.Intercept(disk)
+			db, _ := openConverted(ctx, calls, options(free)...)
+			held := calls.Hold(removesIn(oldData))
 			Eventually(asked.Load).Should(BeNumerically(">=", 1))
 			before := asked.Load()
 			Expect(db.DeleteTimeRange(
@@ -602,12 +674,12 @@ var _ = Describe("Copies of old data files", func() {
 				nil,
 				stamp(0).Range(stamp(oldSamples)),
 			)).To(Succeed())
-			Eventually(gate.held).Should(Receive())
+			Eventually(held.Held).Should(BeClosed())
 			// The pass that the delete asks for ends before the file goes.
 			Eventually(asked.Load).Should(BeNumerically(">", before))
 			Consistently(olds).Should(Equal([]string{"1/1.domain", "2/1.domain"}))
 			room.Store(math.MaxInt64)
-			release()
+			held.Release()
 			Eventually(olds).Should(BeEmpty())
 			Expect(errs.sent()).To(BeEmpty())
 		})
@@ -647,6 +719,8 @@ var _ = Describe("Copies of old data files", func() {
 		end int,
 		room func() telem.Size,
 	) {
+		// The preview cannot know what packing saves, so nothing here packs.
+		noise()
 		write(oldSamples)
 		check(ctx, 1)
 		data := []cesium.ChannelKey{oldData}
@@ -697,7 +771,14 @@ var _ = Describe("Copies of old data files", func() {
 		write(oldSamples)
 		held := check(ctx, 1)
 		Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
-		db, _ := openConverted(ctx, noRenameFS{FS: disk}, options(roomy)...)
+		// Windows refuses the rename of a file that a reader holds.
+		calls := fstestutil.Intercept(disk)
+		failEach(
+			calls,
+			at(".domain_temp", fstestutil.OpRename),
+			errors.New("injected fault of a rename"),
+		)
+		db, _ := openConverted(ctx, calls, options(roomy)...)
 		Eventually(disk.Exists).WithArguments("2/1.domain_temp").Should(BeFalse())
 		Eventually(olds).Should(BeEmpty())
 		Expect(segments(disk, oldData)).To(HaveLen(1))
@@ -714,6 +795,9 @@ var _ = Describe("Copies of old data files", func() {
 			on := fstestutil.Intercept(disk)
 			gate := on.Hold(nth(1, readsOf("2/1.domain")))
 			db, _ := openConverted(ctx, on, options(roomy)...)
+			// Hold came before the open, so its own cleanup runs after the close of the
+			// DB.
+			DeferCleanup(gate.Release)
 			Eventually(gate.Held).Should(BeClosed())
 			Expect(db.DeleteTimeRange(
 				ctx,
@@ -743,7 +827,7 @@ var _ = Describe("Copies of old data files", func() {
 			im.expect([]float64{0})
 			_, closeDB := openConverted(
 				ctx,
-				&rewriteFS{FS: disk, im: im},
+				im.watch(),
 				options(roomy)...,
 			)
 			Eventually(olds).Should(BeEmpty())

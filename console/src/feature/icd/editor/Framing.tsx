@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { icd } from "@synnaxlabs/client";
+import { icd } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -46,27 +46,12 @@ const CHECKSUMS = record.keys(CHECKSUM_NAMES);
 
 const BYTES = { endContent: "bytes" };
 
-const create = (type: icd.FramingType): icd.Framing => {
-  switch (type) {
-    case "delimited":
-      return { type, delimiter: "\n" };
-    case "fixed":
-      return { type, length: 1 };
-    case "sync":
-      return {
-        type,
-        sync: new Uint8Array([0xaa, 0x55]),
-        lengthOffset: 2,
-        lengthSize: "one",
-        byteOrder: "little_endian",
-        lengthAdjustment: 0,
-        maxLength: 65536,
-      };
-    case "cobs":
-    case "slip":
-      return { type };
-  }
-};
+const create = (type: icd.FramingType): icd.Framing =>
+  icd.framingZ.parse(
+    type === "sync"
+      ? { type, sync: new Uint8Array([0xaa, 0x55]), lengthOffset: 2 }
+      : { type },
+  );
 
 interface ByteOrderProps {
   path: deep.Target<icd.ByteOrder>;

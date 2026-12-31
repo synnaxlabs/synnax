@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -292,11 +293,11 @@ var _ = Describe("API keys", func() {
 		)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		eng = createUser(ctx, "eng-"+uuid.New().String(), "p")
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "synnax-password")
+		eng = createUser(ctx, "eng-"+uuid.New().String(), "synnax-password")
 		setBuiltinRole(ctx, eng.Key, "Engineer")
-		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
-		engToken = logIn(ctx, passwordProof(eng.Name, "p"))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "synnax-password"))
+		engToken = logIn(ctx, passwordProof(eng.Name, "synnax-password"))
 		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 		r := rack.Rack{Name: "rack-" + uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -322,7 +323,9 @@ var _ = Describe("API keys", func() {
 				req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
 				first := MustSucceed(send(ctx, rootToken, req))
 				session := logIn(ctx, keyProof(first.Token))
-				Expect(send(ctx, rootToken, req)).To(Equal(first))
+				again := MustSucceed(send(ctx, rootToken, req))
+				Expect(again.Token).To(Equal(first.Token))
+				Expect(again.Key.Key).To(Equal(first.Key.Key))
 				Expect(authSvc.Authenticate(ctx, session)).
 					To(HaveField("Subject", rackID))
 				keys := MustSucceed(retrieveKeys(
@@ -386,7 +389,11 @@ var _ = Describe("API keys", func() {
 			DescribeTable(
 				"Should refuse a retry from a caller that lost a grant on the owner",
 				func(ctx SpecContext, lost, kept access.Action) {
-					carol := createUser(ctx, "carol-"+uuid.New().String(), "p")
+					carol := createUser(
+						ctx,
+						"carol-"+uuid.New().String(),
+						"synnax-password",
+					)
 					p := MustSucceed(rbactestutil.Grant(
 						ctx,
 						db,
@@ -397,7 +404,10 @@ var _ = Describe("API keys", func() {
 						rackID,
 					))
 					grant(ctx, carol.Key, kept, rackID)
-					carolToken := logIn(ctx, passwordProof(carol.Name, "p"))
+					carolToken := logIn(
+						ctx,
+						passwordProof(carol.Name, "synnax-password"),
+					)
 					req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
 					MustSucceed(send(ctx, carolToken, req))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -454,6 +464,29 @@ var _ = Describe("API keys", func() {
 			))
 			Expect(session.Subject).To(Equal(bob.ResourceID()))
 			Expect(session.Credential).To(Equal(res.Key.Key))
+		})
+		It("Should record the caller as the creator of another subject's key", func(
+			ctx SpecContext,
+		) {
+			res := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			Expect(res.Key.CreatedBy).To(HaveValue(Equal(bob.ResourceID())))
+			res = MustSucceed(create(ctx, rootToken, rackID))
+			Expect(
+				res.Key.CreatedBy,
+			).To(HaveValue(HaveField("Type", resource.TypeUser)))
+		})
+		It("Should return the last use of a key that logged in", func(ctx SpecContext) {
+			res := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			Expect(res.Key.LastUsed).To(BeNil())
+			logIn(ctx, keyProof(res.Token))
+			retrieved := MustSucceed(retrieveKeys(
+				authed(ctx, bobToken),
+				apiapikey.RetrieveRequest{},
+			))
+			Expect(retrieved.Keys).To(HaveExactElements(SatisfyAll(
+				HaveField("Key", res.Key.Key),
+				HaveField("LastUsed", Not(BeNil())),
+			)))
 		})
 		It("Should return the key's expiry", func(ctx SpecContext) {
 			expires := telem.Now().Add(telem.TimeSpan(time.Hour))
@@ -662,7 +695,7 @@ var _ = Describe("API keys", func() {
 			keyToken := logIn(ctx, keyProof(res.Token))
 			Expect(del(ctx, bobToken, res.Key.Key)).To(Succeed())
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
 			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
@@ -770,7 +803,7 @@ var _ = Describe("API keys", func() {
 				},
 			))
 			res := MustSucceed(rotate(ctx, logIn(ctx, keyProof(old.Token)), old.Token))
-			Expect(res.Key.Created.Span(res.Key.Expires)).
+			Expect(res.Key.Rotated.Span(res.Key.Expires)).
 				To(BeNumerically("~", lifetime, telem.Second))
 		})
 		It("Should replace a key that never expires with one that never expires", func(
@@ -825,7 +858,7 @@ var _ = Describe("API keys", func() {
 				apiapikey.DeleteRequest{Keys: []apikey.Key{old.Key.Key}},
 			))
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})

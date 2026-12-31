@@ -129,6 +129,8 @@ class MockAPI final : public API {
 public:
     std::vector<MockSlaveInfo> slave_infos;
     x::errors::Error check_socket_err = x::errors::NIL;
+    /// @brief whether the computer has the network interface of the master.
+    bool has_interface = true;
     /// @brief the interfaces whose adapters the DewesoftX filter is bound to.
     std::set<std::string> filtered_interfaces;
     /// @brief the Windows adapter names that adapter_name returns, keyed by interface.
@@ -285,6 +287,8 @@ public:
     x::errors::Error check_socket(const char *) override {
         return this->check_socket_err;
     }
+
+    bool interface_exists(const char *) override { return this->has_interface; }
 
     bool dewesoft_filter_bound(const char *ifname) override {
         return this->filtered_interfaces.contains(ifname);

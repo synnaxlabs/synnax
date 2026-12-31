@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -134,4 +135,24 @@ var _ = Describe("Device edits", func() {
 			set(ctx, "alias", "Dev7")
 			Expect(hash(ctx, key)).To(Equal(before))
 		})
+
+	It("Should refuse a replacement that a task uses", func(ctx SpecContext) {
+		create(ctx, svc.AnalogRead, "ai_voltage", false)
+		old := device.Device{
+			Rack:         dev.Rack,
+			Name:         "Pressures",
+			ResourceName: "Dev2",
+			Alias:        "Dev2",
+			Model:        dev.Model,
+		}
+		err := env.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			w := svc.Devices.NewWriter(tx)
+			if err := w.Create(ctx, &old); err != nil {
+				return err
+			}
+			return w.Replace(ctx, old.Key, dev.Key)
+		})
+		_, restricted := errors.AsType[gorp.RestrictError](err)
+		Expect(restricted).To(BeTrue())
+	})
 })

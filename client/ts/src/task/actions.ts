@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { patch } from "@synnaxlabs/x";
+import { caseconv, patch } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
@@ -48,6 +48,13 @@ export const encode = (state: Payload, action: Action): Action =>
   action.type === "create"
     ? action
     : patch.camelToSnake(action, { schema: PAYLOAD_Z, data: state });
+
+/**
+ * Converts the path of a field in the stored task into the path in the cached task, as
+ * {@link encode} converts it the other way.
+ */
+export const decodePath = (state: Payload, path: string[]): string[] =>
+  caseconv.snakeToCamelPath(path, { schema: PAYLOAD_Z, data: state }).path;
 
 /** @returns the task that a create action carries, or undefined for other actions. */
 export const createOf = (action: Action): Payload | undefined => {

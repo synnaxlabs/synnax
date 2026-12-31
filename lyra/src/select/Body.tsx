@@ -14,6 +14,7 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import type { z } from "zod";
 
 import { CSS } from "@/css";
+import { Divider } from "@/divider";
 import { Flex } from "@/flex";
 import { List } from "@/list";
 import { Items, type ItemsProps } from "@/select/Items";
@@ -27,13 +28,14 @@ import { Status } from "@/status";
 /** Props for {@link Body}. */
 export interface BodyProps<K extends record.Key>
   extends
-    Pick<SearchProps, "onSearch" | "actions">,
+    Pick<SearchProps, "onSearch" | "actions" | "placeholder">,
     Pick<ItemsProps<K>, "emptyContent" | "children"> {
   status?: Status.Status<z.ZodNever>;
   resourceName: string;
   /**
    * Pinned below the scrollable list. A fixed {@link Item} in it is a pinned option,
-   * which the search never hides.
+   * which the search never hides. A divider sets options and buttons apart from the
+   * list.
    */
   footer?: ReactNode;
   /** Fixed {@link Item}s listed above the data. */
@@ -57,8 +59,8 @@ export const EmptyContent = ({
 }: EmptyContentProps): ReactNode => {
   const term = useTerm().trim();
   const fixed = useVisibleCount();
-  // A fixed option that matches the search is a match, so no message denies it.
-  if (term !== "" && fixed > 0) return null;
+  // A fixed option in the list is an option to pick, so no message denies it.
+  if (fixed > 0) return null;
   if (term === "" && emptyContent != null && typeof emptyContent !== "string")
     return emptyContent;
   let text = emptyContent ?? `No ${plural(resourceName)} found`;
@@ -96,6 +98,7 @@ export const BorderedList = ({ footer, children }: BorderedListProps): ReactElem
       <SelectList bordered={!hasFooter} borderColor={6} grow full="x">
         {children}
       </SelectList>
+      {hasFooter && <Divider.Divider x className={CSS.BE("select", "divider")} />}
       {footer}
     </Flex.Box>
   );
@@ -133,6 +136,7 @@ export const Body = <K extends record.Key>({
   emptyContent,
   status,
   resourceName,
+  placeholder = searchPlaceholder(resourceName),
   actions,
   footer,
   fixedItems,
@@ -155,7 +159,7 @@ export const Body = <K extends record.Key>({
       {hasSearch && (
         <Search
           onSearch={onSearch}
-          placeholder={searchPlaceholder(resourceName)}
+          placeholder={placeholder}
           actions={actions}
           loading={loading}
         />

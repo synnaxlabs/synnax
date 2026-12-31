@@ -154,6 +154,20 @@ describe("table path actions", () => {
     expect(table.reduceAll(next, inverse).next).toEqual(base);
   });
 
+  it("should set and clear the alignment of a cell", () => {
+    const state = create();
+    const { next, inverse, targets } = table.reduceAll(state, [
+      set(cellPath("a", "align"), { x: "right", y: "center" }),
+    ]);
+    expect(next.rows[0].cells[0].align).toEqual({ x: "right", y: "center" });
+    expect(targets).toEqual(["a"]);
+    expect(table.reduceAll(next, inverse).next).toEqual(state);
+    const { next: cleared } = table.reduceAll(next, [
+      table.remove({ path: cellPath("a"), key: "align" }),
+    ]);
+    expect(cleared.rows[0].cells[0].align).toBeUndefined();
+  });
+
   it("should set the gridlines", () => {
     const { next } = table.reduceAll(create(), [set(["gridlines"], "editing")]);
     expect(next.gridlines).toEqual("editing");
@@ -182,7 +196,7 @@ describe("table path actions", () => {
     ["the key of a cell", ["rows", "r0", "cells", "a", "key"]],
   ])("should throw for a path to %s", (_, path) => {
     expect(() => table.reduceAll(create(), [set(path, 1)])).toThrow(
-      "[Table] - a path into rows must go into the config, fill, or borders of one cell",
+      "[Table] - a path into rows must go into the config or format of one cell",
     );
   });
 
@@ -289,12 +303,13 @@ describe("table edits after an insert in one batch", () => {
     expect(next.rows.map(({ cells }) => cells[0].key)).toEqual(["t-0000", "x"]);
   });
 
-  it("should give each replica of a cell template its own fill and lines", () => {
+  it("should give each replica of a cell template its own format", () => {
     const template: table.Cell = table.cellZ.parse({
       key: "t",
       config: text(""),
       fillColor: { type: "fixed", value: "#ff0000" },
       borders: { top: { width: 2 } },
+      align: { x: "right", y: "top" },
     });
     const { next } = table.reduceAll(create(), [
       table.addRow({ index: 2, key: "r2", size: 36, cellTemplate: template }),
@@ -308,7 +323,7 @@ describe("table edits after an insert in one batch", () => {
     expect(second).toEqual({ ...template, key: "t-0001" });
   });
 
-  it("should keep the fill and lines of a cell that is set or erased", () => {
+  it("should keep the format of a cell that is set or erased", () => {
     const line = { style: "solid", width: 2 };
     const { next } = table.reduceAll(create(), [
       ...["a", "b"].map((key) =>
@@ -332,6 +347,154 @@ describe("table edits after an insert in one batch", () => {
     ]);
     expect(next.rows[0].cells[0].config).toEqual(text("New"));
     expect(next.rows[1].cells[1].config).toEqual(text(""));
+  });
+});
+
+describe("table batches", () => {
+  const text = (value: string): table.CellConfig =>
+    table.cellConfigZ.parse({ variant: "text", value });
+  const setCell = (key: string, value: string) =>
+    table.setCell({ cell: { key, config: text(value) } });
+  // Makes a table with the cells c0 to c<n - 1>, in rows of three.
+  const create = (n: number): table.Table =>
+    table.tableZ.parse({
+      name: "Readings",
+      columns: [{ key: "k0" }, { key: "k1" }, { key: "k2" }],
+      rows: Array.from({ length: n / 3 }, (_, r) => ({
+        key: `r${r}`,
+        cells: [0, 1, 2].map((c) => ({ key: `c${3 * r + c}`, config: text("") })),
+      })),
+    });
+  const template = { key: "t", config: text("") };
+  const x = { key: "x", config: text("X") };
+
+  const CASES: [string, table.Action[]][] = [
+    ["nothing", []],
+    [
+      "an added row",
+      [
+        table.addRow({
+          index: 0,
+          key: "r3",
+          size: 36,
+          cells: { k1: x },
+          cellTemplate: template,
+        }),
+      ],
+    ],
+    ["a removed row", [table.removeRow({ key: "r0" })]],
+    [
+      "an added column",
+      [
+        table.addCol({
+          index: 0,
+          key: "k3",
+          size: 80,
+          cells: { r1: x },
+          cellTemplate: template,
+        }),
+      ],
+    ],
+    ["a removed column", [table.removeCol({ key: "k1" })]],
+    ["a moved row", [table.moveRow({ key: "r0", to: 2 })]],
+    ["a moved column", [table.moveCol({ key: "k0", to: 2 })]],
+    [
+      "a resized row and column",
+      [
+        table.resizeRow({ key: "r0", size: 90 }),
+        table.resizeCol({ key: "k0", size: 90 }),
+      ],
+    ],
+    [
+      "an erase that removes a row and a column",
+      [
+        table.eraseCells({
+          cells: ["c0", "c1", "c2", "c3", "c6", "c8"],
+          template: text("erased"),
+        }),
+      ],
+    ],
+    [
+      "a path edit of a cell",
+      [
+        table.set({
+          path: ["rows", "r1", "cells", "c4", "config", "value"],
+          value: "path",
+        }),
+      ],
+    ],
+    ["a new table", [table.create({ table: { ...create(6), name: "New" } })]],
+    [
+      "a row that holds a key twice for a moment",
+      [
+        table.addRow({
+          index: 0,
+          key: "r3",
+          size: 36,
+          cells: { k0: { key: "c0", config: text("") } },
+          cellTemplate: template,
+        }),
+        setCell("c0", "copy"),
+        table.removeRow({ key: "r3" }),
+      ],
+    ],
+  ];
+
+  it.each(CASES)(
+    "should give what the same actions give one at a time around %s",
+    (_, between) => {
+      const keys = ["c0", "c4", "c8", "x", "ghost"];
+      const batch = [
+        ...keys.map((key) => setCell(key, `before ${key}`)),
+        ...between,
+        ...keys.map((key) => setCell(key, `after ${key}`)),
+      ];
+      const state = create(9);
+      let expected = state;
+      const inverses: table.Action[][] = [];
+      const targets = new Set<string>();
+      for (const action of batch) {
+        const result = table.reduceAll(expected, [action]);
+        expected = result.next;
+        inverses.unshift(result.inverse);
+        result.targets.forEach((t) => targets.add(t));
+      }
+      const result = table.reduceAll(state, batch);
+      expect(result.next).toEqual(expected);
+      // The template of an inverse gets a new key each time.
+      const known = (inverse: table.Action[]) =>
+        JSON.parse(
+          JSON.stringify(inverse, (k, v) => (k === "cellTemplate" ? undefined : v)),
+        );
+      expect(known(result.inverse)).toEqual(known(inverses.flat()));
+      expect(result.targets).toEqual([...targets]);
+    },
+  );
+
+  it("should read each cell a fixed number of times, whatever the batch size", () => {
+    const N = 300;
+    let reads = 0;
+    const state = create(N);
+    for (const { cells } of state.rows)
+      for (const cell of cells) {
+        const { key } = cell;
+        Object.defineProperty(cell, "key", {
+          enumerable: true,
+          get: () => {
+            reads++;
+            return key;
+          },
+        });
+      }
+    // An edit replaces the counter of its cell, so the last cells come first.
+    const batch = Array.from({ length: N }, (_, i) => setCell(`c${N - 1 - i}`, "new"));
+    const { next } = table.reduceAll(state, batch);
+    const total = reads;
+    expect(next.rows.flatMap((r) => r.cells.map((c) => c.config))).toEqual(
+      Array.from({ length: N }, () => text("new")),
+    );
+    expect(total).toBeGreaterThan(0);
+    expect(total).toBeLessThan(10 * N);
   });
 });
 
@@ -397,6 +560,37 @@ describe("table setChanged", () => {
     const a = table.setChanged({ row: "r0", key: "a", base, next: text("Flow") });
     const b = table.setChanged({ row: "r0", key: "b", base, next: text("Flow") });
     expect(table.kindOf([...a, ...b])).toEqual("transaction");
+  });
+});
+
+describe("the undo of a move in a table with frozen rows and columns", () => {
+  const KEYS = ["a", "b", "c", "d"];
+  const doc = table.tableZ.parse({
+    name: "Readings",
+    rows: KEYS.map((key) => ({
+      key,
+      size: 36,
+      cells: KEYS.map((col) => ({ key: `${key}-${col}`, config: { variant: "text" } })),
+    })),
+    columns: KEYS.map((key) => ({ key, size: 72 })),
+    frozenRow: "b",
+    frozenColumn: "b",
+  });
+  const MOVES = [
+    ["frozenRow", "frozen_row", table.moveRow],
+    ["frozenColumn", "frozen_column", table.moveCol],
+  ] as const;
+
+  it.each(MOVES)("should keep a %s that someone set after it", (field, path, move) => {
+    const { next, inverse } = table.reduceAll(doc, [move({ key: "d", to: 2 })]);
+    const frozen = table.reduceAll(next, [table.set({ path: [path], value: "a" })]);
+    expect(table.reduceAll(frozen.next, inverse).next[field]).toEqual("a");
+  });
+
+  it.each(MOVES)("should bring back the %s that the move changed", (field, _, move) => {
+    const { next, inverse } = table.reduceAll(doc, [move({ key: "b", to: 3 })]);
+    expect(next[field]).toEqual("a");
+    expect(table.reduceAll(next, inverse).next[field]).toEqual("b");
   });
 });
 

@@ -18,7 +18,9 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  PasswordChangedError,
   SessionEndedError,
+  SessionRevokedError,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
@@ -68,6 +70,7 @@ import {
   serveOIDC,
   type ServeOIDCParams,
 } from "@/platform/core/server/testutil";
+import { OIDC_SECRETS } from "@/platform/core/testutil";
 import { findButton } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore } from "@/session/core/testutil";
@@ -267,6 +270,8 @@ const fakeDesktop = (
         if (keychainFails) throw new Error("no secret service");
         ipc.saved.set(account, secret);
         return undefined;
+      case "oidc_secrets":
+        return OIDC_SECRETS;
       case "oidc_listen":
         ipc.listens += 1;
         return 4242;
@@ -325,12 +330,48 @@ describe("Auth login", () => {
     expect(screen.queryByText(ALPHA.name)).toBeNull();
   });
 
+  it("should let a password manager fill the login form", async () => {
+    await renderLogin();
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    const username = await screen.findByLabelText<HTMLInputElement>(USERNAME_LABEL);
+    const password = screen.getByLabelText<HTMLInputElement>("Password");
+    expect([username.name, username.autocomplete]).toEqual(["username", "username"]);
+    expect([password.name, password.autocomplete]).toEqual([
+      "password",
+      "current-password",
+    ]);
+    expect(username.form).not.toBeNull();
+    expect(password.form).toBe(username.form);
+  });
+
   it("should name the Core and its address above the credentials", async () => {
     await renderLogin();
     fireEvent.click(await screen.findByText(BETA.name));
     await screen.findByLabelText(USERNAME_LABEL);
     expect(screen.getByText(BETA.name)).toBeTruthy();
     expect(screen.getByText(`${BETA.host}:${BETA.port}`)).toBeTruthy();
+  });
+
+  it.each([
+    ["a remote Core without TLS", { host: "core.invalid", insecure: true }, true],
+    ["a remote Core with TLS", { host: "core.invalid", insecure: false }, false],
+    ["a loopback address without TLS", { host: "127.0.0.1", insecure: true }, false],
+  ])("should decide on a plain text warning for %s", async (_, address, warned) => {
+    await renderLogin(ALPHA, undefined, { ...BETA, ...address });
+    fireEvent.click(await screen.findByText(BETA.name));
+    await screen.findByLabelText(USERNAME_LABEL);
+    const warning = screen.queryByText(/others on the network can read your password/);
+    expect(warning != null).toBe(warned);
+  });
+
+  // 0.0.0.0 reaches the local server but is not a loopback address.
+  it("should not warn about plain text when the Core accepts no passwords", async () => {
+    disableActEnvironment();
+    const { address } = await serveOIDC({ methods: ["oidc"], providers: [PROVIDER] });
+    await renderLogin(ALPHA, undefined, { ...BETA, ...address, host: "0.0.0.0" });
+    fireEvent.click(await screen.findByText(BETA.name));
+    await screen.findByText("Log in with company-sso");
+    expect(screen.queryByText(/others on the network can read/)).toBeNull();
   });
 
   it("should keep the password form when the Core accepts passwords", async () => {
@@ -731,13 +772,13 @@ describe("Auth login", () => {
   });
 
   describe("an invite redeemed with a password", () => {
-    const redeemWithPassword = async (): Promise<void> => {
+    const redeemWithPassword = async (password = "invited-password"): Promise<void> => {
       expect(await screen.findByText("Choose a username and password")).toBeTruthy();
       fireEvent.change(screen.getByLabelText(USERNAME_LABEL), {
         target: { value: "ada" },
       });
       fireEvent.change(screen.getByLabelText("Password"), {
-        target: { value: "secret" },
+        target: { value: password },
       });
       fireEvent.click(screen.getByText("Redeem invite"));
     };
@@ -748,6 +789,17 @@ describe("Auth login", () => {
       await typeInviteCode();
       expect(await screen.findByText("Choose a username and password")).toBeTruthy();
       expect(screen.queryByText(/^Log in with /)).toBeNull();
+    });
+
+    it("should let a password manager make the password, but not fill it", async () => {
+      const { core } = await serveInvites({ methods: ["password"], providers: [] });
+      await renderLogin(core);
+      await typeInviteCode();
+      const username = screen.getByLabelText<HTMLInputElement>(USERNAME_LABEL);
+      const password = screen.getByLabelText<HTMLInputElement>("Password");
+      expect(username.autocomplete).toBe("username");
+      expect(password.autocomplete).toBe("new-password");
+      expect(password.form).toBe(username.form);
     });
 
     it("should offer it on a Core without providers", async () => {
@@ -785,7 +837,7 @@ describe("Auth login", () => {
       expect(server.redeemed).toEqual([
         {
           token: INVITE_CODE,
-          credentials: { username: "ada", password: "secret" },
+          credentials: { username: "ada", password: "invited-password" },
           cookie: false,
         },
       ]);
@@ -934,6 +986,28 @@ describe("Auth login", () => {
       await vi.waitFor(() => expect(store.getState().core.selected).toBe(core.key));
       expect(server.redeemed[0].cookie).toBe(true);
       expect(store.getState().core.cores[core.key].token).toBeUndefined();
+    });
+
+    it("should refuse a short password, but let a login use it", async () => {
+      const { server, core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+      });
+      const { container, store } = await renderLogin(core);
+      fireEvent.click(await screen.findByText(ALPHA.name));
+      expect(await screen.findByText("Log in")).toBeTruthy();
+      expect(screen.queryByText("Use 15 to 256 characters")).toBeNull();
+      fireEvent.click(getBySelector(container, BACK));
+      await typeInviteCode();
+      expect(await screen.findByText("Use 15 to 256 characters")).toBeTruthy();
+      await redeemWithPassword("short");
+      const refusal = "Password must be at least 15 characters long";
+      expect(await screen.findByText(refusal)).toBeTruthy();
+      expect(server.redeemed).toHaveLength(0);
+      fireEvent.click(getBySelector(container, BACK));
+      await vi.waitFor(() => expect(screen.queryByText(refusal)).toBeNull());
+      fireEvent.click(await screen.findByText("Log in"));
+      await vi.waitFor(() => expect(store.getState().core.selected).toBe(core.key));
     });
 
     it("should not redeem without an invite code", async () => {
@@ -1113,9 +1187,19 @@ describe("Auth login", () => {
       "Your session ended. Log in again.",
     ],
     [
+      "a revoked session",
+      new SessionRevokedError("session revoked"),
+      "Your session was logged out. Log in again.",
+    ],
+    [
+      "a changed password",
+      new PasswordChangedError("password changed"),
+      "Your password changed. Log in with the new one.",
+    ],
+    [
       "an expired token",
       new ExpiredTokenError("expired token"),
-      "Your session ended. Log in again.",
+      "Your session was idle for too long. Log in again.",
     ],
     [
       "an unknown auth error",
@@ -1169,7 +1253,7 @@ describe("Auth login", () => {
     const password = getBySelector(document.body, "input[type='password']");
     fireEvent.change(password, { target: { value: "wrong" } });
     fireEvent.click(screen.getByRole("button", { name: /Log in/ }));
-    expect(Session.Core.selectSelectedKey(store.getState())).toBe(BETA.key);
+    expect(Session.Core.selectSelected(store.getState())?.key).toBe(BETA.key);
     setStatus(rejected(new AuthError("Beta refused the login")));
     expect((await screen.findByText("Beta refused the login")).closest(ERROR)).toBe(
       note(),
@@ -1334,6 +1418,8 @@ describe("Auth login", () => {
           case "keychain_set":
             saved.set(account, secret);
             return undefined;
+          case "oidc_secrets":
+            return OIDC_SECRETS;
           case "oidc_listen":
             return 4242;
           case "oidc_wait":
@@ -1394,6 +1480,8 @@ describe("Auth login", () => {
           case "keychain_set":
             saved.set(account, secret);
             return undefined;
+          case "oidc_secrets":
+            return OIDC_SECRETS;
           case "oidc_listen":
             replace?.();
             return 4242;
@@ -1452,7 +1540,7 @@ describe("Auth login", () => {
         target: { value: "ada" },
       });
       fireEvent.change(screen.getByLabelText("Password"), {
-        target: { value: "secret" },
+        target: { value: "invited-password" },
       });
       fireEvent.click(screen.getByText("Redeem invite"));
       await vi.waitFor(() => expect(store.getState().core.selected).toBe(core.key));
@@ -1471,7 +1559,7 @@ describe("Auth login", () => {
         target: { value: "ada" },
       });
       fireEvent.change(screen.getByLabelText("Password"), {
-        target: { value: "secret" },
+        target: { value: "invited-password" },
       });
       fireEvent.click(screen.getByText("Redeem invite"));
       await vi.waitFor(() =>
@@ -1479,7 +1567,7 @@ describe("Auth login", () => {
           expect.objectContaining({
             message: "Failed to save session",
             description: expect.stringMatching(
-              /^Your username and password work now\. Log in with them\. /,
+              /^Your username and password work now\. Log in with them\. .*[^.]\.$/,
             ),
           }),
         ),

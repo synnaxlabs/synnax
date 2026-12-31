@@ -1,0 +1,44 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/*
+ * The levels of the frame, from the back: the cells that scroll (0) and their lines (1),
+ * then the back, the cells, and the lines of the frozen columns (2 to 4), of the frozen
+ * rows (5 to 7), and of their corner (8 to 10). Over them are the letters and numbers
+ * (11 to 13), and a move (14). The content of a merged cell is level with the lines.
+ */
+.pluto-table-part {
+    /* In the flow, it makes WebKit drop frames in the first scroll of a table. */
+    position: absolute;
+    z-index: calc(var(--pluto-table-level) + 1);
+    grid-area: 1 / 1;
+    place-self: start;
+    pointer-events: none;
+
+    &.pluto-table-part--frozen {
+        position: sticky;
+    }
+
+    /* Hides the cells that scroll under a cell with no fill, or with a clear one. */
+    &.pluto-table-part--back {
+        z-index: calc(var(--pluto-table-level) - 1);
+        background: var(--pluto-gray-l0);
+    }
+}
+
+.pluto-table-part__content {
+    position: absolute;
+    inset: 0;
+
+    .pluto-table-part--frozen > & {
+        overflow: hidden;
+    }
+}

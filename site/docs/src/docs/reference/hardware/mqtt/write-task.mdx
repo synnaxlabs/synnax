@@ -9,7 +9,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An MQTT write task publishes a message each time a value is written to a command
@@ -89,13 +89,14 @@ the message that the topic sends most. A topic added by name gets a new message 
 fields. The Console adds new messages to the ICD that most targets send, or to a new ICD
 named after the broker.
 
-The Console creates a command channel for each Sparkplug B target and for each field on
-a channel. A message needs at least one field on a channel.
+The Core creates a command channel for each Sparkplug B target and for each field on a
+channel. A message needs at least one field on a channel.
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the command channel and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -142,7 +143,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the command channel and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { icd, mqtt } from "@synnaxlabs/client";
@@ -294,9 +296,9 @@ no channel (`channel` is 0).
 <Problem.Fix>
 
 For a Sparkplug B tag, remove the target, then add it again with **Add targets**. The
-Console creates a new command channel when you start the task.
+Core creates a new command channel when you start the task.
 
-For a plain target, start the task in the Console. The Console creates a command channel
+For a plain target, start the task in the Console. The Core creates a command channel
 for each binding that has no channel, or whose channel was deleted.
 
 </Problem.Fix>

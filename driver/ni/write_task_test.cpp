@@ -28,6 +28,8 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/holders.h"
+#include "driver/errors/errors.h"
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
 #include "driver/ni/ni.h"
@@ -104,7 +106,8 @@ protected:
     synnax::channel::Channel cmd_ch_2 = synnax::channel::Channel{
         .name = make_unique_channel_name("cmd_ch_2"),
         .data_type = x::telem::FLOAT64_T,
-        .is_virtual = true
+        .is_virtual = true,
+        .unit = "psi"
     };
 
     void parse_config() {
@@ -182,7 +185,9 @@ protected:
             std::make_unique<WriteTaskSink<double>>(
                 std::move(*cfg),
                 std::move(make_hw),
-                nullptr
+                nullptr,
+                task,
+                common::OutputClaims()
             ),
             mock_writer_factory,
             mock_streamer_factory
@@ -257,7 +262,9 @@ TEST_F(SingleChannelAnalogWriteTest, testStartNeverBuildsOverALiveClaim) {
             live_at_build = std::max(live_at_build, live->load());
             return {std::make_unique<CountingWriter<double>>(live), x::errors::NIL};
         },
-        nullptr
+        nullptr,
+        task,
+        common::OutputClaims()
     );
 
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
@@ -833,7 +840,9 @@ protected:
             std::make_unique<WriteTaskSink<double>>(
                 std::move(cfg),
                 std::move(make_hw),
-                nullptr
+                nullptr,
+                task,
+                common::OutputClaims()
             ),
             run.writers,
             pipeline::testutil::simple_streamer_factory(
@@ -908,6 +917,7 @@ WriteTaskConfig create_two_output_config(
     WriteTaskConfig cfg(nullptr, p, type);
     for (const synnax::channel::Key key: {1, 2}) {
         auto out = std::make_unique<channel::Output>();
+        out->dev_key = x::uuid::create();
         out->cmd_ch_key = key;
         out->cmd_ch_name = "cmd_" + std::to_string(key);
         out->state_ch = {.key = key + 10, .data_type = state_type};
@@ -967,10 +977,14 @@ TEST(WriteTaskConfigTest, testApplyAcceptsOneDAQmxChannelPerOutput) {
                    .apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {0}));
 }
 
-/// @returns a sink of cfg that writes to hw.
+/// @returns a sink of cfg that writes to hw and claims its outputs for task.
 template<typename T>
-std::unique_ptr<WriteTaskSink<T>>
-create_sink(WriteTaskConfig cfg, const std::shared_ptr<hardware::mock::Writer<T>> &hw) {
+std::unique_ptr<WriteTaskSink<T>> create_sink(
+    WriteTaskConfig cfg,
+    const std::shared_ptr<hardware::mock::Writer<T>> &hw,
+    synnax::task::Task task = {},
+    common::OutputClaims outputs = {}
+) {
     return std::make_unique<WriteTaskSink<T>>(
         std::move(cfg),
         [hw](const WriteTaskConfig &)
@@ -980,13 +994,15 @@ create_sink(WriteTaskConfig cfg, const std::shared_ptr<hardware::mock::Writer<T>
                 x::errors::NIL
             };
         },
-        nullptr
+        nullptr,
+        std::move(task),
+        std::move(outputs)
     );
 }
 }
 
-/// @brief it should give each output its command channel, the name of the channel, and
-/// the data type that the hardware takes.
+/// @brief it should give each output its command channel, the name and the unit of the
+/// channel, and the data type that the hardware takes.
 TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
     parse_config();
     const auto outs = cfg->output_channels(x::telem::FLOAT64_T);
@@ -997,6 +1013,8 @@ TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
         });
         ASSERT_NE(out, outs.end());
         EXPECT_EQ(out->name, cmd.name);
+        EXPECT_EQ(out->unit.text, cmd.unit);
+        EXPECT_EQ(out->unit.key, cmd.unit_key);
         EXPECT_EQ(out->data_type, x::telem::FLOAT64_T);
     }
 }
@@ -1289,6 +1307,7 @@ WriteTaskConfig two_output_config(const x::telem::Rate execution_rate) {
     cfg.execution_rate = execution_rate;
     for (const synnax::channel::Key key: {1, 2}) {
         auto out = std::make_unique<channel::Output>();
+        out->dev_key = x::uuid::create();
         out->cmd_ch_key = key;
         out->cmd_ch_name = "cmd_" + std::to_string(key);
         out->state_ch = {.key = key + 10, .data_type = x::telem::FLOAT64_T};
@@ -1313,7 +1332,9 @@ std::unique_ptr<WriteTaskSink<double>> clocked_sink(
                 x::errors::NIL
             };
         },
-        std::make_shared<x::thread::rt::Manager>()
+        std::make_shared<x::thread::rt::Manager>(),
+        synnax::task::Task{},
+        common::OutputClaims()
     );
 }
 
@@ -1803,6 +1824,82 @@ TEST(WriteTaskSinkTest, testDigitalSinkTakesBooleanCommands) {
     EXPECT_EQ(std::get<uint8_t>(sink->chan_state.at(11)), 1);
     EXPECT_EQ(std::get<uint8_t>(sink->chan_state.at(12)), 0);
     EXPECT_EQ(s.take_warning().message, "");
+}
+
+/// @brief it should refuse to start on an output that another task controls, and build
+/// no hardware. It starts once the other task stops.
+TEST(WriteTaskSinkTest, testSinkRefusesAnOutputOfAnotherTask) {
+    auto cfg = create_two_output_config("ni_digital_write", x::telem::UINT8_T);
+    const auto &out = *cfg.channels.at(2);
+    const auto device = out.dev_key.value().to_string();
+    const auto location = out.port_name();
+    const auto expected = "The task 'press' controls " + location + " on '" +
+                          out.dev_loc + "'. Stop that task first.";
+    common::OutputClaims outputs;
+    const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
+    auto held = ASSERT_NIL_P(
+        outputs.claim(press, {{device, "rig", location, location}})
+    );
+    const auto &free = *cfg.channels.at(1);
+    const auto free_device = free.dev_key.value().to_string();
+    const auto free_location = free.port_name();
+    const auto sink = create_sink(
+        std::move(cfg),
+        std::make_shared<hardware::mock::Writer<uint8_t>>(),
+        {.key = x::uuid::create(), .name = "oven"},
+        outputs
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    const auto err = s.start("", cancel);
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(err.data(), expected);
+    ASSERT_NIL_P(
+        outputs.claim(press, {{free_device, "rig", free_location, free_location}})
+    );
+    held.clear();
+    ASSERT_NIL(s.start("", cancel));
+    ASSERT_NIL(s.stop());
+}
+
+/// @brief it should hold its outputs from start to stop, and let a new instance of its
+/// task start while the old one still holds them.
+TEST(WriteTaskSinkTest, testSinkHoldsItsOutputsUntilItStops) {
+    auto cfg = create_two_output_config("ni_analog_write", x::telem::FLOAT64_T);
+    const auto device = cfg.channels.at(1)->dev_key.value().to_string();
+    const auto location = cfg.channels.at(1)->port_name();
+    common::OutputClaims outputs;
+    const synnax::task::Task oven{.key = x::uuid::create(), .name = "oven"};
+    const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
+    const auto claim = [&](const synnax::task::Task &task) {
+        return outputs.claim(task, {{device, "rig", location, location}});
+    };
+    const auto sink = create_sink(
+        std::move(cfg),
+        std::make_shared<hardware::mock::Writer<double>>(),
+        oven,
+        outputs
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL_P(claim(press));
+    ASSERT_NIL(s.start("", cancel));
+    ASSERT_OCCURRED_AS_P(claim(press), driver::errors::CONFIGURATION_ERROR);
+    ASSERT_NIL_P(claim(oven));
+    ASSERT_NIL(s.stop());
+    ASSERT_NIL_P(claim(press));
+}
+
+/// @brief it should name an analog output by its port, and a digital output by its port
+/// and line.
+TEST(WriteTaskConfigTest, testOutputPortName) {
+    channel::Output out;
+    synnax::ni::AOVoltageChannel ao;
+    ao.port = 3;
+    out.channel = synnax::ni::AOChannel(ao);
+    EXPECT_EQ(out.port_name(), "ao3");
+    out.channel = synnax::ni::DOChannel{.port = 1, .line = 7};
+    EXPECT_EQ(out.port_name(), "port1/line7");
 }
 
 namespace {

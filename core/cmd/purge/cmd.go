@@ -100,7 +100,9 @@ func run(
 		Dirname:        dir,
 		Version:        vsn,
 		UpdateDisabled: new(true),
-		ErrorHandler:   faults.add,
+		// A purge does not know whether the Core runs with compression off.
+		CompressionDisabled: new(true),
+		ErrorHandler:        faults.add,
 	})
 	if err != nil {
 		return err
