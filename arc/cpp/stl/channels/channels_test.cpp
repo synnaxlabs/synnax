@@ -3302,6 +3302,73 @@ TEST(ChannelTruncationTest, ReturnsAChannelOnce) {
     EXPECT_EQ(f.state->take_truncations().size(), 1);
 }
 
+/// @brief it should leave out the samples in a unit that does not convert, and return
+/// each unit of a channel once, and again after a reset.
+TEST(ChannelMixTest, LeavesOutSamplesAndReturnsEachUnitOnce) {
+    State state(
+        {{.key = 7,
+          .data_type = ::x::telem::FLOAT64_T,
+          .name = "tank",
+          .unit = 1,
+          .units = {{0, "K"}, {1, "psi"}}}},
+        {}
+    );
+    const auto ingest = [&](const double value, const std::uint16_t unit) {
+        ::x::telem::Series s(std::vector<double>{value});
+        s.unit_key = unit;
+        state.ingest(frame_of(7, std::move(s)));
+    };
+    const auto newest = [&] { return state.newest(7)->at<double>(-1); };
+    ingest(1, 1);
+    ingest(2, 0);
+    ingest(3, 0);
+    ingest(4, 2);
+    EXPECT_EQ(newest(), 1);
+    const auto mixes = state.take_mixes();
+    ASSERT_EQ(mixes.size(), 2);
+    EXPECT_EQ(mixes[0].channel, "channel tank (7)");
+    EXPECT_EQ(mixes[0].from, "K");
+    EXPECT_EQ(mixes[0].to, "psi");
+    EXPECT_EQ(mixes[1].from, "");
+    ingest(5, 0);
+    EXPECT_TRUE(state.take_mixes().empty());
+    ingest(6, 1);
+    EXPECT_EQ(newest(), 6);
+    state.reset();
+    ingest(7, 0);
+    EXPECT_EQ(state.take_mixes().size(), 1);
+}
+
+/// @brief it should mix no samples of which the unit, or the unit of the program, is
+/// not known.
+TEST(ChannelMixTest, MixesOnlyKnownUnits) {
+    using Units = std::unordered_map<std::uint16_t, std::string>;
+    struct Case {
+        std::string name;
+        std::uint16_t unit;
+        Units units;
+        std::uint16_t from;
+        bool want;
+    };
+    const std::vector<Case> cases{
+        {"the same unit", 1, {{1, "psi"}}, 1, false},
+        {"a channel with no unit", 0, {}, 1, false},
+        {"samples from before the unit", 1, {{1, "psi"}}, 0, false},
+        {"samples whose unit was lost", 1, {{0, "K"}, {1, "psi"}}, 65535, false},
+        {"labeled samples from before the unit", 1, {{0, "K"}, {1, "psi"}}, 0, true},
+        {"a unit that the channel got later", 0, {{0, "psi"}}, 1, true},
+    };
+    for (const auto &c: cases) {
+        const Digest digest{
+            .key = 7,
+            .data_type = ::x::telem::FLOAT64_T,
+            .unit = c.unit,
+            .units = c.units
+        };
+        EXPECT_EQ(digest.mixes(c.from), c.want) << c.name;
+    }
+}
+
 /// @brief it should skip a float channel and a channel in no digest.
 TEST(ChannelTruncationTest, SkipsAFloatAndAnUnknownChannel) {
     WasmFixture f(
