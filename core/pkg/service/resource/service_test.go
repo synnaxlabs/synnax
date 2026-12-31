@@ -139,13 +139,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Types", func() {
-		It("Should return the type of each Provider, in sorted order", func() {
-			Expect(svc.Types()).
-				To(HaveExactElements(resource.TypeChannel, resource.TypeRack))
-		})
-	})
-
 	Describe("Search", func() {
 		It("Should merge the matches of every type, closest match first",
 			func(ctx SpecContext) {

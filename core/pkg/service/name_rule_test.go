@@ -12,10 +12,18 @@ package service_test
 import (
 	"context"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -255,31 +263,91 @@ var unruled = map[resource.Type]string{
 	resource.TypeStatus:        "programs name it, and a refusal would lose the status",
 }
 
-var _ = Describe("Name rule", func() {
-	It("Should hold for each resource type that a person can name", func(
-		ctx SpecContext,
-	) {
-		n := testutil.NewNode(ctx)
-		l := MustOpenContext(layer.Open(ctx, n))
-		tx := DeferClose(n.DB.OpenTx())
-		for _, t := range l.Resource.Types() {
-			if _, ok := unruled[t]; ok {
-				continue
+// resourceTypes returns every constant of resource.Type. The spec reads the source,
+// because no code of the Core needs the list.
+func resourceTypes() []resource.Type {
+	GinkgoHelper()
+	files := MustSucceed(filepath.Glob("resource/versions/v*/types.gen.go"))
+	Expect(files).ToNot(BeEmpty())
+	var types []resource.Type
+	for _, file := range files {
+		parsed := MustSucceed(parser.ParseFile(token.NewFileSet(), file, nil, 0))
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			spec, ok := n.(*ast.ValueSpec)
+			if !ok {
+				return true
 			}
-			create := func(name string) error { return written[t](ctx, l, tx, name) }
-			if record, ok := named[t]; ok {
-				create = func(name string) error { return record(name).Validate() }
-			} else {
-				Expect(written).To(HaveKey(t), "add %s to a map of this file", t)
+			if t, ok := spec.Type.(*ast.Ident); !ok || t.Name != "Type" {
+				return true
 			}
-			for _, name := range []string{"", "  ", " Tank", "Tank ", "Tank\t"} {
-				Expect(create(name)).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("name")),
-				), "%s %q", t, name)
+			for _, value := range spec.Values {
+				if lit, ok := value.(*ast.BasicLit); ok {
+					types = append(
+						types, resource.Type(MustSucceed(strconv.Unquote(lit.Value))),
+					)
+				}
 			}
-			// Other required fields can be empty, so only the text of the error counts.
-			Expect(fmt.Sprint(create("Tank"))).ToNot(ContainSubstring("name"), "%s", t)
-		}
+			return true
+		})
+	}
+	return types
+}
+
+// entriesOf returns one table entry for each resource type of records.
+func entriesOf[T any](records map[resource.Type]T) []TableEntry {
+	return lo.Map(slices.Sorted(maps.Keys(records)), func(
+		t resource.Type, _ int,
+	) TableEntry {
+		return Entry(string(t), records[t])
 	})
+}
+
+// expectNameRule checks that create refuses each name that breaks the rule, and takes
+// one that follows it. Other required fields can be empty, so only an error at the path
+// of the name counts, and not one at a path such as resource_name.
+func expectNameRule(create func(name string) error) {
+	GinkgoHelper()
+	atName := MatchRegexp(`\bname: `)
+	for _, name := range []string{"", "  ", " Tank", "Tank ", "Tank\t"} {
+		Expect(create(name)).To(
+			SatisfyAll(MatchError(validate.ErrValidation), MatchError(atName)),
+			"%q", name,
+		)
+	}
+	Expect(fmt.Sprint(create("Tank"))).ToNot(atName)
+}
+
+var _ = Describe("Name rule", func() {
+	It("Should cover each resource type of the Core", func(ctx SpecContext) {
+		l := MustOpenContext(layer.Open(ctx, testutil.NewNode(ctx)))
+		covered := slices.Concat(
+			slices.Collect(maps.Keys(named)),
+			slices.Collect(maps.Keys(written)),
+			slices.Collect(maps.Keys(unruled)),
+		)
+		Expect(covered).To(ConsistOf(lo.Filter(
+			resourceTypes(),
+			func(t resource.Type, _ int) bool { return l.Resource.Provides(t) },
+		)), "add a new type to one map of this file")
+	})
+
+	DescribeTable("Should hold in the schema of the type",
+		func(record func(name string) validated) {
+			expectNameRule(func(name string) error { return record(name).Validate() })
+		},
+		entriesOf(named),
+	)
+
+	DescribeTable("Should hold in the writer of the type",
+		func(ctx SpecContext, create func(
+			ctx context.Context, l *service.Layer, tx gorp.Tx, name string,
+		) error,
+		) {
+			n := testutil.NewNode(ctx)
+			l := MustOpenContext(layer.Open(ctx, n))
+			tx := DeferClose(n.DB.OpenTx())
+			expectNameRule(func(name string) error { return create(ctx, l, tx, name) })
+		},
+		entriesOf(written),
+	)
 })
