@@ -608,13 +608,12 @@ describe("Task", async () => {
             ],
           },
         });
-        const made = await client.channels.retrieve({
-          keys: channelsOf(configured),
+        const made = await client.channels.lookUp(channelsOf(configured), {
           includePath: true,
         });
-        expect(made.map(({ path }) => path).sort()).toEqual([
-          `${folder}.fuel.${dev.identifier}_AIN1`,
+        expect(made.map(({ path }) => path)).toEqual([
           `${folder}.fuel.level`,
+          `${folder}.fuel.${dev.identifier}_AIN1`,
         ]);
       });
 
