@@ -64,7 +64,7 @@ describe("Media", () => {
       );
     });
 
-    it("should render a muted looping video that loads only its metadata", () => {
+    it("should render a muted looping video that loads nothing by itself", () => {
       show(renderToString(<Media.Video id={ID} label="A video" />));
       const video = document.querySelector(".docs-video > video") as HTMLVideoElement;
       expect(video.loop).toBe(true);
