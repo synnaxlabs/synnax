@@ -428,6 +428,11 @@ section.portal {
     grid-column: span 2;
 }
 
+.portal-fact--long .portal-fact__value {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
 /* The narrowest phones have one column, where a span would add a second. */
 @media (width <= 480px) {
     .portal-fact--long {

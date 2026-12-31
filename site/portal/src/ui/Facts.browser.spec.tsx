@@ -71,6 +71,23 @@ describe("Facts", () => {
     });
   });
 
+  it("should wrap a long value that is wider than two columns", async () => {
+    await page.viewport(1440, 844);
+    const email = "alexandria.montgomery-fitzgerald@propulsion.mail.example.com";
+    render(
+      <Root>
+        <section className="portal">
+          <Facts>
+            <Fact label="Email" value={email} long />
+            <Fact label="Machines" value="2 of 4" />
+          </Facts>
+        </section>
+      </Root>,
+    );
+    expect(isCut(email)).toBe(false);
+    expect(box(email).height).toBeGreaterThan(box("2 of 4").height);
+  });
+
   describe("on a phone", () => {
     it.each([320, 390])("should cut no value at %i px", async (width) => {
       await renderFacts(width);

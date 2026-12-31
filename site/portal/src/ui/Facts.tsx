@@ -22,7 +22,7 @@ export const Facts = ({ children }: PropsWithChildren): ReactElement => (
 export interface FactProps {
   label: string;
   value: string;
-  /** long gives the value two columns, for a key or an email. */
+  /** long gives a key or an email two columns, and wraps it instead of cutting it. */
   long?: boolean;
   /** copyLabel names a button that copies the value. No button shows without it. */
   copyLabel?: string;
