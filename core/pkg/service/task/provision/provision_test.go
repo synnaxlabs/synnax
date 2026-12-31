@@ -1520,6 +1520,93 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
 		})
 
+		Describe("AffectedBy", func() {
+			// output returns a task that takes commands of ch in bar.
+			output := func(ctx SpecContext, ch channel.Channel) task.Task {
+				t := writeTask(dev, analog("a", "DAC0", entry{
+					"cmd_channel": ch.Key(), "scale": pressure(ctx, "bar"),
+				}))
+				store(ctx, &t)
+				return t
+			}
+			affected := func(
+				ctx SpecContext, prev, next channel.Channel,
+			) (programs []channel.AffectedProgram) {
+				GinkgoHelper()
+				Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+					programs, err = svc.AffectedBy(
+						ctx, snap, channel.Changes{{Prev: prev, Next: next}},
+					)
+					return err
+				})).To(Succeed())
+				return programs
+			}
+			correct := func(ch channel.Channel, unit string) channel.Channel {
+				GinkgoHelper()
+				return MustSucceed(channel.Reduce(ch, channel.NewLabelUnitAction(
+					channel.LabelUnitPayload{Key: ch.Unit, Unit: unit},
+				)))
+			}
+
+			DescribeTable("Should return an output whose commands change", func(
+				ctx SpecContext, was, is, message string,
+			) {
+				ch := createChannel(ctx, channel.Channel{})
+				if was != "" {
+					ch = in(ctx, was)
+				}
+				next := inUnit(ch, is)
+				if was != "" {
+					next = correct(ch, is)
+				}
+				t := output(ctx, ch)
+				Expect(affected(ctx, ch, next)).To(Equal([]channel.AffectedProgram{{
+					Record:  task.ResourceID(t.Key),
+					Name:    t.Name,
+					Changes: []channel.ProgramChange{{Message: message}},
+				}}))
+			},
+				Entry("with the first unit", "", "psi",
+					"converts each command from psi to bar"),
+				Entry("with a first unit that does not convert", "", "°C",
+					"skips each command, since °C does not convert to bar"),
+				Entry("with a corrected unit", "psi", "kPa",
+					"converts each command from kPa to bar"),
+				Entry("with a corrected unit that does not convert", "psi", "°C",
+					"skips each command, since °C does not convert to bar"),
+				Entry("with the unit of the output", "psi", "bar",
+					"converts each command from psi to bar until this change"),
+			)
+
+			It("Should not return an output whose commands convert", func(
+				ctx SpecContext,
+			) {
+				ch := in(ctx, "psi")
+				output(ctx, ch)
+				Expect(affected(ctx, ch, inUnit(ch, "kPa"))).To(BeEmpty())
+			})
+
+			It("Should not return an output that states no unit", func(
+				ctx SpecContext,
+			) {
+				ch := in(ctx, "psi")
+				t := writeTask(dev, digital("a", "DIO4", entry{"cmd_channel": ch.Key()}))
+				store(ctx, &t)
+				Expect(affected(ctx, ch, correct(ch, "bar"))).To(BeEmpty())
+			})
+
+			It("Should not return a task that writes the channel", func(
+				ctx SpecContext,
+			) {
+				ch := in(ctx, "psi")
+				t := readTask(dev, analog("a", "AIN0", entry{
+					"channel": ch.Key(), "scale": pressure(ctx, "bar"),
+				}))
+				store(ctx, &t)
+				Expect(affected(ctx, ch, correct(ch, "kPa"))).To(BeEmpty())
+			})
+		})
+
 		Describe("StatedUnit", func() {
 			It("Should return no unit for a channel that the task does not have", func(
 				ctx SpecContext,

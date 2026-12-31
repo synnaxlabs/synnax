@@ -37,16 +37,6 @@ interface Choice {
 const hadUnit = ({ units = {} }: channel.Channel): boolean =>
   Object.values(units).some((text) => text !== "");
 
-/**
- * @returns the query for the programs that an edit changes. Null for the first unit of
- * the channel, since the programs from before it go on as they are.
- */
-const queryOf = (
-  ch: channel.Channel,
-  edit: Choice["edit"],
-): Arc.AffectedProgramsQuery | null =>
-  hadUnit(ch) ? { channel: { key: ch.key, ...edit } } : null;
-
 /** What happens to the stored samples in now, once new samples are in next. */
 const keepNote = ({ virtual }: channel.Channel, now: string, next: string): string => {
   const samples = virtual ? "" : `Stored samples stay in ${now}. `;
@@ -155,7 +145,7 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
           </>
         }
         title={PlatformChannel.UNIT_CHOICE_TITLES[picked]}
-        query={queryOf(ch, edit)}
+        query={{ channel: { key: ch.key, ...edit } }}
         label={confirm}
         saving={saving}
         onConfirm={() => onSave(edit)}

@@ -28,7 +28,24 @@ interface ConfirmProps extends Modals.ContentProps<Check, task.ProvisionOptions>
 
 const LAYOUT = { title: "Task.Deploy", icon: <Icon.Task /> };
 
-/** Asks about programs that a deploy stops, or about a check of them that failed. */
+const FAILED = {
+  message: "Deploy without a check?",
+  description:
+    "Synnax could not find the automations, calculations, and tasks that this deploy changes.",
+};
+
+const STOPS = {
+  message: "Change the data types of channels?",
+  description:
+    "These automations and calculations will not start again until you fix them. The ones that run now keep running.",
+};
+
+const FIRST_UNITS = {
+  message: "Set the units of channels?",
+  description: Channel.UNIT_CHOICE_TITLES.new,
+};
+
+/** Asks about programs that a deploy changes, or about a check of them that failed. */
 const ConfirmPrograms = ({
   close,
   programs,
@@ -37,14 +54,11 @@ const ConfirmPrograms = ({
 }: ConfirmProps): ReactElement => (
   <Modals.ConfirmLayout
     {...LAYOUT}
-    message={
-      failure == null ? "Change the data types of channels?" : "Deploy without a check?"
-    }
-    description={
-      failure == null
-        ? "These automations and calculations will not start again until you fix them. The ones that run now keep running."
-        : "Synnax could not find the automations and calculations that will not start again after this deploy. The ones that run now keep running."
-    }
+    {...(failure != null
+      ? FAILED
+      : programs.every(({ changes }) => changes.some(({ refused }) => refused))
+        ? STOPS
+        : FIRST_UNITS)}
     confirm={{ label: "Deploy", variant: "warning" }}
     onConfirm={() => close({})}
     onCancel={() => close()}
