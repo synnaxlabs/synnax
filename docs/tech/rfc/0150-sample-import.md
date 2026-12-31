@@ -235,24 +235,24 @@ Only rights that exist, each checked by the Core as today:
 
 ## 6 Measurement
 
-**Not run yet**: The computer was busy. Phase 1 waits for the results.
+A worker read a 200 MB file of one time and 10 number columns as §4.1 sets, and
+converted it to nanoseconds and `float64`. Medians of three runs on a busy Apple M3 Max:
 
-- **File**: 200 MB of CSV with one time and 10 number columns, once with Unix
-  nanoseconds and once with ISO 8601.
-- **Test**: A worker reads the file as §4.1 sets, splits the cells, converts the times
-  to integer nanoseconds and the numbers to `float64`. It runs three times in Chromium
-  and in WebKit, then again with the writer of §4.5 to a local Core in memory.
-- **Size**: A row is 104 bytes as text and 88 bytes as samples.
-- **What changes the design**: Under 10 MB/s, the check of a 5 GB file takes more than 8
-  minutes. The parser then moves to WebAssembly, or the Core reads the file.
+| Time in the file | Chromium         | WebKit           |
+| ---------------- | ---------------- | ---------------- |
+| Unix nanoseconds | 0.96 s, 208 MB/s | 1.69 s, 118 MB/s |
+| ISO 8601         | 1.46 s, 137 MB/s | 2.08 s, 96 MB/s  |
+
+At these rates, one read of a 5 GB file takes 24 to 52 seconds. The parser would move to
+WebAssembly or the Core only under 10 MB/s, so it stays in the worker. The write to a
+Core has not run yet, and Phase 5 waits for it.
 
 ## 7 Alternatives
 
 - **The Core reads an uploaded file**: It would survive a closed window. It needs an
   upload route, room for a copy of several GB, a stored job, and a text parser in the
   process that must stay up. The source model leaves this open.
-- **Import only in Python**: It is the script this RFC spares the user. The docs will
-  show it for repeated jobs.
+- **Import only in Python**: It is the script that this RFC spares the user.
 - **One commit at the end**: A connection lost at 95% of a large file would lose all of
   it, with nothing to continue.
 - **Write while checking**: It saves one read, but finds a bad row late, after most rows
@@ -290,8 +290,8 @@ folders, bytes and video columns, and Excel, Parquet, and MATLAB files.
    button to delete them and one to continue.
 2. **Is it right that an import never replaces stored data?** Recommendation: yes for
    the first version. The user leaves out those cells, or deletes the old data first.
-3. **Is the browser the right reader for files of several GB?** Recommendation: yes. The
-   cost is that the window must stay open.
+3. **May the window have to stay open for the whole import?** Recommendation: yes. The
+   browser is fast enough (§6), and Continue imports the rest after a closed window.
 4. **Does an import make a range by default?** Recommendation: yes, with a checkbox.
 5. **Is `float64` the right default for a new number column?** Recommendation: yes. It
    takes twice the disk of `float32`, and it loses nothing that the file holds.
