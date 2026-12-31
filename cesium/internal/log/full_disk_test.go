@@ -34,7 +34,7 @@ func entryCount(fs xfs.FS) int {
 	return n
 }
 
-var _ = Describe("Full disk check", func() {
+var _ = Describe("Full disk", func() {
 	for k := range uint64(32) {
 		It(fmt.Sprintf("Should fill a log on a full disk with no growth, and keep "+
 			"every acked entry through a crash, run key %d", k), func() {

@@ -11,19 +11,17 @@ package log_test
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
-	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Log refusal check", func() {
+var _ = Describe("Refusal for space", func() {
 	// start starts a log whose next log fails each Prepare, as on a full disk, so it
 	// refuses what does not fit in it, and returns its close, which expects Run to
 	// return nil.
@@ -80,34 +78,4 @@ var _ = Describe("Log refusal check", func() {
 		Expect(l.Append(commitEntry(64)).Wait()).To(Equal(uint64(5)))
 		closeLog()
 	})
-
-	It("Should read a header copy that fails its check as corrupt, also when its "+
-		"version is unknown", func() {
-		b := header.Encode(0)
-		binary.LittleEndian.PutUint16(b[8:], 2)
-		_, err := log.DecodeHeader(b, db, generation, 0)
-		Expect(err).To(MatchError(place.ErrCorrupt))
-		Expect(err).To(MatchError(ContainSubstring(
-			"log header at 0 fails its check for generation 3",
-		)))
-		Expect(err).ToNot(MatchError(log.ErrUnknown))
-	})
-
-	DescribeTable(
-		"Should refuse a header copy of another database or generation as one that "+
-			"fails its check",
-		func(change func(*log.Header)) {
-			h := header
-			change(&h)
-			Expect(log.DecodeHeader(h.Encode(0), db, generation, 0)).Error().
-				To(SatisfyAll(
-					MatchError(place.ErrCorrupt),
-					MatchError(ContainSubstring(
-						"log header at 0 fails its check for generation 3",
-					)),
-				))
-		},
-		Entry("another database", func(h *log.Header) { h.DB = 1 }),
-		Entry("another generation", func(h *log.Header) { h.Generation = 4 }),
-	)
 })

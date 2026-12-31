@@ -536,7 +536,7 @@ func headerRunKeys() []any {
 	return entries
 }
 
-var _ = Describe("Check: a full disk at the header of the next log file", func() {
+var _ = Describe("Full disk at the header of the next log file", func() {
 	DescribeTable("Should keep the order and each durable entry in each crash image, "+
 		"and switch once the disk has room", append([]any{func(runKey uint64) {
 		rng := rand.New(rand.NewPCG(runKey, 0x4ead))

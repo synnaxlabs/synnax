@@ -17,7 +17,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: a held tail block", func() {
+var _ = Describe("Held tail block", func() {
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
 			// grow writes first, commits, writes then, and commits again, and returns

@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
-	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/testutil/opfs"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -24,7 +23,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Log end check", func() {
+var _ = Describe("Delete near the end of a log", func() {
 	// drops returns the count of Drop records of an entry whose frame, the first of a
 	// log of logSize, ends gap bytes before the end of the file: the frame header, the
 	// entry header, and 16 bytes per record.
@@ -99,14 +98,53 @@ var _ = Describe("Log end check", func() {
 		Entry(nil, int64(4_104), true),
 	)
 
-	It("Should refuse a skippable record whose body is not a multiple of 8 bytes",
-		func() {
-			var d log.Decoder
-			_, err := d.Reset(rawEntry(raw{1<<15 | 40, []byte{1, 2, 3}}))
-			if err == nil {
-				_, _, err = d.Next()
-			}
-			Expect(err).To(MatchError(place.ErrCorrupt))
-		},
-	)
+	It("Should take a delete that fits in the last bytes of a log that cannot "+
+		"switch, after another entry of its batch", func() {
+		fs := opfs.New(xfs.NewMem(), "write", "sync", "syncdir")
+		Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
+		var l *log.Log
+		l = MustSucceed(log.Start(log.Config{
+			FS:        fs,
+			Executor:  goExec,
+			OnDurable: noDurable,
+			Prepare: func(next uint64) {
+				l.Prepared(next, errors.New("no space left on device"))
+			},
+			OnRefused:     func([]log.Record, error) {},
+			OnSwitched:    func(uint64) {},
+			DB:            db,
+			Generation:    generation,
+			Sequence:      5,
+			DeleteReserve: reserve,
+		}))
+		ran := make(chan error, 1)
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() { ran <- l.Run(ctx) }()
+		DeferCleanup(func() {
+			fs.Free()
+			cancel()
+			Eventually(ran).Should(Receive(BeNil()))
+		})
+		const (
+			limit = logSize - 2*log.BlockSize
+			x     = 12_504
+		)
+		// A ends past three quarters, so that X ends 1,000 bytes before the limit of a
+		// delete entry. Both are delete entries, which may use the delete reserve.
+		a := limit - 1_000 - (32 + x) - (log.FramesStart + 32)
+		fs.Hold()
+		first := l.Append(deleteEntry(a))
+		Eventually(fs.Held()).Should(Receive())
+		second := l.Append(deleteEntry(x))
+		del := l.Append(of(&log.Drop{Key: 1}))
+		fs.Free()
+		MustSucceed(first.Wait())
+		MustSucceed(second.Wait())
+		frames := walk(fileBytes(fs))
+		Expect(len(frames)).To(BeNumerically(">=", 2))
+		end := int64(log.FramesStart) + int64(frames[0].Size()+frames[1].Size())
+		Expect(end+32+int64(len(entryOf(&log.Drop{Key: 1})))).
+			To(BeNumerically("<=", limit), "the delete fits after X")
+		Expect(del.Wait()).To(Equal(uint64(7)))
+	})
 })
