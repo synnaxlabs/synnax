@@ -64,7 +64,7 @@ describe("avatar", () => {
     const caller = createTestClientAs(u.username, u.password);
     expect(await caller.avatars.retrieve()).toEqual([]);
     await caller.avatars.set(TEST_PICTURE);
-    const [a] = await caller.avatars.retrieve();
+    const a = mustAt(await caller.avatars.retrieve(), 0);
     expect(a).toMatchObject({
       source: "uploaded",
       subject: user.resourceID(u.user.key),

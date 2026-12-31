@@ -30,7 +30,7 @@ const client = createTestClient();
 const createTopLevel = async (): Promise<group.Group> =>
   await client.groups.create({ name: `group-${id.create()}`, scope: "channel" });
 
-const createChain = async (): Promise<group.Group[]> => {
+const createChain = async (): Promise<[group.Group, group.Group, group.Group]> => {
   const root = await createTopLevel();
   const mid = await client.groups.create({
     name: `mid-${id.create()}`,

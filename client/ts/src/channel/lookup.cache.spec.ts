@@ -158,9 +158,10 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     await local.channels.retrieve(ch.key);
     const top = await createChannel(local);
     const count = await countRequests(local);
-    const [, found] = await local.channels.lookUp([top.name, ch.key], {
-      includePath: true,
-    });
+    const found = mustAt(
+      await local.channels.lookUp([top.name, ch.key], { includePath: true }),
+      1,
+    );
     expect(found.path).toEqual(`${folder.name}.${ch.name}`);
     expect(retrieves(count)).toEqual(1);
     await waitForFolders(local, folder);

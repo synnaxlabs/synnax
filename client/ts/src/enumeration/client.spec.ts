@@ -265,10 +265,10 @@ describe("enumeration.Client", () => {
         name,
         entries: [{ key: "open", value: 1, name: "Open" }],
       });
-      const [{ key }] = create.payload.enumerations;
+      const { key } = mustAt(create.payload.enumerations, 0);
       const icdName = `Valves ${id.create()}`;
       const icdCreate = client.icds.createRequest({ name: icdName, messages: [] });
-      const [{ key: icdKey }] = icdCreate.payload.icds;
+      const { key: icdKey } = mustAt(icdCreate.payload.icds, 0);
       await client.batch.send([create, icdCreate]);
       for (const c of [client, createTestClient()]) {
         expect((await c.enumerations.retrieve(key)).name).toEqual(name);
@@ -282,7 +282,7 @@ describe("enumeration.Client", () => {
         { name, entries: [] },
         { renameIfTaken: true },
       );
-      const [{ key }] = create.payload.enumerations;
+      const { key } = mustAt(create.payload.enumerations, 0);
       await client.batch.send([create]);
       for (const c of [client, createTestClient()])
         expect((await c.enumerations.retrieve(key)).name).toBe(`${name} (1)`);
@@ -294,7 +294,7 @@ describe("enumeration.Client", () => {
         messages: [],
       });
       const create = client.enumerations.createRequest({ name: "Discarded" });
-      const [{ key }] = create.payload.enumerations;
+      const { key } = mustAt(create.payload.enumerations, 0);
       const err = await client.batch
         .send([
           create,
@@ -325,7 +325,7 @@ describe("enumeration.Client", () => {
           name: id.create(),
           entries: [],
         });
-        const [{ key }] = create.payload.enumerations;
+        const { key } = mustAt(create.payload.enumerations, 0);
         await client.batch.send([create], {
           onOptimistic: async () =>
             await expect

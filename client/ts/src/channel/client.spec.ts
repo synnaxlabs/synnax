@@ -614,7 +614,7 @@ describe("channel.Client", () => {
         controller.abort();
         expect(await next).toBe(controller.signal.reason);
         if (maintained) mustAt(reads, 1).resolve([]);
-        reads[maintained ? 2 : 1].resolve([{ ...RENAMED, uses: [reader(G1)] }]);
+        mustAt(reads, maintained ? 2 : 1).resolve([{ ...RENAMED, uses: [reader(G1)] }]);
         await vi.advanceTimersByTimeAsync(200);
         expect(reads).toHaveLength(maintained ? 3 : 2);
         expect(delivered).toEqual([watch.getCached()]);
@@ -1083,7 +1083,7 @@ describe("channel.Client", () => {
       expect(reads).toHaveLength(abandoned);
       await advance(200);
       expect(reads).toHaveLength(abandoned + 1);
-      reads[abandoned].resolve([RENAMED]);
+      mustAt(reads, abandoned).resolve([RENAMED]);
       await advance();
       expect(delivered).toEqual([1]);
       if (abandoned === 2) mustAt(reads, 1).resolve([]);

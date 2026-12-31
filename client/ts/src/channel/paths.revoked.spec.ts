@@ -29,10 +29,13 @@ describe("channel paths after the caller loses a folder", () => {
     const folder = await createFolder();
     const ch = await createChannel(folder);
     const role = await createEmptyRole(root);
-    const [, folderPolicy] = await root.access.policies.create([
-      createRetrievePolicy(role, "channel", [channel.resourceID(ch.key)]),
-      createRetrievePolicy(role, "folder", [group.resourceID(folder.key)]),
-    ]);
+    const folderPolicy = mustAt(
+      await root.access.policies.create([
+        createRetrievePolicy(role, "channel", [channel.resourceID(ch.key)]),
+        createRetrievePolicy(role, "folder", [group.resourceID(folder.key)]),
+      ]),
+      1,
+    );
     const { username, password } = await createTestUser(root, { role: role.key });
     const restricted = createTestClientAs(username, password);
     const request = { where: { key: { in: [ch.key] } }, includePath: true };
@@ -50,14 +53,17 @@ describe("channel paths after the caller loses a folder", () => {
     const folder = await createFolder();
     const [ch, top] = await Promise.all([createChannel(folder), createChannel()]);
     const role = await createEmptyRole(root);
-    const [, folderPolicy] = await root.access.policies.create([
-      // Opens the change stream.
-      createRetrievePolicy(role, "stream", [
-        channel.TYPE_RESOURCE_ID,
-        framer.TYPE_RESOURCE_ID,
+    const folderPolicy = mustAt(
+      await root.access.policies.create([
+        // Opens the change stream.
+        createRetrievePolicy(role, "stream", [
+          channel.TYPE_RESOURCE_ID,
+          framer.TYPE_RESOURCE_ID,
+        ]),
+        createRetrievePolicy(role, "folder", [group.resourceID(folder.key)]),
       ]),
-      createRetrievePolicy(role, "folder", [group.resourceID(folder.key)]),
-    ]);
+      1,
+    );
     const { username, password } = await createTestUser(root, { role: role.key });
     const restricted = createTestClientAs(username, password);
     onTestFinished(async () => await restricted.close());
