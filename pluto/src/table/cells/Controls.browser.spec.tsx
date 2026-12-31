@@ -10,7 +10,7 @@
 import "@/table/Table.css";
 
 import { type channel, DataType, type Synnax, table } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, SyntheticCore } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import {
   createRenderCounter,
@@ -18,7 +18,17 @@ import {
   settleMath,
 } from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, id, scale, scheduler, TimeSpan, xy } from "@synnaxlabs/x";
+import {
+  box,
+  color,
+  id,
+  Rate,
+  scale,
+  scheduler,
+  TimeSpan,
+  TimeStamp,
+  xy,
+} from "@synnaxlabs/x";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -27,6 +37,7 @@ import type { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
 import { TestCell } from "@/table/cells/testutil";
+import { telemTest } from "@/telem/aether/testutil";
 import {
   click,
   createControl,
@@ -80,6 +91,8 @@ interface Options {
   fill?: color.Color;
   borderRadius?: number;
   client?: Synnax | null;
+  /** core serves the samples in place of values. */
+  core?: SyntheticCore;
 }
 
 const setup = async (
@@ -93,6 +106,7 @@ const setup = async (
     fill,
     borderRadius,
     client = null,
+    core,
   }: Options = {},
 ) => {
   const onClick = vi.fn();
@@ -125,7 +139,7 @@ const setup = async (
       ...stateIndicator.REGISTRY,
       ...control.registry,
     },
-    telemFactories: [factory],
+    telemFactories: [core == null ? factory : telemTest.createRemoteFactory(core)],
     renderContext: canvasTest.record(),
   });
   const { container, unmount } = await renderThemed(
@@ -388,6 +402,21 @@ describe("Cell.Setpoint", () => {
     expect(input.value).toBe("70");
     await s.receive(COMMAND, 80);
     expect(input.value).toBe("80");
+  });
+
+  it("should show a float32 command as the number that a person sent", async () => {
+    const now = TimeStamp.now();
+    const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
+    const [{ key: commandChannel }] = core.data;
+    const s = await setup({ ...SETPOINT, commandChannel }, { core });
+    await expect.poll(() => core.streams(commandChannel)).toBe(true);
+    await act(async () => core.advance(TimeSpan.SECOND));
+    const [command] = core.readLatest([commandChannel], 1).get(commandChannel).series;
+    const number = command.asString(-1, true);
+    expect(number).not.toBe(String(command.at(-1)));
+    await expect
+      .poll(() => s.getByRole<HTMLInputElement>("textbox").value)
+      .toBe(number);
   });
 
   it("should show a badge in the corner while its state is stale", async () => {

@@ -11,6 +11,7 @@ import "@/app/App.css";
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
 
 import { Code } from "@/platform/code";
 
@@ -34,13 +35,21 @@ describe("App", () => {
     expect(textWidth(pair)).toBe(textWidth(plain));
   });
 
-  it("should draw nothing where two scroll bars meet", async () => {
+  it("should show the box where its two scroll bars meet", async () => {
     const { container } = await renderThemed(
-      <div style={{ width: 50, height: 50, overflow: "scroll" }} />,
+      <div style={{ width: 60, height: 60, overflow: "scroll", background: "blue" }}>
+        <div style={{ width: 200, height: 200 }} />
+      </div>,
     );
-    const el = container.firstElementChild;
-    if (el == null) throw new Error("the box did not render");
-    const { backgroundColor } = getComputedStyle(el, "::-webkit-scrollbar-corner");
-    expect(backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    const element = container.firstElementChild;
+    if (element == null) throw new Error("the box did not render");
+    const shot = await page.screenshot({ element, save: false });
+    const png = await fetch(`data:image/png;base64,${shot}`);
+    const image = await createImageBitmap(await png.blob());
+    const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    if (ctx == null) throw new Error("no 2D canvas context");
+    ctx.drawImage(image, 0, 0);
+    const { data } = ctx.getImageData(image.width - 3, image.height - 3, 1, 1);
+    expect([...data]).toEqual([0, 0, 255, 255]);
   });
 });

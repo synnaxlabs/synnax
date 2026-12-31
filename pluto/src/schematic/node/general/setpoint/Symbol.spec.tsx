@@ -79,20 +79,7 @@ describe("Setpoint.Symbol", () => {
     await vi.waitFor(() => expect(placeholders.length).toBeGreaterThan(0));
     expect(new Set(placeholders)).toEqual(new Set([""]));
   });
-});
 
-const StaleWrapper = createSynnaxWrapper({
-  client: null,
-  additionalRegistry: {
-    ...setpoint.REGISTRY,
-    ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
-  },
-  telemFactories: [new telemTest.TestFactory()],
-  controlled: true,
-  renderContext: canvasTest.record(),
-});
-
-describe("Setpoint.Symbol number", () => {
   it("should show a float32 command as the number that a person sent", async () => {
     const now = TimeStamp.now();
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
@@ -109,13 +96,24 @@ describe("Setpoint.Symbol number", () => {
       async () =>
         await vi.waitFor(() => expect(core.streams(commandChannel)).toBe(true)),
     );
-    await act(async () => core.advance(TimeSpan.seconds(1)));
+    await act(async () => core.advance(TimeSpan.SECOND));
     const [sent] = core.readLatest([commandChannel], 1).get(commandChannel).series;
     await vi.waitFor(() =>
       expect(getByRole<HTMLInputElement>("textbox").value).toBe(sent.asString(-1)),
     );
     expect(sent.asString(-1)).not.toBe(String(sent.at(-1)));
   });
+});
+
+const StaleWrapper = createSynnaxWrapper({
+  client: null,
+  additionalRegistry: {
+    ...setpoint.REGISTRY,
+    ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+  },
+  telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
+  renderContext: canvasTest.record(),
 });
 
 describe("Setpoint.Symbol staleness", () => {
