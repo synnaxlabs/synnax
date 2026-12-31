@@ -177,7 +177,7 @@ func nodeEntries(
 // is not empty, the first state of c gets an enumeration of entries. A scale that is
 // not positive becomes 1. Nodes share a copy when they have the same source symbol and
 // overrides states, and their copies either both have commands or both lack them. The
-// copy gets the next copyName of c in schematic.
+// copy gets the next copyName of c in schematic, and no handle of its own.
 func (o *overrides) copy(
 	ctx context.Context,
 	src symbol.Key,
@@ -196,7 +196,7 @@ func (o *overrides) copy(
 	}
 	first := copyName(c.Name, schematic, 1)
 	o.named[first]++
-	c.Name = copyName(c.Name, schematic, o.named[first])
+	c.Name, c.Handle = copyName(c.Name, schematic, o.named[first]), ""
 	if len(entries) > 0 {
 		if c.Data, err = o.enumerate(ctx, c.Name, c.Data, entries); err != nil {
 			return uuid.Nil(), err

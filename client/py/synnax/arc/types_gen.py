@@ -79,6 +79,8 @@ class Calculation(BaseModel):
             the channel has a clock of its own, and when the inputs pair by arrival, so
             the outputs have no clock.
         program: Is the compiled module that computes the channel.
+        program_units: Is the unit that program reads and writes each of its channels
+            in, as program_units of an automation.
         cumulative: Is true when a value of the channel depends on every sample since
             the calculation started, so a read of stored samples cannot give a live
             value.
@@ -87,6 +89,7 @@ class Calculation(BaseModel):
     channel: channel_.Key = Field(ge=0, le=4294967295)
     primary: channel_.Key = Field(ge=0, le=4294967295)
     program: program_.Program
+    program_units: list[channel_.UnitUse] = Field(default_factory=list)
     cumulative: bool = False
 
 
@@ -195,6 +198,9 @@ class Base(BaseModel):
         writes: Are the channels that the Arc writes, as the last compile of its source
             that succeeded found them. A graph holds only the channels its functions
             write, since each node config holds its own.
+        units: Are the units that the numbers of the Arc are in, at most one for each
+            channel. 65535 is no unit: the numbers are from before the channel had one.
+            A channel of reads or writes with none here has the unit of its new samples.
         project: Is the project that holds the Arc. Absent when the Arc is global.
     """
 
@@ -208,6 +214,7 @@ class Base(BaseModel):
     writes: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
+    units: list[channel_.UnitUse] = Field(default_factory=list)
     project: project_.Key | None = None
 
     @_override
@@ -246,6 +253,7 @@ class AutomationPayload(Base):
 
     type: Literal["automation"] = "automation"
     program: program_.Program | None = None
+    program_units: list[channel_.UnitUse] = Field(default_factory=list)
     changes: list[Change] = Field(default_factory=list)
 
 

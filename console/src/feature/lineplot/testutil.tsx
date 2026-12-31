@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type connection, lineplot, type Synnax as Client } from "@synnaxlabs/client";
+import {
+  type channel,
+  type connection,
+  DataType,
+  lineplot,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Component } from "@synnaxlabs/lyra/component";
@@ -255,6 +261,15 @@ export const withChannelMenu = (Wrapped: ComponentType): ComponentType => {
   );
   return WithChannelMenu;
 };
+
+/** Creates a channel that nothing writes to, with a unit. */
+export const createChannelIn = async (unit: string): Promise<channel.Channel> =>
+  await client.channels.create({
+    name: uniqueName("pressure"),
+    dataType: DataType.FLOAT32,
+    virtual: true,
+    unit,
+  });
 
 /** Opens the context menu of the plot that renderLinePlot rendered. */
 export const openPlotMenu = (): void => {

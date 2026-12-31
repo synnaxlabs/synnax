@@ -15,23 +15,27 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
 	servicetext "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	xtext "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key is a unique identifier for a table, represented as a UUID.
 type Key = v6.Key
@@ -669,16 +673,10 @@ type Column = v6.Column
 type Table struct {
 	// Key is the unique identifier for this table.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the table in files, links, and scripts. It is unique in its folder.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the table.
 	Name string `json:"name" msgpack:"name"`
-	// Rows are the table rows in display order, top to bottom.
-	Rows []Row `json:"rows" msgpack:"rows"`
-	// Columns are the table columns in display order, left to right.
-	Columns []Column `json:"columns" msgpack:"columns"`
-	// Group is the group the table sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Project is the project that holds the table.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Gridlines is when the table shows the thin lines between its cells.
 	Gridlines Gridlines `json:"gridlines" msgpack:"gridlines"`
 	// FrozenRow is the key of the last row that stays in view while the other rows
@@ -688,6 +686,14 @@ type Table struct {
 	// columns scroll. The columns to the left of it stay too. Absent, or the key of no
 	// column, keeps none.
 	FrozenColumn *string `json:"frozen_column,omitzero" msgpack:"frozen_column,omitempty"`
+	// Rows are the table rows in display order, top to bottom.
+	Rows []Row `json:"rows" msgpack:"rows"`
+	// Columns are the table columns in display order, left to right.
+	Columns []Column `json:"columns" msgpack:"columns"`
+	// Group is the group the table sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the table.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -719,6 +725,8 @@ func (t *Table) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (t Table) Validate() error {
 	v := validate.New()
 	v.Ternaryf("gridlines", !t.Gridlines.IsValid(), "invalid gridlines: %v", t.Gridlines)
+	v.MaxLength("handle", t.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(t.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", t.Name)
 	if t.FrozenRow != nil {
 		v.NotEmptyString("frozen_row", *t.FrozenRow)

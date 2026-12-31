@@ -834,6 +834,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				return svc.NewWriter(tx).SyncKinds(ctx, key)
 			})
 		},
+		// No writer with units, no heal, and no API call runs before the schematics,
+		// the tables, the line plots, the calculations, and the Arcs are open.
+		UnitsLabeled: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			labels map[channel.Key]channel.UnitLabel,
+			keep func(holder gorp.Target) bool,
+		) error {
+			return gorp.Derive(tx, func() error {
+				return adoptUnits(
+					ctx, tx, labels, keep, l.Schematic, l.Table, l.LinePlot, l.Arc,
+					l.Calculation,
+				)
+			})
+		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
 		},
@@ -1494,6 +1509,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 		Enumeration:     l.Enumeration,
+		Units:           l.Channel.UnitTexts,
 	}); !ok(err, l.Schematic) {
 		return nil, err
 	}
@@ -1575,6 +1591,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
+		Units:           l.Channel.UnitTexts,
 	}); !ok(err, l.Table) {
 		return nil, err
 	}
@@ -2137,6 +2154,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				unlist:       unlistStreamed(l.Sift.Stream),
 			}.migration(),
 			newGraphMigration(l.Arc, l.Status),
+			newUnitMigration(l.Channel, l.Schematic, l.Table),
 			newDuplicateNameMigration(
 				l.Status,
 				l.Project,
@@ -2163,12 +2181,46 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			),
 			newHandleMigration(
 				l.Project,
+				l.Group,
+				l.Schematic,
+				l.Schematic.Symbol,
+				l.LinePlot,
+				l.Log,
+				l.Table,
+				l.Video,
+				l.Panel,
+				l.Scale,
+				l.Enumeration,
+				l.ICD,
+				l.Color,
+				l.Task,
 				l.Label,
 				l.RBAC.Role,
 				l.RBAC.Policy,
 				l.Secret,
 				l.Certificate,
+				// The handle of a module takes that of its chassis into account, and
+				// the handle of a slave starts with that of its master.
+				l.NI.Chassis,
+				l.NI.Devices,
+				l.EtherCAT.Masters,
+				l.EtherCAT.Slaves,
+				l.LabJack.Devices,
+				l.OPCUA.Servers,
+				l.Modbus.Servers,
+				l.HTTP.Servers,
+				l.MQTT.Brokers,
+				l.Kafka.Clusters,
+				l.Sift.Environments,
+				l.CAN.Buses,
+				l.Serial.Ports,
+				l.TCP.Servers,
+				l.UDP.Sockets,
+				l.WebSocket.Servers,
+				l.RTSP.Cameras,
+				l.Logix.Controllers,
 			),
+			newArcListMigration(l.Arc),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -2458,13 +2510,14 @@ var movedDevices = []resource.Type{
 
 // channelPolicies returns what a heal does with each reference to the channel table:
 // the channels of line plots, logs, and video views, the display fields of schematics
-// and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
-// calculations move onto the channel that takes the path, while the command fields of
-// schematics and tables, the Arc inputs that can write, the records that holders names,
-// statuses, tares, and calculation outputs keep the deleted key. A command field and an
-// Arc input that can write keep it because a heal with no dialog, such as a create,
-// must never send commands or Arc output to a channel that no person picked. The lists
-// of an Arc only cache the channels that its text or functions name at each compile.
+// and tables, the lists, units, and read inputs of Arcs, and the reads, units, primary,
+// and reset of calculations move onto the channel that takes the path, while the
+// command fields of schematics and tables, the Arc inputs that can write, the records
+// that holders names, statuses, tares, and calculation outputs keep the deleted key. A
+// command field and an Arc input that can write keep it because a heal with no dialog,
+// such as a create, must never send commands or Arc output to a channel that no person
+// picked. The lists of an Arc only cache the channels that its text or functions name
+// at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -2487,11 +2540,13 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
+			{Table: "arc", Name: "units.channel"}:                            retarget,
 			{Table: "status", Name: "owner"}:                                 keep,
 			{Table: "task", Name: "tares.channel"}:                           keep,
 			{Table: "retention_rule", Name: "target"}:                        keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
+			{Table: "calculation", Name: "units.channel"}:                    retarget,
 			{Table: "calculation", Name: "primary"}:                          retarget,
 			{Table: "calculation", Name: "operations.reset"}:                 retarget,
 		},

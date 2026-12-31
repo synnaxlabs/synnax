@@ -157,6 +157,13 @@ A plot gives the reason, the count, and the list of a schematic. "Why data is lo
 - The toolbar's axes sit in a `Properties.Rail` on the left, the same rail as the
   schematic element config. Each tab shows `LinePlot.axisIcon`: a faint plot frame with
   the axis side drawn solid. An inset band was rejected for the first style.
+- A person who can edit the plot clicks the unit on an axis to change it. It looks like
+  text until the pointer is on it, and it stays text for everyone else. Units of a
+  schematic and a table: `symbols.md`.
+- An axis takes the unit of its first channel that has one. A line that does not convert
+  draws its own numbers, and the axis names the unit of that line too.
+- A pick converts the limits and the rules of the axis in the same edit and the same
+  undo. A typed limit or a rule saves the unit of the axis, so the axis offers no Auto.
 
 ## Plot data tab
 
