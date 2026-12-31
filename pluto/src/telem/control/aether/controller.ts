@@ -85,6 +85,9 @@ const RELEASE_FAILED = "Failed to release control";
 const TAKE_FAILED = "Failed to take control";
 const RETURN_FAILED = "Failed to return control";
 
+/** How a wait for the rights of the user ended. */
+type WaitEnd = "done" | "released" | "late";
+
 /** Says why a request that waited for the rights of the user ends with a release. */
 const RELEASED = "Control was released before the Core said what your role can write.";
 
@@ -147,9 +150,6 @@ export interface CommandOptions {
   /** Sends the command however long it waited. */
   anyAge?: boolean;
 }
-
-/** How a wait for the rights of the user ended. */
-type WaitEnd = "done" | "released" | "late";
 
 const CONTEXT_KEY = aether.createContextKey<Controller>("control-controller");
 
@@ -602,7 +602,8 @@ export class Controller
     const holdsNone = this.writable.every(
       (key) => this.authorityOf(key) === control.ZERO_AUTHORITY,
     );
-    if (holdsNone) return await this.doRelease(RETURN_FAILED);
+    if (holdsNone)
+      return await this.whileReleasing(() => this.doRelease(RETURN_FAILED));
     try {
       await this.setAuthority(channels, control.ZERO_AUTHORITY, RETURN_FAILED);
     } catch (err) {
@@ -635,14 +636,13 @@ export class Controller
       // The conversion can wait for the Core too.
       if (!dropOld()) await writer.write(key, converted);
     };
-    let released = false;
     const command = this.awaitRightToCommand(
       key,
       anyAge ? undefined : MAX_COMMAND_AGE,
     ).then(async (end) => {
-      released = end === "released";
-      if (end === "late") dropped = true;
-      if (end !== "done" || dropOld()) return;
+      if (end === "released") return this.reportReleased();
+      dropped = end === "late";
+      if (dropped || dropOld()) return;
       await this.claim(key);
       await this.withRetry(send);
     });
@@ -653,13 +653,6 @@ export class Controller
       this.commands.delete(command);
     }
     if (dropped) await this.reportDropped(key);
-    if (released)
-      this.internal.addStatus({
-        variant: "error",
-        name: this.state.name,
-        message: "Command not sent",
-        description: `${RELEASED} Take control, then send the command again.`,
-      });
   }
 
   private async reportDropped(key: channel.Key): Promise<void> {
@@ -675,6 +668,16 @@ export class Controller
       name: this.state.name,
       message: "Command not sent",
       description: `The command to ${name} waited more than ${MAX_COMMAND_AGE.seconds} seconds for the Core, so it was dropped. Check the state of the device, then send the command again.`,
+    });
+  }
+
+  /** Says that a release ended a command that waited for the rights of the user. */
+  private reportReleased(): void {
+    this.internal.addStatus({
+      variant: "error",
+      name: this.state.name,
+      message: "Command not sent",
+      description: `${RELEASED} Take control, then send the command again.`,
     });
   }
 
@@ -835,12 +838,10 @@ export class Controller
   }
 
   private async doRelease(message?: string): Promise<void> {
-    await this.whileReleasing(async () => {
-      await Promise.allSettled(this.commands);
-      // A writer still opening would otherwise outlive the release.
-      if (this.acquirePromise != null) await this.acquirePromise;
-      await this.closeAndRelease(message);
-    });
+    await Promise.allSettled(this.commands);
+    // A writer still opening would otherwise outlive the release.
+    if (this.acquirePromise != null) await this.acquirePromise;
+    await this.closeAndRelease(message);
   }
 
   private async closeAndRelease(message: string = RELEASE_FAILED): Promise<void> {
