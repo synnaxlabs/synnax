@@ -58,8 +58,8 @@ class LoneValue(ArcCase):
     """Test the text that the upgrade writes for a line that is only a value.
 
     In a stage, a value that names no channel runs one time when the stage starts, and a
-    value that names a channel runs one time for each new sample. In a function, a value
-    in a variable runs each time that the function runs.
+    value that names a channel runs when that channel gets new samples. In a function, a
+    value in a variable runs each time that the function runs.
     """
 
     arc_source = ARC_LONE_VALUE_SOURCE
@@ -87,7 +87,7 @@ class LoneValue(ArcCase):
         self.wait_for_eq("lone_start_runs", 1)
 
     def _verify_samples(self) -> None:
-        self.log("[sample] A value that names a channel runs for each new sample")
+        self.log("[sample] A value that names a channel runs on each write of it")
         for run in range(1, 5):
             self.writer.write("lone_pt", 10.0 * run)
             self.wait_for_eq("lone_sample_runs", run)

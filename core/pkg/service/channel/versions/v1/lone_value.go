@@ -32,7 +32,7 @@ const (
 	// UnusedKept is a value that has the same effect as before under a new name.
 	UnusedKept Unused = "kept"
 	// UnusedSampled is a value of a stage that names a channel. It ran in each cycle,
-	// and it now runs on each new sample of the channels that it reads.
+	// and it now runs when a channel that it reads gets new samples.
 	UnusedSampled Unused = "sampled"
 )
 

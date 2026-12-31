@@ -115,7 +115,8 @@ var _ = Describe("Text sites", func() {
 		Entry("that does the same", v1.UnusedKept,
 			"Changed a line that is only a value", "so the text does the same."),
 		Entry("that runs at other times", v1.UnusedSampled,
-			"Changed when a line of a stage runs", "It now runs on each new sample"),
+			"Changed when a line of a stage runs",
+			"It now runs when a channel that it reads gets new samples."),
 	)
 
 	It("Should report a line that Arc now rejects", func() {

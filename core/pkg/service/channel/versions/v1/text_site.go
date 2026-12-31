@@ -89,8 +89,8 @@ func (s TextSite) Report(holder string) (message, description string) {
 		return "Changed when a line of a stage runs", fmt.Sprintf(
 			"%s had a line that is only a value, at %s, which Arc no longer accepts. "+
 				"The value ran in each cycle while its stage was active. It now runs "+
-				"on each new sample of the channels that it reads. If you do not need "+
-				"the value, delete the line.",
+				"when a channel that it reads gets new samples. If you do not need the "+
+				"value, delete the line.",
 			where, at,
 		)
 	}
