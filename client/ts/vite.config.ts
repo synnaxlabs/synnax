@@ -50,6 +50,8 @@ const NODE_SPECS = [
   "src/table/reduce.vectors.spec.ts",
   // Reads the path vectors from the file system.
   "src/channel/paths.vectors.spec.ts",
+  // Reads the recorded calls between two minor releases from the file system.
+  "src/installation/update.spec.ts",
   // Reads the username names from the file system.
   "src/auth/password/username.spec.ts",
   // Finds a closed port with a TCP server.
