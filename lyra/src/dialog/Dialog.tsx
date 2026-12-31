@@ -84,6 +84,10 @@ const Modal = ({
   const [shown, setShown] = useState<HTMLDialogElement | null>(null);
   const [replaced, setReplaced] = useState<ModalPlace | null>(null);
   const [nativeCloses, setNativeCloses] = useState(0);
+  const drawn = shown != null && !pending;
+  useModalPlacement(surfaceRef, drawn, fullHeight, replaced?.top);
+  // Before the effect that closes the dialog, since a closed one has no place to read.
+  useModalMotion(surfaceRef, drawn, replaced?.height, replacedRef);
   // React runs this cleanup before it removes the dialog, so close() gives the focus
   // back to the opener.
   useLayoutEffect(() => {
@@ -106,9 +110,6 @@ const Modal = ({
       notifyModalChange();
     };
   }, []);
-  const drawn = shown != null && !pending;
-  useModalPlacement(surfaceRef, drawn, fullHeight, replaced?.top);
-  useModalMotion(surfaceRef, drawn, replaced?.height, replacedRef);
   // A pending dialog cannot take the focus, so it takes it once it draws.
   useLayoutEffect(() => {
     const dialog = ref.current;

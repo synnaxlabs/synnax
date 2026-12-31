@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { scheduler } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
+import { Form } from "@/form";
 import { Modal } from "@/modal";
 import { renderThemed, withMotion, withMotionAsync } from "@/styletest";
 
@@ -57,16 +59,75 @@ const Nested = (): ReactElement => {
   );
 };
 
-const First = ({ onNext }: { onNext: () => void }): ReactElement => (
-  <Modal.Frame>
-    <Modal.Body justify="start">
-      <button style={LINE} onClick={onNext}>
-        Next
-      </button>
-      <Line name="first" />
-    </Modal.Body>
-  </Modal.Frame>
-);
+const Sectioned = (): ReactElement => {
+  const [open, setOpen] = useState(false);
+  return (
+    <Modal.Frame>
+      <Modal.Body justify="start">
+        <Form.Sections>
+          <Form.Section title="Section">
+            <button style={LINE} onClick={() => setOpen(!open)}>
+              Toggle
+            </button>
+            {open && <Line name="added" />}
+            <Line name="below" />
+          </Form.Section>
+        </Form.Sections>
+      </Modal.Body>
+    </Modal.Frame>
+  );
+};
+
+/** Adds a line above its button, and a line under it. */
+const Around = (): ReactElement => {
+  const [open, setOpen] = useState(false);
+  return (
+    <Modal.Frame>
+      <Modal.Body justify="start">
+        {open && <Line name="above" />}
+        <button data-testid="toggle" style={LINE} onClick={() => setOpen(!open)}>
+          Toggle
+        </button>
+        {open && <Line name="added" />}
+      </Modal.Body>
+    </Modal.Frame>
+  );
+};
+
+/** A modal that fills the window and scrolls. */
+const Scrolling = (): ReactElement => {
+  const [open, setOpen] = useState(false);
+  return (
+    <Modal.Frame>
+      <Modal.Body justify="start">
+        <div style={{ height: TALL, flexShrink: 0 }} />
+        <button style={LINE} onClick={() => setOpen(!open)}>
+          Toggle
+        </button>
+        {open && <Line name="added" />}
+        <Line name="below" />
+      </Modal.Body>
+    </Modal.Frame>
+  );
+};
+
+/** A step that sits higher than a short modal does on its own. */
+const First = ({ onNext }: { onNext: () => void }): ReactElement => {
+  const [open, setOpen] = useState(false);
+  return (
+    <Modal.Frame fullHeight={window.innerHeight * 0.8}>
+      <Modal.Body justify="start">
+        <button style={LINE} onClick={() => setOpen(!open)}>
+          Toggle
+        </button>
+        {open && <Line name="added" />}
+        <button style={LINE} onClick={onNext}>
+          Next
+        </button>
+      </Modal.Body>
+    </Modal.Frame>
+  );
+};
 
 const Second = ({ height }: { height: number }): ReactElement => (
   <Modal.Frame>
@@ -116,6 +177,26 @@ const topOf = (name: string): number =>
 
 const heightOf = (): number => surfaceOf().getBoundingClientRect().height;
 
+const bodyOf = (): HTMLElement => {
+  const body = document.querySelector<HTMLElement>(`.${CSS.BE("modal", "body")}`);
+  assert(body != null);
+  return body;
+};
+
+/** Whether the middle of the added line draws, or the line below it covers it. */
+const isAddedShown = (): boolean => {
+  const added = page.getByTestId("added").element();
+  const { left, top, height } = added.getBoundingClientRect();
+  return document.elementsFromPoint(left + 4, top + height / 2).includes(added);
+};
+
+/** Clicks a button that a moving line can cover. */
+const clickCovered = (name: string): void =>
+  page
+    .getByRole("button", { name })
+    .element()
+    .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
 /** Opens a modal, waits until it entered, and calls fn with the motions it starts. */
 const withModal = async (
   content: ReactElement,
@@ -163,18 +244,42 @@ describe("useModalMotion", () => {
   it.each([
     ["a new line", <Expanding key="expanding" />],
     ["a line that gets taller", <Nested key="nested" />],
+    ["a new line of a section", <Sectioned key="sectioned" />],
   ])("should uncover %s as the line below it moves", async (_, content) => {
     await withModal(content, async (moves) => {
+      const below = topOf("below");
       await click("Toggle");
       await expect.poll(() => moves().length).toBeGreaterThan(1);
-      const isShown = (): boolean => {
-        const added = page.getByTestId("added").element();
-        const { left, top, height } = added.getBoundingClientRect();
-        return document.elementsFromPoint(left + 4, top + height / 2).includes(added);
-      };
-      expect(isShown()).toBe(false);
+      expect(topOf("below")).toBeCloseTo(below, 0);
+      expect(isAddedShown()).toBe(false);
       seek(moves(), 0.999);
-      expect(isShown()).toBe(true);
+      expect(isAddedShown()).toBe(true);
+    });
+  });
+
+  it("should move a new line with the line above it", async () => {
+    await withModal(<Around />, async (moves) => {
+      const before = topOf("toggle");
+      await click("Toggle");
+      await expect.poll(() => moves().length).toBeGreaterThan(1);
+      expect(topOf("toggle")).toBeCloseTo(before, 0);
+      const distance = topOf("added") - topOf("toggle");
+      seek(moves(), 0.999);
+      expect(topOf("toggle")).toBeGreaterThan(before);
+      expect(topOf("added") - topOf("toggle")).toBeCloseTo(distance, 0);
+    });
+  });
+
+  describe("scroll", () => {
+    it("should start each line from where it shows in a body that scrolled", async () => {
+      await withModal(<Scrolling />, async (moves) => {
+        bodyOf().scrollTop = TALL;
+        await scheduler.nextFrame();
+        const before = topOf("below");
+        await click("Toggle");
+        await expect.poll(() => moves().length).toBeGreaterThan(0);
+        expect(topOf("below")).toBeCloseTo(before, 0);
+      });
     });
   });
 
@@ -224,6 +329,20 @@ describe("useModalMotion", () => {
       });
     });
 
+    it("should start from what shows when the first one is in a motion", async () => {
+      await withModal(<Steps height={400} />, async (moves) => {
+        await click("Toggle");
+        await expect.poll(() => moves().length).toBeGreaterThan(1);
+        seek(moves(), 0.5);
+        const before = surfaceOf().getBoundingClientRect();
+        clickCovered("Next");
+        await expect.element(page.getByTestId("second")).toBeInTheDocument();
+        const start = surfaceOf().getBoundingClientRect();
+        expect(start.top).toBeCloseTo(before.top, 0);
+        expect(start.height).toBeCloseTo(before.height, 0);
+      });
+    });
+
     it("should take a higher top when it does not fit at the old one", async () => {
       await withModal(<Steps height={TALL} />, async () => {
         const before = surfaceOf().getBoundingClientRect().top;
@@ -235,12 +354,13 @@ describe("useModalMotion", () => {
 
     it("should enter as usual when the first one closed before", async () => {
       const Frame = ({ visible }: { visible: boolean }): ReactElement => (
-        <Dialog.Frame variant="modal" visible={visible}>
+        <Dialog.Frame variant="modal" visible={visible} onVisibleChange={vi.fn()}>
           <Expanding />
         </Dialog.Frame>
       );
       const { rerender } = await renderThemed(<Frame visible />);
       await rerender(<Frame visible={false} />);
+      expect(document.querySelector("dialog")).toBeNull();
       await rerender(<Frame visible />);
       const name = withMotion(() => getComputedStyle(surfaceOf()).animationName);
       expect(name).not.toBe("none");

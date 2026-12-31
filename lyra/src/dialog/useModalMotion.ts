@@ -194,9 +194,9 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
     mutations.disconnect();
     resizes.disconnect();
     surface.removeEventListener("scroll", handleScroll, { capture: true });
-    const { top, height } = moves.length > 0 ? getPlace(surface) : last;
+    const place = getPlace(surface);
     settle();
-    return { top, height };
+    return place;
   };
 };
 
