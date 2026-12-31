@@ -539,7 +539,8 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 				zap.Error(err),
 			)
 			d.ackFailure(
-				ctx, task.Task{Key: cmd.Task}, cmd, "Failed to start task", err.Error(),
+				ctx, task.Task{Key: cmd.Task}, cmd, "Failed to start task",
+				stringer.Sentence(err.Error()),
 			)
 		}
 		return

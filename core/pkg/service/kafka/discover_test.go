@@ -991,7 +991,7 @@ var _ = Describe("Discover", func() {
 			}, &struct{}{})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).
-				To(Equal(fmt.Sprintf("topics: must not repeat %q", topic)))
+				To(Equal(fmt.Sprintf("Topics: must not repeat %q.", topic)))
 		})
 
 		It("Should report a topic that does not exist and read the rest",

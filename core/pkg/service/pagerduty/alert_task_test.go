@@ -652,7 +652,7 @@ var _ = Describe("AlertTask", func() {
 				}
 				const (
 					message     = "Failed to send PagerDuty event"
-					description = "simulated PagerDuty outage"
+					description = "Simulated PagerDuty outage."
 				)
 
 				setStatus(ctx, "send-failure", status.VariantError,

@@ -726,7 +726,7 @@ var _ = Describe("Upload", func() {
 				"channels": []channel.Key{ch.Key()},
 				"asset":    "stand",
 			}
-		}, "environment: required"),
+		}, "Environment: required"),
 		Entry("an environment that does not exist", func() map[string]any {
 			return map[string]any{
 				"environment": missingEnvironment,
@@ -749,21 +749,21 @@ var _ = Describe("Upload", func() {
 				"range":       rng.Key,
 				"channels":    []channel.Key{ch.Key()},
 			}
-		}, "asset: required"),
+		}, "Asset: required"),
 		Entry("no channels", func() map[string]any {
 			return map[string]any{
 				"environment": dev.Key,
 				"range":       rng.Key,
 				"asset":       "stand",
 			}
-		}, "channels: must be non-empty"),
+		}, "Channels: must be non-empty"),
 		Entry("no range or time range", func() map[string]any {
 			return map[string]any{
 				"environment": dev.Key,
 				"channels":    []channel.Key{ch.Key()},
 				"asset":       "stand",
 			}
-		}, "a range or a time range is required"),
+		}, "A range or a time range is required"),
 		Entry("a range and a time range", func() map[string]any {
 			return map[string]any{
 				"environment": dev.Key,
@@ -783,7 +783,7 @@ var _ = Describe("Upload", func() {
 				"channels": []channel.Key{ch.Key()},
 				"asset":    "stand",
 			}
-		}, "time range starts in the future, so it has no data yet"),
+		}, "Time range starts in the future, so it has no data yet"),
 		Entry("a channel that Sift cannot take", func() map[string]any {
 			GinkgoHelper()
 			ctx := context.Background()

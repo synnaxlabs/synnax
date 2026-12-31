@@ -422,7 +422,7 @@ var _ = Describe("setNode.Next", func() {
 		Expect(calls).To(HaveLen(1))
 		Expect(calls[0].variant).To(Equal(status.VariantWarning))
 		Expect(calls[0].message).To(Equal("Failed to set status"))
-		Expect(calls[0].description).To(ContainSubstring("invalid status variant"))
+		Expect(calls[0].description).To(ContainSubstring("Invalid status variant"))
 
 		Expect(statSvc.NewRetrieve[any]().Where(status.MatchKeys[any](name)).
 			Entry(&status.Status[any]{}).
@@ -439,7 +439,7 @@ var _ = Describe("setNode.Next", func() {
 		calls := rep.get()
 		Expect(calls).To(HaveLen(1))
 		Expect(calls[0].message).To(Equal("Failed to set status"))
-		Expect(calls[0].description).To(ContainSubstring("invalid status variant"))
+		Expect(calls[0].description).To(ContainSubstring("Invalid status variant"))
 	})
 
 	It(
@@ -506,7 +506,7 @@ var _ = Describe("setNode.Next", func() {
 			Expect(calls).To(HaveLen(1))
 			Expect(calls[0].variant).To(Equal(status.VariantWarning))
 			Expect(calls[0].message).To(Equal("Failed to set status"))
-			Expect(calls[0].description).To(Equal("key_or_name is required"))
+			Expect(calls[0].description).To(Equal("key_or_name is required."))
 
 			Expect(
 				state.Output(0).Unmarshal[string](),

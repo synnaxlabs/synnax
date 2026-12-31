@@ -306,7 +306,7 @@ var _ = Describe("Edge task", func() {
 		stat := taskStatus(ctx, t)
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Message).To(Equal("Failed to start task"))
-		Expect(stat.Description).To(ContainSubstring("the MQTT factory has stopped"))
+		Expect(stat.Description).To(ContainSubstring("The MQTT factory has stopped"))
 	})
 
 	Describe("Birth", func() {
@@ -863,7 +863,7 @@ var _ = Describe("Edge task", func() {
 				// A stop that comes before the task sees the drop publishes an NDEATH
 				// on the dropped connection, which can hold the stop for the write
 				// timeout of the client.
-				expectStatus(ctx, t, status.VariantWarning, "broker is not connected")
+				expectStatus(ctx, t, status.VariantWarning, "Broker is not connected")
 			},
 		)
 
@@ -1100,7 +1100,7 @@ var _ = Describe("Edge task", func() {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Description).To(SatisfyAll(
-						ContainSubstring("channel %q: ", cmdData[0].Name),
+						ContainSubstring("Channel %q: ", cmdData[0].Name),
 						ContainSubstring("unauthorized"),
 						Not(ContainSubstring("channel <")),
 					))
@@ -1157,7 +1157,7 @@ var _ = Describe("Edge task", func() {
 				Expect(death.qos).To(Equal(byte(1)))
 				Expect(death.retained).To(BeFalse())
 				Expect(death.bdSeq()).To(Equal(uint64(0)))
-				expectStatus(ctx, t, status.VariantWarning, "broker is not connected")
+				expectStatus(ctx, t, status.VariantWarning, "Broker is not connected")
 				broker.refusing.Store(false)
 				Eventually(host.births, 10*time.Second).Should(HaveLen(2))
 				birth := host.births()[1]
@@ -1203,7 +1203,7 @@ var _ = Describe("Edge task", func() {
 			configured := configure(ctx, factory, t)
 			Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
 				To(Succeed())
-			expectStatus(ctx, t, status.VariantWarning, "broker is not connected")
+			expectStatus(ctx, t, status.VariantWarning, "Broker is not connected")
 			broker.refusing.Store(false)
 			Eventually(host.births, 10*time.Second).Should(HaveLen(1))
 			expectStatus(ctx, t, status.VariantSuccess, "")

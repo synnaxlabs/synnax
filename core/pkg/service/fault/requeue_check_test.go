@@ -90,6 +90,6 @@ var _ = Describe("Check: a status that arrives during a failed pass", func() {
 				Exec(ctx, store.db)
 			return st, err
 		}).WithTimeout(5 * time.Second).
-			Should(HaveField("Description", Equal("newer fault")))
+			Should(HaveField("Description", Equal("Newer fault.")))
 	})
 })

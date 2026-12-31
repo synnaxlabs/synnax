@@ -264,7 +264,7 @@ var _ = Describe("WriteTask", func() {
 					stat := retrieve(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Skipped 1 of 1 command"))
-					g.Expect(stat.Description).To(Equal("Command -1 is negative."))
+					g.Expect(stat.Description).To(Equal("command -1 is negative"))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				})
 				Eventually(func() status.Variant { return retrieve(ctx).Variant }).

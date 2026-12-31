@@ -1301,7 +1301,7 @@ var _ = Describe("Scan task", func() {
 			expectReply(
 				answered(ctx, t, "browse"),
 				"Failed to execute command",
-				Equal(context.DeadlineExceeded.Error()),
+				Equal("Context deadline exceeded."),
 			)
 		})
 	})

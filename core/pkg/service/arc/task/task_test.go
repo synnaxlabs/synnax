@@ -1590,7 +1590,7 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				stat, _ := stopWithFaults(ctx, logFaults)
 				Expect(stat.Description).To(SatisfyAll(
-					ContainSubstring("log append failed: %v", fstestutil.ErrFault),
+					ContainSubstring("Log append failed: %v", fstestutil.ErrFault),
 					Not(ContainSubstring("channel ")),
 				))
 			},
@@ -1758,7 +1758,7 @@ var _ = Describe("Task", func() {
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Message).To(Equal("Failed to start task"))
 				Expect(stat.Description).To(Equal(fmt.Sprintf(
-					"channel %q: %v",
+					"Channel %q: %v.",
 					out.Name,
 					cesium.ErrChannelNotFound,
 				)))
@@ -6257,7 +6257,7 @@ var _ = Describe("Task", func() {
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
 				Expect(stat.Description).To(HaveSuffix(
-					"needs a batch capacity of at least 16 bytes, but it is 8",
+					"needs a batch capacity of at least 16 bytes, but it is 8.",
 				))
 				Expect(stat.Details.Running).To(BeFalse())
 			},

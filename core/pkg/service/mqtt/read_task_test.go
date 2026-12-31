@@ -1067,7 +1067,7 @@ var _ = Describe("Read task", func() {
 			),
 			Entry(
 				"until the start is cancelled",
-				time.Minute, 200*time.Millisecond, "context deadline exceeded",
+				time.Minute, 200*time.Millisecond, "Context deadline exceeded",
 			),
 		)
 

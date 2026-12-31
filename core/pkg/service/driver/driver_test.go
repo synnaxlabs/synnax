@@ -3757,7 +3757,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Task is not running"))
 					g.Expect(stat.Description).To(Equal(
-						"task type 'pagerduty_alert': task not handled by factory",
+						"Task type 'pagerduty_alert': task not handled by factory.",
 					))
 					g.Expect(stat.Details.Running).To(BeFalse())
 				}).Should(Succeed())

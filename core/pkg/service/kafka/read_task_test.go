@@ -1110,7 +1110,7 @@ var _ = Describe("Read task", func() {
 					"Message", "Failed to save records from the time of the full disk",
 				),
 				HaveField("Description", fmt.Sprintf(
-					"secret %q is a file, so rack %d reads it from its own secrets "+
+					"Secret %q is a file, so rack %d reads it from its own secrets "+
 						"folder. The task tries again.",
 					password.Base().Name,
 					rackSvc.EmbeddedKey,
@@ -1162,7 +1162,7 @@ var _ = Describe("Read task", func() {
 					"Message", "Failed to save records from the time of the full disk",
 				),
 				HaveField("Description", And(
-					ContainSubstring("listing the oldest record of "+r.topic+"/0"),
+					ContainSubstring("Listing the oldest record of "+r.topic+"/0"),
 					HaveSuffix(". The task tries again."),
 				)),
 				HaveField("Details.Running", true),
