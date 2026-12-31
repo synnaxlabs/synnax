@@ -333,6 +333,23 @@ that the task dropped.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"Could not read answer"}>
+<Problem.Cause>
+
+The device accepted the command with a 2xx code, but the task could not read the rest of
+the answer, such as a body that is too large. The task keeps running, and its later
+messages hold the command.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Do not send the command again, because the device has it. If the description says that
+the body is too large, make the answer of the device shorter. The warning clears when
+the task reads the answer to a later command.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"endpoint ... sends no message"}>
 <Problem.Cause>
 

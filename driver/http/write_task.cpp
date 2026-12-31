@@ -71,6 +71,13 @@ bool resendable(const bool idempotent, const Response &resp) {
     return code == 408 || code == 425 || code == 429 || code == 503;
 }
 
+/// @returns true when err, which is not nil, lost only the answer of the device: a 2xx
+/// status arrived, so the device took the request.
+bool answer_lost(const Response &resp, const x::errors::Error &err) {
+    return !err.matches(errors::TEMPORARY_ERROR) &&
+           !errors::from_status(resp.status_code);
+}
+
 /// @returns what the device answered to a sent request: the status code and the start
 /// of the body, or the error of a request that got no response.
 std::string
@@ -170,6 +177,7 @@ x::errors::Error WriteTaskSink::start(const std::string &, x::breaker::Breaker &
     for (std::size_t i = 0; i < this->endpoints.size(); i++) {
         this->endpoints[i].request = std::move(requests.at(i));
         this->endpoints[i].dropped.clear();
+        this->endpoints[i].lost_answer = x::errors::NIL;
     }
     return x::errors::NIL;
 }
@@ -209,14 +217,18 @@ common::Warning WriteTaskSink::held_warning() {
     std::vector<std::string> dropped;
     std::set<synnax::channel::Key> channels;
     std::vector<std::string> waiting;
-    for (const auto &e: this->endpoints)
+    std::vector<std::string> lost;
+    for (const auto &e: this->endpoints) {
+        if (e.lost_answer) lost.push_back(common::error_sentence(e.lost_answer));
         if (!e.dropped.empty()) {
             dropped.push_back(common::error_sentence(e.drop_err));
             channels.insert(e.dropped.begin(), e.dropped.end());
         } else if (e.retry)
             waiting.push_back(common::error_sentence(e.retry->err));
+    }
     std::vector<std::string> description;
-    std::string message = "Retrying command";
+    std::string message = waiting.empty() ? "Could not read answer"
+                                          : "Retrying command";
     if (!dropped.empty()) {
         std::vector<std::string> names;
         names.reserve(channels.size());
@@ -241,6 +253,11 @@ common::Warning WriteTaskSink::held_warning() {
         description.push_back(
             x::strings::join(waiting, " ") +
             " The task sends the command again until the device accepts it."
+        );
+    if (!lost.empty())
+        description.push_back(
+            x::strings::join(lost, " ") +
+            " The device accepted the command, so do not send it again."
         );
     if (description.empty()) return {};
     return {
@@ -280,7 +297,7 @@ void WriteTaskSink::run_retries() {
         lock.lock();
         this->retrying = nullptr;
         this->cv.notify_all();
-        if (err) {
+        if (err && !answer_lost(resp, err)) {
             retry.err = err;
             retry.next = Clock::now() + retry.wait.chrono();
             retry.wait = std::min(retry.wait * 2, this->retry_cfg.max_wait);
@@ -290,6 +307,7 @@ void WriteTaskSink::run_retries() {
             due->drop();
             this->log_command("dropped a command: " + err.message());
         } else {
+            due->lost_answer = err;
             due->writer.restore(std::move(retry.message.fields));
             due->retry.reset();
         }
@@ -388,8 +406,9 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             if (this->logging_answers())
                 this->answer(answer_of(batch[j], resp, req_err));
             const auto err = send_error(batch[j], resp, req_err);
-            if (!err) {
+            if (!err || answer_lost(resp, err)) {
                 sent = true;
+                e->lost_answer = err;
                 accepted = std::move(messages.front().fields);
                 messages.pop_front();
                 e->retry.reset();
@@ -460,7 +479,8 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     common::Warning warning;
     if (refused || !replaced.empty()) warning = this->held_warning();
     if (!replaced.empty()) {
-        warning.message = "Dropped command";
+        if (!warning.message.starts_with("Dropped "))
+            warning.message = "Dropped command";
         replaced.push_back(std::move(warning.description));
         warning.description = join_sentences(replaced);
     }

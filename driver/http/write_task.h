@@ -92,6 +92,9 @@ class WriteTaskSink final : public common::Sink {
         std::set<synnax::channel::Key> dropped;
         /// @brief the error of the last drop.
         x::errors::Error drop_err;
+        /// @brief the error of the last accepted message when its answer was lost, or
+        /// nil.
+        x::errors::Error lost_answer;
         /// @brief true when the endpoint may get a command again after the device may
         /// have run it.
         bool idempotent = false;
@@ -170,7 +173,9 @@ public:
     /// waiting retry of that endpoint. After a failure that is not temporary, such as a
     /// 400, the sink never sends the commands of the request again. It goes on with the
     /// next request of the endpoint in frame that holds none of them. After a drop,
-    /// each field goes back to its command before the dropped one.
+    /// each field goes back to its command before the dropped one. A 2xx status whose
+    /// body the sink cannot read, such as one that is too large, is not a failure: the
+    /// device has the command, and the sink warns only about the lost answer.
     /// @param frame the frame containing command channel values.
     /// @returns nil, also when a request fails, so that one bad command never stops the
     /// task. A warning names each command that the sink dropped.
@@ -180,8 +185,8 @@ public:
     /// to wait for a retry that is on the wire.
     x::errors::Error flush() override;
 
-    /// @brief implements common::Sink to show the commands that the sink dropped and
-    /// the commands that wait for a retry.
+    /// @brief implements common::Sink to show the commands that the sink dropped,
+    /// the commands that wait for a retry, and the answers that it could not read.
     [[nodiscard]] common::Warning held_warning() override;
 
     /// @brief implements common::Sink to build the requests with the credentials that

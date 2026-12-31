@@ -611,7 +611,14 @@ TEST(HTTPWriteTask, KeepsRunningAfterResponseThatIsTooLarge) {
         30 * x::telem::SECOND
     );
     send(*sink, 1, 1.0);
-    EXPECT_EQ(sink->held_warning().message, "Dropped command");
+    const auto warning = sink->held_warning();
+    EXPECT_EQ(warning.message, "Could not read answer");
+    EXPECT_EQ(
+        warning.description,
+        "POST " + server.base_url() +
+            "/api/control: response body is larger than the max_response_size of the "
+            "device. The device accepted the command, so do not send it again."
+    );
     send(*sink, 1, 2.0);
     EXPECT_EQ(server.received_requests().size(), 2);
 }
@@ -867,8 +874,8 @@ TEST(HTTPWriteTask, ParallelBatchPartialFailure) {
     EXPECT_EQ(count_requests_for_path(reqs, "/api/bad"), 1);
 }
 
-/// @brief when each endpoint of a parallel batch fails, the warning should name each
-/// failed request and each dropped channel.
+/// @brief it should name each failed request and each dropped channel in the warning
+/// when each endpoint of a parallel batch fails.
 TEST(HTTPWriteTask, ParallelBatchAllFailures) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -1323,8 +1330,8 @@ TEST(HTTPWriteTask, StopWaitsForRetryOnTheWire) {
     EXPECT_EQ(server.received_requests().size(), 3);
 }
 
-/// @brief a retry that gets a 4xx should drop the command and warn, and the next
-/// command should go out.
+/// @brief it should drop a command whose retry gets a 4xx, warn, and send the next
+/// command.
 TEST(HTTPWriteTask, RetryClientErrorDropsCommand) {
     testutil::Server server(control_server(RETRY_CLIENT_ERROR));
     ASSERT_NIL(server.start());
@@ -1377,8 +1384,8 @@ TEST(HTTPWriteTask, LogsRetryClientErrorAsDroppedCommand) {
     EXPECT_EQ(server.received_requests().size(), 3);
 }
 
-/// @brief a flush after a retry got a 4xx should return no error, since the task
-/// already warned about the dropped command.
+/// @brief it should return no error from a flush after a retry got a 4xx, since the
+/// task already warned about the dropped command.
 TEST(HTTPWriteTask, FlushAfterRetryClientErrorSucceeds) {
     testutil::Server server(control_server(RETRY_CLIENT_ERROR));
     ASSERT_NIL(server.start());
@@ -1393,8 +1400,8 @@ TEST(HTTPWriteTask, FlushAfterRetryClientErrorSucceeds) {
     ASSERT_NIL(sink->flush());
 }
 
-/// @brief a retry that gets a 4xx should show a warning that names the request while
-/// the task runs, and a stop should then succeed.
+/// @brief it should show a warning that names the request while the task runs after a
+/// retry gets a 4xx, and then stop with no error.
 TEST(HTTPWriteTask, RetryClientErrorShowsWarningUntilStop) {
     x::breaker::Breaker cancel;
     testutil::Server server(control_server(RETRY_CLIENT_ERROR));
@@ -2259,8 +2266,8 @@ TEST(HTTPWriteTask, POSTRetryThat500sIsDropped) {
     EXPECT_EQ(server.received_requests().size(), 2);
 }
 
-/// @brief a 4xx on one endpoint should not stop the task, the later commands of that
-/// endpoint, or the commands of another endpoint in the same frame.
+/// @brief it should keep running after a 4xx on one endpoint, and send the later
+/// commands of that endpoint and the commands of another endpoint in the same frame.
 TEST(HTTPWriteTask, ClientErrorKeepsEachEndpointRunning) {
     x::breaker::Breaker cancel;
     testutil::Server server(
@@ -2315,8 +2322,8 @@ TEST(HTTPWriteTask, ClientErrorKeepsEachEndpointRunning) {
     );
 }
 
-/// @brief the commands after a refused one should reach the endpoint, such as the one
-/// that turns an output off, and the task should still run.
+/// @brief it should send the commands after a refused one, such as the one that turns
+/// an output off, and keep the task running.
 TEST(HTTPWriteTask, SendsOffCommandAfterRefusedCommand) {
     testutil::Server server(
         control_server({.status_code = 400, .remaining_failures = 1})
@@ -2350,8 +2357,8 @@ TEST(HTTPWriteTask, SendsOffCommandAfterRefusedCommand) {
     EXPECT_TRUE(ctx->last_status().details.running);
 }
 
-/// @brief a later command in the same frame should go out after a refused one, and the
-/// write should warn about the refused one.
+/// @brief it should send a later command in the same frame after a refused one, and
+/// warn about the refused one.
 TEST(HTTPWriteTask, SendsLaterCommandOfFrameAfterRefusedCommand) {
     testutil::Server server(
         control_server({.status_code = 400, .remaining_failures = 1})
@@ -2375,8 +2382,8 @@ TEST(HTTPWriteTask, SendsLaterCommandOfFrameAfterRefusedCommand) {
     );
 }
 
-/// @brief a refused message should name each of its commands, and a later message
-/// should hold none of them until a new command sets the field.
+/// @brief it should name each command of a refused message, and hold none of them in a
+/// later message until a new command sets the field.
 TEST(HTTPWriteTask, RefusedCommandsStayOutOfLaterMessages) {
     const HeaterPump t(NO_RETRY);
     t.heater(1);
@@ -2399,8 +2406,8 @@ TEST(HTTPWriteTask, RefusedCommandsStayOutOfLaterMessages) {
     EXPECT_EQ(t.warning(), "");
 }
 
-/// @brief after a refused message, a later message of the same frame that still holds
-/// one of its commands should not go out.
+/// @brief it should not send a later message of the same frame that still holds a
+/// command of a refused message.
 TEST(HTTPWriteTask, SkipsLaterMessageThatHoldsRefusedCommand) {
     const HeaterPump t(NO_RETRY);
     *t.answer = 400;
@@ -2422,7 +2429,7 @@ TEST(HTTPWriteTask, SkipsLaterMessageThatHoldsRefusedCommand) {
     EXPECT_EQ(t.warning(), "Dropped commands");
 }
 
-/// @brief a refused message should also drop the command that waited in it for a retry.
+/// @brief it should also drop the command that waited for a retry in a refused message.
 TEST(HTTPWriteTask, RefusalDropsWaitingCommand) {
     const HeaterPump t(NO_RETRY);
     *t.answer = 503;
@@ -2437,7 +2444,84 @@ TEST(HTTPWriteTask, RefusalDropsWaitingCommand) {
     EXPECT_EQ(t.warning(), "Dropped command");
 }
 
-/// @brief when all endpoints refuse their command, no retry should occur.
+/// @brief it should keep a command in the later messages of its endpoint when the
+/// device accepted it and only the answer was too large to read.
+TEST(HTTPWriteTask, KeepsCommandWhoseAnswerIsTooLarge) {
+    testutil::Server server(control_server({
+        .response_body = std::string(DEFAULT_MAX_RESPONSE_SIZE + 1, 'a'),
+        .remaining_failures = 1,
+    }));
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(
+        heater_pump(heater_pump_icd()),
+        server.base_url(),
+        NO_RETRY,
+        30 * x::telem::SECOND
+    );
+    send(*sink, 1, 2.0);
+    EXPECT_EQ(sink->held_warning().message, "Could not read answer");
+    send(*sink, 2, 6.0);
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control").back(),
+        R"({"heater":2,"pump":6})"
+    );
+    EXPECT_TRUE(sink->held_warning().empty());
+}
+
+/// @brief it should keep a command that the device accepted on a retry when only the
+/// answer of the retry was too large to read.
+TEST(HTTPWriteTask, KeepsRetriedCommandWhoseAnswerIsTooLarge) {
+    testutil::Server server(control_server({
+        .status_code = 503,
+        .remaining_failures = 1,
+        .recovered_response_body = std::string(DEFAULT_MAX_RESPONSE_SIZE + 1, 'a'),
+    }));
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(
+        heater_pump(heater_pump_icd()),
+        server.base_url(),
+        RetryConfig{.initial_wait = x::telem::MILLISECOND},
+        30 * x::telem::SECOND
+    );
+    send(*sink, 1, 2.0);
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Could not read answer"));
+    send(*sink, 2, 6.0);
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control").back(),
+        R"({"heater":2,"pump":6})"
+    );
+}
+
+/// @brief it should name more than one dropped command in the warning when it replaced
+/// a refused message and the device then refused the newer one too.
+TEST(HTTPWriteTask, WarnsOfEachCommandAfterReplacedMessage) {
+    const HeaterPump t(NO_RETRY);
+    *t.answer = 400;
+    auto frame = commands({{1, {1.0, 2.0}}, {2, {5.0, 6.0}}});
+    ASSERT_NIL(t.sink->write(frame));
+    EXPECT_EQ(t.bodies().size(), 2);
+    EXPECT_EQ(t.sink->take_warning().message, "Dropped commands");
+}
+
+/// @brief it should show a dropped command before a command that waits on another
+/// endpoint.
+TEST(HTTPWriteTask, WarnsOfReplacedCommandBeforeWaitingCommand) {
+    auto refuses_first = post_route("/api/a", 400);
+    refuses_first.remaining_failures = 1;
+    testutil::Server server({.routes = {refuses_first, post_route("/api/b", 503)}});
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(
+        write_config({endpoint("POST", "/api/a", 1), endpoint("POST", "/api/b", 2)}),
+        server.base_url(),
+        RetryConfig{.initial_wait = 30 * x::telem::SECOND}
+    );
+    auto frame = commands({{1, {1.0, 2.0}}, {2, {3.0, 4.0}}});
+    ASSERT_NIL(sink->write(frame));
+    EXPECT_EQ(sink->held_warning().message, "Retrying command");
+    EXPECT_EQ(sink->take_warning().message, "Dropped command");
+}
+
+/// @brief it should not retry when each endpoint refuses its command.
 TEST(HTTPWriteTask, AllCriticalNoRetry) {
     testutil::Server server(
         testutil::ServerConfig{
