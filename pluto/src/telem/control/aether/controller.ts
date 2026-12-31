@@ -112,10 +112,13 @@ export type StartWait = () => () => TimeSpan;
 const defaultStartWait: StartWait = () => {
   const wall = TimeStamp.now();
   const monotonic = performance.now();
-  return () =>
-    TimeSpan.milliseconds(
-      Math.max(performance.now() - monotonic, TimeStamp.now().span(wall).milliseconds),
+  return () => {
+    // Not TimeStamp.span, which has no sign: a clock set back would age a new command.
+    const onWall = new TimeSpan(TimeStamp.now().valueOf() - wall.valueOf());
+    return TimeSpan.milliseconds(
+      Math.max(performance.now() - monotonic, onWall.milliseconds),
     );
+  };
 };
 
 export interface CommandOptions {

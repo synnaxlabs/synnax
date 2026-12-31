@@ -662,15 +662,12 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       expect(write).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ["only the wall clock moves", TimeSpan.minutes(1), TimeSpan.ZERO],
-      ["the wall clock is set back", TimeSpan.hours(-1), TimeSpan.seconds(6)],
-    ])(
-      "should drop an old command by the real clocks when %s",
-      async (_, wall, monotonic) => {
+    describe("by the real clocks", () => {
+      /** Mounts a controller that loses its stream when the clocks move. */
+      const setupMoved = async (wall: TimeSpan, monotonic: TimeSpan) => {
         const wallNow = TimeStamp.now.bind(TimeStamp);
         const monotonicNow = performance.now.bind(performance);
-        const { openWriter, write } = countWriters(
+        const { openWriter } = countWriters(
           vi.fn().mockImplementationOnce(() => {
             const spies = [
               vi.spyOn(TimeStamp, "now").mockImplementation(() => wallNow().add(wall)),
@@ -682,17 +679,34 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
             throw new StreamClosed();
           }),
         );
-        const { command, statuses } = await setupHeld(openWriter);
+        return await setupHeld(openWriter);
+      };
+
+      it.each([
+        ["only the wall clock moves", TimeSpan.minutes(1), TimeSpan.ZERO],
+        ["the wall clock is set back", TimeSpan.hours(-1), TimeSpan.seconds(6)],
+      ])("should drop an old command when %s", async (_, wall, monotonic) => {
+        const { command, statuses, stored } = await setupMoved(wall, monotonic);
         command.set(1);
         await expect
           .poll(statuses)
           .toEqual([text("Command not sent", expect.any(String))]);
-        expect(write).toHaveBeenCalledOnce();
-      },
-    );
+        expect(await stored()).toEqual([]);
+      });
+
+      it("should send a new command when the wall clock is set back", async () => {
+        const { command, statuses, stored } = await setupMoved(
+          TimeSpan.hours(-1),
+          TimeSpan.ZERO,
+        );
+        command.set(1);
+        await expect.poll(stored).toEqual([1]);
+        expect(statuses()).toEqual([]);
+      });
+    });
 
     describe("while it looks up the unit of its channel", () => {
-      /** Mounts a command in bar on a psi channel, whose next lookup takes 6 seconds. */
+      /** Mounts a command in bar on a psi channel. Its next lookup takes 6 seconds. */
       const setupSlowLookup = async () => {
         const { startWait, advance } = manualWait();
         const ch = await client.channels.create({
