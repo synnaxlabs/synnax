@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type dimensions, xy } from "@synnaxlabs/x";
+import {
+  box,
+  type destructor,
+  type dimensions,
+  type direction,
+  xy,
+} from "@synnaxlabs/x";
 import {
   type PointerEventHandler,
   type RefCallback,
@@ -24,6 +30,10 @@ import { table } from "@/table/aether";
 import { Canvas } from "@/vis/canvas";
 
 type State = z.infer<typeof table.Table.stateZ>;
+type Methods = Aether.UseLifecycleReturn<
+  typeof table.Table.stateZ,
+  typeof table.Table.methodsZ
+>["methods"];
 
 /**
  * The space in px between the cells and each of these edges of the container. It is
@@ -35,10 +45,7 @@ export interface FreeSpace {
   bottom: number;
 }
 
-export interface UseSurfaceProps extends Pick<
-  State,
-  "visible" | "rows" | "columns" | "hidden"
-> {
+export interface UseSurfaceProps extends Pick<State, "visible" | "rows" | "columns"> {
   /** Centers the cells in the container, on each axis where they fit. */
   centered: boolean;
   /** The size of the cells, without the strips with the letters and the numbers. */
@@ -49,13 +56,27 @@ export interface UseSurfaceProps extends Pick<
   onFreeSpaceChange?: (space: FreeSpace) => void;
 }
 
+/** How far a table is scrolled, for the few parts that follow each step of it. */
+export interface ScrollSource {
+  subscribe: (listener: () => void) => destructor.Destructor;
+  get: () => xy.XY;
+}
+
 export interface UseSurfaceReturn {
   /** The path of the table in the worker, for the cells below it. */
   path: readonly string[];
   /** Goes on the element that the canvas covers. */
   canvasRef: RefCallback<HTMLElement>;
+  /** The size of the container, or zero before it is measured. */
+  view: dimensions.Dimensions;
   /** Where the table starts in its container. */
   offset: xy.XY;
+  /** Whether the table is scrolled past its first cells, on each axis. */
+  scrolled: Record<direction.Direction, boolean>;
+  scroll: ScrollSource;
+  send: Aether.UseLifecycleReturn<typeof table.Table.stateZ>["setState"];
+  /** Asks the worker for the values that cells draw, by the key of the cell. */
+  requestTexts: Methods["texts"];
   /** Goes on the element that scrolls the table. */
   onScroll: UIEventHandler<HTMLElement>;
   /** Goes on the table, which holds its place until the press ends. */
@@ -71,19 +92,18 @@ export const useSurface = ({
   visible,
   rows,
   columns,
-  hidden,
   centered,
   size,
   inset,
   onFreeSpaceChange,
 }: UseSurfaceProps): UseSurfaceReturn => {
-  const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
+  const { path, setState, methods, subscribe, getSnapshot } = Aether.useLifecycle({
     type: table.Table.TYPE,
     schema: table.Table.stateZ,
+    methods: table.Table.methodsZ,
     initialState: { region: box.ZERO, visible, rows, columns },
   });
   useEffect(() => setState((s) => ({ ...s, visible })), [visible]);
-  useEffect(() => setState((s) => ({ ...s, hidden })), [hidden]);
   // Each cell sends its row and column in a layout effect, so their sizes go with it.
   useLayoutEffect(() => setState((s) => ({ ...s, rows, columns })), [rows, columns]);
 
@@ -116,9 +136,15 @@ export const useSurface = ({
   const { x, y } = offset;
   // The canvas moves the whole table, so a new offset renders no cell again.
   useLayoutEffect(
-    () => setState((s) => ({ ...s, offset: { x: x + inset, y: y + inset } })),
+    () => setState((s) => ({ ...s, inset, offset: { x: x + inset, y: y + inset } })),
     [x, y, inset],
   );
+  const isPast = (dir: direction.Direction) => (): boolean =>
+    getSnapshot().scroll[dir] > offset[dir];
+  const scrolled = {
+    x: useSyncExternalStore(subscribe, isPast("x")),
+    y: useSyncExternalStore(subscribe, isPast("y")),
+  };
 
   const top = y + inset;
   const right = width - x - inset - size.width;
@@ -131,9 +157,25 @@ export const useSurface = ({
   return {
     path,
     canvasRef,
+    view: { width, height },
     offset,
+    scroll: { subscribe, get: () => getSnapshot().scroll },
+    scrolled,
+    send: setState,
+    requestTexts: methods.texts,
     onScroll: ({ currentTarget: { scrollLeft, scrollTop } }) =>
       setState((s) => ({ ...s, scroll: { x: scrollLeft, y: scrollTop } })),
     onPointerDown: handlePointerDown,
   };
+};
+
+export interface UseShownProps extends Pick<State, "hidden" | "frozen"> {
+  send: UseSurfaceReturn["send"];
+}
+
+/** Tells the worker which cells of a table hide, and which ones stay in view. */
+export const useShown = ({ send, hidden, frozen }: UseShownProps): void => {
+  useEffect(() => send((s) => ({ ...s, hidden })), [send, hidden]);
+  const { x, y } = frozen;
+  useLayoutEffect(() => send((s) => ({ ...s, frozen: { x, y } })), [send, x, y]);
 };

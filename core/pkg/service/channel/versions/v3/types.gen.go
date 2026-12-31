@@ -36,9 +36,6 @@ type LocalKey = v2.LocalKey
 // and no invisible character. A name is unique in its group.
 type Name = v2.Name
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v2.CommandStatePair
-
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
 type Tombstone = v2.Tombstone
@@ -56,6 +53,9 @@ type PendingDrop = v2.PendingDrop
 // storage holds no sample of the key, no copy to extra is left to do, and no channel of
 // users has a record.
 type RetiredClock = v2.RetiredClock
+
+// UnitKey is the number of a unit in the units of its channel.
+type UnitKey uint16
 
 // Channel is a channel as the Core stores it. This type is used internally by the
 // server; clients should use APIChannel instead.
@@ -75,6 +75,14 @@ type Channel struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the channel. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Unit is the entry of units that new samples are in and that reads return.
+	Unit UnitKey `json:"unit" msgpack:"unit"`
+	// Units is the text of each unit that the channel has had, such as psi. The Core
+	// never deletes an entry, because stored samples point at it. Key 0 is for the
+	// samples from before the channel had a unit, and has no entry until a person
+	// labels them. Samples whose unit a repair lost have key 65535, which never has an
+	// entry.
+	Units map[UnitKey]string `json:"units" msgpack:"units"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -130,6 +138,9 @@ type Where struct {
 	// devices. Tasks the caller cannot retrieve count. A device the caller cannot
 	// retrieve matches no channel.
 	Devices []resource.ID `json:"devices,omitzero" msgpack:"devices,omitempty"`
+	// Global matches the channels in no project, or the channels in a project when
+	// false.
+	Global *bool `json:"global,omitzero" msgpack:"global,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

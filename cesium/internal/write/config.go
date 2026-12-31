@@ -173,6 +173,15 @@ type WriterConfig struct {
 	//
 	// [REQUIRED]
 	Types map[channel.Key]telem.DataType
+	// Units sets the key of the unit of each key that the writer writes. A key missing
+	// from Units has no unit, and keys that the writer does not write are ignored, as
+	// is a clock, whose stamps have none. A key may hold segments of another unit: the
+	// writer starts a new segment in its own, and older segments keep theirs. The
+	// writer sets telem.Series.Unit of each series that it returns, and never reads it.
+	// Cesium never reads the meaning of a unit.
+	//
+	// [OPTIONAL]
+	Units map[channel.Key]uint16
 	// Holder names the writer in the HeldError of a refusal that reaches its time
 	// range. Cesium copies it into the refusal and never reads it.
 	//
@@ -241,6 +250,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Groups = override.Slice(c.Groups, other.Groups)
 	c.Channels = override.Slice(c.Channels, other.Channels)
 	c.Types = override.If(c.Types, other.Types, len(other.Types) > 0)
+	c.Units = override.If(c.Units, other.Units, len(other.Units) > 0)
 	c.Clock = override.Numeric(c.Clock, other.Clock)
 	c.SyncClock = override.Nil(c.SyncClock, other.SyncClock)
 	c.Bounded = c.Bounded || other.Bounded
@@ -290,6 +300,7 @@ func (ws *Writers) OpenWriter(
 	if err = w.adapt(ctx, cfg); err != nil {
 		return nil, err
 	}
+	w.indexGroups()
 	return w, nil
 }
 

@@ -25,7 +25,7 @@ export interface Modal {
   zoom: () => Promise<void>;
   /**
    * focusEditor clicks the expression editor once it loads and waits for it to take
-   * focus. Keys typed before then fire the Console's single-key shortcuts.
+   * focus. Keys typed before then are lost.
    */
   focusEditor: () => Promise<void>;
   /** blurEditor drops editor focus at once, so no caret blinks through a hold. */

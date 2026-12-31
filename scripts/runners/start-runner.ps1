@@ -28,7 +28,14 @@ $imdsToken = Invoke-RestMethod -Uri "$imds/api/token" -Method Put `
     -Headers @{ 'X-aws-ec2-metadata-token-ttl-seconds' = '21600' }
 $instance = Invoke-RestMethod -Uri "$imds/meta-data/instance-id" `
     -Headers @{ 'X-aws-ec2-metadata-token' = $imdsToken }
-$name = "$Prefix-$($instance.Substring(0, 6))"
+Set-Location $PSScriptRoot
+$name = "$Prefix-$instance"
+# A runner that registered with 6 characters of the instance ID keeps that name, so its
+# telemetry goes on. The agent keeps the last name for when the config is gone.
+$short = "$Prefix-$($instance.Substring(0, 6))"
+$lines = '.runner', '.runner_migrated', 'C:\runner-telemetry\runner_name.txt' |
+    Where-Object { Test-Path $_ } | ForEach-Object { Get-Content $_ }
+if (@($lines) -match "(^|`")$short(`"|$)") { $name = $short }
 $api = "https://api.github.com/repos/$repo/actions/runners"
 $headers = @{ Authorization = "token $pat"; Accept = 'application/vnd.github+json' }
 $listing = Invoke-RestMethod -Headers $headers -Uri "$api`?name=$name"
@@ -54,7 +61,6 @@ if (Get-ScheduledTask -TaskName 'NVMeScratch' -ErrorAction Ignore) {
     }
 }
 
-Set-Location $PSScriptRoot
 if (((Test-Path '.runner') -or (Test-Path '.runner_migrated')) -and $listed -gt 0) {
     # Sets the pool's labels in place, which a new registration would do but would
     # strand a job GitHub bound to this one. GitHub sets the default labels itself.

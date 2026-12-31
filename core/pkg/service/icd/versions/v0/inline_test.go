@@ -69,7 +69,13 @@ var _ = Describe("LiftMessage", func() {
 		if index {
 			indexKey = old.Key
 		}
-		msg, read := v0.LiftMessage([]v0.InlineField{old}, indexKey, found, "e", note)
+		msg, read, _ := v0.LiftMessage(
+			[]v0.InlineField{old},
+			indexKey,
+			found,
+			"e",
+			note,
+		)
 		return jsonFields(msg)[0], read
 	}
 
@@ -92,7 +98,7 @@ var _ = Describe("LiftMessage", func() {
 	)
 
 	It("Should return an unnamed message that its read reads", func() {
-		msg, read := v0.LiftMessage(
+		msg, read, _ := v0.LiftMessage(
 			[]v0.InlineField{inlineField(telem.Float64T)}, "", found, "e", note,
 		)
 		Expect(msg.Name).To(BeEmpty())
@@ -331,10 +337,11 @@ var _ = Describe("LiftMessage", func() {
 		Expect(changes).To(BeEmpty())
 	})
 
-	It("Should keep a disabled field in the message without a binding", func() {
+	It("Should return the binding of a disabled field apart from the read", func() {
+		found = map[channel.Key]v0.Channel{7: {Name: "level"}}
 		disabled := inlineField(telem.Float64T)
 		disabled.Key, disabled.Name, disabled.Disabled = "f2", "spare", true
-		msg, read := v0.LiftMessage(
+		msg, read, off := v0.LiftMessage(
 			[]v0.InlineField{inlineField(telem.Float64T), disabled},
 			"",
 			found,
@@ -344,7 +351,22 @@ var _ = Describe("LiftMessage", func() {
 		Expect(jsonFields(msg)).To(HaveLen(2))
 		Expect(read.Bindings).To(HaveLen(1))
 		Expect(read.Bindings[0].Field).To(Equal(jsonFields(msg)[0].Base().Key))
+		Expect(off).To(Equal([]v0.ReadBinding{
+			{Field: jsonFields(msg)[1].Base().Key, Channel: disabled.Channel},
+		}))
 	})
+
+	It("Should return no binding for a disabled field whose channel does not exist",
+		func() {
+			disabled := inlineField(telem.Float64T)
+			disabled.Disabled, disabled.Channel = true, 99
+			_, read, off := v0.LiftMessage(
+				[]v0.InlineField{disabled}, "", found, "e", note,
+			)
+			Expect(read.Bindings).To(BeEmpty())
+			Expect(off).To(BeEmpty())
+		},
+	)
 
 	It("Should name the fields of a message apart from each other", func() {
 		inline := make([]v0.InlineField, 3)
@@ -352,7 +374,7 @@ var _ = Describe("LiftMessage", func() {
 			inline[i] = inlineField(telem.Float64T)
 			inline[i].Name, inline[i].Pointer = f[0], f[1]
 		}
-		msg, _ := v0.LiftMessage(inline, "", found, "e", note)
+		msg, _, _ := v0.LiftMessage(inline, "", found, "e", note)
 		names := make([]string, 0, len(inline))
 		for _, f := range jsonFields(msg) {
 			names = append(names, f.Base().Name)
@@ -436,7 +458,7 @@ var _ = Describe("LiftMessage", func() {
 	)
 
 	It("Should drop an index that names no field", func() {
-		_, read := v0.LiftMessage(
+		_, read, _ := v0.LiftMessage(
 			[]v0.InlineField{inlineField(telem.Float64T)}, "gone", found, "e", note,
 		)
 		Expect(read.Index).To(BeNil())

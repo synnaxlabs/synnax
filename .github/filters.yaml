@@ -116,6 +116,8 @@ x_go: &x_go
   - *go
   - alamos/go/**
   - x/go/**
+  # The unit specs read the cases that x_ts shares.
+  - x/testdata/unit/**
 
 cesium: &cesium
   - *alamos_go
@@ -195,6 +197,8 @@ x_ts: &x_ts
   - x/ts/**
   # The data type specs read the widening vectors that x_py shares.
   - x/testdata/telem/**
+  # The unit specs read the cases that x_go shares.
+  - x/testdata/unit/**
 
 alamos_ts: &alamos_ts
   - *ts
@@ -280,12 +284,28 @@ manager_shell:
   - lyra/src/theming/static/theme-*.css
   - manager/src-tauri/**
 
+# Runs the desktop shell job on Windows too: the module, the certificate checks, and
+# the libraries all differ there.
+console_fips:
+  - console/src-tauri/Cargo.lock
+  - console/src-tauri/Cargo.toml
+  - console/src-tauri/build.rs
+  - console/src-tauri/openssl-src/**
+  - console/src-tauri/src/background.rs
+  - console/src-tauri/src/certificate.rs
+  - console/src-tauri/src/crypto.rs
+  - console/src-tauri/src/fips.rs
+  - console/src-tauri/src/tls_proxy.rs
+  - console/src-tauri/tests/fips.rs
+  - vendor/openssl_fips.bzl
+
 desktop_shell:
   - *console
   - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
+  - vendor/openssl_fips.bzl
 
 site_common: &site_common
   - *lyra
@@ -568,6 +588,7 @@ protobuf:
 ci_scripts:
   - *py
   - .agents/skills/**
+  - .github/actions/setup-zstd/**
   - .github/agents/**
   - .github/dependabot.yml
   - .github/filters.yaml
@@ -576,10 +597,16 @@ ci_scripts:
   - .github/workflows/**
   - deploy/preview/**
   - infra/agent-cli/**
+  - infra/agent-runner/*.sh
+  - infra/hitl-stations/**
+  - infra/runner-fleet/*.sh
+  - infra/runner-images/*.ps1
   - integration/scripts/download_artifacts.sh
   - oracle/install.sh
   - scripts/agent/**
   - scripts/common/**
+  - scripts/runners/agent_install.*
+  - scripts/runners/core.ps1
 
 release_notes:
   - scripts/release_notes.py

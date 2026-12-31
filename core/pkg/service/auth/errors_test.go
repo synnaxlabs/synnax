@@ -37,6 +37,21 @@ var _ = Describe("Errors", func() {
 		Entry("Busy", auth.ErrBusy),
 		Entry("Auth", auth.ErrAuth),
 	)
+	DescribeTable("Should keep the wire type of a session that ended for a reason",
+		func(pld errors.Payload) {
+			err := codec.Decode(pld)
+			Expect(err).To(MatchError(auth.ErrInvalidToken))
+			Expect(codec.Encode(err, false)).To(Equal(pld))
+		},
+		Entry("session revoked", errors.Payload{
+			Type: "sy.auth.invalid_token.session_revoked",
+			Data: "session revoked: invalid token: auth error",
+		}),
+		Entry("password changed", errors.Payload{
+			Type: "sy.auth.invalid_token.password_changed",
+			Data: "password changed: invalid token: auth error",
+		}),
+	)
 	It("Should not repeat the sentinel message on each hop", func() {
 		err := errors.Wrap(auth.ErrAccessDenied, "channel 5")
 		Expect(codec.Decode(

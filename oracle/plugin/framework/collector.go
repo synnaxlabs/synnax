@@ -10,6 +10,8 @@
 package framework
 
 import (
+	"slices"
+
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/plugin"
@@ -56,12 +58,7 @@ func (c *Collector) WithSkipFunc(fn SkipFunc) *Collector {
 }
 
 func (c *Collector) findEntry(path string) int {
-	for i, e := range c.entries {
-		if e.Path == path {
-			return i
-		}
-	}
-	return -1
+	return slices.IndexFunc(c.entries, func(e pathEntry) bool { return e.Path == path })
 }
 
 func (c *Collector) Add(typ resolution.Type) error {

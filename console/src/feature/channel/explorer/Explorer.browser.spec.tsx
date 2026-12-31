@@ -32,7 +32,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Synnax } from "@synnaxlabs/pluto";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import {
@@ -43,8 +43,9 @@ import {
   readProgram,
 } from "@/feature/channel/testutil";
 import { Group } from "@/feature/group";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Modals } from "@/platform/modals";
-import { findLastButton } from "@/platform/modals/testutil";
+import { findButton, findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import { createRegistry } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
@@ -52,6 +53,7 @@ import { View } from "@/platform/view";
 import { createTabWrapper } from "@/platform/view/testutil";
 import {
   awaitTextEditingElement,
+  captureBrowserDownloads,
   commitTextEdit,
   createTestClientWithGrants,
   openSubmenu,
@@ -452,6 +454,111 @@ describe("channel explorer", () => {
       await screen.findByText("Select 1 channel");
       for (const item of ["Delete", "Rename", "Move to folder"])
         expect(screen.queryByText(item)).toBeNull();
+    });
+
+    describe("Download data", () => {
+      interface Stored {
+        a: channel.Channel;
+        b: channel.Channel;
+        /** Has no samples that a file can hold. */
+        live: channel.Channel;
+        apart: channel.Channel;
+        folder: group.Group;
+      }
+
+      const createStored = async (): Promise<Stored> => {
+        const folder = await createChannelGroup(client);
+        const dataType = DataType.FLOAT32;
+        const [a, b, live, apart] = await client.channels.create([
+          { name: uniqueName("a"), dataType, group: folder.key },
+          { name: uniqueName("b"), dataType, group: folder.key },
+          { name: uniqueName("live"), dataType, group: folder.key, virtual: true },
+          { name: uniqueName("apart"), dataType },
+        ]);
+        return { a, b, live, apart, folder };
+      };
+
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      /** Picks the item of the group, and expects a file of its channels. */
+      const expectDownload = async (
+        heading: HTMLElement,
+        name: string,
+        selected: number,
+      ): Promise<void> => {
+        const downloads = captureBrowserDownloads();
+        fireEvent.contextMenu(heading);
+        fireEvent.click(await screen.findByText("Download data"));
+        await findDownloadDialog();
+        await screen.findByText(`${selected} selected`);
+        const button = findButton("Download");
+        await waitFor(() =>
+          expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+        );
+        fireEvent.click(button);
+        await waitFor(() => expect(downloads.anchors).toHaveLength(1));
+        expect(downloads.anchors[0].download).toBe(`${name}.csv`);
+      };
+
+      it("should download the channels of a folder", async () => {
+        const { a, b, live, apart, folder } = await createStored();
+        await renderExplorer(await createViewOf("folder", [a, b, live, apart]));
+        await expectDownload(await findHeading(folder.name, 3), folder.name, 2);
+      });
+
+      it("should download the channels of a device", async () => {
+        const { a, b, live, apart } = await createStored();
+        const { device } = await createRead([
+          [a, "AIN0"],
+          [b, "AIN1"],
+          [live, "AIN2"],
+        ]);
+        await renderExplorer(await createViewOf("device", [a, b, live, apart]));
+        await expectDownload(await findHeading(device.name, 3), device.name, 2);
+      });
+
+      it("should download the channels of a task", async () => {
+        const { a, b, live, apart } = await createStored();
+        const { tsk } = await createRead([
+          [a, "AIN0"],
+          [b, "AIN1"],
+          [live, "AIN2"],
+        ]);
+        await renderExplorer(await createViewOf("task", [a, b, live, apart]));
+        await expectDownload(await findHeading(tsk.name, 3), tsk.name, 2);
+      });
+
+      it("should count the channels of a group that has no name of its own", async () => {
+        const { a, apart } = await createStored();
+        await renderExplorer(await createViewOf("folder", [a, apart]));
+        await expectDownload(await findHeading("No folder", 1), "1 channel", 1);
+      });
+
+      it("should download only the channels that a search leaves in the group", async () => {
+        const { a, b, folder } = await createStored();
+        await renderExplorer(await createViewOf("folder", [a, b]));
+        await findHeading(folder.name, 2);
+        search(a.name);
+        await expectDownload(await findHeading(folder.name, 1), folder.name, 1);
+      });
+
+      it("should download the channels of a closed group", async () => {
+        const { a, b, folder } = await createStored();
+        await renderExplorer(await createViewOf("folder", [a, b]));
+        fireEvent.click(await findHeading(folder.name, 2));
+        await waitFor(() => expect(listed()).toEqual([]));
+        await expectDownload(await findHeading(folder.name, 2), folder.name, 2);
+      });
+
+      it("should leave the item out when a file can hold none of the channels", async () => {
+        const { live, folder } = await createStored();
+        await renderExplorer(await createViewOf("folder", [live]));
+        fireEvent.contextMenu(await findHeading(folder.name, 1));
+        await screen.findByText("Select 1 channel");
+        expect(screen.queryByText("Download data")).toBeNull();
+      });
     });
   });
 
@@ -879,7 +986,7 @@ describe("channel explorer", () => {
       const { release, sent } = holdRequests(viewer, "/group/retrieve");
       await renderExplorer(shown, { viewer });
       await waitFor(() => expect(sent()).toBeGreaterThan(0));
-      expect(screen.queryByText("Deleted group")).toBeNull();
+      expect(screen.queryByText("Deleted folder")).toBeNull();
       release();
       expect(await screen.findByText(inner.name)).toBeTruthy();
     });
@@ -894,8 +1001,8 @@ describe("channel explorer", () => {
       // unreachable.
       failRequests(viewer, "/group/retrieve", new Unreachable());
       await renderExplorer(shown, { viewer });
-      expect(await screen.findByText("Unavailable group")).toBeTruthy();
-      expect(screen.queryByText("Deleted group")).toBeNull();
+      expect(await screen.findByText("Unavailable folder")).toBeTruthy();
+      expect(screen.queryByText("Deleted folder")).toBeNull();
     });
 
     it("should say that no channels match a filter of a deleted group, and clear it", async () => {
@@ -904,10 +1011,10 @@ describe("channel explorer", () => {
       const shown = await createView("folder", { within: [gone.key] });
       await client.groups.delete(gone.key);
       await renderExplorer(shown);
-      expect(await screen.findByText("Deleted group")).toBeTruthy();
+      expect(await screen.findByText("Deleted folder")).toBeTruthy();
       await screen.findByText("No channels match the filter");
       fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-      await waitFor(() => expect(screen.queryByText("Deleted group")).toBeNull());
+      await waitFor(() => expect(screen.queryByText("Deleted folder")).toBeNull());
       await waitFor(() => expect(screen.queryByText(/^No channels/)).toBeNull());
       await waitFor(async () => {
         const stored = await createTestClient().views.retrieve(shown.key);
@@ -919,9 +1026,9 @@ describe("channel explorer", () => {
       const { outer, zulu, alpha } = await createGrouped();
       await renderExplorer(await createView("none"));
       fireEvent.click(await screen.findByRole("button", { name: "Filter" }));
-      fireEvent.click(await screen.findByRole("menuitem", { name: "Group" }));
-      const picker = await screen.findByRole("dialog", { name: "Groups" });
-      fireEvent.change(within(picker).getByPlaceholderText("Search groups..."), {
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Folder" }));
+      const picker = await screen.findByRole("dialog", { name: "Folders" });
+      fireEvent.change(within(picker).getByPlaceholderText("Search folders..."), {
         target: { value: outer.name },
       });
       fireEvent.click(await within(picker).findByText(outer.name));

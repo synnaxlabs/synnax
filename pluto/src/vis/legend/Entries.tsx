@@ -28,6 +28,12 @@ import {
 
 import { CSS } from "@/css";
 
+/** The class of the element of each entry. */
+export const ENTRY_CLASS = CSS.B("legend-entry");
+
+/** @returns the key of the entry that an element of {@link ENTRY_CLASS} shows. */
+export const entryKeyOf = ({ dataset }: HTMLElement): string => dataset.menuKey ?? "";
+
 export interface EntryData {
   /** The color of the swatch. An entry with no color has no swatch. */
   color?: color.Crude;
@@ -154,7 +160,7 @@ const Entry = ({
     <Flex.Box
       align="center"
       className={CSS.cls(
-        CSS.B("legend-entry"),
+        ENTRY_CLASS,
         faded && CSS.BM("legend-entry", "faded"),
         Menu.CONTEXT_TARGET,
         className,

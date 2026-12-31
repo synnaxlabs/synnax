@@ -11,6 +11,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import type { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -20,6 +21,7 @@ import {
   WRAP_WIDTH_DRAG_SCALE,
 } from "@/schematic/node/common/label/Label";
 import { useNamed } from "@/schematic/node/common/label/name";
+import { Text } from "@/text";
 
 interface FormProps {
   path: deep.Path<Config>;
@@ -84,20 +86,17 @@ export const TextField = ({
   );
 };
 
+const StyleFields = ({ path }: Pick<Text.FormFieldsProps, "path">): ReactElement => (
+  <Text.FormFields path={path} fallback={Theming.use().colors.text} />
+);
+
 export const Form = ({ path, omit = [], multiline }: FormProps): ReactElement => (
   <Flex.Box x align="stretch">
     <NameField />
     <TextField path={path.text} multiline={multiline} />
     {!omit.includes("hidden") && <ShowField path={path.hidden} />}
     {!omit.includes("maxInlineSize") && <WrapWidthField path={path.maxInlineSize} />}
-    <Base.Field
-      visible={!omit.includes("level")}
-      path={path.level}
-      label="Size"
-      padHelpText={false}
-    >
-      {({ value, onChange }) => <Select.Text.Level value={value} onChange={onChange} />}
-    </Base.Field>
+    {!omit.includes("textStyle") && <StyleFields path={path} />}
     <Base.Field
       visible={!omit.includes("align")}
       path={path.align}

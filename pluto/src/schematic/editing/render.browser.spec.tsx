@@ -24,6 +24,7 @@ import {
   type NewEdge,
   type NewNode,
   part,
+  pinchOut,
   pipe,
   port,
   press,
@@ -213,10 +214,16 @@ describe("Schematic editing", () => {
 
     it.each(SIZES)("should change no symbol to zoom among %d pairs", async (count) => {
       await renderSchematic(...pairs(count));
+      const before = viewOf();
+      // A pause in a zoom gives each symbol the new zoom. The clock stands still, so a
+      // slow machine makes no pause.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      onTestFinished(() => void vi.useRealTimers());
       const { changed, elements, reads } = await workOf(async () => {
-        await zoomOut({ x: 480, y: 580 }, 20);
+        await pinchOut({ x: 480, y: 580 }, 20);
         await step("pointermove", { x: 481, y: 580 }, 0);
       });
+      expect(viewOf()).not.toEqual(before);
       expect(changed).toEqual([]);
       expect(elements).toBeLessThanOrEqual(4);
       expect(reads).toBeLessThanOrEqual(4);

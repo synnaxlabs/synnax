@@ -11,6 +11,12 @@
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <string>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include "gtest/gtest.h"
 
@@ -65,7 +71,7 @@ private:
 
     void create_large_file() const {
         std::ofstream file(large_file, std::ios::binary);
-        // Create a file larger than the buffer size (1024 bytes)
+        // Create a file larger than the buffer size (4096 bytes)
         for (int i = 0; i < 200; i++) {
             file
                 << "Line " << i
@@ -108,7 +114,7 @@ TEST_F(FSTest, ReadLargeFile) {
     ASSERT_FALSE(content.empty());
     ASSERT_NE(content.find("Line 0:"), std::string::npos);
     ASSERT_NE(content.find("Line 199:"), std::string::npos);
-    ASSERT_GT(content.size(), 1024);
+    ASSERT_GT(content.size(), 4096);
 }
 
 /// @brief it should return a NOT_FOUND error for a non-existent file.
@@ -200,11 +206,11 @@ TEST_F(FSTest, ReadFileWithNewlines) {
 TEST_F(FSTest, ReadFileExactBufferSize) {
     std::string exact_buffer_file = test_dir + "/exact_buffer.txt";
     std::ofstream file(exact_buffer_file, std::ios::binary);
-    std::string data(1024, 'A');
+    std::string data(4096, 'A');
     file << data;
     file.close();
     auto content = ASSERT_NIL_P(read_file(exact_buffer_file));
-    ASSERT_EQ(content.size(), 1024);
+    ASSERT_EQ(content.size(), 4096);
     ASSERT_EQ(content, data);
 }
 
@@ -212,11 +218,88 @@ TEST_F(FSTest, ReadFileExactBufferSize) {
 TEST_F(FSTest, ReadFileOneByteOverBuffer) {
     std::string over_buffer_file = test_dir + "/over_buffer.txt";
     std::ofstream file(over_buffer_file, std::ios::binary);
-    std::string data(1025, 'B');
+    std::string data(4097, 'B');
     file << data;
     file.close();
     auto content = ASSERT_NIL_P(read_file(over_buffer_file));
-    ASSERT_EQ(content.size(), 1025);
+    ASSERT_EQ(content.size(), 4097);
     ASSERT_EQ(content, data);
 }
+
+/// @brief it should read a file of the largest size.
+TEST_F(FSTest, ReadsFileAtTheLimit) {
+    std::filesystem::resize_file(empty_file, MAX_READ_SIZE);
+    const auto content = ASSERT_NIL_P(read_file(empty_file));
+    ASSERT_EQ(content.size(), MAX_READ_SIZE);
+}
+
+/// @brief it should refuse a file one byte over the largest size, and return no data.
+TEST_F(FSTest, RefusesFileOverTheLimit) {
+    std::filesystem::resize_file(empty_file, MAX_READ_SIZE + 1);
+    const auto [content, err] = read_file(empty_file);
+    ASSERT_OCCURRED_AS(err, READ_ERROR);
+    ASSERT_EQ(err.data(), "the file " + empty_file + " is larger than 16 MiB");
+    ASSERT_TRUE(content.empty());
+}
+
+/// @brief it should refuse a folder.
+TEST_F(FSTest, RefusesFolder) {
+    const auto [content, err] = read_file(test_dir);
+#ifdef _WIN32
+    // Windows does not open a folder as a file.
+    ASSERT_OCCURRED_AS(err, NOT_FOUND);
+#else
+    ASSERT_OCCURRED_AS(err, INVALID_PATH);
+    ASSERT_EQ(err.data(), "the path " + test_dir + " is not a regular file");
+#endif
+    ASSERT_TRUE(content.empty());
+}
+
+#ifdef _WIN32
+/// @brief it should refuse a device.
+TEST_F(FSTest, RefusesDevice) {
+    ASSERT_OCCURRED_AS_P(read_file("NUL"), INVALID_PATH);
+}
+#else
+/// @brief ends the process when a read of a special file blocks or never ends.
+class FSSpecialFileTest : public FSTest {
+protected:
+    void SetUp() override {
+        FSTest::SetUp();
+        alarm(5);
+    }
+
+    void TearDown() override {
+        alarm(0);
+        FSTest::TearDown();
+    }
+};
+
+/// @brief it should refuse a device that never ends.
+TEST_F(FSSpecialFileTest, RefusesDevice) {
+    ASSERT_OCCURRED_AS_P(read_file("/dev/zero"), INVALID_PATH);
+}
+
+/// @brief it should refuse a FIFO with no writer, and not wait for one.
+TEST_F(FSSpecialFileTest, RefusesFIFO) {
+    const auto path = test_dir + "/fifo";
+    ASSERT_EQ(mkfifo(path.c_str(), 0600), 0);
+    ASSERT_OCCURRED_AS_P(read_file(path), INVALID_PATH);
+}
+
+/// @brief it should refuse a link to a device.
+TEST_F(FSSpecialFileTest, RefusesLinkToDevice) {
+    const auto path = test_dir + "/link";
+    std::filesystem::create_symlink("/dev/zero", path);
+    ASSERT_OCCURRED_AS_P(read_file(path), INVALID_PATH);
+}
+
+/// @brief it should read the file at the end of a chain of links.
+TEST_F(FSTest, ReadsLinkToFile) {
+    std::filesystem::create_symlink(test_file, test_dir + "/first");
+    std::filesystem::create_symlink("first", test_dir + "/second");
+    const auto content = ASSERT_NIL_P(read_file(test_dir + "/second"));
+    ASSERT_EQ(content, ASSERT_NIL_P(read_file(test_file)));
+}
+#endif
 }

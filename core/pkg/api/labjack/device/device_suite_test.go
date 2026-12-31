@@ -42,6 +42,7 @@ var (
 	create   freighter.UnaryHandler[apidevice.CreateRequest, apidevice.CreateResponse]
 	update   freighter.UnaryHandler[apidevice.DispatchRequest, apidevice.DispatchResponse]
 	del      freighter.UnaryHandler[apidevice.DeleteRequest, struct{}]
+	replace  freighter.UnaryHandler[apidevice.ReplaceRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apidevice.RetrieveRequest,
 		apidevice.RetrieveResponse,
@@ -61,5 +62,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	update = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
+	replace = bind.Write(binder, apiSvc.Replace)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })

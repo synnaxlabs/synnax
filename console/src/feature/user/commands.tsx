@@ -15,6 +15,7 @@ import { User as PlatformUser } from "@/platform/user";
 const RegisterCommand = Command.create({
   key: "user_register",
   name: "Register user",
+  aliases: ["add", "create", "account"],
   icon: <User.CreateIcon />,
   useOnSelect: PlatformUser.useRegisterModal,
   useVisible: PlatformUser.useRegisterGranted,

@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xio "github.com/synnaxlabs/x/io"
@@ -229,12 +230,15 @@ func (s *Service) readServiceConfig(
 			gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
 			readSamplesMigration,
 		},
-		SetEntryKey:     (*ReadConfig).SetKey,
-		PatchEntry:      (*ReadConfig).Patch,
-		HashEntry:       (*ReadConfig).HashContent,
-		HashReferences:  s.scales.HashReferences(scaledInputs),
-		CheckReferences: s.scales.CheckReferences(scaledInputs),
-		HashedTables:    scale.HashedTables(),
+		SetEntryKey: (*ReadConfig).SetKey,
+		PatchEntry:  (*ReadConfig).Patch,
+		HashEntry:   (*ReadConfig).HashContent,
+		HashReferences: s.hashReferences(
+			func(c *ReadConfig) *device.Key { return c.Device },
+			scaledInputs,
+		),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledInputs),
+		HashedTables: hashedTables(),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
@@ -248,6 +252,7 @@ func (s *Service) readServiceConfig(
 			return s.reconcileRead(ctx, tx, cfg.Instrumentation, c)
 		},
 		ValidateEntry: validateRead,
+		ValidateSave:  (*ReadConfig).ValidateSave,
 	}
 }
 
@@ -347,13 +352,25 @@ func (s *Service) writeServiceConfig(
 			v4.WriteMigration,
 			gorp.DanglingMigration("v63_labjack_write_dangling_devices"),
 		},
-		SetEntryKey:     (*WriteConfig).SetKey,
-		PatchEntry:      (*WriteConfig).Patch,
-		HashEntry:       (*WriteConfig).HashContent,
-		HashReferences:  s.scales.HashReferences(scaledOutputs),
-		CheckReferences: s.scales.CheckReferences(scaledOutputs),
-		HashedTables:    scale.HashedTables(),
-		ValidateEntry:   (*WriteConfig).Validate,
+		SetEntryKey: (*WriteConfig).SetKey,
+		PatchEntry:  (*WriteConfig).Patch,
+		HashEntry:   (*WriteConfig).HashContent,
+		HashReferences: s.hashReferences(
+			func(c *WriteConfig) *device.Key { return c.Device },
+			scaledOutputs,
+		),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledOutputs),
+		HashedTables: hashedTables(),
+		ImportEntry: taskversions.ImportReplaced(
+			cfg.Status, cfg.Instrumentation,
+			func(c *WriteConfig) []taskversions.Output { return outputsOf(c.Channels) },
+			func(c *WriteConfig, i int) {
+				b := c.Channels[i].Base()
+				b.Disabled = true
+				c.Channels[i].SetBase(b)
+			},
+		),
+		ValidateEntry: (*WriteConfig).Validate,
 	}
 }
 

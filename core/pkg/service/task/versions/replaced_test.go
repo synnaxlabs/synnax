@@ -10,12 +10,14 @@
 package versions_test
 
 import (
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -125,4 +127,60 @@ var _ = Describe("DisableReplaced", func() {
 		Expect(logs.All()[0].ContextMap()).
 			To(HaveKeyWithValue("task", key.String()))
 	})
+})
+
+var _ = Describe("ImportReplaced", func() {
+	on := []versions.Output{
+		{
+			Name:    "DAC0",
+			Command: 1,
+		},
+		{Name: "FIO1", Command: 2},
+		{Name: "DAC1", Command: 1},
+	}
+	DescribeTable(
+		"The outputs of a file",
+		func(
+			ctx SpecContext, older bool, outputs []versions.Output, disabled []int, told string,
+		) {
+			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+			c := &writeConfig{Outputs: slices.Clone(outputs)}
+			importEntry := versions.ImportReplaced(
+				nil, ins,
+				func(c *writeConfig) []versions.Output { return c.Outputs },
+				func(c *writeConfig, i int) { c.Outputs[i].Disabled = true },
+			)
+			Expect(importEntry(
+				ctx, nil, "Valves", imex.ImportOptions{}, older, c,
+			)).To(Succeed())
+			want := slices.Clone(outputs)
+			for _, i := range disabled {
+				want[i].Disabled = true
+			}
+			Expect(c.Outputs).To(Equal(want))
+			if told == "" {
+				Expect(logs.All()).To(BeEmpty())
+				return
+			}
+			Expect(logs.All()).To(HaveLen(1))
+			Expect(logs.All()[0].Message).
+				To(Equal("Imported a task with some outputs disabled"))
+			Expect(logs.All()[0].ContextMap()).To(SatisfyAll(
+				HaveKeyWithValue("name", "Valves"),
+				HaveKeyWithValue(
+					"description",
+					ContainSubstring("disabled: "+told+". "),
+				),
+			))
+		},
+		Entry(
+			"keep the last of a command in an older file",
+			true,
+			on,
+			[]int{0},
+			"DAC0",
+		),
+		Entry("stay in an older file with no shared command", true, on[:2], nil, ""),
+		Entry("stay in a file of the latest version", false, on, nil, ""),
+	)
 })

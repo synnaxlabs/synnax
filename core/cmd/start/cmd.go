@@ -282,6 +282,9 @@ func GetCoreConfigFromViper(
 	if cfg.taskWorkerCount, err = taskWorkerCountFromViper(); err != nil {
 		return CoreConfig{}, err
 	}
+	if cfg.profilerPort, err = profilerPortFromViper(); err != nil {
+		return CoreConfig{}, err
+	}
 	if cfg.oidcProviders, err = parseOIDCProviders(); err != nil {
 		return CoreConfig{}, err
 	}
@@ -401,6 +404,20 @@ func taskWorkerCountFromViper() (uint8, error) {
 		)
 	}
 	return uint8(taskWorkerCount), nil
+}
+
+// profilerPortFromViper returns the profiler port flag, which must fit in a uint16.
+func profilerPortFromViper() (uint16, error) {
+	port := viper.GetInt(FlagProfilerPort)
+	if port < 0 || port > math.MaxUint16 {
+		return 0, errors.Wrapf(
+			validate.ErrValidation,
+			"--%s must be a port from 0 to %d",
+			FlagProfilerPort,
+			math.MaxUint16,
+		)
+	}
+	return uint16(port), nil
 }
 
 func parseOIDCProviders() ([]oidc.Provider, error) {

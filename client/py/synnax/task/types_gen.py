@@ -11,10 +11,17 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, Self, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    field_validator,
+    model_validator,
+)
 
 from synnax import (
     channel as channel_,
@@ -24,6 +31,7 @@ from synnax import (
     resource,
     status as status_,
 )
+from synnax.exceptions import ValidationError
 from synnax.resource import ID
 from x import filter, telem
 from x.filter import shorthand
@@ -80,16 +88,21 @@ class ChannelSlot(BaseModel):
 
     Attributes:
         path: Is the path of the slot in the task, in the form of the path of a set
-            action: a segment into a list names the key of the entry. The path of a
-            validation error names the position of the entry instead.
-        name: Is the name of the channel that the next deploy creates for the slot.
-            Empty when the slot keeps its channel, or when the task skips it.
-        data_types: Are the data types that a channel of the slot may have.
+            action: a segment into a list names the key of the entry, or its position
+            when the entry has no key, such as a message of an ICD. The path of a
+            validation error always names the position.
+        name: Is the name of the channel that a deploy creates for the slot. A slot that
+            the task skips has the name that it gets once it is enabled. Empty when the
+            slot holds a channel, or when the name is not known yet.
+        data_type: Is the data type of the channel of the slot after the next deploy.
+            Absent when the slot then has no channel.
+        accepts: Holds the data types that a channel of the slot may have.
     """
 
     path: list[str] = Field(default_factory=list)
     name: str = ""
-    data_types: list[telem.DataType] = Field(default_factory=list)
+    data_type: telem.DataType | None = None
+    accepts: list[telem.DataType] = Field(default_factory=list)
 
 
 class KeyedConfig(BaseModel):
@@ -357,7 +370,9 @@ class ReadConfig(PersistConfig):
 
     Attributes:
         sample_rate: Is the per-channel hardware sample rate, in Hertz.
-        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz.
+        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz. It
+            must be at most the sample rate. When only one of the two rates is set, the
+            default of the other one moves to fit it.
     """
 
     sample_rate: telem.Rate = Field(
@@ -370,6 +385,25 @@ class ReadConfig(PersistConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+    @model_validator(mode="after")
+    def _fit_stream_rate(self) -> Self:
+        if self.stream_rate > self.sample_rate:
+            if "stream_rate" not in self.model_fields_set:
+                self.stream_rate = self.sample_rate
+            elif "sample_rate" not in self.model_fields_set:
+                self.sample_rate = self.stream_rate
+        return self
+
+    def validate_save(self) -> None:
+        """Checks the rules that a stored value can break.
+
+        :raises ValidationError: If a field is above the field that bounds it.
+        """
+        if self.stream_rate > self.sample_rate:
+            raise ValidationError(
+                "stream_rate: must be less than or equal to the sample rate"
+            )
 
 
 Where.model_rebuild()

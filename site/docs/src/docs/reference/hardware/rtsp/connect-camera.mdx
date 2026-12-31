@@ -68,7 +68,7 @@ Set these options on the web page of the camera before you connect it:
 from synnax import rtsp
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("rtsp")
+rack = client.racks.retrieve_embedded("rtsp")
 password = client.secrets.create(name="Test stand camera password", value="<password>")
 camera = client.rtsp.cameras.create(
     rtsp.camera.Camera(
@@ -84,7 +84,7 @@ camera = client.rtsp.cameras.create(
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1" });
+const rack = await client.racks.retrieveEmbedded("rtsp");
 const password = await client.secrets.create({
   name: "Test stand camera password",
   source: "stored",
@@ -109,13 +109,12 @@ wrong logins. The read task shows a login that fails.
 
 ## Connection options
 
-| Field       | Default                 | Notes                                                                                                   |
-| ----------- | ----------------------- | ------------------------------------------------------------------------------------------------------- |
-| `address`   |                         | The host and port, with no scheme. An empty port is 554, or 322 with TLS.                               |
-| `rack`      |                         | The key of the rack that connects to the camera.                                                        |
-| `transport` | `{"type": "plaintext"}` | `rtsp://` in plain text, `rtsps://` over TLS.                                                           |
-| `auth`      | `{"type": "none"}`      | No login, or a `username` with an optional `password`, which is a secret key.                           |
-| `reads`     | `[]`                    | The channel of each stream. See [streams](/reference/hardware/rtsp/read-task#create-an-rtsp-read-task). |
+| Field       | Default                 | Notes                                                                         |
+| ----------- | ----------------------- | ----------------------------------------------------------------------------- |
+| `address`   |                         | The host and port, with no scheme. An empty port is 554, or 322 with TLS.     |
+| `rack`      |                         | The key of the rack that connects to the camera.                              |
+| `transport` | `{"type": "plaintext"}` | `rtsp://` in plain text, `rtsps://` over TLS.                                 |
+| `auth`      | `{"type": "none"}`      | No login, or a `username` with an optional `password`, which is a secret key. |
 
 The Core reads video over the RTSP connection itself (TCP), so a firewall needs only the
 RTSP port open.

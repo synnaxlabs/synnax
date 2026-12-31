@@ -51,6 +51,14 @@ var _ = Describe("AddFlags", func() {
 		Expect(flag.Hidden).To(BeTrue())
 	})
 
+	It("Should say in the insecure help that only TLS is off", func() {
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		flag := cmd.Flags().Lookup(start.FlagInsecure)
+		Expect(flag).ToNot(BeNil())
+		Expect(flag.Usage).To(HavePrefix("Turn off TLS. Users still log in."))
+	})
+
 	It("Should add the idempotency TTL flag with its default", func() {
 		cmd := &cobra.Command{}
 		start.AddFlags(cmd)
@@ -517,6 +525,19 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
 			ToNot(HaveOccurred())
 	})
+
+	DescribeTable("Should reject a profiler port that is not a port", func(port int) {
+		viper.Set(start.FlagInsecure, true)
+		viper.Set(start.FlagProfilerPort, port)
+		Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
+			To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("--profiler-port")),
+			))
+	},
+		Entry("negative", -1),
+		Entry("above the highest port", 65536),
+	)
 
 	Describe("Auth methods", func() {
 		validateConfig := func() error {

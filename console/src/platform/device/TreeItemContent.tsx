@@ -32,7 +32,7 @@ export interface TreeItemContentProps extends Omit<Tree.ContentProps, "icon"> {
   /** Shows before the location while the device is open, such as {@link FreePorts}. */
   ports?: ReactElement;
   /** Whether a rename can edit the name in the row. */
-  renamable?: boolean;
+  renameable?: boolean;
 }
 
 /** The row of a device in the resource tree: logo, name, location, and status. */
@@ -45,7 +45,7 @@ export const TreeItemContent = ({
   location,
   locationFormat,
   ports,
-  renamable = false,
+  renameable = false,
   ...rest
 }: TreeItemContentProps): ReactElement => {
   const highlight = Tree.useHighlight();
@@ -59,7 +59,7 @@ export const TreeItemContent = ({
           className={CSS.B("name")}
           allowDoubleClick={false}
           value={resource.name}
-          onChange={renamable}
+          onChange={renameable}
           overflow="fade"
           status={status.keepVariants(deviceStatus?.variant, "disabled")}
           highlight={highlight}

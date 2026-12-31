@@ -1087,6 +1087,13 @@ private:
                 }
             )
             .unwrap();
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                "mod_" + suffix,
+                [](W a, W b) -> W { return std::fmod(a, b); }
+            )
+            .unwrap();
     }
 
     template<typename T>

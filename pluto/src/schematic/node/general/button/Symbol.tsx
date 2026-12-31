@@ -50,7 +50,7 @@ export const Symbol = ({
   // A person styles a button before it has a channel, so its colors show meanwhile.
   const { editable } = Diagram.useContext();
   const text = label.text || name;
-  const report: Problem.Report = {
+  const report = Problem.useReport(nodeKey, {
     name: text,
     stale: [],
     missing: [],
@@ -58,8 +58,7 @@ export const Symbol = ({
     unreadable: [],
     deleted,
     unset,
-  };
-  Problem.useReport(nodeKey, deleted || unset ? report : null);
+  });
   Lens.useReport(nodeKey, {
     control: primitive.isNonZero(commandChannel),
     lost: taken || deleted,

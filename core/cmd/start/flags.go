@@ -69,6 +69,7 @@ const (
 	FlagDiskReserve                  = "disk-reserve"
 	FlagNoCompression                = "no-compression"
 	FlagBackgroundDiskRate           = "background-disk-rate"
+	FlagProfilerPort                 = "profiler-port"
 )
 
 const (
@@ -105,7 +106,7 @@ func AddFlags(cmd *cobra.Command) {
 		FlagInsecure,
 		"i",
 		false,
-		"Disable encryption, authentication, and authorization",
+		"Turn off TLS. Users still log in. Do not use it in production",
 	)
 	cmd.Flags().Bool(
 		FlagFIPS,
@@ -167,6 +168,12 @@ func AddFlags(cmd *cobra.Command) {
 		"Most megabytes a second that the background work on stored telemetry reads: "+
 			"the compression, and the copies that free the space of deleted "+
 			"telemetry. It writes no more than it reads",
+	)
+	cmd.Flags().Uint16(
+		FlagProfilerPort,
+		0,
+		"Port on 127.0.0.1 that serves Go profiles to programs on this computer, "+
+			"with no login. Zero serves none",
 	)
 	cmd.Flags().Bool(
 		FlagStopOnStdinClose,
