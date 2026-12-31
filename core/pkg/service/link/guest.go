@@ -326,6 +326,9 @@ func (s *Service) openSessionOn(
 		return session, nil
 	case errors.Is(err, ErrDown):
 		return openedSession{}, err
+	case errors.Is(err, auth.ErrUserDisabled):
+		return openedSession{}, unsentError("the user of this link is disabled on " +
+			p.link.Load().Name + ", so the call was not sent")
 	case errors.Is(err, auth.ErrAuth):
 		return openedSession{}, unsentError(p.link.Load().Name +
 			" refused the key of this Core, so the call was not sent")

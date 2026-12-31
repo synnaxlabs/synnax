@@ -1265,6 +1265,24 @@ var _ = Describe("Connections", func() {
 			Expect(a.denials.Load()).To(BeEquivalentTo(1))
 		})
 
+		It("Should open again on its own when its user is enabled", func(
+			ctx SpecContext,
+		) {
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			a.guests.fail(auth.ErrUserDisabled)
+			a.token.Store(new("none"))
+			a.line.cut()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown("ended"))
+			b.clock.Advance(waitOf())
+			Eventually(b.statusOf).WithArguments(ctx, key).
+				Should(needRepair("The user of this link is disabled on Core A."))
+			a.guests.fail(nil)
+			b.clock.Advance(waitOf())
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+		})
+
 		It("Should log in once per try when the other Core takes no session", func(
 			ctx SpecContext,
 		) {
@@ -1430,6 +1448,13 @@ var _ = Describe("Connections", func() {
 				nil,
 				needRepair("Core A refused the API key of this link. Give the link a "+
 					"new API key."),
+			),
+			Entry(
+				"when the user of the link is disabled",
+				func() { a.guests.fail(auth.ErrUserDisabled) },
+				nil,
+				needRepair("The user of this link is disabled on Core A. This link "+
+					"opens again on its own when the user is enabled."),
 			),
 			Entry("when the other Core closes the connection before the link is open",
 				func() { a.connecting = cutUpgrade }, nil,

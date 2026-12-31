@@ -536,6 +536,31 @@ describe("Link", () => {
       expect(person.auth.session?.key).not.toEqual(session);
     });
 
+    it("should go on when the user of the link is disabled and enabled again", async () => {
+      const { person, linked } = await open();
+      await call(linked);
+      const session = person.auth.session?.key;
+      const { name } = await client.links.retrieve(key);
+      onTestFinished(async () => await client.users.setDisabled(visitor.key, false));
+      await client.users.setDisabled(visitor.key, true);
+      await vi.waitFor(
+        async () => {
+          const { status } = await client.links.retrieve({ key, includeStatus: true });
+          expect(status?.description).toEqual(
+            `The user of this link is disabled on ${name}. This link opens again on ` +
+              "its own when the user is enabled.",
+          );
+        },
+        { timeout: 20_000 },
+      );
+      await expect(call(linked)).rejects.toThrow(LinkDownError);
+      await client.users.setDisabled(visitor.key, false);
+      await vi.waitFor(async () => await call(linked), { timeout: 30_000 });
+      // Nothing of this ends the login of the person on this Core.
+      await person.auth.renew();
+      expect(person.auth.session?.key).toEqual(session);
+    }, 60_000);
+
     it("should keep the person logged in when the key of the link is deleted", async () => {
       const { person, linked } = await open();
       await call(linked);

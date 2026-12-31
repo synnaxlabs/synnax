@@ -937,7 +937,7 @@ func (w Writer) open(
 			return Session{}, "", err
 		}
 		if disabled {
-			return Session{}, "", errUserDisabled
+			return Session{}, "", ErrUserDisabled
 		}
 	}
 	session := Session{

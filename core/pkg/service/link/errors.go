@@ -124,6 +124,9 @@ func describe(cause error, l Link) (status.Variant, string) {
 	case errors.Is(cause, auth.ErrInvalidCredentials):
 		return status.VariantError, name + " refused the API key of this link. Give " +
 			"the link a new API key."
+	case errors.Is(cause, auth.ErrUserDisabled):
+		return status.VariantError, "The user of this link is disabled on " + name +
+			". This link opens again on its own when the user is enabled."
 	case errors.Is(cause, errNameless):
 		return status.VariantError, "This Core has no name. Name it first."
 	case isUntrusted:
