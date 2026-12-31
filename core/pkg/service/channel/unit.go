@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
@@ -198,23 +199,13 @@ func (s *Service) unitTexts(
 // unitText returns the text of the unitEntry of c, or empty text for none.
 func unitText(c Channel) string { return c.Units[unitEntry(c)] }
 
-// unitEntry returns the entry of c.Units for the new samples of c, or else its
-// firstUnit.
+// unitEntry returns the entry of c.Units for the new samples of c when it has text, or
+// else the first unit of c.
 func unitEntry(c Channel) UnitKey {
 	if c.UnitText() != "" {
 		return c.Unit
 	}
-	return firstUnit(c)
-}
-
-// firstUnit returns the first entry of c.Units with text, or UnlabeledUnit for none.
-func firstUnit(c Channel) UnitKey {
-	for _, key := range slices.Sorted(maps.Keys(c.Units)) {
-		if c.Units[key] != "" {
-			return key
-		}
-	}
-	return UnlabeledUnit
+	return channel.FirstUnit(c.Units)
 }
 
 // LabelUnit returns c with text as the unit of the entry of c.Units with key. It never

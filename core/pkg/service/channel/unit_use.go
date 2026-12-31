@@ -13,24 +13,27 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
 )
 
 // UnitOf returns the key and the text of the unit that a program reads and writes c in:
 // the unit that uses names for it, or else the unit of c, as UnitTexts gives it. A
-// program from before c had a unit ignores the unit, so it gets no text. It reads c in
-// its first unit, since that one says what the numbers already were. A channel with no
-// unit gives UnlabeledUnit and no text.
+// program from before c had a unit ignores the unit, so it gets no text, and the key of
+// the first unit, which says what the numbers already were. A channel with no unit
+// gives
+// UnlabeledUnit and no text.
 func UnitOf(c Channel, uses []UnitUse) (UnitKey, string) {
 	for _, u := range uses {
 		if u.Channel != c.Key() {
 			continue
 		}
-		if text := c.Units[u.Unit]; text != "" {
-			return u.Unit, text
+		text, ok := c.Units[u.Unit]
+		if !ok || (text == "" && u.Unit == UnlabeledUnit) {
+			return channel.FirstUnit(c.Units), ""
 		}
-		return firstUnit(c), ""
+		return u.Unit, text
 	}
 	key := unitEntry(c)
 	return key, c.Units[key]
@@ -38,7 +41,9 @@ func UnitOf(c Channel, uses []UnitUse) (UnitKey, string) {
 
 // IsFirstUnit reports whether key is the first unit of c, or c has none. A program that
 // reads c in its first unit gets the numbers that it got when c had no unit.
-func IsFirstUnit(c Channel, key UnitKey) bool { return key == firstUnit(c) }
+func IsFirstUnit(c Channel, key UnitKey) bool {
+	return key == channel.FirstUnit(c.Units)
+}
 
 // DataTypeIn returns the data type that a program reads and writes c in when it takes c
 // in the unit with key. A whole number does not hold a converted one, so a channel of
