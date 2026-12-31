@@ -21,6 +21,12 @@
   exception: a gray step 6 divider sits above the bar and above the footer, so the side
   list ends on a line. Its hint sits under each pane title, above the values it
   explains, and the footer's leading edge holds only the summary of the picks.
+- A modal is placed once, when it opens, by its full height: the tallest it gets in
+  normal use, with a section or two open. Its top then holds still while it changes
+  size. A modal that expands declares its full height by hand, and any other modal has
+  it when it opens. A full height of 60% of the window or less puts the top 15% down, or
+  10% in a window of 800 px or less. A taller modal sits 8% down, and never lower than
+  centered.
 - Esc closes the modal from any field. Validation never changes the status of the
   primary button; errors show at their fields.
 - Every step of the device connect flow is 930 px (155 rem) wide
