@@ -238,8 +238,9 @@ describe("User.Members", () => {
         new Error("no connection"),
       );
       await renderMembers(as);
-      expect(await screen.findByText("Failed to retrieve logins")).toBeTruthy();
-      expect(screen.getByText("no connection")).toBeTruthy();
+      expect(
+        await screen.findByText("Failed to retrieve logins: no connection"),
+      ).toBeTruthy();
       await search(u.name);
       const member = await findMember(u.name);
       expect(member.queryByText("Cannot log in")).toBeNull();
