@@ -95,6 +95,26 @@ var _ = Describe("Dependencies", Ordered, func() {
 				}))
 		})
 
+		It("Should return float64 for whole numbers in another unit", func(
+			ctx SpecContext,
+		) {
+			read := create(ctx, channel.Channel{
+				Name:     "typed_moved",
+				Virtual:  true,
+				DataType: telem.Int16T,
+				Unit:     1,
+				Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+			})
+			prog := program("node", "on", types.Channels{
+				Read: map[uint32]string{uint32(read.Key()): read.Name},
+			})
+			kept := channel.UnitUse{Channel: read.Key(), Unit: 0}
+			Expect(runtime.RetrieveDataTypes(ctx, db, channelSvc, prog)).
+				To(HaveKeyWithValue(read.Key(), telem.Int16T))
+			Expect(runtime.RetrieveDataTypes(ctx, db, channelSvc, prog, kept)).
+				To(HaveKeyWithValue(read.Key(), telem.Float64T))
+		})
+
 		It("Should return no types for a program with no channels", func(
 			ctx SpecContext,
 		) {
@@ -117,6 +137,41 @@ var _ = Describe("Dependencies", Ordered, func() {
 			Expect(deps.ChannelDigests).To(HaveLen(1))
 			Expect(deps.ChannelDigests[0].Key).To(Equal(uint32(ch.Key())))
 			Expect(deps.ChannelDigests[0].DataType).To(Equal(telem.Float32T))
+		})
+
+		It("Should hold the unit that the program takes each channel in", func(
+			ctx SpecContext,
+		) {
+			moved := func(name string) *channel.Channel {
+				GinkgoHelper()
+				return create(ctx, channel.Channel{
+					Name:     name,
+					Virtual:  true,
+					DataType: telem.Int16T,
+					Unit:     1,
+					Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+				})
+			}
+			kept, follows := moved("deps_kept"), moved("deps_follows")
+			prog := program("node", "on", types.Channels{Read: map[uint32]string{
+				uint32(kept.Key()):    kept.Name,
+				uint32(follows.Key()): follows.Name,
+			}})
+			deps := MustSucceed(runtime.NewDependencies(
+				ctx, db, channelSvc, prog,
+				channel.UnitUse{Channel: kept.Key(), Unit: 0},
+			))
+			Expect(deps.Units).To(Equal(map[channel.Key]uint16{
+				kept.Key(): 0, follows.Key(): 1,
+			}))
+			dataTypes := make(map[uint32]telem.DataType)
+			for _, d := range deps.ChannelDigests {
+				dataTypes[d.Key] = d.DataType
+			}
+			Expect(dataTypes).To(Equal(map[uint32]telem.DataType{
+				uint32(kept.Key()):    telem.Float64T,
+				uint32(follows.Key()): telem.Int16T,
+			}))
 		})
 
 		It("Should add channels from write nodes to writes set", func(ctx SpecContext) {

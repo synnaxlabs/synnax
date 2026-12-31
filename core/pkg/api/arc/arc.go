@@ -557,11 +557,12 @@ func (s *Service) compile(ctx context.Context, a *Arc) error {
 }
 
 // compiled returns automation with its program, by the one rule that every caller
-// takes. A
-// rack's fetch is its Driver taking the program to run, which records the program's
+// takes.
+// A rack's fetch is its Driver taking the program to run, which records the program's
 // channels for the task that the rack holds. A failure that holds diagnostics returns
 // as a CompileError with its whole text: the diagnostics of each module that fails,
-// named by its path, then those of the automation.
+// named by
+// its path, then those of the automation.
 func (s *Service) compiled(
 	ctx context.Context,
 	automation arc.AutomationArc,
