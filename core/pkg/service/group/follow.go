@@ -25,8 +25,7 @@ import (
 // next gives a record with the handle h, or an empty one when h stays. A handle follows
 // the name for as long as it is one that prev gives, in any case, or that handle with a
 // number, as a create gives it when another record has the handle. word is the handle
-// of
-// a name that gives none, or empty.
+// of a name that gives none, or empty.
 func followedHandle(h handle.Handle, prev, next, word string) handle.Handle {
 	if next == prev || !comesFrom(h, handle.From(cmp.Or(prev, h), word)) {
 		return ""
@@ -55,11 +54,10 @@ func comesFrom(h, made handle.Handle) bool {
 // Follow gives next, the changed form of the stored entry prev, the handle that its new
 // name gives, as followedHandle does, and returns it. When another entry has that one,
 // as seen by snap, next takes the first number that is free, as Take does. Follow
-// returns an
-// empty handle when the change sets a handle, or when the handle does not follow. It
-// returns an error wrapping validate.ErrValidation when the change clears the handle or
-// sets one that cannot name a file. The write of next fails when another entry has the
-// handle that it sets.
+// returns an empty handle when the change sets a handle, or when the handle does not
+// follow. It returns an error wrapping validate.ErrValidation when the change clears
+// the handle or sets one that cannot name a file. The write of next fails when another
+// entry has the handle that it sets.
 func (t HandledTable[K, E]) Follow(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -90,8 +88,7 @@ func (t HandledTable[K, E]) Follow(
 
 // Follow returns next, a changed form of the stored group prev, with the handle that
 // Writer.Apply stores for it, as seen by snap. It returns the errors of Writer.Apply
-// for
-// the handle of next.
+// for the handle of next.
 func (s *Service) Follow(
 	ctx context.Context,
 	snap gorp.Snapshot,

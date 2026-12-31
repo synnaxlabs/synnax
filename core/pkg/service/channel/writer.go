@@ -114,10 +114,9 @@ func (w Writer) MoveToTop(ctx context.Context, p *project.Key, keys ...Key) erro
 // changes the handle that follows it, as Service.Place says. A change of the handle
 // writes only the channel record. A move into a group also moves the channel into the
 // project of the group, or out of its project when the group is global, whatever
-// project
-// acts name. A move into another project moves it out of its group.
-// Apply returns an error wrapping validate.ErrValidation for an invalid action or
-// result, and query.ErrNotFound when no channel has the key.
+// project acts name. A move into another project moves it out of its group. Apply
+// returns an error wrapping validate.ErrValidation for an invalid action or result, and
+// query.ErrNotFound when no channel has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var prev Channel
 	if err := gorp.BindValue(w.svc.table.NewRetrieve().
@@ -268,12 +267,10 @@ func (w Writer) dataTypeChanged(
 // project, and the handle that Writer.Apply stores for it, and the actions that this
 // adds to the edit, as seen by snap. A group and a project that disagree settle as
 // project.Place says. A handle that the shown text of prev gives, in any case, follows
-// a
-// new name. It stays when acts set the handle, when the new name gives none, or when
+// a new name. It stays when acts set the handle, when the new name gives none, or when
 // another record has the new one. Place returns an error wrapping
 // validate.ErrValidation for a move of a built-in channel, and for a group that does
-// not exist or cannot hold a
-// channel.
+// not exist or cannot hold a channel.
 func (s *Service) Place(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -317,8 +314,7 @@ func (s *Service) Place(
 
 // follow returns what the change of prev to next by acts does to a handle that follows
 // the name, as Place says, or nil when the handle does not follow. It names the holder
-// of
-// a taken handle only when allowed accepts it. A nil allowed accepts each record.
+// of a taken handle only when allowed accepts it. A nil allowed accepts each record.
 func (s *Service) follow(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -361,11 +357,9 @@ func (s *Service) follow(
 }
 
 // Follow returns the channel key after an apply of acts, as seen by snap, and what a
-// new
-// name in acts does to its handle, or nil when the handle does not follow it, as Place
-// says. It names the holder of a taken handle only when allowed accepts it. A nil
-// allowed
-// accepts each record.
+// new name in acts does to its handle, or nil when the handle does not follow it, as
+// Place says. It names the holder of a taken handle only when allowed accepts it. A nil
+// allowed accepts each record.
 func (s *Service) Follow(
 	ctx context.Context,
 	snap gorp.Snapshot,

@@ -74,8 +74,7 @@ func tombstonePlace(t Tombstone) group.Sibling {
 type tombstones struct {
 	table *gorp.Table[Key, *Tombstone]
 	// places keeps one tombstone at each foldedPlace. Two tiers can each keep one of a
-	// name,
-	// so it is not an owned index.
+	// name, so it is not an owned index.
 	places *gorp.UniqueIndex[Key, *Tombstone, group.Sibling]
 	groups *gorp.KeyReference[Key, *Tombstone, group.Key]
 	// held is write, bound once so that a delete passes it with no allocation.

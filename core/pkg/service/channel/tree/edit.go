@@ -26,8 +26,7 @@ import (
 // Apply, and Prepare take each edit in the same way.
 type Edit struct {
 	// at, when set, returns the edit that this one stands for, as snap sees it. No
-	// other
-	// field is then set.
+	// other field is then set.
 	at func(
 		ctx context.Context,
 		snap gorp.Snapshot,

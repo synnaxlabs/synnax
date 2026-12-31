@@ -245,8 +245,7 @@ type filterInfo struct {
 	// filter narrows by the index and then keeps only exact matches.
 	IndexTextual bool
 	// IgnoresCase is true for a handle. Two handles that differ only in case are one,
-	// so
-	// the filter compares compare.TextKey of each.
+	// so the filter compares compare.TextKey of each.
 	IgnoresCase bool
 	// Ref is the reference the field holds, if it carries @ref. The generated filter
 	// then routes through the reference's index.

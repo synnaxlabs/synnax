@@ -36,6 +36,14 @@ const createHeldClient = async (params?: Parameters<typeof createTestClient>[0])
 const holdApply = (client: Synnax) =>
   holdResponses(client, "/impact/apply", "transport", "unaryNoRetry");
 
+/** Creates a channel whose handle the Core makes from its name. */
+const createNamedChannel = async (client: Synnax) =>
+  await client.channels.create({
+    name: `Outlet ${id.create()}`,
+    dataType: DataType.FLOAT32,
+    virtual: true,
+  });
+
 const groupOf = async (client: Synnax, key: channel.Key) =>
   (await client.channels.retrieve(key)).group;
 
@@ -247,6 +255,39 @@ describe("impact cache", () => {
     expect(cleared.name).toEqual("");
     expect(cleared.description).toEqual("");
     expect(cleared.dataType.equals(DataType.FLOAT32)).toBe(true);
+  });
+
+  it("should show the handles that new names give before the stream does", async () => {
+    const { client, hold } = await createHeldClient();
+    const ch = await createNamedChannel(client);
+    const folder = await client.groups.create({
+      name: `Tank ${id.create()}`,
+      scope: "channel",
+    });
+    const suffix = id.create();
+    hold();
+    await client.impact.apply(impact.editChannel(ch.key, { name: `Inlet ${suffix}` }));
+    await client.impact.apply(impact.editGroup(folder.key, { name: `Pad ${suffix}` }));
+    expect(await client.channels.retrieve(ch.key)).toMatchObject({
+      name: `Inlet ${suffix}`,
+      handle: `inlet_${suffix}`.toLowerCase(),
+    });
+    expect(await client.groups.retrieve({ key: folder.key })).toMatchObject({
+      name: `Pad ${suffix}`,
+      handle: `pad_${suffix}`.toLowerCase(),
+    });
+  });
+
+  it("should keep the handle of a channel in the cache when the new one is taken", async () => {
+    const { client, hold } = await createHeldClient();
+    const holder = await createNamedChannel(client);
+    const ch = await createNamedChannel(client);
+    hold();
+    await client.impact.apply(impact.editChannel(ch.key, { name: holder.name }));
+    expect(await client.channels.retrieve(ch.key)).toMatchObject({
+      name: holder.name,
+      handle: ch.handle,
+    });
   });
 
   it("should drop deleted channels and folders before the stream does", async () => {

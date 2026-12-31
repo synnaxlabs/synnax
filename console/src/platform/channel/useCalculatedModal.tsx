@@ -160,9 +160,8 @@ const Calculated = ({
   const name = Form.useFieldValue(path.name, { ctx: form });
   const folder = Form.useFieldValue(path.group, { optional: true, ctx: form });
   const resource = editorResource(channelKey, folder, open);
-  // A rename can edit the text that names the channel, so it plans first. On Rename, the
-  // other edits save before the rename, so an edit that the Core refuses renames
-  // nothing.
+  // A rename can edit the text that names the channel, so it plans first. The other
+  // edits save before the rename, so an edit that the Core refuses renames nothing.
   const handleSave = () => {
     if (channelKey == null || !isEdit || client == null) {
       save();

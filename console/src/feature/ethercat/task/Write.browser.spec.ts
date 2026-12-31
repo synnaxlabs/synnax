@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  type ethercat,
-  type rack,
-  type Synnax,
-  type task,
-} from "@synnaxlabs/client";
+import type { ethercat, rack, Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -32,6 +26,7 @@ import {
   createRepeatedNamePDOs,
   createUnresolvedWriteChannel,
 } from "@/feature/ethercat/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import {
   awaitEditableForm,
   clickDeploy,
@@ -176,7 +171,9 @@ describe("Write", () => {
     expect(new Set([...cmdKeys, ...stateKeys]).size).toBe(16);
     const cmds = await client.channels.retrieve(cmdKeys);
     expect(cmds.map(({ handle }) => handle).sort()).toEqual(
-      outputs.map((_, i) => `${identifier}_Channel_${i + 1}_Output_cmd`).sort(),
+      outputs
+        .map((_, i) => handleOf(`${identifier}_Channel_${i + 1}_Output_cmd`))
+        .sort(),
     );
   });
 
@@ -281,10 +278,10 @@ describe("Write", () => {
     expect(ch.stateChannel).not.toBe(0);
 
     const cmd = await client.channels.retrieve(ch.cmdChannel);
-    expect(cmd.handle).toBe(`${identifier}_Control_cmd`);
+    expect(cmd.handle).toBe(handleOf(`${identifier}_Control_cmd`));
     expect(cmd.dataType.toString()).toBe("uint16");
     const state = await client.channels.retrieve(ch.stateChannel);
-    expect(state.handle).toBe(`${identifier}_Control_state`);
+    expect(state.handle).toBe(handleOf(`${identifier}_Control_state`));
   });
 
   it("should save the stop value typed for a selected channel", async () => {
@@ -446,7 +443,7 @@ describe("Write channel names", () => {
     await renderWrite(
       writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
     );
-    const base = channel.escapeInvalidName(`${identifier}_Control`);
+    const base = handleOf(`${identifier}_Control`);
     const item = await findChannelListItem(`${base}_cmd`);
     expect(within(item).getByText(`${base}_state`)).toBeTruthy();
   });

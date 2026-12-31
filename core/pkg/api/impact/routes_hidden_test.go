@@ -318,8 +318,7 @@ var _ = Describe(
 				))
 				Expect(planned.Entries).To(BeEmpty())
 				// Channels of a folder share no handle, so live takes the one of dead
-				// only now.
-				// The move then lands on the tombstone of dead.
+				// only now. The move then lands on the tombstone of dead.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.NewWriter(tx).
 						ChangeHandle(ctx, live.Key(), name, false)

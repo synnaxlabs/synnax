@@ -81,8 +81,7 @@ type UniqueIndex[K Key, E Entry[K], V comparable] struct {
 	// hold it. It is nil when the values have no owners.
 	owned *index.Lookup[*txState, K, V]
 	// fold returns the form of a value that the index compares, or is nil when the
-	// index
-	// compares the value itself. store and owned hold values in this form.
+	// index compares the value itself. store and owned hold values in this form.
 	fold func(v V) V
 	// members is the space of the index on the DB of its table, and table is the name
 	// of that table. Both are set when the index joins its space. joined is true from

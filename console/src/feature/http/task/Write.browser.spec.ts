@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, http, icd, type Synnax, type task } from "@synnaxlabs/client";
+import { type channel, http, icd, type Synnax, type task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -19,6 +19,7 @@ import type { z } from "zod";
 
 import { HTTP } from "@/feature/http";
 import { createHTTPServer } from "@/feature/http/testutil";
+import { handleOf } from "@/platform/channel/testutil";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
@@ -457,9 +458,7 @@ describe("Write", () => {
       }),
     );
     await selectField("value");
-    await screen.findByDisplayValue(
-      `${channel.escapeInvalidName(httpServer.name)}_valves_3_value_cmd`,
-    );
+    await screen.findByDisplayValue(`${handleOf(httpServer.name)}_valves_3_value_cmd`);
   });
 
   it("should open a field under its endpoint with the name of its new command channel", async () => {
@@ -469,9 +468,7 @@ describe("Write", () => {
       createEndpoint("ep1", ic, message, [value]),
     ]);
     const source = await selectField("value");
-    await screen.findByDisplayValue(
-      `${channel.escapeInvalidName(httpServer.name)}_setpoint_value_cmd`,
-    );
+    await screen.findByDisplayValue(`${handleOf(httpServer.name)}_setpoint_value_cmd`);
     expect(source.getByText("New channel")).toBeTruthy();
   });
 
@@ -483,7 +480,7 @@ describe("Write", () => {
       createEndpoint("ep1", dash.ic, dash.message, [value]),
       createEndpoint("ep2", under.ic, under.message, [value]),
     ]);
-    const name = `${channel.escapeInvalidName(httpServer.name)}_valve_1_value_cmd`;
+    const name = `${handleOf(httpServer.name)}_valve_1_value_cmd`;
     const fields = await screen.findAllByRole("treeitem", { name: /^value/ });
     fireEvent.click(fields[1]);
     expect(await screen.findByDisplayValue(`${name}_2`)).toBeTruthy();
@@ -772,8 +769,8 @@ describe("Write", () => {
     );
     const channels = await client.channels.retrieve(keys);
     expect(channels.map(({ handle }) => handle)).toEqual([
-      `${channel.escapeInvalidName(httpServer.name)}_setpoint_value_cmd`,
-      `${channel.escapeInvalidName(httpServer.name)}_setpoint_open_cmd`,
+      `${handleOf(httpServer.name)}_setpoint_value_cmd`,
+      `${handleOf(httpServer.name)}_setpoint_open_cmd`,
     ]);
     expect(channels.map((ch) => ch.dataType.toString())).toEqual(["float64", "uint8"]);
     expect(off.message?.bindings).toEqual([

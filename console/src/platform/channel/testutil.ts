@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, Synnax } from "@synnaxlabs/client";
+import { channel, type Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 
@@ -31,6 +31,10 @@ export const createTestCalculatedChannel = async (
   });
   return await client.channels.retrieve(output);
 };
+
+/** Returns the handle that the Core makes of the name of a new channel. */
+export const handleOf = (name: string): string =>
+  channel.escapeInvalidName(name).toLowerCase();
 
 /** Searches the open chooser for the text. */
 export const searchChooser = async (term: string): Promise<void> => {
