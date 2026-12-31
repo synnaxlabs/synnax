@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -146,7 +147,7 @@ func (w Writer) Apply(
 	); err != nil {
 		return task.Task{}, err
 	}
-	sets, err := w.makeChannels(ctx, steps)
+	sets, err := w.makeChannels(ctx, t.Project, steps)
 	if err != nil {
 		return task.Task{}, err
 	}
@@ -187,9 +188,11 @@ func (w Writer) retrieve(ctx context.Context, key task.Key) (t task.Task, err er
 }
 
 // makeChannels creates and changes the channels that steps name. It returns the actions
-// that put the key of each new channel in its slot.
+// that put the key of each new channel in its slot. The folders that a new channel
+// needs go in the project unit, or in the Core-wide part for nil.
 func (w Writer) makeChannels(
 	ctx context.Context,
+	unit *project.Key,
 	steps []step,
 ) ([]task.Action, error) {
 	writer := w.svc.cfg.Channel.NewWriter(w.tx)
@@ -201,6 +204,14 @@ func (w Writer) makeChannels(
 		switch s.change {
 		case changeNone:
 		case changeCreate:
+			if len(s.folder.missing) > 0 {
+				var err error
+				if s.channel.Group, err = writer.MakeFolders(
+					ctx, lo.FromPtr(unit), s.folder.prefix,
+				); err != nil {
+					return nil, nameError(err, s.slot)
+				}
+			}
 			created, slots = append(created, s.channel), append(slots, s.slot)
 		case changeType:
 			if _, err := writer.Apply(
@@ -256,10 +267,18 @@ func createError(err error, slots []config.Slot) error {
 		return err
 	}
 	s := slots[i]
-	if len(s.NamePosition) > 0 && slices.Equal(pathed.Path[1:], []string{"name"}) {
-		s.Position = s.NamePosition
+	if slices.Equal(pathed.Path[1:], []string{"name"}) {
+		return nameError(pathed.Err, s)
 	}
 	return slotError(pathed.Err, s)
+}
+
+// nameError puts err on the name of s, or on its channel when nothing holds a name.
+func nameError(err error, s config.Slot) error {
+	if len(s.NamePosition) > 0 {
+		s.Position = s.NamePosition
+	}
+	return slotError(err, s)
 }
 
 func slotError(err error, s config.Slot) error {

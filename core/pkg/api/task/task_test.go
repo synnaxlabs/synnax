@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -361,6 +362,68 @@ var _ = Describe("Provision", func() {
 			Task: newTask(),
 		})).Error().To(MatchError(access.ErrDenied))
 		Expect(named(ctx, dev.Identifier+"_AIN0")).To(BeZero())
+	})
+
+	It("Should make a folder only in a folder that the subject can update", func(
+		ctx SpecContext,
+	) {
+		allow(
+			ctx,
+			resource.TypeTask, resource.TypeChannel, resource.TypeStatus,
+			resource.TypeRack, resource.TypeLabjackDevice,
+		)
+		above := group.Group{Name: uuid.New().String(), Scope: resource.TypeChannel}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Group.NewWriter(tx).Create(ctx, &above)
+		})).To(Succeed())
+		folders := resource.ID{Type: resource.TypeGroup}
+		grant(ctx, access.ActionCreate, u.ResourceID(), folders)
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), folders)
+		name := "c" + uuid.New().String()[:8]
+		nested := func() apitask.ProvisionRequest {
+			t := newTask()
+			t.Config["channels"] = []any{map[string]any{
+				"key": "a", "type": "analog", "port": "AIN0",
+				"name": above.Name + ".fuel." + name,
+			}}
+			return apitask.ProvisionRequest{Task: t}
+		}
+		Expect(provision(AuthedCtx(ctx, u), nested())).Error().
+			To(MatchError(access.ErrDenied))
+		Expect(named(ctx, name)).To(BeZero())
+		grant(ctx, access.ActionUpdate, u.ResourceID(), folders)
+		Expect(provision(AuthedCtx(ctx, u), nested())).Error().ToNot(HaveOccurred())
+		Expect(named(ctx, name)).To(Equal(1))
+	})
+
+	It("Should make a folder only for a subject that can create folders", func(
+		ctx SpecContext,
+	) {
+		allow(
+			ctx,
+			resource.TypeTask, resource.TypeChannel, resource.TypeStatus,
+			resource.TypeRack, resource.TypeLabjackDevice,
+		)
+		name, folder := "c"+uuid.New().String()[:8], "f"+uuid.New().String()[:8]
+		nested := func() apitask.ProvisionRequest {
+			t := newTask()
+			t.Config["channels"] = []any{
+				map[string]any{
+					"key":  "a",
+					"type": "analog",
+					"port": "AIN0",
+					"name": folder + "." + name,
+				},
+			}
+			return apitask.ProvisionRequest{Task: t}
+		}
+		Expect(provision(AuthedCtx(ctx, u), nested())).Error().
+			To(MatchError(access.ErrDenied))
+		Expect(named(ctx, name)).To(BeZero())
+		allow(ctx, resource.TypeGroup)
+		Expect(provision(AuthedCtx(ctx, u), nested())).Error().
+			ToNot(HaveOccurred())
+		Expect(named(ctx, name)).To(Equal(1))
 	})
 
 	DescribeTable(

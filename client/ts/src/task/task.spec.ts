@@ -594,6 +594,30 @@ describe("Task", async () => {
         expect((await client.channels.retrieve(made)).group).toBe(folder.key);
       });
 
+      it("should make a new channel in the folder that its name gives", async () => {
+        const dev = await createDevice();
+        const folder = `folder_${id.create()}`;
+        const configured = await client.tasks.configure({
+          name: `task-provision-path ${id.create()}`,
+          type: "labjack_read",
+          config: {
+            device: dev.key,
+            channels: [
+              analog("a", "AIN0", { name: `${folder}.fuel.level` }),
+              analog("b", "AIN1", { name: `${folder}.fuel.` }),
+            ],
+          },
+        });
+        const made = await client.channels.retrieve({
+          keys: channelsOf(configured),
+          includePath: true,
+        });
+        expect(made.map(({ path }) => path).sort()).toEqual([
+          `${folder}.fuel.${dev.identifier}_AIN1`,
+          `${folder}.fuel.level`,
+        ]);
+      });
+
       it("should keep neither the edit nor a channel when a provision fails", async () => {
         const dev = await createDevice();
         const first = await client.tasks.configure({
