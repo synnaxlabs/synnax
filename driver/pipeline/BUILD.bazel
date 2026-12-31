@@ -93,3 +93,15 @@ cc_binary(
         "@google_benchmark//:benchmark",
     ],
 )
+
+cc_binary(
+    name = "control_bench",
+    srcs = ["control_bench.cpp"],
+    deps = [
+        "//driver/errors",
+        "//driver/pipeline",
+        "//x/cpp/breaker",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark",
+    ],
+)
