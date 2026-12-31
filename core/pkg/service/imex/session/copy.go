@@ -525,7 +525,10 @@ func (t *Tree) find(rec fileRecord) (id resource.ID, ok bool, err error) {
 			return resource.ID{}, false, err
 		}
 		r, ok, err := t.recs.get(id)
-		return id, ok && r.readable, err
+		if err != nil {
+			return resource.ID{}, false, err
+		}
+		return id, ok && r.readable, nil
 	}
 	all, err := t.recs.of(rec.typ)
 	if err != nil {
@@ -959,7 +962,10 @@ func (w *copyWriter) group(
 		err = w.cfg.Group.NewWriter(w.tx).
 			WithRenameIfTaken(scope != resource.TypeChannel).
 			Create(w.ctx, &g)
-		return g.ResourceID(), err
+		if err != nil {
+			return resource.ID{}, err
+		}
+		return g.ResourceID(), nil
 	})
 }
 
@@ -971,7 +977,10 @@ func (w *copyWriter) directory(names []string) (resource.ID, error) {
 			Where(folder.MatchNested(false)).
 			Entry(&root).
 			Exec(w.ctx, w.tx)
-		return root.ResourceID(), err
+		if err != nil {
+			return resource.ID{}, err
+		}
+		return root.ResourceID(), nil
 	}
 	return w.folder(resource.TypeArc, names, func(name string) (resource.ID, error) {
 		in, err := w.directory(names[:len(names)-1])
@@ -984,7 +993,10 @@ func (w *copyWriter) directory(names []string) (resource.ID, error) {
 		}
 		d := folder.Folder{Name: name, Project: &w.out.Project.Key}
 		err = w.cfg.Arc.NewWriter(w.tx).CreateFolder(w.ctx, &d, parent)
-		return d.ResourceID(), err
+		if err != nil {
+			return resource.ID{}, err
+		}
+		return d.ResourceID(), nil
 	})
 }
 
