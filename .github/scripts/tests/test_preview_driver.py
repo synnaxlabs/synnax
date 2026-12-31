@@ -199,7 +199,11 @@ class TestPreviewDriver:
         )
         result = checkout.run()
         assert result.returncode == 0, result.stderr
-        assert "found=false" in checkout.output.read_text()
+        # push_preview_images.sh refuses a note with another text.
+        assert checkout.output.read_text() == (
+            "found=false\n"
+            "note=No integration run has a live Driver that fits this Core.\n"
+        )
         assert not any(c.startswith("gh run") for c in checkout.calls())
 
     def test_should_stop_after_the_most_runs(self, checkout: Checkout) -> None:
