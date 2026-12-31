@@ -95,16 +95,13 @@ var _ = Describe("Object", func() {
 			Expect(dest.Address).To(BeNil())
 		})
 		Specify("nil data resets an optional pointer field", func() {
-			type Address struct{ City string }
-			type Person struct{ Address *Address }
+			type Person struct{ City *string }
 			schema := zyn.Object(map[string]zyn.Schema{
-				"Address": zyn.Object(
-					map[string]zyn.Schema{"City": zyn.String()},
-				).Optional(),
+				"City": zyn.String().Optional(),
 			})
-			dest := Person{Address: &Address{City: "Boston"}}
-			Expect(schema.Parse(map[string]any{"Address": nil}, &dest)).To(Succeed())
-			Expect(dest.Address).To(BeNil())
+			dest := Person{City: new("Boston")}
+			Expect(schema.Parse(map[string]any{"City": nil}, &dest)).To(Succeed())
+			Expect(dest.City).To(BeNil())
 		})
 	})
 	Describe("Shape", func() {
