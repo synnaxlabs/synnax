@@ -481,7 +481,7 @@ var _ = Describe("Run", func() {
 		})
 
 		It("Should report no settings that it cannot read", func(ctx SpecContext) {
-			// The Core reads the reserve as 0, so the timeout is what stops the start.
+			// The timeout stops the start, whatever the Core does with the reserve.
 			write(onDisk + "disk-reserve: plenty\nsession-idle-timeout: never\n" +
 				"data: synnax-data\n")
 			Eventually(run(ctx)).WithContext(ctx).Should(Receive(BeNil()))
