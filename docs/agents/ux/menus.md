@@ -58,13 +58,16 @@
   an option in the open list, and on a chosen one, in a read-only single select too. A
   select that shows only an icon has it in its list only. Shift+F10 opens it on the lit
   option. The menu of a device has no "Move to new folder", which needs a tree. Delete
-  in it deletes the record, after a confirm. An item that acts closes the list too. Esc
-  closes only the menu, and the search keeps the focus. A window of time beside the
-  ranges is not a range, so it has no menu. A select in a modal has no menu, because an
-  item can open a tab behind the modal, and a picker inside a menu has none either.
-- Rename edits the name in place when the menu opens from a list or a tree. Anywhere
-  else, such as in a select, on a plot, or on a page, it opens the rename dialog of the
-  search palette, with the name selected. The menu then shows no key for Rename.
+  in it deletes the record, after a confirm. An item that acts closes the list too,
+  except Rename. Esc closes only the menu, and the search keeps the focus. A window of
+  time beside the ranges is not a range, so it has no menu. A select in a modal has no
+  menu, because an item can open a tab behind the modal, and a picker inside a menu has
+  none either.
+- Rename edits the name in place where the menu opens over it: in a list or a tree, on a
+  page, and in a select, both in the field and on an option of the open list. The list
+  stays open, and the search gets the focus back. Where no name can be edited, such as
+  on a line of a plot, Rename opens the rename dialog of the search palette, with the
+  name selected. The menu shows a key for Rename only in a tree.
 - A context menu over a selected item acts on every selected item, those that a scroll
   or a search hides included, in the order of the list. Over any other item, it acts on
   that item only. `ContextMenu.useSelection` does this for a list that draws only the
