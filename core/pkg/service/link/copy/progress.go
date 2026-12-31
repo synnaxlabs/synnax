@@ -417,7 +417,7 @@ func (p *progress) load(m Memory) {
 		for _, key := range pos.Channels {
 			// A crash can take samples that crossed. This Core reports no sample from
 			// its new end on as late.
-			sent := min(pos.Sent, p.cfg.Channel.End(key))
+			sent := pos.Sent
 			p.positions[key] = max(sent, m.Start)
 		}
 	}

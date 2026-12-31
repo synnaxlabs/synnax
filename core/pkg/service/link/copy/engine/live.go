@@ -130,7 +130,7 @@ func (s *liveSender) scan(ctx context.Context) error {
 	for _, key := range s.keys {
 		// The position comes first, since the end is never before a stored sample.
 		end := max(s.cfg.Channel.End(key), s.cfg.Start)
-		if lost := end.Range(positions[key]); lost.Start < lost.End {
+		if lost := end.Range(positions[key]); lost.Start > lost.End {
 			s.cfg.Deletes.AddKept(key, lost, end)
 		}
 		ranges, err := s.cfg.Channel.TimesWithData(
