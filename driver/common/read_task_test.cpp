@@ -689,12 +689,12 @@ TEST(TestCommonReadTask, testNamesTheConfiguredTypesOnEachOpen) {
     ASSERT_TRUE(read_task.start("start_1", cancel));
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 1);
-    ASSERT_EQ(factory->config.data_types, (Types{{1, x::telem::FLOAT32_T}}));
+    ASSERT_EQ(factory->last_config().data_types, (Types{{1, x::telem::FLOAT32_T}}));
     ASSERT_TRUE(read_task.stop("stop_1", true));
     *data_type = x::telem::FLOAT64_T;
     ASSERT_TRUE(read_task.start("start_2", cancel));
     ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
-    ASSERT_EQ(factory->config.data_types, (Types{{1, x::telem::FLOAT32_T}}));
+    ASSERT_EQ(factory->last_config().data_types, (Types{{1, x::telem::FLOAT32_T}}));
 }
 
 /// @brief it should report error status when read fails during operation.
@@ -1163,11 +1163,11 @@ TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 2);
     read_task.stop("stop_cmd", true);
     using Keys = std::vector<synnax::channel::Key>;
-    EXPECT_EQ(factory->config.channels, (Keys{1, 2}));
-    EXPECT_EQ(factory->config.time_groups, (std::vector<Keys>{{1, 2}}));
-    EXPECT_EQ(factory->config.data_types.at(2), x::telem::FLOAT64_T);
+    EXPECT_EQ(factory->last_config().channels, (Keys{1, 2}));
+    EXPECT_EQ(factory->last_config().time_groups, (std::vector<Keys>{{1, 2}}));
+    EXPECT_EQ(factory->last_config().data_types.at(2), x::telem::FLOAT64_T);
     EXPECT_EQ(
-        factory->config.units,
+        factory->last_config().units,
         (synnax::framer::Units{
             {1, {.key = 3, .text = "psi"}},
             {2, {.key = 0, .text = "V"}},
