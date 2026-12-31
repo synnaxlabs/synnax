@@ -1169,6 +1169,7 @@ void expect_widened(
     EXPECT_EQ(down.values<T>(), narrowed) << suffix;
 }
 
+/// @brief it should widen each integer type to i64 and narrow it back with a wrap.
 TEST(SeriesModule, WidenAndNarrow) {
     expect_widened<int8_t>("i8", {-128, 127}, {-128, 127}, {180, -180}, {-76, 76});
     expect_widened<int16_t>("i16", {-32768}, {-32768}, {40000}, {-25536});

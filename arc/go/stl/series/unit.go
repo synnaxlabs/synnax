@@ -40,7 +40,7 @@ func newUnitOrder[T xtypes.SizedInteger](factor float64) unitOrder[T] {
 	o := unitOrder[T]{factor: factor, whole: factor == math.Trunc(factor)}
 	if o.whole {
 		o.lower, o.upper = types.ScaleBounds[T](factor)
-		if o.upper != 0 {
+		if factor < 0x1p64 {
 			o.multiplier = T(uint64(factor))
 		}
 		return o

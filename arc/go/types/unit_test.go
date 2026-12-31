@@ -189,6 +189,7 @@ var _ = Describe("ScaleBounds", func() {
 		Entry("minutes to seconds", 60.0, -2, 2),
 		Entry("the magnitude of the minimum", 128.0, -1, 0),
 		Entry("a factor above i8", 1e9, 0, 0),
+		Entry("the first factor above u64", 0x1p64, 0, 0),
 		Entry("a factor above u64", 1e21, 0, 0),
 	)
 

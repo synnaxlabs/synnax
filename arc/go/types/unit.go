@@ -99,7 +99,7 @@ func UnitScale(t Type, to *Unit) (factor float64, divide, exact bool) {
 // T when factor multiplies them. The factor is a whole number of 1 or more.
 func ScaleBounds[T xtypes.SizedInteger](factor float64) (lower, upper T) {
 	quotient := func(limit uint64) uint64 {
-		if factor > math.MaxUint64 {
+		if factor >= 0x1p64 {
 			return 0
 		}
 		return limit / uint64(factor)
