@@ -30,11 +30,12 @@ RUNNER=/home/ubuntu/actions-runner
 export DEBIAN_FRONTEND=noninteractive
 
 # security_updates.py needs python3-boto3 and the update-notifier-common and
-# unattended-upgrades packages.
+# unattended-upgrades packages. The modules of the linux-aws kernel hold vcan and zram.
+# linux-modules-extra-aws stopped at an older kernel, which it would also install.
 packages=(
     autoconf automake build-essential docker-buildx docker.io g++-13 git git-lfs jq
-    libtool lld python3 python3-boto3 unattended-upgrades unzip update-notifier-common
-    xz-utils zstd
+    libtool linux-aws lld python3 python3-boto3 unattended-upgrades unzip
+    update-notifier-common xz-utils zstd
 )
 # What Playwright installs for Chromium on Ubuntu 24.04. A job installs a package that a
 # newer Playwright adds.
