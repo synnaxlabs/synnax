@@ -1269,7 +1269,7 @@ var _ = Describe("Copy", func() {
 			t := here.newTask(ctx, "Copy", everything())
 			stop := here.start(ctx, t)
 			here.arrive(ctx, other, keys, 1)
-			rangesKey := status.Key("link_copy_ranges:" + other.ClusterKey.String())
+			rangesKey := "link_copy_ranges:" + other.ClusterKey.String()
 			statuses := func(g Gomega, ctx context.Context) []status.Status[any] {
 				var found []status.Status[any]
 				g.Expect(here.Status.NewRetrieve[any]().
