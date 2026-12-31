@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
@@ -500,6 +502,31 @@ var _ = Describe("Tree files", func() {
 			)))
 		})
 
+		It("Should end the path of a record in a stored cycle of groups", func(
+			ctx SpecContext,
+		) {
+			stored := createLog(ctx, &feed.Key)
+			inner := createGroup(ctx, group.Group{
+				Name:   "Critical",
+				Scope:  resource.TypeColor,
+				Parent: new(palette.ResourceID()),
+			})
+			// The writer refuses a cycle, so the spec stores one below it.
+			palette.Parent = new(inner.ResourceID())
+			Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &palette)).
+				To(Succeed())
+			f := fileIn(&feed.Key, strings.ReplaceAll(
+				treeText(ctx, stored.ResourceID(), nil),
+				"Alarms.Trip", "Critical.Alarms.Trip",
+			))
+			done := make(chan error, 1)
+			go func() {
+				_, err := plan(ctx, f)
+				done <- err
+			}()
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(Succeed()))
+		})
+
 		It("Should refuse a path that two records are at", func(ctx SpecContext) {
 			stored := createLog(ctx, &feed.Key)
 			createTwin(ctx)
@@ -698,5 +725,37 @@ var _ = Describe("Tree files", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("no file can update a record of type arc")),
 		))
+	})
+
+	It("Should not match an Arc in a folder with a file in no folder", func(
+		ctx SpecContext,
+	) {
+		var root folder.Folder
+		Expect(l.Arc.NewFolderRetrieve().
+			Where(folder.MatchNested(false)).
+			Entry(&root).
+			Exec(ctx, db)).To(Succeed())
+		valves := folder.Folder{Name: "Valves"}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: "Interlock",
+			Source: arc.Source{Variant: arc.TextSource{
+				Text: text.Text{Raw: "x := 1"},
+			}},
+		}}}
+		write(ctx, func(tx gorp.Tx) error {
+			w := l.Arc.NewWriter(tx)
+			if err := w.CreateFolder(ctx, &valves, root.Key); err != nil {
+				return err
+			}
+			if err := w.Create(ctx, &a); err != nil {
+				return err
+			}
+			return w.Apply(ctx, a.Base().Key, arc.NewSetFolderAction(
+				arc.SetFolderPayload{Folder: valves.Key},
+			))
+		})
+		f := fileIn(nil, treeText(ctx, arc.ResourceID(a.Base().Key), nil))
+		f.Options.Parent = resource.ID{}
+		Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
 	})
 })
