@@ -431,6 +431,26 @@ var _ = Describe("Units", func() {
 				Expect(after.Program.WASM).To(Equal(before.Program.WASM))
 			})
 
+		It("Should follow the unit of a channel once a person asks", func(
+			ctx SpecContext,
+		) {
+			key := create(
+				ctx, arc.TypeAutomation, "au_follows", "au_bar > 50bar -> au_out",
+			)
+			used(ctx, key, bar.Key())
+			move(ctx, bar, "kPa")
+			keep(ctx, bar, 0)
+			kept := MustSucceed(svc.CompileProgram(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Apply(ctx, key, arc.NewFollowUnitAction(
+					arc.FollowUnitPayload{Channel: bar.Key()},
+				))
+			})).To(Succeed())
+			Expect(units(ctx, key)).To(BeEmpty())
+			follows := MustSucceed(svc.CompileProgram(ctx, key))
+			Expect(follows.Program.WASM).ToNot(Equal(kept.Program.WASM))
+		})
+
 		It("Should keep the unit of a channel that an automation writes", func(
 			ctx SpecContext,
 		) {

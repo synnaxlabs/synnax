@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { actions } from "@/actions";
 import { type Calculation, calculationZ, keyZ } from "@/calculation/types.gen";
+import { channel } from "@/channel";
 
 /**
  * Create replaces the calculation with the given created state. Emitted by the Core
@@ -58,13 +59,24 @@ export const setExpressionPayloadZ = z.object({
 
 export type SetExpressionPayload = z.infer<typeof setExpressionPayloadZ>;
 
+/**
+ * FollowUnit takes the numbers of the calculation for the channel to be in the unit
+ * that the channel has, in place of the one that units names.
+ */
+export const followUnitPayloadZ = z.object({
+  channel: channel.keyZ,
+});
+
+export type FollowUnitPayload = z.infer<typeof followUnitPayloadZ>;
+
 export type Action =
   | { type: "create"; create: CreatePayload }
   | { type: "set"; set: SetPayload }
   | { type: "remove"; remove: RemovePayload }
   | { type: "insert"; insert: InsertPayload }
   | { type: "move"; move: MovePayload }
-  | { type: "set_expression"; setExpression: SetExpressionPayload };
+  | { type: "set_expression"; setExpression: SetExpressionPayload }
+  | { type: "follow_unit"; followUnit: FollowUnitPayload };
 
 export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("create"), create: createPayloadZ }),
@@ -73,6 +85,7 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("insert"), insert: insertPayloadZ }),
   z.object({ type: z.literal("move"), move: movePayloadZ }),
   z.object({ type: z.literal("set_expression"), setExpression: setExpressionPayloadZ }),
+  z.object({ type: z.literal("follow_unit"), followUnit: followUnitPayloadZ }),
 ]);
 
 const build = actions.createBuilder("calculation", actionZ);
@@ -95,6 +108,9 @@ export const move: (payload: z.input<typeof movePayloadZ>) => Action =
 export const setExpression: (payload: z.input<typeof setExpressionPayloadZ>) => Action =
   /* @__PURE__ */ build("set_expression", "setExpression");
 
+export const followUnit: (payload: z.input<typeof followUnitPayloadZ>) => Action =
+  /* @__PURE__ */ build("follow_unit", "followUnit");
+
 export type HandlerResult = actions.HandlerResult<Action>;
 
 export type ReduceAllResult = actions.ReduceAllResult<Calculation, Action>;
@@ -109,6 +125,7 @@ export interface Handlers {
     state: Draft<Calculation>,
     payload: SetExpressionPayload,
   ) => HandlerResult;
+  followUnit: (state: Draft<Calculation>, payload: FollowUnitPayload) => HandlerResult;
 }
 
 export const createReduceAll = (handlers: Handlers) =>
@@ -126,6 +143,8 @@ export const createReduceAll = (handlers: Handlers) =>
         return handlers.move(state, action.move);
       case "set_expression":
         return handlers.setExpression(state, action.setExpression);
+      case "follow_unit":
+        return handlers.followUnit(state, action.followUnit);
     }
   });
 

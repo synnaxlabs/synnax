@@ -239,6 +239,14 @@ var _ = Describe("Units of a program", func() {
 		})
 	})
 
+	Describe("DropUnit", func() {
+		It("Should drop the unit of the channel", func() {
+			uses := []channel.UnitUse{{Channel: a}, {Channel: b}}
+			Expect(channel.DropUnit(uses, a)).To(Equal([]channel.UnitUse{{Channel: b}}))
+			Expect(uses).To(Equal([]channel.UnitUse{{Channel: a}, {Channel: b}}))
+		})
+	})
+
 	Describe("KeepUnits", func() {
 		It("Should drop the units of the channels that are not in use", func() {
 			uses := []channel.UnitUse{{Channel: a}, {Channel: b}}

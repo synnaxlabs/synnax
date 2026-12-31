@@ -37,6 +37,7 @@ import { useEffect, useRef, useState } from "react";
 import { Analytics } from "@/platform/analytics";
 import { DescriptionField } from "@/platform/channel/DescriptionField";
 import { FolderSelect } from "@/platform/channel/FolderSelect";
+import { UnitUses } from "@/platform/channel/UnitUses";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
@@ -159,6 +160,7 @@ const Calculated = ({
     ctx: form,
   });
   const name = Form.useFieldValue(path.name, { ctx: form });
+  const units = Form.useFieldValue(path.units, { ctx: form });
   const folder = Form.useFieldValue(path.group, { optional: true, ctx: form });
   const resource = editorResource(channelKey, folder, open);
   // A rename edits the text that names the channel, so it plans first. On Rename, the
@@ -215,6 +217,15 @@ const Calculated = ({
               />
             )}
           </Form.Field>
+          <UnitUses
+            uses={units}
+            onFollow={(key) =>
+              form.set(
+                path.units,
+                units.filter((u) => u.channel !== key),
+              )
+            }
+          />
           <Flex.Box x className={CSS.B("operations")} align="start">
             <Form.Field path={path.operations[0].type} label="Operation">
               {(p) => (

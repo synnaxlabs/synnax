@@ -216,6 +216,11 @@ const handlers: Handlers = {
       targets: [state.key],
     };
   },
+  // No inverse: an undo would change what each number means with nothing on screen.
+  followUnit: (state, payload) => {
+    state.units = state.units.filter((u) => u.channel !== payload.channel);
+    return { inverse: [], targets: [state.key] };
+  },
   ...actions.createPathHandlers(applyPath),
 };
 
@@ -245,11 +250,12 @@ export const createOf = (action: Action) =>
 // isUndoable reports whether an action should push onto the undo stack. Graph mutations
 // are user-driven and undoable; collaborative text edits are not (they carry no inverse
 // and belong to the CRDT, not the graph undo stack), nor is the server's tombstone
-// reclamation.
+// reclamation, nor a change of the unit that numbers are in.
 export const isUndoable = (action: Action): boolean =>
   action.type !== "insert_char" &&
   action.type !== "delete_char" &&
-  action.type !== "forget_chars";
+  action.type !== "forget_chars" &&
+  action.type !== "follow_unit";
 
 /** Drops each move of a node that a later one replaces. */
 export const compact = (list: Action[]): Action[] =>

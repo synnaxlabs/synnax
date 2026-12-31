@@ -128,6 +128,13 @@ func FollowUnits(uses []UnitUse) []UnitUse {
 	})
 }
 
+// DropUnit returns uses without the entry of the channel with key.
+func DropUnit(uses []UnitUse, key Key) []UnitUse {
+	return slices.DeleteFunc(slices.Clone(uses), func(u UnitUse) bool {
+		return u.Channel == key
+	})
+}
+
 // KeepUnits returns the entries of uses whose channel is in used.
 func KeepUnits(uses []UnitUse, used []Key) []UnitUse {
 	return slices.DeleteFunc(slices.Clone(uses), func(u UnitUse) bool {

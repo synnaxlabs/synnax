@@ -814,6 +814,27 @@ var _ = Describe("Writer", func() {
 				))
 			})
 
+			It("Should follow the unit of a channel once a person asks", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, "follows", "return in + 50bar"))
+				Expect(move(ctx, in.Key(), "psi", "bar")).To(Succeed())
+				Expect(edit(ctx, c.Key, "return in + 50V")).
+					To(MatchError(ContainSubstring("incompatible dimensions")))
+				follow := calculation.NewFollowUnitAction(
+					calculation.FollowUnitPayload{Channel: in.Key()},
+				)
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					added, err := svc.NewWriter(tx).Apply(ctx, c.Key, follow)
+					Expect(added).To(ConsistOf(HaveField("Set", HaveValue(
+						HaveField("Path", Equal([]string{"units"})),
+					))))
+					return err
+				})).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+			})
+
 			It("Should leave a calculation that keep accepts", func(ctx SpecContext) {
 				label(ctx, in, "", "psi", nil)
 				c := MustSucceed(output(ctx, "left", "return in"))

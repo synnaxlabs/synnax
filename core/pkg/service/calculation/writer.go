@@ -259,6 +259,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, err
 	}
 	next.Units = c.Units
+	for _, a := range acts {
+		if a.FollowUnit != nil {
+			next.Units = channel.DropUnit(next.Units, a.FollowUnit.Channel)
+		}
+	}
 	if err = next.Validate(); err != nil {
 		return nil, err
 	}

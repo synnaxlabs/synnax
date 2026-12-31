@@ -103,6 +103,7 @@ export const calculatedFormSchema = z.object({
       error: "Expression must contain a return statement",
     }),
   operations: formOperationZ.array(),
+  units: channel.unitUseZ.array(),
 });
 
 export const calculatedFormPath = deep.path<z.infer<typeof calculatedFormSchema>>();
@@ -310,6 +311,7 @@ export const ZERO_CALCULATED_FORM_VALUES: CalculatedFormValues = {
   description: "",
   expression: "",
   operations: [ZERO_OPERATION],
+  units: [],
 };
 
 /** @returns the form's operations, one for each operation of the calculation. */
@@ -355,6 +357,7 @@ const toCalculatedFormValues = (
   description: ch.description,
   expression: calc.expression,
   operations: toFormOperations(calc.operations),
+  units: calc.units,
 });
 
 /**
@@ -395,8 +398,8 @@ const cachedCalculatedFormValues = (
 };
 
 /**
- * @returns the actions that save the expression and the operations of values to the
- * calculation.
+ * @returns the actions that save the expression, the operations, and the units of
+ * values to the calculation.
  */
 const calculationEdits = (
   stored: CalculatedFormValues | undefined,
@@ -412,6 +415,9 @@ const calculationEdits = (
         value: fromFormOperations(values.operations),
       }),
     );
+  for (const { channel } of stored?.units ?? [])
+    if (!values.units.some((u) => u.channel === channel))
+      edits.push(calculation.followUnit({ channel }));
   return edits;
 };
 

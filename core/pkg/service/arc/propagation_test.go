@@ -319,6 +319,53 @@ var _ = Describe("Change propagation", Ordered, func() {
 			),
 		)
 
+		It("Should drift the importer of a module that follows a new unit", func(
+			ctx SpecContext,
+		) {
+			setUnit := func(text string, keep func(tx gorp.Tx) error) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if _, err := channelSvc.NewWriter(tx).Apply(ctx, in.Key(),
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text}),
+					); err != nil {
+						return err
+					}
+					return keep(tx)
+				})).To(Succeed())
+			}
+			var psi channel.UnitKey
+			setUnit("psi", func(tx gorp.Tx) error {
+				var ch channel.Channel
+				if err := channelSvc.NewRetrieve().
+					Where(channel.MatchKeys(in.Key())).
+					Entry(&ch).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				psi = ch.Unit
+				return nil
+			})
+			m := createArc(
+				ctx,
+				arc.TypeModule,
+				"pt_m",
+				"export func f() {t u8} i64 {\n"+
+					"\tif pt_in > 2 {\n\t\treturn 1\n\t}\n\treturn 0\n}\n",
+			)
+			key := deploy(ctx, createArc(ctx, arc.TypeAutomation, "pt_a", importer))
+			settledHash(ctx, key)
+			setUnit("bar", func(tx gorp.Tx) error {
+				return svc.KeepUnits(ctx, tx, in.Key(), channel.UnitMove{
+					Key: psi, Old: "psi", New: "bar",
+				}, nil)
+			})
+			before := settledHash(ctx, key)
+			Expect(dispatch(ctx, m.Base().Key, "dk", []arc.Action{
+				arc.NewFollowUnitAction(arc.FollowUnitPayload{Channel: in.Key()}),
+			})).To(Succeed())
+			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
+		})
+
 		It("Should drift an automation whose module reads the channel", func(
 			ctx SpecContext,
 		) {
