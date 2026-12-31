@@ -8,5 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/core-link/Cores";
+export * from "@/feature/core-link/integration";
 export * from "@/feature/core-link/notifications";
-export { Task } from "@/feature/core-link/task";

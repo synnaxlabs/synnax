@@ -49,7 +49,7 @@ export const INTEGRATIONS: Task.Integration[] = [
   UDP.Task.INTEGRATION,
   WebSocket.Task.INTEGRATION,
   CAN.Task.INTEGRATION,
-  CoreLink.Task.INTEGRATION,
+  CoreLink.INTEGRATION,
 ];
 
 const PLOT_CHANNELS: Record<string, Task.PlotChannels> = Object.fromEntries(

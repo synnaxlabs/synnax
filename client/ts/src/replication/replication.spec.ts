@@ -1,0 +1,233 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { beforeAll, describe, expect, it } from "vitest";
+
+import { channel } from "@/channel";
+import { group } from "@/group";
+import {
+  AccessDeniedError,
+  LinkDownError,
+  NotFoundError,
+  PathError,
+  ValidationError,
+} from "@/index";
+import type { link } from "@/link";
+import { replication } from "@/replication";
+import type { resource } from "@/resource";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  waitForStreamLive,
+} from "@/testutil";
+
+const client = createTestClient();
+
+const createFolder = async (parent?: resource.ID): Promise<resource.ID> => {
+  const { key } = await client.groups.create({
+    name: uniqueName("replication"),
+    scope: "channel",
+    parent,
+  });
+  return group.resourceID(key);
+};
+
+describe("replication", () => {
+  let secret: string;
+  beforeAll(async () => {
+    // A Core with no name holds no link.
+    await client.core.rename("Core B");
+    ({ key: secret } = await client.secrets.create({
+      name: uniqueName("Core A API key"),
+      source: "stored",
+      value: "key",
+    }));
+  });
+  // Nothing answers at the address, so no rule of the link copies anything.
+  const createLink = async (): Promise<link.Key> => {
+    const { key } = await client.links.create({
+      name: uniqueName("Core A"),
+      route: { type: "dial", address: { host: "core-a.example.com" } },
+      secret,
+    });
+    return key;
+  };
+
+  describe("rules", () => {
+    it("should create a rule that copies every sample, and retrieve it", async () => {
+      const link = await createLink();
+      const target = await createFolder();
+      const rule = await client.replication.rules.create({ link, target });
+      expect(rule).toMatchObject({
+        link,
+        target,
+        except: [],
+        samples: { type: "all" },
+      });
+      await expect(client.replication.rules.retrieve(rule.key)).resolves.toEqual(rule);
+      await expect(
+        client.replication.rules.retrieve({ links: link, targets: target }),
+      ).resolves.toEqual([rule]);
+      await expect(
+        client.replication.rules.retrieve({ links: link, hasTarget: false }),
+      ).resolves.toEqual([]);
+    });
+
+    it("should create a rule for the whole Core", async () => {
+      const link = await createLink();
+      const rule = await client.replication.rules.create({ link, target: null });
+      expect(rule.target).toBeUndefined();
+      await expect(
+        client.replication.rules.retrieve({ links: link, hasTarget: false }),
+      ).resolves.toEqual([rule]);
+    });
+
+    it("should refuse a second rule of a link for a target", async () => {
+      const link = await createLink();
+      const target = await createFolder();
+      await client.replication.rules.create({ link, target });
+      await expect(client.replication.rules.create({ link, target })).rejects.toSatisfy(
+        PathError.matches,
+      );
+    });
+
+    it("should refuse a caller who may not read samples", async () => {
+      const link = await createLink();
+      const target = await createFolder();
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [
+          replication.TYPE_RESOURCE_ID,
+          group.TYPE_RESOURCE_ID,
+          { type: "core_link", key: "" },
+        ],
+        actions: ["create", "retrieve", "update"],
+      });
+      await expect(
+        userClient.replication.rules.create({ link, target }),
+      ).rejects.toSatisfy(AccessDeniedError.matches);
+    });
+
+    it("should send an edit to the Core and to another client", async () => {
+      const link = await createLink();
+      const target = await createFolder();
+      const part = await createFolder(target);
+      const { key } = await client.replication.rules.create({ link, target });
+      const other = createTestClient();
+      await other.replication.rules.retrieve(key);
+      await waitForStreamLive(other.connection);
+      const samples = { type: "reduced", every: 10, aggregation: "average" } as const;
+      await client.replication.rules.dispatch(key, [
+        replication.set({ path: ["except"], value: [part] }),
+        replication.set({ path: ["samples"], value: samples }),
+      ]);
+      await expect
+        .poll(async () => await other.replication.rules.retrieve(key))
+        .toMatchObject({ except: [part], samples });
+    });
+
+    it("should delete a rule", async () => {
+      const link = await createLink();
+      const { key } = await client.replication.rules.create({ link, target: null });
+      await client.replication.rules.delete(key);
+      await expect(client.replication.rules.retrieve(key)).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+  });
+
+  describe("preview and applied", () => {
+    it("should tell what a rule would do, and what the rules do", async () => {
+      const link = await createLink();
+      const folder = await createFolder();
+      const ch = await client.channels.create({
+        name: uniqueName("replicated"),
+        dataType: "float32",
+        group: folder.key,
+      });
+      const preview = await client.replication.preview({ link, target: folder });
+      expect(preview.changes).toEqual([{ channels: 1 }]);
+      expect(preview.stopped).toEqual(0);
+      expect(preview.oldest).toBeUndefined();
+      const outcomeOf = async (): Promise<replication.Outcome | undefined> =>
+        (await client.replication.applied(ch.key)).find((a) => a.link === link)
+          ?.outcome;
+      await expect(outcomeOf()).resolves.toEqual({ type: "uncovered" });
+      const { key } = await client.replication.rules.create({
+        link,
+        target: folder,
+        except: [channel.resourceID(ch.key)],
+      });
+      await expect(outcomeOf()).resolves.toEqual({ type: "left_out", rule: key });
+      await client.replication.rules.dispatch(
+        key,
+        replication.set({ path: ["except"], value: [] }),
+      );
+      await expect(outcomeOf()).resolves.toEqual({ type: "copied", rule: key });
+    });
+
+    it("should refuse the preview of a rule for no link", async () => {
+      await expect(
+        client.replication.preview({ link: uuid.create(), target: null }),
+      ).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe("destinations", () => {
+    it("should give the defaults, and then what was set", async () => {
+      const link = await createLink();
+      await expect(
+        client.replication.retrieveDestinations({ links: [link] }),
+      ).resolves.toEqual([replication.destinationZ.parse({ link })]);
+      const from = TimeStamp.seconds(5);
+      await client.replication.setDestination({ link, from, keepDeleted: true });
+      await expect(
+        client.replication.retrieveDestinations({ links: [link] }),
+      ).resolves.toEqual([{ link, from, keepDeleted: true, projects: [] }]);
+    });
+
+    it("should find no link to a Core that none leads to", async () => {
+      await createLink();
+      await expect(
+        client.replication.retrieveDestinations({ cluster: uuid.create() }),
+      ).resolves.toEqual([]);
+    });
+
+    it("should refuse two entries for the same project", async () => {
+      const link = await createLink();
+      await expect(
+        client.replication.setDestination({
+          link,
+          projects: [{ there: uuid.create() }, { there: uuid.create() }],
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
+  });
+
+  describe("copyAgain and readBack", () => {
+    it("should fail while the other Core never answered", async () => {
+      const link = await createLink();
+      await expect(client.replication.copyAgain(link)).rejects.toThrow(LinkDownError);
+      await expect(
+        client.replication.readBack(
+          link,
+          new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2)),
+        ),
+      ).rejects.toThrow(LinkDownError);
+    });
+
+    it("should end no read-back without an error", async () => {
+      await expect(
+        client.replication.readBack(await createLink()),
+      ).resolves.toBeUndefined();
+    });
+  });
+});

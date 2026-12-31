@@ -10,7 +10,6 @@
 import { task } from "@synnaxlabs/client";
 
 import { CAN } from "@/feature/can";
-import { CoreLink } from "@/feature/core-link";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -58,7 +57,6 @@ export const REGISTRY: Task.Registry = {
 };
 
 export const COMMANDS: Command.Command[] = [
-  ...CoreLink.Task.COMMANDS,
   ...EtherCAT.Task.COMMANDS,
   ...HTTP.Task.COMMANDS,
   ...Kafka.Task.COMMANDS,

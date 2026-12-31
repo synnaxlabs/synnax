@@ -43,7 +43,6 @@ assert len(TASK_TYPES) > 0, "found no task types"
 REQUIRED: dict[type[Any], dict[str, Any]] = {
     arc.task.Task: {"arc_key": uuid4()},
     link.backup.Task: {"link": uuid4()},
-    link.copy.Task: {"link": uuid4()},
 }
 """The arguments that a new task cannot be made without."""
 

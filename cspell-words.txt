@@ -387,7 +387,6 @@ lineplot
 lineplots
 lineplotversions
 linkbackup
-linkcopy
 linkobj
 linkopt
 linkopts
@@ -720,7 +719,6 @@ svccontroller
 svcdevice
 svcframer
 svclayer
-svclinkcopy
 svcnode
 svcretention
 svcs

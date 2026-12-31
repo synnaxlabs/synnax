@@ -231,13 +231,6 @@ describe("Link", () => {
       });
     });
 
-    it("should refuse the plan of a copy to the same Core", async () => {
-      const config = link.copy.configZ.parse({ link: key, sources: [{}] });
-      await expect(client.links.copies.plan(config)).rejects.toThrow(
-        /leads back to this Core/,
-      );
-    });
-
     it("should let an operator write and stream samples", async () => {
       const operator = await createTestUser(client, { role: await role("Operator") });
       const { linked } = await open(operator);
