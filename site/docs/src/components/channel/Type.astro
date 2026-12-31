@@ -29,7 +29,7 @@ const { name, type, python, reference, group } = Astro.props;
 ---
 
 <section class="channel-type" id={type} data-name={name} data-group={group}>
-    <h4 class="channel-type__name">
+    <h4 class="channel-type__name" aria-level="3">
         <a href={`#${type}`}>
             <slot name="icon" />
             {name}

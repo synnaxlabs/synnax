@@ -43,7 +43,9 @@ for (const release of releases) {
 
 {releases.length > 0 && (
     <Flex.Box el="nav" className="release-list" gap={2}>
-        <Text.Text level="h5">History</Text.Text>
+        <Text.Text level="h5" aria-level={2}>
+            History
+        </Text.Text>
         <div class="release-menu" data-outline="article h6">
             <div class="release-indicator" data-outline-indicator></div>
             {[...years].map(([year, entries], i) => (
