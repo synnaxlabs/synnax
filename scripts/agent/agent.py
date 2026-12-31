@@ -12,9 +12,10 @@
 Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|codex]
     [--model MODEL] [--max-turns N] [--timeout-minutes N]
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
-    [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
-    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD] [--resume-minutes N]
-    [--transcript PATH --transcript-key KEY] [--patch DIR --patch-key KEY]
+    [--image PATH]... [--draft] [--dry-run] [--bin PATH] [--recipient KEY]
+    [--sandbox] [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD]
+    [--resume-minutes N] [--transcript PATH --transcript-key KEY]
+    [--patch DIR --patch-key KEY]
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
@@ -939,15 +940,17 @@ def private_env(env: dict[str, str], *, out: Path) -> dict[str, str]:
     }
 
 
-def encrypt(text: str, *, recipient: Path) -> str:
-    """Encrypts text to the GPG public key file recipient, as ASCII armor."""
+def encrypt(data: str | bytes, *, recipient: Path) -> str:
+    """Encrypts data to the GPG public key file recipient, as ASCII armor."""
     with tempfile.TemporaryDirectory() as home:
         cmd = ["gpg", "--homedir", home, "--batch", "--armor", "--trust-model"]
         cmd += ["always", "--recipient-file", str(recipient), "--encrypt"]
-        done = subprocess.run(cmd, input=text, capture_output=True, text=True)
+        raw = data.encode() if isinstance(data, str) else data
+        done = subprocess.run(cmd, input=raw, capture_output=True)
     if done.returncode != 0:
-        raise RuntimeError(f"gpg failed: {done.stderr.strip()}")
-    return done.stdout
+        error = done.stderr.decode(errors="replace").strip()
+        raise RuntimeError(f"gpg failed: {error}")
+    return done.stdout.decode()
 
 
 def upload(
@@ -1363,8 +1366,8 @@ def deliver(argv: Sequence[str]) -> int:
         ).stdout
         opts.patch.mkdir(parents=True, exist_ok=True)
         try:
-            armor = encrypt(patch.decode(), recipient=opts.patch_key)
-        except (UnicodeDecodeError, RuntimeError) as e:
+            armor = encrypt(patch, recipient=opts.patch_key)
+        except RuntimeError as e:
             print(f"The change was not saved: {e!r}", file=sys.stderr)
         else:
             (opts.patch / "change.patch.asc").write_text(armor)

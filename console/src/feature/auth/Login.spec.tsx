@@ -19,8 +19,10 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  PasswordChangedError,
   ProviderRefusedError,
   SessionEndedError,
+  SessionRevokedError,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
@@ -70,6 +72,7 @@ import {
   serveOIDC,
   type ServeOIDCParams,
 } from "@/platform/core/server/testutil";
+import { OIDC_SECRETS } from "@/platform/core/testutil";
 import { findButton } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore } from "@/session/core/testutil";
@@ -281,6 +284,8 @@ const fakeDesktop = (
         if (keychainFails) throw new Error("no secret service");
         ipc.saved.set(account, secret);
         return undefined;
+      case "oidc_secrets":
+        return OIDC_SECRETS;
       case "oidc_listen":
         ipc.listens += 1;
         return 4242;
@@ -1196,9 +1201,19 @@ describe("Auth login", () => {
       "Your session ended. Log in again.",
     ],
     [
+      "a revoked session",
+      new SessionRevokedError("session revoked"),
+      "Your session was logged out. Log in again.",
+    ],
+    [
+      "a changed password",
+      new PasswordChangedError("password changed"),
+      "Your password changed. Log in with the new one.",
+    ],
+    [
       "an expired token",
       new ExpiredTokenError("expired token"),
-      "Your session ended. Log in again.",
+      "Your session was idle for too long. Log in again.",
     ],
     [
       "a login the provider refused",
@@ -1300,7 +1315,7 @@ describe("Auth login", () => {
     const password = getBySelector(document.body, "input[type='password']");
     fireEvent.change(password, { target: { value: "wrong" } });
     fireEvent.click(screen.getByRole("button", { name: /Log in/ }));
-    expect(Session.Core.selectSelectedKey(store.getState())).toBe(BETA.key);
+    expect(Session.Core.selectSelected(store.getState())?.key).toBe(BETA.key);
     setStatus(rejected(new AuthError("Beta refused the login")));
     expect((await screen.findByText("Beta refused the login")).closest(ERROR)).toBe(
       note(),
@@ -1509,6 +1524,8 @@ describe("Auth login", () => {
           case "keychain_set":
             saved.set(account, secret);
             return undefined;
+          case "oidc_secrets":
+            return OIDC_SECRETS;
           case "oidc_listen":
             return 4242;
           case "oidc_wait":
@@ -1569,6 +1586,8 @@ describe("Auth login", () => {
           case "keychain_set":
             saved.set(account, secret);
             return undefined;
+          case "oidc_secrets":
+            return OIDC_SECRETS;
           case "oidc_listen":
             replace?.();
             return 4242;

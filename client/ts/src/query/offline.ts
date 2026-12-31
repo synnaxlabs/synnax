@@ -17,6 +17,7 @@ import {
   MissingCredentialsError,
   ProviderRefusedError,
   SessionEndedError,
+  UserDisabledError,
 } from "@/errors";
 
 const SESSION_LOST = [
@@ -24,6 +25,7 @@ const SESSION_LOST = [
   InvalidCredentialsError,
   ProviderRefusedError,
   AccountUnlinkedError,
+  UserDisabledError,
   InvalidTokenError,
   ExpiredTokenError,
   SessionEndedError,

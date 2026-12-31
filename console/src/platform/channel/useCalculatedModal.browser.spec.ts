@@ -40,7 +40,13 @@ import {
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import { createActiveState } from "@/platform/project/testutil";
-import { CaptureStatuses, getInputItem, MONACO_TIMEOUT } from "@/testutil";
+import {
+  CaptureStatuses,
+  getBySelector,
+  getInputItem,
+  MONACO_TIMEOUT,
+  resizePage,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -183,6 +189,18 @@ const openRename = async (expression = "return 2"): Promise<Rename> => {
 };
 
 describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
+  it.each([
+    [1280, 800],
+    [900, 700],
+    [480, 800],
+  ])("should show every field with no scroll at %i x %i", async (width, height) => {
+    await resizePage(width, height);
+    await openModal();
+    const body = getBySelector(document, ".lyra-modal__body");
+    expect(body.scrollHeight).toBe(body.clientHeight);
+    expect(body.scrollWidth).toBe(body.clientWidth);
+  });
+
   describe("operation selection", () => {
     it("should hide the window and reset-channel fields for the none operation", async () => {
       await openModal();

@@ -41,7 +41,25 @@
   short names and cut long ones.
 - Each panel tab is 180 px wide, whatever its name. The tabs of a full strip shrink
   together to 120 px, then the strip scrolls. At 120 px, a tab still shows its icon and
-  the start of its name, also beside a "Draft" badge.
+  the start of its name.
+- A dashed border marks the tab of a draft panel at every width, selected or not, and
+  keeps the panel's own icon. The dashes are about as quiet as the borders of the other
+  tabs: the same gray while the tab is selected, and one step up, gray step 6, while it
+  is not. They are 1 px thick, because a dash gets shorter as its border gets thinner,
+  so a quiet gray is hard to see in the 0.5 px border of a sharp screen. Rejected:
+  stronger dashes, because they stand out more than the selected tab; and stripes or
+  dots behind the name.
+- The "Draft" badge shows beside the name and says what the dashes mean. When a full
+  strip makes the tab narrower than about 146 px, the badge goes and the name takes its
+  room. A screen reader always gets "Draft" after the name.
+- The tooltip of a draft tab shows only what the tab hides. While the badge is hidden,
+  it shows "Draft", with the full name above it when the name is cut. While the badge
+  shows, it shows a cut name only, as on every other tab.
+- Rejected marks for a draft: a badge that stays, because at 120 px it cuts a name as
+  short as "Settings"; a tooltip alone, because nobody sees it at a glance; a pencil in
+  the place of the icon, because it hides the icon a person picked; an italic name,
+  because it is easy to miss; and a dot or a pencil after the name, because it cuts long
+  names, and a dot means a status.
 - Each component tab fits its name, from 100 to 200 px. A full strip cuts the longest
   names first, down to 100 px, then the strip scrolls. Rejected: one width for every
   component tab, and tabs that all shrink in proportion, which cuts short names too.
@@ -171,9 +189,9 @@
   "Open settings". A person chooses them one command at a time, from what people type,
   and never by a rule that gives each verb its synonyms. A match on the name comes
   first, then a match on another word, then a guess, such as a typo or only a part of
-  the term. A match that needs another word shows that word right after the name, in
-  small, muted text. Another word MAY be one that `words.md` keeps out of the UI, such
-  as "rack" for "Create Driver", since it shows only to a person who types it.
+  the term. The list never shows another word, so it MAY be one that `words.md` keeps
+  out of the UI, such as "rack" for "Create Driver". Rejected: the matched word after
+  the name, since it reads as a part of the command.
 - The pane beside the list shows the highlighted result: its name and type, the facts
   that describe it, then its actions at the foot.
 - A channel that opens in a plot shows its reading first, edge to edge under the name:
@@ -225,6 +243,17 @@
   columns.
 - The search field and "Edit shortcuts" share a line of their own under the title, since
   the dialog can be too narrow for one line with the title. The field is the standard
-  outlined one, in Settings too.
+  outlined one, in Settings too, and the button that searches by keys joins its end.
 - A search fades what does not match and moves nothing, so a person learns where each
-  key is. In a short window, it scrolls to the first match.
+  key is. In a short window, it scrolls to the first match. It matches the start of each
+  word, so "cut" finds Cut and not every name with "shortcuts". It also matches the
+  other words of a command, as the command palette does, so "mirror" finds Flip
+  horizontal. The search in Settings does the same.
+- A search that finds no key that works now lists the matches that work elsewhere, each
+  under what to do to use it: "Edit a schematic and click its canvas to use:". Each
+  command holds that text (`requires`), so change it when the condition of the keys
+  changes. The text names a click ("Click a log", never "Open a log"), since only the
+  focused tab takes keys and an open log can sit beside it. A key that works in every
+  view has no such text, so when another command has it here, the heading names that
+  command: "Align left uses these keys here:". Rejected: a heading or a note that says
+  "not available", since it gives no reason, and a link to Settings.
