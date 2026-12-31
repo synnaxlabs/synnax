@@ -11,7 +11,7 @@ import type { text } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Icon } from "@/icon";
-import { computed, renderThemed, resolve, treatment } from "@/styletest";
+import { computed, height, renderThemed, resolve, treatment } from "@/styletest";
 import { Text } from "@/text";
 
 const LEVELS: text.Level[] = ["h1", "h2", "h3", "h4", "h5", "p", "small", "tiny"];
@@ -157,20 +157,20 @@ describe("Text", () => {
     });
 
     it("should give inline code the type of the text around it", async () => {
-      const { getByTestId, getByText } = await renderThemed(SENTENCE);
+      const { getByTestId, getByRole, getByText } = await renderThemed(SENTENCE);
       const sentence = getByTestId("sentence").element();
-      const code = getByText("--key-exchange=cnsa2").element();
+      const code = getByRole("code").element();
       for (const property of ["font-size", "font-weight", "line-height"])
         expect(computed(code, property), property).toBe(computed(sentence, property));
-      expect(computed(code, "font-family")).toBe(
+      expect(computed(getByText("--key-exchange=cnsa2").element(), "font-family")).toBe(
         resolve("var(--pluto-code-font-family)", "font-family"),
       );
     });
 
     it("should wrap the words around inline code but keep the code whole", async () => {
-      const { getByTestId, getByText } = await renderThemed(SENTENCE);
+      const { getByTestId, getByRole } = await renderThemed(SENTENCE);
       const sentence = getByTestId("sentence").element();
-      const code = getByText("--key-exchange=cnsa2").element();
+      const code = getByRole("code").element();
       const lineHeight = parseFloat(computed(sentence, "line-height"));
       expect(sentence.getBoundingClientRect().height).toBeGreaterThan(lineHeight);
       expect(code.getBoundingClientRect().height).toBeCloseTo(lineHeight, 0);
@@ -178,7 +178,7 @@ describe("Text", () => {
 
     it("should break inline code that is longer than the line", async () => {
       const token = "--a-flag-far-longer-than-the-narrow-box-around-it=value";
-      const { getByTestId, getByText } = await renderThemed(
+      const { getByTestId, getByRole } = await renderThemed(
         <div style={{ width: "10rem" }}>
           <Text.Text level="small" flow data-testid="narrow">
             Set <Text.Code>{token}</Text.Code>.
@@ -186,13 +186,51 @@ describe("Text", () => {
         </div>,
       );
       const box = getByTestId("narrow").element();
-      const code = getByText(token).element();
+      const code = getByRole("code").element();
       expect(code.getBoundingClientRect().right).toBeLessThanOrEqual(
         box.getBoundingClientRect().right + 0.5,
       );
       expect(box.scrollWidth).toBe(box.clientWidth);
       const lineHeight = parseFloat(computed(box, "line-height"));
-      expect(code.getBoundingClientRect().height).toBeGreaterThan(lineHeight);
+      const lines = code.getBoundingClientRect().height / lineHeight;
+      expect(lines).toBeGreaterThan(1);
+      expect(lines).toBeCloseTo(Math.round(lines), 2);
     });
+
+    it.each(LEVELS)("should put inline code on the baseline of a %s", async (level) => {
+      // The bottom of an empty inline block sits on the baseline.
+      const mark = <i style={{ display: "inline-block" }} />;
+      const { container } = await renderThemed(
+        <Text.Text level={level} flow>
+          Run {mark}
+          <Text.Code>synnax {mark}start</Text.Code>.
+        </Text.Text>,
+      );
+      const [text, code] = Array.from(
+        container.querySelectorAll("i"),
+        (el) => el.getBoundingClientRect().bottom,
+      );
+      expect(code).toBeCloseTo(text, 2);
+    });
+
+    it.each(LEVELS)(
+      "should keep the height of a %s with inline code",
+      async (level) => {
+        const { getByTestId } = await renderThemed(
+          <>
+            <Text.Text level={level} flow data-testid="code">
+              Run <Text.Code>synnax start</Text.Code>.
+            </Text.Text>
+            <Text.Text level={level} flow data-testid="plain">
+              Run synnax start.
+            </Text.Text>
+          </>,
+        );
+        expect(height(getByTestId("code").element())).toBeCloseTo(
+          height(getByTestId("plain").element()),
+          2,
+        );
+      },
+    );
   });
 });

@@ -48,7 +48,6 @@ export interface SearchProps {
   recording: boolean;
   onRecordingChange: (recording: boolean) => void;
   autoFocus?: boolean;
-  className?: string;
 }
 
 /** A field that searches shortcuts by name, or by keys after its keyboard button. */
@@ -61,7 +60,6 @@ export const Search = ({
   recording,
   onRecordingChange,
   autoFocus = false,
-  className,
 }: SearchProps): ReactElement => {
   const { os } = Shortcut.useContext();
   const ref = useRef<HTMLInputElement>(null);
@@ -84,7 +82,7 @@ export const Search = ({
   return (
     <Input.Text
       ref={ref}
-      className={className}
+      grow
       value={recording ? "" : term}
       onChange={onTermChange}
       placeholder={recording && shown != null ? "" : placeholder}
@@ -99,23 +97,21 @@ export const Search = ({
           )}
         </>
       }
-      endContent={
-        <Button.Toggle
-          value={recording}
-          onChange={(v) => {
-            onRecordingChange(v);
-            if (!v) onKeysChange(null);
-            ref.current?.focus();
-          }}
-          size="small"
-          variant="text"
-          tooltip={toggleName}
-          aria-label={toggleName}
-        >
-          <Icon.Keyboard.Command />
-        </Button.Toggle>
-      }
-    />
+    >
+      <Button.Toggle
+        value={recording}
+        onChange={(v) => {
+          onRecordingChange(v);
+          if (!v) onKeysChange(null);
+          ref.current?.focus();
+        }}
+        variant="outlined"
+        tooltip={toggleName}
+        aria-label={toggleName}
+      >
+        <Icon.Keyboard.Command />
+      </Button.Toggle>
+    </Input.Text>
   );
 };
 

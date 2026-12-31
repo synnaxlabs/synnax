@@ -107,19 +107,23 @@ const parseCallback = (query: string, state: string): string => {
   return code;
 };
 
+// the values that the desktop shell makes for one login
+interface Secrets extends PKCE {
+  state: string;
+}
+
 /**
  * Proves a provider account from the desktop Console: opens the provider's login page
  * in the browser and waits for it to redirect to a loopback port.
  * @returns The credentials, which the Core accepts once.
  * @throws {UnfinishedLoginError} when the person cancels or the provider denies access.
- * @throws {Error} when the person does not finish within five minutes, or the provider
- * returns another error.
+ * @throws {Error} when the Console could not load its OpenSSL module, the person does
+ * not finish within five minutes, or the provider returns another error.
  */
 export const authorizeDesktop = async (
   login: auth.OIDCLogin,
 ): Promise<auth.OIDCCredentials> => {
-  const { verifier, challenge } = await createPKCE();
-  const state = randomString();
+  const { verifier, challenge, state } = await invoke<Secrets>("oidc_secrets");
   const port = await invoke<number>("oidc_listen");
   const redirectUri = `http://127.0.0.1:${port}/callback`;
   await Runtime.openExternal(authorizeURL({ login, redirectUri, challenge, state }));
@@ -213,8 +217,9 @@ export const redeemInviteWithPassword = async (
  * @param signal - Ends the login once aborted, with its abort reason: it then sends
  * nothing more to the Core and saves no token.
  * @throws {UnfinishedLoginError} when the person cancels or the provider denies access.
- * @throws {Error} when the person does not finish within five minutes, the provider
- * returns another error, or the Core rejects the code.
+ * @throws {Error} when the Console could not load its OpenSSL module, the person does
+ * not finish within five minutes, the provider returns another error, or the Core
+ * rejects the code.
  */
 export const logInDesktop = async (
   core: Pick<Session.Core.Core, "key"> & Session.Core.Reach,
