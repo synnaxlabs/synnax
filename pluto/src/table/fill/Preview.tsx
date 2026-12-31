@@ -11,7 +11,7 @@ import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { type Extent, planOf, sourcesOf } from "@/table/fill/plan";
-import { byName } from "@/table/names";
+import { byHandle } from "@/table/names";
 import { Preview as Base } from "@/table/preview";
 import { useCurrent } from "@/table/queries";
 import { sizesOf } from "@/table/sizing";
@@ -44,12 +44,12 @@ export const Preview = ({
   const names =
     planOf(current, { ...base, count: ahead(count), named: NONE })?.names ?? [];
   const { data: found } = Channel.useResultMultiple(
-    names.length === 0 ? null : { where: { name: { in: names } } },
+    names.length === 0 ? null : { where: { handle: { in: names } } },
   );
   const plan = planOf(current, {
     ...base,
     count,
-    named: found == null ? NONE : byName(names, found),
+    named: found == null ? NONE : byHandle(names, found),
   });
   if (held == null || plan == null) return null;
   const { grown, merges, cells } = plan;

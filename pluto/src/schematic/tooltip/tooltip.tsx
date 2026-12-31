@@ -9,7 +9,7 @@
 
 import "@/schematic/tooltip/tooltip.css";
 
-import type { channel } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -240,7 +240,7 @@ export const Panel = ({
         label={
           <>
             <RoleIcon />
-            {ch.name}
+            {channel.displayName(ch)}
           </>
         }
         value={

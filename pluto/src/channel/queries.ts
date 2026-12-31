@@ -15,6 +15,7 @@ import {
   channel,
   DataType,
   group,
+  PathError,
   project,
   query,
   type status as _status,
@@ -47,13 +48,14 @@ import { flux } from "@/flux/aether";
 import { Synnax } from "@/synnax";
 
 /**
- * The description of a channel without its outer whitespace, checked by the rule the
- * Core stores it under.
+ * The name that a form holds for a channel, without its outer whitespace. The form of a
+ * channel with no name holds its handle.
  */
-export const descriptionZ = z
+const nameZ = z
   .string()
   .trim()
-  .pipe(channel.payloadZ.shape.description.unwrap());
+  .min(1, "Name is required")
+  .pipe(channel.payloadZ.shape.name.unwrap());
 
 export const formSchema = channel.payloadZ
   .pick({
@@ -63,11 +65,9 @@ export const formSchema = channel.payloadZ
     concurrency: true,
     group: true,
     project: true,
-    description: true,
   })
   .extend({
-    name: channel.nameZ,
-    description: descriptionZ,
+    name: nameZ,
     dataType: DataType.z.transform((v) => v.toString()),
     requires: channel.keyZ.array().optional(),
   });
@@ -91,10 +91,9 @@ export const calculatedFormSchema = z.object({
   /** The key of the output channel, zero until the Core creates it. */
   key: channel.keyZ,
   calculation: calculation.keyZ.optional(),
-  name: channel.nameZ,
+  name: nameZ,
   group: group.keyZ.optional(),
   project: project.keyZ.optional(),
-  description: descriptionZ,
   expression: z
     .string()
     .min(1, "Expression must not be empty")
@@ -108,26 +107,15 @@ export const calculatedFormPath = deep.path<z.infer<typeof calculatedFormSchema>
 
 const ZERO_OPERATION: FormOperation = { type: "none", duration: TimeSpan.ZERO };
 
-const channelToFormValues = ({
-  key,
-  name,
-  leaseholder,
-  dataType,
-  virtual,
-  concurrency,
-  group,
-  project,
-  description,
-}: channel.Channel): z.infer<typeof formSchema> => ({
-  key,
-  name,
-  leaseholder,
-  dataType: dataType.toString(),
-  virtual,
-  concurrency,
-  group,
-  project,
-  description,
+const channelToFormValues = (ch: channel.Channel): z.infer<typeof formSchema> => ({
+  key: ch.key,
+  name: channel.displayName(ch),
+  leaseholder: ch.leaseholder,
+  dataType: ch.dataType.toString(),
+  virtual: ch.virtual,
+  concurrency: ch.concurrency,
+  group: ch.group,
+  project: ch.project,
 });
 
 export type { RetrieveMultipleQuery, RetrieveQuery } from "@/channel/aether/queries";
@@ -139,7 +127,6 @@ export const ZERO_FORM_VALUES: z.infer<typeof formSchema> = {
   leaseholder: 0,
   virtual: false,
   concurrency: control.Concurrency.exclusive,
-  description: "",
 };
 
 export const {
@@ -151,9 +138,11 @@ export const {
   createResultSelector,
 } = Flux.createRetrieve<RetrieveQuery, channel.Channel>(retrieveDefinition);
 
-export const useName = createSelector(({ name }) => name);
+/** The text that names the channel to a person: its name, or its handle. */
+export const useName = createSelector(channel.displayName);
 
-export const useResultName = createResultSelector(({ name }) => name);
+/** The text that names the channel to a person: its name, or its handle. */
+export const useResultName = createResultSelector(channel.displayName);
 
 /**
  * The key of the calculation that writes the channel, when the caller can retrieve
@@ -241,6 +230,19 @@ const projectOfNew = ({
 }: Pick<channel.New, "group" | "project">): project.Key | undefined =>
   group == null ? project : undefined;
 
+/**
+ * Creates with fn. The Core makes the handle from the name, so a refusal of the handle
+ * goes on the field of the name.
+ */
+const createNamed = async <T>(fn: () => Promise<T>): Promise<T> => {
+  try {
+    return await fn();
+  } catch (e) {
+    if (!PathError.matchExact(e) || e.path.at(-1) !== "handle") throw e;
+    throw new PathError("name", e.error);
+  }
+};
+
 const updateForm = async ({
   client,
   set,
@@ -249,28 +251,24 @@ const updateForm = async ({
 }: Flux.FormUpdateParams<typeof formSchema>) => {
   const values = value();
   if (values.requires != null) delete values.requires;
-  values.description = descriptionZ.parse(values.description);
+  values.name = nameZ.parse(values.name);
   if (isNew(values)) {
     const { key: _, ...created } = values;
-    const ch = await client.channels.create({
-      ...created,
-      project: projectOfNew(values),
-    });
+    const ch = await createNamed(() =>
+      client.channels.create({ ...created, project: projectOfNew(values) }),
+    );
     set(formPath.key, ch.key);
     return;
   }
   const edits: channel.Action[] = actions.diffFields(channel.payloadZ, stored, values, [
-    "description",
+    "name",
   ]);
   if (edits.length > 0) await client.channels.dispatch(values.key, edits);
 };
 
 export type FormQuery = RetrieveQuery;
 
-/**
- * A form that creates a channel or edits one. The save of an edit leaves the name, so
- * the caller can show what a rename changes before it renames the channel.
- */
+/** A form that creates a channel or edits one. No save of an edit changes the handle. */
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   schema: formSchema,
@@ -291,7 +289,6 @@ type CalculatedFormValues = z.infer<typeof calculatedFormSchema>;
 export const ZERO_CALCULATED_FORM_VALUES: CalculatedFormValues = {
   key: 0,
   name: "",
-  description: "",
   expression: "",
   operations: [ZERO_OPERATION],
 };
@@ -334,9 +331,8 @@ const toCalculatedFormValues = (
 ): CalculatedFormValues => ({
   key: ch.key,
   calculation: calc.key,
-  name: ch.name,
+  name: channel.displayName(ch),
   group: ch.group,
-  description: ch.description,
   expression: calc.expression,
   operations: toFormOperations(calc.operations),
 });
@@ -406,16 +402,17 @@ const updateCalculatedForm = async ({
   stored,
 }: Flux.FormUpdateParams<typeof calculatedFormSchema>) => {
   const values = value();
-  values.description = descriptionZ.parse(values.description);
+  values.name = nameZ.parse(values.name);
   if (isNew(values)) {
-    const calc = await client.calculations.create({
-      name: values.name,
-      group: values.group,
-      project: projectOfNew(values),
-      description: values.description,
-      expression: values.expression,
-      operations: fromFormOperations(values.operations),
-    });
+    const calc = await createNamed(() =>
+      client.calculations.create({
+        name: values.name,
+        group: values.group,
+        project: projectOfNew(values),
+        expression: values.expression,
+        operations: fromFormOperations(values.operations),
+      }),
+    );
     set(calculatedFormPath.calculation, calc.key);
     set(calculatedFormPath.key, calc.output);
     return;
@@ -425,7 +422,7 @@ const updateCalculatedForm = async ({
     channel.payloadZ,
     stored,
     values,
-    ["description"],
+    ["name"],
   );
   if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);
   if (edits.length === 0) return;
@@ -438,8 +435,8 @@ const updateCalculatedForm = async ({
 };
 
 /**
- * A form that creates a calculated channel or edits one. The save of an edit leaves the
- * name, so the caller can show what a rename changes before it renames the channel.
+ * A form that creates a calculated channel or edits one. No save of an edit changes the
+ * handle.
  */
 export const useCalculatedForm = Flux.createForm<
   FormQuery,
@@ -573,8 +570,6 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
 
 export interface EditParams {
   key: channel.Key;
-  /** The new description. An empty one removes it. Absent, the description stays. */
-  description?: string;
   /** The new data type. Absent, the data type stays. Stored samples keep theirs. */
   dataType?: string;
   /** The unit of new samples, for a channel that has none. Absent, the unit stays. */
@@ -588,12 +583,8 @@ export const { useUpdate: useEdit } = Flux.createUpdate<EditParams>({
   name: RESOURCE_NAME,
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
-    const { key, description, dataType, unit, unitLabels } = data;
+    const { key, dataType, unit, unitLabels } = data;
     const edits: channel.Action[] = [];
-    if (description != null)
-      edits.push(
-        channel.set({ path: ["description"], value: descriptionZ.parse(description) }),
-      );
     if (dataType != null)
       edits.push(channel.set({ path: ["data_type"], value: dataType }));
     if (unit != null) edits.push(channel.setUnit({ unit }));

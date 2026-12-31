@@ -35,7 +35,7 @@ export interface EffectZ extends EffectZSchema {}
 export const effectZ: EffectZ = effectZSchema;
 export type Effect = z.infer<typeof effectZ>;
 
-export const NOTES = ["bare_rebind", "format_split", "unparsed"] as const;
+export const NOTES = ["bare_rebind", "unparsed"] as const;
 const noteZSchema = z.enum(NOTES);
 type NoteZSchema = typeof noteZSchema;
 export interface NoteZ extends NoteZSchema {}

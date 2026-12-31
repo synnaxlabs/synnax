@@ -9,7 +9,7 @@
 
 import "@/channel/Select.css";
 
-import type { channel } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -37,7 +37,7 @@ const ListItem = ({
     <Select.Item itemKey={itemKey} {...rest}>
       <Icon />
       <Text.Text el="span" overflow="fade" className={CSS.BE("channel", "name")}>
-        {item?.name}
+        {item != null && channel.displayName(item)}
       </Text.Text>
       {item != null && <Folder channel={item} />}
     </Select.Item>

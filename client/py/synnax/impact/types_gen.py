@@ -54,12 +54,10 @@ Effect = Literal[
 
 NOTE_BARE_REBIND: Literal["bare_rebind"] = "bare_rebind"
 
-NOTE_FORMAT_SPLIT: Literal["format_split"] = "format_split"
-
 NOTE_UNPARSED: Literal["unparsed"] = "unparsed"
 
 
-Note = Literal["bare_rebind", "format_split", "unparsed"]
+Note = Literal["bare_rebind", "unparsed"]
 
 
 class Entry(BaseModel):
