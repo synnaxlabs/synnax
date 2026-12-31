@@ -59,9 +59,9 @@ const parseBranch = <T>(
 /**
  * The slices carried over from the previous release. Layouts, mosaics, per-document
  * view state, and the workspace selection are absent by design: the Core migrates
- * workspaces into projects and panels, so their content arrives from there, and
- * reselecting a project is a single step. The theme stays behind too: 0.56 stored
- * only the OS theme at last run, which the system default already follows.
+ * workspaces into projects and panels, so their content arrives from there, and to
+ * select a project again is a single step. The theme stays behind too: 0.56 stored only
+ * the OS theme at last run, which the system default already follows.
  */
 export interface Migrated extends Partial<Core.StoreState & Color.StoreState> {}
 
