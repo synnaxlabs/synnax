@@ -164,10 +164,10 @@ type Check = "default" | "custom";
 export const HealthCheckFields = (): ReactElement => {
   const { set } = Form.useContext();
   const value = Form.useFieldValue(path);
-  // A custom check that still equals the default keeps its fields shown.
   const [custom, setCustom] = useState(false);
   const [draft, setDraft] = useState(value);
-  const shown = custom || !deep.equal(value, INITIAL_VALUES.healthCheck);
+  // Stays custom while a person clears the last value that differs from the default.
+  if (!custom && !deep.equal(value, INITIAL_VALUES.healthCheck)) setCustom(true);
   const handleChange = (next: Check) => {
     setCustom(next === "custom");
     if (next === "default") setDraft(value);
@@ -177,14 +177,14 @@ export const HealthCheckFields = (): ReactElement => {
     <>
       <Input.Item label="Health check" padHelpText={false}>
         <Select.Buttons<Check>
-          value={shown ? "custom" : "default"}
+          value={custom ? "custom" : "default"}
           onChange={handleChange}
         >
           <Select.Item<Check> itemKey="default">GET base path</Select.Item>
           <Select.Item<Check> itemKey="custom">Custom</Select.Item>
         </Select.Buttons>
       </Input.Item>
-      {shown && <RequestFields />}
+      {custom && <RequestFields />}
     </>
   );
 };
