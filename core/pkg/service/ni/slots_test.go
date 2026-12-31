@@ -198,7 +198,7 @@ var _ = Describe("Slots", func() {
 			ctx SpecContext,
 			store func() config.Store,
 			ch map[string]any,
-			port string,
+			port, unit string,
 			dataType telem.DataType,
 		) {
 			ch["key"] = "a"
@@ -220,6 +220,10 @@ var _ = Describe("Slots", func() {
 			Expect(found[1].NamePosition).
 				To(Equal([]string{"channels", "0", "state_channel_name"}))
 			Expect(found).To(HaveEach(HaveField("Exclusive", BeTrue())))
+			Expect(found).To(HaveEach(HaveField("Unit", unit)))
+			Expect(lo.Map(found, func(s config.Slot, _ int) bool {
+				return s.Command
+			})).To(Equal([]bool{true, false, true, false}))
 			Expect(found[0].DataType).To(Equal(dataType))
 			Expect(found[1].DataType).To(Equal(dataType))
 			for _, s := range found {
@@ -228,9 +232,10 @@ var _ = Describe("Slots", func() {
 			}
 		},
 		Entry("analog", func() config.Store { return svc.AnalogWrite },
-			map[string]any{"type": "ao_voltage", "port": 0}, "ao_0", telem.Float32T),
+			map[string]any{"type": "ao_voltage", "port": 0}, "ao_0", "V",
+			telem.Float32T),
 		Entry("digital", func() config.Store { return svc.DigitalWrite },
-			map[string]any{"port": 1, "line": 2}, "do_1_2", telem.Uint8T),
+			map[string]any{"port": 1, "line": 2}, "do_1_2", "", telem.Uint8T),
 	)
 
 	It("Should accept a boolean channel only for a digital output", func(
