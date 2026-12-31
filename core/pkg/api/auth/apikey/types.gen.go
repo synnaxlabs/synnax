@@ -30,6 +30,10 @@ type APIKey struct {
 	Subject resource.ID `json:"subject" msgpack:"subject"`
 	// Name is a label that tells the subject's keys apart.
 	Name resource.Name `json:"name" msgpack:"name"`
+	// Created is when the key was created.
+	Created telem.TimeStamp `json:"created" msgpack:"created"`
+	// Expires is when the key stops logging in. TimeStamp max means never.
+	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
 	// Rotated is when the key's current secret was set: at its last rotation, or at its
 	// creation when it has none.
 	Rotated telem.TimeStamp `json:"rotated" msgpack:"rotated"`
@@ -39,10 +43,6 @@ type APIKey struct {
 	// CreatedBy is the user or rack that created the key. Absent when the Core created
 	// it, when the creator was deleted, or when an earlier release created it.
 	CreatedBy *resource.ID `json:"created_by,omitzero" msgpack:"created_by,omitempty"`
-	// Created is when the key was created.
-	Created telem.TimeStamp `json:"created" msgpack:"created"`
-	// Expires is when the key stops logging in. TimeStamp max means never.
-	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -24,11 +24,11 @@ inline APIKey APIKey::parse(x::json::Parser parser) {
         .key = parser.field<Key>("key", x::uuid::create()),
         .subject = parser.field<::synnax::resource::ID>("subject"),
         .name = parser.field<::synnax::resource::Name>("name"),
+        .created = parser.field<::x::telem::Timestamp>("created"),
+        .expires = parser.field<::x::telem::Timestamp>("expires"),
         .rotated = parser.field<::x::telem::Timestamp>("rotated"),
         .last_used = parser.field<std::optional<::x::telem::Timestamp>>("last_used"),
         .created_by = parser.field<std::optional<::synnax::resource::ID>>("created_by"),
-        .created = parser.field<::x::telem::Timestamp>("created"),
-        .expires = parser.field<::x::telem::Timestamp>("expires"),
     };
     if (!parser.field_has_err("name") && result.name.empty())
         parser.field_err("name", "This field is required");
@@ -40,11 +40,11 @@ inline x::json::json APIKey::to_json() const {
     j["key"] = this->key.to_json();
     j["subject"] = this->subject.to_json();
     j["name"] = this->name;
+    j["created"] = this->created.nanoseconds();
+    j["expires"] = this->expires.nanoseconds();
     j["rotated"] = this->rotated.nanoseconds();
     if (this->last_used.has_value()) j["last_used"] = this->last_used->nanoseconds();
     if (this->created_by.has_value()) j["created_by"] = this->created_by->to_json();
-    j["created"] = this->created.nanoseconds();
-    j["expires"] = this->expires.nanoseconds();
     return j;
 }
 
