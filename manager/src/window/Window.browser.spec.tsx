@@ -264,6 +264,12 @@ describe("Window", () => {
       await expect.element(item).not.toBeInTheDocument();
     });
 
+    it("should name the menu", async () => {
+      const { getByRole } = await renderWindow(pretendSnapshot());
+      await getByRole("button", { name: "More" }).click();
+      await expect.element(getByRole("dialog", { name: "Core actions" })).toBeVisible();
+    });
+
     it("should not check for updates twice at the same time", async () => {
       const { getByRole } = await renderWindow(
         pretendSnapshot("running", { snapshot: { check: "checking" } }),
@@ -453,15 +459,18 @@ describe("Window", () => {
       // Enter in an empty field sends nothing.
       await userEvent.keyboard("{Enter}");
       expect(change).not.toHaveBeenCalled();
-      await userEvent.keyboard("a secret");
+      await userEvent.keyboard("a longer secret");
       await expect.element(field).toHaveAttribute("type", "password");
       await getByRole("button", { name: "Show password" }).click();
       await expect.element(field).toHaveAttribute("type", "text");
-      await expect.element(field).toHaveValue("a secret");
+      await expect.element(field).toHaveValue("a longer secret");
       expect(change).not.toHaveBeenCalled();
       await field.click();
       await userEvent.keyboard("{Enter}");
-      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "setup" }, "a secret");
+      expect(change).toHaveBeenCalledExactlyOnceWith(
+        { type: "setup" },
+        "a longer secret",
+      );
     });
   });
 

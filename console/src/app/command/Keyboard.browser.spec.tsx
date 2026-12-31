@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { Command } from "@/app/command";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
-import { createConsoleWrapper, type TestStore } from "@/testutil";
+import { createConsoleWrapper, type TestStore, textLeftOf } from "@/testutil";
 
 const renderKeyboard = async (
   shortcut: Partial<Session.Shortcut.SliceState> = {},
@@ -68,6 +68,14 @@ describe("Command.Keyboard", () => {
     const undo = screen.getByRole("button", { name: "Change the keys of Undo" });
     expect(within(undo).getByText("Ctrl")).toBeTruthy();
     expect(within(undo).getByText("Z")).toBeTruthy();
+  });
+
+  it("should line up the commands with the title of their group", async () => {
+    await renderKeyboard();
+    const [heading] = screen.getAllByRole("button", { expanded: true });
+    expect(
+      Math.abs(textLeftOf(heading) - textLeftOf(screen.getByText("Undo"))),
+    ).toBeLessThan(1);
   });
 
   it("should give a command the keys a person presses", async () => {
@@ -158,7 +166,7 @@ describe("Command.Keyboard", () => {
   it("should ask before an area command takes the key that toggles a toolbar", async () => {
     const store = await renderKeyboard();
     record("Pause or resume live plotting");
-    press({ key: "r", code: "KeyR" });
+    press({ key: "r", code: "KeyR", altKey: true });
     expect(keysOf(store)).toEqual({});
     expect(screen.getByText(/runs Toggle ranges toolbar/)).toBeTruthy();
   });

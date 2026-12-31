@@ -1,7 +1,8 @@
 ---
 title: "Types"
 description:
-  "Look up the Arc types: numbers, bool, str, channels, series, casts, and units."
+  "Look up the Arc types: numbers, bool, str, channels, series, casts, units, and
+  structs."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -197,8 +198,11 @@ func peak() f64 {
 }
 ```
 
-- An operation on two series needs series of the same length. Different lengths cause a
-  runtime error.
+- An operation on two series needs series of the same length. When literals set both
+  lengths, as in `[1, 2] + [1]`, different lengths fail to compile with error E2012.
+  Other different lengths cause a runtime error.
+- A `series str` has `+`, `==`, and `!=`, with a series or a `str` on either side:
+  `"PT-" + ["1", "2"]` gives `["PT-1", "PT-2"]`. Other operators fail.
 - An untyped `[]` takes its element type from its first typed write or use. `e[0] = n`
   with `n i32` gives `series i32`, and `e = [true]` or `not e` gives `series bool`.
   Number literals and arithmetic keep it numeric: `e += 1` then `e += 1.5` is valid. If
@@ -302,6 +306,11 @@ the smaller unit. A variable, an input, and a function result use their own unit
 | `[1s, 500ms]`          | `[1000, 500]`, in `ms`                                                       |
 | `ys = xs`              | Error, `type mismatch: 'ys' is a series in ms and cannot take a series in s` |
 
+An integer wraps when the new unit takes it out of the range of its type. With
+`a i8 min := 3`, `s i8 s := a` gives `-76`, not `180`. Cast to a wider type, such as
+`s := i64 s(a)`. An operator on two units, such as `a > s`, uses the values before they
+wrap.
+
 A rate converts to a time span as its period, and an integer rounds. As an argument,
 only `period` of `time.interval` takes a rate. A time span does not convert to a rate.
 
@@ -310,3 +319,30 @@ only `period` of `time.interval` takes a rate. A time span does not convert to a
 | `d i64 ns := 10hz`    | `d` is `100000000` |
 | `d i64 ms := 60hz`    | `d` is `17`        |
 | `time.interval(10hz)` | Fires each 100 ms  |
+
+<Divider.Divider x />
+
+## Structs
+
+A struct is a named group of channels and values. Use one to give a function, a stage,
+or a sequence all that it needs of one system as one argument.
+
+```arc channels="a_pt, a_vlv, start_a" bodies="fill, open, a_run"
+struct tank {
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
+}
+
+tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}   // each field by name
+
+sequence fill(t tank) {              // one parameter gives all the fields
+    stage open {
+        true -> t.vlv                // writes the channel of the field
+        t.pt > t.limit => next       // reads a channel and a value
+    }
+}
+
+a_run := fill(tank_a)
+start_a => a_run
+```

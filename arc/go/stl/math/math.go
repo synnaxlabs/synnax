@@ -374,6 +374,14 @@ func NewHost(ctx context.Context, rt wazero.Runtime, opts ...Option) (*Host, err
 		WithFunc(func(_ context.Context, base, exp float64) float64 {
 			return math.Pow(base, exp)
 		}).Export("pow_f64")
+	builder = builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, a, b float32) float32 {
+			return float32(math.Mod(float64(a), float64(b)))
+		}).Export("mod_f32")
+	builder = builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, a, b float64) float64 {
+			return math.Mod(a, b)
+		}).Export("mod_f64")
 
 	builder = bindI32Unary(builder, "neg", "i8", func(a int8) int8 { return -a })
 	builder = bindI32Unary(builder, "neg", "i16", func(a int16) int16 { return -a })

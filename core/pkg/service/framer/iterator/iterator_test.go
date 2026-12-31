@@ -596,6 +596,42 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			)
 
 			DescribeTable(
+				"Should read nothing between a change of bounds and a seek",
+				func(ctx SpecContext, span telem.TimeSpan) {
+					keys := make([]channel.Key, 2)
+					for i := range keys {
+						keys[i] = MustSucceed(
+							creator.Create(ctx, calctestutil.Calculation{
+								Name: fmt.Sprintf(
+									"unsought_output_%d_%d",
+									span,
+									i,
+								),
+								DataType:   telem.Float32T,
+								Expression: "return sensor_1",
+							}),
+						).Key()
+					}
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:      keys,
+						Bounds:    telem.TimeRangeMax,
+						ChunkSize: 1,
+					}))
+					Expect(iter.SeekLast()).To(BeTrue())
+					Expect(iter.SetBounds(telem.TimeRangeMax)).To(BeTrue())
+					Expect(iter.Prev(span)).To(BeFalse())
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.SetBounds(telem.TimeRangeMax)).To(BeTrue())
+					Expect(iter.Next(span)).To(BeFalse())
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(span)).To(BeTrue())
+					Expect(iter.Close()).To(Succeed())
+				},
+				Entry("auto span", iterator.AutoSpan),
+				Entry("fixed span", 30*telem.Second),
+			)
+
+			DescribeTable(
 				"Should read from the start of the bounds after a Prev reaches it",
 				func(ctx SpecContext, back, forward telem.TimeSpan) {
 					calculation := MustSucceed(
@@ -787,7 +823,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				expectRead(tripled.Key(), 15)
 
 				sensor := &channel.Channel{
-					Name:     "constant_neighbour_sensor",
+					Name:     "constant_neighbor_sensor",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
@@ -798,13 +834,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					telem.NewSeriesSecondsTSV(2, 4, 5, 12, 13),
 					telem.NewSeriesV[float32](1, 2, 3, 4, 5),
 				)
-				neighbour := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "constant_neighbour",
+				neighbor := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "constant_neighbor",
 					DataType:   telem.Float32T,
-					Expression: "return constant_neighbour_sensor * 2",
+					Expression: "return constant_neighbor_sensor * 2",
 				}))
 				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-					Keys:      []channel.Key{neighbour.Key(), tripled.Key()},
+					Keys:      []channel.Key{neighbor.Key(), tripled.Key()},
 					Bounds:    telem.TimeRangeMax,
 					ChunkSize: 1,
 				}))
@@ -813,7 +849,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				for range 7 {
 					// A span with no sample returns false, and the next one goes on.
 					iter.Next(2 * telem.Second)
-					for _, s := range iter.Value().Get(neighbour.Key()).Series {
+					for _, s := range iter.Value().Get(neighbor.Key()).Series {
 						values = append(values, s.Unmarshal[float32]()...)
 					}
 				}
@@ -2714,6 +2750,87 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				telem.NewSeriesV("a", "bb"),
 				telem.NewSeriesV("a", "bb"),
 			),
+		)
+
+		It(
+			"Should reduce each side of a change of unit in its own groups when the read "+
+				"also runs a calculation",
+			func(ctx SpecContext) {
+				relabeled := &channel.Channel{
+					Name:     "unit_change",
+					DataType: telem.Float32T,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, relabeled)
+				other := &channel.Channel{Name: "unit_other", DataType: telem.Float32T}
+				channeltestutil.Create(ctx, node.DB, channelSvc, other)
+				keys := []cesium.ChannelKey{
+					uint32(relabeled.Key()), uint32(other.Key()),
+				}
+				write := func(unit uint16, stamps, samples telem.Series) {
+					GinkgoHelper()
+					w := MustSucceed(
+						node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+							Groups: []cesium.Group{{Keys: keys}},
+							Start:  stamps.ValueAt[telem.TimeStamp](0),
+							Types: map[cesium.ChannelKey]telem.DataType{
+								keys[0]: telem.Float32T,
+								keys[1]: telem.Float32T,
+							},
+							Units: map[cesium.ChannelKey]uint16{keys[0]: unit},
+						}),
+					)
+					MustSucceed2(w.Write(ctx, telem.MultiFrame(
+						append([]cesium.ChannelKey{w.Clocks()[0]}, keys...),
+						[]telem.Series{stamps, samples, samples},
+					), nil))
+					MustSucceed2(w.Commit(ctx, nil))
+					Expect(w.Close(ctx)).To(Succeed())
+				}
+				write(
+					0,
+					telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6),
+					telem.NewSeriesV[float32](1, 2, 3, 4, 5, 7),
+				)
+				write(
+					1,
+					telem.NewSeriesSecondsTSV(7, 8),
+					telem.NewSeriesV[float32](10, 20),
+				)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "unit_output",
+					DataType:   telem.Float32T,
+					Expression: "return unit_other",
+				}))
+				// The 8 stamps give 2 groups of 4. The change is inside the second
+				// group.
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   []channel.Key{relabeled.Key(), calc.Key()},
+					Bounds: telem.SecondTS.Range(9 * telem.SecondTS),
+					Reduction: telem.Reduction{Variant: telem.LimitReduction{
+						Aggregation: telem.AggregationAverage,
+						PointLimit:  2,
+					}},
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+				got := iter.Value()
+				Expect(iter.Error()).To(Succeed())
+				Expect(got.Get(relabeled.Key()).Series).To(HaveExactElements(
+					SatisfyAll(
+						MatchSeriesDataV[float32](2.5, 6), HaveField("Unit", BeZero()),
+					),
+					SatisfyAll(
+						MatchSeriesDataV[float32](
+							15,
+						),
+						HaveField("Unit", Equal(uint16(1))),
+					),
+				))
+				// A channel with one unit keeps the group that the sessions share.
+				Expect(merged(got.Get(calc.Key()).Series)).
+					To(MatchSeriesDataV[float32](2.5, 10.5))
+				Expect(iter.Close()).To(Succeed())
+			},
 		)
 
 		It(

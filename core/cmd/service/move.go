@@ -81,7 +81,7 @@ func runMove(c *cobra.Command, args []string, tool io.Reader) error {
 	}
 	if cancel {
 		if len(args) > 0 {
-			return invalid("--" + flagCancel + " takes no folder")
+			return validate.Errorf("--%s takes no folder", flagCancel)
 		}
 		c.SilenceUsage = true
 		if err = requireAdministrator(); err != nil {
@@ -105,7 +105,7 @@ func runMove(c *cobra.Command, args []string, tool io.Reader) error {
 			return err
 		}
 	default:
-		return invalid("the command needs the new folder")
+		return validate.Errorf("the command needs the new folder")
 	}
 	c.SilenceUsage = true
 	if err = moveData(c.Context(), c.OutOrStderr(), to); err != nil {
@@ -119,10 +119,6 @@ func runMove(c *cobra.Command, args []string, tool io.Reader) error {
 	return nil
 }
 
-func invalid(message string) error {
-	return errors.Mark(errors.New(message), validate.ErrValidation)
-}
-
 // readPath reads the path that the management tool sends.
 func readPath(tool io.Reader) (string, error) {
 	data, err := io.ReadAll(io.LimitReader(tool, maxPath+1))
@@ -130,10 +126,10 @@ func readPath(tool io.Reader) (string, error) {
 		return "", err
 	}
 	if len(data) > maxPath {
-		return "", invalid("the path of the folder is too long")
+		return "", validate.Errorf("the path of the folder is too long")
 	}
 	if len(data) == 0 || !utf8.Valid(data) {
-		return "", invalid("the path of the folder is not valid")
+		return "", validate.Errorf("the path of the folder is not valid")
 	}
 	return string(data), nil
 }

@@ -32,12 +32,13 @@ import { actions } from "@/actions";
 import type { channel } from "@/channel";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
+import type { group } from "@/group";
 import type { project } from "@/project";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
-import { createOf, encode, reduceAll } from "@/task/actions";
+import { createOf, decodePath, encode, reduceAll } from "@/task/actions";
 import {
   type Action,
   dispatchReqZ,
@@ -46,6 +47,15 @@ import {
   set,
 } from "@/task/actions.gen";
 import {
+  isStarting,
+  type MismatchFinder,
+  type RackOf,
+  type StartCall,
+  StartHolds,
+  type StatusOpener,
+} from "@/task/hold";
+import {
+  type ChannelSlot,
   type Command,
   commandZ,
   type Key,
@@ -194,7 +204,8 @@ export interface ExecuteCommandsParams {
 /** A command awaited to completion, as issued from the task itself. */
 export interface TaskExecuteCommandSyncParams extends TaskExecuteCommandParams {
   /**
-   * How long to wait for the Driver to acknowledge the command. Once it does, each
+   * How long to wait for the Driver to acknowledge the command. It includes the time
+   * that a start waits for a Driver that is starting. Once the Driver does, each
    * loading status restarts the wait for the next status, which lasts two minutes or
    * the timeout, whichever is longer.
    */
@@ -203,15 +214,20 @@ export interface TaskExecuteCommandSyncParams extends TaskExecuteCommandParams {
   timer?: timer.Start;
 }
 
-export interface ExecuteCommandsSyncParams<StatusData extends z.ZodType> extends Omit<
-  ExecuteCommandsSyncInternalParams<StatusData>,
-  "frameClient" | "openStatuses" | "name" | "racks"
-> {}
+export interface ExecuteCommandsSyncParams<StatusData extends z.ZodType> extends Pick<
+  TaskExecuteCommandSyncParams,
+  "timeout" | "timer"
+> {
+  commands: NewCommand[];
+  statusDataZ: StatusData;
+}
 
-export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends Omit<
-  ExecuteCommandSyncInternalParams<StatusData>,
-  "frameClient" | "openStatuses" | "name" | "racks"
-> {}
+export interface ExecuteCommandSyncParams<StatusData extends z.ZodType>
+  extends
+    TaskExecuteCommandSyncParams,
+    Pick<NewCommand, "task" | "configHash" | "pinned"> {
+  statusDataZ: StatusData;
+}
 
 const throwIfFailed = (reply: status.Status<z.ZodType>): void => {
   if (reply.variant === "error") throw status.toError(reply);
@@ -225,6 +241,8 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
   readonly key: Key;
   readonly rack?: rack.Key;
   readonly project?: project.Key;
+  /** The folder of the channels that a deploy creates. */
+  readonly channelGroup?: group.Key;
   name: string;
   internal: boolean;
   type: z.infer<S["type"]>;
@@ -236,7 +254,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
 
   readonly schemas: S;
   private readonly frame?: framer.Client;
-  private readonly openStatuses?: StatusOpener;
+  private readonly sender?: CommandSender;
 
   get frameClient(): framer.Client {
     if (this.frame == null) throw new Error("Task not created");
@@ -248,6 +266,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
       key,
       rack,
       project,
+      channelGroup,
       type,
       name,
       config,
@@ -258,11 +277,12 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
     }: Payload<S>,
     schemas?: S,
     frameClient?: framer.Client,
-    openStatuses?: StatusOpener,
+    sender?: CommandSender,
   ) {
     this.key = key;
     this.rack = rack;
     this.project = project;
+    this.channelGroup = channelGroup;
     this.name = name;
     this.type = type;
     this.config = config;
@@ -278,7 +298,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
     this.internal = internal;
     this.status = status;
     this.frame = frameClient;
-    this.openStatuses = openStatuses;
+    this.sender = sender;
   }
 
   get payload(): Payload<S> {
@@ -286,6 +306,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
       key: this.key,
       rack: this.rack,
       project: this.project,
+      channelGroup: this.channelGroup,
       name: this.name,
       type: this.type,
       config: this.config,
@@ -300,34 +321,43 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
     return resourceID(this.key);
   }
 
+  /**
+   * Sends a command. While the Driver that runs the task is starting, a start waits
+   * for it, for at most five seconds from the call.
+   * @returns the key of the command.
+   * @throws {StartSupersededError} if a newer command for the task replaced a start
+   * before it was sent.
+   * @throws {Error} if the Driver of a start that waits did not start in time, or runs
+   * on another minor version than the Core. The start is not sent then.
+   */
   async executeCommand(params: TaskExecuteCommandParams): Promise<string> {
-    return await executeCommand({
-      ...params,
-      frameClient: this.frameClient,
-      task: this.key,
-      configHash: this.configHash,
-    });
+    const command = { ...params, task: this.key, configHash: this.configHash };
+    const sender = this.sender ?? createSender(this.frameClient);
+    return (await sender.send([command], () => this.rack))[0];
   }
 
   /**
    * Sends a command and waits for the reply of the task.
    * @throws once the timeout passes, or with the status of the rack once the Driver
-   * that runs the task goes down, or once the connection to the Core drops. When that
-   * Driver is starting, it throws the status of the rack and sends nothing.
+   * that runs the task goes down, or once that Driver runs on another minor version
+   * than the Core, or once the connection to the Core drops. When that Driver is
+   * starting, a start waits for it as in {@link executeCommand}, and any
+   * other command throws the status of the rack and is not sent.
    */
   async executeCommandSync(
     params: TaskExecuteCommandSyncParams,
   ): Promise<Status<S["statusData"]>> {
-    return await executeCommandSync<S["statusData"]>({
-      ...params,
-      frameClient: this.frameClient,
-      openStatuses: this.openStatuses ?? streamStatuses(this.frameClient),
-      task: this.key,
-      configHash: this.configHash,
+    const { timeout, timer, ...command } = params;
+    const sender = this.sender ?? createSender(this.frameClient);
+    const replies = await sender.sendSync<S["statusData"]>({
+      commands: [{ ...command, task: this.key, configHash: this.configHash }],
+      timeout,
+      timer,
       name: this.name,
-      racks: this.rack == null ? [] : [this.rack],
+      rackOf: () => this.rack,
       statusDataZ: this.schemas.statusData,
     });
+    return replies[0];
   }
 
   async start(): Promise<void> {
@@ -404,11 +434,13 @@ const singleRetrieveParamsZ = z.union([
 export type RetrieveSingleParams = z.input<typeof singleRetrieveParamsZ>;
 
 /** Everything a multi-task retrieval can filter on. */
-export type RetrieveMultipleParams = RetrieveRequest;
+export type RetrieveMultipleParams = Omit<RetrieveRequest, "includeChannelSlots">;
 
-const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
+// The cache holds stored tasks, and the Core computes the slots at each call.
+const storedRequestZ = retrieveRequestZ.omit({ includeChannelSlots: true });
+const filterParamsZ = retrieveInputZ(storedRequestZ.omit({ where: true }).shape);
 type FilterParams = query.RequestInput<typeof filterParamsZ>;
-const requestParamsZ = filter.requestInputZ(retrieveRequestZ, filterParamsZ);
+const requestParamsZ = filter.requestInputZ(storedRequestZ, filterParamsZ);
 
 const retrieveParamsZ = z.union([singleRetrieveParamsZ, requestParamsZ]);
 /** Params for a task retrieval, single or multiple. */
@@ -456,6 +488,10 @@ const createReqZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   });
 const createResZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
+const provisionNewReqZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
+  z.object({ task: payloadZ(schemas) });
+const provisionReqZ = dispatchReqZ.omit({ dispatchKey: true });
+const provisionResZ = z.object({ task: z.object({ key: keyZ }) });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
@@ -467,15 +503,42 @@ export interface ClientConfig {
   unary: UnaryClient;
   framer: framer.Client;
   cache: query.Cache;
+  channels: query.Table<channel.Key, channel.Channel>;
   statuses: status.Client;
+  /** Aborts once the client closes, which drops each start that waits for a Driver. */
+  closing?: AbortSignal;
+  /** Finds a Driver on another minor than the Core. Without it, none is found. */
+  findMismatch?: MismatchFinder;
   /** Receives the keys of tasks whose config changed on the Core. */
   onConfigChange?: (tasks: ReadonlySet<Key>) => void;
 }
+
+/**
+ * @returns each text in the config, which holds the keys of the records that it names.
+ * A number key is unique only within its type, so it is left out.
+ */
+const textsIn = (config: unknown): string[] => {
+  if (typeof config === "string") return [config];
+  if (typeof config !== "object" || config === null) return [];
+  return Object.values(config).flatMap(textsIn);
+};
 
 interface Parsed {
   schema: z.ZodType;
   tasks: WeakMap<Task, Task | undefined>;
   deleted: WeakMap<query.Deleted<Task>, query.Deleted<Task>>;
+}
+
+/**
+ * The last answer of the Core about the channel slots of a task.
+ * @internal
+ */
+export interface ChannelSlots {
+  key: Key;
+  /** The config that the answer is about. */
+  config: unknown;
+  /** The slots by path, with its segments joined as {@link deep.get} takes them. */
+  slots: Record<string, ChannelSlot>;
 }
 
 /**
@@ -492,9 +555,23 @@ export class Client extends query.Retriever<
 > {
   /** The task record table; injected into sibling clients at wiring. */
   readonly store: query.Table<Key, Omit<Task, "status">>;
+  /**
+   * The places in the config of a stored task that hold the key of a channel, or null
+   * when the config does not name its device yet. Each slot carries the name of the
+   * channel that a deploy makes for it, the data type of its channel after the next
+   * deploy, and the data types that its channel can have. The path of a slot is the
+   * path of the {@link set} that changes it. The Core computes the slots. An answer
+   * stays until the next one that has slots, and a delete of the task drops it. An
+   * answer follows the edits of a task that the client holds.
+   * @internal
+   */
+  readonly channelSlots: query.Retrieves<Key, ChannelSlots | null>;
+  private readonly slotAnswers: query.Table<Key, ChannelSlots>;
   private readonly cfg: ClientConfig;
   private readonly dispatcher: actions.Controller<Key, Omit<Task, "status">, Action>;
   private readonly pendingCommands = new Map<Key, PendingCommand>();
+  private readonly holds: StartHolds;
+  private readonly sender: CommandSender;
   private readonly parsed = new WeakMap<PayloadSchemas, Parsed>();
   // Each status that this client made for a command, with the status it stands over.
   private readonly localStatuses = new WeakMap<status.Status, status.Status | null>();
@@ -509,6 +586,11 @@ export class Client extends query.Retriever<
       equal: (a, b) => deep.equal(a.payload, b.payload),
       fetch: async (keys) => await this.fetchThrough(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
+    });
+    // The slots show in forms of the tasks, so a failure names the tasks.
+    const slotAnswers = cache.createTable<Key, ChannelSlots>({ name: store.name });
+    store.subscribe((event) => {
+      if (event.variant === "delete") slotAnswers.evict(event.key);
     });
     // Every write to a task reaches the client as actions, the config hash included.
     const dispatcher = new actions.Controller<Key, Omit<Task, "status">, Action>({
@@ -556,6 +638,7 @@ export class Client extends query.Retriever<
       onChange: (commands) =>
         statusStore.batch(() =>
           commands.forEach((changed) => {
+            this.holds.onCommand(changed);
             if (!LOADING_COMMANDS.includes(changed.type)) return;
             // Commands reach every client, and only the status the cache holds for the
             // task has a known key, so a command for any other task shows nothing until
@@ -618,7 +701,25 @@ export class Client extends query.Retriever<
     });
     this.cfg = cfg;
     this.store = store;
+    this.slotAnswers = slotAnswers;
+    this.channelSlots = cache.queries<Key, ChannelSlots | null, Key, ChannelSlots>({
+      name: "channel slots",
+      table: slotAnswers,
+      keyOf: (key) => key,
+      fetch: async (key) => await this.fetchChannelSlots(key),
+      compose: (records) => records[0] ?? null,
+      triggers: [this.createSlotTrigger()],
+    });
     this.dispatcher = dispatcher;
+    this.holds = new StartHolds({
+      openStatuses: this.openStatuses,
+      retrieveOwned: this.retrieveOwned,
+      findMismatch: cfg.findMismatch ?? (async () => undefined),
+      show: (task) => this.showHeldStart(task),
+      isLive: () => cache.live,
+      closing: cfg.closing,
+    });
+    this.sender = createSender(cfg.framer, this.holds);
   }
 
   async create(task: New, schemas?: undefined, opts?: query.NameOptions): Promise<Task>;
@@ -698,13 +799,51 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Saves the task to the cluster. Creates the task when no task has its key, and
-   * otherwise sets its name, config, and, when given, its rack. The Driver gets the
-   * config on the next start command. A task whose config names devices goes on their
-   * rack.
+   * Edits the task with the key, then makes each channel that its config leaves out,
+   * all in one step: when one part fails, the Core keeps none of it. An enabled entry
+   * with no channel gets a new one in the channel folder of the task. An entry with a
+   * channel keeps it, and its data type changes when the entry needs another one. The
+   * Driver gets the config on the next start command.
+   * @param acts - The edits, in the form that {@link dispatch} takes.
+   * @returns the stored task.
+   * @throws {NotFoundError} if no task has the key.
+   * @throws {ValidationError} if two enabled entries write one channel, or if a new
+   * channel is not valid.
+   */
+  async provision(key: Key, acts: Action | Action[] = []): Promise<Task> {
+    await this.settled(key);
+    const { payload } = await this.retrieve(key);
+    const encoded = array.toArray(acts).map((action) => encode(payload, action));
+    await this.sendProvision({ key, actions: encoded }, provisionReqZ);
+    return await this.retrieve(key);
+  }
+
+  /** Sends a provision, then reads the stored task into the cache. */
+  private async sendProvision<Z extends z.ZodType>(
+    req: z.input<Z>,
+    reqZ: Z,
+  ): Promise<Key> {
+    const { task } = await this.cfg.unary.send(
+      "/task/provision",
+      req,
+      reqZ,
+      provisionResZ,
+    );
+    await this.store.retrieve([task.key], { refresh: true });
+    return task.key;
+  }
+
+  /**
+   * Saves the task to the cluster, and makes each channel that its config leaves out,
+   * as {@link provision} does. Creates the task when no task has its key. Otherwise it
+   * sets the name, the config, and, when given, the rack and the channel folder. A
+   * {@link Task} that the client returned keeps the folder that the Core has now; to
+   * change it, give a plain object with the folder. The Driver gets the config on the
+   * next start command. A task whose config names devices goes on their rack.
    * @returns the saved task.
    * @throws {ValidationError} if the config names a device that does not exist, if the
-   * devices are on different racks, or if the config does not fit the task's type.
+   * devices are on different racks, if the config does not fit the task's type, or if
+   * {@link provision} refuses it.
    */
   async configure(task: New): Promise<Task>;
   async configure<S extends PayloadSchemas>(task: New<S>, schemas: S): Promise<Task<S>>;
@@ -713,19 +852,27 @@ export class Client extends query.Retriever<
     task: New<S>,
     schemas?: S,
   ): Promise<Task<S>> {
-    let stored = await this.retrieveStored(task.key);
+    const key = await this.save(task, schemas);
+    return schemas == null
+      ? ((await this.retrieve(key)) as Task<S>)
+      : await this.retrieve({ key, schemas });
+  }
+
+  private async save<S extends PayloadSchemas>(
+    task: New<S>,
+    schemas?: S,
+  ): Promise<Key> {
+    const stored = await this.retrieveStored(task.key);
     if (stored == null)
       try {
-        return schemas == null
-          ? ((await this.create(task as New)) as Task<S>)
-          : await this.create(task, schemas);
+        return await this.sendProvision({ task }, provisionNewReqZ(schemas));
       } catch (e) {
         // A concurrent configure of the same new key can win the create.
         if (!ValidationError.matches(e)) throw errors.fromUnknown(e);
-        stored = await this.retrieveStored(task.key);
-        if (stored == null) throw errors.fromUnknown(e);
+        if ((await this.retrieveStored(task.key)) == null) throw errors.fromUnknown(e);
+        return await this.save(task, schemas);
       }
-    const { name, rack } = task;
+    const { name, rack, channelGroup } = task;
     const config =
       schemas == null ? task.config : zod.parse(schemas.config, task.config);
     const actions: Action[] = [
@@ -733,15 +880,10 @@ export class Client extends query.Retriever<
       set({ path: ["config"], value: config }),
     ];
     if (rack != null) actions.push(set({ path: ["rack"], value: rack }));
-    // A send skips the encode of a dispatch, so the actions go in the stored form.
-    const { payload } = stored;
-    await this.dispatcher.send(
-      stored.key,
-      actions.map((a) => encode(payload, a)),
-    );
-    return schemas == null
-      ? ((await this.retrieve(stored.key)) as Task<S>)
-      : await this.retrieve({ key: stored.key, schemas });
+    // A Task holds the folder it was read with, which a user can have changed since.
+    if (channelGroup != null && !(task instanceof Task))
+      actions.push(set({ path: ["channelGroup"], value: channelGroup }));
+    return (await this.provision(stored.key, actions)).key;
   }
 
   /** @returns the stored task with the key, or null when there is none. */
@@ -889,6 +1031,33 @@ export class Client extends query.Retriever<
       description: down.description,
       details: { ...details, cmd: cmd.key, running: false },
     });
+  }
+
+  // The command is not written yet, so no echo makes a status for it.
+  private showHeldStart(task: Key): destructor.Destructor {
+    const held = this.cfg.statuses.ownedBy(resourceID(task));
+    // Without the change stream, nothing would replace the status after the send.
+    if (held == null || !this.cfg.cache.live) return () => {};
+    const latest = this.latestStatusOf(task);
+    const shown = status.create<StatusDetailsZodObject>({
+      key: held.key,
+      name: this.store.get(task)?.name ?? latest?.name ?? "",
+      owner: resourceID(task),
+      variant: "loading",
+      message: "Waiting for the Driver to start",
+      details: {
+        cmd: "",
+        configHash: latest?.details.configHash ?? "",
+        rack: latest?.details.rack,
+        running: true,
+      },
+    });
+    this.setLocal(shown);
+    const over = this.localStatuses.get(shown);
+    return () => {
+      const { store } = this.cfg.statuses;
+      if (over != null && store.get(shown.key) === shown) store.set(over);
+    };
   }
 
   private isUnassigned(key: Key): boolean {
@@ -1122,6 +1291,72 @@ export class Client extends query.Retriever<
       this.cfg.statuses.store.ingest(task.status, { since: statusSince });
   }
 
+  /**
+   * @returns a trigger that reads the channel slots of a task again after each change
+   * that can give a slot another name or data type: to the stored task, to a channel,
+   * which can take or free a name, or to a record that the config names, such as a
+   * device or an ICD.
+   */
+  private createSlotTrigger(): query.Trigger<Key, Key> {
+    const { cache, channels } = this.cfg;
+    const attach: query.Trigger<Key, Key>["attach"] = (key, onEvent) => {
+      // The config holds the key of its task, which is the key of each answer too.
+      const namedIn = (config: unknown): ReadonlySet<record.Key> =>
+        new Set(textsIn(config).filter((text) => text !== key));
+      let stored = this.store.get(key);
+      let named = namedIn(stored?.config);
+      const stops = [
+        this.store.subscribe((event) => {
+          const value = event.variant === "set" ? event.value : undefined;
+          // The Core gives the hash, so a config edit counts once the Core stores it.
+          const isSame =
+            value?.configHash === stored?.configHash &&
+            value?.channelGroup === stored?.channelGroup;
+          stored = value;
+          if (isSame || value == null) return;
+          named = namedIn(value.config);
+          onEvent("refetch");
+        }, key),
+        channels.subscribeBatch((events) => {
+          if (events.some(query.isChange)) onEvent("refetch");
+        }),
+        cache.onRecordChange((changed) => {
+          if (named.has(changed)) onEvent("refetch");
+        }),
+      ];
+      // An answer from before the subscription is served with no read, and can be old.
+      if (this.slotAnswers.has(key)) onEvent("refetch");
+      return () => stops.forEach((stop) => stop());
+    };
+    return { attach, version: () => this.store.version() };
+  }
+
+  /** @returns the key when slotAnswers holds an answer after the read. */
+  private async fetchChannelSlots(key: Key): Promise<Key[]> {
+    return await this.slotAnswers.track(async (since) => {
+      const { tasks } = await this.cfg.unary.send(
+        "/task/retrieve",
+        { where: { key: { eq: key } }, includeChannelSlots: true },
+        retrieveRequestZ,
+        retrieveResZ(),
+      );
+      if (tasks.length === 0) throw new NotFoundError(`task ${key} not found`);
+      const [task] = tasks as Payload[];
+      const slots = (task.channelSlots ?? []).map((slot) => {
+        const path = decodePath(task, slot.path);
+        return [path.join(deep.SEPARATOR), { ...slot, path }] as const;
+      });
+      // The answer can come after the task is deleted.
+      if (slots.length > 0 && this.store.status(key) !== "tombstoned")
+        this.slotAnswers.ingest(
+          key,
+          { key, config: task.config, slots: Object.fromEntries(slots) },
+          { since },
+        );
+      return this.slotAnswers.has(key) ? [key] : [];
+    });
+  }
+
   private async fetchThrough(req: RetrieveRequest): Promise<query.Answer<Task>> {
     const { store: statuses } = this.cfg.statuses;
     // A status that streams in during the fetch is newer than the fetched one.
@@ -1185,7 +1420,7 @@ export class Client extends query.Retriever<
     const isSingle = !Array.isArray(payloads);
     const res = array
       .toArray(payloads)
-      .map((payload) => new Task(payload, schemas, this.cfg.framer, this.openStatuses));
+      .map((payload) => new Task(payload, schemas, this.cfg.framer, this.sender));
     return isSingle ? res[0] : res;
   }
 
@@ -1236,31 +1471,47 @@ export class Client extends query.Retriever<
     return { ...cmd, configHash: this.store.get(cmd.task)?.configHash };
   }
 
+  /**
+   * Sends a command. While the Driver that runs the task is starting, a start waits
+   * for it, for at most five seconds from the call.
+   * @returns the key of the command.
+   * @throws {StartSupersededError} if a newer command for the task replaced a start
+   * before it was sent.
+   * @throws {Error} if the Driver of a start that waits did not start in time, or runs
+   * on another minor version than the Core. The start is not sent then.
+   */
   async executeCommand(params: ExecuteCommandParams): Promise<string>;
 
+  /**
+   * Sends commands. While a Driver is starting, the starts of its tasks wait for it,
+   * for at most five seconds from the call. The other commands do not wait.
+   * @returns the key of each command, in the order of the commands.
+   * @throws once each command is sent or dropped, if a start was not sent, for a reason
+   * that the call with one command gives. It throws a {@link StartSupersededError} only
+   * when that is the one reason.
+   */
   async executeCommand(params: ExecuteCommandsParams): Promise<string[]>;
 
   async executeCommand(
     params: ExecuteCommandParams | ExecuteCommandsParams,
   ): Promise<string | string[]> {
     if ("commands" in params)
-      return await executeCommands({
-        commands: params.commands.map((c) => this.stampConfigHash(c)),
-        frameClient: this.cfg.framer,
-      });
-    return await executeCommand({
-      ...this.stampConfigHash(params),
-      frameClient: this.cfg.framer,
-    });
+      return await this.sender.send(
+        params.commands.map((c) => this.stampConfigHash(c)),
+        this.rackOf,
+      );
+    return (await this.sender.send([this.stampConfigHash(params)], this.rackOf))[0];
   }
 
   /**
    * Sends commands and waits for the reply of each task.
    * @returns the final status of each command, in the order of the commands.
    * @throws once the timeout passes, or with the status of a rack once the Driver
-   * that runs one of the tasks goes down, or once the connection to the Core drops.
-   * When one of those Drivers is starting, it throws the status of its rack and sends
-   * nothing.
+   * that runs one of the tasks goes down, or once such a Driver runs on another minor
+   * version than the Core, or once the connection to the Core drops.
+   * While the Driver of a start is starting, every command waits for it, as in
+   * {@link executeCommand}. When the Driver of any other command is starting, it throws
+   * the status of the rack and sends nothing.
    */
   async executeCommandSync<StatusData extends z.ZodType = z.ZodNever>(
     params: ExecuteCommandsSyncParams<StatusData>,
@@ -1269,8 +1520,10 @@ export class Client extends query.Retriever<
   /**
    * Sends a command and waits for the reply of the task.
    * @throws once the timeout passes, or with the status of the rack once the Driver
-   * that runs the task goes down, or once the connection to the Core drops. When that
-   * Driver is starting, it throws the status of the rack and sends nothing.
+   * that runs the task goes down, or once that Driver runs on another minor version
+   * than the Core, or once the connection to the Core drops. When that Driver is
+   * starting, a start waits for it as in {@link executeCommand}, and any
+   * other command throws the status of the rack and is not sent.
    */
   async executeCommandSync<StatusData extends z.ZodType = z.ZodNever>(
     params: ExecuteCommandSyncParams<StatusData>,
@@ -1286,45 +1539,29 @@ export class Client extends query.Retriever<
         const ts = await this.retrieve(query.keysRequest(commands.map((t) => t.task)));
         return ts.map((t) => t.name);
       };
-      return await executeCommandsSync({
+      return await this.sender.sendSync({
         ...params,
         commands: params.commands.map((c) => this.stampConfigHash(c)),
-        frameClient: this.cfg.framer,
-        openStatuses: this.openStatuses,
         name: retrieveNames,
-        racks: this.racksOf(params.commands.map((c) => c.task)),
+        rackOf: this.rackOf,
       });
     }
-    const retrieveName = async () => {
-      const { task } = params;
-      const t = await this.retrieve(task);
-      return t.name;
-    };
-    return await executeCommandSync({
-      frameClient: this.cfg.framer,
-      openStatuses: this.openStatuses,
-      name: retrieveName,
-      ...params,
-      racks: this.racksOf([params.task]),
-      configHash: params.configHash ?? this.store.get(params.task)?.configHash,
+    const { timeout, timer, statusDataZ, ...command } = params;
+    const replies = await this.sender.sendSync({
+      commands: [this.stampConfigHash(command)],
+      timeout,
+      timer,
+      statusDataZ,
+      name: async () => (await this.retrieve(command.task)).name,
+      rackOf: this.rackOf,
     });
+    return replies[0];
   }
 
   // The change stream carries every status, so a wait while it is live opens nothing.
   private readonly openStatuses: StatusOpener = async ({ onStatus, onError }) => {
     const { cache, framer, statuses } = this.cfg;
-    const retrieveOwned = async (owners: resource.ID[]) => {
-      // While the change stream is live, it keeps each status that the cache holds.
-      const held = cache.live ? owners.map((o) => statuses.ownedBy(o)) : [];
-      const cached = held.filter((s) => s != null);
-      if (cached.length === owners.length) return cached;
-      // The Core leaves out a status that the caller cannot read, and denies nothing.
-      return await statuses.retrieveOwned(owners);
-    };
-    if (!cache.live) {
-      const { close } = await streamStatuses(framer)({ onStatus, onError });
-      return { close, retrieveOwned };
-    }
+    if (!cache.live) return await streamStatuses(framer)({ onStatus, onError });
     // A local status is a stand-in reply of this client, not the Driver's.
     const stopWrites = statuses.onWrite((stat, { local }) => {
       if (!local) onStatus(stat);
@@ -1332,28 +1569,27 @@ export class Client extends query.Retriever<
     const stopDown = cache.onStreamDown(() =>
       onError(new DisconnectedError("The connection to the Core dropped.")),
     );
-    const close = () => {
+    return () => {
       stopWrites();
       stopDown();
     };
-    return { close, retrieveOwned };
+  };
+
+  private readonly retrieveOwned = async (
+    owners: resource.ID[],
+  ): Promise<status.Status[]> => {
+    const { cache, statuses } = this.cfg;
+    // While the change stream is live, it keeps each status that the cache holds.
+    const held = cache.live ? owners.map((o) => statuses.ownedBy(o)) : [];
+    const cached = held.filter((s) => s != null);
+    if (cached.length === owners.length) return cached;
+    // The Core leaves out a status that the caller cannot read, and denies nothing.
+    return await statuses.retrieveOwned(owners);
   };
 
   // Reads only cached tasks: a fetch would make a command need read access to its task.
-  private racksOf(tasks: Key[]): rack.Key[] {
-    return tasks.flatMap((t) => this.store.get(t)?.rack ?? []);
-  }
+  private readonly rackOf: RackOf = (task) => this.store.get(task)?.rack;
 }
-
-interface ExecuteCommandInternalParams extends NewCommand {
-  frameClient: framer.Client | null;
-}
-
-const executeCommand = async ({
-  frameClient,
-  ...command
-}: ExecuteCommandInternalParams): Promise<string> =>
-  (await executeCommands({ frameClient, commands: [command] }))[0];
 
 /** A command queued for a task. */
 export interface NewCommand {
@@ -1372,9 +1608,43 @@ export interface NewCommand {
   pinned?: boolean;
 }
 
-interface ExecuteCommandsInternalParams {
-  frameClient: framer.Client | null;
+interface SendSyncParams<
+  StatusData extends z.ZodType,
+> extends ExecuteCommandsSyncParams<StatusData> {
+  /** Names the tasks in the error of a timeout. */
+  name: string | string[] | (() => Promise<string | string[]>);
+  rackOf: RackOf;
+}
+
+/** Sends the commands of tasks to their Drivers. */
+interface CommandSender {
+  /** Returns the key of each command. */
+  send: (commands: NewCommand[], rackOf: RackOf) => Promise<string[]>;
+  /** Waits for the final status of each command. */
+  sendSync: <StatusData extends z.ZodType>(
+    params: SendSyncParams<StatusData>,
+  ) => Promise<Status<StatusData>[]>;
+}
+
+/** @param holds - Holds the starts for a Driver that is starting. */
+const createSender = (
+  frameClient: framer.Client,
+  holds?: StartHolds,
+): CommandSender => ({
+  send: async (commands, rackOf) =>
+    await executeCommands({ frameClient, holds, commands, rackOf }),
+  sendSync: async (params) =>
+    await executeCommandsSync({ ...params, frameClient, holds }),
+});
+
+interface CommandRoute {
+  frameClient: framer.Client;
+  holds?: StartHolds;
+}
+
+interface ExecuteCommandsInternalParams extends CommandRoute {
   commands: NewCommand[];
+  rackOf: RackOf;
 }
 
 interface KeyedCommand extends NewCommand {
@@ -1392,11 +1662,19 @@ const keyCommands = (commands: NewCommand[]): KeyedCommand[] =>
 const writeCommands = async (
   frameClient: framer.Client,
   commands: KeyedCommand[],
+  call?: StartCall,
 ): Promise<void> => {
+  if (call != null && commands.length > 0 && commands.every((c) => call.isDropped(c)))
+    return;
   const w = await frameClient.openWriter(COMMAND_CHANNEL_NAME);
   try {
-    // The Driver reads snake_case keys, in args too, which commandZ would preserve.
-    await w.write(COMMAND_CHANNEL_NAME, caseconv.camelToSnake(commands));
+    // A newer command can drop a start while the writer opens.
+    const taken = call?.take(commands) ?? commands;
+    if (taken.length > 0) {
+      // The Driver reads snake_case keys, in args too, which commandZ would preserve.
+      await w.write(COMMAND_CHANNEL_NAME, caseconv.camelToSnake(taken));
+      call?.onWritten(taken);
+    }
   } catch (e) {
     // The write error is the cause; a close error would only hide it.
     await w.close().catch(() => {});
@@ -1407,35 +1685,32 @@ const writeCommands = async (
 
 const executeCommands = async ({
   frameClient,
+  holds,
+  rackOf,
   commands,
 }: ExecuteCommandsInternalParams): Promise<string[]> => {
-  if (frameClient == null) throw new Error("Task not created");
   const cmds = keyCommands(commands);
-  await writeCommands(frameClient, cmds);
-  return cmds.map((c) => c.key);
+  const call = holds?.begin(cmds, rackOf);
+  try {
+    const starting = (await call?.findStarting()) ?? [];
+    const waitingFor = (r?: rack.Key) => cmds.filter((c) => call?.waitsFor(c) === r);
+    const ready = waitingFor();
+    const sends = starting.map(async (r) => {
+      await call?.untilRunning(r);
+      await writeCommands(frameClient, waitingFor(r), call);
+    });
+    if (ready.length > 0 || starting.length === 0)
+      sends.push(writeCommands(frameClient, ready, call));
+    const failed = (await Promise.allSettled(sends)).find(
+      (s) => s.status === "rejected",
+    );
+    if (failed != null) throw errors.fromUnknown(failed.reason);
+    call?.throwIfDropped();
+    return cmds.map((c) => c.key);
+  } finally {
+    call?.end();
+  }
 };
-
-/** The handlers that a {@link StatusOpener} calls. */
-interface StatusHandlers {
-  /** Receives each status that the Core streams. The wait parses it for its replies. */
-  onStatus: (status: unknown) => void;
-  /** Receives the error that ends the statuses, after which no reply arrives. */
-  onError: (error: Error) => void;
-}
-
-/** The open statuses of a wait. */
-interface OpenStatuses {
-  /** Ends the calls to the handlers. */
-  close: destructor.Destructor;
-  /** Returns the current statuses that the resources own. Absent without a cache. */
-  retrieveOwned?: (owners: resource.ID[]) => Promise<status.Status[]>;
-}
-
-/**
- * Calls the handlers until the returned close runs. Once it resolves, each status that
- * the Core writes reaches onStatus, so no reply to a later command is lost.
- */
-export type StatusOpener = (handlers: StatusHandlers) => Promise<OpenStatuses>;
 
 /** @returns an opener that opens a streamer of statuses for each wait. */
 const streamStatuses =
@@ -1459,73 +1734,27 @@ const streamStatuses =
       closed = true;
       streamer.close();
     };
-    return { close };
+    return close;
   };
 
-interface ExecuteCommandSyncInternalParams<StatusData extends z.ZodType = z.ZodNever>
-  extends
-    Omit<ExecuteCommandsSyncInternalParams<StatusData>, "commands">,
-    TaskExecuteCommandSyncParams,
-    Pick<NewCommand, "configHash" | "pinned"> {
-  task: Key;
-}
-
-const executeCommandSync = async <StatusData extends z.ZodType = z.ZodNever>({
-  frameClient,
-  openStatuses,
-  task,
-  type,
-  timeout,
-  timer,
-  name: taskName,
-  statusDataZ,
-  args,
-  configHash,
-  pinned,
-  racks,
-}: ExecuteCommandSyncInternalParams<StatusData>): Promise<Status<StatusData>> =>
-  (
-    await executeCommandsSync({
-      frameClient,
-      openStatuses,
-      commands: [{ args, task, type, configHash, pinned }],
-      racks,
-      timeout,
-      timer,
-      statusDataZ,
-      name: taskName,
-    })
-  )[0];
-
-interface ExecuteCommandsSyncInternalParams<StatusData extends z.ZodType = z.ZodNever> {
-  frameClient: framer.Client | null;
-  /** Gives the statuses that the wait reads its replies from. */
-  openStatuses: StatusOpener;
-  commands: NewCommand[];
-  /** The racks of the commanded tasks. The wait fails when one of them goes down. */
-  racks: rack.Key[];
-  timeout?: CrudeTimeSpan;
-  timer?: timer.Start;
-  statusDataZ: StatusData;
-  name: string | string[] | (() => Promise<string | string[]>);
-}
+interface ExecuteCommandsSyncInternalParams<StatusData extends z.ZodType>
+  extends SendSyncParams<StatusData>, CommandRoute {}
 
 const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   frameClient,
-  openStatuses,
+  holds,
   commands,
-  racks,
+  rackOf,
   timeout = COMMAND_DEADLINE,
   timer: start = timer.start,
   statusDataZ,
   name: taskName,
 }: ExecuteCommandsSyncInternalParams<StatusData>): Promise<Status<StatusData>[]> => {
-  if (frameClient == null) throw new Error("Task not created");
   // No reply would ever end the wait, and no timeout would start.
   if (commands.length === 0) return [];
-  const rackKeys = racks.filter((r) => primitive.isNonZero(r));
-  const rackOwners = new Set(
-    rackKeys.map((r) => resource.idToString(rack.resourceID(r))),
+  const rackKeys = racksOf(commands, rackOf);
+  const rackOwners = new Map(
+    rackKeys.map((r) => [resource.idToString(rack.resourceID(r)), r]),
   );
   const cmds = keyCommands(commands);
   const cmdKeys = cmds.map((c) => c.key);
@@ -1537,9 +1766,9 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   // The connection can drop before the wait below starts to await the promise.
   promise.catch(() => {});
   let current: timer.Timer | undefined;
-  const timeOutAfter = (span: TimeSpan): void => {
+  const timeOutAfter = (span: TimeSpan, passed: TimeSpan = TimeSpan.ZERO): void => {
     current?.cancel();
-    current = start(span);
+    current = start(passed.lessThan(span) ? span.sub(passed) : TimeSpan.ZERO);
     void current.expired.then(() => {
       formatTimeoutError(
         taskName,
@@ -1558,17 +1787,28 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     timeOutAfter(finalTimeout);
   };
   const replies = new Map<string, Status<StatusData>>();
+  const checked = new Set<rack.Key>();
+  // The versions of the Driver and the Core do not change in one wait: a restart of
+  // the Driver sets a status that ends it, and one of the Core drops the connection.
+  const checkVersion = (key: rack.Key): void => {
+    if (checked.has(key)) return;
+    checked.add(key);
+    holds?.cfg.findMismatch(key).then((error) => {
+      if (error != null) reject(error);
+    }, reject);
+  };
   // Statuses for other tasks and racks arrive too. Rack details parse as task details,
   // so the owner tells a rack status apart.
   const onStatus = (decoded: unknown): void => {
     const rackRes = rack.statusZ.safeParse(decoded);
-    if (
-      rackRes.success &&
-      rackRes.data.owner != null &&
-      rackOwners.has(resource.idToString(rackRes.data.owner))
-    ) {
-      // A down Driver never replies, so its rack's problem ends the wait.
-      if (!isRackHealthy(rackRes.data)) reject(status.toError(rackRes.data));
+    const owner = rackRes.data?.owner;
+    const rackKey =
+      owner == null ? undefined : rackOwners.get(resource.idToString(owner));
+    if (rackRes.success && rackKey != null) {
+      // A Driver that is down or on another minor runs no command, so it ends the wait.
+      // Most errors of a Driver that runs leave it able to reply.
+      if (rackRes.data.details.running) checkVersion(rackKey);
+      else reject(status.toError(rackRes.data));
       return;
     }
     const res = statusZ(statusDataZ).safeParse(decoded);
@@ -1581,32 +1821,50 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     replies.set(state.details.cmd, state);
     if (replies.size === cmdKeys.length) resolve(cmdKeys.map((k) => replies.get(k)!));
   };
-  const { close, retrieveOwned } = await openStatuses({ onStatus, onError: reject });
-  try {
-    // A Driver that starts loses the command, so the command is not sent.
-    const owners = rackKeys.map((r) => rack.resourceID(r));
-    const held = owners.length > 0 ? await retrieveOwned?.(owners) : undefined;
-    const starting = held?.find(({ variant }) => variant === "loading");
-    if (starting != null) throw status.toError(starting);
-  } catch (e) {
-    close();
-    throw errors.fromUnknown(e);
-  }
+  const call = holds?.begin(cmds, rackOf, parsedTimeout);
+  let close: destructor.Destructor | undefined;
   let ended = false;
-  // The timeout starts once the write ends, so a slow link does not use it up.
-  const written = writeCommands(frameClient, cmds).then(() => {
-    if (!ended && acknowledged.size < cmdKeys.length) timeOutAfter(parsedTimeout);
-  });
   try {
+    const starting = (await call?.findStarting()) ?? [];
+    await Promise.all(starting.map(async (r) => await call?.untilRunning(r)));
+    call?.throwIfDropped();
+    const openStatuses = holds?.cfg.openStatuses ?? streamStatuses(frameClient);
+    close = await openStatuses({ onStatus, onError: reject });
+    // A Driver that is starting loses the command. The starts have waited for theirs.
+    const owners = racksOf(
+      cmds.filter(({ type }) => type !== "start"),
+      rackOf,
+    ).map((r) => rack.resourceID(r));
+    if (owners.length > 0) {
+      const blocking = (await holds?.cfg.retrieveOwned(owners))?.find(isStarting);
+      if (blocking != null) throw status.toError(blocking);
+    }
+    // The timeout starts once the write ends, so a slow link does not use it up. A hold
+    // does, and so does the write that follows it.
+    const written = writeCommands(frameClient, cmds, call).then(() => {
+      call?.throwIfDropped();
+      if (ended || acknowledged.size >= cmdKeys.length) return;
+      timeOutAfter(parsedTimeout, starting.length > 0 ? call?.elapsed : undefined);
+    });
     // A down Driver can end the wait before the write returns.
     const [, replies] = await Promise.all([written, promise]);
     return replies;
   } finally {
     ended = true;
     current?.cancel();
-    close();
+    close?.();
+    call?.end();
   }
 };
+
+const racksOf = (commands: NewCommand[], rackOf: RackOf): rack.Key[] => [
+  ...new Set(
+    commands.flatMap(({ task }) => {
+      const key = rackOf(task);
+      return key == null || primitive.isZero(key) ? [] : [key];
+    }),
+  ),
+];
 
 const formatTimeoutError = async (
   name: string | string[] | (() => Promise<string | string[]>),

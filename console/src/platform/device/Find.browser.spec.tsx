@@ -7,18 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rack, status, type task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import type { rack, task } from "@synnaxlabs/client";
+import {
+  createRunningRack,
+  createTestClient,
+  startRackHeartbeat,
+} from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Device } from "@/platform/device";
 import {
   ADAPTER,
-  createRunningRack,
   createTestDevice,
   createWarningScanner,
 } from "@/platform/device/testutil";
@@ -39,6 +42,7 @@ const createFound = (
   location: "",
   configured: false,
   connected: false,
+  fit: "model",
   ...overrides,
 });
 
@@ -100,16 +104,13 @@ describe("Device.useFindModal", () => {
       name: uniqueName("rack"),
       integrations: [hardware.key],
     });
-    await client.statuses.set(
-      status.create<typeof rack.statusDetailsZ>({
-        owner: rack.resourceID(r.key),
-        name: r.name,
-        variant: "loading",
-        message: "Driver is starting",
-        description: "The Driver does not take commands yet.",
-        details: { running: false },
-      }),
-    );
+    const stop = await startRackHeartbeat(client, r, {
+      variant: "loading",
+      message: "Driver is starting",
+      description: "The Driver does not take commands yet.",
+      details: { running: false },
+    });
+    onTestFinished(stop);
     await renderModalOpener(Device.useFindModal, [{ hardware, rack: r.key }], {
       client,
     });

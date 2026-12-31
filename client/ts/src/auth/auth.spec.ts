@@ -278,6 +278,22 @@ describe("auth", () => {
   });
 
   describe("redeemInviteWithPassword", () => {
+    it("should refuse a short password before it sends the invite", async () => {
+      await expect(
+        auth.redeemInviteWithPassword(
+          auth.createTokenlessClient({
+            host: testClientParams().host,
+            port: Number(testClientParams().port),
+            insecure: true,
+          }),
+          {
+            token: "syi_token",
+            credentials: { username: id.create(), password: "short" },
+          },
+        ),
+      ).rejects.toThrow("Password must be at least 15 characters long");
+    });
+
     it("should give one error for a token that redeems nothing", async () => {
       await expect(
         auth.redeemInviteWithPassword(
@@ -288,7 +304,7 @@ describe("auth", () => {
           }),
           {
             token: "syi_token",
-            credentials: { username: id.create(), password: "invited" },
+            credentials: { username: id.create(), password: "invited-password" },
           },
         ),
       ).rejects.toThrow(InvalidCredentialsError);
@@ -398,7 +414,7 @@ describe("auth", () => {
       const { key: role } = await createEmptyRole(admin);
       const { username, password } = await createTestUser(admin, {
         role,
-        password: "seldon",
+        password: "synnax-password",
       });
       const credentials = { username, password };
       const ending = makeClient(credentials);
@@ -749,7 +765,7 @@ describe("auth", () => {
       };
       const client = new auth.Client(unary, { oidc: CODE });
       await client.middleware()(DUMMY_CTX, async (ctx) => ctx);
-      await client.passwords.set({ password: "new" });
+      await client.passwords.set({ password: "the-new-password" });
       await client.release();
       expect(sent.at(-1)).toEqual({
         target: "/auth/session/delete",

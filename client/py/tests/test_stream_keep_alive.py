@@ -88,7 +88,7 @@ class TestStall:
     ) -> None:
         """Should fail the first read after a paused reader resumes on a link that
         stalled during the pause, though the keep-alives queued before the stall
-        arrive late. Ageing them by their receipt would return the queued frames."""
+        arrive late. Aging them by their receipt would return the queued frames."""
         s = keep_alive_client.open_streamer(virtual_channel.key)
         _write(client, virtual_channel, 50)
         time.sleep(TIMEOUT / 2)

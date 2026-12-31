@@ -255,11 +255,13 @@ Disk struct {
     free      telem.Size {
         @doc value "is the free space."
     }
-    total     telem.Size {
+    size      telem.Size {
         @doc value "is the size of the disk."
     }
     reserve   telem.Size {
-        @doc value "is the free space at which the Core stops saving."
+        @doc value """
+            is the free space at which the Core stops saving. With zero it never stops.
+        """
     }
 
     @doc value "is how the disk that holds the data of a Core is used."
@@ -549,12 +551,6 @@ Info struct {
     }
     last_backup     Backup?       {
         @doc value "is the newest backup. It is absent when there is none."
-    }
-    free_space      telem.Size?   {
-        @doc value """
-            is the free space on the disk that holds the data. It is absent for a Core
-            that keeps its data in memory.
-        """
     }
     update          Update?       {
         @doc value """

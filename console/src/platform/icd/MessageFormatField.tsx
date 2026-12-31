@@ -11,7 +11,6 @@ import "@/platform/icd/MessageFormatField.css";
 
 import type { icd } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useInitializerRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -44,9 +43,9 @@ const NONE = "none";
 const JSON_ONLY: readonly payload.Format[] = ["json"];
 
 const CREATE_TEXTS: Record<payload.Format, string> = {
-  json: "New JSON message",
-  text: "New text message",
-  binary: "New binary message",
+  json: "Create JSON message",
+  text: "Create text message",
+  binary: "Create binary message",
 };
 
 const createKey = (format: payload.Format): string => `new/${format}`;
@@ -136,7 +135,7 @@ export interface MessageFormatFieldProps extends Pick<
   formats?: readonly payload.Format[];
   /**
    * Creates an empty message of the format in the ICD of icdKey. When given, the field
-   * offers a pinned create item, such as "New text message", for each format that it
+   * offers a pinned create item, such as "Create text message", for each format that it
    * lists, unless the ICD's form is in preview.
    */
   onCreate?: (format: payload.Format) => void;
@@ -261,7 +260,6 @@ export const MessageFormatField = ({
           footer={
             (creates.length > 0 || onClear != null) && (
               <>
-                <Divider.Divider x />
                 {creates.map((format) => (
                   <Select.Item
                     key={format}

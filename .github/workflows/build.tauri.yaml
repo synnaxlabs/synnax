@@ -46,6 +46,10 @@ on:
       use_simple_artifact_names:
         type: boolean
         default: false
+      artifact_label:
+        description: Label in the artifact name of the Core that Desktop bundles
+        type: string
+        default: ""
       updater_channel:
         description: Updater channel the app polls, stable or next
         type: string
@@ -203,10 +207,7 @@ jobs:
         if: inputs.desktop && inputs.stage != 'compile'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-core-{0}',
-            env.OS_NAME) || format('synnax-core-v{0}-{1}', inputs.version, env.OS_NAME)
-            }}
+          name: ${{ format('synnax-core-{0}{1}', inputs.artifact_label, env.OS_NAME) }}
           path: core-artifact
 
       - name: Install Core as the Desktop sidecar

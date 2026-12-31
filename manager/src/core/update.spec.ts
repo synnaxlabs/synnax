@@ -61,7 +61,6 @@ describe("Core.canUpdate", () => {
     ["stopping", false],
     ["updating", false],
     ["moving", false],
-    // The updater refuses to end the hold of an administrator.
     ["held", false],
     ["unknown", false],
   ])("should tell whether a Core that is %s can update", (condition, can) => {

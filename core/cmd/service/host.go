@@ -64,9 +64,8 @@ func answerData(c *cobra.Command, read func() ([]byte, error)) {
 		}
 		return answerRequest(c, *id, func(io.Reader) ([]byte, error) {
 			if len(args) > 0 {
-				return nil, errors.Mark(
-					errors.New("a command that answers the tool takes no path"),
-					validate.ErrValidation,
+				return nil, validate.Errorf(
+					"a command that answers the tool takes no path",
 				)
 			}
 			return read()

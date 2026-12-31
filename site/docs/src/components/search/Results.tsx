@@ -220,6 +220,7 @@ export const Results = (): ReactElement => {
     >
       <Input.Text
         className="search-results__input"
+        aria-label="Search"
         placeholder={
           <>
             <Icon.Search />

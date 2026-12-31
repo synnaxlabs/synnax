@@ -9,17 +9,6 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-unknown-badge {
-    justify-content: center;
-    min-width: 3rem;
-    padding: 0 0.5rem;
-
-    & .pluto-unknown-badge__icon {
-        width: 2rem;
-        height: 2rem;
-    }
-}
-
 /* The tint of a badge is see-through, so a solid ground hides what is under it. A node
    takes no presses beside its body, but a click on its indicator goes to it. */
 .pluto-node-indicator {

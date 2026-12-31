@@ -27,7 +27,6 @@ from pydantic import ValidationError
 import synnax as sy
 from framework.test_case import TestCase
 from framework.utils import create_channel, hold
-from freighter import UnaryClient
 from freighter.websocket import ConnectionClosedError
 from x.telem import to_float, to_int
 
@@ -64,8 +63,6 @@ class DriverTask[ConfigT: sy.task.StartConfig](Protocol):
     def to_payload(self) -> sy.task.Payload: ...
 
     def set_internal(self, task: sy.Task) -> None: ...
-
-    def write_bindings(self, client: UnaryClient) -> None: ...
 
 
 Task: TypeAlias = DriverTask[sy.task.StartConfig]
@@ -467,22 +464,6 @@ def assert_create_refused(client: sy.Synnax, task: sy.task.Protocol, label: str)
         return str(e)
     cleanup_task(client, task)
     raise AssertionError(f"Core did not refuse {label}")
-
-
-def assert_configure_not_found(
-    case: TestCase, task: sy.task.Protocol, label: str
-) -> str:
-    """Save a task and fail the case unless the Core refuses it because a record that
-    it names does not exist. Returns the refusal message."""
-    try:
-        case.client.tasks.configure(task)
-    except sy.NotFoundError as e:
-        message = str(e)
-    else:
-        cleanup_task(case.client, task)
-        case.fail(f"Configure did not refuse {label}")
-    case.log(f"  Correctly refused ({label}): {message}")
-    return message
 
 
 def assert_deploy_fails(

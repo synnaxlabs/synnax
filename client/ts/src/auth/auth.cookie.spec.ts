@@ -138,14 +138,14 @@ describe("auth cookie sessions", () => {
       await createTestUser(admin, {
         role,
         username: `cookie-password-${id.create()}`,
-        password: "old",
+        password: "the-old-password",
       });
     const first = await createUser();
     const second = await createUser();
     const { cookies, connector } = createCookieJar();
     const transport = createTransport(connector);
     const client = new auth.Client(transport.unary, {
-      credentials: { username: first.username, password: "old" },
+      credentials: { username: first.username, password: "the-old-password" },
       cookie: true,
     });
     transport.use(client.middleware());
@@ -163,17 +163,20 @@ describe("auth cookie sessions", () => {
     await client.sessions.retrieve();
     const before = [...cookies.values()];
     expect(before).toHaveLength(1);
-    const change = client.passwords.set({ password: "new", currentPassword: "old" });
+    const change = client.passwords.set({
+      password: "the-new-password",
+      currentPassword: "the-old-password",
+    });
     await responded.promise;
     // the late answer already replaced the cookie, as a browser would
     expect([...cookies.values()]).toHaveLength(1);
     expect([...cookies.values()]).not.toEqual(before);
-    client.setCredentials({ username: second.username, password: "old" });
+    client.setCredentials({ username: second.username, password: "the-old-password" });
     released.resolve();
     await change;
     expect(cookies.size).toBe(0);
     const observer = createTestAuthClient({
-      credentials: { username: first.username, password: "new" },
+      credentials: { username: first.username, password: "the-new-password" },
     });
     const sessions = await observer.sessions.retrieve();
     expect(sessions.map((s) => s.key)).toEqual([observer.session?.key]);

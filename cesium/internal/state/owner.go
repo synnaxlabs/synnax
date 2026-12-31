@@ -55,11 +55,21 @@ type Config struct {
 	// [OPTIONAL]
 	Version0Rewritable bool
 	// Block is the stream bytes of a block of a segment. A rewrite pads its output to
-	// whole blocks, and a candidate of encoding as progressions holds 2 blocks or more
-	// live. Zero pads nothing and names no candidate of encoding.
+	// whole blocks, and a candidate of encoding holds 2 blocks or more live. Zero pads
+	// nothing and names no candidate of encoding.
 	//
 	// [OPTIONAL]
 	Block uint32
+	// Packable reports whether packed blocks take samples of a data type code. With a
+	// nil Packable, only a clock is a candidate of encoding.
+	//
+	// [OPTIONAL]
+	Packable func(dataType uint8) bool
+	// MaxPacked returns the most stream bytes that n bytes of samples take in packed
+	// blocks. Nil takes n, padded to whole blocks.
+	//
+	// [OPTIONAL]
+	MaxPacked func(n int64) int64
 	// EntryLimit is the most bytes of a log entry. A segment is a candidate only when
 	// the entry of its Replace, with the Create of the new segment, fits in it.
 	//
@@ -127,8 +137,14 @@ type Config struct {
 	Parts []Part
 }
 
-// openPointers is the default of Config.OpenPointers.
-const openPointers = 16 << 20 / 36
+const (
+	// segmentRecord and pointerRecord are the bytes that the records of a segment and
+	// of a pointer take in a head.
+	segmentRecord = 32
+	pointerRecord = 36
+	// openPointers is the default of Config.OpenPointers.
+	openPointers = 16 << 20 / pointerRecord
+)
 
 // Bounds are the bounds of an open segment.
 type Bounds struct {

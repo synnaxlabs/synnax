@@ -466,6 +466,44 @@ var _ = Describe("Vars", func() {
 			Expect(stored.ValueAt[bool](1)).To(BeFalse())
 		})
 
+		It("Should set an element of a str series", func(ctx SpecContext) {
+			mod.SetNodeKey("node1")
+			set := func(handle uint32, index int32, value uint32) {
+				GinkgoHelper()
+				Expect(callU32(
+					ctx,
+					"set_series_element_str",
+					testutil.U32(0),
+					testutil.U32(handle),
+					testutil.I32(index),
+					testutil.U32(value),
+				)).To(Equal(handle))
+			}
+			load := func(init uint32) uint32 {
+				return callU32(
+					ctx, "load_series_str", testutil.U32(0), testutil.U32(init),
+				)
+			}
+			read := func(handle uint32) []string {
+				GinkgoHelper()
+				return MustBeOK(seriesS.Get(handle)).Unmarshal[string]()
+			}
+			initH := seriesS.Store(telem.NewSeriesV("a", "b"))
+			load(initH)
+			set(initH, -1, strS.Create("long"))
+			Expect(read(initH)).To(Equal([]string{"a", "long"}))
+
+			By("Writing through a view of the state")
+			view := load(0)
+			set(view, 0, 0)
+			Expect(read(view)).To(Equal([]string{"", "long"}))
+			Expect(read(load(0))).To(Equal([]string{"", "long"}))
+
+			By("Ignoring an unknown string")
+			set(view, 0, 9999)
+			Expect(read(load(0))).To(Equal([]string{"", "long"}))
+		})
+
 		It("Should panic on an element outside the series", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
 			initH := seriesS.Store(telem.NewSeriesV[float64](1, 2))

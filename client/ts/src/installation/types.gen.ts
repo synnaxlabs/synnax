@@ -201,9 +201,11 @@ const diskZSchema = z.object({
   telemetry: telem.sizeZ,
   /** free is the free space. */
   free: telem.sizeZ,
-  /** total is the size of the disk. */
-  total: telem.sizeZ,
-  /** reserve is the free space at which the Core stops saving. */
+  /** size is the size of the disk. */
+  size: telem.sizeZ,
+  /**
+   * reserve is the free space at which the Core stops saving. With zero it never stops.
+   */
   reserve: telem.sizeZ,
 });
 type DiskZSchema = typeof diskZSchema;
@@ -609,11 +611,6 @@ const infoZSchema = z.object({
   state: stateZ,
   /** lastBackup is the newest backup. It is absent when there is none. */
   lastBackup: backupZ.optional(),
-  /**
-   * freeSpace is the free space on the disk that holds the data. It is absent for a
-   * Core that keeps its data in memory.
-   */
-  freeSpace: telem.sizeZ.optional(),
   /**
    * update is the update that waits or goes on, or that failed. It is absent once the
    * Core has the version of the update.

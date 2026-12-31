@@ -54,6 +54,13 @@
 - A resource has one context menu on every surface that shows it. Ranges use the same
   menu in the toolbar, the explorer, the overview, and the plot strip. A surface can add
   items, and the action of a click on the resource comes first.
+- A right click on a channel in a select opens the full channel menu: on an option in
+  the open list, and on a chosen channel, in a read-only single select too. A select
+  that shows only an icon has it in its list only. Shift+F10 opens it on the lit option.
+  It has no Rename, which needs a name to edit in place. Delete in it deletes the
+  channel, after a confirm. An item that acts closes the list too. Esc closes only the
+  menu, and the search keeps the focus. A select in a modal has no channel menu, because
+  Open would open a tab behind the modal.
 - A context menu over a selected item acts on every selected item, those that a scroll
   or a search hides included, in the order of the list. Over any other item, it acts on
   that item only. `ContextMenu.useSelection` does this for a list that draws only the
@@ -62,8 +69,8 @@
   there ends the task, so it closes the whole menu. A submenu that toggles values, such
   as Labels, stays open.
 - The heading of a group in an explorer has its own menu: it opens the task or device,
-  selects the items of the group, and expands or collapses every group. It never
-  deletes, renames, or moves.
+  selects the items of the group, downloads the data of its channels, and expands or
+  collapses every group. It never deletes, renames, or moves.
 - An item for an integration, such as "Upload to Sift", shows only while the Core has
   that integration.
 - A submenu of targets keeps a target that already has the change, with a check, and
@@ -78,22 +85,25 @@
   (`Icon.None`), such as "No parent". It is pinned under the list, below a divider, and
   it shows during a search. A click on the current value to clear it is not sufficient,
   because users do not find it.
+- One divider, as wide as an option, separates the list of a select from the options and
+  buttons pinned under it. `Select` draws it when its `footer` starts with an option or
+  a button, so a caller never adds one. A text hint there has no divider.
 - A select of things users make, such as labels or ranges, creates them in place. With
-  an empty search, a pinned "New <noun>" opens the create modal. While the user types,
-  it changes to "Create <noun> "text"", which creates the item at once and picks it. An
-  item that needs a choice from the user opens the create modal with the text as its
-  name: a label asks for its color. An enumeration asks for its entries, so a mistake
-  never strands an empty one. The Console never picks a color for the user. The option
-  hides when the text matches a name in any case, and after a click until the text
-  changes, so a second click makes no copy. It needs create permission. A filter never
-  creates. A new parent range covers the ranges that move into it. Under the divider,
-  the create option comes first, then "No <noun>". The "Replace with" select of the
-  enumeration delete dialog only picks: a new enumeration has only a blank entry for the
-  users to move to.
-- A create button at the foot of a dialog, such as "New project" in the project selector
-  or "Create palette", is a small `Button.CreateListItem` with its own margin: 1rem from
-  the sides and the bottom of the dialog. Under a hairline, it keeps the same 1rem
-  above, so its fill has an even edge. It matches a small button: 24 px, with 12 px
+  an empty search, a pinned "Create <noun>" opens the create modal. While the user
+  types, it adds the text, "Create <noun> "text"", which creates the item at once and
+  picks it. An item that needs a choice from the user opens the create modal with the
+  text as its name: a label asks for its color. An enumeration asks for its entries, so
+  a mistake never strands an empty one. The Console never picks a color for the user.
+  The option hides when the text matches a name in any case, and after a click until the
+  text changes, so a second click makes no copy. It needs create permission. A filter
+  never creates. A new parent range covers the ranges that move into it. Under the
+  divider, the create option comes first, then "No <noun>". The "Replace with" select of
+  the enumeration delete dialog only picks: a new enumeration has only a blank entry for
+  the users to move to.
+- A create button at the foot of a dialog, such as "Create project" in the project
+  selector or "Create palette", is a small `Button.CreateListItem` with its own margin:
+  1rem from the sides and the bottom of the dialog. Under a hairline, it keeps the same
+  1rem above, so its fill has an even edge. It matches a small button: 24 px, with 12 px
   text. A dialog never restyles it.
 - In a group, all items have an icon or none do.
 - "Copy" puts data on the clipboard. "Duplicate" makes a new resource. A menu never
@@ -165,3 +175,5 @@
   to "Unknown" in an outage. A select of a connectionless integration, such as UDP,
   shows no badge and no status dot, because nothing checks whether the Driver reaches
   its devices.
+- A certificate select shows the certificate's expiry as a badge in the same place,
+  beside the caret. A long name fades before it.

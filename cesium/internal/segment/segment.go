@@ -53,6 +53,10 @@ const (
 	// type with keyframes. It is the raw format with the stream offset of the last
 	// keyframe in the trailer of each block. The type is of variable density.
 	KeyframeVersion uint16 = 4
+	// PackedVersion is the format version of a sealed segment that holds each block of
+	// its samples packed. The pointers into it keep the offsets of its raw samples. A
+	// sample takes 1, 2, 4, or 8 bytes.
+	PackedVersion uint16 = 5
 	// LengthSize is the size of the length that starts each variable-density sample.
 	LengthSize = 4
 	// StampSize is the size of a stamp of a clock segment.
@@ -119,6 +123,12 @@ func (c Config) place(offset int64) place.Place {
 		c.DataType,
 		c.Clock,
 	)
+}
+
+// Encoded reports whether a segment of c holds its samples encoded, so that a read of
+// them needs a Reader. The pointers into it keep the offsets of its raw samples.
+func (c Config) Encoded() bool {
+	return c.Version == ProgressionVersion || c.Version == PackedVersion
 }
 
 func (c Config) trailer() int64 {

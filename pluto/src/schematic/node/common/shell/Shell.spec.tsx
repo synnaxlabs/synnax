@@ -15,11 +15,10 @@ import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { Channel } from "@/channel";
 import { Grid } from "@/schematic/node/common/grid";
-import { Indicator } from "@/schematic/node/common/indicator";
 import { Shell } from "@/schematic/node/common/shell";
 import { render } from "@/testutil";
+import { Problem } from "@/vis/problem";
 
 const CONFIG = schematic.labeledConfigZ.parse({
   places: { items: [{ item: "control", side: "top" }] },
@@ -69,23 +68,29 @@ describe("Shell", () => {
     expect(isBefore(getByText("icon"), getByText("XV-1"))).toBe(true);
   });
 
-  it("should note a deleted channel", () => {
-    const { queryByText, rerender } = render(<Shelled />);
-    expect(queryByText(Channel.DELETED_TEXT)).toBeNull();
-    rerender(<Shelled deleted />);
-    expect(queryByText(Channel.DELETED_TEXT)).not.toBeNull();
-  });
-
   it.each([
     ["Stale", { stale: [1] }],
     ["Unknown", { missing: [1] }],
     ["Unknown", { unmatched: [1] }],
     ["Unknown", { unreadable: [1] }],
+    ["Deleted channel", { deleted: [1] }],
   ])("should show the %s badge only while it applies", (name, props) => {
     const { queryByRole, rerender } = render(<Shelled />);
     expect(queryByRole("img", { name })).toBeNull();
     rerender(<Shelled {...props} />);
     expect(queryByRole("img", { name })).not.toBeNull();
+  });
+
+  it.each([
+    ["alone for one channel", [1], ["Deleted channel"]],
+    ["beside the problems of another", [1, 2], ["Deleted channel", "Stale", "Unknown"]],
+  ])("should show the badge of a deleted channel %s", (_, lost, shown) => {
+    const { getAllByRole } = render(
+      <Shelled stale={lost} missing={lost} unreadable={lost} deleted={[1]} />,
+    );
+    expect(getAllByRole("img").map((img) => img.getAttribute("aria-label"))).toEqual(
+      shown,
+    );
   });
 
   it("should keep a rename in progress when a badge comes and goes", () => {
@@ -111,9 +116,9 @@ describe("Shell", () => {
       vi.useRealTimers();
     });
     const { queryByRole } = render(
-      <Indicator.Provider visible>
+      <Problem.Provider visible editable={false}>
         <Shelled missing={[1]} />
-      </Indicator.Provider>,
+      </Problem.Provider>,
     );
     const wait = (ms: number): void =>
       act(() => {
@@ -133,12 +138,12 @@ describe("Shell", () => {
     }
 
     const Pair = ({ named, unnamed }: PairProps): ReactElement => (
-      <Indicator.Provider visible>
+      <Problem.Provider visible editable={false}>
         {named != null && <Shelled nodeKey="named" {...named} />}
         <div data-testid="unnamed">
           <Shelled nodeKey="unnamed" name="" {...unnamed} />
         </div>
-      </Indicator.Provider>
+      </Problem.Provider>
     );
 
     const shownOn = (el: HTMLElement): Array<string | null> =>
@@ -169,6 +174,13 @@ describe("Shell", () => {
         { unmatched: [0] },
         { unmatched: [0] },
         ["Unknown"],
+      ],
+      ["the same deleted channel", { deleted: [1] }, { deleted: [1], stale: [1] }, []],
+      [
+        "another deleted channel",
+        { deleted: [2] },
+        { deleted: [1] },
+        ["Deleted channel"],
       ],
       ["nothing", {}, { stale: [1] }, ["Stale"]],
     ])("should count on a named symbol that shows %s", (_, named, unnamed, shown) => {

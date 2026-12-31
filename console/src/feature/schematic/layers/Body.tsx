@@ -255,7 +255,7 @@ export const Body = ({ term }: BodyProps): ReactElement => {
 
   // The canvas owns the menu. A right-click selects the item unless the selection
   // already holds all of it, and the menu acts on the selection.
-  const handleMenu = (k: string, e: MouseEvent, renamable: boolean) => {
+  const handleMenu = (k: string, e: MouseEvent, renameable: boolean) => {
     const held = heldBy(k);
     const keys = held.every((h) => selectedSet.has(h)) ? selected : pick(held);
     const folder = branch.get(k)?.children != null;
@@ -264,7 +264,7 @@ export const Body = ({ term }: BodyProps): ReactElement => {
       at: { x: e.clientX, y: e.clientY },
       items: (
         <>
-          {renamable && (
+          {renameable && (
             <ContextMenu.RenameItem onClick={() => Text.edit(List.itemNameID(k))} />
           )}
           <Diagram.Menu.ZoomItem command="selection" />
@@ -290,7 +290,7 @@ export const Body = ({ term }: BodyProps): ReactElement => {
     drag: (k, e) => actionsRef.current.drag(k, e),
     dragEnd: (e) => actionsRef.current.dragEnd(e),
     drop: (target, zone, hauled) => actionsRef.current.drop(target, zone, hauled),
-    menu: (k, e, renamable) => actionsRef.current.menu(k, e, renamable),
+    menu: (k, e, renameable) => actionsRef.current.menu(k, e, renameable),
     open: () => actionsRef.current.open(),
   };
 
@@ -327,7 +327,6 @@ export const Body = ({ term }: BodyProps): ReactElement => {
           {...treeProps}
           onSelect={handleSelect}
           shape={shape}
-          showRules
           getItem={store.getItem}
           subscribe={store.subscribe}
         >

@@ -31,11 +31,6 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-var errNoRoom = errors.Wrap(
-	validate.ErrValidation,
-	"the disk has too little free space",
-)
-
 const (
 	// copyWorkers is how many files a Copy copies at once. Syncs that wait at the same
 	// time share one flush of the drive on macOS, so small files take less time.
@@ -171,22 +166,19 @@ func (c *Copy) Close() error {
 	return err
 }
 
-// checkRoom returns errNoRoom when the disk of the copy has no room for size more bytes
-// and the free space to keep.
+// checkRoom returns validate.ErrValidation when the disk of the copy has no room for
+// size more bytes and the free space to keep.
 func (c *Copy) checkRoom(size telem.Size) error {
 	usage, err := vfs.Default.GetDiskUsage(c.cfg.To)
 	if err != nil {
 		return errors.Wrapf(err, "failed to read the free space of %s", c.cfg.To)
 	}
-	reserve := telem.Size(
-		diskReserve(LayerConfig{DiskReserve: c.cfg.DiskReserve}, usage),
-	)
+	reserve := telem.Size(diskReserve(c.cfg.DiskReserve, usage))
 	free := telem.Size(usage.AvailBytes)
 	if need := size + reserve; free < need {
-		return errors.Wrapf(
-			errNoRoom,
-			"the data and the free space to keep need %s on the disk of %s, which has "+
-				"%s free",
+		return validate.Errorf(
+			"the disk has too little free space. The data and the free space to keep "+
+				"need %s on the disk of %s, which has %s free",
 			need, c.cfg.To, free,
 		)
 	}
@@ -456,8 +448,7 @@ func (c *Copy) scan() (contents, error) {
 			data.files[name] = info
 			data.size += telem.Size(info.Size())
 		default:
-			return errors.Wrapf(
-				validate.ErrValidation,
+			return validate.Errorf(
 				"%s is a link or a special file, which a copy of the data cannot hold",
 				filepath.Join(c.cfg.From, filepath.FromSlash(name)),
 			)

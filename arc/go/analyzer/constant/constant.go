@@ -199,7 +199,8 @@ func (e evaluator) binary(node antlr.ParserRuleContext) result {
 }
 
 // apply returns lhs op rhs in the type of lhs. A scalar applies to each element of a
-// series. Two series of different lengths fail at runtime and are not a constant.
+// series. Expression analysis reports two series of different lengths, which are not a
+// constant here.
 func apply(node antlr.ParserRuleContext, op int, lhs, rhs result) result {
 	if lhs.series && rhs.series && len(lhs.values) != len(rhs.values) {
 		return result{}
@@ -256,6 +257,10 @@ func (e evaluator) unary(node parser.IUnaryExpressionContext) result {
 	}
 	if !inner.constant() || node.MINUS() == nil {
 		return result{}
+	}
+	// Analysis rejects the operator itself for an unsigned series.
+	if inner.series && inner.typ.IsUnsignedInteger() {
+		return propagated
 	}
 	negated := result{
 		values: make([]*big.Int, len(inner.values)),

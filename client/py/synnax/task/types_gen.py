@@ -11,18 +11,27 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, Self, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    field_validator,
+    model_validator,
+)
 
 from synnax import (
     channel as channel_,
+    group,
     project as project_,
     rack as rack_,
     resource,
     status as status_,
 )
+from synnax.exceptions import ValidationError
 from synnax.resource import ID
 from x import filter, telem
 from x.filter import shorthand
@@ -72,6 +81,28 @@ class Tare(BaseModel):
     offset: float = Field(allow_inf_nan=False)
     input: str
     time: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+
+
+class ChannelSlot(BaseModel):
+    """Is a place in the config of a task that holds the key of a channel.
+
+    Attributes:
+        path: Is the path of the slot in the task, in the form of the path of a set
+            action: a segment into a list names the key of the entry, or its position
+            when the entry has no key, such as a message of an ICD. The path of a
+            validation error always names the position.
+        name: Is the name of the channel that a deploy creates for the slot. A slot that
+            the task skips has the name that it gets once it is enabled. Empty when the
+            slot holds a channel, or when the name is not known yet.
+        data_type: Is the data type of the channel of the slot after the next deploy.
+            Absent when the slot then has no channel.
+        accepts: Holds the data types that a channel of the slot may have.
+    """
+
+    path: list[str] = Field(default_factory=list)
+    name: str = ""
+    data_type: telem.DataType | None = None
+    accepts: list[telem.DataType] = Field(default_factory=list)
 
 
 class KeyedConfig(BaseModel):
@@ -244,6 +275,7 @@ class RetrieveRequest(BaseModel):
         after: Starts the tasks strictly past this position in their order.
         limit: Is the most tasks to return.
         include_status: Includes the status of each record.
+        include_channel_slots: Includes the channel_slots of each record.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -254,6 +286,7 @@ class RetrieveRequest(BaseModel):
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
+    include_channel_slots: bool = False
 
 
 class Payload(BaseModel):
@@ -279,6 +312,12 @@ class Payload(BaseModel):
         internal: Is true if this is an internal system task.
         status: Is the current execution status of the task.
         project: Is the project that holds the task. Absent when the task is global.
+        channel_group: Is the group that takes the channels a deploy creates for the
+            task. Without one, they go to the top of the channel tree. An exported task
+            file does not carry it, and a task that creates no channels, such as an Arc
+            or a scan task, does not read it.
+        channel_slots: Are the places in the config that hold a channel, in deploy
+            order. Only a retrieve that asks for them fills them.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -291,6 +330,8 @@ class Payload(BaseModel):
     internal: bool = False
     status: Status | None = None
     project: project_.Key | None = None
+    channel_group: group.Key | None = None
+    channel_slots: list[ChannelSlot] | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -329,7 +370,9 @@ class ReadConfig(PersistConfig):
 
     Attributes:
         sample_rate: Is the per-channel hardware sample rate, in Hertz.
-        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz.
+        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz. It
+            must be at most the sample rate. When only one of the two rates is set, the
+            default of the other one moves to fit it.
     """
 
     sample_rate: telem.Rate = Field(
@@ -342,6 +385,25 @@ class ReadConfig(PersistConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+    @model_validator(mode="after")
+    def _fit_stream_rate(self) -> Self:
+        if self.stream_rate > self.sample_rate:
+            if "stream_rate" not in self.model_fields_set:
+                self.stream_rate = self.sample_rate
+            elif "sample_rate" not in self.model_fields_set:
+                self.sample_rate = self.stream_rate
+        return self
+
+    def validate_save(self) -> None:
+        """Checks the rules that a stored value can break.
+
+        :raises ValidationError: If a field is above the field that bounds it.
+        """
+        if self.stream_rate > self.sample_rate:
+            raise ValidationError(
+                "stream_rate: must be less than or equal to the sample rate"
+            )
 
 
 Where.model_rebuild()

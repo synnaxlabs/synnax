@@ -43,7 +43,12 @@ func (s *Service) DropMigration(policies *policy.Service) gorp.Migration {
 			for _, d := range rows {
 				keys = append(keys, d.Key)
 				if err := Drop(
-					ctx, tx, ins, s.status, d, "this version does not support its make",
+					ctx,
+					tx,
+					ins,
+					s.status,
+					d,
+					errors.New("this version does not support its make"),
 				); err != nil {
 					return err
 				}

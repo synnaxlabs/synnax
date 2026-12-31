@@ -17,6 +17,7 @@ from common import (
     ChannelCreateError,
     Channels,
     add_connection_args,
+    claim,
     instance_for,
     instance_prefix,
     secret,
@@ -106,6 +107,10 @@ class TestConnectionArgs:
         assert not parse("--no-create-channels").create_channels
 
 
+def bot(state: str = "running") -> dict:
+    return {"state": state, "tags": {"RunnerOS": "ubuntu"}}
+
+
 class TestInstanceFor:
     """Tests for matching a runner to its EC2 instance."""
 
@@ -116,10 +121,33 @@ class TestInstanceFor:
     def test_should_return_none_without_a_match(self) -> None:
         assert instance_for("ubuntu-build-bot-i-0f44", found={"i-0b12cc": {}}) is None
 
-    def test_should_raise_when_the_suffix_is_ambiguous(self) -> None:
-        found: dict[str, dict] = {"i-0f44aa": {}, "i-0f44bb": {}}
-        with pytest.raises(LookupError):
-            instance_for("ubuntu-build-bot-i-0f44", found=found)
+    def test_should_return_none_when_two_runner_instances_match(self) -> None:
+        found = {"i-0f44aa": bot(), "i-0f44bb": bot()}
+        assert instance_for("ubuntu-build-bot-i-0f44", found=found) is None
+
+    def test_should_prefer_the_full_id(self) -> None:
+        found = {"i-0f44": bot(), "i-0f44aa": bot()}
+        assert instance_for("ubuntu-build-bot-i-0f44", found=found) == "i-0f44"
+        assert instance_for("ubuntu-build-bot-i-0f44aa", found=found) == "i-0f44aa"
+
+    @pytest.mark.parametrize(
+        "other",
+        [bot("terminated"), bot("shutting-down"), {"state": "running", "tags": {}}],
+        ids=["terminated", "shutting down", "not a runner"],
+    )
+    def test_should_pass_over_an_instance_that_is_no_runner(self, other: dict) -> None:
+        found = {"i-0f44aa": other, "i-0f44bb": bot()}
+        assert instance_for("ubuntu-build-bot-i-0f44", found=found) == "i-0f44bb"
+
+    def test_should_pass_over_an_instance_that_a_full_name_claims(self) -> None:
+        old, new = "ubuntu-build-bot-i-0f44", "ubuntu-cpp-bot-i-0f44bb"
+        found = {"i-0f44aa": bot(), "i-0f44bb": bot()}
+        claim([old, new, "macos-build-bot-1"], found=found)
+        assert instance_for(old, found=found) == "i-0f44aa"
+        assert instance_for(new, found=found) == "i-0f44bb"
+
+    def test_should_return_none_for_a_runner_without_an_instance(self) -> None:
+        assert instance_for("macos-build-bot-1", found={"i-0f44aa": bot()}) is None
 
     def test_should_ignore_runners_without_an_instance(self) -> None:
         assert instance_prefix("github-hosted") is None

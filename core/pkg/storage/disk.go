@@ -144,26 +144,29 @@ type disk struct {
 	lowDays int
 }
 
-// diskReserve returns the free space of a disk with usage at which saving stops.
-func diskReserve(cfg LayerConfig, usage vfs.DiskUsage) uint64 {
-	if cfg.DiskReserve != nil {
-		return uint64(*cfg.DiskReserve)
+// diskReserve returns the free space of a disk with usage at which saving stops: set,
+// or the default when set is nil.
+func diskReserve(set *telem.Size, usage vfs.DiskUsage) uint64 {
+	if set != nil {
+		return uint64(*set)
 	}
 	return min(maxDiskReserve, usage.TotalBytes/diskReserveShare)
 }
 
-// copyRoom returns the space of the disk that holds dir that a copy of old telemetry
-// may use: the free space above twice the reserve, so that what a recording saves
-// during the copy does not bring the disk to the reserve. It is negative with less free
-// space than that, and 0 when the read of the free space fails.
+// copyRoom returns the space of the disk that holds dir that the background copies of
+// telemetry may use, which compress it or replace old files: the free space above twice
+// the reserve, so that what a recording saves during a copy does not bring the disk to
+// the reserve. It is negative with less free space than that, and 0 when the read of
+// the free space fails.
 func copyRoom(cfg LayerConfig, fs vfs.FS, dir string) telem.Size {
 	usage, err := fs.GetDiskUsage(dir)
 	if err != nil {
-		cfg.L.Warn("cannot read the free space of the disk, so old time-series files "+
-			"wait for their copy", zap.Error(err))
+		cfg.L.Warn("cannot read the free space of the disk, so stored telemetry waits "+
+			"for its compression", zap.Error(err))
 		return 0
 	}
-	return telem.Size(usage.AvailBytes) - 2*telem.Size(diskReserve(cfg, usage))
+	reserve := telem.Size(diskReserve(cfg.DiskReserve, usage))
+	return telem.Size(usage.AvailBytes) - 2*reserve
 }
 
 // openDisk returns a watch of the disk that holds dir, after its first reading. It
@@ -183,7 +186,7 @@ func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
 		fs:      fs,
 		dir:     dir,
 		clock:   cmp.Or(cfg.Clock, xtime.Real),
-		reserve: diskReserve(cfg, usage),
+		reserve: diskReserve(cfg.DiskReserve, usage),
 		onError: cfg.ErrorHandler,
 		onClear: cfg.ClearHandler,
 		lowDays: -1,

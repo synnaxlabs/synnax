@@ -38,7 +38,7 @@ export const PRETEND_NETWORKS: Core.Network[] = [
 const PRETEND_DISK: installation.Disk = {
   telemetry: Size.gigabytes(48),
   free: Size.gigabytes(212),
-  total: Size.gigabytes(500),
+  size: Size.gigabytes(500),
   reserve: Size.gigabytes(1),
 };
 

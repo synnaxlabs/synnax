@@ -11,6 +11,7 @@ import "@/platform/task/Form.css";
 
 import {
   DisconnectedError,
+  PathError,
   type project,
   type rack,
   type Synnax,
@@ -21,21 +22,26 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Synnax as PSynnax, Task } from "@synnaxlabs/pluto";
-import { caseconv, deep, narrow, patch, primitive } from "@synnaxlabs/x";
+import { caseconv, deep, errors, narrow, patch, primitive } from "@synnaxlabs/x";
 import { createContext, type FC, useContext, useEffect, useRef, useState } from "react";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Errors } from "@/platform/errors";
 import type { Panel } from "@/platform/panel";
 import { Section } from "@/platform/section";
+import { ChannelSlotsProvider } from "@/platform/task/channelSlots";
 import { assertPasses, checkConfig } from "@/platform/task/check";
 import { Controls } from "@/platform/task/controls";
 import { isFailureCurrent, useDeploys } from "@/platform/task/deploys";
 import { Rack } from "@/platform/task/Rack";
-import { bindRawChannels, type ReadInput } from "@/platform/task/rawReadings";
-import { ConfigFieldError, fieldErrorsZ, formPath } from "@/platform/task/types";
+import {
+  ConfigFieldError,
+  fieldErrorsZ,
+  formPath,
+  type SaveRule,
+} from "@/platform/task/types";
 import { useDeploy } from "@/platform/task/useDeploy";
 import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
@@ -159,12 +165,17 @@ export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
   Properties?: FC<{}>;
   Form: FC<{}>;
   type: z.infer<S["type"]>;
-  onConfigure: OnConfigure<S["config"]>;
   /**
-   * Returns the inputs of a config, which a deploy gives channels for their raw
-   * readings after onConfigure. Undefined for a task whose inputs cannot save them.
+   * Fills in the config before a deploy, which then makes the channels that the
+   * config leaves out.
    */
-  inputs?: (config: z.infer<S["config"]>) => ReadInput[];
+  onConfigure?: OnConfigure<S["config"]>;
+  /**
+   * Checks a config against what its device is, for a deploy with no form open. The
+   * open form runs the same checks on every edit.
+   * @throws {ConfigFieldError} if the config fails a check.
+   */
+  checkDevice?: (client: Synnax, config: z.infer<S["config"]>) => Promise<void>;
   schemas: S;
   /**
    * Checks the config from the first deploy on, as a check the form runs on every edit.
@@ -173,6 +184,11 @@ export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
    * unsent.
    */
   deployConfigZ: z.ZodType;
+  /**
+   * Shows the errors of the rule from the time the form opens. The form holds an edit
+   * to the fields of the rule until they pass it, since the Core refuses to save them.
+   */
+  saveRule?: SaveRule<z.infer<S["config"]>>;
   showHeader?: boolean;
   showControls?: boolean;
   /**
@@ -254,19 +270,53 @@ const useFieldErrors = <Z extends z.ZodType>(
   return { clear, show };
 };
 
+const SaveCheck = ({ schema }: { schema: z.ZodType }): null => {
+  PForm.useCheck(formPath.config, schema);
+  return null;
+};
+
+/**
+ * Makes the channels that the config of a stored task leaves out.
+ * @throws {ConfigFieldError} if the Core refuses a field of the config.
+ */
+const provision = async (
+  client: Synnax,
+  key: task.Key,
+  configZ: z.ZodType,
+): Promise<void> => {
+  try {
+    await client.tasks.provision(key);
+  } catch (e) {
+    if (!(e instanceof PathError) || e.path[0] !== "config")
+      throw errors.fromUnknown(e);
+    const { path } = caseconv.snakeToCamelPath(e.path.slice(1), { schema: configZ });
+    throw new ConfigFieldError(path.join(deep.SEPARATOR), e.error.message);
+  }
+};
+
 export const wrapForm = <S extends task.Schemas = task.Schemas>({
   Properties,
   Form,
   schemas,
   type,
   deployConfigZ,
+  saveRule,
   onConfigure,
-  inputs,
+  checkDevice,
   showHeader = true,
   showControls = true,
   useRedeployTooltip = useDefaultRedeployTooltip,
 }: WrapFormParams<S>): TaskForm => {
-  const useForm = Task.createForm({ schemas });
+  const useForm = Task.createForm<S>({
+    schemas,
+    linked: saveRule && [
+      {
+        paths: saveRule.paths.map((path) => `${String(formPath.config)}.${path}`),
+        check: ({ value, issues }) => saveRule.check({ value: value.config, issues }),
+      },
+    ],
+  });
+  const saveZ = saveRule && z.any().check(saveRule.check);
   const TaskControls = (props: Omit<Controls.ControlsProps, "redeployTooltip">) => {
     const redeployTooltip = useRedeployTooltip();
     return <Controls.Controls {...props} redeployTooltip={redeployTooltip} />;
@@ -316,26 +366,27 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           PForm.focusFirstError(form);
           return;
         }
-        const { config, name, rack } = form.value();
-        // The form's values are the cached task, and onConfigure changes its config.
-        const [newConfig, newRack] = await onConfigure(
-          client,
-          copyConfig(config),
-          name,
-          taskKey,
-          openProject,
-        );
-        if (inputs != null)
-          await bindRawChannels(client, inputs(config), inputs(newConfig));
-        // Another client can edit the task while onConfigure runs, so only the
-        // values onConfigure changed are written.
-        form.batch(() => {
-          PForm.setChanged(form, formPath.config, config, newConfig);
-          if (primitive.isNonZero(newRack))
-            PForm.setChanged(form, formPath.rack, rack, newRack);
-        });
-        if (!(await flush())) return;
-        await client.tasks.settled(taskKey);
+        if (onConfigure != null) {
+          const { config, name, rack } = form.value();
+          // The form's values are the cached task, and onConfigure changes its config.
+          const [newConfig, newRack] = await onConfigure(
+            client,
+            copyConfig(config),
+            name,
+            taskKey,
+            openProject,
+          );
+          // Another client can edit the task while onConfigure runs, so only the
+          // values onConfigure changed are written.
+          form.batch(() => {
+            PForm.setChanged(form, formPath.config, config, newConfig);
+            if (primitive.isNonZero(newRack))
+              PForm.setChanged(form, formPath.rack, rack, newRack);
+          });
+          if (!(await flush())) return;
+          await client.tasks.settled(taskKey);
+        }
+        await provision(client, taskKey, schemas.config);
       }
       if (signal.aborted) return;
       // A pinned start runs only the config this form shows. The Driver refuses it
@@ -374,6 +425,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
             {...form}
             mode={canEdit ? "normal" : "preview"}
           >
+            {saveZ != null && <SaveCheck schema={saveZ} />}
             {showHeader && <Header />}
             {Properties != null && (
               <Flex.Box className={CSS.B("task-properties")} x wrap>
@@ -388,7 +440,9 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
             >
               <Errors.SuspenseBoundary>
                 <FlushesContext value={nested}>
-                  <Form />
+                  <ChannelSlotsProvider taskKey={taskKey}>
+                    <Form />
+                  </ChannelSlotsProvider>
                 </FlushesContext>
               </Errors.SuspenseBoundary>
             </Section.Section>
@@ -423,24 +477,24 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       } = await client.tasks.retrieve({ key });
       const config = checkConfig<S["config"]>(schemas.config, stored);
       assertPasses(deployConfigZ, config);
-      const [newConfig, newRack] = await onConfigure(
-        client,
-        copyConfig(config),
-        name,
-        key,
-        openProject,
-      );
-      // No form shows an edit that lands while onConfigure runs, and no check saw it.
+      await checkDevice?.(client, config);
+      const [newConfig, newRack] =
+        (await onConfigure?.(client, copyConfig(config), name, key, openProject)) ?? [];
+      // No form shows an edit that lands while the checks and onConfigure run, and no
+      // check saw it.
       await client.tasks.settled(key);
       if ((await client.tasks.retrieve({ key })).configHash !== checkedHash)
         throw new Error("The task changed while it deployed");
-      const changes: task.Action[] = patch
-        .diff(schemas.config, config, newConfig)
-        .map((action) => patch.prefix(action, ["config"]));
-      if (primitive.isNonZero(newRack) && newRack !== rack)
-        changes.push(task.set({ path: ["rack"], value: newRack }));
-      if (changes.length > 0) await client.tasks.dispatch(key, changes);
-      await client.tasks.settled(key);
+      if (newConfig != null) {
+        const changes: task.Action[] = patch
+          .diff(schemas.config, config, newConfig)
+          .map((action) => patch.prefix(action, ["config"]));
+        if (primitive.isNonZero(newRack) && newRack !== rack)
+          changes.push(task.set({ path: ["rack"], value: newRack }));
+        if (changes.length > 0) await client.tasks.dispatch(key, changes);
+        await client.tasks.settled(key);
+      }
+      await provision(client, key, schemas.config);
       if (signal.aborted) return false;
       const { configHash } = await client.tasks.retrieve({ key });
       await client.tasks.executeCommand({

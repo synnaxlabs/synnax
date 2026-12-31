@@ -33,8 +33,8 @@ key, open **Services** -> **Service Directory** in PagerDuty, select the service
 
 1. Run the "Create PagerDuty alert task" command from the
    [command palette](/reference/get-started/ui-overview#search-and-command-palette).
-2. Under **Routing key**, select the secret that holds the key. To add one, select **New
-   secret** and paste the key.
+2. Under **Routing key**, select the secret that holds the key. To add one, select
+   **Create secret** and paste the key.
 3. In **Connect from**, select the Driver of the Core, such as **Node 1**. The list
    shows only the Drivers that run PagerDuty tasks.
 4. Click **Add alert**. Under **Trigger**, select the **Status** to watch.
@@ -136,9 +136,7 @@ const routingKey = await client.secrets.create({
   source: "stored",
   value: "<your-32-character-integration-key>",
 });
-const [rack] = await client.racks.retrieve({
-  where: { integrations: { any: ["pagerduty"] } },
-});
+const rack = await client.racks.retrieveEmbedded("pagerduty");
 const alertTask = await client.tasks.create({
   name: "Engine alerts",
   rack: rack.key,

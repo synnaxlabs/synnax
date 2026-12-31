@@ -11,8 +11,18 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { PropsWithChildren, ReactElement } from "react";
 
+import type { Core } from "@/core";
 import { CSS } from "@/css";
 import { Card } from "@/window/Card";
+
+/** What each part of the settings form gets. */
+export interface FormProps {
+  /** The settings that the Core uses. */
+  used: Core.Settings;
+  /** The settings that the page shows. */
+  value: Core.Settings;
+  onChange: (changes: Core.Settings) => void;
+}
 
 export interface NoteProps {
   /** Colors the text. Defaults to none. */

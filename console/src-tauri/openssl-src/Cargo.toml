@@ -1,0 +1,24 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Replaces the openssl-src crate, whose newest OpenSSL 3.5 is 3.5.5. Cargo takes the
+# highest version that openssl-sys allows, so this one is above each real one.
+[package]
+name = "openssl-src"
+version = "400.9999.0+3.5.10"
+edition = "2024"
+publish = false
+
+[features]
+# openssl-sys asks for it. This build never has the legacy provider.
+legacy = []
+
+[dependencies]
+cc = "1.2"
+sha2 = "0.11"

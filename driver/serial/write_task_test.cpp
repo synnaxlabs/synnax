@@ -27,12 +27,12 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "driver/bus/holders.h"
 #include "driver/bus/receiver.h"
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/read_task.h"
 #include "driver/common/testutil.h"
 #include "driver/common/write_task.h"
@@ -215,7 +215,7 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
     t.key = x::uuid::create();
     t.name = "serial read";
     const auto writes = std::make_shared<pipeline::testutil::WriterFactory>();
-    bus::ReadClaims claims(INTEGRATION_NAME);
+    common::ReadClaims claims(INTEGRATION_NAME);
     common::ReadTask reader(
         t,
         this->ctx,

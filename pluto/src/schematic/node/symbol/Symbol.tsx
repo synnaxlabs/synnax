@@ -21,7 +21,6 @@ import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
-import { Indicator } from "@/schematic/node/common/indicator";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Shell } from "@/schematic/node/common/shell";
 import { Toggle } from "@/schematic/node/common/toggle";
@@ -42,6 +41,7 @@ import { Tooltip } from "@/schematic/tooltip";
 import { Command } from "@/vis/command";
 import { Diagram } from "@/vis/diagram";
 import { Options } from "@/vis/options";
+import { Problem } from "@/vis/problem";
 
 type Config = schematic.SymbolNodeConfig;
 
@@ -436,6 +436,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     const { enumeration, entry } = entries.get(key) ?? {};
     return enumeration != null && entry === null;
   });
+  const isDeleted = deleted.length > 0;
   Lens.useReport(nodeKey, {
     active:
       bound.spec != null &&
@@ -444,7 +445,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     control: commandChannels.length > 0 && !config.disabled,
     reading: bound.spec != null && isReading(bound.spec, states),
     offNominal: found.some(({ entry }) => entry?.abnormal === true),
-    lost: taken || deleted || Indicator.isShown({ stale, missing, unmatched }),
+    lost: taken || Problem.isShown({ stale, missing, unmatched, deleted }),
   });
   const names = useNames(readout, entries);
   const fitted = Coil.useFitted().has(nodeKey);
@@ -490,7 +491,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         nodeKey={nodeKey}
         config={config.control ?? DEFAULT_CONTROL}
         channels={controlled}
-        deleted={deleted}
+        deleted={isDeleted}
       />
       <Drawn
         {...bound}
@@ -502,10 +503,10 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         defaulted={Bind.defaulted(states)}
         readings={readings}
         onClick={onClick}
-        partClicks={deleted ? undefined : partClicks}
+        partClicks={isDeleted ? undefined : partClicks}
         onClickDelay={config.onClickDelay}
         anchorRef={setBody}
-        disabled={deleted}
+        disabled={isDeleted}
       />
       {/* The items draw outside the box of the node, so no element of it can place the
       prompt clear of them. */}

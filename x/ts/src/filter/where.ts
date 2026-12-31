@@ -260,11 +260,7 @@ export const createOrderer = <R, C extends { key: K }, K, F extends string>(
   },
 });
 
-/**
- * @returns the schema that reads a key, a name, or a list of either into a request
- * whose where holds it. A list reads as keys only when every member is a key.
- */
-export const shortcutZ = <K extends z.ZodType>(key: K) =>
+const createShortcutZ = <K extends z.ZodType>(key: K) =>
   z.union([
     key.transform((key) => ({ where: { key: { eq: key } } })),
     z.string().transform((name) => ({ where: { name: { eq: name } } })),
@@ -274,3 +270,14 @@ export const shortcutZ = <K extends z.ZodType>(key: K) =>
       .array()
       .transform((names) => ({ where: { name: { in: names } } })),
   ]);
+
+/** ShortcutZ is the schema that {@link shortcutZ} returns. */
+export interface ShortcutZ<K extends z.ZodType> extends ReturnType<
+  typeof createShortcutZ<K>
+> {}
+
+/**
+ * @returns the schema that reads a key, a name, or a list of either into a request
+ * whose where holds it. A list reads as keys only when every member is a key.
+ */
+export const shortcutZ: <K extends z.ZodType>(key: K) => ShortcutZ<K> = createShortcutZ;

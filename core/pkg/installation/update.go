@@ -149,21 +149,21 @@ func (s *Service) updateBlocks(encrypted bool) []UpdateBlock {
 func (b UpdateBlock) err() error {
 	switch b {
 	case UpdateBlockNoService:
-		return invalid(
+		return validate.Errorf(
 			"only a Core that is a service of Windows or macOS updates from the Console",
 		)
 	case UpdateBlockSettingOff:
-		return invalid(
+		return validate.Errorf(
 			"updates from the Console are off. An administrator can turn them on in " +
-				"Synnax Core Manager on the computer of the Core",
+				"Synnax Core Manager on the computer of the Core.",
 		)
 	case UpdateBlockNotEncrypted:
-		return invalid(
+		return validate.Errorf(
 			"the connection to the Core is not encrypted. Connect with TLS, or use " +
-				"Synnax Core Manager on the computer of the Core",
+				"Synnax Core Manager on the computer of the Core.",
 		)
 	default:
-		return invalid("the Core cannot update: " + string(b))
+		return validate.Errorf("the Core cannot update: %s", b)
 	}
 }
 
@@ -171,11 +171,15 @@ func (s *Service) checkVersion(to string) error {
 	own := s.cfg.Reporter.cfg.Version
 	switch {
 	case !version.Valid(to) || len(to) > maxVersion:
-		return invalid("the version is not one of a release, such as 0.64.0")
+		return validate.Errorf("the version is not one of a release, such as 0.64.0")
 	case version.Compare(to, own) < 0:
-		return invalid("Core " + to + " is older than this Core, which is " + own)
+		return validate.Errorf(
+			"Core %s is older than this Core, which is %s",
+			to,
+			own,
+		)
 	case version.Compare(to, own) == 0:
-		return invalid("this Core has version " + own + " already")
+		return validate.Errorf("this Core has version %s already", own)
 	default:
 		return nil
 	}
@@ -189,9 +193,12 @@ func (s *Service) checkNotRefused(to string) error {
 	if err != nil || lo.FromPtr(refused) != to {
 		return err
 	}
-	return invalid("an update to Core " + to + " failed before. Fix the cause. Then " +
-		"allow this version again on the computer of the Core, in Synnax Core Manager " +
-		"or with `synnax update retry`")
+	return validate.Errorf(
+		"an update to Core %s failed before. Fix the cause. Then allow this version "+
+			"again on the computer of the Core, in Synnax Core Manager or with "+
+			"`synnax update retry`.",
+		to,
+	)
 }
 
 // refusedVersion returns the version whose update of the data in dir failed. It returns
@@ -211,10 +218,6 @@ func refusedVersion(dir string) (*string, error) {
 	return &failed, nil
 }
 
-func invalid(message string) error {
-	return errors.Mark(errors.New(message), validate.ErrValidation)
-}
-
 // checkFree returns an error while an update waits or goes on.
 func (s *Service) checkFree() error {
 	update, err := s.readUpdate()
@@ -224,7 +227,7 @@ func (s *Service) checkFree() error {
 	if update.Phase == UpdatePhaseWaiting {
 		return errors.Newf(
 			"the update to Core %s waits until nothing records. Install it now, or "+
-				"cancel it first",
+				"cancel it first.",
 			lo.FromPtr(update.To),
 		)
 	}
@@ -341,7 +344,7 @@ func (s *Service) startUpdater(
 	}
 	return errors.New(
 		"the updater ended before it began the update. Try again. If it ends again, " +
-			"use Synnax Core Manager on the computer of the Core",
+			"use Synnax Core Manager on the computer of the Core.",
 	)
 }
 
@@ -353,7 +356,7 @@ func (s *Service) awaitUpdater(
 	began telem.TimeStamp,
 ) (bool, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, s.cfg.UpdateTimeout, errors.Newf(
-		"the updater did not begin the update within %s. It can still begin",
+		"the updater did not begin the update within %s. It can still begin.",
 		s.cfg.UpdateTimeout,
 	))
 	defer cancel()

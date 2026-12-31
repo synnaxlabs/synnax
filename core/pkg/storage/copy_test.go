@@ -18,10 +18,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -31,7 +33,9 @@ import (
 
 var matchNoRoom = SatisfyAll(
 	MatchError(validate.ErrValidation),
-	MatchError(ContainSubstring("the disk has too little free space")),
+	MatchError(MatchRegexp(
+		`the disk has too little free space\. .*, which has [\d.]+ \w+ free$`,
+	)),
 )
 
 var _ = Describe("Copy", func() {
@@ -98,7 +102,10 @@ var _ = Describe("Copy", func() {
 			Expect(storage.OpenCopy(storage.CopyConfig{From: from, To: to})).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(filepath.Join(from, "b"))),
+					MatchError(
+						filepath.Join(from, "b")+" is a link or a special file, "+
+							"which a copy of the data cannot hold",
+					),
 				))
 		})
 		DescribeTable("Should refuse a folder that does not exist", func(
@@ -331,5 +338,92 @@ var _ = Describe("Copy", func() {
 			Expect(lock.Close()).To(Succeed())
 			Expect(Stamps(ctx, from)).To(Equal(both))
 		})
+		It("Should hold all that a Core wrote while the copy went on", func(
+			ctx SpecContext,
+		) {
+			const (
+				// batchSize is the count of the samples in a commit.
+				batchSize = 4096
+				updates   = 20
+			)
+			l := MustSucceed(storage.OpenLayer(ctx, PointerLog(from)))
+			stopCore := GoRun(ctx, l.Run)
+			w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{IndexKey},
+				Types: map[cesium.ChannelKey]telem.DataType{
+					IndexKey: telem.TimestampT,
+				},
+				Clock: IndexKey,
+				Start: 1,
+			}))
+			// write commits samples, then stores the number of the batch as a key.
+			write := func(batch int) error {
+				stamps := make([]telem.TimeStamp, batchSize)
+				for i := range stamps {
+					stamps[i] = telem.TimeStamp(batch*batchSize + i + 1)
+				}
+				if _, _, err := w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{IndexKey},
+					[]telem.Series{telem.NewSeries(stamps)},
+				), nil); err != nil {
+					return err
+				}
+				if _, _, err := w.Commit(ctx, nil); err != nil {
+					return err
+				}
+				return l.KV.Set(ctx, []byte(strconv.Itoa(batch)), []byte("stored"))
+			}
+			var (
+				batches atomic.Int64
+				writes  = make(chan error, 1)
+				enough  = make(chan struct{})
+			)
+			go func() {
+				for ; ; batches.Add(1) {
+					select {
+					case <-enough:
+						writes <- nil
+						return
+					default:
+					}
+					if err := write(int(batches.Load())); err != nil {
+						writes <- err
+						return
+					}
+				}
+			}()
+			c := open()
+			for range updates {
+				// The last update can hold all of the batch that goes on now.
+				next := batches.Load() + 2
+				Eventually(ctx, func() (int64, error) {
+					select {
+					case err := <-writes:
+						return 0, StopTrying("the writer failed").Wrap(err)
+					default:
+						return batches.Load(), nil
+					}
+				}).Should(BeNumerically(">=", next))
+				Expect(c.Update(ctx)).To(BeNumerically(">", 0))
+			}
+			close(enough)
+			Eventually(writes).Should(Receive(BeNil()))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(stopCore()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			Expect(MustSucceed(c.Finish(ctx)).Close()).To(Succeed())
+
+			stamps := Stamps(ctx, to)
+			Expect(stamps).To(HaveLen(int(batches.Load()) * batchSize))
+			Expect(slices.IsSorted(stamps)).To(BeTrue())
+			Expect(stamps[0]).To(Equal(telem.TimeStamp(1)))
+			Expect(stamps[len(stamps)-1]).To(Equal(telem.TimeStamp(len(stamps))))
+			l = MustOpenContext(storage.OpenLayer(ctx, PointerLog(to)))
+			for batch := range int(batches.Load()) {
+				value, closer := MustSucceed2(l.KV.Get([]byte(strconv.Itoa(batch))))
+				Expect(value).To(BeEquivalentTo("stored"))
+				Expect(closer.Close()).To(Succeed())
+			}
+		}, SpecTimeout(time.Minute))
 	})
 })

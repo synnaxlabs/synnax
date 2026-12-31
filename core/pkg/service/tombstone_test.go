@@ -284,9 +284,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				Virtual:  true,
 				Group:    &g.Key,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &live)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &live)
 			renameOnto(ctx, live, dead.Name)
 			plan := MustSucceed(layer.Impact.Plan(
 				ctx,
@@ -353,9 +351,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Virtual:  true,
 			Group:    &g.Key,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &live)
-		})).To(Succeed())
+		Create(ctx, db, layer.Channel, &live)
 		expectShows(ctx, sch, live.Key())
 		Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
 	})
@@ -373,9 +369,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 					Virtual:  true,
 					Group:    &g.Key,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
+				Create(ctx, db, layer.Channel, &ch)
 				return ch
 			}
 			dead, kept := create(UniqueChannelName()), create(UniqueChannelName())
@@ -425,9 +419,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				Virtual:  true,
 				Group:    g,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &ch)
 			return ch
 		}
 		deleteAll := func(ctx SpecContext, chs ...channel.Channel) {
@@ -567,9 +559,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				DataType: telem.TimestampT,
 				Group:    &g.Key,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &index)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &index)
 			res := retrievePlot(ctx, plot.Key)
 			Expect(res.Channels.X1).To(HaveValue(Equal(index.Key())))
 			Expect(res.Axes.X1.Kind).To(Equal(lineplot.XAxisKind{
@@ -765,9 +755,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				Virtual:  true,
 				Group:    &g.Key,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &live)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &live)
 			expectNodes(ctx, sch, live.Key(), dead.Key(), commandOf)
 		},
 		Entry("a button's command channel", func(SpecContext) (
@@ -834,9 +822,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &live)
-		})).To(Succeed())
+		Create(ctx, db, layer.Channel, &live)
 		keys := []channel.Key{live.Key()}
 		planned := MustSucceed(layer.Tree.Plan(
 			ctx,
@@ -893,9 +879,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &live)
-		})).To(Succeed())
+		Create(ctx, db, layer.Channel, &live)
 		planned := MustSucceed(layer.Tree.Plan(
 			ctx,
 			db,
@@ -921,9 +905,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Virtual:  true,
 			Group:    &g.Key,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &live)
-		})).To(Succeed())
+		Create(ctx, db, layer.Channel, &live)
 		expectShows(ctx, sch, dead.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := layer.Tree.ApplyUngroup(ctx, tx, []group.Key{g.Key}, nil, nil, "")
@@ -947,9 +929,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				Virtual:  true,
 				Group:    &g.Key,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &ch)
 			return ch
 		}
 		// pathIn returns the path of ch in the top-level folder g.

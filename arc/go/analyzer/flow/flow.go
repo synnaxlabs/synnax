@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
@@ -53,7 +54,9 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 		return
 	}
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
-	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
+	freshType, args := inputArguments(
+		ctx, ctx.AST, "func", name, freshType, funcType.Trigger.Target,
+	)
 	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 	expression.AnalyzeCall(
 		ctx,
@@ -234,19 +237,11 @@ func parseFunction(
 	}
 
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
-	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
+	freshType, args := inputArguments(
+		ctx, ctx.AST, "func", name, freshType, funcType.Trigger.Target,
+	)
 	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 
-	var externallySatisfied []string
-	if prevNode != nil && funcType.Trigger.Target != "" {
-		externallySatisfied = append(externallySatisfied, funcType.Trigger.Target)
-	}
-	if isFedByRoutingTable(ctx) {
-		// Inputs are bound by the routing table; defer to the routing/edge checks.
-		for _, p := range freshType.Inputs {
-			externallySatisfied = append(externallySatisfied, p.Name)
-		}
-	}
 	expression.AnalyzeCall(
 		ctx,
 		"func",
@@ -257,7 +252,7 @@ func parseFunction(
 		ctx.AST,
 		funcType.Trigger.Target,
 		funcType.ReciprocalInput,
-		externallySatisfied...,
+		inputsFromFlow(ctx, prevNode, funcType, freshType)...,
 	)
 
 	if prevNode == nil {
@@ -280,6 +275,27 @@ func parseFunction(
 		upstreamType,
 		suppliedNames(args, freshType, funcType.Trigger.Target),
 	)
+}
+
+// inputsFromFlow returns the names of the inputs of the func node in ctx that the flow
+// supplies, not the arguments of the call.
+func inputsFromFlow(
+	ctx context.Context[parser.IFunctionContext],
+	prevNode parser.IFlowNodeContext,
+	funcType *symbol.Symbol,
+	freshType types.Type,
+) []string {
+	var inputs []string
+	if prevNode != nil && funcType.Trigger.Target != "" {
+		inputs = append(inputs, funcType.Trigger.Target)
+	}
+	if isFedByRoutingTable(ctx) {
+		// Inputs are bound by the routing table; defer to the routing/edge checks.
+		for _, p := range freshType.Inputs {
+			inputs = append(inputs, p.Name)
+		}
+	}
+	return inputs
 }
 
 // resolveUpstreamType returns the value type flowing from prevNode into the func
@@ -445,16 +461,28 @@ func consultTrigger[T antlr.ParserRuleContext](
 			))
 			return
 		}
+		mismatch := codes.TypeMismatch.Atf(
+			ctx.AST,
+			"upstream value type %s does not match func '%s' trigger parameter '%s' type %s",
+			upstreamType,
+			name,
+			target,
+			targetParam.Type,
+		)
+		// A constraint lets a number take a series, as in `s + 1`, so it cannot reject
+		// a series for a generic parameter.
+		if gives := upstreamType.Kind == types.KindSeries; upstreamType.IsValid() &&
+			gives != (targetParam.Type.Kind == types.KindSeries) {
+			note := "the edge gives one value at a time, not a series"
+			if gives {
+				note = "the function gets the whole series, not one item at a time"
+			}
+			ctx.Diagnostics.Add(mismatch.WithNote(note))
+			return
+		}
 		if err := atypes.Check(ctx.Constraints, targetParam.Type, upstreamType, ctx.AST,
 			"upstream connection to func '"+name+"'"); err != nil {
-			d := codes.TypeMismatch.Atf(
-				ctx.AST,
-				"upstream value type %s does not match func '%s' trigger parameter '%s' type %s",
-				upstreamType,
-				name,
-				target,
-				targetParam.Type,
-			)
+			d := mismatch
 			var hinted diagnostics.HintProvider
 			if errors.As(err, &hinted) && hinted.GetHint() != "" {
 				d.Notes = append(
@@ -505,6 +533,9 @@ func analyzeIdentifier(
 		ctx.Diagnostics.Add(d)
 		return
 	}
+	if ctx.RejectStruct(sym, name) {
+		return
+	}
 
 	// A module constant sends its value, as a compile-time variable does.
 	if isFloatConstant(sym) && !isLastNode {
@@ -544,14 +575,28 @@ func analyzeIdentifier(
 		return
 	}
 
-	if isLastNode && prevNode != nil &&
-		(sym.Kind == symbol.KindChannel || sym.IsValueVariable() ||
-			sym.IsSequenceInput()) {
-		if !atypes.CheckWritable(ctx, sym) {
-			return
-		}
-		checkFlowSink(ctx, prevNode, prevOutput, sym, name)
+	if isLastNode && prevNode != nil {
+		analyzeFlowEnd(ctx, prevNode, prevOutput, sym, name)
 	}
+}
+
+// analyzeFlowEnd analyzes the write of output prevOutput of prevNode to sym, the last
+// node of a flow. It does nothing when a flow cannot write sym.
+func analyzeFlowEnd(
+	ctx context.Context[parser.IIdentifierContext],
+	prevNode parser.IFlowNodeContext,
+	prevOutput string,
+	sym *symbol.Symbol,
+	name string,
+) {
+	if sym.Kind != symbol.KindChannel && !sym.IsValueVariable() &&
+		!sym.IsSequenceInput() {
+		return
+	}
+	if !atypes.CheckWritable(ctx, sym) {
+		return
+	}
+	checkFlowSink(ctx, prevNode, prevOutput, sym, name)
 }
 
 // bareTemplate returns the diagnostic of a node that prevNode feeds and that names the
@@ -659,13 +704,16 @@ func checkFlowSink(
 	if converts {
 		check = atypes.CheckConverted
 	}
-	if err := check(
+	err := check(
 		ctx.Constraints,
 		expected,
 		actual,
 		ctx.AST,
 		"flow to channel sink",
-	); err != nil {
+	)
+	// The type of an untyped variable is a constraint, and a constraint takes a series.
+	isSeries := srcType.Kind == types.KindSeries
+	if err != nil || isSeries != (chanValueType.Kind == types.KindSeries) {
 		ctx.Diagnostics.Add(
 			codes.TypeMismatch.Atf(
 				ctx.AST,
@@ -801,10 +849,13 @@ func resolveFuncOutput[T antlr.ParserRuleContext](
 func inputArguments[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	fn parser.IFunctionContext,
+	noun, fnName string,
 	fnType types.Type,
 	trigger string,
-) []symbol.Argument {
-	args := symbol.FunctionArguments(fn)
+) (types.Type, []symbol.Argument) {
+	fnType, args := structs.Expand(
+		ctx, noun, fnName, fnType, symbol.FunctionArguments(fn), trigger,
+	)
 	positional := fnType.Inputs.Positional(trigger)
 	for _, arg := range args {
 		name := arg.Name
@@ -820,7 +871,7 @@ func inputArguments[T antlr.ParserRuleContext](
 			atypes.KeyOnly(fnType, name)
 		expression.Analyze(argCtx)
 	}
-	return args
+	return fnType, args
 }
 
 // suppliedNames returns the set of param names bound by args, resolving positional
@@ -1293,7 +1344,9 @@ func analyzeRoutingTargetFunc(
 	}
 
 	freshType := types.Freshen(fnType.Type, freshenKey(fn, fnName))
-	args := inputArguments(ctx, fn, freshType, fnType.Trigger.Target)
+	freshType, args := inputArguments(
+		ctx, fn, "func", fnName, freshType, fnType.Trigger.Target,
+	)
 	AnalyzeComputedArgs(ctx, args, freshType, fnType.Trigger.Target)
 	var externallySatisfied []string
 	if fnType.Trigger.Target != "" {

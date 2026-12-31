@@ -17,7 +17,7 @@ import (
 
 // registry maps each unit name to its dimensions, its scale to the base unit of its
 // dimension, and its display name. The base unit of each dimension is in the comment
-// above its group.
+// above its group. schemas/x/unit.oracle holds the same sizes for the rest of Synnax.
 var registry = map[string]types.Unit{
 	// Time units (base: nanoseconds - matches Synnax's canonical representation)
 	"ns":  {Dimensions: types.DimTime, Scale: 1, Name: "ns"},

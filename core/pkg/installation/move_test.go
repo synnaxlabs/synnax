@@ -123,17 +123,19 @@ var _ = Describe("Move", func() {
 		})
 	})
 
-	DescribeTable("CheckMove, CheckSwitch, and Ended should tell a move that goes on",
+	DescribeTable("LiveMove and its checks should tell a move that goes on",
 		func(phase installation.MovePhase, ended bool) {
 			move.Phase = phase
 			Expect(move.Ended()).To(Equal(ended))
 			Expect(installation.WriteMove(dir, move)).To(Succeed())
-			matcher := Succeed()
+			matcher, live := Succeed(), BeNil()
 			if !ended {
+				live = HaveField("Phase", phase)
 				matcher = MatchError(
 					"a move of the data to /Volumes/Data/Synnax Core is in progress",
 				)
 			}
+			Expect(installation.LiveMove(dir)).To(live)
 			Expect(installation.CheckMove(dir)).To(matcher)
 			By("Letting the Core start until the move needs it stopped")
 			if phase != installation.MovePhaseSwitching {
@@ -157,6 +159,7 @@ var _ = Describe("Move", func() {
 		Expect(folder.WriteFile("move.json", MustSucceed(json.Marshal(move)), 0o600)).
 			To(Succeed())
 		Expect(MustSucceed(installation.ReadMove(dir)).Live()).To(BeFalse())
+		Expect(installation.LiveMove(dir)).To(BeNil())
 		Expect(installation.CheckMove(dir)).To(Succeed())
 		Expect(installation.CheckSwitch(dir)).To(Succeed())
 	})

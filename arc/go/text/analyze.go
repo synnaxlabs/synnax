@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	"github.com/synnaxlabs/arc/analyzer/timegroup"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/compiler"
@@ -1065,8 +1066,15 @@ func bindArgs[T antlr.ParserRuleContext](
 	}
 	args := make(map[*symbol.Symbol]argument, len(body.Type.Inputs))
 	for _, param := range body.Type.Inputs {
+		expr, bound := exprs[param.Name]
+		if param.Type.Kind == types.KindStruct {
+			if !bound || !bindStruct(ctx, expr, body, name, param, args, kg, shell) {
+				return nil, false
+			}
+			continue
+		}
 		arg := argument{value: param.Value}
-		if expr, bound := exprs[param.Name]; bound {
+		if bound {
 			var ok bool
 			if arg, ok = bindArg(ctx, expr, body, name, param, kg, shell); !ok {
 				return nil, false
@@ -1075,6 +1083,49 @@ func bindArgs[T antlr.ParserRuleContext](
 		args[body.FindChild(param.Name)] = arg
 	}
 	return args, true
+}
+
+// bindStruct binds each field of the struct parameter param of body to what expr gives.
+func bindStruct[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	expr parser.IExpressionContext,
+	body *symbol.Symbol,
+	name string,
+	param types.Param,
+	args map[*symbol.Symbol]argument,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) bool {
+	var (
+		holder = structs.Holder(ctx, expr)
+		values = make(map[string]parser.IExpressionContext)
+	)
+	if value := parser.StructValueOf(expr); value != nil {
+		for _, v := range value.AllStructFieldValue() {
+			values[v.IDENTIFIER().GetText()] = v.Expression()
+		}
+	}
+	for _, f := range param.Type.Inputs {
+		var (
+			field = types.Param{
+				Name: symbol.FieldName(param.Name, f.Name),
+				Type: f.Type,
+			}
+			sym = body.FindChild(field.Name)
+			arg argument
+			ok  bool
+		)
+		if value, given := values[f.Name]; given {
+			arg, ok = bindArg(ctx, value, body, name, field, kg, shell)
+		} else if holder != nil && holder.Field(f.Name) != nil {
+			arg, ok = bindNamed(ctx, expr, holder.Field(f.Name), sym, field, kg, shell)
+		}
+		if !ok {
+			return false
+		}
+		args[sym] = arg
+	}
+	return true
 }
 
 // bindArg returns what a call of body, written as name, binds to param for expr.
@@ -1101,24 +1152,23 @@ func bindArg[T antlr.ParserRuleContext](
 	}
 	sym := body.FindChild(param.Name)
 	if named := namedSymbol(ctx, expr); named != nil {
-		if param.Type.Kind == types.KindChan {
-			return argument{
-				channel: shell.channelKey(named),
-				name:    shell.channelName(named),
-			}, true
-		}
-		return bindVariable(ctx, expr, named, sym, kg, shell)
+		return bindNamed(ctx, expr, named, sym, param, kg, shell)
 	}
 	if value, ok := ctx.FloatConstant(expr); ok {
 		return argument{value: types.EncodeFloat(value)}, true
 	}
 	if !parser.IsNegatedLiteral(expr) && !literal.IsConstant(expr) {
+		if types.Zero(sym.Type) == nil {
+			ctx.Diagnostics.Add(codes.NotConstant.Atf(expr,
+				"parameter '%s' of type %s takes only a constant", sym.Name, sym.Type))
+			return argument{}, false
+		}
 		// The expression reads its variables one time and nothing wakes it.
 		res, ok := analyzeExpression(ctx.Child(expr), kg, shell, true)
 		if !ok {
 			return argument{}, false
 		}
-		return hold(ctx, expr, res, sym, kg, shell)
+		return hold(res, sym, kg, shell), true
 	}
 	parsed, err := literal.ParseConst(expr, param.Type)
 	if err != nil {
@@ -1126,6 +1176,24 @@ func bindArg[T antlr.ParserRuleContext](
 		return argument{}, false
 	}
 	return argument{value: parsed.Value}, true
+}
+
+// bindNamed returns what the call binds to param, with the symbol sym, for named.
+func bindNamed[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	expr parser.IExpressionContext,
+	named, sym *symbol.Symbol,
+	param types.Param,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (argument, bool) {
+	if param.Type.Kind == types.KindChan {
+		return argument{
+			channel: shell.channelKey(named),
+			name:    shell.channelName(named),
+		}, true
+	}
+	return bindVariable(ctx, expr, named, sym, kg, shell)
 }
 
 // passedOnFits reports a member of a parameter of the caller that param cannot take.
@@ -1305,14 +1373,14 @@ func bindVariable[T antlr.ParserRuleContext](
 	if register := shell.varNodes[sym].register; !constant && register != nil {
 		if !converts {
 			read := buildVarReadNode(sym, register, kg)
-			return hold(ctx, expr, read, param, kg, shell)
+			return hold(read, param, kg, shell), true
 		}
 		expression.CheckUnits(ctx, write)
 		scale := buildScaleNode(from, param.Type, kg)
 		// Cloned so the stamp stays off the params that the scale function shares.
 		scale.node.Inputs = slices.Clone(scale.node.Inputs)
 		scale.node.Inputs[0].Type = types.VarRef(from, register.Key)
-		return hold(ctx, expr, scale, param, kg, shell)
+		return hold(scale, param, kg, shell), true
 	}
 	value := sym.DefaultValue
 	if constant {
@@ -1335,29 +1403,24 @@ func bindVariable[T antlr.ParserRuleContext](
 }
 
 // hold returns the argument that holds the value res emits for the parameter param.
-func hold[T antlr.ParserRuleContext](
-	ctx acontext.Context[T],
-	expr parser.IExpressionContext,
+func hold(
 	res nodeResult,
 	param *symbol.Symbol,
 	kg *keyGenerator,
 	shell *shellBuilder,
-) (argument, bool) {
-	zero := types.Zero(param.Type)
-	if zero == nil {
-		ctx.Diagnostics.Add(codes.NotConstant.Atf(expr,
-			"parameter '%s' of type %s takes only a constant", param.Name, param.Type))
-		return argument{}, false
-	}
+) argument {
 	// The copy owns res, so res runs one time when the copy starts.
-	arg := argument{variable: buildVariableNode(param, kg, "f0", zero), init: &res.node}
+	arg := argument{
+		variable: buildVariableNode(param, kg, "f0", types.Zero(param.Type)),
+		init:     &res.node,
+	}
 	shell.rootNodes = append(shell.rootNodes, arg.variable)
 	shell.edges = append(shell.edges, ir.Edge{
 		Source: res.output,
 		Target: varFeederRef(arg.variable).input,
 		Kind:   ir.EdgeKindContinuous,
 	})
-	return arg, true
+	return arg
 }
 
 // copyKey returns a key for a copy of body. A declared name has no "$", so the key
@@ -1397,7 +1460,7 @@ func instantiate[T antlr.ParserRuleContext](
 	}
 	scope.Key, scope.Label = key, bodyLabel(body)
 	finishDispatchers(ctx.WithScope(body), bodyDispatchers(body, shell), kg, shell)
-	for _, param := range body.Type.Inputs {
+	for _, param := range symbol.FlatParams(body.Type.Inputs) {
 		if init := args[body.FindChild(param.Name)].init; init != nil {
 			shell.bodyNodes = append(shell.bodyNodes, *init)
 		}
@@ -1443,7 +1506,7 @@ func checkDeclaration[T identifierAST](
 		return false
 	}
 	args := make(map[*symbol.Symbol]argument, len(body.Type.Inputs))
-	for _, param := range body.Type.Inputs {
+	for _, param := range symbol.FlatParams(body.Type.Inputs) {
 		sym := body.FindChild(param.Name)
 		args[sym] = argument{
 			value:   types.Zero(param.Type),
@@ -1528,7 +1591,7 @@ func moveSlots(
 	free *uint32,
 ) {
 	keys := map[uint32]uint32{}
-	for _, param := range body.Type.Inputs {
+	for _, param := range symbol.FlatParams(body.Type.Inputs) {
 		if param.Type.Kind != types.KindChan {
 			continue
 		}
@@ -1635,7 +1698,7 @@ func analyzeIdentifierByRole(
 	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindChannel,
 		symbol.KindFunction, symbol.KindBlock, symbol.KindInput, symbol.KindOutput,
 		symbol.KindLoop, symbol.KindLoopVariable, symbol.KindModule,
-		symbol.KindModuleAlias, symbol.KindAmbient:
+		symbol.KindModuleAlias, symbol.KindAmbient, symbol.KindStruct:
 		if sym.NamesBodyCopy() {
 			return goTo(ctx, ctx.AST, shell.startVariable(sym.CopyOrigin()), kg, shell)
 		}
@@ -1948,6 +2011,17 @@ func lowerVarDecl(
 	if sym.NamesBodyCopy() {
 		return lowerBodyCopy(ctx, sym, kg, shell)
 	}
+	return lowerVarInit(ctx, sym, expr, kg, shell)
+}
+
+// lowerVarInit lowers the initializer expr of the variable sym.
+func lowerVarInit[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	sym *symbol.Symbol,
+	expr parser.IExpressionContext,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (varEntry, bool) {
 	e := shell.varNodes[sym]
 	if sym.IsComputed() {
 		return lowerComputedDecl(ctx, expr, sym, e, kg, shell)
@@ -1959,6 +2033,48 @@ func lowerVarDecl(
 		return varEntry{}, collectBranch(ctx, expr, sym, kg, shell)
 	}
 	return varEntry{}, lowerDerivation(ctx, expr, e.deref, "value", kg, shell)
+}
+
+// lowerStructVariable lowers the fields of the struct variable that ctx declares.
+func lowerStructVariable(
+	ctx acontext.Context[parser.IVariableDeclarationContext],
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (members ir.Members, nodes []ir.Node, isStruct, ok bool) {
+	local := ctx.AST.LocalVariable()
+	if local == nil {
+		return nil, nil, false, true
+	}
+	value := parser.StructValueOf(local.Expression())
+	if value == nil {
+		return nil, nil, false, true
+	}
+	variable, err := ctx.Scope.Resolve(ctx, local.IDENTIFIER().GetText())
+	if err != nil {
+		return nil, nil, true, true
+	}
+	for _, fieldValue := range value.AllStructFieldValue() {
+		field := variable.Field(fieldValue.IDENTIFIER().GetText())
+		if field == nil {
+			continue
+		}
+		e, ok := lowerVarInit(
+			ctx.Child(fieldValue), field, fieldValue.Expression(), kg, shell,
+		)
+		if !ok {
+			return nil, nil, true, false
+		}
+		if e.init == nil {
+			continue
+		}
+		members = append(
+			members,
+			ir.Member{NodeKey: new(e.init.Key)},
+			ir.Member{NodeKey: new(e.register.Key)},
+		)
+		nodes = append(nodes, *e.init)
+	}
+	return members, nodes, true, true
 }
 
 // lowerBodyCopy lowers the copy of a body that sym names. Only a flow starts it.
@@ -2144,8 +2260,8 @@ func lowerCopy[T antlr.ParserRuleContext](
 // register. Its variable reads bind as VarRefs so it stays an entry node. A `:=`
 // init feeds a feeder param and re-runs on every entry. A `$=` init feeds f0, which
 // the schedulers run on the first entry only.
-func lowerComputedDecl(
-	ctx acontext.Context[parser.IVariableDeclarationContext],
+func lowerComputedDecl[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
 	expr parser.IExpressionContext,
 	sym *symbol.Symbol,
 	e varEntry,
@@ -2743,7 +2859,7 @@ func analyzeFunctionNode(
 		Key:      key,
 		Type:     nodeType,
 		Channels: sym.Channels.Copy(),
-		Inputs:   slices.Clone(freshType.Inputs),
+		Inputs:   slices.Clone(symbol.FlatParams(freshType.Inputs)),
 		Outputs:  slices.Clone(freshType.Outputs),
 	}
 	inputs, args, ok := extractInputValues(
@@ -3095,7 +3211,7 @@ func collectFunctions(scope *symbol.Symbol) []ir.Function {
 		fns = append(fns, ir.Function{
 			Key:      c.QualifiedName(),
 			Body:     ir.Body{Raw: bodyAst.GetText(), AST: bodyAst},
-			Inputs:   c.Type.Inputs,
+			Inputs:   symbol.FlatParams(c.Type.Inputs),
 			Outputs:  c.Type.Outputs,
 			Channels: c.Channels,
 			Symbol:   c,
@@ -3180,6 +3296,11 @@ func lowerTopLevelItem(
 	shell *shellBuilder,
 ) (ir.Members, []ir.Node, []ir.Edge, bool) {
 	if decl := item.VariableDeclaration(); decl != nil {
+		if members, nodes, isStruct, ok := lowerStructVariable(
+			aCtx.Child(decl), kg, shell,
+		); isStruct {
+			return members, nodes, nil, ok
+		}
 		e, ok := lowerVarDecl(aCtx.Child(decl), kg, shell)
 		if e.scope != nil {
 			return ir.Members{{Scope: e.scope}}, nil, nil, true
@@ -3533,16 +3654,36 @@ func calleeChannelReads[T antlr.ParserRuleContext](
 			reads[id] = name
 			continue
 		}
-		expr, ok := exprs[children[i].Name]
-		if !ok {
+		n := parser.ExpressionName(exprs[children[i].Name])
+		// A field of a struct parameter reads what the struct argument gives the field.
+		if param, field, ok := strings.Cut(children[i].Name, "."); ok {
+			n = structFieldName(exprs[param], field)
+		}
+		if n.Head == "" {
 			continue
 		}
-		n := parser.ExpressionName(expr)
 		if arg, err := ctx.Scope.ResolveName(ctx, n); err == nil {
 			reads[shell.channelKey(arg)] = n.String()
 		}
 	}
 	return reads
+}
+
+// structFieldName returns the name that the struct argument expr gives field.
+func structFieldName(expr parser.IExpressionContext, field string) parser.Name {
+	if value := parser.StructValueOf(expr); value != nil {
+		for _, v := range value.AllStructFieldValue() {
+			if v.IDENTIFIER().GetText() == field {
+				return parser.ExpressionName(v.Expression())
+			}
+		}
+		return parser.Name{}
+	}
+	n := parser.ExpressionName(parser.Unparen(expr))
+	if n.Head != "" {
+		n.Tail = strings.TrimPrefix(n.Tail+"."+field, ".")
+	}
+	return n
 }
 
 func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) bool {
@@ -3636,6 +3777,9 @@ func (p *flowChainProcessor) connect(
 		return false
 	}
 	from := p.prevNode.Outputs[0].Type
+	if !checkEdge(p.ctx.Child(flowNode), from, p.edgeKind()) {
+		return false
+	}
 	if scale, ok := sinkScale(from, node, isSink, p.kg); ok {
 		p.edges = append(p.edges, ir.Edge{
 			Source: p.prevOutput,
@@ -3651,6 +3795,39 @@ func (p *flowChainProcessor) connect(
 		Kind:   p.edgeKind(),
 	})
 	return true
+}
+
+// checkEdge reports whether an edge of kind can carry a value of type t to the node at
+// ctx.AST. It is not decided when a series is true, so it cannot be a condition.
+func checkEdge[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	t types.Type,
+	kind ir.EdgeKind,
+) bool {
+	if kind != ir.EdgeKindConditional || t.Kind != types.KindSeries {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.FlowConnection.Atf(
+		ctx.AST, "a %s cannot be a condition", t,
+	).WithNote("give a bool, such as len(s) > 0 in a function"))
+	return false
+}
+
+// checkStepEnd reports whether the step at ctx.AST, which ends with last over an edge
+// of kind, can end. A step ends on a true value, which a series cannot be.
+func checkStepEnd[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	last ir.Node,
+	kind ir.EdgeKind,
+) bool {
+	if kind != ir.EdgeKindConditional || len(last.Outputs) == 0 ||
+		last.Outputs[0].Type.Kind != types.KindSeries {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.FlowConnection.Atf(
+		ctx.AST, "a step cannot end with a %s", last.Outputs[0].Type,
+	).WithNote("end the step with a function that takes the series"))
+	return false
 }
 
 // addArgs adds args, the nodes that compute the inputs of a call, to the chain. Each
@@ -3730,6 +3907,9 @@ func (p *flowChainProcessor) consumeTransition(
 			"function '%s' has no output to drive a transition",
 			p.prevNode.Type,
 		))
+		return false
+	}
+	if !checkEdge(p.ctx.Child(ast), p.prevNode.Outputs[0].Type, p.edgeKind()) {
 		return false
 	}
 	// When a multi-channel expression drives a transition there is no IR
@@ -3854,6 +4034,14 @@ func (p *inputParser) parseNamed(
 			continue
 		}
 		key := cv.IDENTIFIER().GetText()
+		if param, _ := p.fnSym.Type.Inputs.Get(
+			key,
+		); param.Type.Kind == types.KindStruct {
+			if !p.parseStruct(expr, param, input) {
+				return false
+			}
+			continue
+		}
 		idx := input.GetIndex(key)
 		value, typ, ok := p.parse(expr, input[idx].Type, key)
 		if !ok {
@@ -3865,26 +4053,91 @@ func (p *inputParser) parseNamed(
 	return true
 }
 
+// parseStruct parses expr, the argument for param, into the input of each field.
+func (p *inputParser) parseStruct(
+	expr parser.IExpressionContext,
+	param types.Param,
+	input types.Params,
+) bool {
+	var (
+		holder = structs.Holder(p.ctx, expr)
+		values = make(map[string]parser.IExpressionContext)
+	)
+	if value := parser.StructValueOf(expr); value != nil {
+		for _, v := range value.AllStructFieldValue() {
+			values[v.IDENTIFIER().GetText()] = v.Expression()
+		}
+	}
+	for _, f := range param.Type.Inputs {
+		var (
+			name  = symbol.FieldName(param.Name, f.Name)
+			idx   = input.GetIndex(name)
+			value any
+			typ   types.Type
+			ok    bool
+		)
+		if fieldExpr, given := values[f.Name]; given {
+			value, typ, ok = p.parse(fieldExpr, input[idx].Type, name)
+		} else if holder != nil && holder.Field(f.Name) != nil {
+			value, typ, ok = p.parseField(
+				expr, holder.Field(f.Name), input[idx].Type, name,
+			)
+		}
+		if !ok {
+			return false
+		}
+		input[idx].Value, input[idx].Type = value, typ
+	}
+	return true
+}
+
+// parseField parses the input paramName that takes sym, a field of a struct.
+func (p *inputParser) parseField(
+	expr parser.IExpressionContext,
+	sym *symbol.Symbol,
+	paramType types.Type,
+	paramName string,
+) (any, types.Type, bool) {
+	if paramType.Kind == types.KindChan {
+		return p.parseChannelSymbol(expr, sym, paramType, paramName)
+	}
+	value, typ, ok, done := p.parseSymbol(expr, sym, paramType)
+	if !done {
+		p.ctx.Diagnostics.Add(codes.NotConstant.Atf(
+			expr, "input value for '%s' is not fixed at compile time", paramName,
+		))
+	}
+	return value, typ, ok && done
+}
+
 func (p *inputParser) parseAnonymous(
 	anon parser.IAnonymousInputValuesContext,
 	input types.Params,
 ) bool {
 	exprs := anon.AllExpression()
 	pos := 0
-	for i := range input {
-		if input[i].Name == p.fnSym.Trigger.Target {
+	for _, param := range p.fnSym.Type.Inputs {
+		if param.Name == p.fnSym.Trigger.Target {
 			continue
 		}
 		if pos >= len(exprs) {
 			break
 		}
-		value, typ, ok := p.parse(exprs[pos], input[i].Type, input[i].Name)
+		expr := exprs[pos]
+		pos++
+		if param.Type.Kind == types.KindStruct {
+			if !p.parseStruct(expr, param, input) {
+				return false
+			}
+			continue
+		}
+		i := input.GetIndex(param.Name)
+		value, typ, ok := p.parse(expr, input[i].Type, input[i].Name)
 		if !ok {
 			return false
 		}
 		input[i].Value = value
 		input[i].Type = typ
-		pos++
 	}
 	return true
 }
@@ -3938,6 +4191,15 @@ func (p *inputParser) parseName(
 	if err != nil {
 		return nil, paramType, false, false
 	}
+	return p.parseSymbol(expr, sym, paramType)
+}
+
+// parseSymbol parses an input that takes the value of sym, if a known form fits.
+func (p *inputParser) parseSymbol(
+	expr parser.IExpressionContext,
+	sym *symbol.Symbol,
+	paramType types.Type,
+) (value any, typ types.Type, ok, done bool) {
 	if arg, bound := p.shell.args[sym]; bound && sym.Type.Kind != types.KindChan {
 		value, ok = p.convertArgument(expr, sym, arg.value, paramType)
 		return value, paramType, ok, true
@@ -4036,6 +4298,16 @@ func (p *inputParser) parseChannel(
 		p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
 		return nil, paramType, false
 	}
+	return p.parseChannelSymbol(expr, sym, paramType, paramName)
+}
+
+// parseChannelSymbol parses the channel input paramName that takes the channel of sym.
+func (p *inputParser) parseChannelSymbol(
+	expr parser.IExpressionContext,
+	sym *symbol.Symbol,
+	paramType types.Type,
+	paramName string,
+) (any, types.Type, bool) {
 	if isExprReadVar(sym) {
 		p.ctx.Diagnostics.Add(codes.ChannelExpected.Atf(
 			expr,
@@ -4070,8 +4342,8 @@ func (p *inputParser) parseChannel(
 	return key, paramType, true
 }
 
-// bindAliasRegister feeds the live key of a rebindable channel alias into the
-// paramName input from the alias's register.
+// bindAliasRegister feeds the live key of a channel alias into the paramName input
+// from the alias's register.
 func (p *inputParser) bindAliasRegister(
 	sym *symbol.Symbol,
 	register *ir.Node,
@@ -4200,11 +4472,17 @@ func analyzeOutputRoutingEntry(
 
 		if result.transition != nil {
 			kind := startEdgeKind(ctx.AST, edgeKinds[i])
+			if !checkEdge(ctx.Child(flowNode), chain.outputType, kind) {
+				return nil, nil, nil, false
+			}
 			shell.applyTransitionIntent(chain.output, kind, *result.transition)
 			continue
 		}
 
 		if isLast && !retargetRoute(ctx, &result.node) {
+			return nil, nil, nil, false
+		}
+		if !checkEdge(ctx.Child(flowNode), chain.outputType, edgeKinds[i]) {
 			return nil, nil, nil, false
 		}
 		chain.add(result.node, isSink, edgeKinds[i], kg)
@@ -4613,6 +4891,9 @@ func lowerLeafStep(
 				ops := flowStmt.AllFlowOperator()
 				kind = flowOperatorEdgeKind(ops[len(ops)-1])
 			}
+			if !checkStepEnd(ctx.Child(flowStmt), nodes[len(nodes)-1], kind) {
+				return nil, nil, nil, false
+			}
 			autoWireTransition(shell, nodes[len(nodes)-1], nextKey, kind)
 		}
 		return ir.Members{{Scope: &child}}, nodes, edges, true
@@ -4635,8 +4916,12 @@ func lowerLeafStep(
 		if !ok {
 			return nil, nil, nil, false
 		}
+		last := nodes[len(nodes)-1]
+		if !checkStepEnd(ctx.Child(single), last, ir.EdgeKindConditional) {
+			return nil, nil, nil, false
+		}
 		child := flowScope(si.key, nodes)
-		autoWireTransition(shell, nodes[len(nodes)-1], nextKey, ir.EdgeKindConditional)
+		autoWireTransition(shell, last, nextKey, ir.EdgeKindConditional)
 		return ir.Members{{Scope: &child}}, nodes, nil, true
 	}
 	return nil, nil, nil, true

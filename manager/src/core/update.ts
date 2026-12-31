@@ -10,8 +10,8 @@
 import { installation } from "@synnaxlabs/client/installation/internal";
 
 import type { Check } from "@/core/checks";
-import { isMoving } from "@/core/move";
-import type { Condition, Snapshot } from "@/core/snapshot";
+import { isSettled } from "@/core/move";
+import type { Snapshot } from "@/core/snapshot";
 
 /** @returns the steps of an update that is on, and how far it is. */
 export const listUpdateSteps = (update: installation.Update): Check[] => {
@@ -26,15 +26,10 @@ export const listUpdateSteps = (update: installation.Update): Check[] => {
   });
 };
 
-const UPDATABLE = new Set<Condition>(["running", "stopped", "crashed", "failed"]);
-
 /** @returns whether an update or its undo can start now. */
 export const canUpdate = (snapshot: Snapshot): boolean =>
-  UPDATABLE.has(snapshot.condition) &&
-  // The Core still runs while the updater downloads an update that then waits, and
-  // while the data moves.
-  snapshot.update?.phase !== "running" &&
-  !isMoving(snapshot);
+  // The updater refuses to end the hold of an administrator.
+  isSettled(snapshot) && snapshot.condition !== "held";
 
 /** @returns whether an update waits until nothing records. */
 export const isUpdateWaiting = ({ update }: Snapshot): boolean =>

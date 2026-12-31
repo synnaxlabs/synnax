@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -167,7 +168,7 @@ var _ = Describe("OIDC links", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		bob = createUser(ctx, "bob-"+uuid.New().String())
-		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "synnax-password"))
 		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 	})
 
@@ -273,13 +274,13 @@ var _ = Describe("OIDC links", func() {
 			Expect(oidcSvc.NewRetrieve().Where(oidc.MatchKeys(link.Key)).
 				Entry(&oidc.Link{}).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 			Expect(authSvc.Authenticate(ctx, linkedToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 		})
 		It("Should deny a user removing another user's link", func(ctx SpecContext) {
 			alice := createUser(ctx, "alice-"+uuid.New().String())
 			link := linkAccount(
 				ctx,
-				logIn(ctx, passwordProof(alice.Name, "p")),
+				logIn(ctx, passwordProof(alice.Name, "synnax-password")),
 				uuid.New().String(),
 			)
 			Expect(unlinkOIDC(

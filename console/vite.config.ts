@@ -9,7 +9,13 @@
 
 /// <reference types="vitest/config" />
 
-import { layers, plutoLayers, reactCompiler, testCore } from "@synnaxlabs/vite-plugin";
+import {
+  layers,
+  plutoLayers,
+  reactCompiler,
+  stateClasses,
+  testCore,
+} from "@synnaxlabs/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { PlaywrightBrowserProvider, playwright } from "@vitest/browser-playwright";
 import { appendFileSync, createWriteStream, mkdirSync, readFileSync } from "node:fs";
@@ -339,7 +345,7 @@ export default defineConfig({
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   // The Console's own CSS, left unlayered, overrides every layer.
-  css: { postcss: { plugins: [layers(plutoLayers(repoRoot))] } },
+  css: { postcss: { plugins: [stateClasses(), layers(plutoLayers(repoRoot))] } },
   plugins: [
     react(),
     reactCompiler(),
@@ -373,7 +379,10 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    provide: testCore(),
+    provide: {
+      ...testCore(),
+      synnaxTestDriver: process.env.SYNNAX_TEST_DRIVER === "true",
+    },
     testTimeout: 15_000,
     hookTimeout: 15_000,
     // A Core write can take more than the 1 s default, so polls wait as long as Testing

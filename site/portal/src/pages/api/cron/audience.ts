@@ -9,6 +9,7 @@
 
 import type { APIRoute } from "astro";
 
+import { authorized } from "@/bearer";
 import { sync } from "@/server/audience";
 
 /**
@@ -17,7 +18,7 @@ import { sync } from "@/server/audience";
  */
 export const GET: APIRoute = async (context) => {
   const { portal } = context.locals;
-  if (context.request.headers.get("authorization") !== `Bearer ${portal.cronSecret}`)
+  if (!authorized(context.request, portal.cronSecret))
     return new Response("Unauthorized", { status: 401 });
   return Response.json(await sync(portal.directory, portal.audience));
 };

@@ -10,6 +10,7 @@
 import { serial } from "@synnaxlabs/client";
 import {
   createListPortsReply,
+  createRunningRack,
   createSerialScanDriver,
   createTestClient,
 } from "@synnaxlabs/client/testutil";
@@ -19,7 +20,6 @@ import { describe, expect, it } from "vitest";
 
 import { Serial } from "@/feature/serial";
 import { createTestSink } from "@/platform/analytics/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput, selectFromDropdown } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";

@@ -81,8 +81,11 @@ const RangeItem = (props: List.ItemProps<ranger.Key>): ReactElement | null => {
         name={range.name}
         parent={parent}
         timeRange={range.timeRange}
+        overflow="clip"
       />
-      <Telem.Text.TimeRange level="small">{range.timeRange}</Telem.Text.TimeRange>
+      <Telem.Text.TimeRange level="small" shrink={0}>
+        {range.timeRange}
+      </Telem.Text.TimeRange>
     </Select.Item>
   );
 };
@@ -236,15 +239,10 @@ const parseSpan = (term: string): TimeSpan | null => {
 
 // A duration reads as a rolling window. Other text that reads as one time range, such
 // as `yesterday from 1pm to 2pm`, reads as a static window.
-const readWindow = (
-  term: string,
-  language: Input.Language | null,
-  now: TimeStamp,
-): Window | undefined => {
+const readWindow = (term: string, now: TimeStamp): Window | undefined => {
   const span = parseSpan(term);
   if (span != null) return span.isZero ? undefined : dynamicWindow(span);
-  if (language == null) return undefined;
-  const timeRange = Input.suggestTimeRange(term, language, now);
+  const timeRange = Input.suggestTimeRange(term, now);
   return timeRange == null ? undefined : staticWindow(timeRange);
 };
 
@@ -350,7 +348,6 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
   // `1h ago` reads against the time it was typed, so Enter adds what the option shows.
   const clock = useClock();
   const [{ term, typedAt }, setTerm] = useState(() => ({ term: "", typedAt: clock() }));
-  const language = Input.useLanguage();
   const entryOf = (ref: ranger.Ref): Entry => ({
     ref,
     key:
@@ -365,7 +362,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
   );
   const subscribeRange = (onChange: () => void, key: string): destructor.Destructor =>
     windowKeys.has(key) ? destructor.NOOP : subscribe(onChange, key);
-  const typedWindow = readWindow(term, language, typedAt);
+  const typedWindow = readWindow(term, typedAt);
   const typed =
     typedWindow == null
       ? undefined
@@ -458,7 +455,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
           >
             {renderTag}
           </Select.MultipleTrigger>
-          <Select.Dialog>
+          <Select.Dialog aria-label="Options for Ranges">
             <WindowSearch
               onSearch={(next) => {
                 setTerm({ term: next, typedAt: clock() });

@@ -22,7 +22,7 @@
     margin: 0 auto;
     padding: 7rem 7rem 12rem;
 
-    & > * + * {
+    & > :where(:not(:first-child)) {
         margin-top: 6rem;
     }
 }
@@ -87,15 +87,6 @@
 .console-record-page__name {
     min-width: 0;
     margin-left: -0.5rem;
-}
-
-.console-record-page__caret {
-    display: flex;
-    transition: transform 0.1s ease;
-
-    .console-record-page__section--collapsed & {
-        transform: rotate(-90deg);
-    }
 }
 
 .console-record-page__fields {

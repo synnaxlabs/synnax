@@ -13,7 +13,6 @@ import (
 	"context"
 	"os"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -222,11 +221,8 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
 		Expect(shut(ctx)).To(Succeed())
 		for _, key := range keys {
-			dir := strconv.Itoa(int(key))
-			for _, info := range MustSucceed(image.List(dir)) {
-				if strings.HasSuffix(info.Name(), ".seg") {
-					Expect(image.Remove(dir + "/" + info.Name())).To(Succeed())
-				}
+			for _, name := range segments(image, key) {
+				Expect(image.Remove(name)).To(Succeed())
 			}
 		}
 		mem = image

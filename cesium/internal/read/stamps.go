@@ -45,7 +45,7 @@ type StampReader struct {
 	h    *segment.Handle
 	hSeg uint64
 	com  segment.Committed
-	// own is the reader that r takes to decode a version 2 segment when rd is nil.
+	// own is the reader that r takes to decode an encoded segment when rd is nil.
 	own *segment.Reader
 }
 
@@ -167,7 +167,7 @@ func (r *StampReader) open(sp stampSpan) (*segment.Reader, error) {
 		r.hSeg, r.com = sp.seg.ID, com
 	}
 	rd := r.rd
-	if rd == nil && sp.seg.Version == segment.ProgressionVersion {
+	if rd == nil && r.com.Encoded() {
 		if r.own == nil {
 			r.own = r.e.Files.Decoder()
 		}
@@ -177,7 +177,7 @@ func (r *StampReader) open(sp stampSpan) (*segment.Reader, error) {
 }
 
 // Close closes the handle of the segment that r reads, and gives back the reader that r
-// took to decode a version 2 segment.
+// took to decode an encoded segment.
 func (r *StampReader) Close() error {
 	r.e.Files.GiveReader(r.own)
 	r.own = nil

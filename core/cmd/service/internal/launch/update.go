@@ -27,10 +27,7 @@ import (
 // to, when to is not a version. So no other text, such as a flag, reaches the command.
 func UpdateArgs(to string, whenIdle bool) ([]string, error) {
 	if !version.Valid(to) {
-		return nil, errors.Mark(
-			errors.New("the version is not one of a release"),
-			validate.ErrValidation,
-		)
+		return nil, validate.Errorf("the version is not one of a release")
 	}
 	args := []string{"update", to, "--detached"}
 	if whenIdle {

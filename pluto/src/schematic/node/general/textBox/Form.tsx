@@ -11,17 +11,18 @@ import "@/schematic/node/general/textBox/textBox.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Form as Base } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
+import { Text } from "@/text";
 
 const path = deep.path<schematic.TextBoxNodeConfig>();
 
@@ -33,26 +34,21 @@ const WRAP_WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
 };
 
 export const TextBoxForm = (): ReactElement => {
-  const autoFitDisabled = Base.useField(path.autoFitDisabled);
+  const autoFitDisabled = Form.useField(path.autoFitDisabled);
   return (
-    <Base.Sections x>
-      <Base.Section title="Content">
+    <Form.Sections x>
+      <Form.Section title="Content">
         <Label.NameField />
-        <Base.TextField path={path.value} label="Text" padHelpText={false} />
-        <Base.Field path={path.level} label="Size" padHelpText={false}>
-          {({ value, onChange }) => (
-            <Select.Text.Level value={value} onChange={onChange} />
-          )}
-        </Base.Field>
-        <Base.Field path={path.align} label="Alignment" padHelpText={false}>
+        <Form.TextField path={path.value} label="Text" padHelpText={false} />
+        <Text.FormFields path={path} fallback={Theming.use().colors.gray.l11} />
+        <Form.Field path={path.align} label="Alignment" padHelpText={false}>
           {({ value, onChange }) => (
             <Select.Flex.Alignment value={value} onChange={onChange} />
           )}
-        </Base.Field>
-      </Base.Section>
-      <Base.Section title="Appearance">
-        <Form.ColorField path={path.textColor} label="Text" />
-        <Base.Field
+        </Form.Field>
+      </Form.Section>
+      <Form.Section title="Appearance">
+        <Form.Field
           onChange={(_, { set }) => set(path.autoFitDisabled, true)}
           path={path.inlineSize}
           label="Wrap width"
@@ -75,9 +71,9 @@ export const TextBoxForm = (): ReactElement => {
               </Button.Button>
             </Input.Numeric>
           )}
-        </Base.Field>
+        </Form.Field>
         <Orientation.Field path={path.orientation} />
-      </Base.Section>
-    </Base.Sections>
+      </Form.Section>
+    </Form.Sections>
   );
 };

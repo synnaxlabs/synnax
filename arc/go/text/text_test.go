@@ -4138,6 +4138,92 @@ var _ = Describe("Text", func() {
 		})
 
 		Context("Input Values", func() {
+			DescribeTable("Should reject a number for a series or string input",
+				func(ctx SpecContext, source, target string) {
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					_, diagnostics := text.Analyze(
+						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
+					)
+					Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+					Expect(diagnostics.String()).To(SatisfyAll(
+						ContainSubstring("type mismatch"),
+						ContainSubstring("integer"),
+						ContainSubstring(target),
+					))
+				},
+				Entry("an argument", `
+				func count(s series i64) i64 { return len(s) }
+				func print() {}
+				count(s=5) -> print()`, "series i64"),
+				Entry("a negated argument", `
+				func count(s series i64) i64 { return len(s) }
+				func print() {}
+				count(s=-5) -> print()`, "series i64"),
+				Entry("a default", `
+				func count(s series i64 = 5) i64 { return len(s) }
+				func print() {}
+				count() -> print()`, "series i64"),
+				Entry("an argument of a stage", `
+				stage count(s series i64) {}
+				interval(1s) => count(5)`, "series i64"),
+				Entry("an argument of a sequence", `
+				sequence count(s series i64) {
+					stage first {}
+				}
+				interval(1s) => count(5)`, "series i64"),
+				Entry("a string argument", `
+				func count(s str) i64 { return len(s) }
+				func print() {}
+				count(s=5) -> print()`, "str"),
+				Entry("a string argument of a stage", `
+				stage count(s str) {}
+				interval(1s) => count(5)`, "str"),
+			)
+
+			DescribeTable("Should reject a number as a bool default",
+				func(ctx SpecContext, source, message string) {
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					_, diagnostics := text.Analyze(
+						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
+					)
+					Expect(diagnostics.String()).To(ContainSubstring(message))
+				},
+				Entry("a func in a flow", `
+				func check(e bool = 1) bool { return e }
+				func print() {}
+				check() -> print()`, "cannot assign integer to bool"),
+				Entry("a stage", `
+				stage hold(e bool = -0.5) {}
+				interval(1s) => hold()`, "cannot assign float to bool"),
+				Entry("a sequence", `
+				sequence hold(e bool = 5ms) {
+					stage first {}
+				}
+				interval(1s) => hold()`, "cannot assign integer to bool"),
+			)
+
+			DescribeTable("Should accept a bool literal as a bool default",
+				func(ctx SpecContext, source string) {
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					_, diagnostics := text.Analyze(
+						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
+					)
+					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				},
+				Entry("true in a func", `
+				func check(e bool = true) bool { return e }
+				func print() {}
+				check() -> print()`),
+				Entry("false in a stage", `
+				stage hold(e bool = false) {}
+				interval(1s) => hold()`),
+				Entry("true in a sequence", `
+				sequence hold(e bool = true) {
+					stage first {}
+				}
+				interval(1s) => hold()`),
+			)
+
 			It("Should extract named input values", func(ctx SpecContext) {
 				source := `
 				func processor(threshold i64, scale f64) i64 {
@@ -8670,6 +8756,52 @@ time.wait(duration=500ms) -> output`
 			)
 		})
 
+		DescribeTable(
+			"Should take a node that gives a series",
+			func(ctx SpecContext, source string) {
+				source = `
+			func gen() series f64 {
+				return [1.0, 2.0]
+			}
+			func pair() {v f64} series f64 {
+				return [v, v]
+			}
+			func names() {v f64} series str {
+				return ["a"]
+			}
+			func named() {v f64} (o series f64) {
+				o = [v]
+			}
+			func pick(s series f64) {v f64} f64 {
+				return s[0]
+			}
+			func size() {s series f64} i64 {
+				return len(s)
+			}
+			` + source
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, symbol.Symbol{
+					Name: "input",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   10081,
+				}))
+				Expect(diagnostics.Errors()).To(BeEmpty(), diagnostics.String())
+			},
+			Entry("in the middle of a flow", "input -> pair() -> size()"),
+			Entry("at the end of a flow", "input -> pair()"),
+			Entry("at the start of a flow", "gen() -> size()"),
+			Entry("with a str element", "input -> names()"),
+			Entry("with a named output", "input -> named()"),
+			Entry("as an expression", "input * [1.0, 2.0] -> size()"),
+			Entry("as an argument", "input -> pick(gen())"),
+			Entry("as an argument that an expression computes",
+				"input -> pick(s=[1.0, 2.0] * 2.0)"),
+			Entry("in a routing table",
+				"input > 1.0 -> select() -> {true: gen()}"),
+			Entry("in a stage", "stage main() {\n input -> pair()\n}"),
+		)
+
 		Context("Implicit Call Triggers", func() {
 			resolver := []symbol.Symbol{
 				{
@@ -9915,7 +10047,7 @@ time.wait(duration=500ms) -> output`
 				f0 := MustBeOK(register.Inputs.Get("f0"))
 				Expect(f0.Value).To(Equal(int64(0)))
 				Expect(edgeInto(inter, register.Key, "f0")).To(BeFalse(),
-					"the initial param must stay unedged so reset restores it")
+					"the initial param must have no edge so reset restores it")
 				init := initOf(inter, register)
 				Expect(init.Type).To(HavePrefix("expression_"))
 				Expect(init.Inputs).To(BeEmpty())
@@ -12950,4 +13082,55 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				"cannot go to 'x'", "x)"),
 		)
 	})
+})
+
+var _ = Describe("Series conditions", func() {
+	DescribeTable("Should refuse a series as a condition",
+		func(ctx SpecContext, source, message string) {
+			channel := func(name string, id int) symbol.Symbol {
+				return symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   id,
+				}
+			}
+			Expect(mustFailAnalyze(ctx, `
+func pair() {v f64} series f64 { return [v, v] }
+func show() {s series f64} i64 { return len(s) }
+`+source, channel("x", 1), channel("out", 2)).String()).
+				To(ContainSubstring(message))
+		},
+		Entry("before a function", `x -> pair() => show()`,
+			"a series f64 cannot be a condition"),
+		Entry("before a stage", `
+stage main() { x -> out }
+x -> pair() => main()`, "a series f64 cannot be a condition"),
+		Entry("before next", `
+sequence main() {
+	stage a { x * [1.0] => next }
+	x -> out
+}
+x > 0.0 => main()`, "a series f64 cannot be a condition"),
+		Entry("before a stage in a routing table", `
+func routed() {v f64} (o series f64) { o = [v] }
+stage main() { x -> out }
+x -> routed() -> {o: main()}`, "a series f64 cannot be a condition"),
+		Entry("before a function in a routing table", `
+func routed() {v f64} (o f64) { o = v }
+x -> routed() -> {o: pair() => show()}`, "a series f64 cannot be a condition"),
+		Entry("at the end of a step", `
+sequence main() {
+	x -> pair()
+	x -> out
+}
+x > 0.0 => main()`, "a step cannot end with a series f64"),
+		Entry("in a step that is only a call", `
+func gen() series f64 { return [1.0] }
+sequence main() {
+	gen()
+	x -> out
+}
+x > 0.0 => main()`, "a step cannot end with a series f64"),
+	)
 })

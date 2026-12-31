@@ -33,13 +33,15 @@ Supporting packages outside the stack:
 - `transport/` — concrete Freighter bindings (`grpc/`, `http/`) for the api layer.
 - `server/` — splits the traffic of each listener between gRPC, HTTP, and redirect
   branches (`branch.go`).
+- `profiler/` — serves Go profiles on a loopback port, only with `--profiler-port`.
 - `security/` — TLS/cert provider (secure + insecure modes).
 - `driver/` — embeds and manages the C++ driver binary lifecycle.
 - `console/` — serves the Console web build and the desktop update manifest.
 - `release/` — downloads release files and checks their signatures.
 - `version/` — build version stamping.
 - `installation/` — the Core service on this computer: the files in which it reports its
-  state, a hold, and the last update, its log, and the support file.
+  state, a hold, the last update, and the last move of its data, its log, and the
+  support file.
 - `manager/` — embeds the Core management tool (`/manager/`), and installs, updates, and
   removes it with the service on Windows and macOS.
 

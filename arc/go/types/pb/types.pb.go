@@ -62,6 +62,7 @@ const (
 	Kind_KIND_STAGE                        Kind = 22
 	Kind_KIND_VAR_REF                      Kind = 23
 	Kind_KIND_BOOL                         Kind = 24
+	Kind_KIND_STRUCT                       Kind = 25
 )
 
 // Enum value maps for Kind.
@@ -92,6 +93,7 @@ var (
 		22: "KIND_STAGE",
 		23: "KIND_VAR_REF",
 		24: "KIND_BOOL",
+		25: "KIND_STRUCT",
 	}
 	Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED":                  0,
@@ -119,6 +121,7 @@ var (
 		"KIND_STAGE":                        22,
 		"KIND_VAR_REF":                      23,
 		"KIND_BOOL":                         24,
+		"KIND_STRUCT":                       25,
 	}
 )
 
@@ -714,7 +717,7 @@ const file_arc_go_types_pb_types_proto_rawDesc = "" +
 	"dimensions\x18\x01 \x01(\v2\x18.arc.types.pb.DimensionsR\n" +
 	"dimensions\x12\x14\n" +
 	"\x05scale\x18\x02 \x01(\x01R\x05scale\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name*\xd3\x03\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name*\xe4\x03\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fKIND_INVALID\x10\x01\x12\f\n" +
@@ -742,7 +745,8 @@ const file_arc_go_types_pb_types_proto_rawDesc = "" +
 	"\n" +
 	"KIND_STAGE\x10\x16\x12\x10\n" +
 	"\fKIND_VAR_REF\x10\x17\x12\r\n" +
-	"\tKIND_BOOL\x10\x18*\x9a\x01\n" +
+	"\tKIND_BOOL\x10\x18\x12\x0f\n" +
+	"\vKIND_STRUCT\x10\x19*\x9a\x01\n" +
 	"\rChanDirection\x12\x1e\n" +
 	"\x1aCHAN_DIRECTION_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13CHAN_DIRECTION_NONE\x10\x01\x12\x17\n" +

@@ -47,10 +47,9 @@ func (m Move) Ended() bool {
 	return m.Phase == MovePhaseDone || m.Phase == MovePhaseFailed
 }
 
-// CheckMove returns an error while a process moves the data of the Core with the state
-// folder dir. A move whose process is gone does not count.
+// CheckMove returns an error while the state folder dir has a LiveMove.
 func CheckMove(dir string) error {
-	move, err := liveMove(dir)
+	move, err := LiveMove(dir)
 	if err != nil || move == nil {
 		return err
 	}
@@ -60,7 +59,7 @@ func CheckMove(dir string) error {
 // CheckSwitch returns the error of CheckMove while the move needs the Core stopped. The
 // Core can start while its data is copied.
 func CheckSwitch(dir string) error {
-	move, err := liveMove(dir)
+	move, err := LiveMove(dir)
 	if err != nil || move == nil || move.Phase != MovePhaseSwitching {
 		return err
 	}
@@ -71,8 +70,9 @@ func (m Move) inProgress() error {
 	return errors.Newf("a move of the data to %s is in progress", m.To)
 }
 
-// liveMove returns the move that a process does or waits for, or nil.
-func liveMove(dir string) (*Move, error) {
+// LiveMove returns the move of the data in the state folder dir that a process does or
+// waits for, or nil. A move whose process is gone does not count.
+func LiveMove(dir string) (*Move, error) {
 	move, err := ReadMove(dir)
 	if err != nil || move == nil || move.Ended() {
 		return nil, err

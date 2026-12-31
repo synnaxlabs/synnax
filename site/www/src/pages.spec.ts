@@ -23,6 +23,7 @@ import Terms from "@/pages/terms.astro";
 import { renderAstro } from "@/testutil";
 
 import config from "../astro.config";
+import vercel from "../vercel.json";
 
 const CDN = "https://synnax.nyc3.cdn.digitaloceanspaces.com/";
 
@@ -69,6 +70,14 @@ describe("pages", () => {
         );
         expect(targets.length).toBeGreaterThan(0);
         for (const target of new Set(targets)) expect(ids).toContain(target);
+      });
+
+      it("should keep each section that a redirect opens", () => {
+        const targets = vercel.redirects
+          .map(({ destination }) => new URL(destination, config.site))
+          .filter((url) => url.pathname === "/" && url.hash !== "");
+        expect(targets.length).toBeGreaterThan(0);
+        for (const { hash } of targets) expect(doc.querySelector(hash)).not.toBeNull();
       });
 
       it("should number each product card as its section is numbered", () => {
@@ -192,7 +201,24 @@ describe("pages", () => {
       });
 
       it("should name its place in each contact button's link", () => {
-        expect(contactLocations(doc)).toEqual(["header", "drawer", "hero"]);
+        expect(contactLocations(doc)).toEqual([
+          "header",
+          "drawer",
+          "drawer",
+          "hero",
+          "hero",
+        ]);
+      });
+
+      it("should offer phones an email with the download link", () => {
+        const links = all<HTMLAnchorElement>(doc, 'a[href^="mailto:?"]');
+        expect(links.map((a) => a.dataset.location)).toEqual(["drawer", "hero"]);
+        for (const a of links) {
+          expect(a.dataset.event).toBe("desktop_link_email_clicked");
+          expect(new URL(a.href).searchParams.get("body")).toContain(
+            "https://docs.synnaxlabs.com/releases/desktop/download",
+          );
+        }
       });
     });
 
@@ -228,7 +254,7 @@ describe("pages", () => {
 
     it("should tag its contact button with a location", async () => {
       const doc = await render(Company, "/company");
-      expect(contactLocations(doc)).toEqual(["header", "drawer", "company"]);
+      expect(contactLocations(doc)).toEqual(["header", "drawer", "drawer", "company"]);
     });
   });
 
@@ -265,6 +291,7 @@ describe("pages", () => {
     it("should tag each contact link with its own location", () => {
       expect(contactLocations(doc)).toEqual([
         "header",
+        "drawer",
         "drawer",
         "sponsorships",
         "sponsorships_grid",

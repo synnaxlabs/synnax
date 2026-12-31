@@ -271,7 +271,7 @@ var _ = Describe("Reporter", func() {
 		disk := installation.Disk{
 			Telemetry: 3 * telem.Gigabyte,
 			Free:      5 * telem.Gigabyte,
-			Total:     20 * telem.Gigabyte,
+			Size:      20 * telem.Gigabyte,
 			Reserve:   telem.Gigabyte,
 		}
 

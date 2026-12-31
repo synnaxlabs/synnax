@@ -13,7 +13,6 @@ syntax = "proto3";
 
 package service.ni_device.pb;
 
-import "core/pkg/service/channel/pb/channel.proto";
 import "core/pkg/service/status/pb/status.proto";
 import "x/go/filter/pb/filter.proto";
 import "x/go/spatial/pb/spatial.proto";
@@ -82,7 +81,7 @@ enum CIChannelType {
 
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
 message Device {
-  reserved 18;
+  reserved 13;
   // key uniquely identifies the device.
   string key = 1;
   // rack is the key of the rack the device is connected to.
@@ -107,20 +106,10 @@ message Device {
   // identifier is the prefix of the device's channel names. Absent while the device is
   // unconfigured.
   optional string identifier = 10;
-  // analog_input are the channels of the analog input ports.
-  AnalogInputPorts analog_input = 11;
-  // analog_output maps an analog output port number to its channels.
-  map<uint32, AnalogOutputChannels> analog_output = 12;
-  // counter_input maps a counter number to its channels.
-  map<uint32, CounterInputChannels> counter_input = 13;
-  // digital_input maps a digital port number to its input channels.
-  map<uint32, DigitalInputChannels> digital_input = 14;
-  // digital_output maps a digital port number to its output channels.
-  map<uint32, DigitalOutputChannels> digital_output = 15;
   // status is the current operational status of the device.
-  optional .service.status.pb.Status status = 16;
+  optional .service.status.pb.Status status = 11;
   // group is the group the device sits in, if any.
-  optional string group = 17;
+  optional string group = 12;
 }
 message WhereList {
   repeated Where values = 1;
@@ -186,45 +175,6 @@ message Where {
   optional bool grouped = 14;
 }
 
-// AnalogInputPorts holds the channels that a device reads analog input into.
-message AnalogInputPorts {
-  reserved 1;
-  // temperature is the channel that holds the built-in temperature of the device.
-  optional uint32 temperature = 2;
-  // channels maps a port number to the channel that holds its samples.
-  map<uint32, uint32> channels = 3;
-}
-
-// AnalogOutputChannels holds the channels of one analog output port.
-message AnalogOutputChannels {
-  reserved 1;
-  // command is the channel that commands the port.
-  optional uint32 command = 2;
-  // state is the channel that holds the state of the port.
-  optional uint32 state = 3;
-}
-
-// CounterInputChannels holds the channels of one counter input.
-message CounterInputChannels {
-  reserved 1;
-  // channel is the channel that holds the samples of the counter.
-  optional uint32 channel = 2;
-}
-
-// DigitalInputChannels holds the channels of one digital input port.
-message DigitalInputChannels {
-  reserved 1;
-  // lines maps a line number to the channel that holds its samples.
-  map<uint32, uint32> lines = 2;
-}
-
-// DigitalOutputChannels holds the channels of one digital output port.
-message DigitalOutputChannels {
-  reserved 1;
-  // lines maps a line number to the channels that write to it.
-  map<uint32, .service.channel.pb.CommandStatePair> lines = 2;
-}
-
 // StatusDetails identifies the device and rack that a status pertains to.
 message StatusDetails {
   // rack is the key of the rack the device belongs to.
@@ -261,16 +211,6 @@ message Configuration {
   // identifier is the prefix of the device's channel names. Absent while the device is
   // unconfigured.
   optional string identifier = 2;
-  // analog_input are the channels of the analog input ports.
-  AnalogInputPorts analog_input = 3;
-  // analog_output maps an analog output port number to its channels.
-  map<uint32, AnalogOutputChannels> analog_output = 4;
-  // counter_input maps a counter number to its channels.
-  map<uint32, CounterInputChannels> counter_input = 5;
-  // digital_input maps a digital port number to its input channels.
-  map<uint32, DigitalInputChannels> digital_input = 6;
-  // digital_output maps a digital port number to its output channels.
-  map<uint32, DigitalOutputChannels> digital_output = 7;
 }
 
 // AnalogInputPort is an analog input port of an NI device.

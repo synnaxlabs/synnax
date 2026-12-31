@@ -108,8 +108,15 @@ Each sealed segment with 2 live blocks or more whose samples take 1, 2, 4, or 8 
 clock is first tried as progressions, and packed when that does not halve it. Both are
 one try, so a clock gets its Kept record only when both fail. UUIDs, strings, bytes, and
 JSON stay raw, since no method takes them, and so does video, which is compressed
-already. A segment with more pointers than one log entry takes stays raw too, as no
-Replace can name it. The limit is about 100,000 pointers, and a segment seals at 4,096.
+already.
+
+Progressions stay because they beat packing for a clock whose stamps are even inside
+each write. A 1 kHz clock with 40 stamps a write takes 1.7 MB as progressions and 7 to
+11 MB packed, from 33.6 MB raw. Without them, that clock and one noisy `float32` sensor
+of §4 would take about 1.7 to 2.2 times the space.
+
+A segment with more pointers than one log entry takes stays raw too, as no Replace can
+name it. The limit is about 100,000 pointers, and a segment seals at 4,096.
 
 ### 3.3 The background job
 
@@ -122,18 +129,27 @@ Replace can name it. The limit is about 100,000 pointers, and a segment seals at
   (version 0) goes straight to a packed segment, in the pass that copies it anyway.
 - **A failed try is marked**: The Kept record means "do not try this segment again", now
   for any sealed segment and not only for a clock. Its bytes do not change.
-- **Pace**: The job starts at the 16 MiB/s that all background work shares. A Core that
-  stores more than that would fall behind for good. So that limit grows with the raw
-  bytes that wait and have room: `16 MiB/s × (1 + waiting / 16 GiB)`, and at most 64
-  MiB/s, which 48 GiB reach. There, on the Mac of §4, the p99 of a live write did not
-  rise, with 1 channel or with 32. The median write of 1 channel rose from 18.5 to 22.8
-  µs, and that of 32 channels from 138 to 141 µs. Phase 2 checks both against `main` and
-  the target of RFC 0121 §8.
+- **Pace**: The job starts at the 16 MiB/s of reads that all background work shares. A
+  Core that stores more than that would fall behind for good. So that limit grows with
+  the raw bytes that wait and have room: `16 MiB/s × (1 + waiting / 16 GiB)`, and at
+  most 64 MiB/s, which 48 GiB reach. A second limit lets about 4 new files through each
+  second, and grows by the same factor, to 16. A copy that frees space does not wait for
+  it. A packed copy does, since each one syncs a file beside the live writes. On the Mac
+  of §4, a live write beside a pack at 16 or 64 MiB/s is as fast as on `main`. The p99
+  of 1 channel is 7 to 8 ms, and 6 to 10 ms alone. That of 32 channels is 11 to 13 ms,
+  and 10 to 13 ms alone.
+- **Two settings**: `--background-disk-rate` sets the most that the limit grows to, in
+  megabytes a second, for a spinning disk or a Core that always takes in more. Its
+  default of 64 is 5 % under the 64 MiB/s above, and one under 16 MiB/s also lowers the
+  start. `--no-compression` is a way out if the format has a fault in the field. New
+  segments then stay raw, and wait under the bound below until a start without the flag
+  packs them. What a delete leaves of a packed segment is still packed again.
 - **Room**: The job packs a segment only when four fifths of its raw size fit in the
-  free space above twice the disk reserve. Old files follow this rule today, but only
-  with `WithVersion0Rewritable`, so the room becomes an option of its own. A segment
-  with no room does not end the pass, since a later one can be smaller. A disk that
-  stays below that space packs nothing until a delete makes room.
+  free space above twice the disk reserve. Today only the copy of an old file that frees
+  too little space waits for room, by its whole size, and it ends the pass. So the room
+  becomes an option of its own. A segment with no room does not end the pass, since a
+  later one can be smaller. A disk that stays below that space packs nothing until a
+  delete makes room.
 - **The wait has a bound**: A segment that waits for its try stays in the head, which a
   switch writes and a start reads. So the records of the segments that wait take at most
   16 MiB, the limit that RFC 0121 §5.3 gives to unheld open segments. Each Seal wakes
@@ -141,7 +157,14 @@ Replace can name it. The limit is about 100,000 pointers, and a segment seals at
   segment, tried or not, so a disk with no room for any try keeps the bound too. Past
   the limit it logs a Kept for the segment with the most pointers, then for the next,
   until the rest fits. Those segments go to a part and stay raw for good. The Kept is in
-  the log, so a replay finds the same candidates.
+  the log, so a replay finds the same candidates. The bound does not reach a key that a
+  delete removes while other data uses its clock: the state refuses each Kept and
+  Replace of it, and it stops growing.
+- **One at a time**: Today the job asks the state for every candidate at once, and
+  commits wait for that answer. Now it asks for the segment that waits longest, and the
+  state keeps the ones that wait by their number of pointers. With 240,000 of them, the
+  next one takes 2.5 µs, and the 1,024 with the most pointers 0.1 ms. No choice depends
+  on the order of a map (RFC 0121 §7).
 - **What the bound costs**: A recording without a break has one pointer a segment, which
   is 68 bytes of records, so 16 MiB hold about 240,000 segments. Only two stores meet
   the bound: one that takes in more than 64 MiB/s for good, and one whose disk stays too
@@ -153,7 +176,9 @@ A delete cuts pointers, as today. The job then unpacks the live samples and pack
 again when one of two tests passes the threshold of RFC 0121 §5.6:
 
 - the dead share of the raw bytes up to the end of the last live sample;
-- the share of the file that the live samples would free, even raw.
+- the share of the file that the live samples would free where packing saves nothing.
+  Their raw size alone would name a small packed file for good, since the padding and
+  the table of its copy take more.
 
 Only the footer holds the raw length, and the state reads no file, so a cut at the end
 alone waits for the second test. The copy stays at version 5, also when it no longer
@@ -162,8 +187,9 @@ still follows rule 4 of §2. This differs from version 2, which is never compact
 packed segment can hold four fifths of its raw size, too much to leave until the whole
 segment is dead. Today the state rewrites only segments of the version that new ones
 get, so version 5 gets a test of its own there. The preview of a delete uses it too. The
-preview and the sizes in the Console take the live share of the first test from the
-bytes on disk, so they are estimates.
+preview and the sizes in the Console take the live share of the raw bytes from the bytes
+on disk, so they are estimates. A raw segment that still waits counts at its raw size,
+so there the preview shows less than the delete frees in the end.
 
 ### 3.5 Checks and repair
 
@@ -176,7 +202,8 @@ reads past its memory.
 packed clock where it needs them. When a bad frame of the log loses the Create and the
 Replace of a packed file, repair sets that file aside and lists it. The raw segment
 stays when its file is still there. If not, its samples leave the channel, as those of a
-clock do today (RFC 0121 §6.0).
+clock do today (RFC 0121 §6.0). Repair also sets aside a packed file whose Create holds
+and whose Replace it skips: no head can name a packed segment without samples.
 
 ### 3.6 Upgrade and undo
 
@@ -236,11 +263,54 @@ longer with 1 reader, the worst case. At the client, reads took -1 % to +6 % lon
 except 1 M samples with 8 readers: +18 % in the first test, and -0.1 % at the median of
 27 more rounds.
 
-A 2017 Intel Xeon unpacks about four times slower than the M3 Max, and a read inside
-Cesium took 40 % longer there. Not measured yet are a read at a client on Intel, long
-streamed reads, point reads, time lookups, and allocations. Phase 1 measures each kind
-of read of §2 at a client on both machines, with both clocks, and its bytes and
-allocations inside Cesium. Phase 2 does not start while one of them passes its limit.
+Phase 2 at the Python client, on the same Mac and on a 2017 Intel Xeon: a Core that
+packed its own files against one with raw files, at the median. The clock is steady or
+has jitter, and a clock with jitter is packed too. These reads take the sensor and its
+times. A dash is a read that was not measured.
+
+| Read                  | Clock  | Mac, 1 reader | Mac, 8 | Intel, 1 | Intel, 8 |
+| --------------------- | ------ | ------------- | ------ | -------- | -------- |
+| 1 M samples           | Steady | +2 %          | -1 %   | +4 %     | +4 %     |
+| 1 M samples           | Jitter | -5 %          | -2 %   | +2 %     | -1 %     |
+| 4 M samples           | Steady | +4 %          | 0 %    | +6 %     | +3 %     |
+| 4 M samples           | Jitter | +1 %          | -      | +5 %     | -1 %     |
+| 4 M samples, streamed | Steady | +2 %          | -2 %   | +5 %     | -1 %     |
+| 4 M samples, streamed | Jitter | +1 %          | -2 %   | +8 %     | -1 %     |
+| 10 k samples          | Steady | +3 %          | -1 %   | -        | -        |
+| 10 k samples          | Jitter | -             | -      | -1 %     | +1 %     |
+| One sample            | Steady | +2 %          | +1 %   | -        | -        |
+| One sample            | Jitter | -             | -      | 0 %      | -        |
+| Time lookup           | Steady | -5 %          | 0 %    | 0 %      | +2 %     |
+| Time lookup           | Jitter | -3 %          | -25 %  | -2 %     | -        |
+
+These take the samples only:
+
+| Read         | Clock  | Mac, 1 reader | Mac, 8 | Intel, 1 | Intel, 8 |
+| ------------ | ------ | ------------- | ------ | -------- | -------- |
+| 1 M samples  | Steady | +5 %          | -2 %   | +1 %     | +1 %     |
+| 1 M samples  | Jitter | -2 %          | -5 %   | +8 %     | +3 %     |
+| 4 M samples  | Steady | +8 %          | -1 %   | 0 %      | +4 %     |
+| 4 M samples  | Jitter | +8 %          | -10 %  | +1 %     | -2 %     |
+| 10 k samples | Steady | -3 %          | -10 %  | +2 %     | +6 %     |
+| 10 k samples | Jitter | +2 %          | +1 %   | +2 %     | 0 %      |
+| One sample   | Steady | 0 %           | -1 %   | +1 %     | +3 %     |
+| One sample   | Jitter | -2 %          | -4 %   | +5 %     | 0 %      |
+
+No read passes its limit. The noise channel, whose samples stay raw, moved by -8 % to +2
+% on the Mac and by -1 % to +1 % on the Xeon. In the time lookup by 8 readers with
+jitter, it moved by -26 % on the Mac, so the -25 % there is no gain.
+
+Inside Cesium, a read of 1 M samples and their times on the Xeon took 38 % longer with 1
+reader and 7 % with 8, about 1 ms.
+
+The speed of packing comes from another `float32` sensor, which packs to about two
+thirds of its size and not to one third. One core of the Mac packs 288 MiB of it a
+second, and one of the Xeon 182 MiB. A clock with jitter goes at 518 and 301 MiB. So at
+the usual 16 MiB/s, packing takes about 6 % of a core on the Mac and 9 % on the Xeon.
+
+Inside Cesium, with 1 reader and with 8, a packed read takes at most 5 % more bytes of
+memory than a raw one, and no more allocations. A time lookup takes less than 100 bytes
+in both.
 
 ## 5 What this RFC does not cover
 
@@ -249,7 +319,7 @@ allocations inside Cesium. Phase 2 does not start while one of them passes its l
 
 ## 6 Implementation phases
 
-| Phase | Scope                                  | Touches                                                                                                                                                                         | Depends on |
-| ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Read and repair packed segments        | `cesium/internal/pack`, `cesium/internal/segment`, `cesium/internal/read`, `cesium/internal/state`, `cesium/internal/log`, `cesium/internal/recovery`, `cesium/internal/remove` | -          |
-| 2     | Pack sealed segments in the background | `cesium/internal/rewrite`, `cesium/internal/state`, `cesium/internal/recovery`, `cesium/internal/store`, `cesium`, `core/pkg/storage`, `site/docs`                              | 1          |
+| Phase | Scope                                  | Touches                                                                                                                                                                                                                         | Depends on |
+| ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Read and repair packed segments        | `cesium/internal/pack`, `cesium/internal/segment`, `cesium/internal/read`, `cesium/internal/state`, `cesium/internal/log`, `cesium/internal/recovery`, `cesium/internal/files`                                                  | -          |
+| 2     | Pack sealed segments in the background | `cesium/internal/rewrite`, `cesium/internal/state`, `cesium/internal/segment`, `cesium/internal/read`, `cesium/internal/remove`, `cesium/internal/recovery`, `cesium/internal/store`, `cesium`, `core/pkg/storage`, `site/docs` | 1          |

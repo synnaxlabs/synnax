@@ -8,16 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import {
-  color,
   DisconnectedError,
+  type project,
+  query,
   schematic,
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Status } from "@synnaxlabs/lyra/status";
-import { type record, strings, xy } from "@synnaxlabs/x";
+import { strings, xy } from "@synnaxlabs/x";
 import type { ClipboardEvent, RefObject } from "react";
 
+import { Clipboard } from "@/clipboard";
 import {
   containerOf,
   type Items,
@@ -28,11 +30,10 @@ import {
 import { Group } from "@/schematic/group";
 import { useEdit, useRead, useSingleDispatch } from "@/schematic/queries";
 import { Synnax } from "@/synnax";
+import { Text } from "@/text";
 import type { Diagram } from "@/vis/diagram";
 
-// The "web " prefix is required: Chrome silently drops custom MIME types from
-// the clipboard without it.
-const MIME = "web application/synnax-schematic+json";
+const MIME = `${Clipboard.MIME_PREFIX}schematic+json`;
 const VERSION = 2;
 
 interface Payload extends Items {
@@ -41,15 +42,18 @@ interface Payload extends Items {
   anchor: xy.XY;
   /** configs is always empty, but a v0.62 Console cannot paste without it. */
   configs: Record<string, never>;
+  /** looks holds what a paste draws for a text style that it cannot use. */
+  looks?: Text.Looks;
 }
 
-const createPayload = (items: Items): Payload => {
+const createPayload = (items: Items, looks: Text.Looks): Payload => {
   const { nodes } = items;
   const sum = nodes.reduce((at, n) => xy.translate(at, n.position), xy.ZERO);
   return {
     version: VERSION,
     ...items,
     configs: {},
+    looks,
     anchor: xy.scale(sum, 1 / Math.max(nodes.length, 1)),
   };
 };
@@ -64,45 +68,44 @@ const parsePayload = (raw: string): Payload | null => {
   }
 };
 
-const namedKey = (value: unknown): color.Key | null => {
-  const ref = color.namedRefZ.safeParse(value);
-  return ref.success ? ref.data.key : null;
-};
-
 /**
- * @returns the items without each named color that the Core does not hold, as when they
- * come from another Core. A symbol paints its fallback in its place.
+ * @returns the items of the payload as the project can hold them. A text style that it
+ * cannot use becomes its size and weight. A named color or a text style that nothing
+ * knows, as in a copy from another Core, goes, and the item takes its default.
  * @throws {ZodError} if the config of an item is not valid.
  */
-const dropMissingColors = async (
+const fit = async (
   client: Client,
-  { nodes, edges }: Items,
+  { nodes, edges, looks }: Payload,
+  project?: project.Key,
 ): Promise<Items> => {
-  const keys = [...nodes, ...edges].flatMap(({ config }) =>
-    Object.values(config).flatMap((v) => namedKey(v) ?? []),
+  const pasteText = (ref: query.NamedRef) => Text.pasteRef(client, ref, project, looks);
+  const keys = new Set<string>();
+  query.mapNamed([nodes, edges], (ref) => {
+    if (pasteText(ref) == null) keys.add(ref.key);
+    return ref;
+  });
+  const held = new Set<string>();
+  if (keys.size > 0) {
+    const where = { key: { in: [...keys] } };
+    const records = await Promise.all([
+      client.colors.retrieve({ where }),
+      client.textStyles.retrieve({ where }),
+    ]);
+    records.flat().forEach(({ key }) => held.add(key));
+  }
+  const fitted = query.mapNamed(
+    { nodes, edges },
+    (ref) => pasteText(ref) ?? (held.has(ref.key) ? ref : undefined),
   );
-  const held = new Set(
-    keys.length === 0
-      ? []
-      : (await client.colors.retrieve({ where: { key: { in: keys } } })).map(
-          (c) => c.key,
-        ),
-  );
-  const drop = (config: record.Unknown): record.Unknown =>
-    Object.fromEntries(
-      Object.entries(config).filter(([, v]) => {
-        const key = namedKey(v);
-        return key == null || held.has(key);
-      }),
-    );
   return {
-    nodes: nodes.map((n) => ({
+    nodes: fitted.nodes.map((n) => ({
       ...n,
-      config: schematic.nodeConfigZ.parse(drop(n.config)),
+      config: schematic.nodeConfigZ.parse(n.config),
     })),
-    edges: edges.map((e) => ({
+    edges: fitted.edges.map((e) => ({
       ...e,
-      config: schematic.edgeConfigZ.parse(drop(e.config)),
+      config: schematic.edgeConfigZ.parse(e.config),
     })),
   };
 };
@@ -145,18 +148,17 @@ export const useClipboard = ({
   // the person selects text.
   const write = (e: ClipboardEvent<HTMLDivElement>): string[] | null => {
     const s = read();
-    if (s == null || (window.getSelection()?.toString() ?? "") !== "") return null;
+    if (client == null || s == null) return null;
+    if ((window.getSelection()?.toString() ?? "") !== "") return null;
     const items = take(s, selected.current, "selected");
     const { nodes, edges } = items;
     if (nodes.length === 0 && edges.length === 0) return null;
     e.preventDefault();
-    const json = JSON.stringify(createPayload(items));
+    const json = JSON.stringify(createPayload(items, Text.looksIn(client, items)));
+    const text = `${strings.count(nodes.length, "node")}, ${strings.count(edges.length, "edge")}`;
     e.clipboardData.setData(MIME, json);
-    e.clipboardData.setData(
-      "text/plain",
-      `${strings.count(nodes.length, "node")}, ${strings.count(edges.length, "edge")}`,
-    );
-    remember(json);
+    e.clipboardData.setData("text/plain", text);
+    remember(json, text);
     return [...nodes, ...edges].map(({ key }) => key);
   };
 
@@ -181,7 +183,7 @@ export const useClipboard = ({
     handleError(async () => {
       if (client == null)
         throw new DisconnectedError("Cannot paste: no Core connected.");
-      const items = await dropMissingColors(client, payload);
+      const items = await fit(client, payload, read()?.project);
       const { actions, keys } = place({
         items,
         offset: xy.sub(cursor, payload.anchor),

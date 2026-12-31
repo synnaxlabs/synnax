@@ -38,11 +38,11 @@ func ClaimDir(path string) (string, error) {
 
 func claimDir(path string) (string, error) {
 	if !filepath.IsAbs(path) {
-		return "", invalidf("%s is not the full path of a folder", path)
+		return "", validate.Errorf("%s is not the full path of a folder", path)
 	}
 	path = filepath.Clean(path)
 	if isDiskRoot(path) {
-		return "", invalidf("%s is a whole disk. Choose a folder on it", path)
+		return "", validate.Errorf("%s is a whole disk. Choose a folder on it", path)
 	}
 	if err := checkEmpty(path); err != nil {
 		return "", err
@@ -88,7 +88,7 @@ func checkEmpty(path string) error {
 		return err
 	}
 	if !info.IsDir() {
-		return invalidf("%s is not a folder", path)
+		return validate.Errorf("%s is not a folder", path)
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
@@ -96,7 +96,7 @@ func checkEmpty(path string) error {
 	}
 	for _, entry := range entries {
 		if entry.Name() != finderFile {
-			return invalidf("%s is not empty. Choose an empty folder", path)
+			return validate.Errorf("%s is not empty. Choose an empty folder", path)
 		}
 	}
 	return nil
@@ -105,13 +105,9 @@ func checkEmpty(path string) error {
 // moversError returns the error for a folder that a user who is not an administrator
 // can move or replace.
 func moversError(dir, fix string) error {
-	return invalidf(
+	return validate.Errorf(
 		"users who are not administrators can move or replace %s, and the files in it. %s",
 		dir,
 		fix,
 	)
-}
-
-func invalidf(format string, args ...any) error {
-	return errors.Mark(errors.Newf(format, args...), validate.ErrValidation)
 }

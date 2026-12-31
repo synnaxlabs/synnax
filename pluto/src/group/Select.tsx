@@ -105,7 +105,10 @@ export interface SelectSingleProps
       "data" | "resourceName" | "subscribe" | "children"
     >,
     Partial<
-      Pick<Select.SingleProps<group.Key, group.Group | undefined>, "resourceName">
+      Pick<
+        Select.SingleProps<group.Key, group.Group | undefined>,
+        "resourceName" | "children"
+      >
     >,
     Omit<Flux.UseListParams<group.RetrieveMultipleParams, group.Group>, "name"> {}
 
@@ -118,12 +121,13 @@ export const SelectSingle = ({
   query,
   triggerProps,
   value,
-  resourceName = "group",
+  resourceName = "folder",
+  children = listItemRenderProp,
   ...rest
 }: SelectSingleProps): ReactElement => {
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (client: Client) => client.groups,
-    { name: "groups", query, filter },
+    { name: "folders", query, filter },
   );
   // Reads the groups above each listed group and the selected one, which name them.
   useResultAncestors({
@@ -146,7 +150,7 @@ export const SelectSingle = ({
       resourceName={resourceName}
       subscribe={subscribe}
     >
-      {listItemRenderProp}
+      {children}
     </Select.Single>
   );
 };

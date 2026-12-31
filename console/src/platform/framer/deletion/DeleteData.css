@@ -9,61 +9,6 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-delete-data__bar {
-    flex-shrink: 0;
-    flex-wrap: wrap;
-    gap: 1rem 2rem;
-    min-height: 8rem;
-    padding: 1rem 1.5rem 1rem 2.5rem;
-    border-bottom: 1px solid var(--pluto-gray-l4);
-}
-
-.console-delete-data__label {
-    flex: none;
-}
-
-.console-delete-data__picker {
-    flex: 0 1 56rem;
-    min-width: 0;
-}
-
-.console-delete-data__field {
-    width: auto;
-}
-
-/* The mark looks like the handle on the timeline that the field moves. */
-.console-delete-data__edge {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-
-    &::before {
-        content: "";
-        width: 0.75rem;
-        height: 3rem;
-        border-radius: 0.375rem;
-        background: var(--pluto-error-z);
-    }
-}
-
-.console-delete-data__band {
-    fill: var(--console-saved-data-color, var(--pluto-gray-l8));
-    opacity: 0.08;
-
-    &.console-delete-data__band--hovered {
-        opacity: 0.18;
-    }
-}
-
-.console-delete-data__bounds {
-    stroke: var(--console-saved-data-color, var(--pluto-gray-l8));
-    opacity: 0.45;
-
-    &.console-delete-data__bounds--hovered {
-        opacity: 0.9;
-    }
-}
-
 .console-delete-data__hidden {
     padding: 0 1.5rem;
 }

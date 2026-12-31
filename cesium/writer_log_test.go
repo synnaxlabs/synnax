@@ -15,13 +15,13 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -356,10 +356,26 @@ var _ = Describe("Writer on the pointer log", func() {
 			first := (10 * telem.SecondTS).Range(11*telem.SecondTS + 1)
 			second := (11*telem.SecondTS + 1).Range(13*telem.SecondTS + 1)
 			Expect(changes).To(ConsistOf(
-				cesium.HistoryChange{Key: idx, TimeRange: first},
-				cesium.HistoryChange{Key: data, TimeRange: first},
-				cesium.HistoryChange{Key: idx, TimeRange: second},
-				cesium.HistoryChange{Key: data, TimeRange: second},
+				cesium.HistoryChange{
+					Key:       idx,
+					TimeRange: first,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       data,
+					TimeRange: first,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       idx,
+					TimeRange: second,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       data,
+					TimeRange: second,
+					Kind:      cesium.HistoryAdded,
+				},
 			))
 		})
 
@@ -386,8 +402,8 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			end := 12*telem.SecondTS + 1
 			Expect(changes).To(ConsistOf(
-				historyChange(data, 10*telem.SecondTS, end),
-				historyChange(idx, 11*telem.SecondTS+1, end),
+				historyChange(cesium.HistoryAdded, data, 10*telem.SecondTS, end),
+				historyChange(cesium.HistoryAdded, idx, 11*telem.SecondTS+1, end),
 			))
 		})
 
@@ -413,8 +429,16 @@ var _ = Describe("Writer on the pointer log", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 				tr := (12 * telem.SecondTS).Range(13*telem.SecondTS + 1)
 				Expect(changes).To(ConsistOf(
-					cesium.HistoryChange{Key: idx, TimeRange: tr},
-					cesium.HistoryChange{Key: data, TimeRange: tr},
+					cesium.HistoryChange{
+						Key:       idx,
+						TimeRange: tr,
+						Kind:      cesium.HistoryAdded,
+					},
+					cesium.HistoryChange{
+						Key:       data,
+						TimeRange: tr,
+						Kind:      cesium.HistoryAdded,
+					},
 				))
 			})
 		It("Should commit every data channel that skip does not name, then the held "+
@@ -592,26 +616,12 @@ var _ = Describe("Writer on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
 		}
-		segments := func(key cesium.ChannelKey) []string {
-			GinkgoHelper()
-			ok := MustSucceed(fs.Exists(strconv.Itoa(int(key))))
-			if !ok {
-				return nil
-			}
-			var names []string
-			for _, info := range MustSucceed(fs.List(strconv.Itoa(int(key)))) {
-				if strings.HasSuffix(info.Name(), ".seg") {
-					names = append(names, info.Name())
-				}
-			}
-			return names
-		}
 		dirOf := func(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
 		It("Should delete a key, its samples, and its files, across a reopen", func(
 			ctx SpecContext,
 		) {
 			commit(ctx)
-			Expect(segments(data)).To(HaveLen(1))
+			Expect(segmentNames(fs, data)).To(HaveLen(1))
 			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 			Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
 				HaveField("Key", data),
@@ -634,7 +644,7 @@ var _ = Describe("Writer on the pointer log", func() {
 					HaveField("Deleted", false),
 				)))
 				reopen(ctx)
-				Consistently(segments).WithArguments(idx).Should(HaveLen(1))
+				Consistently(segmentNames).WithArguments(fs, idx).Should(HaveLen(1))
 				Expect(db.Keys()).To(ContainElement(SatisfyAll(
 					HaveField("Key", idx),
 					HaveField("Deleted", true),
@@ -829,17 +839,6 @@ var _ = Describe("Segment seals on the pointer log", func() {
 		)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		segments := func(key cesium.ChannelKey) int {
-			GinkgoHelper()
-			n := 0
-			dir := strconv.FormatUint(uint64(key), 10)
-			for _, e := range MustSucceed(fs.List(dir)) {
-				if strings.HasSuffix(e.Name(), ".seg") {
-					n++
-				}
-			}
-			return n
-		}
 		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
 			values := make([]int64, len(seconds))
 			for i, s := range seconds {
@@ -860,13 +859,13 @@ var _ = Describe("Segment seals on the pointer log", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		MustSucceed2(w.Write(ctx, frame(17), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(segments(idx)).To(Equal(1))
-		Expect(segments(data)).To(Equal(1))
+		Expect(segments(fs, idx)).To(HaveLen(1))
+		Expect(segments(fs, data)).To(HaveLen(1))
 		MustSucceed2(w.Write(ctx, frame(18, 19), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(segments(idx)).To(Equal(2))
-		Expect(segments(data)).To(Equal(2))
+		Expect(segments(fs, idx)).To(HaveLen(2))
+		Expect(segments(fs, data)).To(HaveLen(2))
 		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Series
 		Expect(series).To(HaveLen(2))
 		Expect(series[0]).To(MatchSeriesDataV[int64](10, 11, 12, 13, 14, 15, 16, 17))
@@ -1014,15 +1013,15 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 		},
 		Entry("that stored samples before the write", fullClock, false, true,
-			"overlaps its stored data"),
+			"overlaps its stored times"),
 		Entry("that stored samples before the write, in one file", room, false, true,
-			"overlaps its stored data"),
+			"overlaps its stored times"),
 		Entry("that opened before the write", fullClock, false, false,
 			"reaches the claim of another writer"),
 		Entry("that opened before the write, in one file", room, false, false,
 			"reaches the claim of another writer"),
 		Entry("that stored samples after the write", fullClock, true, true,
-			"overlaps its stored data"),
+			"overlaps its stored times"),
 		Entry("that opened after the write", fullClock, true, false,
 			"reaches the claim of another writer"),
 	)
@@ -1035,8 +1034,10 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 			Expect(store(ctx, other, true, 92, 93, 94)).To(Succeed())
 			Expect(other.Close(ctx)).To(Succeed())
 			want := []uint8{79, 80, 81, 85, 86, 87, 88}
+			held := "overlaps its stored data"
 			if deleted {
 				// The stamps of the other writer stay in the clock.
+				held = "overlaps its stored times"
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{data},
@@ -1052,7 +1053,9 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 			Expect(store(ctx, w, true, 85, 86, 87, 88)).To(Succeed())
 			refused := SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("overlaps its stored data")),
+				// The clock holds the overlap first, and the error names what it times.
+				MatchError(HavePrefix("channel <%d>: commit from ", data)),
+				MatchError(ContainSubstring(held)),
 			)
 			Expect(store(ctx, w, true, 99, 100)).To(refused)
 			Expect(w.Close(ctx)).To(refused)
@@ -1073,12 +1076,16 @@ var _ = Describe("Two writers of one clock on the pointer log", func() {
 			Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
 			Expect(store(ctx, w, true, 80, 81)).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
-			refused := SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("inside its stored data")),
-			)
-			Expect(openWriter(ctx, true, 50, idx)).Error().To(refused)
-			Expect(openWriter(ctx, false, 50, idx, data)).Error().To(refused)
+			refused := func(named cesium.ChannelKey) types.GomegaMatcher {
+				return SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(HavePrefix("channel <%d>: writer starts at ", named)),
+					MatchError(ContainSubstring("inside its stored data")),
+				)
+			}
+			// An open with data names it in place of its clock.
+			Expect(openWriter(ctx, true, 50, idx)).Error().To(refused(idx))
+			Expect(openWriter(ctx, false, 50, idx, data)).Error().To(refused(data))
 			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 			Expect(db.DeleteTimeRange(
 				ctx,
@@ -1709,12 +1716,12 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 			dir    = strconv.Itoa(int(key))
 			failed = make(chan error, 8)
 		)
+		disk := fstestutil.Intercept(mem)
+		refuseSync(disk, ".", dir)
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(
-				syncRefuseFS{FS: mem, target: dir, removed: &atomic.Bool{}},
-			),
+			cesium.WithFS(disk),
 			heldIdentity(mem),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 			cesium.WithLogFileSize(minLogFileSize),

@@ -62,7 +62,7 @@
         margin-right: 0;
         border-right: none;
 
-        & ~ * {
+        & ~ :is(.console-view__strip, .console-view__create) {
             display: none;
         }
     }

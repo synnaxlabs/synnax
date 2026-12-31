@@ -16,6 +16,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Size } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
 
 import { Change } from "@/change";
@@ -24,12 +25,11 @@ import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Card, Message } from "@/window/Card";
 import { ErrorText } from "@/window/ErrorText";
-import { Field, Note, Section } from "@/window/Field";
-import { Network, type NetworkProps } from "@/window/Network";
+import { Field, type FormProps, Note, Section } from "@/window/Field";
+import { Network } from "@/window/Network";
 import { Prompt } from "@/window/Prompt";
 
-const MEGABYTES = 1000;
-// The Core takes a whole number of megabytes in 32 bits.
+// In gigabytes. The Core takes a whole number of megabytes in 32 bits.
 const RESERVES = { lower: 0, upper: 4294967 };
 
 /** @returns whether the Core would stop saving at once with the new reserve. */
@@ -41,7 +41,7 @@ const isReserveTooLarge = (
   state?.disk != null &&
   diskReserve >= state.disk.free.megabytes;
 
-const Reserve = ({ used, value, onChange }: NetworkProps): ReactElement | null => {
+const Reserve = ({ used, value, onChange }: FormProps): ReactElement | null => {
   const core = Native.useCore();
   const { diskReserve } = value;
   if (diskReserve == null) return null;
@@ -63,8 +63,10 @@ const Reserve = ({ used, value, onChange }: NetworkProps): ReactElement | null =
       <Input.Numeric
         aria-label="Free space to keep"
         className={CSS.BE("settings", "number")}
-        value={diskReserve / MEGABYTES}
-        onChange={(size) => onChange({ diskReserve: Math.round(size * MEGABYTES) })}
+        value={Size.megabytes(diskReserve).gigabytes}
+        onChange={(size) =>
+          onChange({ diskReserve: Math.round(Size.gigabytes(size).megabytes) })
+        }
         bounds={RESERVES}
         showDragHandle={false}
         unit="GB"
@@ -116,7 +118,7 @@ const Folder = ({ data }: FolderProps): ReactElement => {
   return (
     <Field label="Folder" description={data} note={note}>
       <Button.Button
-        disabled={Core.isWaiting(core) || !Core.canMove(core)}
+        disabled={Core.isWaiting(core) || !Core.isSettled(core)}
         onClick={chooseFolder}
       >
         Move…
@@ -125,7 +127,7 @@ const Folder = ({ data }: FolderProps): ReactElement => {
   );
 };
 
-const Form = ({ data, ...props }: NetworkProps & FolderProps): ReactElement => {
+const Form = ({ data, ...props }: FormProps & FolderProps): ReactElement => {
   const { value, onChange } = props;
   return (
     <>

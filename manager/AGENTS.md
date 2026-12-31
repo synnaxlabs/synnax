@@ -21,9 +21,9 @@ design.
 - A change needs the Core on the other side: the control job on macOS, a
   `synnax service` command on Windows. The log and the support file come from such a
   command on both, with the rights of the user.
-- `core/testdata/manager` holds what both sides must agree on: samples of `core.json`
-  and `update.json`, which updates a person sees, and the requests. The specs of both
-  read it.
+- `core/testdata/manager` holds what both sides must agree on: samples of `core.json`,
+  `update.json`, and `move.json`, which updates a person sees, and the requests. The
+  specs of both read it.
 - `core/pkg/manager` embeds the tool in the Core and installs it. A development build of
   the Core holds no tool.
 
@@ -34,4 +34,6 @@ design.
 `question`, and `platform=windows` (`src/native/testutil/pretend.ts`).
 
 Specs that end in `.browser.spec.tsx` render in Chromium, which Windows uses, and
-WebKit, which macOS uses. `node scripts/icons.ts` draws the images of the icon.
+WebKit, which macOS uses. On macOS, `node scripts/icons.ts` draws the images of the
+icon, and the tile icons of the Core and the Driver. `icon.icon` repeats the colors of
+the Core tile, so change both.

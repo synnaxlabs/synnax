@@ -50,9 +50,11 @@
 - A panel shows a saved view in one tab at most. Opening a view that another tab shows
   focuses that tab.
 - The panel tab name follows the view: the explorer's name ("Range explorer") on the
-  static view, and "Ranges › <view>" on a saved view. A rename of the view changes it,
-  and a rename of the tab renames the view. When the view is deleted, the tab shows that
-  it was deleted, with Close and Restore, like the tab of any deleted resource.
+  static view, and the view's name alone on a saved view, where the explorer's icon
+  tells the type. A rename of the view changes it, and a rename of the tab renames the
+  view. When the view is deleted, the tab shows that it was deleted, with Close and
+  Restore, like the tab of any deleted resource. Rejected: "Ranges › <view>", whose
+  prefix took half of the room for the name.
 - "Open in new tab" in a view's context menu, or Cmd+click (Ctrl+click on Windows and
   Linux) on a view, opens it in a new explorer tab beside the current one. The current
   tab keeps its view. The saved view the current tab shows has no "Open in new tab".
@@ -88,7 +90,7 @@
 - A section of a record page, such as Child ranges or Metadata, is an outlined box like
   the channel box of a task form: an l6 outline, the large radius, an l1 body, and an l2
   header bar 37 px tall with a line under it.
-- The header holds one text button with the section's icon, title, and caret. It
+- The header holds one text button with the section's caret, icon, and title. It
   collapses the box to its bar. An action in the header opens the box again.
 - An empty section shows no box, only one muted "+ Noun" line that adds its first item.
 - A section that lists other records, such as Source on a channel page, SHOULD show each
@@ -118,12 +120,18 @@
 
 ### Disk space
 
-- The page answers three questions from top to bottom: how full the disk is and when it
-  will be full, what fills it over time, and which folders hold it.
+- The page answers three questions from top to bottom: what Synnax uses and when the
+  disk will be full, what fills it over time, and which folders hold it.
+- The first line is what Synnax uses, never the use of the whole disk: on a laptop,
+  other files are nearly all of it. The bar holds only what Synnax uses and what is
+  free. One small line under it names the size of the other files and of the disk. Free
+  space always shows, because a full disk stops recording, whoever fills it.
+- What Synnax uses is "All channels" plus deleted data that still waits for its space.
+  The metadata, logs, and software of Synnax count as other files.
 - Each folder at the top level has one series color, the same in the bar, the chart, and
-  the list. Gray is what no folder names: the smaller folders, other files on the disk,
-  and free space. With more than 16 folders, the smaller ones share the last line, "25
-  smaller folders".
+  the list. Gray is what no folder names: the smaller folders, deleted data that still
+  waits for its space, and free space. With more than 16 folders, the smaller ones share
+  the last line, "25 smaller folders".
 - A pointer over a folder in the bar, the chart, or the list dims the others everywhere.
 - The list sorts by size. Projects are a level of their own only when there is more than
   one place at the top. A folder opens to its 12 largest channels, and "more" shows the

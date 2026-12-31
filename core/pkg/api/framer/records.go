@@ -134,8 +134,9 @@ func (s *recordFilter) missedRanges() map[channel.Key]telem.TimeRange {
 	return ranges
 }
 
-// allowed returns the check of the subject's current policies, adds them to held, and
-// returns whether they grant other access than the policies of the last check.
+// allowed returns the check of the subject's current policies, which also admits the
+// records of ServiceConfig.Shipped. It adds the policies to held, and returns whether
+// they grant other access than the policies of the last check.
 func (s *recordFilter) allowed(
 	ctx context.Context,
 ) (func(resource.ID) bool, bool, error) {
@@ -155,7 +156,10 @@ func (s *recordFilter) allowed(
 	}
 	changed := !rbac.SameAccess(s.policies, policies)
 	s.policies = policies
-	return rbac.Allows(s.subject, policies, access.ActionRetrieve), changed, nil
+	allows := rbac.Allows(s.subject, policies, access.ActionRetrieve)
+	return func(id resource.ID) bool {
+		return allows(id) || slices.Contains(s.service.cfg.Shipped, id)
+	}, changed, nil
 }
 
 func (s *recordFilter) carriesRecords(fr Frame) bool {
@@ -207,6 +211,7 @@ func keepAllowed(
 		Alignment:         series.Alignment,
 		AlignmentMultiple: series.AlignmentMultiple,
 		Clock:             series.Clock,
+		Unit:              series.Unit,
 	}
 	variable := series.DataType.IsVariable()
 	anyGone := false

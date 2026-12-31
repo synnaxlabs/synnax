@@ -179,3 +179,12 @@ single_version_override(
 # ESI registry blob from GitHub releases
 esi = use_extension("//vendor:esi.bzl", "esi")
 use_repo(esi, "esi_registry_blob")
+
+# The validated OpenSSL FIPS module from GitHub releases
+openssl_fips = use_extension("//vendor:openssl_fips.bzl", "openssl_fips")
+use_repo(
+    openssl_fips,
+    "openssl_fips_linux",
+    "openssl_fips_macos",
+    "openssl_fips_windows",
+)

@@ -41,6 +41,7 @@ import {
   clickDeploy,
   commitFieldInput,
   createTaskReadOnlyClient,
+  planChannelNames,
   renderTaskFormTab,
   reportTaskRunning,
 } from "@/platform/task/testutil";
@@ -59,7 +60,7 @@ const client = createTestClient();
 type OnConfigure = Task.OnConfigure<(typeof schemas)["config"]>;
 
 interface RenderOptions extends Partial<
-  Pick<Scale.SectionProps, "defaultName" | "unit" | "range" | "rawPath">
+  Pick<Scale.SectionProps, "unit" | "range" | "rawPath">
 > {
   as?: Synnax;
   onConfigure?: OnConfigure;
@@ -81,8 +82,7 @@ const renderSection = async (
       <>
         <Scale.Section
           path={channels[input.key].scale}
-          channel={input.channel}
-          defaultName="inlet"
+          channelPath={channels[input.key].channel}
           scales={Scale.keysOf(inputs)}
           {...props}
         />
@@ -147,25 +147,46 @@ describe("Scale.Section", () => {
     expect(await exists(s.key)).toBe(true);
   });
 
-  it("should name a new scale after the input and start it at the range", async () => {
+  it("should name a new scale after the planned channel and start it at the range", async () => {
+    const as = createTestClient();
     const tsk = await createTask({});
-    await renderSection(tsk, { unit: "V", range: { lower: -5, upper: 5 } });
+    const name = uniqueName("inlet");
+    planChannelNames(as, [[channels.input0.channel, name]], { key: tsk.key });
+    await renderSection(tsk, { as, unit: "V", range: { lower: -5, upper: 5 } });
     await awaitEditableForm();
     await clickNewScale();
     const s = await awaitScaleOf(client, tsk.key);
-    // The Core numbers a name that another scale has.
-    expect(s.name).toMatch(/^inlet( \(\d+\))?$/);
+    expect(s.name).toBe(name);
     expect(s.rawUnit).toBe("V");
     expect(s.curve).toMatchObject({ type: "map", raw: { lower: -5, upper: 5 } });
   });
 
+  it("should save the raw unit that the user gives when nobody knows it", async () => {
+    const tsk = await createTask({});
+    await renderSection(tsk);
+    await awaitEditableForm();
+    await clickNewScale();
+    commit("Raw unit", "mA");
+    await expect
+      .poll(async () => (await awaitScaleOf(client, tsk.key)).rawUnit)
+      .toBe("mA");
+  });
+
+  it("should not ask for the raw unit when the input gives it", async () => {
+    const tsk = await createTask({});
+    await renderSection(tsk, { unit: "V" });
+    await awaitEditableForm();
+    await clickNewScale();
+    expect(screen.queryByLabelText("Raw unit")).toBeNull();
+  });
+
   it("should make a new scale for an input that has no name yet", async () => {
     const tsk = await createTask({});
-    await renderSection(tsk, { defaultName: "" });
+    await renderSection(tsk);
     await awaitEditableForm();
     await clickNewScale();
     const s = await awaitScaleOf(client, tsk.key);
-    // The picker lists it beside "New scale", so it needs a name of its own.
+    // The picker lists it beside "Create scale", so it needs a name of its own.
     expect(s.name).toMatch(/^Untitled( \(\d+\))?$/);
   });
 
@@ -186,20 +207,17 @@ describe("Scale.Section", () => {
     const send = spyOnSend(as);
     const sent = () => send.mock.calls.map(([target]) => target);
     const tsk = await createTask({});
-    const name = uniqueName("inlet");
-    await renderSection(tsk, { as, defaultName: name });
+    await renderSection(tsk, { as });
     await awaitEditableForm();
     await clickNewScale();
+    const created = await awaitScaleOf(client, tsk.key);
     await pickNoScale();
     await waitFor(() => expect(sent()).toContain("/scale/delete"));
     // The Core refuses to delete a scale that a task uses.
     expect(sent().lastIndexOf("/task/dispatch")).toBeLessThan(
       sent().indexOf("/scale/delete"),
     );
-    const where = { name: { in: [name] } };
-    await waitFor(async () =>
-      expect(await createTestClient().scales.retrieve({ where })).toEqual([]),
-    );
+    await waitFor(async () => expect(await exists(created.key)).toBe(false));
   });
 
   it("should keep a new scale that the user edited", async () => {
@@ -374,11 +392,15 @@ describe("Scale.Section", () => {
     };
 
     it("should save the raw readings only while the box is checked", async () => {
+      const as = createTestClient();
       const tsk = await createTask({});
-      await renderSection(tsk, { rawPath });
+      planChannelNames(as, [[deep.present(channels.input0.raw).channel, "inlet_raw"]], {
+        key: tsk.key,
+      });
+      await renderSection(tsk, { as, rawPath });
       await awaitEditableForm();
       const rawOf = async () => {
-        await client.tasks.settled(tsk.key);
+        await as.tasks.settled(tsk.key);
         const { config } = await createTestClient().tasks.retrieve({
           key: tsk.key,
           schemas,
@@ -413,11 +435,15 @@ describe("Scale.Section", () => {
       expect(config.channels[0].raw).toEqual({ channel: raw.key });
     });
 
-    it("should name the channel of the readings after the channel of the values", async () => {
+    it("should show the planned name of the channel of the readings", async () => {
+      const as = createTestClient();
       const [main] = await createPair(false);
       const tsk = await createTask({ channel: main.key, raw: { channel: 0 } });
-      await renderSection(tsk, { rawPath });
-      expect(await screen.findByText(`${main.name}_raw`)).toBeTruthy();
+      planChannelNames(as, [[deep.present(channels.input0.raw).channel, "inlet_raw"]], {
+        key: tsk.key,
+      });
+      await renderSection(tsk, { as, rawPath });
+      expect(await screen.findByText("inlet_raw")).toBeTruthy();
     });
 
     it("should offer no raw readings where the task has no place for them", async () => {
@@ -430,6 +456,13 @@ describe("Scale.Section", () => {
     it("should show them read-only to a user who cannot edit the task", async () => {
       const tsk = await createTask({ raw: { channel: 0 } });
       const viewer = await createTaskReadOnlyClient(client, [scale.TYPE_RESOURCE_ID]);
+      planChannelNames(
+        viewer,
+        [[deep.present(channels.input0.raw).channel, "inlet_raw"]],
+        {
+          key: tsk.key,
+        },
+      );
       await renderSection(tsk, { as: viewer, rawPath });
       expect(await screen.findByText("inlet_raw")).toBeTruthy();
       expect(screen.queryByRole("checkbox")).toBeNull();
@@ -459,6 +492,24 @@ describe("Scale.Section", () => {
         });
       },
     );
+
+    it("should show the reading in the raw unit of the scale when the input states none", async () => {
+      const s = await createScale(client, { rawUnit: "mA" });
+      const pair = await createPair(true);
+      const [main, raw] = pair;
+      const tsk = await createTask({
+        scale: s.key,
+        channel: main.key,
+        raw: { channel: raw.key },
+      });
+      await reportTaskRunning(client, tsk);
+      await renderSection(tsk, { rawPath });
+      await screen.findByLabelText("Scaled unit");
+      await awaitLive(pair, [250, 5], {
+        "Raw reading now": "5.000 mA",
+        "Value now": "250.0 psi",
+      });
+    });
 
     it("should show one number for an input with no scale", async () => {
       const pair = await createPair(true);

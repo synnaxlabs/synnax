@@ -495,7 +495,7 @@ var _ = Describe("Update", func() {
 			Expect(update(ctx, true)).To(And(
 				matchMark(installation.ErrUnconfirmed),
 				MatchError("the updater did not begin the update within 50ms. It can "+
-					"still begin"),
+					"still begin."),
 			))
 		})
 
@@ -585,7 +585,6 @@ var _ = Describe("Update", func() {
 			for range 2 {
 				info := s.Info(true)
 				Expect(info.State.Version).To(Equal("0.63.0"))
-				Expect(info.FreeSpace).ToNot(BeNil())
 				Expect(info.RefusedVersion).To(BeNil())
 			}
 			Expect(logs.All()).To(HaveExactElements(HaveField(
@@ -596,13 +595,11 @@ var _ = Describe("Update", func() {
 			for range 2 {
 				info := s.Info(true)
 				Expect(info.State.Version).To(Equal("0.63.0"))
-				Expect(info.FreeSpace).To(BeNil())
 				Expect(info.LastBackup).To(BeNil())
 			}
-			Expect(logs.All()[1:]).To(HaveExactElements(
-				HaveField("Message", "failed to read the backups of the data"),
-				HaveField("Message", "failed to read the free space of the disk"),
-			))
+			Expect(logs.All()[1:]).To(HaveExactElements(HaveField(
+				"Message", "failed to read the backups of the data",
+			)))
 		})
 
 		It("Should show no update of a Core with no state folder", func() {

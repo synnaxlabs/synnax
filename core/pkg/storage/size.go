@@ -15,9 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"go.uber.org/zap"
@@ -30,24 +28,11 @@ const (
 	sizeRest = 100
 )
 
-// Space is how the disk that holds the telemetry is used.
-type Space struct {
-	// Telemetry is the disk space of the files of the time-series store.
-	Telemetry telem.Size
-	// Free is the free space of the disk.
-	Free telem.Size
-	// Total is the size of the disk.
-	Total telem.Size
-	// Reserve is the free space at which the Core stops saving, or 0 when it never
-	// stops.
-	Reserve telem.Size
-}
-
 // sizeWatch measures the files of the time-series engine.
 type sizeWatch struct {
 	cfg LayerConfig
-	fs  vfs.FS
-	dir string
+	// disk is nil when nothing watches the free space.
+	disk *disk
 	// size is the last measure, or nil before the first.
 	size atomic.Pointer[telem.Size]
 }
@@ -87,18 +72,8 @@ func (w *sizeWatch) measure(ctx context.Context, ts *cesium.DB) error {
 		return err
 	}
 	w.size.Store(&size)
-	if w.cfg.SpaceHandler == nil || *w.cfg.InMemory {
-		return nil
+	if w.cfg.SpaceHandler != nil && w.disk != nil {
+		w.cfg.SpaceHandler(size, *w.disk.space.Load())
 	}
-	usage, err := w.fs.GetDiskUsage(w.dir)
-	if err != nil {
-		return errors.Wrap(err, "failed to read the free space of the disk")
-	}
-	w.cfg.SpaceHandler(Space{
-		Telemetry: size,
-		Free:      telem.Size(usage.AvailBytes),
-		Total:     telem.Size(usage.TotalBytes),
-		Reserve:   telem.Size(diskReserve(w.cfg, usage)),
-	})
 	return nil
 }

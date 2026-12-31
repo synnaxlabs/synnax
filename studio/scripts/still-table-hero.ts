@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, table } from "@synnaxlabs/client";
+import { location } from "@synnaxlabs/x";
 
 import { capture, fixtures } from "@/index";
 
@@ -119,27 +120,42 @@ type CellConfig = Cell["config"];
 /** sensorTable lays out every reading with its label, live value, and units. */
 const sensorTable = (keys: Map<string, channel.Key>): table.New => {
   let count = 0;
-  const add = (config: CellConfig, fillColor?: Cell["fillColor"]): Cell => ({
+  const add = (
+    config: CellConfig,
+    format?: Pick<Cell, "align" | "fillColor">,
+  ): Cell => ({
     key: `cell-${count++}`,
     config,
-    fillColor,
+    ...format,
   });
   const reading = ([label, name, kind]: Reading): Cell[] => {
     const key = keys.get(name);
     if (key == null) throw new Error(`the stand has no channel "${name}"`);
     const { units, bands } = KINDS[kind];
     return [
-      add({ variant: "text", value: label, level: "h4", align: "start" }),
+      add(
+        {
+          variant: "text",
+          value: label,
+          textStyle: { type: "fixed", size: 16, weight: 400 },
+        },
+        { align: location.CENTER_LEFT },
+      ),
       add({
         variant: "readout",
         channel: key,
         precision: 1,
-        level: "h3",
+        textStyle: { type: "fixed", size: 21, weight: 400 },
         redline: {
           bands: bands.map((b, i) => ({ key: `b${i}`, ...b })),
         },
       }),
-      add({ variant: "text", value: units, level: "h4", textColor: UNITS_COLOR }),
+      add({
+        variant: "text",
+        value: units,
+        textStyle: { type: "fixed", size: 16, weight: 400 },
+        textColor: UNITS_COLOR,
+      }),
     ];
   };
   const rows = SECTIONS.flatMap((pair) => [
@@ -151,11 +167,9 @@ const sensorTable = (keys: Map<string, channel.Key>): table.New => {
             {
               variant: "text",
               value,
-              level: "h5",
-              weight: 600,
-              align: "start",
+              textStyle: { type: "fixed", size: 14, weight: 600 },
             },
-            SECTION_FILL,
+            { align: location.CENTER_LEFT, fillColor: SECTION_FILL },
           ),
         ),
       ),

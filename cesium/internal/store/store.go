@@ -237,7 +237,7 @@ func newEngine(cfg *EngineConfig) *Engine {
 		Cover:           newCover(),
 		Keys:            newKeys(),
 		Rewrites:        newRewriteSignal(),
-		rewritesOld:     cfg.Version0Room != nil,
+		rewritesOld:     cfg.Version0Rewritable,
 		Appends:         newAppendGate(),
 		drained:         make(chan struct{}),
 		logStopped:      make(chan struct{}),

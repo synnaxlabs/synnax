@@ -15,10 +15,11 @@ import {
   type project,
   query,
   type resource,
+  type status,
   type Synnax,
   type task,
-  type udp,
 } from "@synnaxlabs/client";
+import { TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -130,26 +131,33 @@ export const createReadTask = async (
   });
 };
 
-/**
- * Creates a UDP socket, on a rack of its own, with a read that writes channels. The
- * delete of one of them removes it from the socket.
- */
-export const createSocket = async (
+/** Creates a status that the channel with key owns, which goes with the channel. */
+export const createAlarm = async (
   client: Synnax,
-  channels: channel.Key[],
-  name: string = uniqueName("socket"),
-): Promise<udp.socket.Socket> => {
-  const rack = await client.racks.create({ name: uniqueName("rack") });
-  return await client.udp.sockets.create({
-    rack: rack.key,
+  key: channel.Key,
+  name: string = uniqueName("alarm"),
+): Promise<status.Status> =>
+  await client.statuses.set({
+    key: uniqueName("status"),
     name,
-    local: { port: 5020 },
-    reads: {
-      "entry#message": {
-        channels: Object.fromEntries(channels.map((ch, i) => [`/${i}`, ch])),
-      },
-    },
+    variant: "warning",
+    message: "Near its limit",
+    time: TimeStamp.now(),
+    owner: channel.resourceID(key),
   });
+
+/** Creates a channel for each name, with an alarm of that name that it owns. */
+export const createAlarmed = async (
+  client: Synnax,
+  names: string[],
+): Promise<{ channels: channel.Channel[]; alarms: status.Status[] }> => {
+  const channels = await Promise.all(
+    names.map(async () => await createVirtualChannel(client)),
+  );
+  const alarms = await Promise.all(
+    channels.map(async ({ key }, i) => await createAlarm(client, key, names[i])),
+  );
+  return { channels, alarms };
 };
 
 /** The spinner that the delete dialog shows while its first plan is slow. */

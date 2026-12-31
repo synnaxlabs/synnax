@@ -10,7 +10,6 @@
 package v0_test
 
 import (
-	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -32,10 +31,6 @@ var _ = Describe("Server", func() {
 			Rack:       1,
 			Name:       "PLC",
 			Connection: c,
-			Reads: []v0.Read{
-				{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
-			},
-			Writes: []v0.Write{{Key: "3", Node: "nsu=urn:plc;s=Valve", Channel: 3}},
 		}
 	}
 	secured := func() v0.SecuredChannel {
@@ -136,7 +131,7 @@ var _ = Describe("Server", func() {
 		),
 		Entry(
 			"a read node timeout of zero",
-			func(s *v0.Server) { s.Connection.ReadNodeTimeout = new(telem.TimeSpan(0)) },
+			func(s *v0.Server) { s.Connection.ReadNodeTimeout = 0 },
 			"read_node_timeout",
 		),
 		Entry(
@@ -155,31 +150,7 @@ var _ = Describe("Server", func() {
 			},
 			"policy",
 		),
-		Entry(
-			"two reads into one channel",
-			func(s *v0.Server) {
-				s.Reads = append(
-					s.Reads,
-					v0.Read{Key: "2", Node: "nsu=urn:plc;s=Flow", Channel: 2},
-				)
-			},
-			"reads.1.channel: must be unique",
-		),
-		Entry(
-			"two writes from one command channel",
-			func(s *v0.Server) {
-				s.Writes = append(
-					s.Writes,
-					v0.Write{Key: "3", Node: "nsu=urn:plc;s=Pump", Channel: 3},
-				)
-			},
-			"writes.1.channel: must be unique",
-		),
-		Entry(
-			"a node ID over 4096 bytes",
-			func(s *v0.Server) { s.Reads[0].Node = "s=" + strings.Repeat("é", 2048) },
-			"must be at most 4096 bytes long",
-		),
+
 		Entry(
 			"a channel lifetime that is not a whole number of milliseconds",
 			func(s *v0.Server) {
@@ -232,16 +203,6 @@ var _ = Describe("Server", func() {
 				}
 			},
 			"certificate",
-		),
-		Entry(
-			"a read without a node",
-			func(s *v0.Server) { s.Reads[0].Node = "" },
-			"node",
-		),
-		Entry(
-			"a write without a channel",
-			func(s *v0.Server) { s.Writes[0].Channel = 0 },
-			"channel",
 		),
 	)
 })

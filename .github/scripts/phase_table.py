@@ -23,6 +23,7 @@ from pathlib import Path
 
 HEADER = ("Phase", "Scope", "Touches", "Depends on")
 MAX_SCOPE_LENGTH = 60
+WITHDRAWN = "Withdrawn"
 _PATH = re.compile(r"`([^`]+)`")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 _SEPARATOR = re.compile(r":?-+:?")
@@ -34,6 +35,10 @@ class Phase:
     scope: str
     touches: list[str]
     depends_on: list[int]
+
+    @property
+    def withdrawn(self) -> bool:
+        return self.scope.startswith(WITHDRAWN)
 
 
 def _cells(line: str) -> list[str]:
@@ -55,7 +60,8 @@ def _parse_row(cells: list[str], expected: int) -> tuple[Phase | None, list[str]
     elif scope.endswith("."):
         errors.append(f"phase {expected}: scope ends in a period")
     touches = [p.strip() for p in touches_cell.split(",")]
-    if not all(_PATH.fullmatch(p) for p in touches):
+    no_paths = scope.startswith(WITHDRAWN) and touches_cell == "-"
+    if not no_paths and not all(_PATH.fullmatch(p) for p in touches):
         errors.append(f"phase {expected}: touches must be backticked paths")
     depends_on: list[int] = []
     if depends_cell != "-":
@@ -71,7 +77,7 @@ def _parse_row(cells: list[str], expected: int) -> tuple[Phase | None, list[str]
 
 
 def parse(markdown: str) -> list[Phase]:
-    """Returns the phases of the one phase table in markdown.
+    """Returns the phases of the one phase table in markdown, without withdrawn ones.
 
     Raises ValueError listing every problem when there is not exactly one phase
     table or any row breaks the format.
@@ -98,9 +104,16 @@ def parse(markdown: str) -> list[Phase]:
         errors.extend(row_errors)
         if phase is not None:
             phases.append(phase)
+    withdrawn = {p.number for p in phases if p.withdrawn}
+    for phase in phases:
+        errors.extend(
+            f"phase {phase.number}: depends on withdrawn phase {dep}"
+            for dep in phase.depends_on
+            if dep in withdrawn
+        )
     if errors:
         raise ValueError("\n".join(errors))
-    return phases
+    return [p for p in phases if not p.withdrawn]
 
 
 def main() -> None:

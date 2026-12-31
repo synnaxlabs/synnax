@@ -65,7 +65,7 @@ export const ButtonForm = ({ places, tab, onTabChange }: FormProps): ReactElemen
     <Tabs.Content itemKey="label">
       <Base.Sections x>
         <Base.Section title="Label">
-          <Label.Form path={path.label} omit={["hidden", "level"]} multiline />
+          <Label.Form path={path.label} omit={["hidden", "textStyle"]} multiline />
         </Base.Section>
         {places}
       </Base.Sections>

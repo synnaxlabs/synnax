@@ -51,7 +51,6 @@ var _ = Describe("Service", func() {
 			Serial:     serial,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
 		for _, override := range overrides {
 			override(&b)
@@ -390,15 +389,15 @@ var _ = Describe("Service", func() {
 			Expect(got.Serial).To(Equal(d.Serial))
 		})
 
-		It("Should refuse ports for another model", func(ctx SpecContext) {
+		It("Should refuse another model", func(ctx SpecContext) {
 			d := createDevice(ctx)
 			grantWrites(ctx, d.Rack)
 			Expect(update(
 				testutil.AuthedCtx(ctx, u),
-				dispatch(d.Key, set("ports", device.Ports{Variant: device.T4Ports{}})),
+				dispatch(d.Key, set("model", device.ModelT4)),
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("ports: are for t4, not t7")),
+				MatchError(ContainSubstring("model: cannot change from t7 to t4")),
 			))
 			Expect(retrieveDevice(ctx, d.Key).Model).To(Equal(device.ModelT7))
 		})
@@ -445,6 +444,48 @@ var _ = Describe("Service", func() {
 				apidevice.DeleteRequest{Keys: []device.Key{d.Key}},
 			)).Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveDevice(ctx, d.Key).Key).To(Equal(d.Key))
+		})
+	})
+
+	Describe("Replace", func() {
+		It("Should move the hardware of the replacement into the device", func(
+			ctx SpecContext,
+		) {
+			old, next := createDevice(ctx), createDevice(ctx)
+			grantWrites(ctx, old.Rack)
+			grantRetrieve(ctx)
+			Expect(replace(
+				testutil.AuthedCtx(ctx, u),
+				apidevice.ReplaceRequest{Key: old.Key, Replacement: next.Key},
+			)).Error().ToNot(HaveOccurred())
+			got := retrieveDevice(ctx, old.Key)
+			Expect(got.Name).To(Equal(old.Name))
+			Expect(got.Serial).To(Equal(next.Serial))
+			Expect(svc.LabJack.Devices.NewRetrieve().
+				Where(device.MatchKeys(next.Key)).
+				Exists(ctx, db)).To(BeFalse())
+		})
+
+		It("Should reject the request when the subject can only retrieve", func(
+			ctx SpecContext,
+		) {
+			old, next := createDevice(ctx), createDevice(ctx)
+			grantRetrieve(ctx)
+			Expect(replace(
+				testutil.AuthedCtx(ctx, u),
+				apidevice.ReplaceRequest{Key: old.Key, Replacement: next.Key},
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveDevice(ctx, old.Key).Serial).To(Equal(old.Serial))
+		})
+
+		It("Should reject the request before it names a device that the subject "+
+			"cannot retrieve", func(ctx SpecContext) {
+			old, next := createDevice(ctx), createDevice(ctx)
+			grantWrites(ctx, old.Rack)
+			Expect(replace(
+				testutil.AuthedCtx(ctx, u),
+				apidevice.ReplaceRequest{Key: old.Key, Replacement: next.Key},
+			)).Error().To(MatchError(access.ErrDenied))
 		})
 	})
 })

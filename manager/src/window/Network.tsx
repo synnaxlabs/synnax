@@ -17,7 +17,7 @@ import type { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Message } from "@/window/Card";
-import { Note, Section } from "@/window/Field";
+import { type FormProps, Note, Section } from "@/window/Field";
 
 const PORTS = { lower: 1, upper: 65535 };
 
@@ -114,16 +114,8 @@ const describeAccess = (
     : "Other computers need an Enterprise license.";
 };
 
-export interface NetworkProps {
-  /** The settings that the Core uses. */
-  used: Core.Settings;
-  /** The settings that the page shows. */
-  value: Core.Settings;
-  onChange: (changes: Core.Settings) => void;
-}
-
 /** Who can connect to the Core, and how. */
-export const Network = ({ used, value, onChange }: NetworkProps): ReactElement => {
+export const Network = ({ used, value, onChange }: FormProps): ReactElement => {
   const { condition, state } = Native.useCore();
   const { networks, port, encryption } = value;
   if (networks == null || port == null || encryption == null)

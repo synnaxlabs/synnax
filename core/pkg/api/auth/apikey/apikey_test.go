@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -292,11 +293,11 @@ var _ = Describe("API keys", func() {
 		)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		eng = createUser(ctx, "eng-"+uuid.New().String(), "p")
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "synnax-password")
+		eng = createUser(ctx, "eng-"+uuid.New().String(), "synnax-password")
 		setBuiltinRole(ctx, eng.Key, "Engineer")
-		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
-		engToken = logIn(ctx, passwordProof(eng.Name, "p"))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "synnax-password"))
+		engToken = logIn(ctx, passwordProof(eng.Name, "synnax-password"))
 		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 		r := rack.Rack{Name: "rack-" + uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -386,7 +387,11 @@ var _ = Describe("API keys", func() {
 			DescribeTable(
 				"Should refuse a retry from a caller that lost a grant on the owner",
 				func(ctx SpecContext, lost, kept access.Action) {
-					carol := createUser(ctx, "carol-"+uuid.New().String(), "p")
+					carol := createUser(
+						ctx,
+						"carol-"+uuid.New().String(),
+						"synnax-password",
+					)
 					p := MustSucceed(rbactestutil.Grant(
 						ctx,
 						db,
@@ -397,7 +402,10 @@ var _ = Describe("API keys", func() {
 						rackID,
 					))
 					grant(ctx, carol.Key, kept, rackID)
-					carolToken := logIn(ctx, passwordProof(carol.Name, "p"))
+					carolToken := logIn(
+						ctx,
+						passwordProof(carol.Name, "synnax-password"),
+					)
 					req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
 					MustSucceed(send(ctx, carolToken, req))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -662,7 +670,7 @@ var _ = Describe("API keys", func() {
 			keyToken := logIn(ctx, keyProof(res.Token))
 			Expect(del(ctx, bobToken, res.Key.Key)).To(Succeed())
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
 			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
@@ -825,7 +833,7 @@ var _ = Describe("API keys", func() {
 				apiapikey.DeleteRequest{Keys: []apikey.Key{old.Key.Key}},
 			))
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})

@@ -26,13 +26,13 @@ func ResourceID(key Key) resource.ID {
 func KeyFromResourceID(id resource.ID) (Key, error) {
 	if id.Type != resource.TypeArcDirectory {
 		return uuid.Nil(), errors.Wrapf(
-			validate.ErrValidation, "must be an Arc directory, got %q", id.Type,
+			validate.ErrValidation, "must be an Arc folder, got %q", id.Type,
 		)
 	}
 	key, err := uuid.Parse(id.Key)
 	if err != nil {
 		return uuid.Nil(), errors.Wrapf(
-			validate.ErrValidation, "invalid Arc directory key %q: %v", id.Key, err,
+			validate.ErrValidation, "invalid Arc folder key %q: %v", id.Key, err,
 		)
 	}
 	return key, nil

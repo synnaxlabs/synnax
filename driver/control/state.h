@@ -133,8 +133,8 @@ class States {
     /// each that share control.
     std::unordered_map<std::uint64_t, std::unordered_set<synnax::channel::Key>> on_core;
     /// @brief the gates whose on_connect ran since the last set.
-    std::unordered_set<std::string> signalled;
-    /// @brief the signalled gates that started the next gate since the last set.
+    std::unordered_set<std::string> signaled;
+    /// @brief the signaled gates that started the next gate since the last set.
     std::unordered_set<std::string> advanced;
     std::uint64_t next_order = 0;
     std::atomic<std::uint64_t> next_writer = 1;
@@ -341,27 +341,27 @@ class States {
             const Gate *next = nullptr;
             for (const auto &[key, g]: this->gates) {
                 if (!g.on_connect || this->on_core.contains(g.writer) ||
-                    this->signalled.contains(key))
+                    this->signaled.contains(key))
                     continue;
                 if (next == nullptr || g.order < next->order) next = &g;
             }
             if (next == nullptr) return;
-            this->signalled.insert(next->subject.key);
+            this->signaled.insert(next->subject.key);
             if (next->on_connect()) return;
             this->advanced.insert(next->subject.key);
         }
     }
 
-    /// @brief lets the signalled gate of key start the next gate, once per set.
+    /// @brief lets the signaled gate of key start the next gate, once per set.
     /// Requires mu.
     void advance_locked(const std::string &key) {
-        if (!this->connected || !this->signalled.contains(key)) return;
+        if (!this->connected || !this->signaled.contains(key)) return;
         if (this->advanced.insert(key).second) this->connect_next_locked();
     }
 
-    /// @brief true while a signalled gate has not started the next one. Requires mu.
+    /// @brief true while a signaled gate has not started the next one. Requires mu.
     [[nodiscard]] bool chain_waits_locked() const {
-        return std::ranges::any_of(this->signalled, [this](const std::string &key) {
+        return std::ranges::any_of(this->signaled, [this](const std::string &key) {
             return !this->advanced.contains(key) && this->gates.contains(key);
         });
     }
@@ -806,7 +806,7 @@ private:
             this->predict_all_opened();
             this->recompute_all();
             // Under mu, so close_gate waits for a call that reaches a closing writer.
-            this->signalled.clear();
+            this->signaled.clear();
             this->advanced.clear();
             this->connect_next_locked();
         }
@@ -1008,7 +1008,7 @@ public:
             this->advance_locked(subject.key);
             // A writer whose stream the set saw as open rejoins the reopen chain.
             if (this->connected && this->gates.contains(subject.key) &&
-                !this->signalled.contains(subject.key) && !this->chain_waits_locked())
+                !this->signaled.contains(subject.key) && !this->chain_waits_locked())
                 this->connect_next_locked();
             const auto it = this->gates.find(subject.key);
             if (it == this->gates.end()) return;
@@ -1052,7 +1052,7 @@ public:
                 .writer = writer,
                 .on_connect = std::move(on_connect),
             };
-            this->signalled.erase(subject.key);
+            this->signaled.erase(subject.key);
             this->advanced.erase(subject.key);
             this->set_authority_locked(subject, channels, authorities);
             for (const auto &[channel, _]: replaced)

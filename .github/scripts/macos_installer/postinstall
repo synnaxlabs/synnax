@@ -18,6 +18,8 @@ SCRIPTS=$(cd "$(dirname "$0")" && pwd)
 SERVICE=/Library/LaunchDaemons/com.synnaxlabs.core.plist
 INSTALLED="/Library/Application Support/synnax-core/synnax"
 TOOL="/Applications/Synnax Core Manager.app"
+# The config file that a Core reads when a person starts it in a terminal.
+OLD_CONFIG=/usr/local/synnax/config.yaml
 
 # The user at the screen. It is root while nobody is logged in, and only the installer
 # command, which an administrator uses with no window, sets COMMAND_LINE_INSTALL.
@@ -53,8 +55,12 @@ fail() {
 if [ -e "$SERVICE" ] && [ -e "$INSTALLED" ]; then
     core update from-package || fail "Failed to update Synnax Core"
 else
-    # Without --config, the command reads a config file in the home folder.
-    core service install --config "" --encrypt || fail "Failed to install Synnax Core"
+    if [ -e "$OLD_CONFIG" ]; then
+        set -- --config "$OLD_CONFIG" --copy-data
+    else
+        set -- --config "" --encrypt
+    fi
+    core service install "$@" || fail "Failed to install Synnax Core"
     # The tool shows a person why the Core does not start, and what to do.
     core service start || [ "$PERSON" != 0 ] || exit 1
 fi

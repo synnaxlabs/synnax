@@ -9,7 +9,8 @@
 
 /** The WCAG relative luminance of a computed color, painted to read its sRGB bytes. */
 const luminance = (color: string): number => {
-  const ctx = new OffscreenCanvas(1, 1).getContext("2d")!;
+  // WebKit on Windows has no OffscreenCanvas.
+  const ctx = document.createElement("canvas").getContext("2d")!;
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, 1, 1);
   const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map((byte) => {

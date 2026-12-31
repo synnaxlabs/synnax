@@ -8,16 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, schematic } from "@synnaxlabs/client";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import type { location } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
-import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Places } from "@/schematic/node/common/places";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Problem } from "@/vis/problem";
 
 const NONE: channel.Key[] = [];
 
@@ -29,14 +28,14 @@ export interface ShellProps
       NodeProps<ShellConfig>,
       "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
     >,
-    Partial<Indicator.Problems> {
+    Partial<Problem.Lost> {
   /** grid is how the body turns, resizes, and holds its items. */
   grid?: Omit<
     Grid.GridProps,
     "nodeKey" | "editable" | "places" | "onPlacesChange" | "children"
   >;
-  /** deleted is true when the Core deleted a channel of the symbol. */
-  deleted?: boolean;
+  /** unset is true when the symbol needs a channel and has none. */
+  unset?: boolean;
   /** Where the label sits until a person moves it. */
   labelLocation?: location.Location;
   /** leading holds the items that come before the label on a side that has both. */
@@ -45,8 +44,8 @@ export interface ShellProps
 }
 
 /**
- * Shell is what every symbol with a label shares: the grid with its label, its badges,
- * and the note of a deleted channel. Its children are the body and any other items.
+ * Shell is what every symbol with a label shares: the grid with its label and its
+ * badges. Its children are the body and any other items.
  */
 export const Shell = ({
   nodeKey,
@@ -60,23 +59,22 @@ export const Shell = ({
   missing = NONE,
   unmatched = NONE,
   unreadable = NONE,
-  deleted = false,
+  deleted = NONE,
+  unset = false,
   labelLocation = "top",
   leading,
   children,
 }: ShellProps): ReactElement => {
-  // A symbol draws again on each live value, so its report stays the same until a
-  // problem changes.
-  const report = useMemoDeepEqual<Indicator.Report>({
+  const report = Problem.useReport(nodeKey, {
     name: Label.drawnText(label, name),
     stale,
-    missing: Indicator.useMissing(missing),
+    missing: Problem.useMissing(missing),
     unmatched,
     unreadable,
     deleted,
+    unset,
   });
-  const indicated = Indicator.isShown(report);
-  Indicator.useReport(nodeKey, indicated || deleted ? report : null);
+  const indicated = unset || Problem.isShown(report);
   const named = report.name !== "";
   const inside = Places.isLabelInside(places, labelLocation, grid?.allowCenter);
   return (
@@ -99,7 +97,6 @@ export const Shell = ({
       </Label.Label>
       {indicated && named && inside && <Indicator.Named {...report} beside="body" />}
       {indicated && !named && <Indicator.Unnamed {...report} />}
-      {deleted && <Deleted.Item />}
       {children}
     </Grid.Grid>
   );

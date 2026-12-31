@@ -149,7 +149,7 @@ export const nameEnumerations = (
   });
 
 /** @returns the name of the kind of document that holds the field at present. */
-export const kindOf = (present: string): string => fieldNames([present])[0];
+const kindOf = (present: string): string => fieldNames([present])[0];
 
 /**
  * @returns the name of the message for one kind of the documents of a source named

@@ -357,8 +357,9 @@ it. While a backup from before 0.63 exists, deletes free less space in those fil
 
 The Core keeps the three newest backups, so the last backup from before 0.63 goes away
 at the third update after the update to 0.63. The Core then copies each old file to a
-new one in the background, without the deleted data, and removes the old file. It starts
-with the files that hold deleted data. This takes about a minute for each GB.
+new one in the background, compressed and without the deleted data, and removes the old
+file. It starts with the files that hold deleted data. This takes about a minute for
+each GB.
 
 To free the space earlier, remove the backups from before 0.63. You cannot undo the
 update to 0.63 after that.
