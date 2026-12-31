@@ -1815,7 +1815,7 @@ describe("Dialog", () => {
 
   describe("variants", () => {
     const VARIANTS: Dialog.Variant[] = ["connected", "floating", "modal"];
-    for (const variant of VARIANTS) {
+    for (const variant of VARIANTS)
       it(`should display a ${variant} dialog`, () => {
         const c = render(
           <Shortcut.Provider>
@@ -1834,7 +1834,6 @@ describe("Dialog", () => {
         const surface = variant === "modal" ? surfaceOf(dialog) : dialog;
         expect(surface.classList).toContain(`lyra--${variant}`);
       });
-    }
   });
   describe("portal target", () => {
     const VARIANTS: Dialog.Variant[] = ["floating", "modal"];
