@@ -17,10 +17,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
+	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -81,12 +83,32 @@ var _ = Describe("Setting types", func() {
 			`invalid --fips: "yes" is not true or false`),
 		Entry("a key in place of a boolean", "reset-secrets-key: the-key",
 			"invalid --reset-secrets-key: the value is not true or false"),
+		Entry("a port", "profiler-port: http",
+			`invalid --profiler-port: "http" is not a number from 0 to 65535`),
 		Entry("a text", "password: [secret-password]",
 			"invalid --password: the value is not text"),
 		Entry("a duration", "session-idle-timeout: [1h]",
 			"invalid --session-idle-timeout: the value is not text"),
 		Entry("a list", "auth-methods: {password: true}",
 			"invalid --auth-methods: the value is not a list of text"),
+	)
+
+	DescribeTable("Should check the type of each start flag",
+		func(flag string) {
+			viper.Set(flag, map[string]any{"a": 1})
+			fail("invalid --" + flag + ": the value is not ")
+		},
+		func() (entries []TableEntry) {
+			cmd := &cobra.Command{}
+			start.AddFlags(cmd)
+			cmd.Flags().VisitAll(func(flag *pflag.Flag) {
+				// listener.Parse checks the listen setting.
+				if flag.Name != listener.FlagListen {
+					entries = append(entries, Entry(flag.Name, flag.Name))
+				}
+			})
+			return entries
+		}(),
 	)
 
 	DescribeTable("Should reject an environment variable of another type",

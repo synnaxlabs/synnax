@@ -10,6 +10,8 @@
 package start
 
 import (
+	"fmt"
+
 	"github.com/spf13/cast"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -36,9 +38,13 @@ func convertWith[T any](f func(any) (T, error)) func(any) error {
 
 // settingTypes holds the type of each start flag, by the name of the type.
 var settingTypes = map[string]settingType{
-	"bool":        {name: "true or false", convert: convertWith(cast.ToBoolE)},
-	"int":         {name: "a number", convert: convertWith(cast.ToIntE)},
-	"int64":       {name: "a number", convert: convertWith(cast.ToInt64E)},
+	"bool":  {name: "true or false", convert: convertWith(cast.ToBoolE)},
+	"int":   {name: "a number", convert: convertWith(cast.ToIntE)},
+	"int64": {name: "a number", convert: convertWith(cast.ToInt64E)},
+	"uint16": {
+		name:    "a number from 0 to 65535",
+		convert: convertWith(cast.ToUint16E),
+	},
 	"string":      {name: "text", convert: convertWith(cast.ToStringE)},
 	"duration":    {name: "text", convert: convertWith(cast.ToStringE)},
 	"stringSlice": {name: "a list of text", convert: convertWith(cast.ToStringSliceE)},
@@ -61,13 +67,21 @@ func checkSettings() error {
 	return err
 }
 
+// checkSetting panics when settingTypes has no entry for the type of the flag.
 func checkSetting(flag *pflag.Flag) error {
+	t, ok := settingTypes[flag.Value.Type()]
+	if !ok {
+		panic(fmt.Sprintf(
+			"settingTypes has no entry for the type %s of --%s",
+			flag.Value.Type(),
+			flag.Name,
+		))
+	}
 	value := viper.Get(flag.Name)
 	text, isText := value.(string)
 	if value == nil || (isText && text == "") {
 		return nil
 	}
-	t := settingTypes[flag.Value.Type()]
 	if t.convert(value) == nil {
 		return nil
 	}
