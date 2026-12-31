@@ -26,8 +26,7 @@ const tauri = vi.hoisted(() => ({
   opened: [] as string[],
   state: "",
   query: undefined as string | undefined,
-  // the shell rejects a command with a string
-  secretsFailure: undefined as string | undefined,
+  secretsFailure: undefined as Error | undefined,
 }));
 const runtime = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
   engine: "tauri",
@@ -138,7 +137,7 @@ describe("oidc", () => {
     });
 
     it("should open no login page when the shell cannot make the secrets", async () => {
-      tauri.secretsFailure = "the FIPS module did not load";
+      tauri.secretsFailure = new Error("the FIPS module did not load");
       const opened = tauri.opened.length;
       await expect(Core.logInDesktop(core, LOGIN)).rejects.toBe(tauri.secretsFailure);
       expect(tauri.opened).toHaveLength(opened);
