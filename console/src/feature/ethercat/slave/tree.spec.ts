@@ -18,7 +18,7 @@ import { Link } from "@/platform/link";
 import { createResource, renderCopyContextMenuItem } from "@/platform/tree/testutil";
 import { createCore, createCoreState } from "@/session/core/testutil";
 
-const CORE = createCore("Alpha");
+const CORE = createCore("Alpha", { host: "core.example.com" });
 
 describe("EtherCAT slave tree item", () => {
   afterEach(() => {

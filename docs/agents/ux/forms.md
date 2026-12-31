@@ -168,13 +168,16 @@ keeps the select.
   icon buttons at the end. Each icon button has a tooltip that names it.
 - A field shows its error as text under it, also in a row or beside another field. An
   error is never only in a tooltip. The other controls of the row stay on the line of
-  the input, and the text widens no input. Older rows, such as the password form, still
-  show the error on hover. Do not copy them. A grid shows the errors of its cells in one
-  line under it: see "Table input". A list with compact rows does the same at its
-  bottom: see "Record tables" in `lists.md`.
+  the input, and the text widens no input. A long reason, such as why the TLS proxy did
+  not start, can go under the whole row. Some older rows still show the error on hover.
+  Do not copy them. A grid shows the errors of its cells in one line under it: see
+  "Table input". A list with compact rows does the same at its bottom: see "Record
+  tables" in `lists.md`.
 - A control with a border gets a red border on an error, and the value typed in an input
   with a border keeps its normal color. A control with no border, such as a text select
   or a button group, gets red text.
+- Two fields that share one error, such as the start and the end of a range, show it
+  once, under the pair. A warning shows as text in the same places as an error.
 - The header row of a task form, with its rates and other numbers, grows by the lines of
   a message. A message under one of these numbers leaves out the name that the label
   shows: "Must be at least 0".
@@ -239,9 +242,8 @@ bound, a log precision, or the line plot X channel.
   cell. Esc never commits typed text.
 - A cell with an error has a red frame, and its typed value keeps its normal color. One
   line of text under the grid names the cell and gives the message ("Value 1: Value must
-  be at most 65535"). No row moves, and no error is only in a tooltip. With several
-  errors, the line shows the first in row order and counts the others ("(2 more
-  errors)"). Warnings come after errors, in amber.
+  be at most 65535"). No row moves. With several errors, the line shows the first in row
+  order and counts the others ("(2 more errors)"). Warnings come after errors, in amber.
 - In a column whose values must differ, a value that another item has stays in its cell,
   marked and not sent. It saves when the user's own edit frees it. When another user
   frees it, the cell shows the stored value again. A pasted item with such a value saves
