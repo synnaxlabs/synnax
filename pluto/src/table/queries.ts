@@ -15,6 +15,7 @@ import { Flux } from "@/flux";
 import { Cell } from "@/table/cells";
 import { formatOf } from "@/table/format";
 import { findCellPosition, layoutOf } from "@/table/layout";
+import { readRows } from "@/table/readRows";
 import { Scope } from "@/table/scope";
 import { isWhole } from "@/table/window";
 
@@ -132,10 +133,13 @@ export const useCopySources = Scope.bindHook(
   createSelector<CopySources, CopyParams>(copySourcesIn, deep.equal),
 );
 
-const keptIn = ({ rows }: table.Table): xy.XY[] =>
-  rows.flatMap(({ cells }, y) =>
-    cells.flatMap(({ config }, x) => (Cell.staysMounted(config) ? [{ x, y }] : [])),
-  );
+// The columns of the cells of a row that stay on the page.
+const keptOf = readRows(({ cells }) =>
+  cells.flatMap(({ config }, x) => (Cell.staysMounted(config) ? [x] : [])),
+);
+
+const keptIn = (t: table.Table): xy.XY[] =>
+  keptOf(t).flatMap((columns, y) => columns.map((x) => ({ x, y })));
 
 /** @returns the places of the cells that stay on the page out of view. */
 export const useKept = Scope.bindHook(
@@ -151,20 +155,25 @@ export interface ReadoutGroup extends Pick<
   cells: string[];
 }
 
-const readoutGroupsIn = ({ rows }: table.Table): ReadoutGroup[] => {
+const rowGroupsOf = readRows(({ cells }) => {
   const groups = new Map<string, ReadoutGroup>();
-  for (const { cells } of rows)
-    for (const { key: cell, config } of cells) {
-      if (config.variant !== "readout" || primitive.isZero(config.channel)) continue;
-      const { channel, stalenessTimeout, enumeration } = config;
-      const key = [channel, stalenessTimeout, enumeration].join(" ");
-      const group = groups.get(key);
-      if (group != null) group.cells.push(cell);
-      else
-        groups.set(key, { key, channel, stalenessTimeout, enumeration, cells: [cell] });
-    }
+  for (const { key: cell, config } of cells) {
+    if (config.variant !== "readout" || primitive.isZero(config.channel)) continue;
+    const { channel, stalenessTimeout, enumeration } = config;
+    const key = [channel, stalenessTimeout, enumeration].join(" ");
+    const group = groups.get(key);
+    if (group != null) group.cells.push(cell);
+    else
+      groups.set(key, { key, channel, stalenessTimeout, enumeration, cells: [cell] });
+  }
   return [...groups.values()];
-};
+});
+
+const readoutGroupsIn = (t: table.Table): ReadoutGroup[] =>
+  [...Map.groupBy(rowGroupsOf(t).flat(), ({ key }) => key).values()].map((parts) => ({
+    ...parts[0],
+    cells: parts.flatMap(({ cells }) => cells),
+  }));
 
 /** @returns the readouts of the table that have a channel, in groups. */
 export const useReadoutGroups = Scope.bindHook(

@@ -83,8 +83,7 @@ export const useSharedReport = (keys: readonly string[], report: Report): Report
   // A layout effect, so a part with no name never repeats a badge for a frame.
   useLayoutEffect(() => {
     if (!isWrong || store == null) return;
-    const releases = parts.map((key) => store.report(key, stable));
-    return () => releases.forEach((release) => release());
+    return store.report(parts, stable);
   }, [store, parts, stable, isWrong]);
   return stable;
 };
@@ -108,7 +107,7 @@ export const useReportsOf = (
   useEffect(() => {
     if (store == null) return;
     const read = scheduler.throttle(() => {
-      if (!store.isWaiting()) setReports(new Map(store.all()));
+      if (!store.isWaiting()) setReports(store.all());
     }, READ_PERIOD);
     read();
     const unsubscribe = store.subscribe(read);
