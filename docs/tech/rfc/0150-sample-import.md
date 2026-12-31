@@ -259,7 +259,21 @@ Only rights that exist, each checked by the Core as today:
 
 ## 6 Measurement
 
-TODO
+**Not measured yet**: how fast a browser worker parses a CSV file, and how fast the Core
+stores the result. The computer was too busy for a fair run, and no Core was at hand.
+The claim that §4.1 and open question 3 rest on is therefore open. Phase 4 does not
+start before these numbers are here:
+
+- **The test**: A file of 200 MB with a time in nanoseconds and 10 number columns at 1
+  kHz (1,916,283 rows), and one with ISO 8601 times (1,828,683 rows). A worker parses
+  each in Chromium and WebKit, then writes it with the TypeScript client to a Core with
+  in-memory storage, with a commit each 16 frames.
+- **What changes the design**: Under 10 MB/s for the parse, a file of 5 GB takes over 8
+  minutes for the check alone. Then the parser moves to WebAssembly, or the Core reads
+  the file (§7).
+
+Known from the file: a row is 104 bytes as text, and 48 bytes as a frame of `float32`
+samples with their time.
 
 ## 7 Alternatives
 
