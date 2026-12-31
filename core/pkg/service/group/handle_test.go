@@ -257,17 +257,23 @@ var _ = Describe("HandledTable", func() {
 			Entry("an exempt entry", handle.Handle("pump"), handle.Handle(""), true),
 		)
 
-		DescribeTable("Should refuse", func(to handle.Handle, message string) {
-			Expect(change("pump", to, false)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("handle: "+message)),
-			))
-		},
+		DescribeTable(
+			"Should refuse",
+			func(to handle.Handle, message string) {
+				Expect(change("pump", to, false)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("handle: "+message)),
+				))
+			},
 			Entry(
 				"an empty handle",
 				handle.Handle(""), "a handle can change, but it cannot be empty",
 			),
-			Entry("a reserved word", handle.Handle("com1"), `"com1" is a reserved word`),
+			Entry(
+				"a reserved word",
+				handle.Handle("com1"),
+				`"com1" is a reserved word`,
+			),
 		)
 	})
 
