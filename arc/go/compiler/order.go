@@ -80,9 +80,10 @@ func compileOrderFunction(
 		w      = ctx.Writer
 		ops    = orderOpcodesOf(o.Type)
 		locals []wasm.ValueType
-		params []wasm.ValueType
+		inputs = o.Inputs()
+		params = make([]wasm.ValueType, 0, len(inputs))
 	)
-	for _, p := range o.Inputs() {
+	for _, p := range inputs {
 		params = append(params, wasm.ConvertType(p.Type))
 	}
 	returnWhen := func(op wasm.Opcode, result int32) {

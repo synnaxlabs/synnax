@@ -613,7 +613,7 @@ func emitOrder[N antlr.ParserRuleContext](
 		ctx.Writer.WriteF64Const(factor)
 	}
 	ctx.Resolver.EmitOrder(ctx.Writer, ctx.WriterID, resolve.Order{
-		Type: left, Whole: whole, LargerRight: largerRight,
+		Type: types.WithUnit(left, nil), Whole: whole, LargerRight: largerRight,
 	})
 }
 

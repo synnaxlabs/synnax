@@ -486,7 +486,7 @@ type Order struct {
 
 // Orders returns each order function that a module can hold.
 func Orders() []Order {
-	var orders []Order
+	orders := make([]Order, 0, 8)
 	for _, t := range []types.Type{types.I64(), types.U64()} {
 		for _, whole := range []bool{true, false} {
 			for _, right := range []bool{false, true} {
@@ -509,7 +509,7 @@ func (o Order) Name() string {
 	if o.LargerRight {
 		side = "right"
 	}
-	return "$order_" + o.Type.Kind.String() + "_" + factor + "_" + side
+	return "$order_" + o.Type.String() + "_" + factor + "_" + side
 }
 
 // Inputs returns the inputs of the module function: the two integers, and then the
@@ -518,9 +518,7 @@ func (o Order) Name() string {
 func (o Order) Inputs() types.Params {
 	if o.Whole {
 		return types.Params{
-			{
-				Type: o.Type,
-			},
+			{Type: o.Type},
 			{Type: o.Type},
 			{Type: o.Type},
 			{Type: o.Type},

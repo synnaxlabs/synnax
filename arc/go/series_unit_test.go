@@ -239,8 +239,11 @@ var _ = Describe("Units of a series", func() {
 
 	DescribeTable("Should compare the values of two units before they wrap",
 		func(ctx SpecContext, kind, left, right string, order int) {
-			body := operands(kind, left, right) + "r := 0\n"
-			var expected []string
+			var (
+				body     strings.Builder
+				expected []string
+			)
+			body.WriteString(operands(kind, left, right) + "r := 0\n")
 			for i, op := range comparisons {
 				holds := []bool{
 					order > 0, order < 0, order >= 0, order <= 0, order == 0, order != 0,
@@ -249,9 +252,10 @@ var _ = Describe("Units of a series", func() {
 					bit := i*len(forms) + j
 					value := form[0] + " " + op + " " + form[1]
 					if j == 0 {
-						body += fmt.Sprintf("if %s { r = r + %d }\n", value, 1<<bit)
+						fmt.Fprintf(&body, "if %s { r = r + %d }\n", value, 1<<bit)
 					} else {
-						body += fmt.Sprintf(
+						fmt.Fprintf(
+							&body,
 							"s%d := %s\nif s%d[0] { r = r + %d }\n",
 							bit, value, bit, 1<<bit,
 						)
@@ -263,7 +267,7 @@ var _ = Describe("Units of a series", func() {
 			}
 			got := run(ctx, `
 			func check() {v i64} i64 {
-				`+body+`
+				`+body.String()+`
 				return r
 			}
 			x -> check() -> out`, telem.Int64T).Unmarshal[int64]()
@@ -360,7 +364,7 @@ var _ = Describe("Units of a series", func() {
 		Entry(nil, "i32", "7 ns", "%", "2000000000 d", 7),
 		Entry(nil, "i32", "-2147483648 h", "+", "1 ns", 1),
 		Entry(nil, "u32", "3 min", "/", "4000000000 ns", 45),
-		Entry(nil, "u32", "3 min", "%", "3906340864 ns", 308661120),
+		Entry(nil, "u32", "3 min", "%", "3906340864 ns", 308320256),
 		Entry(nil, "i64", "5 s", "/", "300 ms", 16),
 		Entry(nil, "i64", "5 s", "%", "300 ms", 200),
 	)

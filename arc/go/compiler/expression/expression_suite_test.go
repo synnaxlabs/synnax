@@ -180,13 +180,16 @@ func compileWithAnalyzerAndHint(
 		}
 	}
 	resolver := resolve.NewResolver()
-	helpers := []string{
+	orders := resolve.Orders()
+	helpers := make([]string, 0, 4+len(orders))
+	helpers = append(
+		helpers,
 		resolve.IndexFromName(types.I64()),
 		resolve.IndexFromName(types.U64()),
 		resolve.AbsName(types.I32()),
 		resolve.AbsName(types.I64()),
-	}
-	for _, o := range resolve.Orders() {
+	)
+	for _, o := range orders {
 		helpers = append(helpers, o.Name())
 	}
 	for i, name := range helpers {
