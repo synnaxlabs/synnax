@@ -84,6 +84,7 @@ protected:
         const auto calculations = ASSERT_NIL_P(
             this->client->arcs.calculations({ch.key})
         );
+        EXPECT_TRUE(calculations.omitted.empty());
         const ::arc::runtime::Config cfg{
             .retrieve_channels = [client = this->client](
                                      const std::vector<::arc::types::ChannelKey> &keys
@@ -122,13 +123,25 @@ TEST_F(CalculatorTest, WarnsOnceOfAUnitConversionThatStopsAtItsBounds) {
     auto calculator = this->load(
         calc,
         ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
-        ::arc::runtime::scheduler::noop_handler,
+        [](const ::arc::ir::Node &, const x::errors::Error &err) {
+            ADD_FAILURE() << err;
+        },
         [&warnings](const common::Warning &w) { warnings.push_back(w); }
     );
+    auto stamp = x::telem::Timestamp::now();
     const auto compute = [&](const std::int64_t minutes) {
-        x::telem::Frame frame(base.key, x::telem::Series(minutes));
+        constexpr std::uint32_t clock = 900;
+        x::telem::Series data(minutes);
+        data.clock = clock;
+        stamp = stamp + x::telem::SECOND;
+        x::telem::Series time(stamp);
+        time.clock = clock;
+        x::telem::Frame frame(1);
+        frame.emplace(base.key, std::move(data));
+        frame.emplace_time(x::telem::NO_GROUP, std::move(time));
         calculator.compute(frame);
-        return frame.at<std::int64_t>(calc.key, 0);
+        EXPECT_TRUE(frame.contains(calc.key));
+        return frame.contains(calc.key) ? frame.at<std::int64_t>(calc.key, 0) : 0;
     };
     EXPECT_EQ(compute(2), 120);
     // The first compute sends that nothing is wrong.

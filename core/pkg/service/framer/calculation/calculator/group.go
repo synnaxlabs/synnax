@@ -204,40 +204,48 @@ func (m *Member) reportNotes(ctx context.Context, report Report) {
 	m.save(ctx, report, st)
 }
 
+// withNotes returns st with the skips and the overflow of m. A success that has one of
+// them is a warning.
+func (m *Member) withNotes(st Status) Status {
+	if len(m.skips) == 0 && !m.overflowed {
+		return st
+	}
+	sentences := make([]string, len(m.skips), len(m.skips)+2)
+	for i, skip := range m.skips {
+		sentences[i] = fmt.Sprintf(
+			"%[1]s may have left out some samples of %[2]s (%[3]d), because their "+
+				"times did not arrive. The stored data is complete. Check the "+
+				"writer that gives the times of %[2]s.",
+			m.Channel().Name,
+			skip.Name,
+			skip.Key,
+		)
+	}
+	if m.overflowed {
+		sentences = append(sentences, fmt.Sprintf(
+			"A unit conversion in %s gave a value past the limit of its type, so it "+
+				"used the limit. Use a wider type, such as i64, or a larger unit.",
+			m.Channel().Name,
+		))
+	}
+	if st.Variant == status.VariantSuccess {
+		st.Variant = status.VariantWarning
+		st.Message = "A value does not fit in its unit"
+		if len(m.skips) > 0 {
+			st.Message = "Skipped samples of a channel"
+		}
+	} else {
+		sentences = slices.Insert(sentences, 0, st.Description)
+	}
+	st.Description = strings.Join(sentences, " ")
+	return st
+}
+
 // save reports st with the skips and the overflow of m, and returns true when report
 // saved it.
 func (m *Member) save(ctx context.Context, report Report, st Status) bool {
 	m.status = st
-	if len(m.skips) > 0 || m.overflowed {
-		sentences := make([]string, len(m.skips), len(m.skips)+2)
-		for i, skip := range m.skips {
-			sentences[i] = fmt.Sprintf(
-				"%[1]s may have left out some samples of %[2]s (%[3]d), because their "+
-					"times did not arrive. The stored data is complete. Check the "+
-					"writer that gives the times of %[2]s.",
-				m.Channel().Name,
-				skip.Name,
-				skip.Key,
-			)
-		}
-		if m.overflowed {
-			sentences = append(sentences, fmt.Sprintf(
-				"A unit conversion in %s gave a value past the limit of its type, so it "+
-					"used the limit. Use a wider type, such as i64, or a larger unit.",
-				m.Channel().Name,
-			))
-		}
-		if st.Variant == status.VariantSuccess {
-			st.Variant = status.VariantWarning
-			st.Message = "A value does not fit in its unit"
-			if len(m.skips) > 0 {
-				st.Message = "Skipped samples of a channel"
-			}
-		} else {
-			sentences = slices.Insert(sentences, 0, st.Description)
-		}
-		st.Description = strings.Join(sentences, " ")
-	}
+	st = m.withNotes(st)
 	if !report(ctx, m.Channel().Key(), m.Module().Calculation.Expression, st) {
 		return false
 	}

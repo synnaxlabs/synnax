@@ -1211,14 +1211,14 @@ TEST(SeriesModule, CalculationNullHandle) {
     Wat w;
     w.forward("unit_series_add_i8", "add", {"i32", "i32", "f64", "f64"}, "i32");
     w.forward("unit_element_add_i8", "element", {"i32", "i64", "f64", "f64"}, "i32");
-    w.forward("unit_element_radd_i8", "relement", {"i64", "i32", "f64", "f64"}, "i32");
+    w.forward("unit_element_radd_i8", "reversed", {"i64", "i32", "f64", "f64"}, "i32");
     Fixture f(w.str());
     const wasmtime::Val missing(int32_t{999});
     const wasmtime::Val scalar(int64_t{1});
     const wasmtime::Val factor(1.0);
     EXPECT_EQ(f.call("add", {missing, missing, factor, factor})[0].i32(), 0);
     EXPECT_EQ(f.call("element", {missing, scalar, factor, factor})[0].i32(), 0);
-    EXPECT_EQ(f.call("relement", {scalar, missing, factor, factor})[0].i32(), 0);
+    EXPECT_EQ(f.call("reversed", {scalar, missing, factor, factor})[0].i32(), 0);
 }
 
 /// @brief orders left against the series right, and returns the i8 result.

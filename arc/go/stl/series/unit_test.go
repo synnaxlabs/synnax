@@ -300,15 +300,19 @@ var _ = Describe("Units", func() {
 				telem.NewSeriesV[int64](), false),
 		)
 
-		It("Should calculate with a scalar on each side", func(ctx SpecContext) {
-			minutes := stored(telem.NewSeriesV[int8](1, 3))
+		It("Should calculate with a scalar on the right", func(ctx SpecContext) {
 			got, overflows := calculate(
-				ctx, "unit_element_sub_i8", minutes, testutil.I64(-10), 60, 1,
+				ctx, "unit_element_sub_i8",
+				stored(telem.NewSeriesV[int8](1, 3)), testutil.I64(-10), 60, 1,
 			)
 			Expect(got.Unmarshal[int8]()).To(Equal([]int8{70, 127}))
 			Expect(overflows).To(BeTrue())
-			got, overflows = calculate(
-				ctx, "unit_element_rsub_i8", testutil.I64(-10), minutes, 1, 60,
+		})
+
+		It("Should calculate with a scalar on the left", func(ctx SpecContext) {
+			got, overflows := calculate(
+				ctx, "unit_element_rsub_i8",
+				testutil.I64(-10), stored(telem.NewSeriesV[int8](1, 3)), 1, 60,
 			)
 			Expect(got.Unmarshal[int8]()).To(Equal([]int8{-70, -128}))
 			Expect(overflows).To(BeTrue())
