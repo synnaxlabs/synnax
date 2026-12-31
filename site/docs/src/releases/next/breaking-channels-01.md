@@ -17,11 +17,16 @@ topic: Channels
   that Arc uses must set the `handle` with `channels.dispatch`. See
   [change a handle](/reference/channels/rename-and-delete#change-a-handle).
 - The `retrieve_if_name_exists` option of `channels.create` is now `retrieve_if_exists`,
-  `retrieveIfExists` in TypeScript, and it matches the handle. The `name` filter, the
-  sort by `name`, and the cursor `name` of a channel retrieve are now `handle`.
-- In Python, `Frame.names` is now `Frame.handles`. In TypeScript, `Frame.names` and
-  `Frame.uniqueNames` are now `Frame.paths` and `Frame.uniquePaths`, the `colType` of a
-  frame keyed by text is `"path"`, and `channel.Name` is now `channel.Path`.
+  `retrieveIfExists` in TypeScript, and it matches the handle. The `name` filter of a
+  channel retrieve is now `handle`. A retrieve can sort by `handle` or by `name`, and a
+  channel with no name sorts by its handle. After a sort by `name`, give the cursor the
+  name of the last channel, or its handle when it has no name.
+- `Frame.names` is now `Frame.paths`. In TypeScript, `Frame.uniqueNames` is now
+  `Frame.uniquePaths`, the `colType` of a frame keyed by text is `"path"`, and
+  `channel.Name` is now `channel.Path`.
+- A frame that Python reads by key, its `to_df()` table, and a CSV or TDMS export now
+  name each channel by its path, such as `stand_a.pt_01`. A channel outside all folders
+  keeps its column.
 - A handle is unique in its folder, not in the whole Core, so two channels in different
   folders can have the same handle. A handle alone now finds only the channel at the top
   level, in Arc automations, calculated channels, and each Python and TypeScript call
