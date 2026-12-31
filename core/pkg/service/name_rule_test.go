@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -74,6 +73,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/service/websocket/server"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -224,19 +224,6 @@ var written = map[resource.Type]func(
 	tx gorp.Tx,
 	name string,
 ) error{
-	resource.TypeArcFolder: func(
-		ctx context.Context, l *service.Layer, tx gorp.Tx, name string,
-	) error {
-		var root folder.Folder
-		if err := l.Arc.NewFolderRetrieve().
-			Where(folder.MatchNested(false)).
-			Entry(&root).
-			Exec(ctx, tx); err != nil {
-			return err
-		}
-		return l.Arc.NewWriter(tx).
-			CreateFolder(ctx, &folder.Folder{Name: name}, root.Key)
-	},
 	resource.TypeChannel: func(
 		ctx context.Context, l *service.Layer, tx gorp.Tx, name string,
 	) error {
@@ -248,13 +235,17 @@ var written = map[resource.Type]func(
 		ctx context.Context, l *service.Layer, tx gorp.Tx, name string,
 	) error {
 		return l.Task.NewWriter(tx).Create(ctx, &task.Task{
-			Key: uuid.New(), Name: name, Type: "labjack_read",
+			Key:    uuid.New(),
+			Name:   name,
+			Type:   "modbus_write",
+			Config: msgpack.EncodedJSON{"channels": []any{}},
 		})
 	},
 }
 
-// unruled holds the reason why each other resource type has no name rule.
+// unruled holds the reason why this spec does not check each other resource type.
 var unruled = map[resource.Type]string{
+	resource.TypeArcFolder:     "its name must be an identifier, which is stricter",
 	resource.TypeCalculation:   "it takes the name of its channel",
 	resource.TypeCommit:        "it has a message and no name",
 	resource.TypeGitRemote:     "it has a URL and no name",
@@ -302,19 +293,19 @@ func entriesOf[T any](records map[resource.Type]T) []TableEntry {
 	})
 }
 
-// expectNameRule checks that create refuses each name that breaks the rule, and takes
-// one that follows it. Other required fields can be empty, so only an error at the path
-// of the name counts, and not one at a path such as resource_name.
-func expectNameRule(create func(name string) error) {
+// atName matches an error at the path of the name, and not at one such as
+// resource_name.
+var atName = MatchRegexp(`\bname: `)
+
+// expectRefusals checks that create refuses each name that breaks the rule.
+func expectRefusals(create func(name string) error) {
 	GinkgoHelper()
-	atName := MatchRegexp(`\bname: `)
 	for _, name := range []string{"", "  ", " Tank", "Tank ", "Tank\t"} {
 		Expect(create(name)).To(
 			SatisfyAll(MatchError(validate.ErrValidation), MatchError(atName)),
 			"%q", name,
 		)
 	}
-	Expect(fmt.Sprint(create("Tank"))).ToNot(atName)
 }
 
 var _ = Describe("Name rule", func() {
@@ -333,7 +324,9 @@ var _ = Describe("Name rule", func() {
 
 	DescribeTable("Should hold in the schema of the type",
 		func(record func(name string) validated) {
-			expectNameRule(func(name string) error { return record(name).Validate() })
+			expectRefusals(func(name string) error { return record(name).Validate() })
+			// Other required fields are empty, so the record itself can be invalid.
+			Expect(fmt.Sprint(record("Tank").Validate())).ToNot(atName)
 		},
 		entriesOf(named),
 	)
@@ -346,7 +339,8 @@ var _ = Describe("Name rule", func() {
 			n := testutil.NewNode(ctx)
 			l := MustOpenContext(layer.Open(ctx, n))
 			tx := DeferClose(n.DB.OpenTx())
-			expectNameRule(func(name string) error { return create(ctx, l, tx, name) })
+			expectRefusals(func(name string) error { return create(ctx, l, tx, name) })
+			Expect(create(ctx, l, tx, "Tank")).To(Succeed())
 		},
 		entriesOf(written),
 	)
