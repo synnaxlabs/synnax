@@ -253,7 +253,7 @@ var (
 )
 
 // Named returns both devices, since a refusal gives their names, and the channels of
-// the request.
+// Changes. An error or a result gives nothing about a channel that only Disable names.
 func (r ReplaceRequest) Named() []resource.ID {
 	return append(
 		lo.Map(r.Changes, func(c move.Change, _ int) resource.ID {

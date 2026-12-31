@@ -127,7 +127,7 @@ func clone[M ~map[string]any](m M) (M, error) {
 
 // entry is a config entry that moves.
 type entry struct {
-	// change is the index of its Change, or -1 for an entry that swaps.
+	// change is the index of its Change, or -1 for an entry that no Change names.
 	change int
 	// task and key name the entry. A move to another task changes them.
 	task task.Key
@@ -156,7 +156,7 @@ func failAt(change int, err error, field string) error {
 	return validate.PathedError(err, "changes", strconv.Itoa(change), field)
 }
 
-// mover holds what one Writer.Apply reads.
+// mover holds what one call of Writer.Apply or Writer.Refit reads.
 type mover struct {
 	Writer
 	// tasks caches the tasks until a move changes them.

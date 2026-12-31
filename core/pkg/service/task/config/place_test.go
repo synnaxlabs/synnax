@@ -214,6 +214,16 @@ var _ = Describe("Placement", func() {
 	})
 })
 
+var _ = Describe("NoAddress", func() {
+	It("Should return a validation error that ErrNoAddress matches", func() {
+		Expect(config.NoAddress("a %s reads no thermocouples", "T4")).To(SatisfyAll(
+			MatchError(config.ErrNoAddress),
+			MatchError(validate.ErrValidation),
+			MatchError("a T4 reads no thermocouples"),
+		))
+	})
+})
+
 var _ = Describe("NewTextPlacement", func() {
 	type point struct{ entry, address string }
 	place := func(
