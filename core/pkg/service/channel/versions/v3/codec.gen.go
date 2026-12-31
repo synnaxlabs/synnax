@@ -287,6 +287,12 @@ func (wv Where) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if wv.Global != nil {
+		w.Bool(true)
+		w.Bool(*wv.Global)
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -545,6 +551,19 @@ func (wv *Where) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv bool
+			if hv, err = r.Bool(); err != nil {
+				return err
+			}
+			wv.Global = &hv
 		}
 	}
 	return nil

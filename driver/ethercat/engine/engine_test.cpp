@@ -4462,7 +4462,7 @@ TEST_F(EngineTest, ConfigureRefusesASlaveThatIsNotOnTheBus) {
     gone.serial = 9;
     const auto err = this->engine->configure(gone, standalone);
     ASSERT_OCCURRED_AS(err, errors::SLAVE_CONFIG_ERROR);
-    EXPECT_EQ(err.data(), "Slave0 is not on eth0. Check its power and cabling.");
+    EXPECT_EQ(err.data(), "Module Slave0 is not on eth0. Check its power and cabling.");
     EXPECT_EQ(this->master->call_count("write"), 0);
 }
 

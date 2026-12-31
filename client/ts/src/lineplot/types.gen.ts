@@ -205,7 +205,7 @@ const ruleZSchema = z.object({
 });
 type RuleZSchema = typeof ruleZSchema;
 export interface RuleZ extends RuleZSchema {}
-/** Rule is a horizontal or vertical annotation line drawn over the plot. */
+/** Rule is a horizontal or vertical line drawn over the plot. */
 export const ruleZ: RuleZ = ruleZSchema;
 export interface Rule extends z.infer<typeof ruleZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
@@ -438,7 +438,7 @@ const linePlotZSchema = z.object({
    * y-channel across every range the plot shows.
    */
   lines: lineZ.array().default(() => []),
-  /** rules holds annotation rules drawn over the plot. */
+  /** rules holds the rules drawn over the plot. */
   rules: ruleZ.array().default(() => []),
   /** group is the group the line plot sits in, if any. */
   group: group.keyZ.optional(),
