@@ -588,10 +588,10 @@ var _ = Describe("ImEx", func() {
 			Expect(svc.Decode(ctx, env)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(fmt.Sprintf(
-					"enumeration_version: enumeration version %d is newer than this "+
-						"Core supports (latest: %d): validation error",
-					newer,
+					"enumeration_version: this Core supports enumerations up to "+
+						"version %d, and the file has version %d: validation error",
 					enumerationversions.Latest,
+					newer,
 				)),
 			))
 		})

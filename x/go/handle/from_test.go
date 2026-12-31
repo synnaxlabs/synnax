@@ -64,7 +64,7 @@ var _ = Describe("Check", func() {
 		func(h handle.Handle) {
 			Expect(handle.Check(h)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("%s is a reserved word", h)),
+				MatchError(ContainSubstring("%q is a reserved word", h)),
 			))
 		},
 		Entry("the file of a folder", handle.Handle("folder")),

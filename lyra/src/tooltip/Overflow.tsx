@@ -19,8 +19,12 @@ const FADE_CLASS = CSS.BM("text", "overflow", "fade");
 const CLAMP_CLASS = CSS.BM("text", "line-clamp");
 const CUT_SELECTOR = `.${FADE_CLASS}, .${CLAMP_CLASS}`;
 
-// A clamped label wraps, so only its height shows a cut.
-const isCut = (el: HTMLElement): boolean =>
+/**
+ * @returns whether a label with a fade or a line clamp is cut. A label under edit never
+ * is.
+ */
+export const isCut = (el: HTMLElement): boolean =>
+  // A clamped label wraps, so only its height shows a cut.
   !el.isContentEditable &&
   (el.classList.contains(CLAMP_CLASS)
     ? el.scrollHeight > el.clientHeight

@@ -203,9 +203,10 @@ func decodeEnumerations(
 	if len(c.Enumerations) > 0 && c.EnumerationVersion > ladder.Latest {
 		return nil, validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
-			"enumeration version %d is newer than this Core supports (latest: %d)",
-			c.EnumerationVersion,
+			"this Core supports enumerations up to version %d, and the file has "+
+				"version %d",
 			ladder.Latest,
+			c.EnumerationVersion,
 		), "enumeration_version")
 	}
 	out := make([]enumeration.Enumeration, len(c.Enumerations))

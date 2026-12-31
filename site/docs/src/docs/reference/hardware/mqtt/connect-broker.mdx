@@ -70,7 +70,7 @@ import synnax as sy
 from synnax import mqtt
 from x import net
 
-rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION, one=True)
+rack = client.racks.retrieve_embedded(sy.mqtt.INTEGRATION)
 broker = client.mqtt.brokers.create(
     mqtt.broker.Broker(
         name="Plant broker",
@@ -87,7 +87,7 @@ status shows the result.
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1" });
+const rack = await client.racks.retrieveEmbedded("mqtt");
 const broker = await client.mqtt.brokers.create({
   name: "Plant broker",
   rack: rack.key,
