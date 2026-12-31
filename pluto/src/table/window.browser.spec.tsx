@@ -24,6 +24,7 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -116,6 +117,7 @@ const setup = async ({
     additionalRegistry: {
       ...aetherTable.REGISTRY,
       ...button.REGISTRY,
+      ...setpoint.REGISTRY,
       ...value.REGISTRY,
       ...bandStrip.REGISTRY,
     },
@@ -460,6 +462,19 @@ describe("Table window", () => {
     const { left, top } = cellAt(50, 50)!.getBoundingClientRect();
     const first = cellAt(0, 0)!.getBoundingClientRect();
     expect([left - first.left, top - first.top]).toEqual([50 * WIDTH, 50 * HEIGHT]);
+  });
+
+  it("should keep the height of a row with a large setpoint out of view", async () => {
+    const config = table.cellConfigZ.parse({ variant: "setpoint", level: "h1" });
+    await setup({ configs: { [cellKey(50, 50)]: config } });
+    const cell = cellAt(50, 50)!;
+    expect(cellAt(49, 50)).toBeNull();
+    const { top, bottom, height } = cell.getBoundingClientRect();
+    expect(height).toBe(HEIGHT);
+    expect(cell.closest("tr")!.getBoundingClientRect().height).toBe(HEIGHT);
+    const field = cell.querySelector(".pluto-command-field__control")!;
+    expect(field.getBoundingClientRect().top).toBeGreaterThan(top);
+    expect(field.getBoundingClientRect().bottom).toBeLessThan(bottom);
   });
 
   it.each<[string, boolean, object, boolean]>([
@@ -893,19 +908,18 @@ describe("Table window", () => {
     it("should merge and split cells that go past the view", async () => {
       const { key, view } = await setup();
       await userEvent.click(cellAt(1, 1)!);
-      await userEvent.keyboard(
-        "{Control>}{Shift>}{ArrowRight}{ArrowDown}{/Shift}{/Control}",
-      );
-      await expect.poll(() => cellAt(59, 59)).not.toBeNull();
+      view.scrollTo(16 * WIDTH, 16 * HEIGHT);
+      await expect.poll(() => cellAt(19, 19)).not.toBeNull();
+      await userEvent.click(cellAt(19, 19)!, { modifiers: ["Shift"] });
       await press("m");
       await expect
         .poll(() => contentAt(view, "c1-1"))
-        .toMatchObject({ width: 59 * WIDTH, height: 59 * HEIGHT });
+        .toMatchObject({ width: 19 * WIDTH, height: 19 * HEIGHT });
       expect(cells().length).toBeLessThan(400);
-      expect(shownAt(view, 300, 300)).toBe("c1-1");
-      expect((await textsOf(key))[59][59]).toBe("");
+      expect(shownAt(view, 100, 100)).toBe("c1-1");
+      expect((await textsOf(key))[19][19]).toBe("");
       await press("{Shift>}m{/Shift}");
-      await expect.poll(() => shownAt(view, 300, 300)).not.toBe("c1-1");
+      await expect.poll(() => shownAt(view, 100, 100)).not.toBe("c1-1");
       await expect.poll(async () => await mergeOf(key, 1, 1)).toBeUndefined();
       expect(cells().length).toBeLessThan(400);
     });
