@@ -784,6 +784,13 @@ describe("MQTT Write form", () => {
       fireEvent.click(await screen.findByText("Duplicate"));
       await awaitCommands(command, { type: "create", name: "tank." });
     });
+
+    it("should be that of the last tag for an added one", async () => {
+      const command: mqtt.WriteCommand = { type: "create", name: "tank.set" };
+      const { awaitCommands } = await renderCommand(command);
+      await addTag();
+      await awaitCommands(command, { type: "create", name: "tank." });
+    });
   });
 
   describe("binding the fields of a plain target", () => {

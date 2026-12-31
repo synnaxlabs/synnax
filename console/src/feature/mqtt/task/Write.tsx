@@ -354,6 +354,17 @@ const Targets = ({
       path: plainPath(target.key).message,
     };
   };
+  /** @returns added on a new command channel in the folder of that of copied. */
+  const inFolderOf = (
+    added: SparkplugWriteTarget,
+    copied?: WriteTarget,
+  ): SparkplugWriteTarget => {
+    const { name } = inheritFolder(
+      { channel: 0, name: "" },
+      copied?.type === "sparkplug" ? channelOf(copied.command) : undefined,
+    );
+    return { ...added, command: createCommand(name) };
+  };
   const duplicate = (target: WriteTarget): WriteTarget => {
     if (target.type === "plain")
       return {
@@ -361,8 +372,7 @@ const Targets = ({
         key: id.create(),
         message: ICD.Write.unbind(target.message),
       };
-    const { name } = inheritFolder({ channel: 0, name: "" }, channelOf(target.command));
-    return { ...target, key: id.create(), command: createCommand(name) };
+    return inFolderOf({ ...target, key: id.create() }, target);
   };
   const targetMove = (key: string): ICD.Move => {
     const path = deep.variant(root.config.targets[key], "type", "sparkplug").command;
@@ -442,8 +452,9 @@ const Targets = ({
         const message = await ICD.Write.reuse({ client, formats, fit, fields });
         writes.set(d, { icd: fit.icd, message });
       }
+    const copied = Task.channelToCopy(list.value(), selected[0]);
     const created = additions.map((a): PlainWriteTarget | SparkplugWriteTarget => {
-      if (!isDraft(a)) return a;
+      if (!isDraft(a)) return inFolderOf(a, copied);
       const write = writes.get(a);
       if (write == null) throw new Error(`No write was made for ${a.topic}`);
       return createPlainTarget(a.topic, write.icd, write.message);
