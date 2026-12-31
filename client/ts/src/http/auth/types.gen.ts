@@ -100,7 +100,7 @@ type DigestAuthZSchema = typeof digestAuthZSchema;
 export interface DigestAuthZ extends DigestAuthZSchema {}
 /**
  * DigestAuth proves a user name and password with HTTP Digest authentication (RFC
- * 7616). The server chooses MD5 or SHA-256.
+ * 7616). The server chooses MD5, SHA-256, or SHA-512/256, each also in its -sess form.
  */
 export const digestAuthZ: DigestAuthZ = digestAuthZSchema;
 export interface DigestAuth extends z.infer<typeof digestAuthZ> {}

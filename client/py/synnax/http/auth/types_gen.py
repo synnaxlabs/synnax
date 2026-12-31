@@ -58,7 +58,7 @@ class APIKeyQueryParamAuth(BaseModel):
 
 class DigestAuth(BaseModel):
     """Proves a user name and password with HTTP Digest authentication (RFC 7616). The
-    server chooses MD5 or SHA-256.
+    server chooses MD5, SHA-256, or SHA-512/256, each also in its -sess form.
     """
 
     type: Literal["digest"] = "digest"

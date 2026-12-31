@@ -121,7 +121,8 @@ struct APIKeyQueryParamAuth {
 };
 
 /// @brief DigestAuth proves a user name and password with HTTP Digest authentication
-/// (RFC 7616). The server chooses MD5 or SHA-256.
+/// (RFC 7616). The server chooses MD5, SHA-256, or SHA-512/256, each also in its -sess
+/// form.
 struct DigestAuth {
     std::string type = "digest";
     /// @brief username is the user name to authenticate with.
