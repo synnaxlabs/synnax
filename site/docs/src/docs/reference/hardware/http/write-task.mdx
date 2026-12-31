@@ -291,10 +291,10 @@ request, and the status code and the response body if the server answered. The t
 drops the later commands of that endpoint in the same write. The other endpoints still
 send their commands.
 
-- **No answer, a connection closed with no reply, a reset connection over HTTP, or 408,
-  425, 429, or a 5xx code other than 501 and 505** -> the task keeps running and shows
-  **Retrying command**, or **Dropped command** when it cannot send the command again.
-  See the next items.
+- **No answer, a connection closed before the end of the reply, a reset connection over
+  HTTP, or 408, 425, 429, or a 5xx code other than 501 and 505** -> the task keeps
+  running and shows **Retrying command**, or **Dropped command** when it cannot send the
+  command again. See the next items.
 - **A reset connection over HTTPS, or other codes, such as a 4xx code, 501, or 505** ->
   the task stops after the other endpoints send their commands. When a retry gets such a
   failure, the task shows the error and stops at the next command or at a stop.
