@@ -407,20 +407,20 @@ func (s *Service) channelChanges(
 			rounded = rounded || read && c.Moves() && c.Retypes(base.Units)
 		}
 	}
-	if corrected {
-		program, err := s.changesOf(ctx, base.Key, view)
-		return append(found, program.Changes...), err
-	}
 	// A program that keeps its units compiles to the same code, unless a channel now
 	// gives it another data type.
-	if !retyped {
-		return found, nil
+	var changed []channel.ProgramChange
+	if corrected {
+		var program channel.AffectedProgram
+		program, err = s.changesOf(ctx, base.Key, view)
+		changed = program.Changes
+	} else if retyped {
+		changed, err = s.refusals(ctx, base.Key, view)
 	}
-	refused, err := s.refusals(ctx, base.Key, view)
 	if err != nil {
 		return nil, err
 	}
-	found = append(found, refused...)
+	found = append(found, changed...)
 	if rounded && len(found) == 0 && a.Type() == TypeAutomation {
 		found = []channel.ProgramChange{{Message: decimalsChange}}
 	}
