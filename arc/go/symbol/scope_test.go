@@ -88,8 +88,8 @@ var _ = Describe("Scope", func() {
 			Expect(MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](
 				resolveErr(bCtx, child, "pressur"),
 			)).GetHint()).To(Equal(
-				`no channel has the name "pressur". open it in the editor to see ` +
-					`similar names`,
+				`no channel has the path "pressur". open it in the editor to see ` +
+					`similar paths`,
 			))
 		})
 

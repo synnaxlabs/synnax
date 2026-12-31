@@ -289,7 +289,7 @@ var _ = Describe("Text holder", func() {
 			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).
-					Rename(ctx, ch.Key(), channeltestutil.UniqueChannelName(), false)
+					ChangeHandle(ctx, ch.Key(), channeltestutil.UniqueChannelName(), false)
 			})).To(Succeed())
 			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 		})

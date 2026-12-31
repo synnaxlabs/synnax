@@ -124,7 +124,7 @@ func isUndefined(err error) bool {
 // names in scope ("did you mean ...?"), or the import that a module name needs. When
 // the root hides channel names, the hint names no channel, path, or folder that the
 // text does not write: it says that channels in folders have a bare name, quotes a path
-// as the text spells it, or says that only channels have similar names, which the
+// as the text spells it, or says that only channels have similar paths, which the
 // editor shows.
 func (e *UndefinedSymbolError) GetHint() string {
 	if e.keyword {
@@ -173,9 +173,9 @@ func (e *UndefinedSymbolError) didYouMean(symbols []*Symbol) string {
 	return fmt.Sprintf("did you mean: %s?", strings.Join(names, ", "))
 }
 
-// hiddenHint returns the hint of a root that hides channel names: the similar names
+// hiddenHint returns the hint of a root that hides channel paths: the similar paths
 // that are not channels, the quoted form of a path that the text spells, or else a
-// pointer to the editor when a channel has a similar name.
+// pointer to the editor when a channel has a similar path.
 func (e *UndefinedSymbolError) hiddenHint() string {
 	if !e.channel {
 		similar := e.scope.suggestSimilar(e.ctx, e.Name, 2, isNotChannel)
@@ -191,7 +191,7 @@ func (e *UndefinedSymbolError) hiddenHint() string {
 		return parser.QuoteHint(written)
 	}
 	return fmt.Sprintf(
-		"no channel has the name %q. open it in the editor to see similar names",
+		"no channel has the path %q. open it in the editor to see similar paths",
 		e.Name,
 	)
 }
@@ -228,7 +228,7 @@ func (e *UndefinedSymbolError) holderHint(hidden bool) string {
 		}
 		if hidden {
 			return fmt.Sprintf(
-				"channels in folders have the name %q. read one by its path",
+				"channels in folders have the handle %q. read one by its path",
 				e.Name,
 			)
 		}

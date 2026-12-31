@@ -76,7 +76,7 @@ func (s TextSite) Report(holder string) (message, description string) {
 	case DashMinus:
 		return "Read a name with a dash as a subtraction", fmt.Sprintf(
 			"%s holds %q, first at %s. The upgrade read it as the subtraction %s, "+
-				"although a channel has that name. To use the channel, write %s there, "+
+				"although a channel has that handle. To use the channel, write %s there, "+
 				"or its path when the channel is in a folder.",
 			where, s.Name, at, spaced, parser.QuotePath(s.Name),
 		)

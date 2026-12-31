@@ -271,7 +271,7 @@ func compileText(folders []string, texts ...OmegaMatcher) OmegaMatcher {
 // the bare name name, which only channels in folders hold.
 func storedHint(name string, folders ...string) OmegaMatcher {
 	return compileText(folders, ContainSubstring(fmt.Sprintf(
-		"channels in folders have the name %q. read one by its path",
+		"channels in folders have the handle %q. read one by its path",
 		name,
 	)))
 }

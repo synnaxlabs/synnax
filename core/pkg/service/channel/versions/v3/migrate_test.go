@@ -184,10 +184,10 @@ var _ = Describe("Migrations", func() {
 				from, reason,
 			)).To(Succeed())
 			migrate(ctx)
-			ch := &v3.Channel{}
+			var ch *v3.Channel
 			Expect(gorp.NewRetrieve[v3.Key, *v3.Channel]().
 				Where(gorp.MatchKeys[v3.Key, *v3.Channel](key)).
-				Entry(ch).Exec(ctx, db)).To(Succeed())
+				Entry(&ch).Exec(ctx, db)).To(Succeed())
 			return *ch
 		}
 

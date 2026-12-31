@@ -183,7 +183,7 @@ describe("a fill of a table", () => {
   });
 
   describe("a channel that it cannot tell", () => {
-    it("should stay empty when no channel has the name", () => {
+    it("should stay empty when no channel has the path", () => {
       const last = HEATERS[5];
       const plan = fill(tableOf([[readout(last)], [text()]]), ["a1"], 1);
       expect(shown(plan)[1]).toEqual(["none"]);

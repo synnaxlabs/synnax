@@ -246,7 +246,7 @@ var _ = Describe("Request", func() {
 					if renames {
 						x.Handle = UniqueChannelName()
 						if err := svcs.Channel.NewWriter(tx).
-							Rename(ctx, x.Key(), x.Handle, false); err != nil {
+							ChangeHandle(ctx, x.Key(), x.Handle, false); err != nil {
 							return err
 						}
 					}

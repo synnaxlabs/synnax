@@ -411,7 +411,7 @@ var _ = Describe("Links", Ordered, func() {
 				To(Equal(root.Key()))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					Rename(ctx, root.Key(), UniqueChannelName(), false)
+					ChangeHandle(ctx, root.Key(), UniqueChannelName(), false)
 			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

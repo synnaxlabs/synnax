@@ -370,28 +370,28 @@ var _ = Describe("Symbol Suggestions", func() {
 				"a bare name that channels in folders have",
 				"pressure",
 				[]string{"rig.pressure", "Stand A.pressure", "pressures"},
-				`channels in folders have the name "pressure". read one by its path`,
+				`channels in folders have the handle "pressure". read one by its path`,
 			),
 			Entry(
 				"a similar channel",
 				"pressur",
 				[]string{"pressure"},
-				`no channel has the name "pressur". open it in the editor to see `+
-					`similar names`,
+				`no channel has the path "pressur". open it in the editor to see `+
+					`similar paths`,
 			),
 			Entry(
 				"a similar path",
 				"stand.pressur",
 				[]string{"stand.pressure"},
-				`no channel has the name "stand.pressur". open it in the editor to `+
-					`see similar names`,
+				`no channel has the path "stand.pressur". open it in the editor to `+
+					`see similar paths`,
 			),
 			Entry(
 				"a similar path with a space",
 				"Stand A.pressur",
 				[]string{"Stand A.pressure"},
-				`no channel has the name "Stand A.pressur". open it in the editor to `+
-					`see similar names`,
+				`no channel has the path "Stand A.pressur". open it in the editor to `+
+					`see similar paths`,
 			),
 			Entry("no similar channel", "pressur", []string{"temperature"}, ""),
 		)

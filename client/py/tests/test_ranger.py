@@ -702,7 +702,7 @@ class TestRangeClient:
             assert counter.count == 2
 
         def test_channel_not_found(self, rng: sy.Range) -> None:
-            """Should raise NotFoundError when no channel has the name"""
+            """Should raise NotFoundError when no channel has the path"""
             with pytest.raises(
                 sy.NotFoundError, match="Channel matching not_found not found"
             ):

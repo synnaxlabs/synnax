@@ -572,14 +572,14 @@ var _ = Describe("Channel names", func() {
 	) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).
-				Rename(ctx, ch.Key(), "new_root_ch_3", false)
+				ChangeHandle(ctx, ch.Key(), "new_root_ch_3", false)
 		})).
 			To(Succeed())
 		Expect(compileRead(ctx, "names_new", "new_root_ch_3")).To(Succeed())
 		Expect(compileRead(ctx, "names_old", "new_root_ch")).To(MatchError(SatisfyAll(
 			ContainSubstring("undefined symbol: new_root_ch\n"),
-			ContainSubstring(`no channel has the name "new_root_ch". open it in the `+
-				`editor to see similar names`),
+			ContainSubstring(`no channel has the path "new_root_ch". open it in the `+
+				`editor to see similar paths`),
 			Not(ContainSubstring("new_root_ch_3")),
 		)))
 	})

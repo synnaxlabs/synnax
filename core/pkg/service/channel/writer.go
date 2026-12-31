@@ -533,9 +533,8 @@ func (w Writer) ChangeHandle(
 }
 
 // create orchestrates channel creation: it fills and checks handles, resolves existing
-// channels,
-// allocates keys through the distribution allocator, and writes the rich channel
-// records to the table.
+// channels, allocates keys through the distribution allocator, and writes the rich
+// channel records to the table.
 func (w Writer) create(
 	ctx context.Context,
 	channels []Channel,

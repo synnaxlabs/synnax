@@ -71,8 +71,8 @@ var _ = Describe("Staged index facts", func() {
 		storeV062(ctx, index, data)
 		write(ctx, index, data, telem.SecondTS)
 		want := map[channel.Key]channel.IndexFact{
-			index: {Key: index, Name: "daq_time", Index: index, IsIndex: true},
-			data:  {Key: data, Name: "ai_0", Index: index},
+			index: {Key: index, Handle: "daq_time", Index: index, IsIndex: true},
+			data:  {Key: data, Handle: "ai_0", Index: index},
 		}
 		cfg, _ := serviceConfig(ctx, n, n.DB)
 		// The first start stops after the channel table migrated.

@@ -44,7 +44,7 @@ func noFolder(folders []string, texts ...OmegaMatcher) OmegaMatcher {
 // folders hold.
 func hintText(name string) OmegaMatcher {
 	return ContainSubstring(fmt.Sprintf(
-		"channels in folders have the name %q. read one by its path",
+		"channels in folders have the handle %q. read one by its path",
 		name,
 	))
 }
@@ -178,7 +178,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 		})
 
 		It("Should refuse to create a calculation of a bare name that no channel "+
-			"holds, with the similar names hint and no similar name", func(
+			"holds, with the similar paths hint and no similar path", func(
 			ctx SpecContext,
 		) {
 			name := "st_" + strings.ToLower(rand.Text())
@@ -187,8 +187,8 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 			Expect(calcs.Create(ctx, calc(output, "return "+name+" + 1"))).Error().
 				To(MatchError(SatisfyAll(
 					ContainSubstring(fmt.Sprintf(
-						"no channel has the name %q. open it in the editor to see "+
-							"similar names",
+						"no channel has the path %q. open it in the editor to see "+
+							"similar paths",
 						name,
 					)),
 					Not(ContainSubstring(name+"_2")),
@@ -204,7 +204,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 					ContainSubstring(name),
 					Not(ContainSubstring("did you mean")),
 					Not(ContainSubstring("channels in folders")),
-					Not(ContainSubstring("no channel has the name")),
+					Not(ContainSubstring("no channel has the path")),
 					Not(ContainSubstring("open it in the editor")),
 				)))
 		})

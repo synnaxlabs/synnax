@@ -1265,7 +1265,7 @@ var _ = Describe("Change channels", func() {
 				GinkgoHelper()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Channel.NewWriter(tx).
-						Rename(ctx, witness.Key(), UniqueChannelName(), false)
+						ChangeHandle(ctx, witness.Key(), UniqueChannelName(), false)
 				})).To(Succeed())
 			}
 			// through receives up to a rename of witness, and returns the batches

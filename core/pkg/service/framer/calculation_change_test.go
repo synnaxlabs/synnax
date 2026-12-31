@@ -132,7 +132,7 @@ var _ = Describe("Calculations while others change", func() {
 				{Handle: "one_idle", Expression: "one + idle"},
 			} {
 				c.Expression = "return " + c.Expression
-				e.calculations[c.Name] = MustSucceed(e.creator.Create(ctx, c))
+				e.calculations[c.Handle] = MustSucceed(e.creator.Create(ctx, c))
 			}
 			// Sample k, from 1, is at second k. Its value is k in one and 10k in two.
 			want := map[string]func(k float64) float64{

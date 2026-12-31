@@ -226,8 +226,10 @@ var _ = Describe("ImEx paths", func() {
 		Expect(b.Reads).To(BeEmpty())
 		Expect(b.Writes).To(BeEmpty())
 		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(SatisfyAll(
-			ContainSubstring(`channels in folders have the name "`+name+`". read one `+
-				`by its path`),
+			ContainSubstring(
+				`channels in folders have the handle "`+name+`". read one `+
+					`by its path`,
+			),
 			Not(ContainSubstring(first)),
 			Not(ContainSubstring(second)),
 		)))

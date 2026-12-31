@@ -236,7 +236,7 @@ stand.trig -> f()
 				Expect(hint(ctx, path, source)).To(SatisfyAll(
 					ContainSubstring("note: to name a channel, write "+quoted),
 					Not(ContainSubstring(absent)),
-					Not(ContainSubstring(`no channel has the name "q.pt_01"`)),
+					Not(ContainSubstring(`no channel has the path "q.pt_01"`)),
 				))
 			},
 			Entry(
@@ -267,8 +267,8 @@ stand.trig -> f()
 			func(ctx SpecContext, path, written, stored string) {
 				source := "func f() f64 {\n    return " + written + "\n}"
 				Expect(hint(ctx, path, source)).To(SatisfyAll(
-					ContainSubstring(`no channel has the name "q.pt_01". open it in `+
-						`the editor to see similar names`),
+					ContainSubstring(`no channel has the path "q.pt_01". open it in `+
+						`the editor to see similar paths`),
 					Not(ContainSubstring(stored)),
 					Not(ContainSubstring("folder")),
 				))
