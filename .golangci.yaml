@@ -233,8 +233,9 @@ linters:
         type: "module"
         description: >
           Enforces goroutine leak checks in Ginkgo suites: every suite must register
-          ShouldNotLeakGoroutinesPerSpec, and every BeforeSuite/BeforeAll must call
-          ShouldNotLeakGoroutines first.
+          ShouldNotLeakGoroutinesPerSpec at package scope, and every BeforeSuite and
+          BeforeAll must call ShouldNotLeakGoroutines first. Also reports a check in any
+          other place, except ShouldNotLeakGoroutines at the start of a BeforeEach.
       suiteconfig:
         type: "module"
         description: >

@@ -317,6 +317,9 @@ Every `*_suite_test.go` must call the leak checkers from
 - `ShouldNotLeakGoroutines()` as the first statement of every `BeforeSuite` and
   `BeforeAll`, so the snapshot is taken before the node creates its fixtures.
 
+The linter also reports a check in any other place, except `ShouldNotLeakGoroutines()`
+as the first statement of a `BeforeEach`.
+
 ```go
 func TestChannel(t *testing.T) {
 	RegisterFailHandler(Fail)
