@@ -148,32 +148,23 @@ describe("Core List", () => {
     expect(await screen.findByText("Reload Console")).toBeTruthy();
   });
 
-  // The link names the cluster, not the record, so it opens on a machine whose own
-  // record for that cluster carries a different key.
-  it("should copy a link to the Core's cluster from the context menu", async () => {
+  it("should copy a link to the Core from the context menu", async () => {
     const writeText = stubClipboardWriteText();
     await renderList([ALPHA], ALPHA);
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Copy link"));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText.mock.calls[0][0]).toBe(Link.create("cluster-alpha"));
+    expect(writeText.mock.calls[0][0]).toBe(Link.create(ALPHA));
   });
 
-  it("should copy no link and report it for a Core that has never connected", async () => {
+  it("should copy a link to a Core that has never connected", async () => {
     const writeText = stubClipboardWriteText();
-    const statuses = await renderListWithStatuses([BRAVO], BRAVO);
+    await renderList([BRAVO], BRAVO);
     fireEvent.contextMenu(await screen.findByText("Bravo"));
     fireEvent.click(await screen.findByText("Copy link"));
     await waitFor(() =>
-      expect(statuses()).toContainEqual(
-        expect.objectContaining({
-          variant: "error",
-          name: "Bravo",
-          message: "Failed to copy link",
-        }),
-      ),
+      expect(writeText).toHaveBeenCalledWith(`http://${BRAVO.host}:9099/`),
     );
-    expect(writeText).not.toHaveBeenCalled();
   });
 
   it("should put the host of an IPv6 Core in brackets", async () => {

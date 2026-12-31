@@ -12,7 +12,11 @@ import "@/table/Table.css";
 import { type channel, DataType, type Synnax, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
+import {
+  createRenderCounter,
+  preloadMath,
+  settleMath,
+} from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, id, scale, scheduler, TimeSpan, xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen } from "@testing-library/react";
@@ -382,6 +386,7 @@ describe("Cell.Button", () => {
 });
 
 describe("Cell.Setpoint", () => {
+  preloadMath();
   const SETPOINT = { variant: "setpoint", stateChannel: STATE, units: "psi" } as const;
 
   it("should hold the last commanded number", async () => {
@@ -465,7 +470,8 @@ describe("Cell.Setpoint", () => {
   it("should send the result of a typed expression", async () => {
     const s = await setup(SETPOINT, { values: { [COMMAND]: 70 } });
     const set = await typeAndPressSet(s, "2 * 40");
-    await expect.poll(() => s.getByRole<HTMLInputElement>("textbox").value).toBe("80");
+    await settleMath();
+    expect(s.getByRole<HTMLInputElement>("textbox").value).toBe("80");
     expect(set.isConnected).toBe(true);
     await click(set);
     expect(s.sent()).toEqual([80]);

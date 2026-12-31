@@ -116,6 +116,12 @@ var _ = Describe("Units of channels", func() {
 		Entry("a channel with a unit in a field with none",
 			"struct tank {\n    pt chan f64,\n}\n"+
 				"ox := tank{pt = p_psi}\nox.pt * 2.0 -> out"),
+		Entry("a series in the unit of the channel",
+			"func pair() {v f64 psi} series f64 psi { return [v, v] }\n"+
+				"p_psi -> pair() -> out_psi"),
+		Entry("a series with a unit into a channel with none",
+			"func pair() {v f64 psi} series f64 psi { return [v, v] }\n"+
+				"p_psi -> pair() -> out"),
 		Entry(
 			"a channel with a unit for a sequence parameter with none",
 			"sequence fill(pt chan f64) {\n    pt -> out\n}\nplain > 1.0 => fill(p_psi)",
@@ -132,6 +138,19 @@ var _ = Describe("Units of channels", func() {
 		},
 		Entry("a write to a channel in a unit that does not convert",
 			"p_psi -> temp_k", "cannot write psi to 'temp_k' (K)"),
+		Entry("a series into another unit",
+			"func pair() {v f64 psi} series f64 psi { return [v, v] }\n"+
+				"p_psi -> pair() -> out_bar",
+			"cannot write series f64 psi to 'out_bar' (f64 bar)"),
+		Entry("a series into another unit in a routing table",
+			"func pair() {v f64 psi} (o series f64 psi) { o = [v] }\n"+
+				"p_psi -> pair() -> {o: out_bar}",
+			"cannot write series f64 psi to 'out_bar' (f64 bar)"),
+		Entry("a series into a variable in another unit",
+			"func pair() {v f64 psi} series f64 psi { return [v, v] }\n"+
+				"sequence main() {\n    last series f64 bar := [1bar]\n"+
+				"    p_psi -> pair() -> last\n}\nplain > 1.0 => main()",
+			"cannot write series f64 psi to 'last' (series f64 bar)"),
 		Entry("an average into a unit that does not convert",
 			"import math\np_psi -> math.avg() -> temp_k",
 			"cannot write psi to 'temp_k' (K)"),

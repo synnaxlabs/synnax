@@ -265,14 +265,15 @@ export const Sheet = (): ReactElement => {
           gap="medium"
           className={CSS.BE("shortcut-sheet", "bar")}
         >
-          <Search
-            {...search.props}
-            className={CSS.BE("shortcut-sheet", "search")}
-            bindings={[...sections, ...unavailable].flatMap(({ entries }) =>
-              entries.flatMap(textsOf),
-            )}
-            autoFocus
-          />
+          <Flex.Box x className={CSS.BE("shortcut-sheet", "search")}>
+            <Search
+              {...search.props}
+              bindings={[...sections, ...unavailable].flatMap(({ entries }) =>
+                entries.flatMap(textsOf),
+              )}
+              autoFocus
+            />
+          </Flex.Box>
           {editable && (
             <Button.Button variant="outlined" onClick={handleEdit}>
               Edit shortcuts

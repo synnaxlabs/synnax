@@ -152,7 +152,7 @@ const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
             <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
               {(p) => (
                 <Input.Text
-                  placeholder="Enumeration name"
+                  placeholder="Name"
                   aria-label="Enumeration name"
                   autoFocus
                   full="x"

@@ -19,6 +19,7 @@ import { expectNarrowPort } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
+import { setViewport } from "@/testutil";
 
 const client = createTestClient();
 
@@ -130,6 +131,7 @@ describe("TCP.Server.useConnectModal", () => {
   });
 
   it("should put the host and the port in one row", async () => {
+    await setViewport(1280, 1000);
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
     const host = (await screen.findByLabelText(/^Host/)).getBoundingClientRect();
     const port = portInput().getBoundingClientRect();
