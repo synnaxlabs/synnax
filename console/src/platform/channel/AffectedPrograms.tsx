@@ -13,16 +13,21 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
 export interface AffectedProgramsProps {
-  effects: channel.AffectedProgram[];
+  programs: channel.AffectedProgram[];
+  /** The number of other records, which the user cannot open. */
+  hidden?: number;
 }
 
 const lineOf = ({ line, message }: channel.ProgramChange): string =>
   line === 0 ? message : `Line ${line}: ${message}`;
 
-/** The records whose programs a unit changes, with each number that changes in them. */
-export const AffectedPrograms = ({ effects }: AffectedProgramsProps): ReactElement => (
+/** The records whose programs a change affects, with what changes in each. */
+export const AffectedPrograms = ({
+  programs,
+  hidden = 0,
+}: AffectedProgramsProps): ReactElement => (
   <Flex.Box y gap="medium">
-    {effects.map(({ record, name, changes }) => (
+    {programs.map(({ record, name, changes }) => (
       <Flex.Box key={record.key} y gap="tiny">
         <Text.Text level="small" weight={500}>
           {name}
@@ -42,5 +47,11 @@ export const AffectedPrograms = ({ effects }: AffectedProgramsProps): ReactEleme
         })}
       </Flex.Box>
     ))}
+    {hidden > 0 && (
+      <Text.Text level="small" color={9}>
+        {hidden}
+        {programs.length > 0 && " more"} that you cannot open
+      </Text.Text>
+    )}
   </Flex.Box>
 );

@@ -60,11 +60,16 @@ import {
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
 import { LabJack } from "@/feature/labjack";
+import {
+  createAnalogReadChannel,
+  createLabJackDevice,
+} from "@/feature/labjack/testutil";
 import { NI } from "@/feature/ni";
 import { createHardware, createNIDevice } from "@/feature/ni/task/testutil";
 import { Task } from "@/feature/task";
 import { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { createIntegerCopier } from "@/platform/arc/testutil";
 import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
@@ -942,6 +947,43 @@ describe("task/Toolbar", () => {
       } finally {
         streamer.close();
       }
+    });
+
+    it("asks once for all the tasks whose deploys stop automations", async () => {
+      const copiers = [await createIntegerCopier(), await createIntegerCopier()];
+      createdArcs.push(...copiers.map(({ arc }) => arc.key));
+      const tasks = await Promise.all(
+        copiers.map(async ({ input }) => {
+          const { key: device } = await createLabJackDevice(client);
+          const t = await client.tasks.create({
+            name: uniqueName("task"),
+            type: LabJack.Task.READ_TYPE,
+            config: LabJack.Task.READ_SCHEMAS.config.parse({
+              device,
+              channels: [createAnalogReadChannel("AIN0", { channel: input.key })],
+            }),
+          });
+          createdTasks.push(t.key);
+          testTasks.push(t.key);
+          return t;
+        }),
+      );
+      const streamers = await Promise.all(
+        tasks.map(async () => await client.openStreamer(task.COMMAND_CHANNEL_NAME)),
+      );
+      onTestFinished(() => streamers.forEach((s) => s.close()));
+      await renderToolbar();
+      await selectRows(tasks[0].name, tasks[1].name);
+      await openContextMenuUntil(tasks[1].name, "Start");
+      fireEvent.click(screen.getByText("Start"));
+      const dialog = within(await screen.findByRole("dialog"));
+      for (const { arc } of copiers) expect(dialog.getByText(arc.name)).toBeTruthy();
+      fireEvent.click(dialog.getByRole("button", { name: /^Deploy/ }));
+      const commands = await Promise.all(
+        tasks.map(async (t, i) => await awaitCommand(streamers[i], t.key)),
+      );
+      expect(commands.map(({ type }) => type)).toEqual(["start", "start"]);
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
 
     it("starts only the stopped tasks of a selection", async () => {

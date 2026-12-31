@@ -336,7 +336,7 @@ describe("arc", () => {
     });
   });
 
-  describe("retrieveUnitChanges", () => {
+  describe("retrieveAffectedPrograms", () => {
     // An automation that compares a channel in psi with 50psi.
     const createReader = async (): Promise<[channel.Channel, arc.Arc]> => {
       const [input, output] = await client.channels.create([
@@ -356,14 +356,14 @@ describe("arc", () => {
 
     it("should name what a corrected label changes", async () => {
       const [input, reader] = await createReader();
-      const labels = [{ key: channel.UNLABELED_UNIT, unit: "bar" }];
+      const actions = [channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "bar" })];
       await expect
         .poll(
           async () =>
-            await client.arcs.retrieveUnitChanges({ channel: input.key, labels }),
+            await client.arcs.retrieveAffectedPrograms({ channel: input.key, actions }),
         )
         .toEqual({
-          effects: [
+          programs: [
             {
               record: arc.resourceID(reader.key),
               name: reader.name,
@@ -378,11 +378,14 @@ describe("arc", () => {
     it("should name what a new unit stops, and nothing for one that converts", async () => {
       const [input, reader] = await createReader();
       const retrieve = async (unit: string) =>
-        await client.arcs.retrieveUnitChanges({ channel: input.key, unit });
+        await client.arcs.retrieveAffectedPrograms({
+          channel: input.key,
+          actions: [channel.setUnit({ unit })],
+        });
       await expect
         .poll(async () => await retrieve("V"))
         .toEqual({
-          effects: [
+          programs: [
             {
               record: arc.resourceID(reader.key),
               name: reader.name,
@@ -397,14 +400,14 @@ describe("arc", () => {
           ],
           hidden: 0,
         });
-      expect(await retrieve("bar")).toEqual({ effects: [], hidden: 0 });
+      expect(await retrieve("bar")).toEqual({ programs: [], hidden: 0 });
       expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
     });
 
     it("should name nothing for an Arc that reads its channels in their units", async () => {
       const [, reader] = await createReader();
-      expect(await client.arcs.retrieveUnitChanges({ arc: reader.key })).toEqual({
-        effects: [],
+      expect(await client.arcs.retrieveAffectedPrograms({ arc: reader.key })).toEqual({
+        programs: [],
         hidden: 0,
       });
     });

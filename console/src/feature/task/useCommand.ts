@@ -38,20 +38,32 @@ export const useCommand = (): ((
   const openProject = Session.Project.useSelectOptionalSelected();
   const deploys = PlatformTask.useDeploys();
   const runDeploy = PlatformTask.useDeploy();
+  const confirmDeploy = PlatformTask.useConfirmDeploy();
   const { capture } = Analytics.use();
   const { updateAsync: runCommand } = Task.useCommand();
   const captureDeploy = Arc.useCaptureDeploy();
   const { update: runArcCommand } = Task.useCommand({ afterSuccess: captureDeploy });
 
+  const confirmStored = async (
+    client: Synnax,
+    tasks: task.Task[],
+  ): Promise<boolean> => {
+    const keys = tasks.map(({ key }) => key);
+    // An open form can hold an edit that the Core has not stored yet.
+    await Promise.all(keys.map(async (key) => await client.tasks.settled(key)));
+    return await confirmDeploy(client, keys);
+  };
+
   const deploy = async (
     client: Synnax,
     { key, type, payload }: task.Task,
+    confirmed: Promise<boolean>,
     turn: Promise<void>,
   ): Promise<void> =>
     await runDeploy(key, {
       deploy: async (signal) => {
         await turn;
-        if (signal.aborted) return;
+        if (!(await confirmed) || signal.aborted) return;
         const form = await FORMS[type].load();
         if (await form.deploy({ client, key, signal, openProject }))
           capture("task_started", { type });
@@ -74,12 +86,15 @@ export const useCommand = (): ((
         (t) => PlatformTask.undeployed(t.payload) && canDeploy(client, t),
       );
       otherTasks = otherTasks.filter((t) => !toDeploy.includes(t));
-      // Each deploy can create channels, and two of them could want one name, so one
-      // deploy runs at a time.
-      void toDeploy.reduce(
-        async (turn, t) => await deploy(client, t, turn),
-        Promise.resolve(),
-      );
+      if (toDeploy.length > 0) {
+        const confirmed = confirmStored(client, toDeploy);
+        // Each deploy can create channels, and two of them could want one name, so one
+        // deploy runs at a time.
+        void toDeploy.reduce(
+          async (turn, t) => await deploy(client, t, confirmed, turn),
+          Promise.resolve(),
+        );
+      }
     }
     if (otherTasks.length > 0)
       void runCommand(commandsOf(otherTasks)).then((ran) => {
