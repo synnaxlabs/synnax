@@ -92,20 +92,13 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 		// The close syncs the segment files, then logs the commit.
 		session := func(arm bool, seconds ...telem.TimeStamp) {
 			GinkgoHelper()
-			values := make([]int64, len(seconds))
-			for i, s := range seconds {
-				values[i] = int64(s)
-			}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    clock,
 				Types:    testutil.Types(withIndex(clock, data, telem.Int64T)...),
 				Start:    seconds[0] * telem.SecondTS,
 			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeries(values),
-			}), nil))
+			MustSucceed2(w.Write(ctx, secondsFrame(keys, seconds...), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			if arm {
 				c.arm()
@@ -168,16 +161,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 				cesium.WithErrorHandler(func(err error) { reported <- err }),
 			))
 			DeferCloseContext(re)
-			id := MustSucceed(strconv.ParseUint(
-				strings.TrimSuffix(path.Base(synced), ".seg"),
-				16,
-				64,
-			))
-			named := fmt.Sprintf(
-				"segment %d of channel %s",
-				id,
-				path.Base(path.Dir(synced)),
-			)
+			named := segmentName(synced)
 			Expect(reported).To(Receive(SatisfyAll(
 				MatchError(place.ErrCorrupt),
 				MatchError(ContainSubstring(named)),
@@ -205,16 +189,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			cesium.WithErrorHandler(func(err error) { reported <- err }),
 		))
 		DeferCloseContext(re)
-		id := MustSucceed(strconv.ParseUint(
-			strings.TrimSuffix(path.Base(synced), ".seg"),
-			16,
-			64,
-		))
-		named := fmt.Sprintf(
-			"segment %d of channel %s",
-			id,
-			path.Base(path.Dir(synced)),
-		)
+		named := segmentName(synced)
 		var err error
 		Expect(reported).To(Receive(&err))
 		Expect(err).To(SatisfyAll(
@@ -225,3 +200,14 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 		Expect(reported).ToNot(Receive())
 	})
 })
+
+// segmentName is how an error names the segment file at file.
+func segmentName(file string) string {
+	GinkgoHelper()
+	id := MustSucceed(strconv.ParseUint(
+		strings.TrimSuffix(path.Base(file), ".seg"),
+		16,
+		64,
+	))
+	return fmt.Sprintf("segment %d of channel %s", id, path.Base(path.Dir(file)))
+}

@@ -456,7 +456,7 @@ describe("a drop of channels on a table", () => {
         const t = merged([[NOTE, TEXT, TEXT]], "b1", "c1");
         for (const column of t.columns) column.size = 40;
         const { columns } = drop(t, [VALVE_CMD, VALVE_STATE], "b1").next;
-        const { minWidth = 0 } = Table.Cell.REGISTRY.switch;
+        const minWidth = Table.Cell.minWidthOf(Table.Cell.defaultConfig("switch"));
         expect(columns.map(({ size }) => size)).toEqual([40, 40, minWidth - 40]);
       });
     });
@@ -467,7 +467,7 @@ describe("a drop of channels on a table", () => {
       const plan = drop(narrow, [VALVE_CMD, VALVE_STATE], "b1");
       expect(plan.next.columns.map(({ size }) => size)).toEqual([
         40,
-        Table.Cell.REGISTRY.switch.minWidth,
+        Table.Cell.minWidthOf(Table.Cell.defaultConfig("switch")),
       ]);
     });
 

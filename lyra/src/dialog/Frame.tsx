@@ -15,6 +15,7 @@ import {
   type RefObject,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -23,6 +24,7 @@ import type { Component } from "@/component";
 import { context } from "@/context";
 import { CSS } from "@/css";
 import { contains, PORTAL_ID_ATTR, useClickOutside } from "@/dialog/useClickOutside";
+import type { ReplacedModal } from "@/dialog/useModalPlacement";
 import { Flex } from "@/flex";
 import { useCombinedRefs, useResize, useSyncedRef, useWindowResize } from "@/hooks";
 import { CONTEXT_MENU_CLASS } from "@/menu/types";
@@ -142,6 +144,10 @@ interface InternalContextValue extends Pick<
   id: string;
   /** The element that `triggerRef` holds. */
   trigger: RefObject<HTMLElement | null>;
+  /** Whether the frame is open. It turns false before a modal that closes goes away. */
+  openRef: RefObject<boolean>;
+  /** The modal that another one replaces, during the render that does it. */
+  replacedRef: RefObject<ReplacedModal | null>;
 }
 
 const [InternalContext, useInternalContext] = context.create<InternalContextValue>({
@@ -221,6 +227,26 @@ const PREFERENCES: position.LocationPreference[] = [
   },
 ];
 
+interface OpenProps {
+  visible: boolean;
+  openRef: RefObject<boolean>;
+}
+
+/**
+ * Holds whether the frame is open. React cleans up in the order of the tree, so this
+ * comes before the modal, which reads it as it goes away.
+ */
+const Open = ({ visible, openRef }: OpenProps): null => {
+  useLayoutEffect(() => {
+    if (!visible) return;
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+    };
+  }, [visible]);
+  return null;
+};
+
 /**
  * Pairs a {@link Trigger} with a {@link Dialog}, owning whether it is open and placing
  * it in whatever space the viewport leaves. A dialog that is not modal closes when a
@@ -288,6 +314,8 @@ export const Frame = ({
   const prevAvailableHeight = useRef<number | undefined>(undefined);
   const dialogRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  const openRef = useRef(false);
+  const replacedRef = useRef<ReplacedModal | null>(null);
   const triggerRef = (el: HTMLElement | null) => {
     trigger.current = el;
   };
@@ -488,6 +516,8 @@ export const Frame = ({
     ref: combinedDialogRef,
     id,
     trigger,
+    openRef,
+    replacedRef,
     targetCorner,
     dialogCorner,
     style,
@@ -511,6 +541,7 @@ export const Frame = ({
   return (
     <Context value={ctxValue}>
       <InternalContext value={internalContextValue}>
+        <Open visible={visible} openRef={openRef} />
         <Flex.Box
           {...rest}
           {...{ [PORTAL_ID_ATTR]: id }}
