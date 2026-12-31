@@ -22,9 +22,9 @@ import (
 // Replace gives the device stored under key the hardware of the device stored under
 // replacement, then deletes the replacement. When the models differ, it first fits the
 // tasks of the device to the other one: mover.Refit applies fit to the two devices.
-// Replace fails as move.Writer.Refit and device.Writer.Replace do, and with a
-// validation
-// error when the models differ and no scan has read the ports of the replacement.
+// Replace fails as move.Writer.Refit and device.Writer.Replace do. It also returns a
+// validation error when the models differ and no scan has read the ports of the
+// replacement.
 func (s *Service) Replace(
 	ctx context.Context,
 	tx gorp.Tx,
