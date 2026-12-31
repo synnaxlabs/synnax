@@ -45,6 +45,8 @@ export const ItemName = ({
   return (
     <Text.Text
       overflow="fade"
+      // Text squares a lone glyph as an icon.
+      square={false}
       {...rest}
       el="span"
       className={CSS.cls(ITEM_NAME_CLASS, className)}

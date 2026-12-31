@@ -219,6 +219,11 @@ describe("Select rename", () => {
     });
   });
 
+  it("should not square a name of one letter", async () => {
+    await renderThemed(<Select.ItemName itemKey="1">A</Select.ItemName>);
+    expect(screen.getByText("A").classList.contains("lyra--square")).toBe(false);
+  });
+
   it("should fit the edit box to the name and move nothing beside it", async () => {
     await renderThemed(
       <Shortcut.Provider>
