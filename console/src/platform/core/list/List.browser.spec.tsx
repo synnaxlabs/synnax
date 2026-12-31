@@ -464,6 +464,7 @@ describe("removing a Core", () => {
   const remove = async (name: string): Promise<void> => {
     fireEvent.contextMenu(await screen.findByText(name));
     fireEvent.click(await screen.findByText("Remove"));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
   };
 
   const openSession = async () =>
