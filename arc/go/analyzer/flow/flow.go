@@ -700,6 +700,11 @@ func checkFlowSink(
 	if !srcType.IsValid() {
 		return
 	}
+	// A write of a series to a channel writes each of its elements.
+	if srcType.Kind == types.KindSeries && !sym.IsValueVariable() &&
+		chanValueType.Kind != types.KindSeries {
+		srcType = srcType.Unwrap()
+	}
 	// A literal takes the type of the variable it is written to.
 	expected, actual, check := srcType, chanValueType, atypes.Check
 	if isVariable {

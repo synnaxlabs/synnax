@@ -29,6 +29,7 @@ const COLUMNS: List.Column[] = [
   { name: "Created", width: "34rem" },
   { name: "Expires", width: "24rem" },
   { name: "Live sessions", width: "14rem" },
+  Collection.MENU_COLUMN,
 ];
 
 const keyName = (k: auth.apiKey.APIKey): string =>
@@ -85,6 +86,9 @@ const KeyItem = ({ sessions, ...rest }: KeyItemProps): ReactElement | null => {
           >
             {sessions ?? "Unknown"}
           </Text.Text>
+        </List.Cell>
+        <List.Cell>
+          <Collection.MenuButton name={keyName(k)} />
         </List.Cell>
       </List.Cells>
     </Select.Item>
