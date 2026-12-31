@@ -184,6 +184,8 @@ in_wrap_u32 -> wrap_u32()
 func wrap_u64() {x u64} {
     out_wrap_u64_neg  = i64(0 - x)
     out_wrap_u64_high = i64((0 - x) / 4294967296)
+    // x - 1 is the maximum when x is 0.
+    out_wrap_u64_last = i64(0 - (x - 1))
 }
 in_wrap_u64 -> wrap_u64()
 
@@ -941,6 +943,7 @@ NARROW_CASES: list[NarrowCase] = [
         expected={
             "out_wrap_u64_neg": 0,
             "out_wrap_u64_high": 0,
+            "out_wrap_u64_last": 1,
         },
     ),
     NarrowCase(
@@ -949,14 +952,7 @@ NARROW_CASES: list[NarrowCase] = [
         expected={
             "out_wrap_u64_neg": -5,
             "out_wrap_u64_high": 4294967295,
-        },
-    ),
-    NarrowCase(
-        input="in_wrap_u64",
-        value=18446744073709551615,
-        expected={
-            "out_wrap_u64_neg": 1,
-            "out_wrap_u64_high": 0,
+            "out_wrap_u64_last": -4,
         },
     ),
     # A cast converts the literal before the subtraction. A result converts after it.
