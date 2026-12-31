@@ -11,8 +11,8 @@ import {
   type Aggregation,
   type breaker,
   sync,
-  type TimeRange,
-  type TimeStamp,
+  TimeRange,
+  TimeStamp,
 } from "@synnaxlabs/x";
 
 import type { block as cacheBlock } from "@/framer/cache/block";
@@ -63,6 +63,24 @@ export class Tiles {
   /** True while a tile is being read, other than for late samples. */
   get pending(): boolean {
     return this.some("reading");
+  }
+
+  /**
+   * True when the last held tile can miss late samples at its end. A gap in the tiles
+   * before it is no such miss, since a late sample follows every stored one.
+   */
+  get open(): boolean {
+    let last = TimeStamp.MIN;
+    let open = false;
+    for (const h of this.held.values()) {
+      const { start, end } = grid.tileRange(h.spec);
+      const range = new TimeRange(start, h.spec.end ?? end);
+      if (range.end.before(last)) continue;
+      const missing = !cacheTile.isSealed(h, range);
+      open = range.end.after(last) ? missing : open && missing;
+      last = range.end;
+    }
+    return open;
   }
 
   /** @returns true when every tile is held. */
