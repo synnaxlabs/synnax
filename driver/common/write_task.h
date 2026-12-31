@@ -423,11 +423,16 @@ class WriteTask final : public driver::task::Task {
         std::unique_ptr<common::Sink> internal;
 
     private:
-        /// @brief guards logged_warning, write_warned, and each status change of the
-        /// sink.
+        /// @brief guards logged_warning, warning_limits, write_warned, and each status
+        /// change of the sink.
         std::mutex logged_mu;
         /// @brief the warning last written to the log. Empty if there is none.
         Warning logged_warning;
+        /// @brief the limit of the lines of each warning message, so that a warning
+        /// that changes with each command hides no other one.
+        std::unordered_map<std::string, LineLimit> warning_limits;
+        /// @brief the clock of warning_limits.
+        std::function<std::chrono::steady_clock::time_point()> now;
         /// @brief true while the status shows the warning or temporary error of the
         /// latest write.
         bool write_warned = false;
@@ -518,8 +523,8 @@ class WriteTask final : public driver::task::Task {
         }
 
         /// @brief shows warning as the task status, or clears the warning status when
-        /// warning is empty. Logs a warning that differs from the last one. Requires
-        /// logged_mu.
+        /// warning is empty. Logs a warning that differs from the last one, within the
+        /// limit of its message. Requires logged_mu.
         void show_locked(const Warning &warning) {
             if (warning.empty()) {
                 if (this->missed_shown) return;
@@ -527,17 +532,29 @@ class WriteTask final : public driver::task::Task {
                 this->p.state.clear_warning();
                 return;
             }
-            if (warning != this->logged_warning)
-                LOG(WARNING) << this->p.name() << ": " << warning.message << ": "
-                             << warning.description;
-            this->logged_warning = warning;
+            if (warning != this->logged_warning) {
+                const x::telem::Timestamp t(
+                    x::telem::TimeSpan(this->now().time_since_epoch())
+                );
+                if (const auto skipped = this->warning_limits[warning.message].take(
+                        t
+                    )) {
+                    LOG(WARNING) << this->p.name() << ": " << warning.message << ": "
+                                 << warning.description << LineLimit::note(*skipped);
+                    this->logged_warning = warning;
+                }
+            }
             this->missed_shown = warning == MISSED_COMMANDS;
             this->p.state.send_warning(warning.message, warning.description);
         }
 
     public:
-        WrappedSink(WriteTask &p, std::unique_ptr<common::Sink> sink):
-            p(p), internal(std::move(sink)) {}
+        WrappedSink(
+            WriteTask &p,
+            std::unique_ptr<common::Sink> sink,
+            std::function<std::chrono::steady_clock::time_point()> now
+        ):
+            p(p), internal(std::move(sink)), now(std::move(now)) {}
 
         /// @brief forgets the logged warning, so that the next one is logged again.
         void forget_warning() {
@@ -992,7 +1009,8 @@ public:
     /// caller to stub cluster communication during tests.
     /// @param max_command_age the longest time from the arrival of a command to its
     /// write, after which the task drops it and warns.
-    /// @param now the clock that measures the age of each command from its arrival.
+    /// @param now the clock that measures the age of each command from its arrival, and
+    /// that limits the lines of each warning.
     explicit WriteTask(
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
@@ -1010,7 +1028,7 @@ public:
         cmd_wait(this->core_warning_delay),
         state_wait(this->core_warning_delay),
         command_log(task.name + " (" + task.key.to_string() + ")", sink->names),
-        sink(std::make_shared<WrappedSink>(*this, std::move(sink))),
+        sink(std::make_shared<WrappedSink>(*this, std::move(sink), now)),
         state_source(std::make_shared<StateSource>(*this)),
         cmd_write_pipe(
             streamer_factory,

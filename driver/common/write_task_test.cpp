@@ -9,13 +9,19 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <format>
+#include <functional>
 #include <future>
 #include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 
 #include "gtest/gtest.h"
 
@@ -1663,6 +1669,117 @@ TEST(TestCommonWriteTask, RepeatedWarningLogsOnce) {
     ASSERT_EVENTUALLY_EQ(log.count("0 is not valid"), 2);
     EXPECT_EQ(w.writes->size(), 1);
     ASSERT_TRUE(w.task->stop("stop", true));
+}
+
+namespace {
+/// @brief a write task whose sink warns about each command as warn_of says. The clock
+/// of the task moves only when a spec sets it.
+struct WarningWrite {
+    /// @brief the seconds on the clock of the task.
+    std::shared_ptr<std::atomic<std::int64_t>>
+        seconds = std::make_shared<std::atomic<std::int64_t>>(100);
+    /// @brief the commands that the sink took.
+    std::shared_ptr<std::atomic<std::size_t>>
+        taken = std::make_shared<std::atomic<std::size_t>>(0);
+    std::unique_ptr<WriteTask> task;
+
+    class CallbackSink final : public Sink {
+        std::function<Warning(double)> warn_of;
+        std::shared_ptr<std::atomic<std::size_t>> taken;
+
+    public:
+        CallbackSink(
+            std::function<Warning(double)> warn_of,
+            std::shared_ptr<std::atomic<std::size_t>> taken
+        ):
+            Sink(std::vector<synnax::channel::Key>{1}),
+            warn_of(std::move(warn_of)),
+            taken(std::move(taken)) {}
+
+        x::errors::Error write(x::telem::Frame &frame) override {
+            this->warn(this->warn_of(frame.at<double>(1, 0)));
+            ++*this->taken;
+            return x::errors::NIL;
+        }
+    };
+
+    /// @brief creates a task that takes the commands 0 to count - 1.
+    WarningWrite(const std::size_t count, std::function<Warning(double)> warn_of) {
+        const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+        for (std::size_t i = 0; i < count; i++)
+            reads->emplace_back(1, x::telem::Series(static_cast<double>(i)));
+        this->task = std::make_unique<WriteTask>(
+            synnax::task::Task{.key = x::uuid::create()},
+            create_context(),
+            x::breaker::Config{.name = "test"},
+            std::make_unique<CallbackSink>(std::move(warn_of), this->taken),
+            std::make_shared<pipeline::testutil::WriterFactory>(),
+            pipeline::testutil::simple_streamer_factory({1}, reads),
+            MAX_COMMAND_AGE,
+            [seconds = this->seconds] {
+                return std::chrono::steady_clock::time_point(
+                    std::chrono::seconds(seconds->load())
+                );
+            }
+        );
+    }
+};
+
+/// @returns a warning about value, as a sink gives for a command it skips.
+Warning invalid(const double value) {
+    return {
+        .message = "Skipped invalid command",
+        .description = std::format("value {} is out of range.", value),
+    };
+}
+}
+
+/// @brief it should limit the lines of a warning whose text changes with each command,
+/// and count the lines it skips on the next line.
+TEST(TestCommonWriteTask, LimitsLinesOfAChangingWarning) {
+    x::breaker::Breaker cancel;
+    WarningSink log;
+    WarningWrite w(1001, [&](const double value) {
+        if (value == 1000) ++*w.seconds;
+        return invalid(value);
+    });
+    ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_EVENTUALLY_EQ(
+        log.count("value 1000 is out of range. (990 lines skipped)"),
+        1
+    );
+    EXPECT_EQ(log.count("value 0 is out of range."), 1);
+    EXPECT_EQ(log.count("Skipped invalid command"), 11);
+}
+
+/// @brief it should limit the lines of a warning that a clean write clears each time.
+TEST(TestCommonWriteTask, LimitsLinesOfAWarningThatComesBack) {
+    x::breaker::Breaker cancel;
+    WarningSink log;
+    WarningWrite w(1000, [](const double value) {
+        return std::fmod(value, 2) == 0 ? invalid(300) : Warning{};
+    });
+    ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_EVENTUALLY_EQ(w.taken->load(), 1000);
+    ASSERT_TRUE(w.task->stop("stop", true));
+    EXPECT_EQ(log.count("Skipped invalid command"), 10);
+}
+
+/// @brief it should log a warning with a new message while it skips the lines of
+/// another one.
+TEST(TestCommonWriteTask, LogsANewMessagePastTheLimitOfAnother) {
+    x::breaker::Breaker cancel;
+    WarningSink log;
+    WarningWrite w(100, [](const double value) {
+        if (value < 99) return invalid(value);
+        return Warning{.message = "Failed to write commands", .description = "Busy."};
+    });
+    ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_EVENTUALLY_EQ(log.count("Failed to write commands: Busy."), 1);
+    EXPECT_EQ(log.count("Skipped invalid command"), 10);
 }
 
 /// @brief it should log each command that the task sends, after the name of its
