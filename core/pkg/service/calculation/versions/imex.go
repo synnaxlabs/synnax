@@ -15,6 +15,7 @@ import (
 	"context"
 	"uuid"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
@@ -31,10 +32,25 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Calculation, er
 	); err != nil {
 		return Calculation{}, err
 	}
+	file, err := env.Decode[struct {
+		Units []channel.FileUnit `json:"units"`
+	}]()
+	if err != nil {
+		return Calculation{}, err
+	}
+	units, err := channel.UsesOf(file.Units)
+	if err != nil {
+		return Calculation{}, err
+	}
+	// A stored calculation holds the key of each unit, and the file its text.
+	if env, err = env.WithoutFields("units"); err != nil {
+		return Calculation{}, err
+	}
 	c, err := autoDecodeEnvelope(ctx, env)
 	if err != nil {
 		return Calculation{}, err
 	}
 	c.Key, c.Output, c.Reads, c.Status = uuid.Nil(), 0, nil, nil
+	c.Units = units
 	return c, nil
 }

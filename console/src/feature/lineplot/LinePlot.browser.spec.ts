@@ -257,7 +257,7 @@ describe("LinePlot view", () => {
   const HELD: pLineplot.PersistedView = {
     variant: "time",
     timeRange: { start: 100, end: 200 },
-    y: { y1: { lower: -5, upper: 5, lines: ["l1"] } },
+    y: { y1: { lower: -5, upper: 5, lines: ["l1"], units: "psi" } },
   };
 
   // render renders a plot with worker answers, and records each stored viewport.

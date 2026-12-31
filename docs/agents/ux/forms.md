@@ -113,10 +113,10 @@ keeps the select.
   has the placeholder "Name" and an `aria-label` that says which name.
 - The description of a status, such as a notification, keeps its period, also after one
   sentence. See `../status.md`.
-- Fields that belong together share a row: host and port, username and password, the
-  timing settings. A row is a `Flex.Box x` of two or three fields in a stacked
-  `Form.Sections`. Its first label stays in the label column, and its later fields line
-  up with the later fields of every other row.
+- Fields that belong together share a row, such as a username and a password. A row is a
+  `Flex.Box x` of two or three fields in a stacked `Form.Sections`. Its first label
+  stays in the label column, and its later fields line up with the later fields of every
+  other row. A connect form follows the stricter rule below.
 - In a connect form, two fields share a line only when both are short and are parts of
   one answer: timeout and retries, or parity and stop bits. Space alone is no reason.
   The second starts right after the first, at the same place in every pair
@@ -150,7 +150,7 @@ keeps the select.
   input. It takes whole numbers from 1 to 65535. A port where 0 means any port (`any`),
   such as the local port of a UDP socket, also takes 0 and shows it empty.
 - A row of three fits the dialog with no overflow into its padding, so its labels are
-  short ("Channel lifetime", not "Secure channel lifetime").
+  short.
 - Two text fields on one line, such as a username and a password, are equally wide. The
   second sits in the control of the first, not in the later field columns
   (`Form.Halves`).
