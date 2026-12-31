@@ -44,7 +44,7 @@ describe("Link.create for the Core that serves the page", () => {
   });
 
   it("should make a link that parses back to the resource", () => {
-    expect(Link.parse(Link.create(CORE, RANGE))).toEqual({ resource: RANGE });
+    expect(Link.parse(Link.create(CORE, RANGE))).toEqual(RANGE);
   });
 });
 
@@ -71,31 +71,18 @@ describe("Link.create for another Core", () => {
 });
 
 describe("Link.parse", () => {
-  it("should parse a desktop link to a cluster", () => {
-    expect(Link.parse("synnax://cluster/c1")).toEqual({ clusterKey: "c1" });
-  });
-
-  it("should parse a desktop link to a resource", () => {
-    expect(Link.parse("synnax://cluster/c1/range/r1")).toEqual({
-      clusterKey: "c1",
-      resource: RANGE,
-    });
-  });
-
-  it("should parse a web link to a resource", () => {
-    expect(Link.parse("https://core.example.com/?type=range&key=r1&tab=2")).toEqual({
-      resource: RANGE,
-    });
+  it("should parse a link to a resource", () => {
+    expect(Link.parse("https://core.example.com/?type=range&key=r1&tab=2")).toEqual(
+      RANGE,
+    );
   });
 
   it.each([
     ["text that is not a URL", "not-a-synnax-link"],
-    ["a desktop link with two parts", "synnax://cluster/c1/range"],
-    ["a desktop link with four parts", "synnax://cluster/c1/range/r1/x"],
-    ["a desktop link with no cluster", "synnax://cluster/"],
+    ["a synnax:// link from an older Console", "synnax://cluster/c1/range/r1"],
     ["an address with no resource", "https://core.example.com/?tab=2"],
-    ["a web link with a type and no key", "https://core.example.com/?type=range"],
-    ["a web link with an empty key", "https://core.example.com/?type=range&key="],
+    ["a link with a type and no key", "https://core.example.com/?type=range"],
+    ["a link with an empty key", "https://core.example.com/?type=range&key="],
   ])("should return null for %s", (_, url) => {
     expect(Link.parse(url)).toBeNull();
   });
