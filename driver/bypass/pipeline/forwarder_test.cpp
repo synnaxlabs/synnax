@@ -7124,6 +7124,39 @@ TEST_F(ForwarderMissingTest, WaitsAgainForALaterHoldOfTheBacklog) {
     ASSERT_EQ(forwarder->dropped().total(), 1);
 }
 
+/// @brief it should send the samples that the Core lacks of a time group that the Core
+/// holds in part, when it sends the frame one group at a time, and count only the group
+/// that the Core refused.
+TEST_F(ForwarderMissingTest, SendsTheMissingSamplesOfAGroupOfASplitFrame) {
+    const auto header = three_groups();
+    const auto times = at({10, 11, 12, 13});
+    {
+        x::telem::Frame fr;
+        for (std::uint32_t g = 0; g < 3; g++) {
+            fr.emplace(g + 1, x::telem::Series(std::vector<float>{0, 1, 2, 3}));
+            fr.emplace_time(g, x::telem::Series(times));
+        }
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        ASSERT_NIL(writer->write(fr));
+        ASSERT_NIL(writer->close());
+    }
+    this->server->block(1, always(), x::errors::VALIDATION, true);
+    // The second refusal splits the frame, and another writer then stores a part of it.
+    this->server->on_open = [this, done = false]() mutable {
+        if (this->server->refusals < 2 || std::exchange(done, true)) return;
+        this->server->store(3, at({12, 13}));
+    };
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(1), Times{});
+    ASSERT_EQ(this->server->taken(2), times);
+    ASSERT_EQ(this->server->taken(3), at({10, 11}));
+    ASSERT_EQ(this->server->stored(3), times);
+    ASSERT_EQ(forwarder->dropped().refused, 1);
+    ASSERT_EQ(forwarder->dropped().total(), 1);
+}
+
 /// @brief it should send each missing sample once when the connection to the Core fails
 /// after it stored only some of the missing groups.
 TEST_F(ForwarderMissingTest, SendsNoSampleTwiceAfterALostConnection) {

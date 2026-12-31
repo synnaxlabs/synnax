@@ -1873,8 +1873,8 @@ class Forwarder {
     /// @brief sends fr, the frame of the split, one time group at a time with a
     /// commit after each, and moves the read offset of reader past fr once each group
     /// is done.
-    /// @returns SPILL_STORED once the Core refuses or holds a group, so the next writer
-    /// sends the rest, or the Core error that ends the replay.
+    /// @returns SPILL_STORED once the Core refuses a group, so the next writer or the
+    /// search of skip_held sends the rest, or the Core error that ends the replay.
     x::errors::Error send_split(
         ::driver::pipeline::Writer &writer,
         std::unique_ptr<spool::Reader> &reader,
@@ -1905,10 +1905,28 @@ class Forwarder {
                 this->dropped_total = this->drops.total();
                 continue;
             }
+            const bool overlap = err.matches(x::errors::OVERLAP);
+            if (overlap && this->read_times != nullptr) {
+                auto at = sent_of(fr, reader->offset());
+                if (!at.times.empty()) {
+                    // The Core can hold only a part of the group, so the search sends
+                    // what it lacks of each group that is not done.
+                    std::vector<Sent> sent;
+                    sent.push_back(std::move(at));
+                    return this->defer_held(
+                        std::move(reader),
+                        std::move(sent),
+                        true,
+                        key,
+                        err
+                    );
+                }
+            }
             const auto message = "segment " + std::to_string(key) + ": " +
                                  err.message();
-            if (refused(err) || err.matches(x::errors::OVERLAP)) {
-                // The Core holds a group that it refuses as an overlap.
+            if (refused(err) || overlap) {
+                // With no times to read, the Core holds a group that it refuses as an
+                // overlap.
                 done.insert(group);
                 if (refused(err)) {
                     this->note_refused(err, 1);
