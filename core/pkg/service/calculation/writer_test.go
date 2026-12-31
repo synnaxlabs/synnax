@@ -921,7 +921,12 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext, allowed bool, next channel.Channel,
 		) ([]channel.AffectedProgram, int) {
 			GinkgoHelper()
-			changes := MustSucceed(channels.ChangesTo(ctx, node.DB, next))
+			var prev channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(next.Key())).
+				Entry(&prev).
+				Exec(ctx, node.DB)).To(Succeed())
+			changes := channel.Changes{{Prev: prev, Next: next}}
 			return MustSucceed2(svc.AffectedBy(
 				ctx,
 				node.DB,
@@ -1051,9 +1056,9 @@ var _ = Describe("Writer", func() {
 				once := MustSucceed(output(ctx, "once", "return whole * 2"))
 				twice := MustSucceed(output(ctx, "twice", "return once * 2"))
 				MustSucceed(output(ctx, "hot", "return twice > 5"))
-				changes := MustSucceed(svc.Retype(ctx, node.DB, MustSucceed(
-					channels.ChangesTo(ctx, node.DB, decimals(whole)),
-				)))
+				changes := MustSucceed(svc.Retype(ctx, node.DB, channel.Changes{
+					{Prev: whole, Next: decimals(whole)},
+				}))
 				Expect(changes.Keys()).
 					To(Equal([]channel.Key{whole.Key(), once.Output, twice.Output}))
 				for _, c := range changes {

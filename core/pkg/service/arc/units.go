@@ -331,11 +331,11 @@ func (s *Service) UnitChanges(
 	ctx context.Context,
 	key Key,
 ) ([]channel.AffectedProgram, error) {
-	effect, err := s.changesOf(ctx, key, unitView{})
-	if err != nil || len(effect.Changes) == 0 {
+	program, err := s.changesOf(ctx, key, unitView{})
+	if err != nil || len(program.Changes) == 0 {
 		return nil, err
 	}
-	return []channel.AffectedProgram{effect}, nil
+	return []channel.AffectedProgram{program}, nil
 }
 
 // AffectedBy returns the Arcs that take other numbers after changes. For a corrected
@@ -354,7 +354,7 @@ func (s *Service) AffectedBy(
 	if err != nil {
 		return nil, err
 	}
-	var effects []channel.AffectedProgram
+	var programs []channel.AffectedProgram
 	for _, a := range arcs {
 		found, err := s.channelChanges(ctx, a, changes)
 		if errors.Is(err, query.ErrNotFound) {
@@ -364,12 +364,12 @@ func (s *Service) AffectedBy(
 			return nil, err
 		}
 		if base := a.Base(); len(found) > 0 {
-			effects = append(effects, channel.AffectedProgram{
+			programs = append(programs, channel.AffectedProgram{
 				Record: ResourceID(base.Key), Name: base.Name, Changes: found,
 			})
 		}
 	}
-	return effects, nil
+	return programs, nil
 }
 
 // channelChanges returns what changes in a after changes.
@@ -392,19 +392,14 @@ func (s *Service) channelChanges(
 	for _, c := range changes {
 		var (
 			key     = c.Next.Key()
-			uses    = c.Move.Uses(base.Units, key)
 			read    = slices.Contains(reads, key)
 			written = slices.Contains(writes, key)
 		)
 		if read {
-			found = append(
-				found, channel.SampleChanges(c.Prev, c.Next, base.Units, uses)...,
-			)
+			found = append(found, c.SampleChanges(base.Units)...)
 		}
 		if written {
-			found = append(
-				found, channel.WriteChanges(c.Prev, c.Next, base.Units, uses)...,
-			)
+			found = append(found, c.WriteChanges(base.Units)...)
 		}
 		if read || written {
 			corrected = corrected || c.Corrects()
@@ -413,8 +408,8 @@ func (s *Service) channelChanges(
 		}
 	}
 	if corrected {
-		effect, err := s.changesOf(ctx, base.Key, view)
-		return append(found, effect.Changes...), err
+		program, err := s.changesOf(ctx, base.Key, view)
+		return append(found, program.Changes...), err
 	}
 	// A program that keeps its units compiles to the same code, unless a channel now
 	// gives it another data type.
@@ -487,7 +482,7 @@ func (s *Service) users(
 
 // changesOf returns the Arc with key and what changes in it with the units of view.
 // When view is the zero value, the changes are those of the units that the Arc ignores.
-// The effect has no changes for an Arc that then does the same.
+// The result has no changes for an Arc that then does the same.
 func (s *Service) changesOf(
 	ctx context.Context,
 	key Key,
@@ -504,15 +499,15 @@ func (s *Service) changesOf(
 		base := a.Base()
 		s.recordArc(lookups, key, hash, base)
 		next := base
-		effect := channel.AffectedProgram{Record: ResourceID(key), Name: base.Name}
+		program := channel.AffectedProgram{Record: ResourceID(key), Name: base.Name}
 		if len(view.changes) == 0 {
 			next.Units = channel.FollowUnits(base.Units)
 			if len(next.Units) == len(base.Units) {
-				return effect, nil
+				return program, nil
 			}
 		}
-		effect.Changes, err = s.compareUnits(ctx, snap, lookups, a, next, view)
-		return effect, err
+		program.Changes, err = s.compareUnits(ctx, snap, lookups, a, next, view)
+		return program, err
 	})
 }
 

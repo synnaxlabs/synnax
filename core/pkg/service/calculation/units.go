@@ -227,25 +227,19 @@ func (s *Service) Retype(
 			if err != nil {
 				return nil, err
 			}
-			mod, err := compiler.CompileIn(ctx, snap, after(cfg, changes))
+			cfg = after(cfg, changes)
+			mod, err := compiler.CompileIn(ctx, snap, cfg)
 			if refusesCalculation(err) {
 				continue
 			}
 			if err != nil {
 				return nil, err
 			}
-			change, ok := changes.Of(c.Output)
-			if !ok {
-				change = channel.Change{Prev: output, Next: output}
-			}
-			if change.Next.DataType == mod.Channel.DataType {
+			if mod.Channel.DataType == cfg.Channel.DataType {
 				continue
 			}
-			change.Next.DataType = mod.Channel.DataType
-			changes = slices.DeleteFunc(changes, func(ch channel.Change) bool {
-				return ch.Next.Key() == c.Output
-			})
-			changes, next = append(changes, change), append(next, c.Output)
+			changes = changes.With(output, mod.Channel)
+			next = append(next, c.Output)
 		}
 	}
 	return changes, nil
@@ -271,7 +265,7 @@ func (s *Service) AffectedBy(
 	snap gorp.Snapshot,
 	changes channel.Changes,
 	allowed func(resource.ID) bool,
-) (effects []channel.AffectedProgram, hidden int, err error) {
+) (programs []channel.AffectedProgram, hidden int, err error) {
 	if len(changes) == 0 {
 		return nil, 0, nil
 	}
@@ -301,11 +295,11 @@ func (s *Service) AffectedBy(
 			hidden++
 			continue
 		}
-		effects = append(effects, channel.AffectedProgram{
+		programs = append(programs, channel.AffectedProgram{
 			Record: output.ResourceID(), Name: output.Name, Changes: found,
 		})
 	}
-	return effects, hidden, nil
+	return programs, hidden, nil
 }
 
 // channelChanges returns what changes in c, which writes output, after changes.
@@ -319,11 +313,8 @@ func (s *Service) channelChanges(
 	corrected := false
 	for _, ch := range changes {
 		key := ch.Next.Key()
-		uses := ch.Move.Uses(c.Units, key)
 		if slices.Contains(c.Reads, key) {
-			found = append(
-				found, channel.SampleChanges(ch.Prev, ch.Next, c.Units, uses)...,
-			)
+			found = append(found, ch.SampleChanges(c.Units)...)
 			corrected = corrected || ch.Corrects()
 		}
 		if c.Output != key {
@@ -332,10 +323,10 @@ func (s *Service) channelChanges(
 		corrected = corrected || ch.Corrects()
 		// KeepUnits refuses only a move.
 		if !ch.Moves() {
-			found = append(
-				found, channel.WriteChanges(ch.Prev, ch.Next, c.Units, uses)...,
-			)
-		} else if refused := outputRefusal(ch.Next, uses); len(refused) > 0 {
+			found = append(found, ch.WriteChanges(c.Units)...)
+		} else if refused := outputRefusal(
+			ch.Next, changes.Uses(c.Units),
+		); len(refused) > 0 {
 			return append(found, refused...), nil
 		}
 	}
@@ -377,8 +368,7 @@ func after(cfg compiler.Config, changes channel.Changes) compiler.Config {
 
 // compare returns whether c, which writes output, does the same after changes, and why
 // it does not compile then. A calculation that does not compile now gives no numbers,
-// so
-// it does the same.
+// so it does the same.
 func (s *Service) compare(
 	ctx context.Context,
 	snap gorp.Snapshot,

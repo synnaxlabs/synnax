@@ -73,9 +73,9 @@ func (r AffectedProgramsRequest) named() ([]resource.ID, error) {
 // AffectedPrograms returns the programs that take other numbers, lose samples, or do
 // not compile, after the change that req names. It changes nothing. The subject needs
 // retrieve on each record that req names, and the response only counts the other
-// records that the subject cannot retrieve. A task that a deploy would refuse changes
-// nothing. AffectedPrograms returns an error wrapping validate.ErrValidation when req
-// does not name one kind of record or an action is not valid, and one wrapping
+// records that the subject cannot retrieve. A task with a slot that refuses the deploy
+// changes nothing. AffectedPrograms returns an error wrapping validate.ErrValidation
+// when req does not name one kind of record or an action is not valid, and one wrapping
 // query.ErrNotFound when a record does not exist.
 func (s *Service) AffectedPrograms(
 	ctx context.Context,
@@ -153,7 +153,7 @@ func (s *Service) editOf(
 	if err != nil {
 		return nil, validate.PathedError(err, "actions")
 	}
-	return s.channel.ChangesTo(ctx, snap, next)
+	return channel.Changes{{Prev: ch, Next: next}}, nil
 }
 
 // affectedBy returns the Arcs and the calculations that changes affect.

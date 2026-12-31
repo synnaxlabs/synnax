@@ -42,7 +42,9 @@ type step struct {
 	// channel is the channel that the slot holds. When it holds none, it is the channel
 	// that a deploy makes, with no name while none is known.
 	channel channel.Channel
-	change  change
+	// prev is the channel before a changeType of the step.
+	prev   channel.Channel
+	change change
 	// err refuses the deploy.
 	err error
 }
@@ -91,14 +93,14 @@ func (s *Service) Plan(
 }
 
 // Changes returns what the next Apply of each task of keys, in that order, changes in
-// the channels that snap holds. A task that Apply refuses changes none. Changes returns
-// an error wrapping query.ErrNotFound when a task does not exist.
+// the channels that snap holds. A task with a slot that refuses the deploy changes
+// none. Changes returns an error wrapping query.ErrNotFound when a task does not exist.
 func (s *Service) Changes(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []task.Key,
 ) (channel.Changes, error) {
-	next := make(map[channel.Key]channel.Channel)
+	var changes channel.Changes
 	for _, key := range keys {
 		t, err := s.retrieve(ctx, snap, key)
 		if err != nil {
@@ -113,11 +115,11 @@ func (s *Service) Changes(
 		}
 		for _, st := range steps {
 			if st.change == changeType {
-				next[st.channel.Key()] = st.channel
+				changes = changes.With(st.prev, st.channel)
 			}
 		}
 	}
-	return s.cfg.Channel.ChangesTo(ctx, snap, lo.Values(next)...)
+	return changes, nil
 }
 
 // checkedPlan returns what plan returns, or the error of a slot that refuses the
@@ -388,7 +390,8 @@ func (p planner) keep(st *step, ch channel.Channel) {
 	st.channel = ch
 	changes := st.slot.Misfit == config.MisfitChange && !st.slot.Disabled
 	if changes && !fits(*st) && bothNumbers(*st) {
-		st.channel.DataType, st.change = st.slot.DataType, changeType
+		st.prev, st.change = ch, changeType
+		st.channel.DataType = st.slot.DataType
 		// A later slot of the same channel starts from the new type.
 		p.stored[st.slot.Channel] = st.channel
 	}

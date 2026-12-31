@@ -989,9 +989,11 @@ var _ = Describe("Units", func() {
 	// affected returns the Arcs that the change of each stored channel to next affects.
 	affected := func(ctx SpecContext, next ...channel.Channel) []channel.AffectedProgram {
 		GinkgoHelper()
-		return MustSucceed(svc.AffectedBy(
-			ctx, MustSucceed(channelSvc.ChangesTo(ctx, db, next...)),
-		))
+		var changes channel.Changes
+		for _, ch := range next {
+			changes = changes.With(retrieveChannel(ctx, ch.Name), ch)
+		}
+		return MustSucceed(svc.AffectedBy(ctx, changes))
 	}
 
 	// ignoring creates an Arc of source that ignores the unit bar of its channel,
@@ -1664,7 +1666,7 @@ var _ = Describe("Units", func() {
 				ctx, arc.TypeAutomation, "mc_skipping", "mc_skipped > 50psi -> au_out",
 			)
 			used(ctx, key, ch.Key())
-			unitMove := MustSucceed(channelSvc.ChangesTo(ctx, db, to(ch, "V")))[0].Move
+			unitMove := channel.UnitMove{Old: "psi", New: "V"}
 			move(ctx, ch, "V")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.KeepUnits(ctx, tx, ch.Key(), unitMove, nil)

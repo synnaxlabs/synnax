@@ -65,55 +65,6 @@ func TypeOf(c Channel, uses []UnitUse) telem.DataType {
 	return DataTypeIn(c, key)
 }
 
-// SampleChanges returns what changes in the samples that a program reads when its
-// channel changes from prev to next, and the units of the program from before to after.
-// The program can start to skip each new sample, because the unit does not convert to
-// the one that it reads. With a corrected text of a unit it can also convert the
-// samples in another way. The conversion to another unit that the new samples get is no
-// change, since the program keeps its numbers.
-func SampleChanges(prev, next Channel, before, after []UnitUse) []ProgramChange {
-	_, _, wasSkipped := skipped(prev, before)
-	if gives, takes, skips := skipped(next, after); skips {
-		if wasSkipped {
-			return nil
-		}
-		return []ProgramChange{{Message: fmt.Sprintf(
-			"skips each new sample, since %s does not convert to %s", gives, takes,
-		)}}
-	}
-	if prev.Unit != next.Unit {
-		return nil
-	}
-	from, converted := conversionOf(prev, before)
-	to, converts := conversionOf(next, after)
-	switch {
-	case converted == converts && from == to && !wasSkipped:
-		return nil
-	case converts:
-		return []ProgramChange{{Message: describeConversion(next, after)}}
-	case converted:
-		return []ProgramChange{{
-			Message: describeConversion(prev, before) + " until this change",
-		}}
-	default:
-		return []ProgramChange{{Message: "skips each new sample until this change"}}
-	}
-}
-
-// WriteChanges returns what changes in the samples that a program writes when its
-// channel changes from prev to next, and the units of the program from before to after.
-// The program can start to write samples that no longer convert to the unit of the
-// channel. Samples that convert are no change, since each reader converts them.
-func WriteChanges(prev, next Channel, before, after []UnitUse) []ProgramChange {
-	has, gives, lost := skipped(next, after)
-	if _, _, wasLost := skipped(prev, before); !lost || wasLost {
-		return nil
-	}
-	return []ProgramChange{{Message: fmt.Sprintf(
-		"writes each sample in %s, which does not convert to %s", gives, has,
-	)}}
-}
-
 // conversionOf returns the conversion of the new samples of c for a program with uses,
 // and false when the program takes them as they are or skips them.
 func conversionOf(c Channel, uses []UnitUse) (unit.Conversion, bool) {
