@@ -13,6 +13,7 @@ package plumber
 
 import (
 	"context"
+	"runtime/pprof"
 
 	"github.com/synnaxlabs/x/address"
 	cfs "github.com/synnaxlabs/x/confluence"
@@ -116,7 +117,8 @@ func (p *Pipeline) Flow(ctx signal.Context, opts ...cfs.Option) {
 
 // Run runs every segment in one goroutine group and waits for each to return. The first
 // error cancels the others, and Run returns it. Each segment must implement
-// confluence.Runner. Run ignores the options of Flow.
+// confluence.Runner. Run ignores the options of Flow. It labels the goroutine of each
+// segment with its address for profiles and tracebacks.
 func (p *Pipeline) Run(ctx context.Context) error {
 	runners := make(map[address.Address]cfs.Runner, len(p.Sources)+len(p.Sinks))
 	for _, entries := range []map[address.Address]entry{p.Sources, p.Sinks} {
@@ -136,8 +138,15 @@ func (p *Pipeline) Run(ctx context.Context) error {
 		stream.Acquire(int32(len(sources)))
 	}
 	g, gCtx := errgroup.WithContext(ctx)
-	for _, r := range runners {
-		g.Go(func() error { return r.Run(gCtx) })
+	for addr, r := range runners {
+		g.Go(func() (err error) {
+			pprof.Do(
+				gCtx,
+				pprof.Labels("routine", string(addr)),
+				func(ctx context.Context) { err = r.Run(ctx) },
+			)
+			return err
+		})
 	}
 	return g.Wait()
 }
