@@ -104,25 +104,25 @@ describe("Legacy.clearPasswords", () => {
     it("should change only the passwords of the Cores, in every slot", async () => {
       const before = {
         [`${PREFIX}console-version`]: '{"version":1}',
-        [`${PREFIX}${SLOT}.0`]: JSON.stringify(createSlot("first-secret")),
-        [`${PREFIX}${SLOT}.1`]: JSON.stringify(createSlot("second-secret")),
-        [`${PREFIX}${SLOT}.2`]: JSON.stringify(createPropsSlot("third-secret")),
-        unrelated: '{"password":"first-secret"}',
+        [`${PREFIX}${SLOT}.0`]: JSON.stringify(createSlot("first-value")),
+        [`${PREFIX}${SLOT}.1`]: JSON.stringify(createSlot("second-value")),
+        [`${PREFIX}${SLOT}.2`]: JSON.stringify(createPropsSlot("third-value")),
+        unrelated: '{"password":"first-value"}',
       };
       Object.entries(before).forEach(([key, text]) => localStorage.setItem(key, text));
       await Legacy.clearPasswords();
       expect(readLocalStorage()).toEqual({
         ...before,
         [`${PREFIX}${SLOT}.0`]: before[`${PREFIX}${SLOT}.0`].replace(
-          "first-secret",
+          "first-value",
           "cleared",
         ),
         [`${PREFIX}${SLOT}.1`]: before[`${PREFIX}${SLOT}.1`].replace(
-          "second-secret",
+          "second-value",
           "cleared",
         ),
         [`${PREFIX}${SLOT}.2`]: before[`${PREFIX}${SLOT}.2`].replace(
-          "third-secret",
+          "third-value",
           "cleared",
         ),
       });
@@ -132,7 +132,7 @@ describe("Legacy.clearPasswords", () => {
       localStorage.setItem(`${PREFIX}console-version`, '{"version":1}');
       localStorage.setItem(
         `${PREFIX}${SLOT}.1`,
-        JSON.stringify(createSlot("first-secret")),
+        JSON.stringify(createSlot("first-value")),
       );
       const before = await Legacy.migrate();
       await Legacy.clearPasswords();
@@ -144,7 +144,7 @@ describe("Legacy.clearPasswords", () => {
       localStorage.setItem(`${PREFIX}${SLOT}.0`, '{"cluster":{');
       localStorage.setItem(
         `${PREFIX}${SLOT}.1`,
-        JSON.stringify(createSlot("first-secret")),
+        JSON.stringify(createSlot("first-value")),
       );
       await expect(Legacy.clearPasswords()).rejects.toThrow(
         "failed to read a legacy state slot",
@@ -175,7 +175,7 @@ describe("Legacy.clearPasswords", () => {
 
     it("should change only the slots that hold a password, and save once", async () => {
       mocks.entries.set("console-version", { version: 0 });
-      mocks.entries.set(`${SLOT}.0`, createSlot("first-secret"));
+      mocks.entries.set(`${SLOT}.0`, createSlot("first-value"));
       mocks.entries.set(`${SLOT}.1`, createSlot(""));
       await Legacy.clearPasswords();
       expect(mocks.path).toBe("persisted-state.json");
@@ -188,7 +188,7 @@ describe("Legacy.clearPasswords", () => {
     });
 
     it("should write nothing once the passwords are gone", async () => {
-      mocks.entries.set(`${SLOT}.0`, createSlot("first-secret"));
+      mocks.entries.set(`${SLOT}.0`, createSlot("first-value"));
       await Legacy.clearPasswords();
       mocks.calls = [];
       await Legacy.clearPasswords();

@@ -93,8 +93,8 @@ const cores = (legacy?: z.infer<typeof clusterZ>): Core.SliceState | undefined =
 
 /**
  * Reads the state the previous release left on disk and maps it onto the slices this
- * one keeps. It only reads the legacy store, so a rollback to the previous release finds
- * its state.
+ * one keeps. It only reads the legacy store, so a rollback to the previous release
+ * finds its state.
  * @param read - Reader over the legacy store. Defaults to the real one.
  * @returns the slices worth carrying, or nothing when there is no legacy state.
  */
