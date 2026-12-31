@@ -50,6 +50,7 @@ import {
   CaptureStatuses,
   clickAndSettle,
   createTestClientWithGrants,
+  getIconButton,
   getIconButtons,
   openContextMenu,
   queryIconButton,
