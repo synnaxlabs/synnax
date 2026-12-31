@@ -725,13 +725,17 @@ var _ = Describe("License", func() {
 					Eventually(mark()).Should(Equal(next.UnixNano()))
 				}
 			}
-			BeforeEach(func(ctx SpecContext) {
-				svc = open(ctx, clocked, license.ServiceConfig{Key: sign(newLicense())})
+			run := func(ctx SpecContext, lic license.License) {
+				GinkgoHelper()
+				svc = open(ctx, clocked, license.ServiceConfig{Key: sign(lic)})
 				Expect(warning()).To(BeEmpty())
 				keys = announcements(svc)
 				StartRun(svc.Run)
-			})
-			It("Should warn and announce it once the warning time starts", func() {
+			}
+			It("Should warn and announce it once the warning time starts", func(
+				ctx SpecContext,
+			) {
+				run(ctx, newLicense())
 				pass(exp.Add(-8 * day))
 				Expect(warning()).To(BeEmpty())
 				Expect(keys).ToNot(Receive())
@@ -743,16 +747,36 @@ var _ = Describe("License", func() {
 				pass(exp.Add(-5 * day))
 				Expect(keys).ToNot(Receive())
 			})
-			It("Should name the grace period after the expiry", func() {
+			It("Should name the grace period after the expiry", func(ctx SpecContext) {
+				run(ctx, newLicense())
 				pass(exp.Add(day))
 				Expect(warning()).To(ContainSubstring("grace period ends on"))
 				Expect(svc.Check()).To(Succeed())
 			})
-			It("Should keep the license and its warning past the grace period", func() {
+			It("Should keep the license and its warning past the grace period", func(
+				ctx SpecContext,
+			) {
+				run(ctx, newLicense())
 				pass(exp.Add(day))
 				before := svc.Retrieve()
 				pass(exp.Add(15 * day))
 				Expect(svc.Retrieve()).To(Equal(before))
+				Expect(svc.Check()).To(Succeed())
+			})
+			It("Should name the version cap past the grace period", func(
+				ctx SpecContext,
+			) {
+				lic := newLicense()
+				lic.MaxVersion = new("0.60")
+				run(ctx, lic)
+				pass(exp.Add(day))
+				Expect(warning()).To(ContainSubstring("grace period ends on"))
+				Expect(keys).To(Receive(Equal(license.ResourceKey)))
+				pass(exp.Add(15 * day))
+				Expect(warning()).To(
+					ContainSubstring("this version is covered up to 0.60"),
+				)
+				Expect(keys).To(Receive(Equal(license.ResourceKey)))
 				Expect(svc.Check()).To(Succeed())
 			})
 		})

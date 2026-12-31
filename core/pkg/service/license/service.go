@@ -71,9 +71,8 @@ type ServiceConfig struct {
 	// [OPTIONAL] - Defaults to time.Now
 	Now func() time.Time
 	// CheckInterval is how often the service records the clock, then updates and
-	// repeats
-	// its warning. While the clock is behind, the service checks it every minute
-	// instead.
+	// repeats its warning. While the clock is behind, the service checks it every
+	// minute instead.
 	//
 	// [OPTIONAL] - Defaults to 1 hour
 	CheckInterval time.Duration
@@ -621,7 +620,8 @@ func (s *Service) logState() {
 }
 
 // refreshWarning updates the warning of the applied license to the current time. It
-// never changes the state. Past the grace period, the last warning stays.
+// never changes the state. Past the grace period, a license whose version cap does not
+// cover this Core keeps its last warning.
 func (s *Service) refreshWarning(ctx context.Context) {
 	s.loadMu.Lock()
 	defer s.loadMu.Unlock()
