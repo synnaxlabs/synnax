@@ -33,8 +33,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// expectStarted waits until tsk answers its start command, and fails with the reason
-// that a failed start gives.
+// expectStarted waits until tsk runs, and fails with the reason that a failed start
+// gives. The message does not say that a task runs, since an Arc whose stages wait for
+// a
+// trigger replaces it with "Idle".
 func expectStarted(
 	ctx context.Context,
 	n testutil.Node,
@@ -51,7 +53,7 @@ func expectStarted(
 		if stat.Variant == status.VariantError {
 			StopTrying(stat.Message + ": " + stat.Description).Now()
 		}
-		g.Expect(stat.Message).To(Equal("Started task"))
+		g.Expect(stat.Details.Running).To(BeTrue())
 	}, 10*time.Second).Should(Succeed())
 }
 
