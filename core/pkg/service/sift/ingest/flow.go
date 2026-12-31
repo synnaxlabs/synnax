@@ -67,9 +67,20 @@ func (f flow) config() *ingestionconfigsv2.FlowConfig {
 		cfg.Channels[i] = &ingestionconfigsv2.ChannelConfig{
 			Name:     ch.Name,
 			DataType: dataTypes[ch.DataType],
+			Unit:     laterUnit(ch),
 		}
 	}
 	return cfg
+}
+
+// laterUnit returns the unit of ch, or "" while ch is in its first one. Sift keeps the
+// samples of two units of one name apart, and a channel that gets its first unit must
+// stay the channel that Sift has.
+func laterUnit(ch channel.Channel) string {
+	if channel.IsFirstUnit(ch, ch.Unit) {
+		return ""
+	}
+	return ch.UnitText()
 }
 
 // buildFlows returns one flow for each of groups, named after its first channel. The
@@ -299,7 +310,11 @@ func clientKey(asset string, flows []flow) string {
 		write(f.name)
 		for _, ch := range f.channels {
 			write(ch.Name)
-			write(string(ch.DataType))
+			schema := string(ch.DataType)
+			if unit := laterUnit(ch); unit != "" {
+				schema += " " + unit
+			}
+			write(schema)
 		}
 	}
 	return "synnax-" + hex.EncodeToString(h.Sum(nil))[:32]
