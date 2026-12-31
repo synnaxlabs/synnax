@@ -11,13 +11,16 @@ import type { resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List as Base } from "@synnaxlabs/lyra/list";
 import type { Menu } from "@synnaxlabs/lyra/menu";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Resource } from "@synnaxlabs/pluto";
 import { record } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useEffect, useState } from "react";
 
 import { useRanked } from "@/feature/search/useRanked";
 import { CoreScope } from "@/platform/core-scope";
+import { CSS } from "@/platform/css";
 import { Palette } from "@/platform/palette";
 import type { Search } from "@/platform/search";
 
@@ -31,6 +34,22 @@ const emptyContent = (
 export interface ListProps extends Palette.ListProps<resource.Resource> {
   items: Search.ListItems;
 }
+
+// Says that the results are not all. Its tooltip names the Core that did not answer.
+const AwayLine = (): ReactElement | null => {
+  if (CoreScope.useAway().length === 0) return null;
+  return (
+    <Tooltip.Dialog location="top">
+      <CoreScope.AwayDetail message="Some results are missing" />
+      <Status.Summary
+        variant="warning"
+        level="small"
+        message="Some results are missing"
+        className={CSS.BE("palette", "footer")}
+      />
+    </Tooltip.Dialog>
+  );
+};
 
 interface OfCoreProps {
   itemKey: string;
@@ -132,6 +151,7 @@ export const List = ({ items, ...rest }: ListProps): ReactElement => {
       menu={menu}
       {...shown}
       search={search}
+      footer={term.trim() !== "" && <AwayLine />}
       {...rest}
     />
   );

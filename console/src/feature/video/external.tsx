@@ -34,7 +34,12 @@ const TAB = {
   iconKey: "video",
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Name: Panel.createEditableTabName(
-    { useEnsure: Video.useEnsure, useName: Video.useName, useRename: Video.useRename },
+    {
+      useEnsure: Video.useEnsure,
+      useName: Video.useName,
+      useRename: Video.useRename,
+      useGroup: (key) => Video.useResultMultiple({ keys: [key] }).data?.[0]?.group,
+    },
     <Icon.Video />,
   ),
   restore: async ({ client, resource }) => {

@@ -9,11 +9,12 @@
 
 import type { link } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Control, Flux, Staleness, Synnax, Telem } from "@synnaxlabs/pluto";
 import { array } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactNode, useState } from "react";
 
-import type { CoreScope } from "@/platform/core-scope";
+import { CoreScope } from "@/platform/core-scope";
 
 const LINKS = { includeStatus: true } as const;
 
@@ -32,12 +33,25 @@ const { useResult } = Flux.createRetrieve<typeof LINKS, link.Link[]>({
 export const useLinks = (): link.Link[] | null => useResult(LINKS).data ?? null;
 
 /** Points its children at a linked Core, by the cluster key of that Core. */
-export const Scope: CoreScope.Scope = ({ core, children }): ReactElement | null => {
+export const Scope: CoreScope.Scope = ({ core, fallback, children }): ReactNode => {
   const links = useLinks();
+  const link = links?.find(({ status }) => status?.details.cluster === core);
+  const away = CoreScope.useAway().some((a) => a.core === core);
+  // Children that are already open keep their last values while the Core is away.
+  const [opened, setOpened] = useState(false);
+  if (!opened && link != null && !away) setOpened(true);
   if (links == null) return null;
-  const link = links.find(({ status }) => status?.details.cluster === core);
   if (link == null)
     return <Status.Summary variant="disabled" message="No link to this Core" />;
+  if (!opened)
+    return fallback !== undefined ? (
+      fallback
+    ) : (
+      <Tooltip.Dialog location="bottom">
+        <CoreScope.AwayDetail message="Out of reach" />
+        <Status.Summary variant="warning" message="Out of reach" center />
+      </Tooltip.Dialog>
+    );
   return (
     <Synnax.LinkedProvider link={link.key}>
       <Telem.Provider>

@@ -16,7 +16,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Logo } from "@synnaxlabs/lyra/logo";
-import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Portal } from "@synnaxlabs/lyra/portal";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -240,19 +239,9 @@ const ScopedTabName = (): ReactElement => (
   </CoreScope.Tab>
 );
 
-// The menu of the empty strip has no tab.
-const ScopedTabMenuItems = (props: Menu.ContextMenuMenuProps): ReactElement => {
-  const items = <TabMenuItems {...props} />;
-  return Panel.useOptionalTabKey() == null ? (
-    items
-  ) : (
-    <CoreScope.Tab>{items}</CoreScope.Tab>
-  );
-};
-
 const content = Component.renderProp(ScopedContent);
 const tabName = Component.renderProp(ScopedTabName);
-const contextMenu = Component.renderProp(ScopedTabMenuItems);
+const contextMenu = Component.renderProp(TabMenuItems);
 
 const resolveDroppedTab = (raw: string): panel.NewTab | undefined => {
   const parsed = resource.idZ.safeParse(raw);

@@ -34,7 +34,12 @@ const TAB = {
   iconKey: "log",
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Name: Panel.createEditableTabName(
-    { useEnsure: Log.useEnsure, useName: Log.useName, useRename: Log.useRename },
+    {
+      useEnsure: Log.useEnsure,
+      useName: Log.useName,
+      useRename: Log.useRename,
+      useGroup: (key) => Log.useResultMultiple({ keys: [key] }).data?.[0]?.group,
+    },
     <Icon.Log />,
   ),
   restore: async ({ client, resource }) => {

@@ -73,6 +73,7 @@ const Content = (): ReactElement => {
         <Toolbar.Title>
           <Icon.Visualization />
           Visualizations
+          <CoreScope.AwaySign />
         </Toolbar.Title>
         <Actions />
       </Toolbar.Header>

@@ -102,7 +102,7 @@ const ToolbarIcon = (props: Icon.IconProps): ReactElement => {
     >
       <Panel.Suspended panelKey={panelKey}>
         <Panel.TabScope.Provider value={tabKey}>
-          <CoreScope.Tab>
+          <CoreScope.Tab fallback={<Icon.Component {...props} />}>
             <FocusedTabIcon {...props} />
           </CoreScope.Tab>
         </Panel.TabScope.Provider>

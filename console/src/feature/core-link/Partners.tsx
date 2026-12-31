@@ -8,7 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { project } from "@synnaxlabs/client";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { Project, Synnax } from "@synnaxlabs/pluto";
+import { TimeSpan } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
 
 import { useLinks } from "@/feature/core-link/Scope";
@@ -73,12 +75,21 @@ export const Partners = ({ children }: PropsWithChildren): ReactElement => {
       return partners === prev.partners ? prev : { ...prev, partners };
     });
   const partners = Object.values(found.partners);
+  const away = (useLinks() ?? []).flatMap(({ name, status }): CoreScope.Away[] => {
+    const core = status?.details.cluster;
+    if (status == null || core == null) return [];
+    const { state } = status.details;
+    if (state !== "disconnected" && state !== "shut_down") return [];
+    return [{ core, name, since: Telem.Text.formatTime(status.time, TimeSpan.MINUTE) }];
+  });
   return (
-    <CoreScope.PartnersContext value={partners}>
-      {selected != null && (
-        <Finder key={selected} project={selected} onChange={handleChange} />
-      )}
-      {children}
-    </CoreScope.PartnersContext>
+    <CoreScope.AwayContext value={away}>
+      <CoreScope.PartnersContext value={partners}>
+        {selected != null && (
+          <Finder key={selected} project={selected} onChange={handleChange} />
+        )}
+        {children}
+      </CoreScope.PartnersContext>
+    </CoreScope.AwayContext>
   );
 };

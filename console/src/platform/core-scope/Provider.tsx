@@ -10,11 +10,13 @@
 import type { project, Synnax as Client } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { Panel, Synnax } from "@synnaxlabs/pluto";
-import type { FC, PropsWithChildren, ReactElement } from "react";
+import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 
 export interface ScopeProps extends PropsWithChildren {
   /** The cluster key of the Core that the children work on. */
   core: string;
+  /** Shows while the Core is out of reach. Default: a line that says so. */
+  fallback?: ReactNode;
 }
 
 /** Points the client, the telemetry, and the control of its children at a Core. */
@@ -39,25 +41,30 @@ const [KeyContext, useKeyContext] = context.create<string | null>({
  */
 export const useKey = (): string | null => useKeyContext();
 
-export interface ProviderProps extends PropsWithChildren {
+export interface ProviderProps extends PropsWithChildren, Pick<ScopeProps, "fallback"> {
   /** The cluster key of the Core, or null for the Core of the window. */
   core: string | null;
 }
 
 /** Points its children at a Core. Null leaves them on the Core of the window. */
-export const Provider = ({ core, children }: ProviderProps): ReactElement => {
+export const Provider = ({ core, fallback, children }: ProviderProps): ReactElement => {
   const Scope = useScope();
   if (core == null || Scope == null) return <>{children}</>;
   return (
-    <Scope core={core}>
+    <Scope core={core} fallback={fallback}>
       <KeyContext value={core}>{children}</KeyContext>
     </Scope>
   );
 };
 
 /** Points its children at the Core that has the resource of the current tab. */
-export const Tab = ({ children }: PropsWithChildren): ReactElement => (
-  <Provider core={Panel.useTabCore()}>{children}</Provider>
+export const Tab = ({
+  fallback,
+  children,
+}: Omit<ProviderProps, "core">): ReactElement => (
+  <Provider core={Panel.useTabCore()} fallback={fallback}>
+    {children}
+  </Provider>
 );
 
 /** A project of a linked Core that shows as one with the selected project. */

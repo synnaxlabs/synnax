@@ -24,6 +24,7 @@ import {
   Fragment,
   type MouseEvent,
   type ReactElement,
+  type ReactNode,
   useEffect,
   useRef,
   useState,
@@ -65,6 +66,8 @@ export interface BaseListProps<E extends record.Keyed<string>>
   inputPlaceholder: ReactElement;
   /** Renders the details and actions of the highlighted result beside the list. */
   pane?: Component.RenderProp<PaneProps>;
+  /** A line below the results that holds for all of them. */
+  footer?: ReactNode;
   /** Renders the menu of a result. */
   menu?: Menu.ContextMenuProps["menu"];
 }
@@ -130,6 +133,7 @@ export const BaseList = <E extends record.Keyed<string>>({
   value,
   pane,
   menu,
+  footer,
   ...rest
 }: BaseListProps<E>) => {
   const menuProps = Menu.useContextMenu();
@@ -205,6 +209,7 @@ export const BaseList = <E extends record.Keyed<string>>({
               </Stale>
             )}
           </Flex.Box>
+          {footer}
         </Select.Frame>
       </Shortcut.Area>
     </Term>

@@ -14,3 +14,9 @@
     width: 0;
     flex-grow: 1;
 }
+
+/* The Core that has the item is out of reach. */
+.console-tree-item--away > svg,
+.console-tree-item--away .console-tree-item__name {
+    color: var(--pluto-gray-l7);
+}

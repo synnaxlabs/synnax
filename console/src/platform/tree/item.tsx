@@ -162,8 +162,14 @@ const DefaultRow = ({
   ...rest
 }: ContentProps): ReactElement => {
   const highlight = useHighlight();
+  const core = CoreScope.coreOf(resource.key);
+  const away = CoreScope.useAway().some((a) => a.core === core);
   return (
-    <Tree.Item {...rest} onDoubleClick={onDoubleClick}>
+    <Tree.Item
+      {...rest}
+      className={CSS.cls(rest.className, away && CSS.BM("tree-item", "away"))}
+      onDoubleClick={onDoubleClick}
+    >
       {icon}
       <Text.MaybeEditable
         id={List.itemNameID(CoreScope.stripKey(resource.key))}

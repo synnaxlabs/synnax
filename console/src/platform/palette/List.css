@@ -184,3 +184,8 @@
         border-left: none;
     }
 }
+
+.console-palette__footer {
+    padding: 1rem 2rem;
+    border-top: var(--pluto-border-width) solid var(--console-palette-line-color);
+}

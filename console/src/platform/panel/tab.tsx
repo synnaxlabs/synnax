@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type group,
   NotFoundError,
   type panel,
   type project,
@@ -23,6 +24,7 @@ import type { record } from "@synnaxlabs/x";
 import { type FC, lazy, type LazyExoticComponent, type ReactElement } from "react";
 import { useStore } from "react-redux";
 
+import { NameFolder } from "@/platform/panel/Names";
 import { useFocusedResource } from "@/platform/panel/useFocusedResource";
 import type { Session } from "@/session";
 
@@ -264,14 +266,24 @@ export interface EditableTabNameService {
     /** Renames the resource. A false resolve shows the old name again. */
     update: (args: { key: string; name: string }) => void | Promise<boolean>;
   };
+  /** Returns the folder that holds the resource, or undefined for one at the top. */
+  useGroup?: (key: string) => group.Key | null | undefined;
   /** Whether the resource keeps its name whatever the user's access. */
   useIsNameFixed?: (args: { key: string }) => boolean;
 }
 
 const notFixed = (): boolean => false;
 
+const noGroup = (): undefined => undefined;
+
 export const createEditableTabName = (
-  { useEnsure, useName, useRename, useIsNameFixed = notFixed }: EditableTabNameService,
+  {
+    useEnsure,
+    useName,
+    useRename,
+    useGroup = noGroup,
+    useIsNameFixed = notFixed,
+  }: EditableTabNameService,
   icon: Icon.ReactElement,
 ): TabName => {
   const Name: TabName = ({ allowRename = true, ...rest }) => {
@@ -283,6 +295,7 @@ export const createEditableTabName = (
     const { update } = useRename();
     const canUpdate = Access.useUpdateGranted(resource);
     const canRename = !useIsNameFixed({ key }) && canUpdate;
+    const group = useGroup(key);
     return (
       <>
         {icon}
@@ -294,6 +307,7 @@ export const createEditableTabName = (
           onChange={(name) => update({ key, name })}
           {...rest}
         />
+        <NameFolder name={name} group={group} />
       </>
     );
   };

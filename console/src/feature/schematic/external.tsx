@@ -46,6 +46,7 @@ const TAB = {
       useEnsure: Schematic.useEnsure,
       useName: Schematic.useName,
       useRename: Schematic.useRename,
+      useGroup: (key) => Schematic.useResultMultiple({ keys: [key] }).data?.[0]?.group,
     },
     <Icon.Schematic />,
   ),
