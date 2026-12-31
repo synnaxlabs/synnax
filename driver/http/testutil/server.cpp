@@ -143,9 +143,9 @@ public:
         for (const auto algorithm: this->login.algorithms)
             res.headers.emplace(
                 "WWW-Authenticate",
-                "Digest realm=\"" + this->login.realm +
-                    "\", qop=\"auth\", algorithm=" + to_string(algorithm) +
-                    ", nonce=\"" + nonce + "\"" + (proven ? ", stale=true" : "")
+                R"(Digest realm=")" + this->login.realm +
+                    R"(", qop="auth", algorithm=)" + to_string(algorithm) +
+                    R"(, nonce=")" + nonce + '"' + (proven ? ", stale=true" : "")
             );
         res.status = 401;
         return false;
