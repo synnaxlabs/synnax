@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
 )
@@ -104,9 +105,10 @@ func isUnanswered(cause error) bool {
 	))
 }
 
-// describe returns why l is not connected, and what to do now. The text of one cause is
-// the same at each try.
-func describe(cause error, l Link) string {
+// describe returns how bad cause is for l, why l is not connected, and what to do now.
+// A cause that lasts until a person repairs the link is an error. The text of one cause
+// is the same at each try.
+func describe(cause error, l Link) (status.Variant, string) {
 	var (
 		name                  = l.Name
 		failed, isNet         = errors.AsType[*net.OpError](cause)
@@ -117,37 +119,41 @@ func describe(cause error, l Link) string {
 	)
 	switch {
 	case errors.Is(cause, conn.ErrShutDown):
-		return name + " said that it shut down. This link opens again on its own " +
-			"when " + name + " is on."
+		return status.VariantDisabled, name + " said that it shut down. This link " +
+			"opens again on its own when " + name + " is on."
 	case errors.Is(cause, auth.ErrInvalidCredentials):
-		return name + " refused the API key of this link. Give the link a new " +
-			"API key."
+		return status.VariantError, name + " refused the API key of this link. Give " +
+			"the link a new API key."
+	case errors.Is(cause, errNameless):
+		return status.VariantError, "This Core has no name. Name it first."
 	case isUntrusted:
-		return "This Core does not trust the certificate of " + name +
-			". Add the CA certificate of " + name + " to this link."
+		return status.VariantError, "This Core does not trust the certificate of " +
+			name + ". Add the CA certificate of " + name + " to this link."
 	case isForAnotherServer:
-		return "The certificate of " + name + " is for another address. Give this " +
-			"link an address in the certificate, or " + name +
+		return status.VariantError, "The certificate of " + name + " is for another " +
+			"address. Give this link an address in the certificate, or " + name +
 			" a certificate for this address."
 	case isInvalid && invalid.Reason == x509.Expired:
-		return "The certificate of " + name + " is not valid now. Renew it, and " +
-			"check the clocks of both Cores."
+		return status.VariantError, "The certificate of " + name + " is not valid " +
+			"now. Renew it, and check the clocks of both Cores."
 	case isPlaintext:
-		return "The port of " + name + " does not use TLS. Check the port, or set " +
-			"this link to plain text."
+		return status.VariantError, "The port of " + name + " does not use TLS. " +
+			"Check the port, or set this link to plain text."
 	case errors.Is(cause, freighter.ErrRequiresTLS):
-		return name + " uses TLS. Set this link to TLS."
+		return status.VariantError, name + " uses TLS. Set this link to TLS."
 	case errors.Is(cause, context.DeadlineExceeded), isNet && failed.Op == "dial":
 		if route, ok := l.Route.Variant.(DialRoute); ok && !wasOpen(cause) {
-			return "This Core cannot reach " + name + " at " +
+			return status.VariantWarning, "This Core cannot reach " + name + " at " +
 				xnet.HostPort(route.Address, defaultPort) + ". Check the address, " +
 				"and that " + name + " is on."
 		}
-		return name + " did not answer in time. This link opens again on its own."
+		return status.VariantWarning, name + " did not answer in time. This link " +
+			"opens again on its own."
 	case isEnd(cause):
-		return "The connection to " + name + " ended. It opens again on its own."
+		return status.VariantWarning, "The connection to " + name + " ended. It " +
+			"opens again on its own."
 	default:
-		return cause.Error()
+		return status.VariantWarning, cause.Error()
 	}
 }
 

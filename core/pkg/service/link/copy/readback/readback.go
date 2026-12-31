@@ -99,7 +99,7 @@ type Config struct {
 	// [REQUIRED]
 	Copies map[channel.Key]Copy
 	// Deletes holds the deletes here that the other Core has not made yet. Their
-	// samples stay deleted.
+	// samples stay deleted, but those that the other Core keeps come back.
 	//
 	// [REQUIRED]
 	Deletes *engine.Deletes
@@ -417,6 +417,9 @@ func (r *run) missing(
 	r.deletes = r.cfg.Deletes.Count()
 	deleted := make(map[channel.Key][]telem.TimeRange)
 	for _, d := range r.cfg.Deletes.All() {
+		if d.Kept {
+			continue
+		}
 		for _, key := range d.Channels {
 			deleted[key] = append(deleted[key], d.TimeRange)
 		}
