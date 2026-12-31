@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -147,10 +148,13 @@ var _ = Describe("ConvertCalls", func() {
 					Channel: ch[0].Key(), Unit: channel.UnitKey(telem.UnknownUnit),
 				}}
 			}
-			tx := DeferClose(db.OpenTx())
 			a := newAutomation(b)
-			Expect(svc.ConvertCalls(ctx, tx, &a)).
-				To(Equal(arc.Calls{Changed: true, Compares: true}))
+			// createDeleted opens a transaction, and the DB allows one at a time.
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				calls, err := svc.ConvertCalls(ctx, tx, &a)
+				Expect(calls).To(Equal(arc.Calls{Changed: true, Compares: true}))
+				return err
+			})).To(Succeed())
 			Expect(textOf(a.Base()).Materialize().Raw).
 				To(ContainSubstring(declared))
 			a = createDeleted(ctx, a)
