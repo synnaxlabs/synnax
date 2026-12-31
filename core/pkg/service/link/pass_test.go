@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -1071,6 +1072,19 @@ var _ = Describe("Pass", func() {
 			Entry("for a changed password", "sy.auth.invalid_token.password_changed"),
 			Entry("for a session that timed out", "sy.auth.expired_token"),
 		)
+
+		It("Should end without its reason reaching the person whose stream it refuses",
+			func(ctx SpecContext) {
+				const reason = "sy.auth.invalid_token.session_revoked"
+				a.api = func(w http.ResponseWriter, _ *http.Request) {
+					a.respond(w, http.StatusBadRequest, errors.Payload{Type: reason})
+				}
+				req := newRequest(ctx, http.MethodGet, "frame/stream", "")
+				req.Header.Set("Connection", "Upgrade")
+				req.Header.Set("Upgrade", "websocket")
+				Expect(refusalOf(req)).
+					To(authtestutil.HaveWireType("sy.auth.invalid_token"))
+			})
 	})
 
 	Describe("A stream", func() {
