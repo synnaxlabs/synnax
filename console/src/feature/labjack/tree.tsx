@@ -17,6 +17,7 @@ import { Task } from "@/feature/labjack/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Group } from "@/platform/group";
+import { Handle } from "@/platform/handle";
 import { Tree } from "@/platform/tree";
 
 const useDeleteDevice = Tree.createUseDelete({
@@ -98,10 +99,13 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         </>
       )}
       {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem
-          onClick={() => rename(resources[0])}
-          shortcut={ContextMenu.RENAME_COMMAND}
-        />
+        <>
+          <ContextMenu.RenameItem
+            onClick={() => rename(resources[0])}
+            shortcut={ContextMenu.RENAME_COMMAND}
+          />
+          <Handle.ChangeMenuItem id={ids[0]} />
+        </>
       )}
       {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
       <Menu.Divider />

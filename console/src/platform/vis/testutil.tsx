@@ -150,7 +150,14 @@ export const describeContextMenu = <R extends Visualization>({
       expect(onRename).toHaveBeenCalledWith(
         expect.objectContaining({ key: created.key }),
       );
-      for (const item of ["Copy", "Export", "Copy link", "Copy as JSON", "Delete"])
+      for (const item of [
+        "Change handle",
+        "Copy",
+        "Export",
+        "Copy link",
+        "Copy as JSON",
+        "Delete",
+      ])
         expect(screen.getByText(item)).toBeTruthy();
     });
 
@@ -211,7 +218,7 @@ export const describeContextMenu = <R extends Visualization>({
       expect(current.getAttribute("aria-disabled")).toBe("true");
     });
 
-    it("should withhold Rename and Delete from a viewer", async () => {
+    it("should withhold Rename, Change handle, and Delete from a viewer", async () => {
       const created = await createInProject();
       await renderResourceMenu(
         <ContextMenu keys={[created.key]} onRename={() => {}} />,
@@ -219,6 +226,7 @@ export const describeContextMenu = <R extends Visualization>({
       );
       expect(await screen.findByText("Copy link")).toBeTruthy();
       expect(screen.queryByText("Rename")).toBeNull();
+      expect(screen.queryByText("Change handle")).toBeNull();
       expect(screen.queryByText("Delete")).toBeNull();
     });
   });
