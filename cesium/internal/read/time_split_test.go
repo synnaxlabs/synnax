@@ -109,6 +109,21 @@ var _ = Describe("TimeSplit", func() {
 		Expect(lo.SumBy(touching, all.In)).To(Equal(total))
 	})
 
+	It("Should count each of more stretches than it holds at once", func() {
+		const count = 1<<18 + 10
+		var (
+			s       = read.NewTimeSplit(ranges, nil)
+			counted telem.Size
+		)
+		for i := range telem.TimeStamp(count) {
+			counted += s.Add(state.NewPointers(
+				state.Pointer{First: 10, Last: 40 + i, Length: 80, Samples: 10},
+			), 80)
+		}
+		Expect(counted).To(BeNumerically(">=", 8*count))
+		Expect(lo.Sum(in(s))).To(Equal(counted))
+	})
+
 	It("LeftEnd should return zero for no pointers", func() {
 		Expect(read.NewTimeSplit(nil, nil).LeftEnd(state.Pointers{})).To(BeZero())
 	})

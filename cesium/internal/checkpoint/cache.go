@@ -1056,6 +1056,7 @@ func (c *Cache) put(k cacheKey, e cacheEntry, size int) {
 		return
 	}
 	if e.layout != nil && e.layout.users != nil {
+		// Put keeps an entry that it finds, here the same layout without its users.
 		s.mu.entries.Delete(k)
 	}
 	if s.mu.entries.Put(k, e, size) && e.packed != nil {
