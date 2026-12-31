@@ -11,14 +11,13 @@ import type { log } from "@synnaxlabs/client";
 import {
   bounds,
   box,
-  DataType,
-  notation,
   type TimeRange,
   TimeSpan,
   TimeStamp,
   type TimeZone,
 } from "@synnaxlabs/x";
 
+import { type Format, NAME_GAP, textOf } from "@/log/aether/format";
 import type { LogEntry } from "@/log/aether/telem/types";
 
 export const CONTENT_PADDING = 6;
@@ -37,8 +36,8 @@ export interface Lines {
   channelNamesHidden: boolean;
   timestampsHidden: boolean;
   timeZone: TimeZone;
-  configs: Record<string, log.ChannelEntry>;
-  channelDataTypes: Record<string, string>;
+  // The format of each channel's values.
+  formats: Record<string, Format>;
   // The name of each channel, alias first, and the padding that aligns the names.
   displayNames: Record<string, string>;
   namePadding: Record<string, string>;
@@ -150,47 +149,6 @@ const startsOf = (value: string, columns: number): number[] => {
   return starts;
 };
 
-const INTEGER = /^-?\d+$/;
-
-// Returns the sample in the number format of its channel. A sample shows as it arrives
-// when the channel holds no numbers, its data type has not loaded, or a calculated
-// channel changed type after the sample arrived.
-const formatNumber = (
-  value: string,
-  dataType: string | undefined,
-  { precision, notation: valueNotation }: log.ChannelEntry,
-): string => {
-  if (dataType == null) return value;
-  const type = new DataType(dataType);
-  if (type.isInteger && INTEGER.test(value))
-    return notation.stringifyNumber(BigInt(value), precision, valueNotation);
-  if (!type.isFloat || value.trim() === "") return value;
-  const number = Number(value);
-  if (Number.isNaN(number)) return value;
-  return notation.stringifyNumber(number, precision, valueNotation);
-};
-
-// Returns the value of the entry in the format of its channel.
-const valueOf = (lines: Lines, entry: LogEntry, channelKey: string): string => {
-  const cfg = lines.configs[channelKey];
-  const dataType = lines.channelDataTypes[channelKey];
-  if (dataType === "timestamp") {
-    const { format, timeZone } = cfg?.timestampConfig ?? {
-      format: "preciseDate",
-      timeZone: "local",
-    };
-    try {
-      return new TimeStamp(BigInt(entry.value)).toString(format, timeZone);
-    } catch {
-      // Leave the value as it is if it can't be parsed as a bigint.
-      return entry.value;
-    }
-  }
-  if (cfg != null && (cfg.precision != null || cfg.notation !== "standard"))
-    return formatNumber(entry.value, dataType, cfg);
-  return entry.value;
-};
-
 /**
  * @returns the text of the entry. A dated prefix adds the date, as a copy writes it.
  * channelNamesHidden comes from the settings, since a scan of every entry would double
@@ -206,13 +164,14 @@ export const formatEntry = (
   const ts = !timestampsHidden
     ? lineTime(new TimeStamp(entry.timestamp), lines.timestampPrecision, timeZone)
     : "";
-  const value = valueOf(lines, entry, chKeyStr);
+  const value = textOf(entry.value, lines.formats[chKeyStr]);
   const name = lines.displayNames[chKeyStr] ?? chKeyStr;
   const pad = lines.namePadding[chKeyStr] ?? "";
   let prefix: string;
-  if (!timestampsHidden && !channelNamesHidden) prefix = `${ts}  ${name}${pad}   `;
+  if (!timestampsHidden && !channelNamesHidden)
+    prefix = `${ts}  ${name}${pad}${NAME_GAP}`;
   else if (!timestampsHidden) prefix = `${ts}   `;
-  else if (!channelNamesHidden) prefix = `${name}${pad}   `;
+  else if (!channelNamesHidden) prefix = `${name}${pad}${NAME_GAP}`;
   else prefix = "";
   if (dated && ts !== "") {
     const date = new TimeStamp(entry.timestamp).toString("ISODate", timeZone);

@@ -644,6 +644,77 @@ describe("log/aether/Log", () => {
     });
   });
 
+  describe("drawn values", () => {
+    const BARE = { timestampsHidden: true, channelNamesHidden: true };
+
+    // Returns the text the log copies for one line of the value.
+    const drawn = (value: string, overrides: Record<string, unknown> = {}): string => {
+      const { leaf } = setup([{ ...makeEntry(0), value }], REGION_500, {
+        ...BARE,
+        ...overrides,
+        selectionStart: 0,
+        selectionEnd: 0,
+      });
+      return leaf.selection().lines[0].text;
+    };
+
+    const entry = (overrides: Partial<clientLog.ChannelEntry> = {}) =>
+      clientLog.channelEntryZ.parse({ channel: 1, ...overrides });
+
+    it("should draw a value with no format as it arrives", () => {
+      expect(drawn("3.14159")).toBe("3.14159");
+    });
+
+    it("should draw a number at its precision", () => {
+      const props = {
+        channels: [entry({ precision: 2 })],
+        channelDataTypes: { "1": "float64" },
+      };
+      expect(drawn("3.14159", props)).toBe("3.14");
+    });
+
+    it("should draw a number as it arrives with no precision or notation", () => {
+      const props = { channels: [entry()], channelDataTypes: { "1": "float64" } };
+      expect(drawn("3.14159", props)).toBe("3.14159");
+    });
+
+    it("should draw a number as it arrives before its data type loads", () => {
+      expect(drawn("3.14159", { channels: [entry({ precision: 2 })] })).toBe("3.14159");
+    });
+
+    it("should draw a value that is not a number as it arrives", () => {
+      const props = {
+        channels: [entry({ precision: 2 })],
+        channelDataTypes: { "1": "float64" },
+      };
+      expect(drawn("n/a", props)).toBe("n/a");
+    });
+
+    it("should draw a timestamp in the format of its channel", () => {
+      const time = TimeStamp.seconds(86_400);
+      const props = {
+        channels: [entry({ timestampConfig: { format: "dateTime", timeZone: "UTC" } })],
+        channelDataTypes: { "1": "timestamp" },
+      };
+      expect(drawn(time.valueOf().toString(), props)).toBe(
+        time.toString("dateTime", "UTC"),
+      );
+    });
+
+    it("should draw a timestamp in the default format for a channel with no entry", () => {
+      const time = TimeStamp.seconds(86_400);
+      const { format, timeZone } = entry().timestampConfig;
+      const props = { channelDataTypes: { "1": "timestamp" } };
+      expect(drawn(time.valueOf().toString(), props)).toBe(
+        time.toString(format, timeZone),
+      );
+    });
+
+    it("should draw a timestamp that does not parse as it arrives", () => {
+      expect(drawn("soon", { channelDataTypes: { "1": "timestamp" } })).toBe("soon");
+    });
+  });
+
   describe("color handling", () => {
     // fills returns the fill colors of a frame with one line, in the look.
     const fills = (look?: Record<string, unknown>): string[] => {

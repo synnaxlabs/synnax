@@ -21,6 +21,7 @@ import {
   type Paint,
   paletteOf,
 } from "@/log/aether/draw";
+import { formatsOf } from "@/log/aether/format";
 import {
   type Anchors,
   anchorsOf,
@@ -142,7 +143,7 @@ interface InternalState extends Paint {
   render: render.Context;
   handleError: status.ErrorHandler;
   telem: telem.MemoizedSource<LogEntry[], LogSource>;
-  configs: Record<string, log.ChannelEntry>;
+  formats: Lines["formats"];
   // Display name per channel (alias if set, otherwise server name).
   displayNames: Record<string, string>;
   // Padding to align channel names to the same width in the log.
@@ -212,8 +213,7 @@ export class Log
       channelNamesHidden: s.channelNamesHidden,
       timestampsHidden: s.timestampsHidden,
       timeZone: s.timeZone,
-      configs: i.configs,
-      channelDataTypes: s.channelDataTypes,
+      formats: i.formats,
       displayNames: i.displayNames,
       namePadding: i.namePadding,
       wideRows: this.wideRows,
@@ -246,8 +246,7 @@ export class Log
     if (colorChanged || i.prefixColors == null)
       Object.assign(i, paletteOf(i.theme, i.textColor, s.channelColors));
     i.selectionColor = color.setOpacity(i.theme.colors.primary.z, 0.25);
-    i.configs = {};
-    for (const entry of s.channels) i.configs[entry.channel] = entry;
+    i.formats = formatsOf(s.channels, s.channelDataTypes);
     if (
       s.channels !== prev.channels ||
       s.channelNames !== prev.channelNames ||
