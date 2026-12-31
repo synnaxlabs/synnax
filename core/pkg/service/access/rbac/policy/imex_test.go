@@ -170,7 +170,7 @@ var _ = Describe("ImEx", func() {
 			[]byte(`{"version":99,"type":"policy","name":"Read logs"}`), &env,
 		)).To(Succeed())
 		Expect(svc.Decode(ctx, env)).Error().To(
-			MatchError(ContainSubstring("policy version 99")),
+			MatchError(ContainSubstring("and the file has version 99")),
 		)
 	})
 })
