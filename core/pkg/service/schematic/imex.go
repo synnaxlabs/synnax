@@ -59,8 +59,7 @@ func (*Service) RequiresLinks() bool { return false }
 // every other node or line drops the bindings that its kind orphans. A unit of a file
 // older than v14 is only text, so a number keeps its value: it takes the unit of its
 // channel when it would convert. A symbol that names no unit is in the first unit of
-// its
-// channel. An unknown envelope version is a path-scoped validation error.
+// its channel. An unknown envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	sch, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {

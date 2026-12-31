@@ -96,8 +96,7 @@ type RetiredIndexes struct {
 // discarded so every import mints a new resource. Each channel input of a graph node
 // decodes with the envelope's decode options, so a path in the file reads as the key
 // of its channel. A channel whose unit the file does not name is read in its first
-// unit.
-// An unknown envelope version is a path-scoped validation error.
+// unit. An unknown envelope version is a path-scoped validation error.
 //
 // The Write ignores the place in opts: the writer puts every new Arc in the root
 // folder, and an import is Core-wide.
