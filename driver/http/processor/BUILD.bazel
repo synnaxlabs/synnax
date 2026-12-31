@@ -20,7 +20,6 @@ cc_library(
         "//driver/curl",
         "//driver/http/errors",
         "//driver/http/types",
-        "//driver/version",
         "//x/cpp/errors",
         "//x/cpp/telem",
         "@abseil-cpp//absl/log",
@@ -54,9 +53,9 @@ cc_test(
     visibility = ["//visibility:public"],
     deps = [
         ":processor",
+        "//driver/curl",
         "//driver/http/errors",
         "//driver/http/testutil",
-        "//driver/version",
         "//x/cpp/defer",
         "//x/cpp/telem",
         "//x/cpp/testutil",

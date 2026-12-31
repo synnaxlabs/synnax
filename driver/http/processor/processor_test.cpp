@@ -29,10 +29,10 @@
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "driver/curl/curl.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/processor/processor.h"
 #include "driver/http/testutil/server.h"
-#include "driver/version/version.h"
 
 namespace driver::http {
 namespace {
@@ -188,10 +188,7 @@ TEST(ProcessorTest, SendsDriverUserAgent) {
     ASSERT_NIL_P(proc.execute(make_request(server->base_url(), "/r")));
     const auto reqs = server->received_requests();
     ASSERT_EQ(reqs.size(), 1);
-    EXPECT_THAT(
-        reqs[0].headers,
-        Contains(Pair("User-Agent", std::string("synnax-driver/") + version::get()))
-    );
+    EXPECT_THAT(reqs[0].headers, Contains(Pair("User-Agent", curl::user_agent())));
 }
 
 /// @brief it should send only the User-Agent header of the request when it has one, in

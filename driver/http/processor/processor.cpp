@@ -18,7 +18,6 @@
 #include "driver/curl/curl.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/processor/processor.h"
-#include "driver/version/version.h"
 
 namespace driver::http {
 namespace {
@@ -32,9 +31,6 @@ const auto IDLE_POLL_TIMEOUT = static_cast<int>(x::telem::SECOND.milliseconds())
 /// transfers in progress, so a device polled at 1 Hz or slower connects again each
 /// poll. curl still closes a connection idle for more than CURLOPT_MAXAGE_CONN.
 constexpr long MAX_CONNECTIONS = 256;
-
-/// @brief the User-Agent header of a request that sets none.
-const std::string USER_AGENT = std::string("synnax-driver/") + version::get();
 
 const auto SKIPPED = x::errors::Error(
     http::errors::SKIPPED_ERROR,
@@ -252,8 +248,7 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     else if (req.method != Method::GET)
         curl_easy_setopt(handle, CURLOPT_CUSTOMREQUEST, to_string(req.method));
 
-    // A User-Agent in the request headers, in any letter case, replaces this one.
-    curl_easy_setopt(handle, CURLOPT_USERAGENT, USER_AGENT.c_str());
+    curl_easy_setopt(handle, CURLOPT_USERAGENT, curl::user_agent().c_str());
     for (const auto &hdr: req.headers)
         t.headers = curl_slist_append(t.headers, hdr.c_str());
 
