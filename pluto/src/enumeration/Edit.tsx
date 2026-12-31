@@ -61,7 +61,7 @@ const EditView = ({ itemKey }: EditViewProps): ReactElement => {
           if (trimmed !== "") rename({ key: itemKey, name: trimmed });
         }}
         onlyChangeOnBlur
-        placeholder="Enumeration name"
+        placeholder="Name"
         aria-label="Enumeration name"
         size="small"
         className={CSS.BE("enumeration-edit", "name")}
