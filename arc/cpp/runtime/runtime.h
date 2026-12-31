@@ -125,6 +125,18 @@ skipped_samples(const std::string &reader, const stl::channels::Skip &skip) {
            name + ".";
 }
 
+/// @brief the message of a warning that a unit conversion stopped at the bounds of its
+/// type.
+constexpr auto UNIT_OVERFLOW = "A value does not fit in its unit";
+
+/// @brief returns the description of a warning that a unit conversion of reader stopped
+/// at the bounds of its type. It holds no value, so it does not change in each cycle.
+inline std::string unit_overflow(const std::string &reader) {
+    return "A unit conversion in " + reader +
+           " gave a value past the limit of its type, so it used the limit. Use a "
+           "wider type, such as i64, or a larger unit.";
+}
+
 /// @brief returns the description of a warning that reader did not use the samples of
 /// mix.
 inline std::string
@@ -196,11 +208,7 @@ class Runtime {
     /// @brief warns one time that a unit conversion stopped at the bounds of its type.
     void report_unit_overflow() {
         if (!this->state->take_unit_overflow()) return;
-        this->report(
-            "A value does not fit in its unit",
-            "A unit conversion gave a value past the limit of its type, so the "
-            "automation used the limit. Use a wider type, such as i64, or a larger unit."
-        );
+        this->report(UNIT_OVERFLOW, unit_overflow("the automation"));
     }
 
 public:
@@ -416,6 +424,12 @@ public:
     /// a runtime that is not started.
     [[nodiscard]] std::vector<stl::channels::Mix> take_mixes() {
         return this->channels->take_mixes();
+    }
+
+    /// @brief returns true one time after a unit conversion of the program stopped at
+    /// the bounds of its type. Call it only on a runtime that is not started.
+    [[nodiscard]] bool take_unit_overflow() {
+        return this->state->take_unit_overflow();
     }
 
     /// @brief keeps the times of frame for samples that come later, with no cycle. Call

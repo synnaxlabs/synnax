@@ -77,7 +77,8 @@ protected:
         const synnax::channel::Channel &ch,
         const std::int64_t loop_budget = ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
         ::arc::runtime::scheduler::ErrorHandler on_error =
-            ::arc::runtime::scheduler::noop_handler
+            ::arc::runtime::scheduler::noop_handler,
+        std::function<void(const common::Warning &)> missing = nullptr
     ) const {
         const auto calculations = ASSERT_NIL_P(
             this->client->arcs.calculations({ch.key})
@@ -102,11 +103,49 @@ protected:
             Calculator::load(
                 calculations.calculations,
                 cfg,
-                {.on_error = std::move(on_error)}
+                {.on_error = std::move(on_error), .missing = std::move(missing)}
             )
         );
     }
 };
+
+/// @brief it should warn one time when a unit conversion stops at the bounds of its
+/// type.
+TEST_F(CalculatorTest, WarnsOnceOfAUnitConversionThatStopsAtItsBounds) {
+    const auto base = this->create_base("calc_base");
+    const auto calc = this->create_calculated(
+        "calc_overflow",
+        "i64(i8 s(i8 min(" + base.name + ")))"
+    );
+    std::vector<common::Warning> warnings;
+    auto calculator = this->load(
+        calc,
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        ::arc::runtime::scheduler::noop_handler,
+        [&warnings](const common::Warning &w) { warnings.push_back(w); }
+    );
+    const auto compute = [&](const std::int64_t minutes) {
+        x::telem::Frame frame(base.key, x::telem::Series(minutes));
+        calculator.compute(frame);
+        return frame.at<std::int64_t>(calc.key, 0);
+    };
+    EXPECT_EQ(compute(2), 120);
+    // The first compute sends that nothing is wrong.
+    ASSERT_EQ(warnings.size(), 1U);
+    EXPECT_TRUE(warnings[0].empty());
+    EXPECT_EQ(compute(3), 127);
+    EXPECT_EQ(compute(-3), -128);
+    ASSERT_EQ(warnings.size(), 2U);
+    EXPECT_EQ(
+        warnings[1],
+        (common::Warning{
+            "A value does not fit in its unit",
+            "A unit conversion in " + calc.name +
+                " gave a value past the limit of its type, so it used the limit. Use a "
+                "wider type, such as i64, or a larger unit."
+        })
+    );
+}
 
 /// @brief it should compute a calculated channel from its base input.
 TEST_F(CalculatorTest, ComputesFromBaseInput) {

@@ -89,6 +89,8 @@ var _ = Describe("Unit literals in arithmetic", func() {
 		Entry("a u32 time to a larger unit",
 			"a u32 us := 3600000000\nb u32 h := a\nreturn i64(b)", 1),
 		Entry("u16 psi to Pa", "a u16 psi := 10\nb u16 Pa := a\nreturn i64(b)", 65535),
+		Entry("a float in an integer type",
+			"a f64 min := 3.5\nb := i8 s(a)\nreturn i64(b)", 127),
 		Entry("a negative value in an unsigned type",
 			"a i32 s := -3\nb := u64 ms(a)\nreturn i64(b)", 0),
 		Entry(

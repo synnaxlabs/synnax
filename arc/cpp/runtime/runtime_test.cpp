@@ -1298,7 +1298,7 @@ TEST(RuntimeUnitOverflowTest, ReportsOnce) {
     EXPECT_EQ(
         std::ranges::count_if(
             reports,
-            [](const auto &r) { return r.first == "A value does not fit in its unit"; }
+            [](const auto &r) { return r.first == UNIT_OVERFLOW; }
         ),
         1
     );

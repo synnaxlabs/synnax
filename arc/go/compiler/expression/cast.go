@@ -95,6 +95,12 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	if err := emitUnitScale(ctx, wide, to.Unit); err != nil {
 		return err
 	}
+	if to.IsInteger() {
+		emitNumericCast(ctx, wide, types.F64())
+		ctx.Writer.WriteOpcode(wasm.OpF64Trunc)
+		emitFloatBound(ctx, to)
+		return nil
+	}
 	return emitKindCast(ctx, wide, to)
 }
 
@@ -131,14 +137,23 @@ func emitIntegerConversion[ASTNode antlr.ParserRuleContext](
 	default:
 		emitFloatScale(ctx, from, to.Unit)
 		ctx.Writer.WriteOpcode(wasm.OpF64Trunc)
-		first, past := rangeOf(to)
-		firstFloat, _ := new(big.Float).SetInt(first).Float64()
-		pastFloat, _ := new(big.Float).SetInt(past).Float64()
-		ctx.Writer.WriteF64Const(firstFloat)
-		ctx.Writer.WriteF64Const(pastFloat)
-		ctx.Resolver.EmitBound(ctx.Writer, ctx.WriterID, types.F64())
-		emitNumericCast(ctx, types.F64(), to)
+		emitFloatBound(ctx, to)
 	}
+}
+
+// emitFloatBound converts the whole f64 on the stack to the integer type to. A value
+// that does not fit stops at the bounds of to.
+func emitFloatBound[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	to types.Type,
+) {
+	least, end := rangeOf(to)
+	first, _ := new(big.Float).SetInt(least).Float64()
+	past, _ := new(big.Float).SetInt(end).Float64()
+	ctx.Writer.WriteF64Const(first)
+	ctx.Writer.WriteF64Const(past)
+	ctx.Resolver.EmitBound(ctx.Writer, ctx.WriterID, types.F64())
+	emitNumericCast(ctx, types.F64(), to)
 }
 
 // emitBound multiplies the 64-bit integer of type wide on the stack, a value in the
@@ -262,6 +277,8 @@ func emitPeriod[ASTNode antlr.ParserRuleContext](
 	ctx.Writer.WriteBinaryOp(wasm.OpF64Mul)
 	if to.IsInteger() {
 		ctx.Writer.WriteOpcode(wasm.OpF64Nearest)
+		emitFloatBound(ctx, to)
+		return nil
 	}
 	return emitKindCast(ctx, f64, to)
 }

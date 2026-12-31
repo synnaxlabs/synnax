@@ -1128,8 +1128,8 @@ func (t *impl) warnSkipped(ctx context.Context, skip channels.Skip) {
 
 func (t *impl) warnUnitOverflow(ctx context.Context) {
 	t.warn(ctx, "A value does not fit in its unit",
-		"A unit conversion gave a value past the limit of its type, so the automation "+
-			"used the limit. Use a wider type, such as i64, or a larger unit.")
+		"A unit conversion in the automation gave a value past the limit of its type, "+
+			"so it used the limit. Use a wider type, such as i64, or a larger unit.")
 }
 
 func (t *impl) warnMixed(ctx context.Context, mixed framer.MixedUnitsError) {
