@@ -12,7 +12,7 @@ import { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { bounds, box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
 import {
@@ -31,7 +31,7 @@ import { findDownloadDialog } from "@/platform/framer/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { getBySelector } from "@/testutil";
+import { captureBrowserDownloads, getBySelector } from "@/testutil";
 
 await LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type].Content.preload();
 
@@ -196,7 +196,7 @@ describe("LinePlot context menu", () => {
     expect(await screen.findByText(data.name)).toBeDefined();
   });
 
-  it("should download a range of the strip with the plotted channels", async () => {
+  it("should download a range of the strip with its name and the plotted channels", async () => {
     const data = await createDataChannel();
     const range = await createTestRange(client, { timeRange: TIME_RANGE });
     await renderLinePlot(ContentInPointer, {
@@ -214,6 +214,14 @@ describe("LinePlot context menu", () => {
     ).toBeDefined();
     fireEvent.click(await screen.findByText("Show selected"));
     expect(await screen.findByText(data.name)).toBeDefined();
+    const downloads = captureBrowserDownloads();
+    onTestFinished(() => void vi.restoreAllMocks());
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Download" }));
+    });
+    await waitFor(() =>
+      expect(downloads.anchors[0]?.download).toBe(`${range.name}.csv`),
+    );
   });
 
   it("should leave the default T0 of a range alone on a save with no edit", async () => {
