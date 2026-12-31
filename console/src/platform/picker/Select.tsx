@@ -16,6 +16,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as Base } from "@synnaxlabs/lyra/select";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Flux } from "@synnaxlabs/pluto";
 import { primitive, type record, strings } from "@synnaxlabs/x";
@@ -86,6 +87,7 @@ interface TriggerProps<E extends record.Unknown> {
   result: Flux.Result<E>;
   preview?: boolean;
   allowNone: boolean;
+  status?: Status.Variant;
   renderEndContent?: (entry: E) => ReactNode;
 }
 
@@ -95,9 +97,11 @@ const Trigger = <E extends Entry>({
   result,
   preview,
   allowNone,
+  status,
   renderEndContent,
 }: TriggerProps<E>): ReactElement => {
-  const itemStatus = Input.useItemStatus({});
+  const bordered = preview !== true;
+  const itemStatus = Input.useItemStatus(bordered ? { status } : {}, bordered);
   const clear = Base.useTriggerClear<string>({
     clearable: allowNone && result.variant !== "disabled",
     preview,
@@ -117,6 +121,7 @@ const Trigger = <E extends Entry>({
     );
   return (
     <Dialog.Trigger
+      field
       variant="outlined"
       gap="small"
       grow
@@ -174,6 +179,8 @@ interface BaseSelectProps<E extends Entry> extends EntryProps<E> {
    */
   onCreate?: (name: string) => Promise<string | null>;
   preview?: boolean;
+  /** The status of a line under the select. The border shows it. */
+  status?: Status.Variant;
   /** Renders content from the held entry at the end of the trigger, such as a badge. */
   renderEndContent?: (entry: E) => ReactNode;
 }
@@ -229,9 +236,13 @@ export const Select = <E extends Entry>(props: SelectProps<E>): ReactElement => 
           result={result}
           preview={preview}
           allowNone={selection.allowNone}
+          status={props.status}
           renderEndContent={renderEndContent}
         />
-        <Base.Dialog className={CSS.BE("picker", "dialog")}>
+        <Base.Dialog
+          aria-label={`Options for ${strings.capitalize(resourceName)}`}
+          className={CSS.BE("picker", "dialog")}
+        >
           <Base.Body<string>
             resourceName={resourceName}
             onSearch={search}

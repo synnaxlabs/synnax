@@ -9,7 +9,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Field } from "@/components/field";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A streamer gets samples from the Core as the Core receives them. Use it to process live
@@ -345,6 +345,12 @@ declared with `await using` closes when its block ends.
   continues.
 </Field.Item>
 
+<Field.Item name="unit" id="python-unit" type="str | dict">
+  The unit to get the samples in, such as `psi`, or one for each channel. With no unit,
+  each channel comes in its own. See [Read in another
+  unit](/reference/client/read-data#read-in-another-unit).
+</Field.Item>
+
 <Field.Item name="project" id="python-project" type="str | Project">
   The project to find each channel name in: its key, its name, or the `Project`. A name
   starts at the top of the project or of Global. Without it, a name that several
@@ -397,6 +403,12 @@ declared with `await using` closes when its block ends.
   can cover several access changes. `ranges` maps each channel that lost samples to the
   time range of those samples. A zero range means that the time is unknown, and `ranges`
   is undefined when the Core sends no ranges. The stream continues.
+</Field.Item>
+
+<Field.Item name="unit" id="typescript-unit" type="string | Record<string, string>">
+  The unit to get the samples in, such as `psi`, or one for each channel. With no unit,
+  each channel comes in its own. See [Read in another
+  unit](/reference/client/read-data#read-in-another-unit).
 </Field.Item>
 
 <Field.Item name="project" id="typescript-project" type="string | Project">

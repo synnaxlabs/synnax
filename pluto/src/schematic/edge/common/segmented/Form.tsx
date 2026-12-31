@@ -25,7 +25,7 @@ import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import type { Variant } from "@/schematic/edge/registry";
-import { changeVariant, VARIANTS } from "@/schematic/edge/variants";
+import { changeVariant, strokeFallbackOf, VARIANTS } from "@/schematic/edge/variants";
 import { Flow } from "@/schematic/flow";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
@@ -155,7 +155,11 @@ const Style = (): ReactElement => {
         <SelectVariant value={variant} onChange={handleChange} />
       </Input.Item>
       {variant !== "vacuum" && (
-        <NodeForm.ColorField path={path.strokeColor} label="Color" />
+        <NodeForm.ColorField
+          path={path.strokeColor}
+          label="Color"
+          fallback={strokeFallbackOf(variant)}
+        />
       )}
       <Base.NumericField
         path={path.strokeWidth}
@@ -173,6 +177,7 @@ interface NumberSourceProps {
 
 const NumberSource = ({ state }: NumberSourceProps): ReactElement => {
   const [binding, onChange] = NodeForm.useBinding(state.key);
+  const units = NodeForm.useUnits(binding);
   const channel = binding.source?.type === "channel" ? binding.source.key : undefined;
   const { data: dataType } = Channel.useResultDataType(
     channel == null ? null : { key: channel },
@@ -188,6 +193,7 @@ const NumberSource = ({ state }: NumberSourceProps): ReactElement => {
       {rated && (
         <NodeForm.NominalField
           value={binding.bounds?.upper ?? state.bounds.upper}
+          units={units}
           onChange={(bounds) => onChange({ bounds })}
         />
       )}

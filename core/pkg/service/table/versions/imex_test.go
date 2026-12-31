@@ -18,6 +18,7 @@ import (
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
@@ -100,6 +101,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(ok).To(BeTrue())
 		Expect(cell(t, "value").FillColor).To(BeNil())
 		Expect(value.TextColor).To(Equal(fixed(4)))
+		Expect(value.TextStyle).To(Equal(texttestutil.Fixed(14, 400)))
 		Expect(value.StalenessTimeout).To(Equal(30 * telem.Second))
 		Expect(value.Redline.Bands).To(HaveLen(1))
 		Expect(value.Redline.Bands[0].Color).
@@ -124,7 +126,8 @@ var _ = Describe("DecodeImExEnvelope", func() {
 				{key: "row-0", size: 25, cells: []string{"c1"}},
 			}))
 			Expect(t.Columns).To(Equal([]versions.Column{{Key: "col-0", Size: 90}}))
-			Expect(text(cell(t, "c1").Config).Weight).To(Equal(700.0))
+			Expect(text(cell(t, "c1").Config).TextStyle).
+				To(Equal(texttestutil.Fixed(14, 700)))
 		},
 	)
 
@@ -140,7 +143,8 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(
 			cell(t, "c2").Config.Variant,
 		).To(BeAssignableToTypeOf(versions.ReadoutCellConfig{}))
-		Expect(text(cell(t, "c1").Config).Weight).To(Equal(700.0))
+		Expect(text(cell(t, "c1").Config).TextStyle).
+			To(Equal(texttestutil.Fixed(14, 700)))
 	})
 
 	// The fixtures below are tables a shipped Console exported.
@@ -188,8 +192,8 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(versions.DecodeImExEnvelope(
 			ctx, LoadEnvelope("testdata/import_bad_version.json"),
 		)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("table version 99")),
-			MatchError(ContainSubstring("newer than this Core supports")),
+			MatchError(ContainSubstring(`this Core supports "table" up to version`)),
+			MatchError(ContainSubstring("the file has version 99")),
 		))
 	})
 

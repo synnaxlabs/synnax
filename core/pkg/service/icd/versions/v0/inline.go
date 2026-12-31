@@ -150,13 +150,7 @@ func LiftMessage(
 		if isIndex {
 			read.Index = &key
 		}
-		b := ReadBinding{Field: key}
-		if ch != nil {
-			b.Channel = old.Channel
-		} else if dataType != "" {
-			b.DataType = dataType
-		}
-		read.Bindings = append(read.Bindings, b)
+		read.Bindings = append(read.Bindings, liftBinding(key, old, ch, dataType))
 	}
 	if index != "" && !lo.ContainsBy(fields, func(f InlineField) bool {
 		return f.Key == index
@@ -167,6 +161,21 @@ func LiftMessage(
 		Key:     read.Message,
 		Payload: Payload{Variant: JSONPayload{Fields: lifted}},
 	}, read, off
+}
+
+// liftBinding returns the binding of the field with key, lifted from old, to ch, the
+// channel of old. When ch is nil, the binding has no channel, and dataType is the data
+// type of a new channel for it.
+func liftBinding(
+	key FieldKey,
+	old InlineField,
+	ch *Channel,
+	dataType telem.DataType,
+) ReadBinding {
+	if ch == nil {
+		return ReadBinding{Field: key, DataType: dataType}
+	}
+	return ReadBinding{Field: key, Channel: old.Channel}
 }
 
 // overlapNote returns the note of field on the first of prior whose value its pointer

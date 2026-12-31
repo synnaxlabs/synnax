@@ -17,7 +17,7 @@ import { Link } from "@/platform/link";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import { renderHookWithConsole } from "@/testutil";
 
-const CORE = createCore("Alpha", { clusterKey: "cluster-1" });
+const CORE = createCore("Alpha");
 
 describe("useCopyLinkToClipboard", () => {
   let writeText: Mock;
@@ -30,7 +30,7 @@ describe("useCopyLinkToClipboard", () => {
     vi.restoreAllMocks();
   });
 
-  it("should copy a link containing the active cluster key and resource id", async () => {
+  it("should copy a link to the resource on the active Core", async () => {
     const id: resource.ID = { type: "channel", key: "42" };
     const { result } = await renderHookWithConsole(
       () => Core.useCopyLinkToClipboard(),
@@ -40,7 +40,7 @@ describe("useCopyLinkToClipboard", () => {
       result.current({ name: "My Channel", resourceID: id });
     });
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(writeText.mock.calls[0][0]).toBe(Link.create("cluster-1", id));
+    expect(writeText.mock.calls[0][0]).toBe(Link.create(CORE, id));
   });
 
   it("should not copy anything when there is no active Core", async () => {

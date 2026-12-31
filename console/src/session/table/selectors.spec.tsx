@@ -106,9 +106,10 @@ describe("table selector hooks", () => {
     const cells: Table.CopiedCell[][] = [
       [{ config: table.cellConfigZ.parse({ variant: "text" }), borders: {} }],
     ];
-    act(() => void store.dispatch(Table.copyProperties({ cells })));
-    expect(result.current.copied).toEqual(cells);
-    expect(result.current.getCopied()).toEqual(cells);
+    const copied = { cells, inlines: {} };
+    act(() => void store.dispatch(Table.copyProperties(copied)));
+    expect(result.current.copied).toEqual(copied);
+    expect(result.current.getCopied()).toEqual(copied);
   });
 
   it("should return the properties tab", () => {

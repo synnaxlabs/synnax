@@ -936,7 +936,7 @@ func (w *groupWriter) writeKeys(
 			w.putBack()
 			return fr, false, err
 		}
-		s.Alignment, s.TimeRange = alignment, tr
+		s.Alignment, s.TimeRange, s.Unit = alignment, tr, lk.unit
 		fr.SetRawSeriesAt(i, s)
 	}
 	if w.samples == 0 {
@@ -1612,6 +1612,7 @@ func (w *groupWriter) commitRanges(ctx context.Context) error {
 		w.history(ctx, store.HistoryChange{
 			Key:       b.Key,
 			TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
+			Kind:      store.HistoryAdded,
 		})
 	}
 	for _, c := range w.commits {
@@ -2292,7 +2293,11 @@ func (w *groupWriter) reportTaken(
 	lost bool,
 ) {
 	for _, t := range taken {
-		w.history(ctx, store.HistoryChange{Key: t.Key, TimeRange: t.TimeRange})
+		w.history(ctx, store.HistoryChange{
+			Key:       t.Key,
+			TimeRange: t.TimeRange,
+			Kind:      store.HistoryLost,
+		})
 	}
 	if !lost || len(taken) == 0 {
 		return

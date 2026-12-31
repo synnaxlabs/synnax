@@ -100,7 +100,7 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			devices, err := legacyServers(ctx, tx, legacy)
+			devices, err := legacy.RetrieveMake(ctx, tx, "http")
 			if err != nil {
 				return err
 			}
@@ -301,7 +301,7 @@ func setLimits(next *server.Server, p legacyProperties) []string {
 }
 
 func (m *move) dropDevice(ctx context.Context, reason error) error {
-	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason)
 }
 
 func (m *move) warn(msg string) {

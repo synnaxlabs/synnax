@@ -39,8 +39,9 @@
 
     /* The scrollport clips an outset halo, so rings in the strip draw inset. */
     --pluto-focus-ring-offset: -2px;
-    --pluto-tabs-tab-width: 25rem;
+    --pluto-tabs-tab-width: 30rem;
     --pluto-tabs-tab-min-width: 11rem;
+    --pluto-tabs-name-max-width: none;
 
     &::-webkit-scrollbar {
         display: none;
@@ -147,15 +148,25 @@
     text-align: left;
 }
 
-.lyra-tabs__selector--sizing-elastic
-    .lyra-tabs__tab:not(:has([contenteditable="true"])) {
-    flex: 1 1 auto;
+/* Each tab grows from its smallest width until it fits its name, so a full strip cuts
+   the longest names first. */
+.lyra-tabs__selector--sizing-elastic .lyra-tabs__tab {
+    flex: 1 1 var(--pluto-tabs-tab-min-width);
+    min-width: var(--pluto-tabs-tab-min-width);
     max-width: fit-content;
     overflow: hidden;
-    min-width: var(--pluto-tabs-tab-min-width);
+
+    .lyra-text {
+        max-width: var(--pluto-tabs-name-max-width);
+    }
 }
 
-/* Wide enough for the icon and the start of the name beside a badge. */
+/* A wrapping strip breaks its rows by the full names. */
+.lyra-tabs__selector--sizing-elastic.lyra--wrap .lyra-tabs__tab {
+    flex-basis: auto;
+}
+
+/* Wide enough for the icon and the start of the name. */
 .lyra-tabs__selector--sizing-fixed {
     --pluto-tabs-tab-min-width: 20rem;
 }

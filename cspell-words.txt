@@ -7,6 +7,7 @@ actool
 adaptert
 addf
 addopts
+admindir
 advapi
 advfirewall
 adyen
@@ -47,9 +48,11 @@ aveva
 awst
 azerty
 backplane
+backslashreplace
 backticked
 badc
 basex
+bazelbuild
 bazelignore
 bazelrc
 bazelversion
@@ -93,6 +96,7 @@ chans
 checkpointer
 ches
 choco
+chrony
 chst
 cigps
 CISA
@@ -112,8 +116,10 @@ coldflow
 collab
 colorpb
 colorv
+confdef
 configdc
 configmarker
+confold
 copyrightignore
 coredumpctl
 coverprofile
@@ -226,6 +232,7 @@ frametimes
 freighterctx
 freighterctxkeep
 freightfluence
+freqs
 fromdate
 fset
 fspath
@@ -291,6 +298,7 @@ headerless
 historizing
 historyless
 hitl
+hkcu
 hklm
 hookkv
 hostedtoolcache
@@ -301,13 +309,17 @@ hotspots
 hotwire
 hresult
 hstring
+hsts
 htmls
 httpapi
 httprequest
 icds
 icdv
+iconset
+iconutil
 idents
 iepe
+imagebuilder
 imager
 imds
 imex
@@ -318,6 +330,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+insertmacro
 interleavings
 interner
 ioav
@@ -368,6 +381,7 @@ linkobj
 linkopt
 linkopts
 linspace
+linuxmint
 ljme
 llms
 llvmpipe
@@ -377,8 +391,10 @@ localsubnet
 logix
 logtext
 lookback
+lproj
 lreal
 lsan
+lsappinfo
 luks
 lumpur
 lvclass
@@ -396,6 +412,7 @@ mbar
 Mbed
 mbedtls
 mbxprot
+mebibyte
 megasecond
 memkv
 memprofilerate
@@ -417,6 +434,7 @@ modicon
 monostate
 mosquitto
 mqtts
+msiexec
 mstcpip
 multiedit
 multiplexor
@@ -430,12 +448,14 @@ navigations
 nbirth
 ncmd
 ndeath
+needrestart
 neondatabase
 nestif
 nethttp
 netsh
 networkidle
 newermt
+nicaiu
 nichassis
 nico
 nidaqmx
@@ -446,6 +466,7 @@ nisyscfgcdecl
 nisyscfgcfunc
 nlohmann
 nmake
+nmcli
 nmea
 noautostart
 nobrowse
@@ -457,8 +478,11 @@ nodrag
 nohup
 nolint
 nolintnextline
+nologo
 nonroot
+noownercopy
 norecursedirs
+norestart
 noservice
 nosniff
 nosystem
@@ -467,6 +491,7 @@ npcap
 nport
 nprocessors
 nptdms
+nrconf
 nrse
 nsis
 ntdll
@@ -488,8 +513,10 @@ opcua
 opcuatls
 operationlimits
 opfs
+opkg
 oracleparser
 orientable
+osascript
 ossl
 overlayable
 overrange
@@ -531,6 +558,7 @@ prefault
 prerendered
 prerenders
 pressurant
+procthrottlemin
 projectv
 prosys
 prrt
@@ -641,6 +669,7 @@ simdaq
 sizekind
 sizeversions
 skia
+sntp
 socketcan
 soem
 sparkline
@@ -660,6 +689,7 @@ statusv
 steinhart
 stljoin
 stlop
+stlseries
 stlstrings
 storer
 straightenable
@@ -712,6 +742,7 @@ testonly
 testpackage
 testpass
 testpaths
+testuser
 testutil
 testuuidentry
 textutil
@@ -818,6 +849,7 @@ vlat
 vmsgpack
 volname
 vsym
+vulns
 vxcan
 wago
 warningf
@@ -827,6 +859,8 @@ wdac
 webglcontextlost
 webglcontextrestored
 wght
+windir
+winres
 wita
 withcount
 withresolvers

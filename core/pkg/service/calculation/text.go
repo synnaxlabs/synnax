@@ -121,7 +121,9 @@ func (s *Service) AnalyzeText(
 	if err != nil {
 		return nil, false, err
 	}
-	symbols := resolver.NewChecked(s.channels, snap, output.Project, lookups)
+	symbols := resolver.NewChecked(
+		s.channels, snap, output.Project, lookups, c.Units...,
+	)
 	result, err := s.newAnalyzer(
 		snap,
 		resolver.ForEvery(symbols),
@@ -131,6 +133,7 @@ func (s *Service) AnalyzeText(
 		output,
 		src,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	)
 	_, diagnosed := errors.AsType[*diagnostics.Diagnostics](err)
