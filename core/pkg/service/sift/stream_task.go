@@ -214,7 +214,7 @@ func (t *streamTask) stream(
 			// The stream cannot go on without its runs, and still confirms what it
 			// sent.
 			defer runs.engine.Stop()
-			return runs.run(runsCtx)
+			return t.RunRecovered(runsCtx, runs.run)
 		})
 	}
 	err := runs.engine.Stream(ctx, from)
