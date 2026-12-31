@@ -57,7 +57,6 @@ type_to_pb(const std::string &cpp) {
         {TYPE_NI_CHASSIS, ::service::resource::pb::TYPE_NI_CHASSIS},
         {TYPE_NI_DEVICE, ::service::resource::pb::TYPE_NI_DEVICE},
         {TYPE_OPCUA_SERVER, ::service::resource::pb::TYPE_OPCUA_SERVER},
-        {TYPE_ARC_DIRECTORY, ::service::resource::pb::TYPE_ARC_DIRECTORY},
         {TYPE_SECRET, ::service::resource::pb::TYPE_SECRET},
         {TYPE_CERTIFICATE, ::service::resource::pb::TYPE_CERTIFICATE},
         {TYPE_COLOR, ::service::resource::pb::TYPE_COLOR},
@@ -79,8 +78,9 @@ type_to_pb(const std::string &cpp) {
         {TYPE_SCALE, ::service::resource::pb::TYPE_SCALE},
         {TYPE_GIT_REMOTE, ::service::resource::pb::TYPE_GIT_REMOTE},
         {TYPE_RETENTION_RULE, ::service::resource::pb::TYPE_RETENTION_RULE},
-        {TYPE_CORE_LINK, ::service::resource::pb::TYPE_CORE_LINK},
         {TYPE_TEXT_STYLE, ::service::resource::pb::TYPE_TEXT_STYLE},
+        {TYPE_ARC_FOLDER, ::service::resource::pb::TYPE_ARC_FOLDER},
+        {TYPE_CORE_LINK, ::service::resource::pb::TYPE_CORE_LINK},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -153,8 +153,6 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_NI_DEVICE, x::errors::NIL};
         case ::service::resource::pb::TYPE_OPCUA_SERVER:
             return {TYPE_OPCUA_SERVER, x::errors::NIL};
-        case ::service::resource::pb::TYPE_ARC_DIRECTORY:
-            return {TYPE_ARC_DIRECTORY, x::errors::NIL};
         case ::service::resource::pb::TYPE_SECRET:
             return {TYPE_SECRET, x::errors::NIL};
         case ::service::resource::pb::TYPE_CERTIFICATE:
@@ -197,10 +195,12 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_GIT_REMOTE, x::errors::NIL};
         case ::service::resource::pb::TYPE_RETENTION_RULE:
             return {TYPE_RETENTION_RULE, x::errors::NIL};
-        case ::service::resource::pb::TYPE_CORE_LINK:
-            return {TYPE_CORE_LINK, x::errors::NIL};
         case ::service::resource::pb::TYPE_TEXT_STYLE:
             return {TYPE_TEXT_STYLE, x::errors::NIL};
+        case ::service::resource::pb::TYPE_ARC_FOLDER:
+            return {TYPE_ARC_FOLDER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_CORE_LINK:
+            return {TYPE_CORE_LINK, x::errors::NIL};
         default:
             return {
                 {},

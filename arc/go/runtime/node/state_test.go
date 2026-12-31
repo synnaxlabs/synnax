@@ -2665,7 +2665,7 @@ var _ = Describe("ProgramState", func() {
 			},
 			Entry("float", types.F32(), telem.Float32T),
 			Entry("channel keys", types.Chan(types.U8()), telem.Uint32T),
-			Entry("series elements", types.Series(types.I16()), telem.Int16T),
+			Entry("whole series", types.Series(types.I16()), telem.BytesT),
 		)
 
 		It("Should fail for an output type that holds no samples", func() {

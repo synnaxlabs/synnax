@@ -446,12 +446,17 @@ func (x *SessionDeleteRequest) GetKeys() []string {
 }
 
 type APIKey struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	Subject       *Subject               `protobuf:"bytes,2,opt,name=subject,proto3" json:"subject,omitempty"`
-	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	Created       int64                  `protobuf:"varint,4,opt,name=created,proto3" json:"created,omitempty"`
-	Expires       int64                  `protobuf:"varint,5,opt,name=expires,proto3" json:"expires,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Key     string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Subject *Subject               `protobuf:"bytes,2,opt,name=subject,proto3" json:"subject,omitempty"`
+	Name    string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Created int64                  `protobuf:"varint,4,opt,name=created,proto3" json:"created,omitempty"`
+	Expires int64                  `protobuf:"varint,5,opt,name=expires,proto3" json:"expires,omitempty"`
+	Rotated int64                  `protobuf:"varint,6,opt,name=rotated,proto3" json:"rotated,omitempty"`
+	// last_used is absent when the Core has recorded no use of the key.
+	LastUsed *int64 `protobuf:"varint,7,opt,name=last_used,json=lastUsed,proto3,oneof" json:"last_used,omitempty"`
+	// created_by is absent when the creator is unknown or deleted.
+	CreatedBy     *Subject `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -519,6 +524,27 @@ func (x *APIKey) GetExpires() int64 {
 		return x.Expires
 	}
 	return 0
+}
+
+func (x *APIKey) GetRotated() int64 {
+	if x != nil {
+		return x.Rotated
+	}
+	return 0
+}
+
+func (x *APIKey) GetLastUsed() int64 {
+	if x != nil && x.LastUsed != nil {
+		return *x.LastUsed
+	}
+	return 0
+}
+
+func (x *APIKey) GetCreatedBy() *Subject {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return nil
 }
 
 type APIKeyCreateRequest struct {
@@ -901,13 +927,19 @@ const file_core_pkg_transport_grpc_auth_auth_proto_rawDesc = "" +
 	"\x04user\x18\x03 \x01(\v2\x0f.grpc.auth.UserH\x00R\x04user\x88\x01\x01B\a\n" +
 	"\x05_userJ\x04\b\x04\x10\x05\"*\n" +
 	"\x14SessionDeleteRequest\x12\x12\n" +
-	"\x04keys\x18\x01 \x03(\tR\x04keys\"\x90\x01\n" +
+	"\x04keys\x18\x01 \x03(\tR\x04keys\"\x8d\x02\n" +
 	"\x06APIKey\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12,\n" +
 	"\asubject\x18\x02 \x01(\v2\x12.grpc.auth.SubjectR\asubject\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
 	"\acreated\x18\x04 \x01(\x03R\acreated\x12\x18\n" +
-	"\aexpires\x18\x05 \x01(\x03R\aexpires\"\xcb\x01\n" +
+	"\aexpires\x18\x05 \x01(\x03R\aexpires\x12\x18\n" +
+	"\arotated\x18\x06 \x01(\x03R\arotated\x12 \n" +
+	"\tlast_used\x18\a \x01(\x03H\x00R\blastUsed\x88\x01\x01\x121\n" +
+	"\n" +
+	"created_by\x18\b \x01(\v2\x12.grpc.auth.SubjectR\tcreatedByB\f\n" +
+	"\n" +
+	"_last_used\"\xcb\x01\n" +
 	"\x13APIKeyCreateRequest\x12,\n" +
 	"\asubject\x18\x01 \x01(\v2\x12.grpc.auth.SubjectR\asubject\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x122\n" +
@@ -977,28 +1009,29 @@ var file_core_pkg_transport_grpc_auth_auth_proto_depIdxs = []int32{
 	3,  // 2: grpc.auth.SessionCreateResponse.session:type_name -> grpc.auth.Session
 	0,  // 3: grpc.auth.SessionCreateResponse.user:type_name -> grpc.auth.User
 	2,  // 4: grpc.auth.APIKey.subject:type_name -> grpc.auth.Subject
-	2,  // 5: grpc.auth.APIKeyCreateRequest.subject:type_name -> grpc.auth.Subject
-	14, // 6: grpc.auth.APIKeyCreateRequest.longest:type_name -> google.protobuf.Empty
-	7,  // 7: grpc.auth.APIKeyCreateResponse.key:type_name -> grpc.auth.APIKey
-	2,  // 8: grpc.auth.APIKeyRetrieveRequest.subjects:type_name -> grpc.auth.Subject
-	7,  // 9: grpc.auth.APIKeyRetrieveResponse.keys:type_name -> grpc.auth.APIKey
-	4,  // 10: grpc.auth.AuthSessionCreateService.Exec:input_type -> grpc.auth.SessionCreateRequest
-	6,  // 11: grpc.auth.AuthSessionDeleteService.Exec:input_type -> grpc.auth.SessionDeleteRequest
-	8,  // 12: grpc.auth.AuthAPIKeyCreateService.Exec:input_type -> grpc.auth.APIKeyCreateRequest
-	10, // 13: grpc.auth.AuthAPIKeyRetrieveService.Exec:input_type -> grpc.auth.APIKeyRetrieveRequest
-	12, // 14: grpc.auth.AuthAPIKeyDeleteService.Exec:input_type -> grpc.auth.APIKeyDeleteRequest
-	13, // 15: grpc.auth.AuthAPIKeyRotateService.Exec:input_type -> grpc.auth.APIKeyRotateRequest
-	5,  // 16: grpc.auth.AuthSessionCreateService.Exec:output_type -> grpc.auth.SessionCreateResponse
-	14, // 17: grpc.auth.AuthSessionDeleteService.Exec:output_type -> google.protobuf.Empty
-	9,  // 18: grpc.auth.AuthAPIKeyCreateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
-	11, // 19: grpc.auth.AuthAPIKeyRetrieveService.Exec:output_type -> grpc.auth.APIKeyRetrieveResponse
-	14, // 20: grpc.auth.AuthAPIKeyDeleteService.Exec:output_type -> google.protobuf.Empty
-	9,  // 21: grpc.auth.AuthAPIKeyRotateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
-	16, // [16:22] is the sub-list for method output_type
-	10, // [10:16] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	2,  // 5: grpc.auth.APIKey.created_by:type_name -> grpc.auth.Subject
+	2,  // 6: grpc.auth.APIKeyCreateRequest.subject:type_name -> grpc.auth.Subject
+	14, // 7: grpc.auth.APIKeyCreateRequest.longest:type_name -> google.protobuf.Empty
+	7,  // 8: grpc.auth.APIKeyCreateResponse.key:type_name -> grpc.auth.APIKey
+	2,  // 9: grpc.auth.APIKeyRetrieveRequest.subjects:type_name -> grpc.auth.Subject
+	7,  // 10: grpc.auth.APIKeyRetrieveResponse.keys:type_name -> grpc.auth.APIKey
+	4,  // 11: grpc.auth.AuthSessionCreateService.Exec:input_type -> grpc.auth.SessionCreateRequest
+	6,  // 12: grpc.auth.AuthSessionDeleteService.Exec:input_type -> grpc.auth.SessionDeleteRequest
+	8,  // 13: grpc.auth.AuthAPIKeyCreateService.Exec:input_type -> grpc.auth.APIKeyCreateRequest
+	10, // 14: grpc.auth.AuthAPIKeyRetrieveService.Exec:input_type -> grpc.auth.APIKeyRetrieveRequest
+	12, // 15: grpc.auth.AuthAPIKeyDeleteService.Exec:input_type -> grpc.auth.APIKeyDeleteRequest
+	13, // 16: grpc.auth.AuthAPIKeyRotateService.Exec:input_type -> grpc.auth.APIKeyRotateRequest
+	5,  // 17: grpc.auth.AuthSessionCreateService.Exec:output_type -> grpc.auth.SessionCreateResponse
+	14, // 18: grpc.auth.AuthSessionDeleteService.Exec:output_type -> google.protobuf.Empty
+	9,  // 19: grpc.auth.AuthAPIKeyCreateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
+	11, // 20: grpc.auth.AuthAPIKeyRetrieveService.Exec:output_type -> grpc.auth.APIKeyRetrieveResponse
+	14, // 21: grpc.auth.AuthAPIKeyDeleteService.Exec:output_type -> google.protobuf.Empty
+	9,  // 22: grpc.auth.AuthAPIKeyRotateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_auth_auth_proto_init() }
@@ -1007,6 +1040,7 @@ func file_core_pkg_transport_grpc_auth_auth_proto_init() {
 		return
 	}
 	file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[5].OneofWrappers = []any{}
+	file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[7].OneofWrappers = []any{}
 	file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[8].OneofWrappers = []any{
 		(*APIKeyCreateRequest_Longest)(nil),
 		(*APIKeyCreateRequest_Lifetime)(nil),

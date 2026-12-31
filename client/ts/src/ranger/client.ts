@@ -331,6 +331,7 @@ export class Client extends query.Retriever<
       cache,
       async (keys) => await this.execRetrieve(query.keysRequest(keys)),
     );
+    const encodeAll = actions.createEncodeAll(reduceAll, encode);
     // Every write to a range reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Range, Action>({
       store: ranges,
@@ -346,7 +347,7 @@ export class Client extends query.Retriever<
           targets,
         };
       },
-      encode: (range, action) => encode(range.payload, action),
+      encode: (range, acts) => encodeAll(range.payload, acts),
       createOf: (action) => {
         const created = createOf(action);
         return created == null ? undefined : this.sugarOne(created);
@@ -363,8 +364,8 @@ export class Client extends query.Retriever<
       ...listener,
       // onChange below reads the actions of every range.
       skim: undefined,
-      onChange: (frames) => {
-        listener.onChange(frames);
+      onChange: async (frames) => {
+        await listener.onChange(frames);
         frames.forEach(({ actions }) =>
           actions.forEach((action) => {
             const parent = parentOf(action);

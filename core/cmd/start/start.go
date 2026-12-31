@@ -133,6 +133,7 @@ type CoreConfig struct {
 	sessionIdleTimeout   time.Duration
 	idempotencyTTL       time.Duration
 	apiKeyMaxLifetime    time.Duration
+	hstsMaxAge           time.Duration
 	taskWorkerCount      uint8
 	secretsKey           secret.EncryptionKey
 }
@@ -191,6 +192,16 @@ func (c CoreConfig) Validate() error {
 	v.Positive("session_idle_timeout", c.sessionIdleTimeout)
 	v.Positive("idempotency_ttl", c.idempotencyTTL)
 	v.GreaterThanEq("api_key_max_lifetime", c.apiKeyMaxLifetime, 0)
+	v.Ternary(
+		"hsts_max_age",
+		c.hstsMaxAge != 0 && c.hstsMaxAge < time.Second,
+		"must be zero or at least 1 second",
+	)
+	v.Ternary(
+		"hsts_max_age",
+		c.insecure != nil && *c.insecure && c.hstsMaxAge >= time.Second,
+		"must be zero with insecure, which turns off TLS",
+	)
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
 	v.NotNil("reads_checked", c.readsChecked)
@@ -296,6 +307,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.apiKeyMaxLifetime,
 			other.apiKeyMaxLifetime,
 		),
+		hstsMaxAge:     override.Numeric(c.hstsMaxAge, other.hstsMaxAge),
 		noDriver:       override.Nil(c.noDriver, other.noDriver),
 		DriverReleases: c.DriverReleases.Override(other.DriverReleases),
 		updateBackupDisabled: override.Nil(
@@ -1017,7 +1029,11 @@ func (b *boot) openAPI() (*http.Router, error) {
 	files.Handle("/", embeddedConsole)
 	b.branches = []server.Branch{
 		&server.GRPCBranch{Transports: transportLayer.GRPC},
-		&server.SecureHTTPBranch{Router: r, Fallback: files},
+		&server.SecureHTTPBranch{
+			Router:     r,
+			Fallback:   files,
+			HSTSMaxAge: b.cfg.hstsMaxAge,
+		},
 		server.NewHTTPRedirectBranch(),
 	}
 	return r, nil

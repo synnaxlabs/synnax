@@ -264,6 +264,64 @@ describe("useDeleteDataModal", () => {
     await expectSamples(ch, [1, 3, 4, 5, 6]);
   });
 
+  describe("while the Core has not saved a change to a range", () => {
+    const setup = async () => {
+      const { ch, between } = await createWritten();
+      const range = await createTestRange(client, { timeRange: between(3, 5) });
+      const hold = createRequestHold((t) => /\/range\/(dispatch|delete)$/.test(t));
+      const previewed = vi.fn();
+      const slow = createTestClient({
+        middleware: [
+          hold.middleware,
+          async (ctx, next) => {
+            const res = await next(ctx);
+            if (ctx.target.endsWith("/frame/delete/preview")) previewed();
+            return res;
+          },
+        ],
+      });
+      await open({ channels: [ch.key] }, { client: slow });
+      await chooseTime("All time");
+      await waitFor(() => expect(screen.getAllByText(range.name)).toHaveLength(2));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Keep ranges" }));
+      await waitFor(() => findButton("Delete 128 B"));
+      hold.engage();
+      previewed.mockClear();
+      /** Waits until the dialog has read the sizes that the Core held before. */
+      const readOld = async (): Promise<void> =>
+        // The source reads one preview, and the loss two.
+        await waitFor(() => expect(previewed).toHaveBeenCalledTimes(3));
+      return { slow, range, between, hold, readOld };
+    };
+
+    it("should show the size after a resize once the Core saves it", async () => {
+      const { slow, range, between, hold, readOld } = await setup();
+      const resized = slow.ranges.setTimeRange(range.key, between(3, 7));
+      await readOld();
+      hold.release();
+      await resized;
+      await waitFor(() => findButton("Delete 96 B"));
+    });
+
+    it("should show the size after a move out of the data once the Core saves it", async () => {
+      const { slow, range, between, hold, readOld } = await setup();
+      const moved = slow.ranges.setTimeRange(range.key, between(30, 40));
+      await readOld();
+      hold.release();
+      await moved;
+      await waitFor(() => findButton("Delete 160 B"));
+    });
+
+    it("should show the size after a delete once the Core saves it", async () => {
+      const { slow, range, hold, readOld } = await setup();
+      const deleted = slow.ranges.delete(range.key);
+      await readOld();
+      hold.release();
+      await deleted;
+      await waitFor(() => findButton("Delete 160 B"));
+    });
+  });
+
   describe("while the dialog is open", () => {
     const refresh = () => TimeSpan.milliseconds(5);
 
@@ -499,7 +557,7 @@ describe("useDeleteDataModal", () => {
     );
     await open({ channels: [ch.key] });
     expect(await screen.findByText("Failed to read the saved data")).toBeTruthy();
-    expect(screen.getByText("the records are gone")).toBeTruthy();
+    expect(screen.getByText("The records are gone")).toBeTruthy();
     fails = false;
     fireEvent.click(findButton("Try again"));
     expect(await screen.findByText(/^1 channel with 160 B of saved data/)).toBeTruthy();
@@ -517,7 +575,7 @@ describe("useDeleteDataModal", () => {
       new Error("access denied"),
     );
     await open({ channels: [ch.key] });
-    expect(await screen.findByText("access denied")).toBeTruthy();
+    expect(await screen.findByText("Access denied")).toBeTruthy();
     await chooseTime("All time");
     expect(await screen.findByText("will be deleted")).toBeTruthy();
     await pressDelete();
