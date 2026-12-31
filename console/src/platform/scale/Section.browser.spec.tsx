@@ -12,7 +12,7 @@ import {
   opcua,
   scale,
   type Synnax,
-  type task,
+  task,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
@@ -148,21 +148,29 @@ describe("Scale.Section", () => {
   });
 
   describe("unit of the channel", () => {
-    /** Renders an input with a scale and a channel in psi, and drops the scale. */
-    const dropScale = async (options?: RenderOptions): Promise<channel.Channel> => {
-      const s = await createScale(client);
-      const ch = await client.channels.create({
+    const createChannel = async (unit: string): Promise<channel.Key> => {
+      const { key } = await client.channels.create({
         name: uniqueName("inlet"),
         dataType: "float64",
         virtual: true,
+        unit,
       });
-      await client.channels.dispatch(ch.key, channel.setUnit({ unit: "psi" }));
-      await renderSection(await createTask({ scale: s.key, channel: ch.key }), options);
+      return key;
+    };
+
+    /** Renders an input with a scale and a channel in psi, and drops the scale. */
+    const dropScale = async (
+      options?: RenderOptions,
+    ): Promise<{ tsk: task.Task; key: channel.Key }> => {
+      const s = await createScale(client);
+      const key = await createChannel("psi");
+      const tsk = await createTask({ scale: s.key, channel: key });
+      await renderSection(tsk, options);
       await awaitEditableForm();
       await screen.findByLabelText("Scaled unit");
       expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull();
       await pickNoScale();
-      return ch;
+      return { tsk, key };
     };
 
     it("should offer to remove the unit that a scale leaves behind", async () => {
@@ -171,6 +179,19 @@ describe("Scale.Section", () => {
       await expect
         .poll(async () => (await createTestClient().channels.retrieve(key)).unit)
         .toBe("");
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull(),
+      );
+    });
+
+    it("should not offer it for another channel", async () => {
+      const { tsk } = await dropScale();
+      await screen.findByRole("button", { name: "Remove unit" });
+      const other = await createChannel("bar");
+      await act(async () => {
+        const path = String(channels.input0.channel).split(".");
+        await client.tasks.dispatch(tsk.key, task.set({ path, value: other }));
+      });
       await waitFor(() =>
         expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull(),
       );

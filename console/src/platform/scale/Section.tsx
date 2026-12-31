@@ -243,7 +243,8 @@ export const Section = ({
   // The scale that the user created here, as it was created.
   const [created, setCreated] = useState<scale.Scale>();
   const [discarded, setDiscarded] = useState<scale.Scale>();
-  const [cleared, setCleared] = useState(false);
+  // The channel whose scale the user removed here.
+  const [cleared, setCleared] = useState<channel.Key>();
   const current = picked == null ? undefined : result.data;
   // The Core refuses to delete a scale until it holds the edit that drops it.
   const discard = async (s: scale.Scale): Promise<void> => {
@@ -252,7 +253,7 @@ export const Section = ({
     setDiscarded(s);
   };
   const handleChange = (next?: scale.Key): void => {
-    setCleared(next == null);
+    setCleared(next == null ? channelKey : undefined);
     if (next == null) remove(path);
     else {
       set(path, next);
@@ -333,7 +334,7 @@ export const Section = ({
           />
         )}
       </Input.Item>
-      {cleared && picked == null && unit === "" && main != null && (
+      {cleared === channelKey && picked == null && unit === "" && main != null && (
         <RemoveUnit channel={main} />
       )}
       {current != null && (
