@@ -58,9 +58,9 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 /**
  * A calculation to create. With an output, the calculation writes that virtual channel.
  * With a handle or a name in place of an output, the create makes a virtual output with
- * them, in group and with description if set, typed by the expression. Without a handle,
- * the Core makes one from the name. project puts the output at the top of a project, as
- * on the create of a channel.
+ * them, in group and with description if set, typed by the expression. Without a
+ * handle, the Core makes one from the name. project puts the output at the top of a
+ * project, as on the create of a channel.
  */
 export interface CreateInput extends Omit<New, "output" | "reads" | "status"> {
   output?: channel.Key;
