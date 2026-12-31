@@ -51,6 +51,14 @@ var _ = Describe("Builtins", func() {
 		return MustSucceed(b.RewriteAll(ctx, srcs))
 	}
 
+	It("Should give each built-in name its own new name", func() {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		b := v1.NewBuiltins(renamesOf(db, "len_1"), stl.NewSymbols(), nil)
+		Expect(v1.BuiltinNames()).To(ConsistOf("len", "select"))
+		Expect(b.Name("len")).To(Equal("len_2"))
+		Expect(b.Name("select")).To(Equal("select_1"))
+	})
+
 	DescribeTable("Should give a declaration and its uses a new name",
 		func(ctx SpecContext, src, expected string) {
 			res := rewriteAll(ctx, []string{"in", "out"}, program(src))[0]
