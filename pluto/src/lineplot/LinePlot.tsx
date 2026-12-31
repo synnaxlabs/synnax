@@ -60,6 +60,7 @@ import {
   useLine,
   useLineCount,
   useName,
+  useProject,
   useRanges,
   useRedo,
   useRename,
@@ -79,6 +80,7 @@ import { Title as BaseTitle } from "@/lineplot/Title";
 import { Tooltip } from "@/lineplot/tooltip";
 import type { tooltip } from "@/lineplot/tooltip/aether";
 import { Viewport as BaseViewport, type ViewportProps } from "@/lineplot/Viewport";
+import { Project } from "@/project";
 import { Ranger } from "@/ranger";
 import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
@@ -494,6 +496,7 @@ const Legend = ({
 }: LegendProps): ReactElement | null => {
   const { dispatch } = useDispatch();
   const legend = useLegend({ key });
+  const project = useProject({ key });
   const handlePositionChange = (next: sticky.XY) => {
     if (!editable) return;
     // The stored default means that no one moved the legend, so a drag never stores it.
@@ -521,17 +524,19 @@ const Legend = ({
   if (legend.hidden) return null;
   const moved = !isDefaultPosition(legend.position);
   return (
-    <BaseLegend
-      isFaded={isFaded}
-      onLineColorChange={editable ? handleLineColorChange : undefined}
-      onLineLabelChange={editable ? handleLineLabelChange : undefined}
-      onLineVisibleChange={onLineVisibleChange}
-      position={moved ? legend.position : LEGEND_START}
-      style={moved ? undefined : PLOT_AREA_STYLE}
-      onPositionChange={handlePositionChange}
-      ranges={ranges}
-      {...rest}
-    />
+    <Project.DocumentProvider value={project}>
+      <BaseLegend
+        isFaded={isFaded}
+        onLineColorChange={editable ? handleLineColorChange : undefined}
+        onLineLabelChange={editable ? handleLineLabelChange : undefined}
+        onLineVisibleChange={onLineVisibleChange}
+        position={moved ? legend.position : LEGEND_START}
+        style={moved ? undefined : PLOT_AREA_STYLE}
+        onPositionChange={handlePositionChange}
+        ranges={ranges}
+        {...rest}
+      />
+    </Project.DocumentProvider>
   );
 };
 

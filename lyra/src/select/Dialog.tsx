@@ -37,7 +37,7 @@ import {
   ClosedContext,
   DialogLabelContext,
   InlineContext,
-  useViewingContext,
+  useHoldKeys,
 } from "@/select/scope";
 import { useGetElement, useOrder } from "@/select/use";
 
@@ -140,9 +140,9 @@ const MenuViews = ({
   children,
 }: MenuViewsProps): ReactNode => {
   const { close } = BaseDialog.useContext();
-  const setViewing = useViewingContext("Select.Dialog");
-  const [viewing, setLocalViewing] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const contextMenu = Menu.useContextMenu();
+  useHoldKeys(viewing || contextMenu.visible);
   const { getState } = useContext();
   const getElement = useGetElement();
   const registry = useRegistryContext("Select.Dialog");
@@ -189,10 +189,7 @@ const MenuViews = ({
   return (
     <BaseDialog.Views
       pack={pack}
-      onViewingChange={(next) => {
-        setLocalViewing(next);
-        setViewing(next);
-      }}
+      onViewingChange={setViewing}
       onMouseDown={handleMouseDown}
       onContextMenu={handleContextMenu}
     >
@@ -224,7 +221,8 @@ const Views = ({
   pack,
   children,
 }: ViewsProps): ReactNode => {
-  const setViewing = useViewingContext("Select.Dialog");
+  const [viewing, setViewing] = useState(false);
+  useHoldKeys(viewing);
   if (menu != null && open)
     return (
       <MenuViews

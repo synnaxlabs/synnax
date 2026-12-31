@@ -7,23 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { strings } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { escapeHTML, unescapeHTML } from "./html";
+import { unescapeHTML } from "./html";
 
 describe("html", () => {
-  describe("escapeHTML", () => {
-    it("should escape the five special characters", () => {
-      expect(escapeHTML(`a & b <c> 'd' "e"`)).toBe(
-        "a &amp; b &lt;c&gt; &#39;d&#39; &quot;e&quot;",
-      );
-    });
-
-    it("should leave other text as it is", () => {
-      expect(escapeHTML("plain text")).toBe("plain text");
-    });
-  });
-
   describe("unescapeHTML", () => {
     it("should unescape named and numeric entities", () => {
       expect(unescapeHTML("&amp;&#38;&lt;&#60;&gt;&#62;&apos;&#39;&quot;&#34;")).toBe(
@@ -37,7 +26,7 @@ describe("html", () => {
 
     it("should reverse escapeHTML", () => {
       const text = `a & b <c> 'd' "e" &amp;`;
-      expect(unescapeHTML(escapeHTML(text))).toBe(text);
+      expect(unescapeHTML(strings.escapeHTML(text))).toBe(text);
     });
   });
 });
