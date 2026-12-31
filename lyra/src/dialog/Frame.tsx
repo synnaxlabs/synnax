@@ -23,6 +23,7 @@ import type { Component } from "@/component";
 import { context } from "@/context";
 import { CSS } from "@/css";
 import { contains, PORTAL_ID_ATTR, useClickOutside } from "@/dialog/useClickOutside";
+import type { ModalPlace } from "@/dialog/useModalMotion";
 import { Flex } from "@/flex";
 import { useCombinedRefs, useResize, useSyncedRef, useWindowResize } from "@/hooks";
 import { CONTEXT_MENU_CLASS } from "@/menu/types";
@@ -142,6 +143,8 @@ interface InternalContextValue extends Pick<
   id: string;
   /** The element that `triggerRef` holds. */
   trigger: RefObject<HTMLElement | null>;
+  /** The place of a modal that another one replaces, during the render that does it. */
+  replacedRef: RefObject<ModalPlace | null>;
 }
 
 const [InternalContext, useInternalContext] = context.create<InternalContextValue>({
@@ -288,6 +291,7 @@ export const Frame = ({
   const prevAvailableHeight = useRef<number | undefined>(undefined);
   const dialogRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  const replacedRef = useRef<ModalPlace | null>(null);
   const triggerRef = (el: HTMLElement | null) => {
     trigger.current = el;
   };
@@ -488,6 +492,7 @@ export const Frame = ({
     ref: combinedDialogRef,
     id,
     trigger,
+    replacedRef,
     targetCorner,
     dialogCorner,
     style,

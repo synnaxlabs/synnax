@@ -21,6 +21,7 @@ import {
 
 import { Caret } from "@/caret";
 import { CSS } from "@/css";
+import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
 import { type ContextValue, useContext } from "@/form/Context";
 import { Text } from "@/text";
@@ -114,6 +115,7 @@ export const OptionalSection = ({
           className={CSS.cls(
             CSS.BE("form-section", "body"),
             CSS.BE("form-optional-section", "body"),
+            Dialog.STACK_CLASS,
           )}
         >
           {children}

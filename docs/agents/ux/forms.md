@@ -27,6 +27,9 @@
   it when it opens. A full height of 60% of the window or less puts the top 15% down, or
   10% in a window of 800 px or less. A taller modal sits 8% down, and never lower than
   centered.
+- A modal changes size in one motion of 150 ms: the new fields, the fields below them,
+  and the bottom edge move together. A step that replaces the modal keeps its top and
+  does not enter again. With reduced motion, the size changes at once.
 - Esc closes the modal from any field. Validation never changes the status of the
   primary button; errors show at their fields.
 - Every step of the device connect flow is 930 px (155 rem) wide

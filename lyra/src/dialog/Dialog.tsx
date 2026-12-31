@@ -27,6 +27,7 @@ import { SURFACE_CLASS, useContext, useInternalContext } from "@/dialog/Frame";
 import { trapTab } from "@/dialog/tabOrder";
 import { PORTAL_OWNER_ATTR } from "@/dialog/useClickOutside";
 import { useDropdownFocus } from "@/dialog/useDropdownFocus";
+import { type ModalPlace, useModalMotion } from "@/dialog/useModalMotion";
 import { useModalPlacement } from "@/dialog/useModalPlacement";
 import { Flex } from "@/flex";
 import { useCombinedRefs, usePopover } from "@/hooks";
@@ -58,6 +59,7 @@ interface ModalProps
   pending: boolean;
   /** Holds the surface in the children. */
   surfaceRef: RefObject<HTMLElement | null>;
+  replacedRef: RefObject<ModalPlace | null>;
   /** Called when the browser closes this dialog. */
   onClose: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLDialogElement>) => void;
@@ -73,12 +75,14 @@ const Modal = ({
   owner,
   pending,
   surfaceRef,
+  replacedRef,
   fullHeight,
   onClose,
   ...rest
 }: ModalProps): ReactElement => {
   const ref = useRef<HTMLDialogElement>(null);
   const [shown, setShown] = useState<HTMLDialogElement | null>(null);
+  const [replaced, setReplaced] = useState<ModalPlace | null>(null);
   const [nativeCloses, setNativeCloses] = useState(0);
   // React runs this cleanup before it removes the dialog, so close() gives the focus
   // back to the opener.
@@ -95,13 +99,16 @@ const Modal = ({
     dialog.showModal();
     notifyModalChange();
     setShown(dialog);
+    setReplaced(replacedRef.current);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       dialog.close();
       notifyModalChange();
     };
   }, []);
-  useModalPlacement(surfaceRef, shown != null && !pending, fullHeight);
+  const drawn = shown != null && !pending;
+  useModalPlacement(surfaceRef, drawn, fullHeight, replaced?.top);
+  useModalMotion(surfaceRef, drawn, replaced?.height, replacedRef);
   // A pending dialog cannot take the focus, so it takes it once it draws.
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -129,7 +136,11 @@ const Modal = ({
     <Flex.Box<"dialog">
       el="dialog"
       ref={ref}
-      className={CSS.cls(BACKGROUND_CLASS, pending && CSS.M("pending"))}
+      className={CSS.cls(
+        BACKGROUND_CLASS,
+        pending && CSS.M("pending"),
+        replaced != null && CSS.M("replacing"),
+      )}
       empty
       align="center"
       tabIndex={-1}
@@ -193,6 +204,7 @@ export const Dialog = ({
     trigger,
     pending,
     openOnFocusOutside,
+    replacedRef,
   } = useInternalContext("Dialog.Dialog");
   const { visible, placed, variant, close } = useContext();
   const modal = variant === "modal";
@@ -264,6 +276,7 @@ export const Dialog = ({
       owner={id}
       pending={pending}
       surfaceRef={surfaceRef}
+      replacedRef={replacedRef}
       fullHeight={fullHeight}
       {...name}
     >
