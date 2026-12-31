@@ -188,7 +188,7 @@ var _ = Describe("Task entries that are not ready", Ordered, ContinueOnFailure, 
 					Create(ctx, &t); err != nil {
 					return err
 				}
-				slots := MustSucceed(layer.TaskProvision.Plan(ctx, tx, t))
+				slots := MustSucceed(layer.TaskProvision.Slots(ctx, tx, t))
 				Expect(slots).To(HaveLen(2))
 				for _, s := range slots {
 					Expect(s.Channel).To(BeNil())

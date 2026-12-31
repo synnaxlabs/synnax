@@ -51,26 +51,17 @@ type step struct {
 	err error
 }
 
-// Slots returns the slots of t as Plan does, or none for a task that cannot deploy yet.
+// Slots returns the slots of the stored config of t as the next Apply leaves them. A
+// slot that Apply refuses is there too, with what is known of it. A task that cannot
+// deploy yet has none.
 func (s *Service) Slots(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	t task.Task,
-) ([]task.ChannelSlot, error) {
-	slots, err := s.Plan(ctx, snap, t)
-	return slots, errors.Skip(err, validate.ErrValidation)
-}
-
-// Plan returns the slots of the stored config of t as the next Apply leaves them. A
-// slot that Apply refuses is there too, with what is known of it.
-func (s *Service) Plan(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	t task.Task,
 ) ([]task.ChannelSlot, error) {
 	steps, err := s.plan(ctx, snap, t, false)
 	if err != nil {
-		return nil, err
+		return nil, errors.Skip(err, validate.ErrValidation)
 	}
 	// A later slot can change the type of a channel that an earlier one holds.
 	types := make(map[channel.Key]telem.DataType, len(steps))

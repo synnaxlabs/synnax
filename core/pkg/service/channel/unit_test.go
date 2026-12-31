@@ -66,8 +66,7 @@ var _ = Describe("Unit", func() {
 
 		DescribeTable("Should refuse a text that is no unit",
 			func(text, message string) {
-				_, err := channel.ParseUnit(text)
-				Expect(err).To(SatisfyAll(
+				Expect(channel.ParseUnit(text)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),
 				))

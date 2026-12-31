@@ -221,7 +221,7 @@ func apply(
 
 func plan(ctx SpecContext, t task.Task) (slots []task.ChannelSlot, err error) {
 	err = db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		slots, err = svc.Plan(ctx, snap, t)
+		slots, err = svc.Slots(ctx, snap, t)
 		return err
 	})
 	return slots, err
@@ -1902,36 +1902,16 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Slots", func() {
-		slotsOf := func(ctx SpecContext, t task.Task) (slots []task.ChannelSlot) {
-			GinkgoHelper()
-			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-				slots, err = svc.Slots(ctx, snap, t)
-				return err
-			})).To(Succeed())
-			return slots
-		}
-
-		It("Should return the slots of the plan", func(ctx SpecContext) {
-			t := readTask(createDevice(ctx, newIdentifier()), analog("a", "AIN0"))
-			Expect(create(ctx, &t)).To(Succeed())
-			slots := slotsOf(ctx, t)
-			Expect(slots).To(HaveLen(1))
-			Expect(slots).To(Equal(MustSucceed(plan(ctx, t))))
-		})
-
 		It(
 			"Should return none for a task that cannot deploy yet",
 			func(ctx SpecContext) {
 				t := readTask(createDevice(ctx, newIdentifier()), analog("a", "AIN0"))
 				delete(t.Config, "device")
-			store(ctx, &t)
-				Expect(plan(ctx, t)).Error().To(MatchError(validate.ErrValidation))
-				Expect(slotsOf(ctx, t)).To(BeEmpty())
+				store(ctx, &t)
+				Expect(plan(ctx, t)).To(BeEmpty())
 			},
 		)
-	})
 
-	Describe("Plan", func() {
 		It("Should give the names that the next deploy takes, and write nothing", func(
 			ctx SpecContext,
 		) {
@@ -2131,7 +2111,7 @@ var _ = Describe("Service", func() {
 				var edited task.Task
 				Expect(tasks.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&edited).
 					Exec(ctx, tx)).To(Succeed())
-				planned := MustSucceed(svc.Plan(ctx, tx, edited))
+				planned := MustSucceed(svc.Slots(ctx, tx, edited))
 				Expect(planned).To(HaveLen(2))
 				Expect(planned[0].Channel).To(HaveValue(Equal(held)))
 				Expect(planned[0].Name).To(BeEmpty())

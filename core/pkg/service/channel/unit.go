@@ -420,7 +420,10 @@ func ParseUnit(text string) (string, error) {
 		"must be one line of text",
 	)
 	v.MaxLength("unit", text, maxUnitLength)
-	return text, v.Error()
+	if err := v.Error(); err != nil {
+		return "", err
+	}
+	return text, nil
 }
 
 // nextUnit returns the key of a new entry of units for text, and false when none is
