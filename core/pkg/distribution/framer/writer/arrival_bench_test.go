@@ -25,7 +25,8 @@ import (
 // BenchmarkArrival times how long one value takes from the call to Write to a streamer
 // of its channel, on the OS file system. The writer holds one or more channels, each
 // with its own time, and writes one value to one of them each millisecond. The ns/op
-// holds the wait for the next write, so read the arrival metrics.
+// holds the wait for the next write, so read the arrival metrics. They leave out the
+// first write of the writer.
 func BenchmarkArrival(b *testing.B) {
 	for _, virtual := range []bool{false, true} {
 		for _, sync := range []bool{false, true} {
@@ -58,18 +59,29 @@ func benchArrival(b *testing.B, virtual, sync bool, channels int) {
 	key := cfg.Keys[channels/2]
 	responses, closer := openRelayStreamer(b, dist, channel.Keys{key})
 	w := xtestutil.MustSucceed(dist.Framer.OpenWriter(b.Context(), cfg))
+	arrive := func(value int) time.Duration {
+		start := time.Now()
+		fr := frame.NewUnary(key, telem.NewSeriesV(int64(value)))
+		if authorized, err := w.Write(fr); err != nil || !authorized {
+			b.Fatalf("write failed: authorized=%v, err=%v", authorized, err)
+		}
+		select {
+		case res := <-responses:
+			if res.Frame.Empty() {
+				b.Fatal("the streamer got no value")
+			}
+		case <-time.After(5 * time.Second):
+			// A write with no Sync reports its error at the next call.
+			b.Fatalf("no value arrived: %v", w.Close())
+		}
+		return time.Since(start)
+	}
+	// The first write of a stored channel also opens its storage.
+	arrive(-1)
 	took := make([]time.Duration, b.N)
 	b.ResetTimer()
 	for i := range took {
-		start := time.Now()
-		fr := frame.NewUnary(key, telem.NewSeriesV(int64(i)))
-		if _, err := w.Write(fr); err != nil {
-			b.Fatal(err)
-		}
-		if res := <-responses; res.Frame.Empty() {
-			b.Fatal("the streamer got no value")
-		}
-		took[i] = time.Since(start)
+		took[i] = arrive(i)
 		time.Sleep(period - took[i])
 	}
 	b.StopTimer()
