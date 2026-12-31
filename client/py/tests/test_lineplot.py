@@ -211,6 +211,9 @@ class TestClient:
                 lineplot.set_axis_label(
                     lineplot.SetAxisLabelPayload(key="y2", label="Pressure")
                 ),
+                lineplot.set_axis_units(
+                    lineplot.SetAxisUnitsPayload(key="y2", units="bar")
+                ),
                 lineplot.set_title_visible(
                     lineplot.SetTitleVisiblePayload(visible=True)
                 ),
@@ -220,4 +223,5 @@ class TestClient:
         assert got.channels.y2 == [ch]
         assert [line.y_channel for line in got.lines] == [ch]
         assert got.axes.y2.label == "Pressure"
+        assert got.axes.y2.units == "bar"
         assert got.title.visible

@@ -30,7 +30,8 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	subject *gorp.TargetReference[Key, *APIKey]
+	subject   *gorp.TargetReference[Key, *APIKey]
+	createdBy *gorp.TargetReference[Key, *APIKey]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -58,6 +59,32 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		createdBy: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, *APIKey]{
+			Name:     "created_by",
+			Tables:   []string{"user", "rack"},
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
+			Targets: func(e *APIKey) []gorp.Target {
+				if e.CreatedBy == nil {
+					return nil
+				}
+				return []gorp.Target{resourceTarget(*e.CreatedBy)}
+			},
+			Detach: func(e *APIKey, _ gorp.Target) { e.CreatedBy = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *APIKey,
+				to map[gorp.Target]gorp.Target,
+			) error {
+				if e.CreatedBy != nil {
+					if t, ok := to[gorp.Target{Table: string((*e.CreatedBy).Type), Key: (*e.CreatedBy).Key}]; ok {
+						e.CreatedBy.Key = t.Key
+					}
+				}
+				return nil
+			},
+		}),
 	}
 }
 
@@ -72,6 +99,7 @@ func (i indexes) all() []gorp.Index[Key, *APIKey] {
 func (i indexes) references() []gorp.Reference[Key, *APIKey] {
 	return []gorp.Reference[Key, *APIKey]{
 		i.subject,
+		i.createdBy,
 	}
 }
 
@@ -134,6 +162,42 @@ func MatchSubjects(vals ...resource.ID) Filter {
 		}
 		return r.indexes.subject.Filter(targets...)
 	}
+}
+
+// MatchCreatedBies returns a filter for apikeys
+// whose CreatedBy matches any of the provided
+// values.
+func MatchCreatedBies(vals ...resource.ID) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *APIKey] {
+		targets := make([]gorp.Target, len(vals))
+		for i, v := range vals {
+			targets[i] = resourceTarget(v)
+		}
+		return r.indexes.createdBy.Filter(targets...)
+	}
+}
+
+// MatchHasCreatedBy returns a filter for apikeys whose
+// CreatedBy holds a target when has is true, and holds none when has is false.
+func MatchHasCreatedBy(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *APIKey] {
+		return r.indexes.createdBy.FilterHolding(has)
+	}
+}
+
+// setCreatedBy returns an update that sets the CreatedBy of the
+// apikeys with keys to v.
+func setCreatedBy(
+	table *gorp.Table[Key, *APIKey],
+	v *resource.ID,
+	keys ...Key,
+) gorp.Update[Key, *APIKey] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *APIKey](keys...)).
+		Change(func(_ gorp.Context, e *APIKey) *APIKey {
+			e.CreatedBy = v
+			return e
+		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

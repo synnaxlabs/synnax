@@ -231,19 +231,30 @@ x::telem::Frame stamped(
     return fr;
 }
 
-/// @brief it should give the Arc runtime the key, type, virtual flag, and name of a
-/// channel.
+/// @brief it should give the Arc runtime the key, type, virtual flag, name, and units
+/// of a channel.
 TEST(DigestOf, TakesEachFieldOfTheChannel) {
     synnax::channel::Channel ch;
     ch.key = 5;
     ch.data_type = x::telem::FLOAT64_T;
     ch.is_virtual = true;
     ch.name = "pressure";
+    ch.unit_key = 1;
+    ch.units = {{0, "psi"}, {1, "bar"}};
     const auto d = arc::digest_of(ch);
     EXPECT_EQ(d.key, 5);
     EXPECT_EQ(d.data_type, x::telem::FLOAT64_T);
     EXPECT_TRUE(d.is_virtual);
     EXPECT_EQ(d.name, "pressure");
+    EXPECT_EQ(d.unit, 1);
+    EXPECT_EQ(d.units, *ch.units);
+}
+
+/// @brief it should give the Arc runtime no unit for a channel that never had one.
+TEST(DigestOf, TakesAChannelWithNoUnit) {
+    const auto d = arc::digest_of(synnax::channel::Channel{});
+    EXPECT_EQ(d.unit, 0);
+    EXPECT_TRUE(d.units.empty());
 }
 
 TEST(TaskConfigParsing, DefaultLoopConfig) {
@@ -6815,7 +6826,7 @@ TEST_F(OutageTest, DoesNotRetryRejectedReloadWhenControlReopens) {
 /// each channel that a reload adds, so a channel that stays keeps the unit it has.
 TEST_F(OutageTest, NamesTheUnitsOfTheChannelsItReads) {
     const auto a = this->create_channel_in("a", "psi");
-    const auto b = this->create_channel_in("b", "V");
+    const auto b = this->create_channel_in("b", "kPa");
     const auto out = this->create_channel_in("out", "bar");
     const auto calc = this->create_calculated("calc", a.name + " * 2");
     const auto control = std::make_shared<HeldSetStreamerFactory>();
@@ -6839,7 +6850,7 @@ TEST_F(OutageTest, NamesTheUnitsOfTheChannelsItReads) {
     );
     wait_out_open_reload();
     this->set_expression(calc, a.name + " + " + b.name);
-    const synnax::framer::Units added{{b.key, {.key = 0, .text = "V"}}};
+    const synnax::framer::Units added{{b.key, {.key = 0, .text = "kPa"}}};
     ASSERT_EVENTUALLY_TRUE((control->units() == std::vector{opened, added}));
 }
 

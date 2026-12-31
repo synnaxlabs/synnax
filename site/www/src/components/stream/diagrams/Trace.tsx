@@ -9,7 +9,7 @@
 
 import type { ReactElement } from "react";
 
-import { manhattanMidpoint, manhattanPath } from "@/components/stream/diagrams/routing";
+import { manhattanPath } from "@/components/stream/diagrams/routing";
 import {
   EXCLUDED_MARKER_COLOR,
   PARTICLE_COLOR,
@@ -43,7 +43,7 @@ export const Trace = ({
 }: TraceProps): ReactElement => {
   const d = manhattanPath(x1, y1, x2, y2, direction);
   const color = resolveTraceColor(flowing, excluded);
-  const mid = manhattanMidpoint(x1, y1, x2, y2);
+  const mid = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
   return (
     <g>
       <path
