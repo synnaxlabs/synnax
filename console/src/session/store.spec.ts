@@ -157,7 +157,6 @@ describe("createStore", () => {
   });
 
   it("should keep what another tab saved in a slice this tab did not change", async () => {
-    await Session.Persist.flush((await createStore()).dispatch);
     const first = await createStore();
     const second = await createStore();
     first.dispatch(Session.Core.set(REMOTE));
@@ -273,6 +272,7 @@ describe("createStore", () => {
         get: fail,
         set: fail,
         setMany: fail,
+        update: fail,
         delete: fail,
         deleteMany: fail,
         length: fail,
@@ -331,6 +331,26 @@ describe("createStore", () => {
     const project = readPersisted(db).filter((p) => p.range != null);
     expect(project.length).toBeGreaterThan(0);
     project.forEach((p) => expect(p.nav).toBeUndefined());
+  });
+
+  it("should keep a drawer another tab opened when this tab selects a panel", async () => {
+    const seed = await createStore();
+    await enterAndEdit(seed, REMOTE_KEY, CLUSTER_KEY);
+    seed.dispatch(Session.Nav.collapseBottom({ windowKey: MAIN_WINDOW }));
+    await Session.Persist.flush(seed.dispatch);
+    const first = await createStore();
+    const second = await createStore();
+    first.dispatch(Session.Nav.showBottom({ windowKey: MAIN_WINDOW }));
+    await Session.Persist.flush(first.dispatch);
+    second.dispatch(Session.Panel.select({ key: PANEL.key, windowKey: MAIN_WINDOW }));
+    await Session.Persist.flush(second.dispatch);
+    const state = (await createStore()).getState();
+    expect(state[Session.Nav.SLICE_NAME].windows[MAIN_WINDOW]?.bottom.visible).toBe(
+      true,
+    );
+    expect(state[Session.Panel.SLICE_NAME].windows[MAIN_WINDOW]?.selected).toBe(
+      PANEL.key,
+    );
   });
 
   it("splits the panel strip's order from each window's view of it", async () => {

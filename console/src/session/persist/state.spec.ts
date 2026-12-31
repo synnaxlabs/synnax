@@ -140,6 +140,12 @@ class ReadFailingKV extends CountingKV {
   }
 }
 
+/** An update for a store that a spec builds from its own get and setMany. */
+const updateThrough =
+  (store: Pick<Persist.SugaredKV, "get" | "setMany">): Persist.SugaredKV["update"] =>
+  async (build) =>
+    await store.setMany(await build(async (key) => await store.get(key)));
+
 /** Holds reads of the keys matching pattern, standing in for a slow disk. */
 class GatedKV implements Persist.SugaredKV {
   held = false;
@@ -167,6 +173,7 @@ class GatedKV implements Persist.SugaredKV {
     await this.store.set(key, value);
   setMany: Persist.SugaredKV["setMany"] = async (entries) =>
     await this.store.setMany(entries);
+  update = updateThrough(this);
   delete: Persist.SugaredKV["delete"] = async (key) => await this.store.delete(key);
   deleteMany: Persist.SugaredKV["deleteMany"] = async (keys) =>
     await this.store.deleteMany(keys);
@@ -874,6 +881,7 @@ describe("Persist.open", () => {
         get: fail,
         set: fail,
         setMany: fail,
+        update: fail,
         delete: fail,
         deleteMany: fail,
         length: fail,
@@ -1302,6 +1310,7 @@ describe("Persist.middleware", () => {
       },
       set: async (key, value) => await store.set(key, value),
       setMany: async (entries) => await store.setMany(entries),
+      update: async (build) => await store.update(build),
       delete: async (key) => await store.delete(key),
       deleteMany: async (keys) => await store.deleteMany(keys),
       length: async () => await store.length(),
@@ -1566,6 +1575,7 @@ describe("Persist.middleware", () => {
       },
       set: async (key, value) => await store.set(key, value),
       setMany: async (entries) => await store.setMany(entries),
+      update: async (build) => await store.update(build),
       delete: async (key) => await store.delete(key),
       deleteMany: async (keys) => await store.deleteMany(keys),
       length: async () => await store.length(),
@@ -1767,6 +1777,7 @@ describe("Persist.middleware", () => {
         await store.setMany(entries);
         inFlight--;
       },
+      update: async (build) => await updateThrough(gated)(build),
       delete: async (key) => await store.delete(key),
       deleteMany: async (keys) => await store.deleteMany(keys),
       length: async () => await store.length(),
@@ -1832,6 +1843,110 @@ describe("Persist.middleware", () => {
       vi.useRealTimers();
     }
     await vi.waitFor(async () => expect(await store.length()).toBe(GLOBAL_KEYS));
+  });
+});
+
+describe("two browser tabs on one store", () => {
+  // The debounce never fires, so each spec chooses when a tab saves.
+  const openTab = async (
+    store: MemoryKV,
+    overrides: Partial<Persist.Config<MockState>> = {},
+  ) => {
+    const tab = await createDriver(store, {
+      debounceInterval: TimeSpan.hours(1),
+      ...overrides,
+    });
+    await enter(tab, CTX);
+    return tab;
+  };
+
+  const change = (tab: Driver, reduced: Partial<MockState>) =>
+    tab.dispatch({ type: "edit" }, { ...tab.getState(), ...reduced });
+
+  const save = async (tab: Driver) =>
+    await Persist.flush((action) => tab.dispatch(action));
+
+  it("should keep both changes when neither tab found a stored project", async () => {
+    const store = new MemoryKV();
+    const first = await openTab(store);
+    const second = await openTab(store);
+    change(first, { work: { value: "first" } });
+    await save(first);
+    change(second, { view: { label: "second", windows: {} } });
+    await save(second);
+    const state = await first.composed();
+    expect(state?.work.value).toBe("first");
+    expect(state?.view.label).toBe("second");
+  });
+
+  it("should keep a window's view when another tab changes a shared field", async () => {
+    const store = new MemoryKV();
+    const seed = await openTab(store);
+    change(seed, {
+      windows: [WINDOW],
+      view: { label: "none", windows: { [WINDOW]: { value: "left" } } },
+    });
+    await save(seed);
+    const first = await openTab(store);
+    const second = await openTab(store);
+    const { view } = first.getState();
+    change(first, { view: { ...view, windows: { [WINDOW]: { value: "right" } } } });
+    await save(first);
+    change(second, { view: { ...second.getState().view, label: "second" } });
+    await save(second);
+    expect((await first.composed())?.view).toEqual({
+      label: "second",
+      windows: { [WINDOW]: { value: "right" } },
+    });
+  });
+
+  it("should write nothing from an idle tab after another tab saves", async () => {
+    const store = new CountingKV();
+    await save(await openTab(store));
+    const active = await openTab(store);
+    const idle = await openTab(store);
+    change(active, { work: { value: "active" } });
+    await save(active);
+    const writes = store.writes.length;
+    change(idle, {});
+    await save(idle);
+    expect(store.writes).toHaveLength(writes);
+    expect((await idle.composed())?.work.value).toBe("active");
+  });
+
+  it("should write every slice after a revert that fails part way", async () => {
+    const store = new FailingKV();
+    const onError = vi.fn<(error: Error) => void>();
+    const tab = await openTab(store, { onError });
+    await commit(tab, "old");
+    await commit(tab, "new");
+    // The pointer steps back, then the delete of the slot it left fails.
+    store.failOn = /^project\.c1\.p1\.\d+$/;
+    tab.dispatch(Persist.revertState());
+    await vi.waitFor(() => expect(onError).toHaveBeenCalled());
+    store.failOn = null;
+    expect((await tab.composed())?.work.value).toBe("old");
+    change(tab, { view: { label: "after", windows: {} } });
+    await save(tab);
+    const state = await tab.composed();
+    expect(state?.work.value).toBe("new");
+    expect(state?.view.label).toBe("after");
+  });
+
+  it("should keep both changes when the tabs save at the same moment", async () => {
+    await Persist.openSugaredKV("race").clear();
+    // Each tab has its own connection to the browser's database.
+    const openKV = () => Persist.openSugaredKV("race");
+    const unused = new MemoryKV();
+    await save(await openTab(unused, { openKV }));
+    const first = await openTab(unused, { openKV });
+    const second = await openTab(unused, { openKV });
+    change(first, { work: { value: "first" } });
+    change(second, { view: { label: "second", windows: {} } });
+    await Promise.all([save(first), save(second)]);
+    const state = (await openTab(unused, { openKV })).getState();
+    expect(state.work.value).toBe("first");
+    expect(state.view.label).toBe("second");
   });
 });
 
