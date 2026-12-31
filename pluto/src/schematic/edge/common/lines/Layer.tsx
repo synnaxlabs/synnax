@@ -11,7 +11,7 @@ import "@/schematic/edge/common/lines/Lines.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { useMemoEach } from "@synnaxlabs/lyra/memo";
-import type { color, xy } from "@synnaxlabs/x";
+import type { xy } from "@synnaxlabs/x";
 import { EdgeLabelRenderer, type EdgesStore, useEdgesStore } from "@xyflow/react";
 import { type ReactElement, useId, useSyncExternalStore } from "react";
 
@@ -29,7 +29,7 @@ import {
 } from "@/schematic/edge/common/lines/layout";
 import {
   clearOf,
-  INK,
+  inkOf,
   penWidth,
   Signal,
   TEXT,
@@ -65,8 +65,8 @@ const selectSelected = (s: EdgesStore): string =>
     .join(",");
 
 interface Look {
-  /** fill is the medium's color, if the line has one. */
-  fill: color.Color | undefined;
+  /** tinted is whether the bore of a tube shows its medium, in its walls' color. */
+  tinted: boolean;
   stroke: string;
   /** label is the color of the line's label. */
   label: string;
@@ -241,7 +241,7 @@ const sameInput = (a: Input, b: Input): boolean =>
   a.look.stroke === b.look.stroke &&
   a.look.label === b.look.label &&
   a.look.faded === b.look.faded &&
-  (a.look.fill == null) === (b.look.fill == null);
+  a.look.tinted === b.look.tinted;
 
 /**
  * Drawing draws lines into an SVG. It draws tubes in passes, so walls and tints never
@@ -267,30 +267,32 @@ export const Paths = ({
 }: PathsProps): ReactElement => {
   const id = useId().replaceAll(":", "");
   const lookOf = (ln: Line): Look => {
+    // Every copy of a label draws alike.
+    const ink = ln.labels.at(0)?.look.color;
     if (ln.key === DRAFT && draftInvalid) {
       const error = "var(--pluto-error-z)";
-      return { fill: undefined, stroke: error, label: error, faded: false };
+      return { tinted: false, stroke: error, label: error, faded: false };
     }
     const isFaded = faded.has(ln.key);
     if (ln.draw === "vacuum")
       return {
-        fill: undefined,
+        tinted: false,
         stroke: Lens.ink("var(--pluto-gray-l7)", isFaded),
-        label: Lens.ink(TEXT, isFaded),
+        label: Lens.ink(ink ?? TEXT, isFaded),
         faded: isFaded,
       };
     const fill = resolve?.(ln.color);
     return {
-      fill,
-      stroke: Lens.ink(fill ?? INK, isFaded),
-      label: Lens.ink(fill ?? TEXT, isFaded),
+      tinted: true,
+      stroke: Lens.ink(fill ?? inkOf(ln.draw), isFaded),
+      label: Lens.ink(ink ?? fill ?? TEXT, isFaded),
       faded: isFaded,
     };
   };
   const drawInto = (
     into: Passes,
     ln: Line,
-    { fill, stroke }: Look,
+    { tinted, stroke }: Look,
     d: string,
     radius: number,
     key: string,
@@ -338,7 +340,6 @@ export const Paths = ({
     into.cores.push(
       <path key={key} {...base} className={core} strokeWidth={tube - 2 * WALL} />,
     );
-    const tinted = fill != null || (stroke === "currentColor" && draw !== "vacuum");
     if (tinted) {
       const tint = joints.centerline(
         ln.drawn ?? ln.points,
@@ -494,7 +495,11 @@ export const Paths = ({
             ? undefined
             : `rotate(${label.angle} ${label.at.x} ${label.at.y})`
         }
-        style={{ fill: look.label, fontSize: label.size }}
+        style={{
+          fill: look.label,
+          fontSize: label.look.size,
+          fontWeight: label.look.weight,
+        }}
         className={CSS.BE("lines", "label")}
       >
         {label.text}

@@ -9,3 +9,6 @@ section: minor
   cancels a start that waits. The Python client does not hold a start.
 - In the TypeScript client, `executeCommandSync` keeps its wait when a Driver that still
   runs reports an error.
+- When a Driver is on another minor version than the Core, a held start and
+  `executeCommandSync` in the TypeScript client fail with an error that names both
+  versions.

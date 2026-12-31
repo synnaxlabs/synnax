@@ -176,3 +176,11 @@ func (l Pointers) Size() telem.Size {
 	}
 	return size
 }
+
+// End returns the stream offset after the last sample of l, or zero with no pointer.
+func (l Pointers) End() int64 {
+	if !l.some {
+		return 0
+	}
+	return int64(l.last.Offset) + int64(l.last.Length)
+}

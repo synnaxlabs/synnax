@@ -17,13 +17,19 @@ export const COMMANDS = [
   Command.create({
     key: Code.RENAME_COMMAND,
     name: "Rename symbol",
+    aliases: ["refactor"],
     icon: <Icon.Rename />,
     keys: ["F2"],
+    job: "Edit",
+    requires: "Click a name in a code editor",
   }),
   Command.create({
     key: Code.FORMAT_COMMAND,
     name: "Format code",
+    aliases: ["indent", "beautify", "prettify"],
     icon: <Icon.TextAlign.Left />,
     keys: ["Shift+Alt+F"],
+    job: "Edit",
+    requires: "Click into a code editor",
   }),
 ];

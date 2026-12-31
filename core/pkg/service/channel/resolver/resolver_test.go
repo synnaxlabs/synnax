@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
@@ -50,6 +51,67 @@ var _ = Describe("New", func() {
 		Expect(sym.Type).To(Equal(types.Chan(types.F32())))
 		Expect(sym.ID).To(Equal(int(ch.Key())))
 		Expect(sym.Renameable).To(BeTrue())
+	})
+
+	Describe("Units", func() {
+		const ignored = channel.UnitKey(telem.UnknownUnit)
+		DescribeTable(
+			"Should give the type of a channel the unit of its samples",
+			func(
+				ctx SpecContext,
+				dt telem.DataType,
+				unit channel.UnitKey,
+				texts map[channel.UnitKey]string,
+				named []channel.UnitKey,
+				expected types.Type,
+			) {
+				ch := &channel.Channel{
+					Name:     "resolver_units_ch",
+					Virtual:  true,
+					DataType: dt,
+					Unit:     unit,
+					Units:    texts,
+				}
+				uses := make([]channel.UnitUse, 0, len(named))
+				tx := db.OpenTx()
+				DeferClose(tx)
+				Expect(svc.NewWriter(tx).Create(ctx, ch)).To(Succeed())
+				for _, u := range named {
+					uses = append(uses, channel.UnitUse{Channel: ch.Key(), Unit: u})
+				}
+				sym := MustSucceed(resolver.New(svc, tx, nil, uses...).
+					Resolve(ctx, "resolver_units_ch"))
+				Expect(sym.Type).To(Equal(types.Chan(expected)))
+			},
+			Entry("the unit of its new samples", telem.Float64T, channel.UnitKey(1),
+				map[channel.UnitKey]string{0: "psi", 1: "bar"}, nil,
+				units.In(types.F64(), "bar")),
+			Entry("the unit that the program names", telem.Float64T, channel.UnitKey(1),
+				map[channel.UnitKey]string{0: "psi", 1: "bar"}, []channel.UnitKey{0},
+				units.In(types.F64(), "psi")),
+			Entry(
+				"none when the program ignores it",
+				telem.Float64T,
+				channel.UnitKey(0),
+				map[channel.UnitKey]string{0: "psi"},
+				[]channel.UnitKey{ignored},
+				types.F64(),
+			),
+			Entry("none when it has none", telem.Float64T, channel.UnitKey(0),
+				nil, nil, types.F64()),
+			Entry("one that Arc cannot convert", telem.Float64T, channel.UnitKey(0),
+				map[channel.UnitKey]string{0: "psig"}, nil,
+				units.In(types.F64(), "psig")),
+			Entry("nanoseconds that are no timestamps", telem.Int64T,
+				channel.UnitKey(0), map[channel.UnitKey]string{0: "ns"}, nil,
+				units.In(types.I64(), "ns")),
+			Entry("none when Synnax does not know it", telem.Float64T,
+				channel.UnitKey(0), map[channel.UnitKey]string{0: "widgets"}, nil,
+				types.F64()),
+			Entry("none when its samples measure nothing", telem.StringT,
+				channel.UnitKey(0), map[channel.UnitKey]string{0: "psi"}, nil,
+				types.String()),
+		)
 	})
 
 	It("Should mark built-in channels as not Renameable", func(ctx SpecContext) {
@@ -214,9 +276,7 @@ var _ = Describe("New", func() {
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &full)
-			})).To(Succeed())
+			Create(ctx, db, svc, &full)
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Delete(ctx, full.Key(), false)
@@ -269,9 +329,7 @@ var _ = Describe("New", func() {
 				Virtual:  true,
 				Group:    g,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, svc, &ch)
 			return ch
 		}
 
@@ -322,9 +380,7 @@ var _ = Describe("New", func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		sym := MustSucceed(resolver.New(svc, db, nil).Resolve(ctx, ch.Name))
 		Expect(sym.Name).To(Equal(ch.Name))
 		Expect(sym.ID).To(Equal(int(ch.Key())))
@@ -336,9 +392,7 @@ var _ = Describe("New", func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		Expect(resolver.New(svc, db, nil).Search(ctx, ch.Name)).
 			To(ContainElement(HaveField("Name", ch.Name)))
 	})

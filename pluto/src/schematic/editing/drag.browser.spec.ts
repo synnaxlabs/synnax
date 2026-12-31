@@ -438,7 +438,12 @@ describe("Schematic editing", () => {
       const node: NewNode = {
         key: "r",
         position: { x: 200, y: 200 },
-        config: { variant: "readout", enumeration, inlineSize: 60, level: "h2" },
+        config: {
+          variant: "readout",
+          enumeration,
+          inlineSize: 60,
+          textStyle: { type: "fixed", size: 27, weight: 400 },
+        },
       };
       const s = await renderSchematic([node], [], ["r"]);
       const content = query(".pluto-readout__content") as HTMLElement;

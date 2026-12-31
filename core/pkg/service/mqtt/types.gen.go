@@ -108,27 +108,25 @@ type WriteCommandVariant = versions.WriteCommandVariant
 type WriteCommandType = versions.WriteCommandType
 
 const (
-	// NoneWriteCommandType has no command channel. The Console creates one with a
-	// default name at configure. The Core sends no command for the target.
+	// NoneWriteCommandType has no command channel. A deploy creates one with a default
+	// name and stores its key in a channel command.
 	NoneWriteCommandType WriteCommandType = versions.NoneWriteCommandType
 	// ChannelWriteCommandType sends the writes to an existing channel as commands.
 	ChannelWriteCommandType WriteCommandType = versions.ChannelWriteCommandType
-	// CreateWriteCommandType names a command channel that does not exist yet. The
-	// Console creates it at configure and stores its key in a channel command. The Core
-	// refuses to configure a target that still holds this command.
+	// CreateWriteCommandType names a command channel that does not exist yet. A deploy
+	// creates it and stores its key in a channel command.
 	CreateWriteCommandType WriteCommandType = versions.CreateWriteCommandType
 )
 
-// NoneWriteCommand has no command channel. The Console creates one with a default name
-// at configure. The Core sends no command for the target.
+// NoneWriteCommand has no command channel. A deploy creates one with a default name and
+// stores its key in a channel command.
 type NoneWriteCommand = versions.NoneWriteCommand
 
 // ChannelWriteCommand sends the writes to an existing channel as commands.
 type ChannelWriteCommand = versions.ChannelWriteCommand
 
-// CreateWriteCommand names a command channel that does not exist yet. The Console
-// creates it at configure and stores its key in a channel command. The Core refuses to
-// configure a target that still holds this command.
+// CreateWriteCommand names a command channel that does not exist yet. A deploy creates
+// it and stores its key in a channel command.
 type CreateWriteCommand = versions.CreateWriteCommand
 
 // WriteTarget is a single destination of an MQTT write task. The type field selects a
@@ -177,9 +175,8 @@ const (
 	NoneEdgeCommandType EdgeCommandType = versions.NoneEdgeCommandType
 	// ChannelEdgeCommandType writes values written to the tag to an existing channel.
 	ChannelEdgeCommandType EdgeCommandType = versions.ChannelEdgeCommandType
-	// CreateEdgeCommandType names a command channel that does not exist yet. The
-	// Console creates it at configure and stores its key in a channel command. The Core
-	// refuses to configure a tag that still holds this command.
+	// CreateEdgeCommandType names a command channel that does not exist yet. A deploy
+	// creates it and stores its key in a channel command.
 	CreateEdgeCommandType EdgeCommandType = versions.CreateEdgeCommandType
 )
 
@@ -189,9 +186,8 @@ type NoneEdgeCommand = versions.NoneEdgeCommand
 // ChannelEdgeCommand writes values written to the tag to an existing channel.
 type ChannelEdgeCommand = versions.ChannelEdgeCommand
 
-// CreateEdgeCommand names a command channel that does not exist yet. The Console
-// creates it at configure and stores its key in a channel command. The Core refuses to
-// configure a tag that still holds this command.
+// CreateEdgeCommand names a command channel that does not exist yet. A deploy creates
+// it and stores its key in a channel command.
 type CreateEdgeCommand = versions.CreateEdgeCommand
 
 // EdgeTag is a single tag published by a Sparkplug B edge node task.

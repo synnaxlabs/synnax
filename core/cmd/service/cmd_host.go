@@ -24,6 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/term"
 )
 
@@ -194,17 +196,21 @@ func newSetCmd() *cobra.Command {
 		Use:   "set <setting> <value> [<setting> <value>...]",
 		Short: "Change settings of the Core service",
 		Long: "Changes settings in " + ConfigPath() + ". The settings are:\n\n" +
-			"  port             The port of the Core.\n" +
-			"  encryption       on or off. With on, clients on other computers must " +
+			"  port                  The port of the Core.\n" +
+			"  encryption            on or off. With on, clients on other computers must " +
 			"use TLS.\n" +
-			"  networks         Which other computers can connect: none, all, or the " +
+			"  networks              Which other computers can connect: none, all, or the " +
 			"ones on one network, such as 192.168.1.0/24." + networksNote + "\n" +
-			"  disk-reserve     The free space in megabytes below which the Core " +
+			"  disk-reserve          The free space in megabytes below which the Core " +
 			"saves no data, or default.\n" +
-			"  driver           on or off. With off, the Core starts no built-in " +
+			"  compression           on or off. With off, new telemetry stays uncompressed " +
+			"on the disk.\n" +
+			"  background-disk-rate  The most megabytes a second that the background " +
+			"work on stored telemetry reads, or default.\n" +
+			"  driver                on or off. With off, the Core starts no built-in " +
 			"Driver.\n" +
-			"  verbose          on or off. With on, the log has more detail.\n" +
-			"  console-updates  on or off. With on, an administrator can update the " +
+			"  verbose               on or off. With on, the log has more detail.\n" +
+			"  console-updates       on or off. With on, an administrator can update the " +
 			"Core from the Console, over an encrypted connection.\n\n" +
 			"A change of console-updates applies at once. The other changes restart " +
 			"the Core, one time for all of them. The command changes nothing when the " +
@@ -297,16 +303,35 @@ func newStatusCmd() *cobra.Command {
 }
 
 // syncFlagsToViper gives viper the flags of the install command, with the folders of
-// the service as the defaults of the paths.
+// the service as the defaults of the paths. With --copy-data, the data and certificates
+// folders keep the defaults of a Core that a person starts in a terminal, and a
+// relative path that no flag sets is an error, because the folder of that terminal is
+// not known.
 func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 	if err := viper.BindPFlags(cmd.Flags()); err != nil {
 		return err
 	}
+	log := filepath.Join(ConfigDir(), "logs", "synnax.log")
+	viper.SetDefault(instrumentation.FlagLogFilePath, log)
+	if viper.GetBool(flagCopyData) {
+		// The config file in the docs up to 0.62 has a log path that is relative to the
+		// folder of the terminal.
+		if !filepath.IsAbs(viper.GetString(instrumentation.FlagLogFilePath)) {
+			viper.Set(instrumentation.FlagLogFilePath, log)
+		}
+		for _, key := range pathKeys {
+			p := viper.GetString(key)
+			if p != "" && !filepath.IsAbs(p) && !cmd.Flags().Changed(key) {
+				cmd.SilenceUsage = true
+				return errors.Mark(errors.Newf(
+					"write the full path of %s in %s. %q is not a full path",
+					key, viper.ConfigFileUsed(), p,
+				), validate.ErrValidation)
+			}
+		}
+		return nil
+	}
 	viper.SetDefault(cmdstart.FlagData, filepath.Join(ConfigDir(), "data"))
-	viper.SetDefault(
-		instrumentation.FlagLogFilePath,
-		filepath.Join(ConfigDir(), "logs", "synnax.log"),
-	)
 	viper.SetDefault(cert.FlagCertsDir, filepath.Join(ConfigDir(), "certs"))
 	return nil
 }

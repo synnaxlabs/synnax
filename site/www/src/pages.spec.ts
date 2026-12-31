@@ -144,7 +144,7 @@ describe("pages", () => {
         expect(links).toEqual([
           {
             name: "Read the announcement",
-            href: "https://docs.synnaxlabs.com/blog/rigetti",
+            href: "/blog/rigetti",
           },
         ]);
       });
@@ -382,8 +382,10 @@ describe("pages", () => {
       const response = GET({ site: new URL(config.site!) });
       const xml = await response.text();
       const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-      expect(locs.sort()).toEqual([
+      const pages = locs.filter((loc) => !loc.includes("/blog/"));
+      expect(pages.sort()).toEqual([
         "https://www.synnaxlabs.com/",
+        "https://www.synnaxlabs.com/blog",
         "https://www.synnaxlabs.com/company",
         "https://www.synnaxlabs.com/contact",
         "https://www.synnaxlabs.com/privacy",

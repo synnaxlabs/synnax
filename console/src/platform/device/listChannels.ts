@@ -13,8 +13,7 @@ import { compare, unique } from "@synnaxlabs/x";
 import { Channel } from "@/platform/channel";
 import { Tree } from "@/platform/tree";
 
-// Every task counts, since several can use one channel. What the device remembers does
-// not: a port keeps its channel there after the task moves.
+// Every task counts, since several can use one channel.
 const placeOn = (device: resource.ID, uses: readonly channel.Use[]): Tree.Place => {
   const points = uses
     .filter(({ id }) => id.type === "task")

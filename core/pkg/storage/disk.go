@@ -153,15 +153,16 @@ func diskReserve(set *telem.Size, usage vfs.DiskUsage) uint64 {
 	return min(maxDiskReserve, usage.TotalBytes/diskReserveShare)
 }
 
-// copyRoom returns the space of the disk that holds dir that a copy of old telemetry
-// may use: the free space above twice the reserve, so that what a recording saves
-// during the copy does not bring the disk to the reserve. It is negative with less free
-// space than that, and 0 when the read of the free space fails.
+// copyRoom returns the space of the disk that holds dir that the background copies of
+// telemetry may use, which compress it or replace old files: the free space above twice
+// the reserve, so that what a recording saves during a copy does not bring the disk to
+// the reserve. It is negative with less free space than that, and 0 when the read of
+// the free space fails.
 func copyRoom(cfg LayerConfig, fs vfs.FS, dir string) telem.Size {
 	usage, err := fs.GetDiskUsage(dir)
 	if err != nil {
-		cfg.L.Warn("cannot read the free space of the disk, so old time-series files "+
-			"wait for their copy", zap.Error(err))
+		cfg.L.Warn("cannot read the free space of the disk, so stored telemetry waits "+
+			"for its compression", zap.Error(err))
 		return 0
 	}
 	reserve := telem.Size(diskReserve(cfg.DiskReserve, usage))

@@ -181,6 +181,28 @@ func (w Writer) addBuiltin(key Key) {
 	})
 }
 
+// RenameBuiltin renames the virtual channel named from at the top level to next, so a
+// built-in channel that changes its name keeps its key. Before it renames, it takes
+// next from each other holder, as Vacate does. It does nothing when no virtual channel
+// named from exists at the top level. Call it before Declare declares next.
+func (w Writer) RenameBuiltin(ctx context.Context, from, next string) error {
+	var holders []Channel
+	if err := w.svc.NewRetrieve().
+		Where(MatchSiblings(group.Sibling{Name: from})).
+		Entries(&holders).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	old := slices.IndexFunc(holders, func(h Channel) bool { return h.Virtual })
+	if old < 0 {
+		return nil
+	}
+	if err := w.Vacate(ctx, next, builtinNeed); err != nil {
+		return err
+	}
+	return w.Rename(ctx, holders[old].Key(), next, true)
+}
+
 // computed reports whether the holder of a use of the channel with key computes it.
 func (w Writer) computed(ctx context.Context, key Key) (bool, error) {
 	if w.svc.cfg.Computes == nil {

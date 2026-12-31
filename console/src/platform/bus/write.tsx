@@ -55,10 +55,7 @@ export interface CreateWriteParams<
   identifier?: icd.IdentifierType;
 }
 
-/**
- * Returns the form of a write task. A deploy gives each field that an enabled target
- * binds to a channel a command channel.
- */
+/** Returns the form of a write task. */
 export const createWrite = <D extends FormDevice, Config extends ConfigZ<WriteConfig>>({
   device,
   schemas,
@@ -66,20 +63,13 @@ export const createWrite = <D extends FormDevice, Config extends ConfigZ<WriteCo
 }: CreateWriteParams<D, Config>) => {
   const Content = ({ device: dev }: Device.TaskFormContentProps<D>): ReactElement => (
     <ICD.RequireIdentifier type={identifier}>
-      <ICD.Targets
-        device={{ key: dev.key, name: dev.name, write: device.channels.of(dev).write }}
-      />
+      <ICD.Targets device={dev} />
     </ICD.RequireIdentifier>
   );
   return createForm({
     device,
     schemas,
     Content,
-    configure: async (client, { targets }, dev, task) =>
-      await ICD.configureTargets(client, targets, dev, dev.write, {
-        type: schemas.type.value,
-        task,
-      }),
     useRedeployTooltip,
   });
 };

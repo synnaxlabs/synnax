@@ -1,0 +1,8 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "bundle": {
+    "macOS": {
+      "files": { "Resources/en.lproj/InfoPlist.strings": "macos/InfoPlist.strings" }
+    }
+  }
+}

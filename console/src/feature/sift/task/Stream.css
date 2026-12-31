@@ -33,6 +33,6 @@
 }
 
 .console-sift-stream__details {
-    padding: 3.5rem;
-    overflow-y: auto;
+    padding: 3.5rem calc(3.5rem - var(--pluto-scrollbar-width)) 3.5rem 3.5rem;
+    overflow-y: var(--pluto-scrollbar-overflow);
 }

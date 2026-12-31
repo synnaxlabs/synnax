@@ -12,25 +12,41 @@ package slave
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // ServiceConfig is the configuration for the EtherCAT slave API service.
 type ServiceConfig struct {
-	// Slave stores and retrieves slaves.
+	// EtherCAT stores, retrieves, and replaces slaves.
 	//
 	// [REQUIRED]
-	Slave *slave.Service
+	EtherCAT *ethercat.Service
+	// Task finds the tasks on the bus of a slave before a replace.
+	//
+	// [REQUIRED]
+	Task *task.Service
+	// Stopper stops the tasks on the bus of a slave before a replace.
+	//
+	// [REQUIRED]
+	Stopper *task.Stopper
 	// Status retrieves slave statuses.
 	//
 	// [REQUIRED]
@@ -41,7 +57,9 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.Slave = override.Nil(c.Slave, other.Slave)
+	c.EtherCAT = override.Nil(c.EtherCAT, other.EtherCAT)
+	c.Task = override.Nil(c.Task, other.Task)
+	c.Stopper = override.Nil(c.Stopper, other.Stopper)
 	c.Status = override.Nil(c.Status, other.Status)
 	return c
 }
@@ -49,7 +67,9 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
-	v.NotNil("slave", c.Slave)
+	v.NotNil("ethercat", c.EtherCAT)
+	v.NotNil("task", c.Task)
+	v.NotNil("stopper", c.Stopper)
 	v.NotNil("status", c.Status)
 	return v.Error()
 }
@@ -100,7 +120,7 @@ func (r CreateResponse) Returned() []resource.ID {
 // Replay reads back the EtherCAT slaves of a create that carried an idempotency key.
 func (s *Service) Replay() bind.Replay[CreateResponse, slave.Key] {
 	return bind.Replay[CreateResponse, slave.Key]{
-		Index: s.cfg.Slave.Idempotency(),
+		Index: s.cfg.EtherCAT.Slaves.Idempotency(),
 		Keys: func(res CreateResponse) []slave.Key {
 			return lo.Map(
 				res.Slaves,
@@ -113,7 +133,7 @@ func (s *Service) Replay() bind.Replay[CreateResponse, slave.Key] {
 			rec gorp.IdempotencyRecord[slave.Key],
 		) (CreateResponse, error) {
 			var res CreateResponse
-			if err := s.cfg.Slave.NewRetrieve().
+			if err := s.cfg.EtherCAT.Slaves.NewRetrieve().
 				Where(slave.MatchKeys(rec.Keys...)).
 				Entries(&res.Slaves).
 				Exec(ctx, tx); err != nil {
@@ -133,7 +153,7 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Slave.NewWriter(tx).
+	w := s.cfg.EtherCAT.Slaves.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
 		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Slaves {
@@ -163,7 +183,10 @@ func (s *Service) Retrieve(
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
 	res := RetrieveResponse{Seq: snap.Seq()}
-	q, err := ApplyRetrieve(req, s.cfg.Slave.NewRetrieve().Entries(&res.Slaves))
+	q, err := ApplyRetrieve(
+		req,
+		s.cfg.EtherCAT.Slaves.NewRetrieve().Entries(&res.Slaves),
+	)
 	if err != nil {
 		return RetrieveResponse{}, err
 	}
@@ -202,7 +225,7 @@ func (s *Service) Dispatch(
 	req DispatchRequest,
 ) (DispatchResponse, error) {
 	return actions.NoneAdded[slave.Action](
-		s.cfg.Slave.NewWriter(tx).
+		s.cfg.EtherCAT.Slaves.NewWriter(tx).
 			WithDispatchKey(req.DispatchKey).
 			Apply(ctx, req.Key, req.Actions...),
 	)
@@ -221,5 +244,121 @@ func (s *Service) Delete(
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	return struct{}{}, s.cfg.Slave.NewWriter(tx).Delete(ctx, req.Keys...)
+	return struct{}{}, s.cfg.EtherCAT.Slaves.NewWriter(tx).Delete(ctx, req.Keys...)
+}
+
+// ReplaceRequest carries a slave and the slave that takes over its module.
+type ReplaceRequest struct {
+	// Key selects the slave that keeps its name, tasks, and channels.
+	Key slave.Key `json:"key" msgpack:"key"`
+	// Replacement selects the slave whose module moves to the first one. The Core
+	// deletes it.
+	Replacement slave.Key `json:"replacement" msgpack:"replacement"`
+}
+
+// Named returns both slaves, since a refusal gives their names.
+func (r ReplaceRequest) Named() []resource.ID {
+	return []resource.ID{slave.ResourceID(r.Key), slave.ResourceID(r.Replacement)}
+}
+
+// ReplaceHandler returns on binder a handler that gives a slave the module of another
+// slave of the same product on its bus, then deletes the other one. It first stops the
+// tasks that run on the bus, and they stay stopped. It changes nothing and stops
+// nothing when the replace is refused, or when the subject cannot update a task that it
+// has to stop. It returns a validation error when a task does not stop in time.
+func (s *Service) ReplaceHandler(
+	binder *bind.Service,
+) freighter.UnaryHandler[ReplaceRequest, struct{}] {
+	replace := func(
+		ctx context.Context,
+		tx gorp.Tx,
+		_ bind.Retrievable,
+		req ReplaceRequest,
+	) (struct{}, error) {
+		return struct{}{}, s.cfg.EtherCAT.Replace(ctx, tx, req.Key, req.Replacement)
+	}
+	var (
+		rehearse = bind.RehearseRetrievable(binder, replace)
+		write    = bind.WriteRetrievable(binder, replace)
+		onBus    = bind.Read(binder, func(
+			ctx context.Context,
+			snap bind.Snapshot,
+			req ReplaceRequest,
+		) (busTasks, error) {
+			slaves, err := s.cfg.EtherCAT.SlavesOnBus(ctx, snap, req.Key)
+			if err != nil {
+				return busTasks{}, err
+			}
+			var tasks []task.Task
+			if err = s.cfg.Task.NewRetrieve().
+				Where(task.MatchDevices(slaves...)).
+				Entries(&tasks).
+				Exec(ctx, snap); err != nil {
+				return busTasks{}, err
+			}
+			return busTasks{
+				names: lo.SliceToMap(tasks, func(t task.Task) (task.Key, string) {
+					return t.Key, t.Name
+				}),
+				rights: snap.Rights(),
+			}, nil
+		})
+	)
+	return func(ctx context.Context, req ReplaceRequest) (struct{}, error) {
+		if err := rehearse(ctx, req); err != nil {
+			return struct{}{}, err
+		}
+		tasks, err := onBus(ctx, req)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if err = s.stop(ctx, tasks); err != nil {
+			return struct{}{}, err
+		}
+		return write(ctx, req)
+	}
+}
+
+// busTasks are the tasks that use a bus.
+type busTasks struct {
+	// names holds the name of each task.
+	names map[task.Key]string
+	// rights are what the subject of the request can do to the tasks.
+	rights rbac.Rights
+}
+
+// stop stops the tasks that run on a bus. It stops none when the subject cannot update
+// one of them.
+func (s *Service) stop(ctx context.Context, tasks busTasks) error {
+	running, err := s.cfg.Stopper.Running(ctx, lo.Keys(tasks.names))
+	if err != nil || len(running) == 0 {
+		return err
+	}
+	canUpdate := tasks.rights.Allowed(access.ActionUpdate)
+	visible := tasks.rights.Allowed(access.ActionRetrieve)
+	for _, id := range task.ResourceIDs(running) {
+		if !canUpdate(id) {
+			return bind.Redact(
+				access.Denied(auth.GetSubject(ctx), access.ActionUpdate, id),
+				visible,
+			)
+		}
+	}
+	if err = s.cfg.Stopper.Stop(ctx, running); err != nil {
+		return err
+	}
+	if running, err = s.cfg.Stopper.Running(ctx, running); err != nil {
+		return err
+	}
+	if len(running) == 0 {
+		return nil
+	}
+	name := "a task on the bus"
+	if visible(task.ResourceID(running[0])) {
+		name = strconv.Quote(tasks.names[running[0]])
+	}
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"%s did not stop in time: stop it, then replace the module", name,
+	)
 }

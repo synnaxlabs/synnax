@@ -19,28 +19,6 @@ import "x/go/net/pb/net.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/logix/controller/pb";
 
-// Read binds a tag to the channel that holds its samples.
-message Read {
-  // key is the channel key as a string, which keys the binding in the list.
-  string key = 1;
-  // tag is the name of the tag as Studio 5000 shows it, such as Program:Main.Pump.Speed
-  // or Temps[3].
-  string tag = 2;
-  // channel is the channel that holds the samples of the tag.
-  uint32 channel = 3;
-}
-
-// Write binds a tag to the channel that commands it.
-message Write {
-  // key is the channel key as a string, which keys the binding in the list.
-  string key = 1;
-  // tag is the name of the tag as Studio 5000 shows it, such as Program:Main.Pump.Speed
-  // or Temps[3].
-  string tag = 2;
-  // channel is the channel that commands the tag.
-  uint32 channel = 3;
-}
-
 // StatusDetails identifies the controller and rack that a status pertains to.
 message StatusDetails {
   // rack is the key of the rack the controller belongs to.
@@ -54,7 +32,7 @@ message StatusDetails {
 // Controller is an Allen-Bradley ControlLogix or CompactLogix controller that a rack's
 // Driver connects to over EtherNet/IP.
 message Controller {
-  reserved 10;
+  reserved 8;
   // key uniquely identifies the controller.
   string key = 1;
   // rack is the key of the rack whose Driver connects to the controller.
@@ -67,14 +45,10 @@ message Controller {
   // path is the CIP path from the address to the controller, as pairs of a port and an
   // address. 1,0 is the backplane and slot 0.
   string path = 5;
-  // reads bind the tags that read tasks sample to channels.
-  repeated Read reads = 6;
-  // writes bind the tags that write tasks command to channels.
-  repeated Write writes = 7;
   // status is the current connection status of the controller.
-  optional .service.status.pb.Status status = 8;
+  optional .service.status.pb.Status status = 6;
   // group is the group the controller sits in, if any.
-  optional string group = 9;
+  optional string group = 7;
 }
 message WhereList {
   repeated Where values = 1;

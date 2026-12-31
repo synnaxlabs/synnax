@@ -15,10 +15,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/union"
 )
 
@@ -28,9 +28,12 @@ const (
 	// ActionTypeSetTitleVisible is the Type of an Action that carries
 	// SetTitleVisiblePayload.
 	ActionTypeSetTitleVisible = "set_title_visible"
-	// ActionTypeSetTitleLevel is the Type of an Action that carries
-	// SetTitleLevelPayload.
-	ActionTypeSetTitleLevel = "set_title_level"
+	// ActionTypeSetTitleStyle is the Type of an Action that carries
+	// SetTitleStylePayload.
+	ActionTypeSetTitleStyle = "set_title_style"
+	// ActionTypeSetTitleColor is the Type of an Action that carries
+	// SetTitleColorPayload.
+	ActionTypeSetTitleColor = "set_title_color"
 	// ActionTypeSetLegendHidden is the Type of an Action that carries
 	// SetLegendHiddenPayload.
 	ActionTypeSetLegendHidden = "set_legend_hidden"
@@ -62,9 +65,14 @@ const (
 	// ActionTypeSetAxisLabelDirection is the Type of an Action that carries
 	// SetAxisLabelDirectionPayload.
 	ActionTypeSetAxisLabelDirection = "set_axis_label_direction"
-	// ActionTypeSetAxisLabelLevel is the Type of an Action that carries
-	// SetAxisLabelLevelPayload.
-	ActionTypeSetAxisLabelLevel = "set_axis_label_level"
+	// ActionTypeSetAxisLabelStyle is the Type of an Action that carries
+	// SetAxisLabelStylePayload.
+	ActionTypeSetAxisLabelStyle = "set_axis_label_style"
+	// ActionTypeSetAxisLabelColor is the Type of an Action that carries
+	// SetAxisLabelColorPayload.
+	ActionTypeSetAxisLabelColor = "set_axis_label_color"
+	// ActionTypeSetAxisUnits is the Type of an Action that carries SetAxisUnitsPayload.
+	ActionTypeSetAxisUnits = "set_axis_units"
 	// ActionTypeSetAxisBounds is the Type of an Action that carries
 	// SetAxisBoundsPayload.
 	ActionTypeSetAxisBounds = "set_axis_bounds"
@@ -128,9 +136,16 @@ type SetTitleVisiblePayload struct {
 	Visible bool `json:"visible" msgpack:"visible"`
 }
 
-// SetTitleLevelPayload sets the typography level of the plot title.
-type SetTitleLevelPayload struct {
-	Level text.Level `json:"level" msgpack:"level"`
+// SetTitleStylePayload sets the size and weight of the plot title.
+type SetTitleStylePayload struct {
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
+}
+
+// SetTitleColorPayload sets the color of the plot title to a named or a fixed color.
+// Null gives the title the color of its text style, or else the text color of the
+// theme.
+type SetTitleColorPayload struct {
+	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
 }
 
 // SetLegendHiddenPayload sets whether the plot legend is hidden.
@@ -224,10 +239,25 @@ type SetAxisLabelDirectionPayload struct {
 	LabelDirection spatial.Direction `json:"label_direction" msgpack:"label_direction"`
 }
 
-// SetAxisLabelLevelPayload sets the typography level of the axis label.
-type SetAxisLabelLevelPayload struct {
+// SetAxisLabelStylePayload sets the size and weight of the axis label.
+type SetAxisLabelStylePayload struct {
+	Key        AxisKey  `json:"key" msgpack:"key"`
+	LabelStyle text.Ref `json:"label_style" msgpack:"label_style"`
+}
+
+// SetAxisLabelColorPayload sets the color of the axis label to a named or a fixed
+// color. Null gives the label the color of its text style, or else the text color of
+// the theme.
+type SetAxisLabelColorPayload struct {
 	Key        AxisKey    `json:"key" msgpack:"key"`
-	LabelLevel text.Level `json:"label_level" msgpack:"label_level"`
+	LabelColor *color.Ref `json:"label_color,omitzero" msgpack:"label_color,omitempty"`
+}
+
+// SetAxisUnitsPayload sets the unit that the axis identified by key draws in. It
+// changes no bound and no rule, so send their values in the new unit in the same write.
+type SetAxisUnitsPayload struct {
+	Key   AxisKey `json:"key" msgpack:"key"`
+	Units string  `json:"units" msgpack:"units"`
 }
 
 // SetAxisBoundsPayload sets the axis value-space window together with its per-edge
@@ -362,7 +392,8 @@ type Action struct {
 	Type                  string                        `json:"type" msgpack:"type"`
 	Create                *CreatePayload                `json:"create,omitzero" msgpack:"create,omitempty"`
 	SetTitleVisible       *SetTitleVisiblePayload       `json:"set_title_visible,omitzero" msgpack:"set_title_visible,omitempty"`
-	SetTitleLevel         *SetTitleLevelPayload         `json:"set_title_level,omitzero" msgpack:"set_title_level,omitempty"`
+	SetTitleStyle         *SetTitleStylePayload         `json:"set_title_style,omitzero" msgpack:"set_title_style,omitempty"`
+	SetTitleColor         *SetTitleColorPayload         `json:"set_title_color,omitzero" msgpack:"set_title_color,omitempty"`
 	SetLegendHidden       *SetLegendHiddenPayload       `json:"set_legend_hidden,omitzero" msgpack:"set_legend_hidden,omitempty"`
 	SetLegendPosition     *SetLegendPositionPayload     `json:"set_legend_position,omitzero" msgpack:"set_legend_position,omitempty"`
 	AddChannel            *AddChannelPayload            `json:"add_channel,omitzero" msgpack:"add_channel,omitempty"`
@@ -376,7 +407,9 @@ type Action struct {
 	SetRangeColor         *SetRangeColorPayload         `json:"set_range_color,omitzero" msgpack:"set_range_color,omitempty"`
 	SetAxisLabel          *SetAxisLabelPayload          `json:"set_axis_label,omitzero" msgpack:"set_axis_label,omitempty"`
 	SetAxisLabelDirection *SetAxisLabelDirectionPayload `json:"set_axis_label_direction,omitzero" msgpack:"set_axis_label_direction,omitempty"`
-	SetAxisLabelLevel     *SetAxisLabelLevelPayload     `json:"set_axis_label_level,omitzero" msgpack:"set_axis_label_level,omitempty"`
+	SetAxisLabelStyle     *SetAxisLabelStylePayload     `json:"set_axis_label_style,omitzero" msgpack:"set_axis_label_style,omitempty"`
+	SetAxisLabelColor     *SetAxisLabelColorPayload     `json:"set_axis_label_color,omitzero" msgpack:"set_axis_label_color,omitempty"`
+	SetAxisUnits          *SetAxisUnitsPayload          `json:"set_axis_units,omitzero" msgpack:"set_axis_units,omitempty"`
 	SetAxisBounds         *SetAxisBoundsPayload         `json:"set_axis_bounds,omitzero" msgpack:"set_axis_bounds,omitempty"`
 	SetAxisTickSpacing    *SetAxisTickSpacingPayload    `json:"set_axis_tick_spacing,omitzero" msgpack:"set_axis_tick_spacing,omitempty"`
 	SetLineLabel          *SetLineLabelPayload          `json:"set_line_label,omitzero" msgpack:"set_line_label,omitempty"`
@@ -418,11 +451,16 @@ func Reduce(state LinePlot, actions ...Action) (LinePlot, error) {
 				return LinePlot{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.SetTitleVisible.Handle(state)
-		case ActionTypeSetTitleLevel:
-			if a.SetTitleLevel == nil {
+		case ActionTypeSetTitleStyle:
+			if a.SetTitleStyle == nil {
 				return LinePlot{}, union.MissingPayload(a.Type)
 			}
-			state, err = a.SetTitleLevel.Handle(state)
+			state, err = a.SetTitleStyle.Handle(state)
+		case ActionTypeSetTitleColor:
+			if a.SetTitleColor == nil {
+				return LinePlot{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.SetTitleColor.Handle(state)
 		case ActionTypeSetLegendHidden:
 			if a.SetLegendHidden == nil {
 				return LinePlot{}, union.MissingPayload(a.Type)
@@ -488,11 +526,21 @@ func Reduce(state LinePlot, actions ...Action) (LinePlot, error) {
 				return LinePlot{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.SetAxisLabelDirection.Handle(state)
-		case ActionTypeSetAxisLabelLevel:
-			if a.SetAxisLabelLevel == nil {
+		case ActionTypeSetAxisLabelStyle:
+			if a.SetAxisLabelStyle == nil {
 				return LinePlot{}, union.MissingPayload(a.Type)
 			}
-			state, err = a.SetAxisLabelLevel.Handle(state)
+			state, err = a.SetAxisLabelStyle.Handle(state)
+		case ActionTypeSetAxisLabelColor:
+			if a.SetAxisLabelColor == nil {
+				return LinePlot{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.SetAxisLabelColor.Handle(state)
+		case ActionTypeSetAxisUnits:
+			if a.SetAxisUnits == nil {
+				return LinePlot{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.SetAxisUnits.Handle(state)
 		case ActionTypeSetAxisBounds:
 			if a.SetAxisBounds == nil {
 				return LinePlot{}, union.MissingPayload(a.Type)
@@ -618,9 +666,14 @@ func NewSetTitleVisibleAction(p SetTitleVisiblePayload) Action {
 	return Action{Type: ActionTypeSetTitleVisible, SetTitleVisible: &p}
 }
 
-// NewSetTitleLevelAction wraps a SetTitleLevelPayload in an Action envelope.
-func NewSetTitleLevelAction(p SetTitleLevelPayload) Action {
-	return Action{Type: ActionTypeSetTitleLevel, SetTitleLevel: &p}
+// NewSetTitleStyleAction wraps a SetTitleStylePayload in an Action envelope.
+func NewSetTitleStyleAction(p SetTitleStylePayload) Action {
+	return Action{Type: ActionTypeSetTitleStyle, SetTitleStyle: &p}
+}
+
+// NewSetTitleColorAction wraps a SetTitleColorPayload in an Action envelope.
+func NewSetTitleColorAction(p SetTitleColorPayload) Action {
+	return Action{Type: ActionTypeSetTitleColor, SetTitleColor: &p}
 }
 
 // NewSetLegendHiddenAction wraps a SetLegendHiddenPayload in an Action envelope.
@@ -688,9 +741,19 @@ func NewSetAxisLabelDirectionAction(p SetAxisLabelDirectionPayload) Action {
 	return Action{Type: ActionTypeSetAxisLabelDirection, SetAxisLabelDirection: &p}
 }
 
-// NewSetAxisLabelLevelAction wraps a SetAxisLabelLevelPayload in an Action envelope.
-func NewSetAxisLabelLevelAction(p SetAxisLabelLevelPayload) Action {
-	return Action{Type: ActionTypeSetAxisLabelLevel, SetAxisLabelLevel: &p}
+// NewSetAxisLabelStyleAction wraps a SetAxisLabelStylePayload in an Action envelope.
+func NewSetAxisLabelStyleAction(p SetAxisLabelStylePayload) Action {
+	return Action{Type: ActionTypeSetAxisLabelStyle, SetAxisLabelStyle: &p}
+}
+
+// NewSetAxisLabelColorAction wraps a SetAxisLabelColorPayload in an Action envelope.
+func NewSetAxisLabelColorAction(p SetAxisLabelColorPayload) Action {
+	return Action{Type: ActionTypeSetAxisLabelColor, SetAxisLabelColor: &p}
+}
+
+// NewSetAxisUnitsAction wraps a SetAxisUnitsPayload in an Action envelope.
+func NewSetAxisUnitsAction(p SetAxisUnitsPayload) Action {
+	return Action{Type: ActionTypeSetAxisUnits, SetAxisUnits: &p}
 }
 
 // NewSetAxisBoundsAction wraps a SetAxisBoundsPayload in an Action envelope.

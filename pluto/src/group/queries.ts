@@ -13,8 +13,8 @@ import { verbs } from "@synnaxlabs/x";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 
-export const RESOURCE_NAME = "group";
-const PLURAL_RESOURCE_NAME = "groups";
+export const RESOURCE_NAME = "folder";
+const PLURAL_RESOURCE_NAME = "folders";
 
 export interface CreateParams extends group.CreateParams {}
 
@@ -52,7 +52,7 @@ export const { useResult: useResultAncestors } = Flux.createRetrieve<
   RetrieveAncestorsQuery,
   group.Group[]
 >({
-  name: "group ancestors",
+  name: "folder ancestors",
   retrieve: async ({ client, query: { keys } }) => {
     const [groups, ancestors] = await Promise.all([
       client.groups.retrieve(keys),

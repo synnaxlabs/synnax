@@ -61,6 +61,8 @@ export const useCurrent = Scope.bindHook(createSelector((t) => t));
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
+
 // Value equality keeps the layout's reference stable across edits that change only a
 // cell config.
 export const useRows = Scope.bindHook(createSelector(layoutOf, deep.equal));
@@ -247,19 +249,6 @@ export const { useUpdate: useRename } = Flux.createUpdate<UseRenameParams>({
     return data;
   },
 });
-
-export const {
-  useDispatch,
-  useUndo: useUndoBase,
-  useRedo: useRedoBase,
-  useSingleDispatch: useSingleDispatchBase,
-} = Flux.createDispatch<table.Key, table.Table, table.Action>({
-  domain: (client) => client.tables,
-});
-
-export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
-export const useUndo = Scope.bindHook(useUndoBase);
-export const useRedo = Scope.bindHook(useRedoBase);
 
 const useCellPositionBase = ({ key, cellKey }: CellParams): xy.XY | null => {
   const rows = useRows({ key });

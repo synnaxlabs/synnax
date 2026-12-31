@@ -21,6 +21,7 @@ import (
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -79,7 +80,10 @@ var (
 	deleteInvites freighter.UnaryHandler[apioidc.DeleteInvitesRequest, struct{}]
 	createKey     func(context.Context, resource.ID) string
 	root          user.User
-	creds         = auth.Credentials{Username: "api-oidc-suite-root", Password: "p"}
+	creds         = auth.Credentials{
+		Username: "api-oidc-suite-root",
+		Password: "synnax-password",
+	}
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -100,13 +104,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		User:        userSvc,
 		NewUserRole: rbacSvc.Builtin.ViewerKey,
 		Providers: []oidc.Provider{
-			{Name: "idp", Issuer: provider.Issuer(), ClientID: testutil.ClientID},
 			{
-				Name:                 "closed",
-				Issuer:               provider.Issuer(),
-				ClientID:             testutil.ClientID,
-				UserCreationDisabled: true,
+				Name:                "idp",
+				Issuer:              provider.Issuer(),
+				ClientID:            testutil.ClientID,
+				UserCreationEnabled: true,
 			},
+			{Name: "closed", Issuer: provider.Issuer(), ClientID: testutil.ClientID},
 		},
 		CopyPicture: func(l oidc.Link, _ oidc.Account) { pictures <- l },
 	}))
@@ -151,6 +155,7 @@ func newService(svc *auth.Service) *apioidc.Service {
 			Auth:     svc,
 			Password: passwordSvc,
 			User:     userSvc,
+			Throttle: MustSucceed(throttle.New()),
 		})),
 	}))
 }
@@ -172,7 +177,7 @@ func authed(ctx context.Context, token string) freighter.Context {
 
 func createUser(ctx context.Context, username string) user.User {
 	GinkgoHelper()
-	return services.CreateUser(ctx, username, "p")
+	return services.CreateUser(ctx, username, "synnax-password")
 }
 
 func passwordProof(username, pwd string) auth.Proof {

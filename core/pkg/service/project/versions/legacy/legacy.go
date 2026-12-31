@@ -20,6 +20,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
@@ -93,7 +94,7 @@ func Members(
 ) ([]Member, error) {
 	var slice layoutSlice
 	if err := imex.Codec.Decode(layoutData, &slice); err != nil {
-		return nil, errors.Wrap(err, LayoutFilename)
+		return nil, errors.Wrapf(err, "%q", LayoutFilename)
 	}
 	members := make([]Member, 0, len(slice.Layouts))
 	for _, key := range slices.Sorted(maps.Keys(slice.Layouts)) {
@@ -107,14 +108,15 @@ func Members(
 		}
 		var env imex.Envelope
 		if err := imex.Codec.Decode(files[path], &env); err != nil {
-			return nil, errors.Wrap(err, path)
+			return nil, errors.Wrapf(err, "%q", path)
 		}
 		if env.Type == "" {
 			env.Type = l.Type
 		}
-		if env.Name == "" {
-			env.Name = l.Name
-		}
+		env.Name = lo.CoalesceOrEmpty(
+			strings.TrimSpace(env.Name),
+			strings.TrimSpace(l.Name),
+		)
 		members = append(members, Member{Path: path, Env: env, LayoutKey: key})
 	}
 	return members, nil
@@ -207,7 +209,7 @@ func CreatePanels(
 			Project: &proj,
 		}
 		if err := writer.Create(ctx, &p); err != nil {
-			return errors.Wrap(err, LayoutFilename)
+			return errors.Wrapf(err, "%q", LayoutFilename)
 		}
 	}
 	return nil
@@ -233,10 +235,7 @@ func sortedWindowKeys(mosaics map[string]mosaic) []string {
 }
 
 func panelName(layouts map[string]layout, windowKey string) string {
-	if l, ok := layouts[windowKey]; ok && l.Name != "" {
-		return l.Name
-	}
-	return windowKey
+	return lo.CoalesceOrEmpty(strings.TrimSpace(layouts[windowKey].Name), windowKey)
 }
 
 // convertNode converts a mosaic node into a panel tree node, resolving each tab through

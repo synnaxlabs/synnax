@@ -11,7 +11,6 @@
 package types
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,6 +21,7 @@ import (
 	"github.com/synnaxlabs/oracle/domain/key"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/domain/resource"
+	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/cpp/internal/defaults"
@@ -91,10 +91,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			hasStandalone,
 			req.Resolutions,
 		)
-		var typeDefs []resolution.Type
-		if c.typeDefs.Has(outputPath) {
-			typeDefs = c.typeDefs.Remove(outputPath)
-		}
+		typeDefs := c.typeDefs.Remove(outputPath)
 		aliases := c.aliases.Get(outputPath)
 		content, err := p.generateFile(
 			outputPath,
@@ -323,11 +320,7 @@ func (p *Plugin) generateFile(
 
 	p.addSortedDecls(sortedTypes, data)
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // fileOrigin returns the namespace and schema file of the first of structs, typeDefs,
@@ -695,6 +688,18 @@ func (p *Plugin) processStruct(entry resolution.Type, data *templateData) struct
 		}
 	}
 	sd.Methods = append(sd.Methods, addDomainExtras(entry, data)...)
+	saved := validation.AtMosts(entry, data.table)
+	if sd.HasExtends {
+		saved = validation.OwnAtMosts(entry, data.table)
+	}
+	if len(saved) > 0 {
+		sd.Methods = append(
+			sd.Methods,
+			`/// @brief adds a field error to parser for each field above the field that
+    /// bounds it. parse does not, since a stored value can break the rule.
+    void validate_save(x::json::Parser &parser) const`,
+		)
+	}
 	return sd
 }
 
@@ -756,7 +761,7 @@ func (p *Plugin) addArrayWrapper(
 		data.AddSystem("vector")
 	}
 	tdd.Methods = append(tdd.Methods, addDomainExtras(td, data)...)
-	if hasPBFlag(td) && !omit.IsSkipped(td, "pb") && hasExplicitPBName(td) {
+	if !omit.IsSkipped(td, "pb") && hasExplicitPBName(td) {
 		if msg, ok := addProtoMessage(td, data); ok {
 			tdd.HasProto = true
 			tdd.ProtoType = msg.typ

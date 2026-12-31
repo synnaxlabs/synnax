@@ -10,7 +10,7 @@
 import "@/schematic/node/common/primitive/primitive.css";
 
 import type { schematic } from "@synnaxlabs/client";
-import { box, dimensions, type text, xy } from "@synnaxlabs/x";
+import { box, dimensions, primitive, type text, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
@@ -22,6 +22,7 @@ import { Gauge } from "@/schematic/node/general/gauge/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { Gauge as BaseGauge } from "@/vis/gauge";
+import { Readout } from "@/vis/readout";
 
 const GAUGE_DIMENSIONS: Record<text.Level, dimensions.Dimensions> = {
   h1: dimensions.construct(220),
@@ -41,7 +42,7 @@ export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElemen
     nodeKey,
     position,
     config: {
-      level = "p",
+      level,
       strokeColor,
       channel,
       rollingAverage,
@@ -60,10 +61,10 @@ export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElemen
     faded,
     aetherKey: nodeKey,
     box: box.construct(position ?? xy.ZERO, dims),
-    telem: telem.streamChannelValue({ channel, rollingAverage }),
+    telem: telem.streamChannelValue({ channel, rollingAverage, units }),
     color: resolve(strokeColor),
     level,
-    units,
+    units: Readout.useUnit(channel, units).unit,
     bounds,
     precision,
     notation,
@@ -80,8 +81,9 @@ export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElemen
       {...props}
       grid={{ allowRotate: false }}
       stale={stale ? [channel] : []}
-      missing={received || deleted ? [] : [channel]}
-      deleted={deleted}
+      missing={received ? [] : [channel]}
+      deleted={deleted ? [channel] : []}
+      unset={primitive.isZero(channel)}
     >
       <div style={dims} className={CSS.B("symbol-primitive")} />
     </Shell.Shell>

@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <system_error>
 
 #include "absl/log/log.h"
 #include <fcntl.h>
@@ -267,10 +268,11 @@ x::errors::Error check_stranded_processes() {
             found_stranded = true;
             if (kill(pid, SIGTERM) != 0) {
                 LOG(WARNING) << "failed to terminate process " << pid << ": "
-                             << strerror(errno) << ", killing instead.";
+                             << std::generic_category().message(errno)
+                             << ", killing instead.";
                 if (kill(pid, SIGKILL) != 0)
-                    LOG(ERROR)
-                        << "failed to kill process " << pid << ": " << strerror(errno);
+                    LOG(ERROR) << "failed to kill process " << pid << ": "
+                               << std::generic_category().message(errno);
             }
         }
     }

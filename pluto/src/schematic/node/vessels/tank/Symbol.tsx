@@ -22,6 +22,7 @@ import { Scale } from "@/schematic/node/common/scale";
 import { Shell } from "@/schematic/node/common/shell";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Coil } from "@/schematic/node/vessels/coil";
+import { autoLevelColor } from "@/schematic/node/vessels/tank/level";
 import {
   Drawing,
   type Geometry,
@@ -32,6 +33,7 @@ import { floor } from "@/schematic/node/vessels/tank/supports";
 import { contents, level } from "@/schematic/node/vessels/tank/wall";
 import { Tube } from "@/schematic/tube";
 import { telem } from "@/telem/aether";
+import { Readout } from "@/vis/readout";
 import { Scale as VisScale } from "@/vis/scale";
 
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
@@ -107,8 +109,8 @@ const Body = (props: BodyProps): ReactElement => {
         },
       }}
       stale={staleIndicated ? [config.channel] : []}
-      missing={received || deleted ? [] : [config.channel]}
-      deleted={deleted}
+      missing={received ? [] : [config.channel]}
+      deleted={deleted ? [config.channel] : []}
     >
       <Drawing
         strokeColor={resolve(strokeColor)}
@@ -130,6 +132,7 @@ const Filled = (props: VesselProps): ReactElement => {
     rollingAverage,
     caretVisible,
     scaleVisible,
+    units,
     dimensions: dims = Border.DEFAULT_DIMENSIONS,
   } = config;
   const vis = Scale.useVisProps({
@@ -139,9 +142,10 @@ const Filled = (props: VesselProps): ReactElement => {
   });
   const t = Theming.use();
   const resolve = Color.useResolve();
+  const stroke = resolve(config.strokeColor);
   // An unset fill or level color is Auto: the medium in the color the wall draws in,
   // mixed over the ground so the canvas paints it opaque.
-  const wall = theme.legible(resolve(config.strokeColor) ?? t.colors.gray.l11, t);
+  const wall = theme.symbolColor(t, stroke);
   const ground = t.colors.gray.l0;
   const autoLevel = config.levelColor == null;
   const { outer, covers, coverPath } = props.geometry;
@@ -150,13 +154,14 @@ const Filled = (props: VesselProps): ReactElement => {
   const { stale, received } = VisScale.use({
     faded,
     ...vis,
-    color: autoLevel ? color.over(wall, ground, Flow.TINT.level) : vis.color,
+    units: Readout.useUnit(channel, units).unit,
+    color: autoLevel ? autoLevelColor(t, stroke) : vis.color,
     surfaceColor: autoLevel ? color.setOpacity(wall, 1) : undefined,
     backgroundColor:
       config.fillColor == null
         ? color.over(wall, ground, Flow.TINT.rest)
         : resolve(config.fillColor),
-    telem: telem.streamChannelValue({ channel, rollingAverage }),
+    telem: telem.streamChannelValue({ channel, rollingAverage, units }),
     aetherKey: nodeKey,
     box: box.construct(xy.translate(position ?? xy.ZERO, OVERLAP), {
       width: dims.width - OVERLAP * 2,

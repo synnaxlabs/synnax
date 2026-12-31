@@ -254,6 +254,34 @@ describe("Indicator", () => {
     });
   });
 
+  describe("with no channel", () => {
+    const BADGE = `${INDICATOR} [role="img"]`;
+
+    it.each<[string, string, location.Outer]>([
+      ["PT-101", NAME, "left"],
+      ["", BODY, "right"],
+    ])('should go where a stale badge goes for the name "%s"', async (...args) => {
+      const [name, target, side] = args;
+      const { rerender } = await renderThemed(<Host name={name} stale={[1]} />);
+      const stale = rect(BADGE);
+      await rerender(<Host name={name} unset />);
+      expect(document.querySelectorAll(BADGE)).toHaveLength(1);
+      expect(el(BADGE).getAttribute("aria-label")).toBe("No channel set");
+      expect(rect(BADGE)).toEqual(stale);
+      expectBeside(target, side);
+    });
+
+    it("should be gray, and not the color of lost data", async () => {
+      const { rerender } = await renderThemed(<Host unset />);
+      const color = (): string => computed(el(BADGE), "color");
+      const [r, g, b] = (color().match(/[\d.]+/g) ?? []).map(Number);
+      expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(16);
+      const unset = color();
+      await rerender(<Host stale={[1]} />);
+      expect(color()).not.toBe(unset);
+    });
+  });
+
   it.each(["PT-101", ""])(
     'should cover what is under it with the canvas color, with the name "%s"',
     async (name) => {

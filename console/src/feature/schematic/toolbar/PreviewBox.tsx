@@ -26,7 +26,7 @@ const FIT = "--pluto-symbol-fit";
  * PreviewBox shows a symbol drawn at its canvas size. A drawing too big for the box
  * shrinks as a whole, strokes included, so the preview keeps the canvas proportions.
  * Each drawing stands on the bottom of the box, so a row of valves shares one pipe
- * line.
+ * line. A drawing takes no pointer or focus, so the cell around it gets each press.
  */
 export const PreviewBox = ({ children }: PropsWithChildren): ReactElement => {
   const boxRef = useRef<HTMLDivElement>(null);
@@ -57,7 +57,7 @@ export const PreviewBox = ({ children }: PropsWithChildren): ReactElement => {
   }, []);
   return (
     <div ref={boxRef} className={CSS.BE("schematic-preview", "box")}>
-      <div ref={drawingRef} className={CSS.BE("schematic-preview", "drawing")}>
+      <div ref={drawingRef} className={CSS.BE("schematic-preview", "drawing")} inert>
         {children}
       </div>
     </div>

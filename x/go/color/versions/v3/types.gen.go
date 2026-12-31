@@ -30,7 +30,9 @@ type Band struct {
 	// Flashing is true when the fill blinks while the value is in the band.
 	Flashing bool `json:"flashing" msgpack:"flashing"`
 	// Normal is true when a value in the band is as it should be. Any other band with a
-	// color marks a value that is off nominal.
+	// color marks a value that is off nominal. When the lowest band is off nominal and
+	// another band is normal, the lowest band also holds each value below its
+	// threshold.
 	Normal bool `json:"normal" msgpack:"normal"`
 }
 

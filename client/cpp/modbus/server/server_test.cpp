@@ -59,8 +59,6 @@ TEST(Server, AppliesTCPDefaults) {
     ASSERT_EQ(tcp.timeout, x::telem::SECOND);
     ASSERT_EQ(server.request_policy.write_function, WRITE_FUNCTION_MULTIPLE);
     ASSERT_EQ(server.request_policy.max_write_registers, 123);
-    ASSERT_TRUE(server.reads.empty());
-    ASSERT_TRUE(server.writes.empty());
     ASSERT_FALSE(server.status.has_value());
 }
 
@@ -83,89 +81,17 @@ TEST(Server, RoundTrips) {
     x::json::Parser parser(valid_server());
     auto server = Server::parse(parser);
     ASSERT_NIL(parser.error());
-    HoldingRegisterLocation holding;
-    holding.address = 5;
-    WholeValue whole_value;
-    whole_value.data_type = x::telem::NUMERIC_DATA_TYPE_FLOAT_32;
-    whole_value.words_swapped = true;
-    holding.value = whole_value;
-    server.reads.push_back(Read{.key = "4", .location = holding, .channel = 4});
-    HoldingRegisterWriteLocation bit;
-    bit.address = 1;
-    BitWriteValue bit_value;
-    bit_value.bit = 3;
-    bit.value = bit_value;
-    server.writes.push_back(Write{.key = "5", .location = bit, .channel = 5});
     x::json::Parser round(server.to_json());
     const auto parsed = Server::parse(round);
     ASSERT_NIL(round.error());
     ASSERT_EQ(std::get<TCPConnection>(parsed.connection).address.host, "plc");
-    const auto &read = std::get<HoldingRegisterLocation>(parsed.reads.at(0).location);
-    ASSERT_EQ(read.address, 5);
-    const auto &whole = std::get<WholeValue>(read.value);
-    ASSERT_EQ(whole.data_type, x::telem::NUMERIC_DATA_TYPE_FLOAT_32);
-    ASSERT_EQ(whole.words_swapped, true);
-    ASSERT_FALSE(whole.bytes_swapped.has_value());
-    ASSERT_EQ(parsed.reads.at(0).key, "4");
-    ASSERT_EQ(parsed.reads.at(0).channel, 4);
-    const auto &write = std::get<HoldingRegisterWriteLocation>(
-        parsed.writes.at(0).location
-    );
-    ASSERT_EQ(std::get<BitWriteValue>(write.value).bit, 3);
-    ASSERT_EQ(parsed.writes.at(0).key, "5");
-    ASSERT_EQ(parsed.writes.at(0).channel, 5);
 }
 
-/// @brief it should reject two writes that bind the same channel.
-TEST(Server, RejectsDuplicateWriteChannel) {
-    x::json::Parser parser(valid_server());
-    auto server = Server::parse(parser);
-    ASSERT_NIL(parser.error());
-    HoldingRegisterWriteLocation first;
-    first.address = 1;
-    HoldingRegisterWriteLocation second;
-    second.address = 2;
-    server.writes.push_back(Write{.key = "5", .location = first, .channel = 5});
-    server.writes.push_back(Write{.key = "6", .location = second, .channel = 5});
-    x::json::Parser round(server.to_json());
-    Server::parse(round);
-    ASSERT_EQ(round.errors->size(), 1);
-    ASSERT_EQ(round.errors->at(0)["path"], "writes.1.channel");
-    ASSERT_EQ(round.errors->at(0)["message"], "must be unique");
-}
-
-/// @brief it should round trip a server with every location and value variant through
-/// protobuf.
+/// @brief it should round trip a server through protobuf.
 TEST(Server, RoundTripsProto) {
     x::json::Parser parser(valid_server());
     auto server = Server::parse(parser);
     ASSERT_NIL(parser.error());
-    WholeValue whole;
-    whole.data_type = ::x::telem::NUMERIC_DATA_TYPE_FLOAT_32;
-    whole.words_swapped = true;
-    HoldingRegisterLocation holding;
-    holding.address = 40;
-    holding.value = whole;
-    StringValue text;
-    text.length = 8;
-    InputRegisterLocation input;
-    input.value = text;
-    DiscreteInputLocation discrete;
-    discrete.address = 7;
-    server.reads = {
-        Read{.key = "2", .location = holding, .channel = 2},
-        Read{.key = "3", .location = input, .channel = 3},
-        Read{.key = "4", .location = discrete, .channel = 4},
-        Read{.key = "5", .location = CoilLocation{}, .channel = 5},
-    };
-    BitWriteValue bit;
-    bit.bit = 3;
-    HoldingRegisterWriteLocation write;
-    write.value = bit;
-    server.writes = {
-        Write{.key = "6", .location = write, .channel = 6},
-        Write{.key = "7", .location = CoilWriteLocation{}, .channel = 7},
-    };
     x::testutil::expect_proto_round_trip(server);
 }
 
@@ -183,26 +109,11 @@ TEST(Connection, RoundTripsRTUProto) {
     ASSERT_EQ(to_json(parsed), to_json(conn));
 }
 
-/// @brief it should reject a union message with no variant set.
-TEST(Union, RejectsProtoWithoutVariant) {
-    namespace pb = ::service::modbus_server::pb;
-    ASSERT_OCCURRED_AS_P(connection_from_proto(pb::Connection{}), x::errors::DECODE);
-    ASSERT_OCCURRED_AS_P(location_from_proto(pb::Location{}), x::errors::DECODE);
-    ASSERT_OCCURRED_AS_P(value_from_proto(pb::Value{}), x::errors::DECODE);
+/// @brief it should reject a connection message with no variant set.
+TEST(Connection, RejectsProtoWithoutVariant) {
     ASSERT_OCCURRED_AS_P(
-        write_location_from_proto(pb::WriteLocation{}),
+        connection_from_proto(::service::modbus_server::pb::Connection{}),
         x::errors::DECODE
-    );
-    ASSERT_OCCURRED_AS_P(write_value_from_proto(pb::WriteValue{}), x::errors::DECODE);
-}
-
-/// @brief it should reject a data type that is not a fixed-width number.
-TEST(Number, RejectsUnknownDataType) {
-    Number number;
-    number.data_type = "string";
-    ASSERT_EQ(
-        number.to_proto().second.type(),
-        "unrecognized NumericDataType value: string"
     );
 }
 
