@@ -10,6 +10,7 @@
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
+import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { AddressSelect } from "@/platform/device/AddressSelect";
@@ -73,7 +74,9 @@ export const RefitLines = ({
           </ChannelLines>
         </Flex.Box>
       )}
-      {error != null && <Text.Text status="error">{error}</Text.Text>}
+      {error != null && (
+        <Text.Text status="error">{strings.capitalize(error)}</Text.Text>
+      )}
       {effects.length > 0 && (
         <Flex.Box y gap="tiny">
           {effects.map((effect) => (

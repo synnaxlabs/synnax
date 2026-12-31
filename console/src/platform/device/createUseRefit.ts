@@ -65,8 +65,16 @@ export const createUseRefit = (
 ): ((pair: Pair | null) => Refit | undefined) => {
   const { useResult: useFit } = Flux.createRetrieve<Pair, Fit>({
     name: "Channels of the device",
-    retrieve: async ({ client, query: { key, replacement } }) =>
-      await retrieveFit(client, config, resourceID(key), replacement),
+    retrieve: async ({ client, query: { key, replacement } }) => {
+      try {
+        return await retrieveFit(client, config, resourceID(key), replacement);
+      } catch (e) {
+        const err = errors.fromUnknown(e);
+        // The path names a field of the request, which the dialog does not show.
+        if (PathError.matchExact(err)) throw err.error;
+        throw err;
+      }
+    },
   });
 
   const { useResult: usePlan } = Flux.createRetrieve<Pair & { ports: Move[] }, Plan>({

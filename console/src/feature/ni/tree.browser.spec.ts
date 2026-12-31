@@ -68,6 +68,17 @@ describe("NI device tree item", async () => {
     return name;
   };
 
+  const renderDeviceMenu = async ({ key, name }: ni.device.Device): Promise<void> => {
+    const { ContextMenu } = NI.TREE_ITEMS.ni_device;
+    if (ContextMenu == null) throw new Error("no device menu");
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(ni.device.resourceID(key), name)],
+      rootID: Device.SCOPE_RESOURCE_ID,
+      parentID: { type: "rack", key: String(rack.key) },
+    });
+  };
+
   it("should replace the device from the context menu", async () => {
     const name = await renderDeviceTree("dev1");
     const next = await client.ni.devices.create({
@@ -116,14 +127,7 @@ describe("NI device tree item", async () => {
         ],
       },
     });
-    const { ContextMenu } = NI.TREE_ITEMS.ni_device;
-    if (ContextMenu == null) throw new Error("no device menu");
-    await renderTreeContextMenu(ContextMenu, {
-      client,
-      resources: [createResource(ni.device.resourceID(old.key), old.name)],
-      rootID: Device.SCOPE_RESOURCE_ID,
-      parentID: { type: "rack", key: String(rack.key) },
-    });
+    await renderDeviceMenu(old);
     fireEvent.click(await screen.findByText("Replace device"));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(await within(dialog).findByRole("button", { name: /^New device/ }));
@@ -147,6 +151,30 @@ describe("NI device tree item", async () => {
       });
     });
     expect((await client.ni.devices.retrieve(old.key)).model).toBe("SMALL");
+  });
+
+  it("should refuse another model until its ports are known", async () => {
+    const old = await createTypedNIDevice(client, rack.key);
+    const next = await client.ni.devices.create({
+      rack: rack.key,
+      name: uniqueName("ni_unread"),
+      resourceName: id.create(),
+      model: "UNREAD",
+    });
+    await setTestDeviceStatus(client, next);
+    await renderDeviceMenu(old);
+    fireEvent.click(await screen.findByText("Replace device"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("button", { name: /^New device/ }));
+    fireEvent.click(await screen.findByRole("option", { name: new RegExp(next.name) }));
+    await within(dialog).findByText(
+      "The ports of the device are not known yet: try again after the next scan",
+    );
+    expect(
+      within(dialog)
+        .getByRole("button", { name: /^Replace/ })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
   });
 
   it("should list the device on the rack", async () => {
