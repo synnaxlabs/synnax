@@ -12,13 +12,9 @@ import type { location } from "@synnaxlabs/x";
 
 import { Channel } from "@/channel";
 import { Cell } from "@/table/cells";
+import { useSingleDispatch } from "@/table/dispatch";
 import { setCellAlign } from "@/table/format";
-import {
-  type CellsParams,
-  useCells,
-  useFormats,
-  useSingleDispatch,
-} from "@/table/queries";
+import { type CellsParams, useCells, useFormats } from "@/table/queries";
 import { Scope } from "@/table/scope";
 
 export interface UseAlignReturn {

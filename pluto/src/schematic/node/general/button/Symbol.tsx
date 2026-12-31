@@ -15,7 +15,6 @@ import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
-import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Primitive } from "@/schematic/node/general/button/primitive";
@@ -56,7 +55,7 @@ export const Symbol = ({
     missing: [],
     unmatched: [],
     unreadable: [],
-    deleted,
+    deleted: deleted ? [commandChannel] : [],
     unset,
   });
   Lens.useReport(nodeKey, {
@@ -79,8 +78,7 @@ export const Symbol = ({
         channels={[commandChannel]}
         deleted={deleted}
       />
-      {deleted && <Deleted.Item />}
-      {unset && <Indicator.Named {...report} beside="body" />}
+      {(deleted || unset) && <Indicator.Named {...report} beside="body" />}
       <Primitive.Button
         label={label}
         text={text}

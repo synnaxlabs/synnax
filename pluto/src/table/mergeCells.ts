@@ -9,8 +9,9 @@
 
 import { Cell } from "@/table/cells";
 import type { ConfirmLosses } from "@/table/change";
+import { useSingleDispatch } from "@/table/dispatch";
 import { Merge } from "@/table/merge";
-import { type CellsParams, useRead, useRows, useSingleDispatch } from "@/table/queries";
+import { type CellsParams, useRead, useRows } from "@/table/queries";
 import { Scope } from "@/table/scope";
 
 export interface UseMergeCellsParams extends CellsParams {

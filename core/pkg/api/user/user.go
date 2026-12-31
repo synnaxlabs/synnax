@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	serviceauth "github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/config"
@@ -41,6 +42,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	User *user.Service
+	// Auth ends the sessions of a user that a dispatch disables.
+	//
+	// [REQUIRED]
+	Auth *serviceauth.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -50,6 +55,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.User = override.Nil(c.User, other.User)
+	c.Auth = override.Nil(c.Auth, other.Auth)
 	return c
 }
 
@@ -59,6 +65,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("user", c.User)
+	v.NotNil("auth", c.Auth)
 	return v.Error()
 }
 
@@ -67,6 +74,7 @@ type Service struct {
 	db       *gorp.DB
 	access   *rbac.Service
 	internal *user.Service
+	auth     *serviceauth.Service
 }
 
 // NewService opens a Service with the given configurations.
@@ -79,6 +87,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		db:       cfg.DB,
 		access:   cfg.RBAC,
 		internal: cfg.User,
+		auth:     cfg.Auth,
 	}, nil
 }
 
@@ -154,9 +163,11 @@ type DispatchRequest = actions.DispatchRequest[user.Key, user.Action]
 // the Core adds none.
 type DispatchResponse = actions.DispatchResponse[user.Action]
 
-// Dispatch applies the action sequence to the target user atomically. It returns
-// access.ErrDenied when the subject cannot update the user, checked before the write
-// reads the user, and the errors of user.Writer.Apply.
+// Dispatch applies the action sequence to the target user atomically, and ends every
+// session of a user that it leaves disabled. It returns access.ErrDenied when the
+// subject cannot update the user, checked before the write reads the user, and the
+// errors of user.Writer.Apply. The binder checks delete on the user when Dispatch ends
+// its sessions.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -169,11 +180,21 @@ func (s *Service) Dispatch(
 	); err != nil {
 		return DispatchResponse{}, err
 	}
-	return actions.NoneAdded[user.Action](
-		s.internal.NewWriter(tx).
-			WithDispatchKey(req.DispatchKey).
-			Apply(ctx, req.Key, req.Actions...),
-	)
+	return actions.NoneAdded[user.Action](s.apply(ctx, tx, req))
+}
+
+func (s *Service) apply(ctx context.Context, tx gorp.Tx, req DispatchRequest) error {
+	if err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...); err != nil {
+		return err
+	}
+	subject := user.ResourceID(req.Key)
+	disabled, err := s.internal.Disabled(ctx, tx, subject)
+	if err != nil || !disabled {
+		return err
+	}
+	return s.auth.NewWriter(tx).RevokeSubject(ctx, subject)
 }
 
 var _ bind.Named = RetrieveRequest{}

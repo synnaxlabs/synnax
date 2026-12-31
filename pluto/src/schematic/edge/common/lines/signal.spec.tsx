@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Lines } from "@/schematic/edge/common/lines";
 import type { Draw } from "@/schematic/edge/spec";
+import { Flow } from "@/schematic/flow";
 import { createSynnaxWrapper } from "@/testutil";
 
 const wrapper = createSynnaxWrapper({ client: null });
@@ -78,6 +79,26 @@ describe("signal lines", () => {
     );
     expect(svg.querySelector("text")!.style.fill).toBe("var(--pluto-gray-l10)");
   });
+
+  it.each(["tube", "hose", "jacketed", "hydraulic", "pneumatic"] as const)(
+    "should ink a %s with no color in the default color of a symbol",
+    (variant) => {
+      const svg = drawn(line(ACROSS), variant);
+      expect(svg.querySelector("path[stroke]")!.getAttribute("stroke")).toBe(
+        "var(--pluto-gray-l10)",
+      );
+    },
+  );
+
+  it.each(["tube", "hose", "jacketed", "hydraulic", "pneumatic"] as const)(
+    "should tint a %s with no color at rest, as an empty tank with no color",
+    (variant) => {
+      const tint = drawn(line(ACROSS), variant).querySelector(
+        `:scope > g > g[opacity="${Flow.TINT.rest}"] > path`,
+      );
+      expect(tint?.getAttribute("stroke")).toBe("var(--pluto-gray-l10)");
+    },
+  );
 
   it("should draw with a pen as wide as a tube wall", () => {
     expect(draw(line(ACROSS), {}).getAttribute("stroke-width")).toBe("1.5");

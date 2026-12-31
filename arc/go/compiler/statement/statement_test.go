@@ -907,6 +907,37 @@ var _ = Describe("Statement Compiler", func() {
 		),
 	)
 
+	DescribeTable(
+		"Compound assignment between units",
+		func(bCtx SpecContext, op, t string, instructions ...any) {
+			source := "a " + t + " s := 2\nb " + t + " ms := 7\nb " + op + " a"
+			Expect(compileBlock(bCtx, source)).To(MatchOpcodes(instructions...))
+		},
+		Entry("a quotient of a narrow integer in i64", "/=", "i32",
+			OpI32Const, int32(2), OpLocalSet, 0,
+			OpI32Const, int32(7), OpLocalSet, 1,
+			OpLocalGet, 1, OpI64ExtendI32S,
+			OpLocalGet, 0, OpF64ConvertI32S, OpF64Const, float64(1000), OpF64Mul,
+			OpI64TruncSatF64S,
+			OpI64DivS, OpI32WrapI64, OpLocalSet, 1,
+		),
+		Entry("a remainder of a narrow integer in i64", "%=", "i32",
+			OpI32Const, int32(2), OpLocalSet, 0,
+			OpI32Const, int32(7), OpLocalSet, 1,
+			OpLocalGet, 1, OpI64ExtendI32S,
+			OpLocalGet, 0, OpF64ConvertI32S, OpF64Const, float64(1000), OpF64Mul,
+			OpI64TruncSatF64S,
+			OpI64RemS, OpI32WrapI64, OpLocalSet, 1,
+		),
+		Entry("a sum in the unit of the variable", "+=", "i64",
+			OpI64Const, int64(2), OpLocalSet, 0,
+			OpI64Const, int64(7), OpLocalSet, 1,
+			OpLocalGet, 1,
+			OpLocalGet, 0, OpI64Const, int64(1000), OpI64Mul,
+			OpI64Add, OpLocalSet, 1,
+		),
+	)
+
 	Describe("Compound string concatenation", func() {
 		var sLit, sConcat uint64
 		compileStr := func(bCtx SpecContext, source string) []byte {

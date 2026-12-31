@@ -6,14 +6,14 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Releases } from "@/components/releases";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A standalone Driver can run in a Docker or Kubernetes container. There is no Driver
-image. Copy the Linux binary into an image with glibc 2.35 or later, such as
-`ubuntu:22.04`. See [Requirements](/reference/enterprise/requirements).
+image. Copy the Linux binary into an image with glibc 2.39 or later, such as
+`ubuntu:24.04`. See [Requirements](/reference/enterprise/requirements).
 
 <Divider.Divider x />
 

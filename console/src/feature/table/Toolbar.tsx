@@ -22,10 +22,10 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   Color,
   Panel as PPanel,
+  Project,
   Properties,
   Readout,
   Table,
-  Text as PText,
   Value,
 } from "@synnaxlabs/pluto";
 import { type color, deep, type text } from "@synnaxlabs/x";
@@ -161,9 +161,9 @@ const Internal = (): ReactElement => {
 
 /** Gives the fields of the cells what they read from the table. */
 const Providers = ({ children }: PropsWithChildren): ReactElement => (
-  <PText.ProjectProvider value={Table.useProject()}>
+  <Project.DocumentProvider value={Table.useProject()}>
     <Enumeration.CreatePromptProvider>{children}</Enumeration.CreatePromptProvider>
-  </PText.ProjectProvider>
+  </Project.DocumentProvider>
 );
 
 export const Toolbar: Panel.Toolbar = () => {
@@ -241,16 +241,6 @@ const COLOR_FIELDS = ["textColor", "fillColor"] as const;
 
 type ConfigUpdate = MultiEdit.Update<Table.Cell.Config>;
 
-interface Texted {
-  key: string;
-  config: Extract<Table.Cell.Config, PText.Item>;
-}
-
-const textedOf = (configs: Map<string, Table.Cell.Config>): Texted[] =>
-  [...configs].flatMap(([key, config]) =>
-    "textStyle" in config ? [{ key, config }] : [],
-  );
-
 interface MultiCellFormProps {
   cellKeys: string[];
 }
@@ -300,7 +290,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
     dispatch(actions);
   };
 
-  const texted = textedOf(cellsByKey);
+  const texted = MultiEdit.textedOf(cellsByKey);
   const textFieldProps: MultiEdit.TextFieldsProps = {
     values: texted.map(({ config }) => ({
       ...config,

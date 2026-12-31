@@ -167,7 +167,12 @@ func (t *tombstones) write(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	dead := Tombstone{Key: c.Key(), Name: c.Name, Group: c.Group}
+	dead := Tombstone{
+		Key:     c.Key(),
+		Name:    c.Name,
+		Group:   c.Group,
+		Labeled: unitText(*c) != "",
+	}
 	if c.Group == nil {
 		dead.Project = c.Project
 	}
@@ -431,6 +436,10 @@ func (w Writer) heal(
 	if err != nil || len(moves) == 0 {
 		return err
 	}
+	dead := slices.Collect(maps.Keys(moves))
+	if err = w.healUnits(ctx, channels, dead, keep); err != nil {
+		return err
+	}
 	opts := []gorp.RetargetOption{gorp.RetargetFromMissing()}
 	if keep != nil {
 		opts = append(opts, gorp.RetargetKeep(keep))
@@ -438,13 +447,40 @@ func (w Writer) heal(
 	if err = w.Retarget(ctx, moves, w.svc.retargets(), opts...); err != nil {
 		return err
 	}
-	dead := make([]Key, 0, len(moves))
-	for k := range moves {
-		dead = append(dead, k)
-	}
 	return w.svc.tombstones.table.NewDelete().
 		Where(gorp.MatchKeys[Key, *Tombstone](dead...)).
 		Exec(ctx, w.tx)
+}
+
+// healUnits runs the UnitsLabeled hook of the Service for each deleted channel of dead
+// that had no unit, with the unit of the one of channels at its path. It leaves the
+// holders that keep accepts.
+func (w Writer) healUnits(
+	ctx context.Context,
+	channels []Channel,
+	dead []Key,
+	keep func(holder gorp.Target) bool,
+) error {
+	units := make(map[group.Sibling]string)
+	for _, c := range channels {
+		if text := unitText(c); text != "" {
+			units[placeOf(c)] = text
+		}
+	}
+	if len(units) == 0 {
+		return nil
+	}
+	taken, err := w.svc.TombstonesOf(ctx, w.tx, dead...)
+	if err != nil {
+		return err
+	}
+	labels := make(map[Key]UnitLabel, len(taken))
+	for _, t := range taken {
+		if text := units[tombstonePlace(t)]; text != "" && !t.Labeled {
+			labels[t.Key] = UnitLabel{New: text}
+		}
+	}
+	return w.unitsLabeled(ctx, labels, keep)
 }
 
 // Retarget moves the holders of each channel in moves, through the references that only
@@ -512,21 +548,20 @@ type Heal struct {
 	Kept []gorp.Target
 }
 
-// Heals returns the heals that Writer.Heal makes after each channel in moves moves to
-// the folder that it maps to, or for nil out of any folder to the top of its tree, and
-// each channel in renames takes the name that it maps to, as snap sees them, sorted by
-// tombstone key. A channel that keeps its place heals nothing. Until Service.Heal runs,
-// Heals returns none.
+// Heals returns the heals that Writer.Heal makes after each channel of keys takes the
+// name, the folder, and the project that next returns for it, as snap sees them, sorted
+// by tombstone key. A channel that keeps its place heals nothing. Until Service.Heal
+// runs, Heals returns none.
 func (s *Service) Heals(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	moves map[Key]*group.Key,
-	renames map[Key]string,
+	keys []Key,
+	next func(Channel) Channel,
 ) ([]Heal, error) {
-	if !s.healing.Load() || len(moves)+len(renames) == 0 {
+	if !s.healing.Load() || len(keys) == 0 {
 		return nil, nil
 	}
-	arrivals, err := s.arrivals(ctx, snap, moves, renames)
+	arrivals, err := s.arrivals(ctx, snap, keys, next)
 	if err != nil || len(arrivals) == 0 {
 		return nil, err
 	}
@@ -570,20 +605,14 @@ func (s *Service) Heals(
 	return heals, nil
 }
 
-// arrivals maps the new place of each channel that moves or renames takes off its path
-// to the key of that channel.
+// arrivals maps the new place of each channel of keys that next takes off its path to
+// the key of that channel.
 func (s *Service) arrivals(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	moves map[Key]*group.Key,
-	renames map[Key]string,
+	keys []Key,
+	next func(Channel) Channel,
 ) (map[group.Sibling]Key, error) {
-	keys := slices.Collect(maps.Keys(moves))
-	for k := range renames {
-		if _, ok := moves[k]; !ok {
-			keys = append(keys, k)
-		}
-	}
 	var changing []Channel
 	if err := s.NewRetrieve().
 		Where(MatchKeys(keys...)).
@@ -593,14 +622,9 @@ func (s *Service) arrivals(
 	}
 	arrivals := make(map[group.Sibling]Key, len(changing))
 	for _, c := range changing {
-		from := placeOf(c)
-		if g, ok := moves[c.Key()]; ok {
-			c.Group = g
-		}
-		if n, ok := renames[c.Key()]; ok {
-			c.Name = normalizeName(n)
-		}
-		if to := placeOf(c); to != from {
+		moved := next(c)
+		moved.Name = normalizeName(moved.Name)
+		if to := placeOf(moved); to != placeOf(c) {
 			arrivals[to] = c.Key()
 		}
 	}

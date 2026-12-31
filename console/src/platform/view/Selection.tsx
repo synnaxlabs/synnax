@@ -29,6 +29,8 @@ export const COMMANDS = [
     icon: <Icon.Selection />,
     useVisible: Command.useHidden,
     keys: ["Mod+A"],
+    job: "Selection",
+    requires: "Click the channel explorer",
   }),
   Command.create({
     key: CLEAR_SELECTION_COMMAND,
@@ -37,6 +39,8 @@ export const COMMANDS = [
     icon: <Icon.ClearSelection />,
     useVisible: Command.useHidden,
     keys: ["Escape"],
+    job: "Selection",
+    requires: "Click an explorer that has selected items",
   }),
 ];
 

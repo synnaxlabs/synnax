@@ -18,13 +18,19 @@ import { CSS } from "@/platform/css";
 
 const BOUNDS = { lower: 1, upper: math.MAX_UINT16 };
 
+/** The error of an empty port. Its text sets the width of the input. */
+export const PORT_REQUIRED_MESSAGE = "Port is required";
+
 const RANGE_MESSAGE = `Port must be between ${BOUNDS.lower} and ${BOUNDS.upper}`;
 
 /** A required TCP or UDP port. */
 export const portZ = z.coerce
-  .number({ error: "Port is required" })
+  .number({ error: PORT_REQUIRED_MESSAGE })
   .int("Port must be a whole number")
-  .min(BOUNDS.lower, RANGE_MESSAGE)
+  .min(BOUNDS.lower, {
+    // An empty input holds 0.
+    error: ({ input }) => (input === 0 ? PORT_REQUIRED_MESSAGE : RANGE_MESSAGE),
+  })
   .max(BOUNDS.upper, RANGE_MESSAGE);
 
 const ANY_BOUNDS = { lower: 0, upper: BOUNDS.upper };

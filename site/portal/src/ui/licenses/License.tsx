@@ -192,7 +192,10 @@ export const License = ({
                 <Text.Text level="p" color={9}>
                   {clock.date(a.lastSeen)}
                 </Text.Text>
-                <Flex.Box justify="end">
+                <Flex.Box
+                  justify="end"
+                  className="portal-list__actions portal-list__actions--icons"
+                >
                   <MachineMenu activation={a} label={lic.label} />
                 </Flex.Box>
               </Row>
@@ -265,6 +268,6 @@ const LicenseFacts = ({
     {lic.revokedAt != null && (
       <Fact label="Revoked" value={clock.date(lic.revokedAt)} />
     )}
-    <Fact label="Key" value={lic.key} code />
+    <Fact label="Key" value={lic.key} />
   </Facts>
 );

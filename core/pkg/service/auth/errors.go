@@ -21,6 +21,11 @@ var (
 	// ErrInvalidCredentials is returned when the supplied credentials do not
 	// match a registered entity.
 	ErrInvalidCredentials = errors.Wrap(ErrAuth, "invalid credentials")
+	// errUserDisabled is returned when a right proof belongs to a disabled user.
+	errUserDisabled = errors.Wrap(ErrAuth, "the user is disabled")
+	// ErrAccountUnlinked is returned when a provider proves an account that no user has
+	// linked, and the login may not create a user.
+	ErrAccountUnlinked = errors.Wrap(ErrAuth, "no user is linked to the account")
 	// ErrMissingCredentials is returned when a request carries no token or cookie.
 	ErrMissingCredentials = errors.Wrap(ErrAuth, "missing credentials")
 	// ErrRepeatedUsername is returned when a username is already taken.
@@ -35,6 +40,12 @@ var (
 	// ErrSessionEnded closes a stream whose session was revoked or timed out while the
 	// stream was open.
 	ErrSessionEnded = errors.Wrap(ErrInvalidToken, "session ended")
+	// errSessionRevoked is returned when a person ended the session of a token. A
+	// client must not log in again with a password it holds.
+	errSessionRevoked = errors.Wrap(ErrInvalidToken, "session revoked")
+	// errPasswordChanged is returned when a session ended because the password that
+	// opened it changed.
+	errPasswordChanged = errors.Wrap(ErrInvalidToken, "password changed")
 	// ErrAccessDenied is returned when a subject does not have permission to
 	// perform an action on a resource.
 	ErrAccessDenied = errors.Wrap(ErrAuth, "access denied")
@@ -46,8 +57,12 @@ var (
 const (
 	errorType              = "sy.auth"
 	invalidCredentialsType = errorType + ".invalid-credentials"
+	userDisabledType       = errorType + ".user_disabled"
+	accountUnlinkedType    = errorType + ".account_unlinked"
 	missingCredentialsType = errorType + ".missing_credentials"
 	invalidTokenType       = errorType + ".invalid_token"
+	sessionRevokedType     = invalidTokenType + ".session_revoked"
+	passwordChangedType    = invalidTokenType + ".password_changed"
 	sessionEndedType       = errorType + ".session_ended"
 	expiredTokenType       = errorType + ".expired_token"
 	repeatedUsernameType   = errorType + ".repeated-username"
@@ -74,6 +89,12 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 			Data: err.Error(),
 		}, true
 	}
+	if errors.CheapIs(err, errSessionRevoked) {
+		return errors.Payload{Type: sessionRevokedType, Data: err.Error()}, true
+	}
+	if errors.CheapIs(err, errPasswordChanged) {
+		return errors.Payload{Type: passwordChangedType, Data: err.Error()}, true
+	}
 	if errors.CheapIs(err, ErrInvalidToken) {
 		return errors.Payload{
 			Type: invalidTokenType,
@@ -83,6 +104,18 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 	if errors.CheapIs(err, ErrInvalidCredentials) {
 		return errors.Payload{
 			Type: invalidCredentialsType,
+			Data: err.Error(),
+		}, true
+	}
+	if errors.CheapIs(err, errUserDisabled) {
+		return errors.Payload{
+			Type: userDisabledType,
+			Data: err.Error(),
+		}, true
+	}
+	if errors.CheapIs(err, ErrAccountUnlinked) {
+		return errors.Payload{
+			Type: accountUnlinkedType,
 			Data: err.Error(),
 		}, true
 	}
@@ -129,10 +162,18 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 	switch p.Type {
 	case invalidCredentialsType:
 		return wrap(ErrInvalidCredentials, p.Data), true
+	case userDisabledType:
+		return wrap(errUserDisabled, p.Data), true
+	case accountUnlinkedType:
+		return wrap(ErrAccountUnlinked, p.Data), true
 	case missingCredentialsType:
 		return wrap(ErrMissingCredentials, p.Data), true
 	case invalidTokenType:
 		return wrap(ErrInvalidToken, p.Data), true
+	case sessionRevokedType:
+		return wrap(errSessionRevoked, p.Data), true
+	case passwordChangedType:
+		return wrap(errPasswordChanged, p.Data), true
 	case sessionEndedType:
 		return wrap(ErrSessionEnded, p.Data), true
 	case repeatedUsernameType:
