@@ -103,13 +103,19 @@ const ListItem = ({
 );
 
 /**
- * @returns the texts that a search for the command reads: its name, then its aliases.
- * It leaves out the key, whose words a person never sees.
+ * @param shownName - The name that the palette shows now. Defaults to the command's
+ * name.
+ * @returns the texts that a search for the command reads: the name that shows, the
+ * command's name when it differs, then its aliases. It leaves out the key, whose words
+ * a person never sees.
  */
-export const searchTexts = ({
-  commandName,
-  aliases,
-}: Command): [name: string, ...aliases: string[]] => [commandName, ...aliases];
+export const searchTexts = (
+  { commandName, aliases }: Command,
+  shownName: string = commandName,
+): [name: string, ...others: string[]] =>
+  shownName === commandName
+    ? [commandName, ...aliases]
+    : [shownName, commandName, ...aliases];
 
 const NO_KEYS: string[] = [];
 

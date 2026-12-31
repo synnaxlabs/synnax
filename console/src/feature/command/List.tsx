@@ -58,7 +58,7 @@ export const List = ({ commands, ...rest }: ListProps): ReactElement => {
   const listProps = Base.useStaticData<string, Command.Command>({
     data,
     sort: compare.by(nameOf),
-    texts: (command) => [nameOf(command), ...command.aliases],
+    texts: (command) => Command.searchTexts(command, nameOf(command)),
   });
   return (
     <Palette.BaseList

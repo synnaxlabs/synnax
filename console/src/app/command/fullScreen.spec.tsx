@@ -138,11 +138,16 @@ describe("app/command full screen", () => {
       await screen.findByText("Enter full screen");
     });
 
-    it("should find the command by the name that shows", async () => {
-      installFullScreen();
-      await renderCommands("enter full");
-      await screen.findByText("Enter full screen");
-    });
+    // Settings and the shortcut sheet show "Toggle full screen".
+    it.each(["enter full screen", "toggle full screen", "fullscreen"])(
+      "should find only the command by %s",
+      async (term) => {
+        installFullScreen();
+        await renderCommands(term);
+        await screen.findByText("Enter full screen");
+        await waitFor(() => expect(screen.queryByText("Toggle tab focus")).toBeNull());
+      },
+    );
 
     it("should say why the browser refused", async () => {
       const { request } = installFullScreen();
