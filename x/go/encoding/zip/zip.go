@@ -16,6 +16,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -47,6 +48,8 @@ const maxDecodedSize = 64 << 20
 var Codec http.Codec = codec{}
 
 type codec struct{}
+
+var _ http.SizedDecoder = codec{}
 
 func (codec) ContentType() string { return "application/zip" }
 
@@ -84,6 +87,23 @@ func (codec) EncodeStream(w io.Writer, value any) error {
 		}
 	}
 	return encoding.SugarEncodingError(value, zw.Close())
+}
+
+// DecodedSize returns the total size that the directory of the archive states for its
+// entries. The archive reader fails on an entry larger than its stated size.
+func (codec) DecodedSize(data []byte) int64 {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return 0
+	}
+	var size uint64
+	for _, f := range zr.File {
+		if f.UncompressedSize64 > math.MaxInt64-size {
+			return math.MaxInt64
+		}
+		size += f.UncompressedSize64
+	}
+	return int64(size)
 }
 
 func (codec) Decode(data []byte, value any) error {

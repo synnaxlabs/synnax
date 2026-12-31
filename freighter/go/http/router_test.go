@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	xhttp "github.com/synnaxlabs/x/http"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -46,6 +47,11 @@ func (p pause) Read([]byte) (int, error) {
 	time.Sleep(time.Duration(p))
 	return 0, io.EOF
 }
+
+// sizedDecoder states that each body decodes to 24 bytes more than it has.
+type sizedDecoder struct{ xhttp.Decoder }
+
+func (sizedDecoder) DecodedSize(data []byte) int64 { return int64(len(data)) + 24 }
 
 // reportingBody reports its first read on read.
 type reportingBody struct {
@@ -341,6 +347,7 @@ var _ = Describe("Router", func() {
 		Describe("LargeRequests", func() {
 			var (
 				router  *fhttp.Router
+				large   *fhttp.LargeRequests
 				started chan int
 				release chan struct{}
 			)
@@ -370,7 +377,7 @@ var _ = Describe("Router", func() {
 				router = MustSucceed(fhttp.NewRouter(
 					fhttp.RouterConfig{Errors: errorCodec(), RequestSizeLimit: 64},
 				))
-				large := fhttp.NewLargeRequests(128)
+				large = fhttp.NewLargeRequests(128)
 				Expect(large.SizeLimit()).To(Equal(int64(128)))
 				started = make(chan int, 4)
 				release = make(chan struct{})
@@ -530,6 +537,43 @@ var _ = Describe("Router", func() {
 				Expect(post(ctx, "/large", 64)).To(Equal(http.StatusOK))
 				close(release)
 				Eventually(first).Should(Receive(Equal(http.StatusOK)))
+			})
+
+			DescribeTable(
+				"should hold a small request that decodes to a large one",
+				func(ctx SpecContext, opt func(*fhttp.LargeRequests) fhttp.UnaryServerOption) {
+					router.NewUnaryServer[testutil.Request, testutil.Response](
+						"/sized",
+						opt(large),
+						fhttp.WithRequestDecoders(sizedDecoder{Decoder: json.Codec}),
+					).BindHandler(func(
+						_ context.Context,
+						req testutil.Request,
+					) (testutil.Response, error) {
+						return testutil.Response(req), nil
+					})
+					first := start(ctx)
+					Eventually(started).Should(Receive())
+					Expect(post(ctx, "/sized", 40)).To(Equal(http.StatusOK))
+					second := make(chan int, 1)
+					go func() { second <- post(ctx, "/sized", 41) }()
+					Consistently(second, time.Millisecond*50).ShouldNot(Receive())
+					close(release)
+					Eventually(first).Should(Receive(Equal(http.StatusOK)))
+					Eventually(second).Should(Receive(Equal(http.StatusOK)))
+				},
+				Entry("on a server of large bodies", fhttp.WithLargeRequests),
+				Entry("on a server of small bodies", fhttp.WithLargeDecodes),
+			)
+
+			It("should keep the limit of the router with large decodes", func(
+				ctx SpecContext,
+			) {
+				router.NewUnaryServer[testutil.Request, testutil.Response](
+					"/decodes", fhttp.WithLargeDecodes(large),
+				)
+				Expect(post(ctx, "/decodes", 65)).
+					To(Equal(http.StatusRequestEntityTooLarge))
 			})
 
 			It("should drop a large request whose client leaves", func(

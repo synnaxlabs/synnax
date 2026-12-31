@@ -13,12 +13,15 @@ import (
 	"archive/zip"
 	"bytes"
 	"io"
+	"math"
+	"strconv"
 	"strings"
 	"testing/iotest"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	xzip "github.com/synnaxlabs/x/encoding/zip"
+	"github.com/synnaxlabs/x/http"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -37,6 +40,24 @@ func write(entries ...[2]string) []byte {
 		if entry[1] != "" {
 			MustSucceed(f.Write([]byte(entry[1])))
 		}
+	}
+	Expect(zw.Close()).To(Succeed())
+	return buf.Bytes()
+}
+
+// writeStated writes one entry of 5 bytes for each size, which its header states.
+func writeStated(sizes ...uint64) []byte {
+	GinkgoHelper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for i, size := range sizes {
+		f := MustSucceed(zw.CreateRaw(&zip.FileHeader{
+			Name:               strconv.Itoa(i),
+			Method:             zip.Store,
+			CompressedSize64:   5,
+			UncompressedSize64: size,
+		}))
+		MustSucceed(f.Write([]byte("12345")))
 	}
 	Expect(zw.Close()).To(Succeed())
 	return buf.Bytes()
@@ -161,6 +182,36 @@ var _ = Describe("Codec", func() {
 			Expect(buf.Bytes()).To(BeEmpty())
 		})
 	})
+	Describe("DecodedSize", func() {
+		decoder, _ := xzip.Codec.(http.SizedDecoder)
+
+		DescribeTable("Should return the size that the archive states",
+			func(archive func() []byte, size int64) {
+				Expect(decoder.DecodedSize(archive())).To(Equal(size))
+			},
+			Entry("of every entry, as they are when unpacked", func() []byte {
+				return write(
+					[2]string{"a.json", strings.Repeat("a", 5000)},
+					[2]string{"b/c.json", "12345"},
+				)
+			}, int64(5005)),
+			Entry("of no entry", func() []byte { return write() }, int64(0)),
+			Entry("of bytes that are no archive", func() []byte {
+				return []byte("not a zip")
+			}, int64(0)),
+			Entry("past the largest number", func() []byte {
+				return writeStated(math.MaxUint64, math.MaxUint64)
+			}, int64(math.MaxInt64)),
+		)
+
+		It("Should not decode an entry larger than its stated size", func() {
+			var files xzip.Files
+			archive := writeStated(1)
+			Expect(decoder.DecodedSize(archive)).To(Equal(int64(1)))
+			Expect(xzip.Codec.Decode(archive, &files)).ToNot(Succeed())
+		})
+	})
+
 	Describe("Decode", func() {
 		It("Should decode every entry into the file map", func() {
 			files := xzip.Files{

@@ -29,6 +29,15 @@ type Decoder interface {
 	ContentType() string
 }
 
+// SizedDecoder is a Decoder of a compressed format that states the size of its content,
+// so a server can plan for the memory of a decode before it starts one.
+type SizedDecoder interface {
+	Decoder
+	// DecodedSize returns the size in bytes that data states for its decoded content,
+	// or 0 when data is not valid. Decode must fail on content larger than that.
+	DecodedSize(data []byte) int64
+}
+
 // Codec is both an Encoder and a Decoder for the same content type.
 type Codec interface {
 	Encoder

@@ -521,6 +521,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/schematic/symbol/group/import",
 			http.WithRequestDecoders(zip.Codec),
+			http.WithLargeDecodes(documents),
 		),
 		SchematicSymbolDeleteGroup: unary[symbol.DeleteGroupRequest, struct{}](
 			router,

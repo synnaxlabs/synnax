@@ -48,6 +48,9 @@ type unaryServerOptions struct {
 	compressed set.Set[string]
 	// large takes the bodies over the limit of the router. Nil refuses them.
 	large *LargeRequests
+	// turns gives the turns of the requests that are large before or after the decode.
+	// Nil lets each request run at once.
+	turns *LargeRequests
 }
 
 // UnaryServerOption configures a unary HTTP server.
@@ -223,8 +226,8 @@ func (c *unaryCall[RQ, RS]) Finalize(ctx freighter.Context) (freighter.Context, 
 		return oCtx, err
 	}
 	// The body is read first, so a slow client does not hold the turn of the others.
-	if isLarge {
-		end, err := acquire(ctx, large.turn)
+	if isLarge || c.decodesLarge(body) {
+		end, err := acquire(ctx, c.server.turns.turn)
 		if err != nil {
 			return oCtx, err
 		}
@@ -237,6 +240,16 @@ func (c *unaryCall[RQ, RS]) Finalize(ctx freighter.Context) (freighter.Context, 
 	c.res, err = c.server.handle(ctx, req)
 	c.handled = err == nil
 	return oCtx, err
+}
+
+// decodesLarge reports whether body, which is not large, decodes to a size over the
+// limit of the router on a server that gives turns.
+func (c *unaryCall[RQ, RS]) decodesLarge(body []byte) bool {
+	if c.server.turns == nil {
+		return false
+	}
+	d, ok := c.decoder.(http.SizedDecoder)
+	return ok && d.DecodedSize(body) > c.server.bodyLimit
 }
 
 // minDeclaredContentLength is the size of the buffer that net/http fills before it

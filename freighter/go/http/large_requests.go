@@ -28,7 +28,8 @@ const largeRequestBodies = 4
 // router. A large body must declare its Content-Length. The servers that share one
 // LargeRequests decode and handle one large request at a time, as each can need many
 // times its size in memory, and hold at most four large bodies. The others wait unread.
-// Smaller requests do not wait.
+// Smaller requests do not wait, except one whose http.SizedDecoder gives a decoded size
+// over the limit of the router.
 type LargeRequests struct {
 	sizeLimit int64
 	bodies    chan struct{}
@@ -71,5 +72,11 @@ func acquire(ctx context.Context, places chan struct{}) (func(), error) {
 
 // WithLargeRequests lets the server take the bodies that l allows.
 func WithLargeRequests(l *LargeRequests) UnaryServerOption {
-	return func(o *unaryServerOptions) { o.large = l }
+	return func(o *unaryServerOptions) { o.large, o.turns = l, l }
+}
+
+// WithLargeDecodes makes a request take its turn in l when its decoded size is over the
+// limit of the router. The limit of the body stays that of the router.
+func WithLargeDecodes(l *LargeRequests) UnaryServerOption {
+	return func(o *unaryServerOptions) { o.turns = l }
 }
