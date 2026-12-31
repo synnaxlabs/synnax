@@ -54,7 +54,7 @@ export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElemen
       stalenessTimeout,
     },
   } = props;
-  const resolve = Color.useResolve();
+  const [stroke] = Color.useValues([strokeColor]);
   const dims = GAUGE_DIMENSIONS[level] ?? DEFAULT_DIMENSIONS;
   const faded = Lens.useFaded(nodeKey);
   const { stale, received } = BaseGauge.use({
@@ -62,7 +62,7 @@ export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElemen
     aetherKey: nodeKey,
     box: box.construct(position ?? xy.ZERO, dims),
     telem: telem.streamChannelValue({ channel, rollingAverage, units }),
-    color: resolve(strokeColor),
+    color: stroke,
     level,
     units: Readout.useUnit(channel, units).unit,
     bounds,
@@ -95,6 +95,6 @@ export const Preview = ({
   strokeColor,
   ...rest
 }: schematic.GaugeNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
-  return <Gauge {...rest} strokeColor={resolve(strokeColor)} />;
+  const [stroke] = Color.useValues([strokeColor]);
+  return <Gauge {...rest} strokeColor={stroke} />;
 };
