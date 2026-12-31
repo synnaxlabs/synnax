@@ -2838,6 +2838,18 @@ var _ = Describe("ProgramState", func() {
 					int64(-1_000_000_000_000_000_000), int64(math.MinInt64)),
 			)
 
+			It("Should convert a float by a factor that is not whole", func() {
+				s := build(
+					types.F64(),
+					&types.Unit{Dimensions: types.DimLength, Scale: 0.0254, Name: "in"},
+					&types.Unit{Dimensions: types.DimLength, Scale: 1e-3, Name: "mm"},
+					float64(0),
+				)
+				*s.Node("v").Output(0) = telem.NewSeriesV(2.5)
+				Expect(s.Node("c").NumericInput[float64]("span")).
+					To(BeNumerically("~", 63.5, 1e-9))
+			})
+
 			It("Should stop at the bounds for a factor above them", func() {
 				s := build(types.I32(), unit("day", 86400e9), unit("ns", 1), int32(0))
 				*s.Node("v").Output(0) = telem.NewSeriesV[int32](1)

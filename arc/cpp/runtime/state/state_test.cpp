@@ -1633,6 +1633,20 @@ TEST(NumericInputTest, ConvertsAFloat) {
     EXPECT_EQ(c.numeric_input<double>("span"), 1.5);
 }
 
+/// @brief numeric_input should convert a float to a smaller unit.
+TEST(NumericInputTest, ConvertsAFloatToASmallerUnit) {
+    const auto s = new_unit_input_state(
+        types::Kind::F64,
+        time_unit("s", 1e9),
+        time_unit("ms", 1e6),
+        0.0
+    );
+    const auto v = ASSERT_NIL_P(s->node("v"));
+    const auto c = ASSERT_NIL_P(s->node("c"));
+    *v.output(0) = x::telem::Series(std::vector<double>{1.5});
+    EXPECT_EQ(c.numeric_input<double>("span"), 1500.0);
+}
+
 /// @brief numeric_input should convert a pressure by a factor that is not whole.
 TEST(NumericInputTest, ConvertsAPressureByAFactorThatIsNotWhole) {
     types::Dimensions pressure;
