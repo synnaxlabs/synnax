@@ -265,7 +265,9 @@ These rules hold for every reader and writer:
   list of §3.5 lists it before the change.
 - **No unit against a unit**: The numbers come back as stored, with no error, as today.
   Two known units still never mix. A channel that went from psi to bar and then to no
-  unit has both under a reader with none, and that is the case above.
+  unit has both under a reader with none, and that is the case above. A reader in a unit
+  gets samples from after the channel lost its unit with key 65535, since a program that
+  loaded the channel before cannot know their key, and would drop them.
 - **Wire**: `IteratorRequest` and `StreamerRequest` in `framer.proto` get the units of
   the reader: a text or a key for each channel, or all as stored. `WriterConfig` gets a
   map from channel to text, and one to key. The codec sends the unit of a series as it

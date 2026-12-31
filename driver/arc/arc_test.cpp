@@ -6938,6 +6938,9 @@ TEST_F(OutageTest, KeepsALimitWhenAChannelOfTheDriverChangesUnits) {
     // The task that opened before the change still sends Pa.
     write(pa, 30000.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 30000.0f));
+    dispatch(in, {{"type", "set_unit"}, {"set_unit", {{"unit", ""}}}});
+    write(ASSERT_NIL_P(this->client->channels.retrieve(in.key)), 20000.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 20000.0f));
     EXPECT_FALSE(this->wrote(high.key, true));
     write(kpa, 60.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 60000.0f));
@@ -6957,7 +6960,7 @@ TEST_F(OutageTest, KeepsALimitWhenAStreamedChannelChangesUnits) {
         nullptr,
         std::make_shared<pipeline::SynnaxStreamerFactory>(this->client)
     );
-    this->start(*task);
+    task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     const auto set_unit = [&](const std::string &unit) {
         dispatch(in, {{"type", "set_unit"}, {"set_unit", {{"unit", unit}}}});
