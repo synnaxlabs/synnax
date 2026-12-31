@@ -678,6 +678,10 @@ describe("Channel.Overview", () => {
   });
 
   describe("unit", () => {
+    // The keys of psi and V as the first unit of a channel.
+    const PSI = 7483;
+    const V = 13445;
+
     const createWithUnit = async (
       props: Partial<channel.New> = {},
     ): Promise<channel.Channel> =>
@@ -720,7 +724,7 @@ describe("Channel.Overview", () => {
         "psi",
         "psi: Pounds per square inch. The numbers stay the same. Are the stored samples in psi too?",
         "Only new samples",
-        { unit: "psi", units: { 1: "psi" } },
+        { unit: "psi", units: { [PSI]: "psi" } },
       ],
       [
         "a correction",
@@ -763,7 +767,7 @@ describe("Channel.Overview", () => {
       await fill(await findUnit(), "bar");
       await choose("Correct unit");
       await waitFor(async () =>
-        expect((await read(ch.key)).units).toEqual({ 0: "bar", 1: "bar" }),
+        expect((await read(ch.key)).units).toEqual({ 0: "bar", [PSI]: "bar" }),
       );
     });
 
@@ -838,7 +842,7 @@ describe("Channel.Overview", () => {
       await client.channels.dispatch(ch.key, [
         channel.setUnit({ unit: "V" }),
         channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "psi" }),
-        channel.labelUnit({ key: 1, unit: "" }),
+        channel.labelUnit({ key: V, unit: "" }),
       ]);
       await renderOverview(ch.key);
       await fill(await findUnit(), "bar");
@@ -847,7 +851,7 @@ describe("Channel.Overview", () => {
       );
       await choose("Stored samples too");
       await waitFor(async () =>
-        expect((await read(ch.key)).units).toEqual({ 0: "psi", 1: "bar" }),
+        expect((await read(ch.key)).units).toEqual({ 0: "psi", [V]: "bar" }),
       );
     });
 

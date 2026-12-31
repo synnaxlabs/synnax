@@ -11,12 +11,14 @@ package channel
 
 import (
 	"context"
+	"hash/fnv"
 	"maps"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
@@ -30,6 +32,9 @@ const (
 	// maxUnit is the highest key that Channel.Units can have. It never has
 	// telem.NamedUnit or telem.UnknownUnit: two repairs can lose two units.
 	maxUnit = UnitKey(telem.NamedUnit) - 1
+	// minLaterUnit is the lowest key of a unit after the first one of a channel. The
+	// first one gets a key below it.
+	minLaterUnit UnitKey = 1 << 15
 	// maxUnitLength is the most characters that the text of a unit has.
 	maxUnitLength = 128
 )
@@ -76,8 +81,8 @@ func setUnit(c Channel, text string) (Channel, error) {
 // addUnit returns c with a new entry of c.Units for text, and the key of the entry. It
 // returns an error wrapping validate.ErrValidation when c has no entry left.
 func addUnit(c Channel, text string) (Channel, UnitKey, error) {
-	key := nextUnit(c.Units)
-	if key > maxUnit {
+	key, ok := nextUnit(c.Units, text)
+	if !ok {
 		return Channel{}, 0, validate.PathedError(
 			validate.Errorf("channel %q has had too many units", c.Name),
 			"unit",
@@ -155,7 +160,7 @@ func (w Writer) unitsLabeled(
 
 // UnitTexts returns the text of the unit of each channel of keys, as snap holds them,
 // without the channels that have no unit or do not exist. A channel with samples in a
-// unit, but no unit for its new ones, gives the first unit that it had.
+// unit, but no unit for its new ones, gives the one with the lowest key.
 func (s *Service) UnitTexts(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -201,18 +206,24 @@ func unitText(c Channel) string {
 	return c.Units[key]
 }
 
-// unitEntry returns the entry of c.Units for the new samples of c, or else the first
+// unitEntry returns the entry of c.Units for the new samples of c, or else the lowest
 // one with text, and false when no entry has text.
 func unitEntry(c Channel) (UnitKey, bool) {
 	if c.UnitText() != "" {
 		return c.Unit, true
 	}
-	for _, key := range slices.Sorted(maps.Keys(c.Units)) {
-		if c.Units[key] != "" {
-			return key, true
+	key := firstUnit(c.Units)
+	return key, c.Units[key] != ""
+}
+
+// firstUnit returns the lowest key with text in units, or UnlabeledUnit for none.
+func firstUnit(units map[UnitKey]string) UnitKey {
+	for _, key := range slices.Sorted(maps.Keys(units)) {
+		if units[key] != "" {
+			return key
 		}
 	}
-	return 0, false
+	return UnlabeledUnit
 }
 
 // LabelUnit returns c with text as the unit of the entry of c.Units with key. It never
@@ -254,14 +265,31 @@ func parseUnit(text string) (string, error) {
 	return text, v.Error()
 }
 
-// nextUnit returns the key of the next entry of units, which is above maxUnit when none
-// is left.
-func nextUnit(units map[UnitKey]string) UnitKey {
-	var last UnitKey
-	for k := range units {
-		last = max(last, k)
+// nextUnit returns the key of a new entry of units for text, and false when none is
+// left. The key comes from the text. So when an older copy of a channel takes the place
+// of the record, its next unit does not get the key of samples in another unit. The
+// first unit of a channel has a lower key than each later one, and a new unit is never
+// the firstUnit while another has text. The TypeScript client follows the same rule.
+func nextUnit(units map[UnitKey]string, text string) (UnitKey, bool) {
+	low, high := UnlabeledUnit+1, minLaterUnit-1
+	for key, other := range units {
+		// A first unit that lost its text keeps its place.
+		if key != UnlabeledUnit || other != "" {
+			low, high = min(max(firstUnit(units)+1, minLaterUnit), maxUnit), maxUnit
+			break
+		}
 	}
-	return last + 1
+	h := fnv.New32a()
+	lo.Must(h.Write([]byte(text)))
+	size := uint32(high-low) + 1
+	start := h.Sum32() % size
+	for i := range size {
+		key := low + UnitKey((start+i)%size)
+		if _, ok := units[key]; !ok {
+			return key, true
+		}
+	}
+	return 0, false
 }
 
 func withUnit(units map[UnitKey]string, key UnitKey, text string) map[UnitKey]string {
