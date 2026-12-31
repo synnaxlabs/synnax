@@ -7196,7 +7196,7 @@ protected:
         for (const std::uint32_t channel: {1, 2, 3}) {
             const auto refused = channel == p.refused;
             EXPECT_EQ(this->server->stored(channel), refused ? Times{} : times);
-            if (channel == p.partial) EXPECT_EQ(this->server->taken(channel), sent);
+            if (channel == p.partial) { EXPECT_EQ(this->server->taken(channel), sent); }
         }
     }
 };
