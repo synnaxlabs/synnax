@@ -404,9 +404,7 @@ func (b *encoderBuilder) processFields(
 		// the type param has no default. Defaulted type params (e.g. V extends Variant
 		// = Variant) are substituted with their default and encoded concretely.
 		if f.Type.IsTypeParam() && b.hasTypeParams {
-			if f.Type.TypeParam.HasDefault() {
-				f.Type = *f.Type.TypeParam.Default
-			} else {
+			if !f.Type.TypeParam.HasDefault() {
 				// An optional field holds a *T, which takes the EncodeOrc of T but
 				// whose address, a **T, has no DecodeOrc, so it goes as JSON both ways.
 				if err := b.processTypeParamField(
@@ -418,6 +416,7 @@ func (b *encoderBuilder) processFields(
 				}
 				continue
 			}
+			f.Type = *f.Type.TypeParam.Default
 		}
 
 		switch {
