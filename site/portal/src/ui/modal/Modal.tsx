@@ -16,8 +16,8 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 import type { z } from "zod";
-import { Failure } from "@/ui/Failure";
 
+import { Failure } from "@/ui/Failure";
 import { Submit } from "@/ui/Submit";
 import { useAction } from "@/ui/useAction";
 

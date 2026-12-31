@@ -14,8 +14,8 @@ import { Logo } from "@synnaxlabs/lyra/logo";
 import { Nebula } from "@synnaxlabs/lyra/nebula";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
-import { Failure } from "@/ui/Failure";
 
+import { Failure } from "@/ui/Failure";
 import { Root } from "@/ui/Root";
 
 export interface CardProps extends PropsWithChildren {
