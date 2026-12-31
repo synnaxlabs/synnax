@@ -25,6 +25,7 @@ import {
   type PlacedRange,
   type Point,
   rangeAt,
+  type Strip,
   timeAt,
 } from "@/platform/saved-data/layout";
 import {
@@ -42,6 +43,14 @@ const HEADROOM = 1.12;
 const NO_BARS: Bar[] = [];
 
 const keyOf = ({ start, end }: View): string => `${start} ${end}`;
+
+// Each of these is a hook of its own. In the hook below, the compiler would keep none
+// of their results, and each move of the pointer would place every range again.
+const useStrip = (ranges: DrawnRange[]): Strip => place(ranges);
+const useDrawn = (layout: Layout, ranges: PlacedRange[]): DrawnBar[] =>
+  drawRanges(layout, ranges);
+const useBarsIn = (view: View, bars: Bar[] = NO_BARS): Bar[] =>
+  bars.filter(({ start, end }) => end > view.start && start < view.end);
 
 export interface TimelineParams {
   channels: channel.Key[];
@@ -124,8 +133,9 @@ export const useTimeline = ({
     setSize({ width: el.clientWidth, height: el.clientHeight }),
   );
 
-  const strip = place(ranges);
+  const strip = useStrip(ranges);
   const layout = createLayout(view, strip.height, size.width, size.height);
+  const drawn = useDrawn(layout, strip.ranges);
   const width = layout.right - layout.left;
   const parts = pieces.map((p) => `${keyOf(p)} ${p.kind}`).join();
   const loaded = useLoaded(
@@ -135,9 +145,7 @@ export const useTimeline = ({
     async () => await loadBars(client!, channels, view, width, pieces),
     { revision },
   );
-  const bars = (loaded.value?.bars ?? NO_BARS).filter(
-    ({ start, end }) => end > view.start && start < view.end,
-  );
+  const bars = useBarsIn(view, loaded.value?.bars);
 
   const stop = (): void => {
     cancelAnimationFrame(motion.current);
@@ -200,7 +208,6 @@ export const useTimeline = ({
     return () => el.removeEventListener("wheel", handleWheel);
   };
 
-  const drawn = drawRanges(layout, strip.ranges);
   const zoomed = view.start > all.start || view.end < all.end;
   const barAt = ({ x, y }: Point): Bar | undefined => {
     const { left, right, top, bottom } = layout;
