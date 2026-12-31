@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/vis"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -89,7 +90,7 @@ func adoptUnits(
 }
 
 // UnitTasksError is the validation error of a new unit for a channel that tasks use
-// without a unit.
+// without stating a unit that the new one converts to.
 type UnitTasksError struct {
 	// Running holds the running tasks that write the channel. Each stores its samples
 	// in the old unit until it starts again.
@@ -127,12 +128,16 @@ func (e UnitTasksError) Describe(name func(resource.ID) string) string {
 // unitCheck refuses a new unit that a task would get wrong.
 type unitCheck struct {
 	channels *channel.Service
-	holders  *taskconfig.Holders
-	status   *status.Service
+	// stated returns the unit that a task states for a channel, or an empty string.
+	stated  func(context.Context, gorp.Snapshot, task.Key, channel.Key) (string, error)
+	holders *taskconfig.Holders
+	status  *status.Service
 }
 
 // check returns a UnitTasksError when c is stored and a running task writes it, or when
-// c left a unit, which moved reports, and a task sends its values out.
+// c left a unit, which moved reports, and a task sends its values out. A task that
+// states a unit for c names it to the Core, so it writes c and converts from it as
+// before.
 func (u unitCheck) check(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -158,20 +163,24 @@ func (u unitCheck) check(
 		if !ok {
 			continue
 		}
-		if use.Direction == channel.DirectionRead {
-			if moved {
-				refused.Outputs = append(refused.Outputs, id)
-			}
-			continue
-		}
-		if c.Virtual {
+		reads := use.Direction == channel.DirectionRead
+		if reads && !moved || !reads && c.Virtual {
 			continue
 		}
 		key, err := uuid.Parse(id.Key)
 		if err != nil {
 			return err
 		}
-		writers = append(writers, key)
+		stated, err := u.stated(ctx, tx, key, c.Key())
+		if err != nil {
+			return err
+		}
+		switch {
+		case !reads && stated == "":
+			writers = append(writers, key)
+		case reads && (stated == "" || !unit.Converts(c.UnitText(), stated)):
+			refused.Outputs = append(refused.Outputs, id)
+		}
 	}
 	if len(writers) > 0 {
 		running, err := task.Running(ctx, tx, u.status, writers)

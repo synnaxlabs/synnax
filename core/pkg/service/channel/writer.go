@@ -41,6 +41,8 @@ type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
 	dispatcher actions.Dispatcher[Key, Action]
+	// openWriters is whether a unit changes while a writer that names none is open.
+	openWriters bool
 }
 
 // Announce attaches acts to the transaction of w for the channel with key without
@@ -54,6 +56,15 @@ func (w Writer) Announce(key Key, acts ...Action) uint64 {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// AllowOpenWriters returns a copy of the writer that changes the unit of a channel
+// while
+// a writer that names no unit for it has it open. That writer keeps the old unit until
+// it opens again.
+func (w Writer) AllowOpenWriters() Writer {
+	w.openWriters = true
 	return w
 }
 
@@ -156,7 +167,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, nameTaken(err, siblings([]Channel{next}))
 	}
-	if next.Unit != prev.Unit {
+	if next.Unit != prev.Unit && !w.openWriters {
 		w.claimUnit(next)
 	}
 	if typed && !setsDataType(acts) {

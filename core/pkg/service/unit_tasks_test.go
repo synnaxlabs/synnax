@@ -11,6 +11,7 @@ package service_test
 
 import (
 	"context"
+	"maps"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,8 +23,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -91,22 +94,27 @@ var _ = Describe("Units and tasks", func() {
 		Create(ctx, node.DB, l.Channel, &ch)
 		return ch
 	}
-	// createModbus creates a Modbus task of typ on the channel with key.
+	// createModbus creates a Modbus task of typ on the channel with key. Its entry is a
+	// coil with the fields of more.
 	createModbus := func(
 		ctx context.Context,
 		typ string,
 		key channel.Key,
+		more ...map[string]any,
 	) resource.ID {
 		GinkgoHelper()
+		entry := map[string]any{
+			"type": "coil", "key": "coil", "address": 0, "channel": key,
+		}
+		for _, m := range more {
+			maps.Copy(entry, m)
+		}
 		dev := modbustestutil.NewServer(l.Rack.EmbeddedKey)
 		t := task.Task{
 			Name: typ,
 			Type: typ,
 			Config: msgpack.EncodedJSON{
-				"device": dev.Key,
-				"channels": []any{map[string]any{
-					"type": "coil", "key": "coil", "address": 0, "channel": key,
-				}},
+				"device": dev.Key, "channels": []any{entry},
 			},
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
@@ -240,6 +248,56 @@ var _ = Describe("Units and tasks", func() {
 		Expect(refusal(ctx, key)).To(Equal(service.UnitTasksError{
 			Running: []resource.ID{reads}, Outputs: []resource.ID{writes},
 		}))
+	})
+
+	It("Should change the unit under tasks that state one", func(ctx SpecContext) {
+		read, sent := create(ctx, false), create(ctx, true)
+		pressure := MustSucceed(scaletestutil.Create(ctx, node.DB, l.Scale, "V"))
+		Expect(scaletestutil.Set(
+			ctx, node.DB, l.Scale, pressure, "psi", "scaled_unit",
+		)).To(Succeed())
+		reads := createModbus(ctx, "modbus_read", read.Key(), map[string]any{
+			"type": "holding_register", "data_type": "float32", "scale": pressure,
+		})
+		dev := labjackdevice.Device{
+			Rack:       l.Rack.EmbeddedKey,
+			Name:       "T7",
+			Serial:     7110,
+			Connection: labjackdevice.ConnectionUSB,
+			Model:      labjackdevice.ModelT7,
+			Identifier: "t7",
+		}
+		inTx(ctx, func(tx gorp.Tx) error {
+			return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
+		})
+		output := task.Task{
+			Name: "output",
+			Type: "labjack_write",
+			Config: msgpack.EncodedJSON{
+				"device": dev.Key,
+				"channels": []any{map[string]any{
+					"type": "analog", "key": "a", "port": "DAC0",
+					"cmd_channel": sent.Key(), "scale": pressure,
+				}},
+			},
+		}
+		inTx(ctx, func(tx gorp.Tx) error {
+			return l.Task.NewWriter(tx).Create(ctx, &output)
+		})
+		writes := output.ResourceID()
+		for _, ch := range []channel.Channel{read, sent} {
+			Expect(apply(ctx, ch.Key(), set("psi"))).To(Succeed())
+		}
+		setRunning(ctx, reads, true)
+		setRunning(ctx, writes, true)
+		Expect(apply(ctx, read.Key(), set("bar"))).To(Succeed())
+		Expect(apply(ctx, sent.Key(), set("bar"))).To(Succeed())
+		By("Giving the output commands that it cannot convert")
+		err := apply(ctx, sent.Key(), set("V"))
+		Expect(MustBeOK(errors.AsType[service.UnitTasksError](err))).To(Equal(
+			service.UnitTasksError{Outputs: []resource.ID{writes}},
+		))
+		Expect(unit(ctx, sent.Key())).To(Equal("bar"))
 	})
 
 	It("Should change the unit under a Sift stream", func(ctx SpecContext) {

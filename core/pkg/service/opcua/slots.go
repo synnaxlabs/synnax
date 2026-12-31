@@ -110,7 +110,8 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 				config.EntryType(ch.DataType, held[ch.Channel]),
 				channel.EscapeName(ch.NodeName),
 			)
-			s = s.Input(ch.Scale != nil)
+			s.Scale = ch.Scale
+			s = s.Input()
 			if ch.Field != "" {
 				s.Entry = ch.Field + " of " + s.Entry
 			}
@@ -151,7 +152,7 @@ func writeSlots(channels *channel.Service) config.SlotsFunc[*WriteConfig] {
 			)
 			// The Driver skips a command that it cannot convert.
 			slots[i].Misfit = config.MisfitKeep
-			slots[i].Exclusive = true
+			slots[i].Exclusive, slots[i].Command = true, true
 		}
 		return slots, nil
 	}

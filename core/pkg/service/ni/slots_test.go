@@ -98,7 +98,7 @@ var _ = Describe("Slots", func() {
 			ctx SpecContext,
 			store func() config.Store,
 			ch map[string]any,
-			name, entry string,
+			name, entry, unit string,
 			dataType telem.DataType,
 			decimals, saveRaw bool,
 		) {
@@ -126,6 +126,7 @@ var _ = Describe("Slots", func() {
 				Position:     []string{"channels", "0", "channel"},
 				NamePosition: []string{"channels", "0", "name"},
 				Exclusive:    true,
+				Unit:         unit,
 			}}
 			if saveRaw {
 				expected = append(expected, config.Slot{
@@ -134,26 +135,27 @@ var _ = Describe("Slots", func() {
 					Position:  []string{"channels", "0", "raw", "channel"},
 					Exclusive: true,
 					RawOf:     true,
+					Unit:      unit,
 				})
 			}
 			Expect(found).To(Equal(expected))
 		},
 		Entry("analog", func() config.Store { return svc.AnalogRead },
 			map[string]any{"type": "ai_voltage", "port": 3},
-			"stand_ai_3", "ai3", telem.Float32T, true, true),
+			"stand_ai_3", "ai3", "V", telem.Float32T, true, true),
 		Entry("built-in temperature", func() config.Store { return svc.AnalogRead },
 			map[string]any{"type": "ai_temp_builtin"},
-			"stand_ai_temp", "the built-in temperature", telem.Float32T, true,
+			"stand_ai_temp", "the built-in temperature", "°C", telem.Float32T, true,
 			false),
 		Entry("counter", func() config.Store { return svc.CounterRead },
 			map[string]any{"type": "ci_frequency", "port": 1},
-			"stand_ctr_1", "ctr1", telem.Float64T, true, true),
+			"stand_ctr_1", "ctr1", "Hz", telem.Float64T, true, true),
 		Entry("edge count", func() config.Store { return svc.CounterRead },
 			map[string]any{"type": "ci_edge_count", "port": 1},
-			"stand_ctr_1", "ctr1", telem.Float64T, false, false),
+			"stand_ctr_1", "ctr1", "", telem.Float64T, false, false),
 		Entry("digital", func() config.Store { return svc.DigitalRead },
 			map[string]any{"port": 1, "line": 2},
-			"stand_di_1_2", "port1/line2", telem.Uint8T, false, false),
+			"stand_di_1_2", "port1/line2", "", telem.Uint8T, false, false),
 	)
 
 	DescribeTable("Should take only a float for an input with a scale",

@@ -97,6 +97,15 @@ ChannelSlot struct {
     accepts   telem.DataType[] {
         @doc value "holds the data types that a channel of the slot may have."
     }
+    channel   channel.Key?     {
+        @doc value "is the channel in the slot. Absent when it holds none."
+    }
+    unit      string = "" {
+        @doc value """
+            is the unit that the task gives the samples of the channel in, or takes them
+            in. Empty when the task does not know it.
+        """
+    }
 
     @doc value "is a place in the config of a task that holds the key of a channel."
 }

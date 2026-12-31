@@ -54,6 +54,30 @@ var _ = Describe("Unit", func() {
 		laterNone channel.UnitKey = 41535
 	)
 
+	Describe("ParseUnit", func() {
+		DescribeTable("Should return the form that the Core stores",
+			func(text, expected string) {
+				Expect(channel.ParseUnit(text)).To(Equal(expected))
+			},
+			Entry("the symbol of a known unit", "PSI", "psi"),
+			Entry("the text of another one", " widgets ", "widgets"),
+			Entry("no unit", " ", ""),
+		)
+
+		DescribeTable("Should refuse a text that is no unit",
+			func(text, message string) {
+				_, err := channel.ParseUnit(text)
+				Expect(err).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("two lines", "a\nb", "must be one line of text"),
+			Entry("bytes that are no text", "\xff", "must be valid UTF-8"),
+			Entry("a long text", strings.Repeat("a", 129), "128"),
+		)
+	})
+
 	Describe("Set", func() {
 		number := channel.Channel{Name: "pt_1", DataType: telem.Float32T}
 		set := func(ch channel.Channel, text string) (channel.Channel, error) {
@@ -313,6 +337,20 @@ var _ = Describe("Unit", func() {
 				stored := retrieveChannel(ctx, svc, db, ch.Key())
 				Expect(stored.UnitText()).To(BeEmpty())
 				Expect(stored.Units).To(BeEmpty())
+			})
+
+			It("Should set the unit when the caller allows the writer", func(
+				ctx SpecContext,
+			) {
+				ch := create(ctx)
+				open(ctx, ch)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).AllowOpenWriters().
+						Apply(ctx, ch.Key(), set("psi"))
+					return err
+				})).To(Succeed())
+				Expect(retrieveChannel(ctx, svc, db, ch.Key()).UnitText()).
+					To(Equal("psi"))
 			})
 
 			It("Should set the unit of a virtual channel", func(ctx SpecContext) {

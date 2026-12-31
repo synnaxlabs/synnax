@@ -84,10 +84,15 @@ func ChannelSlotToPB(r task.ChannelSlot) (*ChannelSlot, error) {
 		Path:    r.Path,
 		Name:    r.Name,
 		Accepts: lo.Map(r.Accepts, func(v telem.DataType, _ int) string { return string(v) }),
+		Unit:    r.Unit,
 	}
 	if r.DataType != nil {
 		v := string(*r.DataType)
 		pb.DataType = &v
+	}
+	if r.Channel != nil {
+		v := uint32(*r.Channel)
+		pb.Channel = &v
 	}
 	return pb, nil
 }
@@ -105,9 +110,14 @@ func ChannelSlotFromPB(pb *ChannelSlot) (task.ChannelSlot, error) {
 	r.Path = pb.Path
 	r.Name = pb.Name
 	r.Accepts = lo.Map(pb.Accepts, func(v string, _ int) telem.DataType { return telem.DataType(v) })
+	r.Unit = pb.Unit
 	if pb.DataType != nil {
 		v := telem.DataType(*pb.DataType)
 		r.DataType = &v
+	}
+	if pb.Channel != nil {
+		v := channel.Key(*pb.Channel)
+		r.Channel = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -670,6 +680,13 @@ func TaskToPB(
 			return nil, err
 		}
 	}
+	if r.ChannelSlots != nil {
+		vals, err := ChannelSlotsToPB(r.ChannelSlots)
+		if err != nil {
+			return nil, err
+		}
+		pb.ChannelSlots = &ChannelSlotList{Values: vals}
+	}
 	return pb, nil
 }
 
@@ -707,6 +724,13 @@ func TaskFromPB(
 			return task.Task{}, err
 		}
 		r.Status = &val
+	}
+	if pb.ChannelSlots != nil {
+		vals, err := ChannelSlotsFromPB(pb.ChannelSlots.Values)
+		if err != nil {
+			return task.Task{}, err
+		}
+		r.ChannelSlots = xpb.ListValues(vals)
 	}
 	return r, nil
 }

@@ -100,6 +100,11 @@ type ChannelSlot struct {
 	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 	// Accepts holds the data types that a channel of the slot may have.
 	Accepts []telem.DataType `json:"accepts" msgpack:"accepts"`
+	// Channel is the channel in the slot. Absent when it holds none.
+	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
+	// Unit is the unit that the task gives the samples of the channel in, or takes them
+	// in. Empty when the task does not know it.
+	Unit string `json:"unit" msgpack:"unit"`
 }
 
 // Task is an executable unit of work in the Driver system. Tasks represent specific

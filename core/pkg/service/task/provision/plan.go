@@ -33,7 +33,7 @@ type change uint8
 const (
 	changeNone change = iota
 	changeCreate
-	changeType
+	changeEdit
 )
 
 // step is a slot and its channel as the deploy leaves it.
@@ -42,18 +42,11 @@ type step struct {
 	// channel is the channel that the slot holds. When it holds none, it is the channel
 	// that a deploy makes, with no name while none is known.
 	channel channel.Channel
-	// prev is the channel before a changeType of the step.
+	// prev is the channel before a changeEdit of the step.
 	prev   channel.Channel
 	change change
 	// err refuses the deploy.
 	err error
-}
-
-// PlannedSlot is a slot of a task and the channel it holds.
-type PlannedSlot struct {
-	Slot task.ChannelSlot
-	// Channel is the key of the channel in the slot, or zero when it holds none.
-	Channel channel.Key
 }
 
 // Plan returns the slots of the stored config of t as the next Apply leaves them. A
@@ -62,7 +55,7 @@ func (s *Service) Plan(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	t task.Task,
-) ([]PlannedSlot, error) {
+) ([]task.ChannelSlot, error) {
 	steps, err := s.plan(ctx, snap, t)
 	if err != nil {
 		return nil, err
@@ -72,21 +65,19 @@ func (s *Service) Plan(
 	for _, st := range steps {
 		types[st.channel.Key()] = st.channel.DataType
 	}
-	return lo.Map(steps, func(st step, _ int) PlannedSlot {
-		out := PlannedSlot{
-			Slot: task.ChannelSlot{
-				Path:    slices.Concat([]string{"config"}, st.slot.Path),
-				Accepts: st.slot.Accepts,
-			},
-			Channel: st.channel.Key(),
+	return lo.Map(steps, func(st step, _ int) task.ChannelSlot {
+		out := task.ChannelSlot{
+			Path:    slices.Concat([]string{"config"}, st.slot.Path),
+			Accepts: st.slot.Accepts,
+			Unit:    st.slot.Unit,
 		}
-		if out.Channel != 0 {
-			out.Slot.DataType = new(types[out.Channel])
+		if key := st.channel.Key(); key != 0 {
+			out.Channel, out.DataType = new(key), new(types[key])
 			return out
 		}
-		out.Slot.Name = st.channel.Name
+		out.Name = st.channel.Name
 		if st.change == changeCreate && st.err == nil {
-			out.Slot.DataType = new(st.channel.DataType)
+			out.DataType = new(st.channel.DataType)
 		}
 		return out
 	}), nil
@@ -114,7 +105,7 @@ func (s *Service) Changes(
 			return nil, err
 		}
 		for _, st := range steps {
-			if st.change == changeType {
+			if st.change == changeEdit {
 				changes = changes.With(st.prev, st.channel)
 			}
 		}
@@ -147,14 +138,7 @@ func (s *Service) plan(
 	snap gorp.Snapshot,
 	t task.Task,
 ) ([]step, error) {
-	store, ok := s.cfg.Configs.Store(t.Type)
-	if !ok {
-		return nil, errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
-	}
-	slots, err := store.Slots(ctx, snap, t.Key)
-	if _, ok := errors.AsType[validate.PathError](err); ok {
-		err = validate.PathedError(err, "config")
-	}
+	slots, err := s.slots(ctx, snap, t)
 	if err != nil {
 		return nil, err
 	}
@@ -197,6 +181,26 @@ func (s *Service) plan(
 		}
 	}
 	return steps, nil
+}
+
+// slots returns the slots of the stored config of t, each with the unit that t states.
+func (s *Service) slots(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t task.Task,
+) ([]config.Slot, error) {
+	store, ok := s.cfg.Configs.Store(t.Type)
+	if !ok {
+		return nil, errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
+	}
+	slots, err := store.Slots(ctx, snap, t.Key)
+	if _, ok := errors.AsType[validate.PathError](err); ok {
+		err = validate.PathedError(err, "config")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return slots, s.stateUnits(ctx, snap, slots)
 }
 
 // channels returns the stored channels that slots hold, by key.
@@ -385,14 +389,21 @@ func (p planner) settle(
 }
 
 // keep gives st the channel ch, which its slot holds, with the data type of the slot
-// when the slot can change it.
+// when the slot can change it, and with the unit that the slot states.
 func (p planner) keep(st *step, ch channel.Channel) {
-	st.channel = ch
-	changes := st.slot.Misfit == config.MisfitChange && !st.slot.Disabled
-	if changes && !fits(*st) && bothNumbers(*st) {
-		st.prev, st.change = ch, changeType
+	st.prev, st.channel = ch, ch
+	if st.slot.Disabled {
+		return
+	}
+	if st.slot.Misfit == config.MisfitChange && !fits(*st) && bothNumbers(*st) {
 		st.channel.DataType = st.slot.DataType
-		// A later slot of the same channel starts from the new type.
+	}
+	if err := takeUnit(st); err != nil && st.err == nil {
+		st.err = err
+	}
+	if len(edits(*st)) > 0 {
+		st.change = changeEdit
+		// A later slot of the same channel starts from the new one.
 		p.stored[st.slot.Channel] = st.channel
 	}
 }
@@ -416,6 +427,9 @@ func (p planner) create(
 		st.err = input.err
 	} else if st.err == nil && st.slot.Unnamed != nil {
 		st.err = validate.PathedError(st.slot.Unnamed, "config")
+	}
+	if err := takeUnit(st); err != nil && st.err == nil {
+		st.err = err
 	}
 	if st.channel.Name == "" {
 		return nil

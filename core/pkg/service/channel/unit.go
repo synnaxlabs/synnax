@@ -96,7 +96,7 @@ func (m UnitMove) Uses(uses []UnitUse, key Key) []UnitUse {
 // validate.ErrValidation when c has no entry left for the unit, and when text is not
 // one short line.
 func setUnit(c Channel, text string) (Channel, error) {
-	text, err := parseUnit(text)
+	text, err := ParseUnit(text)
 	if err != nil {
 		return Channel{}, err
 	}
@@ -145,7 +145,7 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 	}
 	labels := make(map[Key]UnitLabel)
 	for _, c := range channels {
-		text, err := parseUnit(units[c.Key()])
+		text, err := ParseUnit(units[c.Key()])
 		if err != nil {
 			return validate.PathedError(err, c.Key().String())
 		}
@@ -390,7 +390,7 @@ func unitEntry(c Channel) UnitKey {
 // returns an error wrapping validate.ErrValidation when c has no such entry, or when
 // text is not one short line.
 func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
-	text, err := parseUnit(text)
+	text, err := ParseUnit(text)
 	if err != nil {
 		return Channel{}, err
 	}
@@ -407,10 +407,10 @@ func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 	return c, nil
 }
 
-// parseUnit returns the form of text that the Core stores. It returns an error wrapping
+// ParseUnit returns the form of text that the Core stores. It returns an error wrapping
 // validate.ErrValidation when text is not one line of valid UTF-8 with at most
 // maxUnitLength characters.
-func parseUnit(text string) (string, error) {
+func ParseUnit(text string) (string, error) {
 	text = unit.Normalize(text)
 	v := validate.New()
 	v.Ternary("unit", !utf8.ValidString(text), "must be valid UTF-8")

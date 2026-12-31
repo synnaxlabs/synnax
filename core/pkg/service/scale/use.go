@@ -33,7 +33,7 @@ func (s *Service) Hash(
 	h *content.Hash,
 	keys ...Key,
 ) error {
-	scales, err := s.byKey(ctx, snap, keys)
+	scales, err := s.ByKey(ctx, snap, keys)
 	if err != nil {
 		return err
 	}
@@ -73,7 +73,7 @@ func (s *Service) CheckUnits(
 	snap gorp.Snapshot,
 	uses []Use,
 ) error {
-	scales, err := s.byKey(ctx, snap, lo.Map(uses, func(u Use, _ int) Key {
+	scales, err := s.ByKey(ctx, snap, lo.Map(uses, func(u Use, _ int) Key {
 		return u.Scale
 	}))
 	if err != nil {
@@ -117,7 +117,9 @@ func (s *Service) CheckUnitsOf[C any](
 	}
 }
 
-func (s *Service) byKey(
+// ByKey returns the scales with keys, read through snap. It leaves out each key that no
+// scale has.
+func (s *Service) ByKey(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []Key,

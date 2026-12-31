@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -37,6 +38,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Scale stores the scales, which hold the units of the slots that use them.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
 	// Configs holds the config store of each task type, which names the slots of a
 	// config.
 	//
@@ -50,6 +55,7 @@ var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Task = override.Nil(c.Task, other.Task)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Scale = override.Nil(c.Scale, other.Scale)
 	if !other.Configs.IsZero() {
 		c.Configs = other.Configs
 	}
@@ -61,6 +67,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("task", c.Task)
 	v.NotNil("channel", c.Channel)
+	v.NotNil("scale", c.Scale)
 	v.Ternary("configs", c.Configs.IsZero(), "must be set")
 	return v.Error()
 }
@@ -187,7 +194,8 @@ func (w Writer) makeChannels(
 	ctx context.Context,
 	steps []step,
 ) ([]task.Action, error) {
-	writer := w.svc.cfg.Channel.NewWriter(w.tx)
+	// The writers of the task open again when it starts, with the units that it states.
+	writer := w.svc.cfg.Channel.NewWriter(w.tx).AllowOpenWriters()
 	var (
 		created []channel.Channel
 		slots   []config.Slot
@@ -197,15 +205,8 @@ func (w Writer) makeChannels(
 		case changeNone:
 		case changeCreate:
 			created, slots = append(created, s.channel), append(slots, s.slot)
-		case changeType:
-			if _, err := writer.Apply(
-				ctx,
-				s.channel.Key(),
-				channel.NewSetAction(channel.SetPayload{
-					Path:  []string{"data_type"},
-					Value: s.channel.DataType,
-				}),
-			); err != nil {
+		case changeEdit:
+			if _, err := writer.Apply(ctx, s.channel.Key(), edits(s)...); err != nil {
 				return nil, slotError(err, s.slot)
 			}
 		default:

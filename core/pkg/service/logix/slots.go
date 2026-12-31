@@ -82,11 +82,12 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 		slots := make([]config.Slot, 0, len(c.Channels))
 		for i, ch := range c.Channels {
 			s := slot(ch.BaseChannel, i, "channel", ch.Channel, held[ch.Channel], "")
+			s.Scale = ch.Scale
 			if ch.Scale != nil {
 				// The Driver scales a boolean tag too when its channel is a float.
 				s.DataType = telem.Float64T
 			}
-			s = s.Input(ch.Scale != nil)
+			s = s.Input()
 			slots = append(slots, s)
 			if ch.Raw != nil {
 				slots = append(slots, s.Raw(ch.Raw.Channel))
@@ -108,7 +109,7 @@ func writeSlots(
 	slots := make([]config.Slot, len(c.Channels))
 	for i, ch := range c.Channels {
 		slots[i] = slot(ch.BaseChannel, i, "cmd_channel", ch.CmdChannel, "", "_cmd")
-		slots[i].Exclusive = true
+		slots[i].Exclusive, slots[i].Command = true, true
 	}
 	return slots, nil
 }

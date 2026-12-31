@@ -109,6 +109,13 @@ const channelSlotZSchema = z.object({
   dataType: telem.dataTypeZ.optional(),
   /** accepts holds the data types that a channel of the slot may have. */
   accepts: telem.dataTypeZ.array().default(() => []),
+  /** channel is the channel in the slot. Absent when it holds none. */
+  channel: channel.keyZ.optional(),
+  /**
+   * unit is the unit that the task gives the samples of the channel in, or takes them
+   * in. Empty when the task does not know it.
+   */
+  unit: z.string().default(""),
 });
 type ChannelSlotZSchema = typeof channelSlotZSchema;
 export interface ChannelSlotZ extends ChannelSlotZSchema {}

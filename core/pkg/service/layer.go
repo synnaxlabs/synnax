@@ -871,6 +871,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		) error {
 			return unitCheck{
 				channels: l.Channel, holders: l.TaskHolders, status: l.Status,
+				stated: l.TaskProvision.StatedUnit,
 			}.check(ctx, tx, c, moved)
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
@@ -1969,6 +1970,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.TaskProvision, err = provision.NewService(provision.ServiceConfig{
 		Task:    l.Task,
 		Channel: l.Channel,
+		Scale:   l.Scale,
 		Configs: taskConfigs,
 	}); !ok(err, nil) {
 		return nil, err
