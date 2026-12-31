@@ -123,11 +123,11 @@ Destination struct {
         """
     }
 
-    @doc value     """
+    @doc value  """
         is what holds for all copies on the Core at the other end of a link. It goes
         with the link.
     """
-    @go entry      "replication_destination"
+    @go entry   "replication_destination"
     @go marshal
     @go migrate
 }
