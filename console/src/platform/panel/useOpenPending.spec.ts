@@ -11,6 +11,7 @@ import { panel, type project, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
 import { Status } from "@synnaxlabs/lyra/status";
+import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,6 +80,33 @@ describe("Panel.useOpenPending", () => {
     expect(store.getState()[Session.Link.SLICE_NAME].pending).toBeNull();
     const { root } = await client.panels.retrieve(old.key);
     expect(panel.tabs(root)).toEqual([]);
+  });
+
+  it("should not flash the tab when the new project shows it in focus", async () => {
+    const next = await createPanel(pending.project);
+    const tab: panel.Tab = {
+      variant: "resource",
+      key: uuid.create(),
+      resource: pending.resource,
+    };
+    await client.panels.dispatch(next.key, panel.insertTabs({ tabs: [tab] }));
+    selectPending();
+    act(() => {
+      store.dispatch(Session.Panel.select({ key: next.key }));
+      store.dispatch(
+        Session.Panel.internalSelectTab({
+          key: next.key,
+          tabKey: tab.key,
+          otherTabKeys: [tab.key],
+        }),
+      );
+    });
+    await waitFor(() =>
+      expect(store.getState()[Session.Link.SLICE_NAME].pending).toBeNull(),
+    );
+    const win = Session.Panel.selectActiveWindow(store.getState());
+    expect(win?.state.selected).toBe(next.key);
+    expect(win?.state.flashing).toBeUndefined();
   });
 
   it("should bring the window back when it is minimized", async () => {

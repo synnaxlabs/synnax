@@ -20,28 +20,13 @@ const OPEN_MARGIN = 0.35;
 const TOLERANCE = 0.02;
 
 /**
- * Whether a value in the band is not as it should be. A band with no color says nothing
- * about its values.
- */
-export const isOffNominal = ({ normal, color: c }: color.Band): boolean =>
-  !normal && color.opacity(c) > 0;
-
-/**
- * Whether the lowest band has no low end. An off-nominal band under a normal one is a
- * low limit, so it holds every value below that limit.
- * @param bands - The bands, in ascending order of threshold.
- */
-export const isOpenBelow = (bands: color.Band[]): boolean =>
-  bands.length > 0 && isOffNominal(bands[0]) && bands.some(({ normal }) => normal);
-
-/**
  * Picks the values at the ends of a strip from its bands alone, so the strip does not
  * move as its value does. A strip with no low limit and no threshold below 0 starts at
  * 0. Any other strip reaches past its first and last limits.
  * @param bands - The bands, in ascending order of threshold.
  */
 export const extent = (bands: color.Band[]): bounds.Bounds => {
-  const isOpen = isOpenBelow(bands);
+  const isOpen = color.isOpenBelow(bands);
   const first = bands.at(isOpen ? 1 : 0)?.threshold ?? 0;
   const last = bands.at(-1)?.threshold ?? 0;
   if (!isOpen && first >= 0) return { lower: 0, upper: last + MARGIN * (last || 1) };
@@ -76,7 +61,7 @@ export interface Zone extends bounds.Bounds {
  */
 export const zones = (bands: color.Band[]): Zone[] => {
   const ends = extent(bands);
-  const isOpen = isOpenBelow(bands);
+  const isOpen = color.isOpenBelow(bands);
   return bands.map((band, i) => {
     const next = bands.at(i + 1);
     return {
@@ -94,7 +79,7 @@ export const zones = (bands: color.Band[]): Zone[] => {
  */
 export const nominalZones = (bands: color.Band[]): bounds.Bounds[] => {
   const all = zones(bands);
-  const nominal = all.filter(({ band }) => !isOffNominal(band));
+  const nominal = all.filter(({ band }) => !color.isOffNominal(band));
   const first = all.at(0)?.lower ?? 1;
   return first > 0 ? [{ lower: 0, upper: first }, ...nominal] : nominal;
 };

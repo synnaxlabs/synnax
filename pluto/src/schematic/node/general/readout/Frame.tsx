@@ -15,9 +15,12 @@ import { Grid } from "@/schematic/node/common/grid";
 import { Shell } from "@/schematic/node/common/shell";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import type { text } from "@/text/aether";
 
 /** The props of each kind of content: a number, text, and the name of an entry. */
 export interface KindProps extends NodeProps<schematic.ReadoutNodeConfig> {
+  /** How the content draws. Its color is absent when the theme picks it. */
+  look: text.Look;
   /** Set while the data type of the channel loads, which leaves the box empty. */
   loading: boolean;
   /** Set when the data type of the channel cannot be read. */
@@ -30,7 +33,13 @@ export interface FrameProps
   extends
     Pick<
       KindProps,
-      "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
+      | "nodeKey"
+      | "name"
+      | "onNameChange"
+      | "onConfigChange"
+      | "selected"
+      | "config"
+      | "look"
     >,
     Pick<Shell.ShellProps, "deleted">,
     Pick<
@@ -57,6 +66,7 @@ export interface FrameProps
 
 /** Frame is what every kind of content shares: the label, the badges, and the box. */
 export const Frame = ({
+  look,
   width,
   minWidth,
   names,
@@ -75,7 +85,7 @@ export const Frame = ({
   const {
     nodeKey,
     onConfigChange,
-    config: { channel, level, inlineSize, orientation },
+    config: { channel, inlineSize, orientation },
     deleted = false,
   } = rest;
   const reading = useRef<HTMLDivElement>(null);
@@ -98,7 +108,7 @@ export const Frame = ({
       unreadable={unreadable && !deleted ? [channel] : []}
     >
       <Primitive.Readout
-        level={level}
+        look={look}
         orientation={orientation}
         width={width}
         minWidth={minWidth}

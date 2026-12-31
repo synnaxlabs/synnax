@@ -65,6 +65,8 @@ type repairer struct {
 	files map[uint64]channel.Key
 	// fresh is the least alignment number that the repair gave a rebuilt pointer.
 	fresh uint64
+	// unitless holds each segment that the repair gave telem.UnknownUnit.
+	unitless []uint64
 	// aside holds the unrecovered segments whose files an earlier repair set aside,
 	// such as one that a crash stopped before its commit point.
 	aside set.Set[uint64]

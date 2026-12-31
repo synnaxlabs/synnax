@@ -34,14 +34,15 @@ export interface UseReturn {
 
 /** Returns the states of an enumeration: its entries, with their colors resolved. */
 export const use = (key: enumeration.Key | undefined): UseReturn => {
-  const resolve = Color.useResolve();
   const { data, variant } = Enumeration.useResult(key == null ? null : { key });
-  const states = (data?.entries ?? []).map(({ key, name, value, abnormal, color }) => ({
+  const entries = data?.entries ?? [];
+  const colors = Color.useValues(entries.map((e) => e.color));
+  const states = entries.map(({ key, name, value, abnormal }, i) => ({
     key,
     name,
     value,
     abnormal,
-    color: color == null ? undefined : resolve(color),
+    color: colors[i],
   }));
   return { states, loading: variant === "loading" };
 };

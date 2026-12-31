@@ -620,62 +620,6 @@ SugaredAPI::GetReadTotalSampPerChanAcquired(TaskHandle taskHandle, uInt64 *data)
     return process_error(dmx->GetReadTotalSampPerChanAcquired(taskHandle, data));
 }
 
-x::errors::Error SugaredAPI::CreateLinScale(
-    const char scaleName[],
-    float64 slope,
-    float64 yIntercept,
-    int32 preScaledUnits,
-    const char customScaleName[]
-) {
-    return process_error(dmx->CreateLinScale(
-        scaleName,
-        slope,
-        yIntercept,
-        preScaledUnits,
-        customScaleName
-    ));
-}
-
-x::errors::Error SugaredAPI::CreateMapScale(
-    const char scaleName[],
-    float64 prescaledMin,
-    float64 prescaledMax,
-    float64 scaledMin,
-    float64 scaledMax,
-    int32 preScaledUnits,
-    const char customScaleName[]
-) {
-    return process_error(dmx->CreateMapScale(
-        scaleName,
-        prescaledMin,
-        prescaledMax,
-        scaledMin,
-        scaledMax,
-        preScaledUnits,
-        customScaleName
-    ));
-}
-
-x::errors::Error SugaredAPI::CreateTableScale(
-    const char scaleName[],
-    const float64 prescaledVals[],
-    uInt32 numPrescaledVals,
-    const float64 scaledVals[],
-    uInt32 numScaledVals,
-    int32 preScaledUnits,
-    const char customScaleName[]
-) {
-    return process_error(dmx->CreateTableScale(
-        scaleName,
-        prescaledVals,
-        numPrescaledVals,
-        scaledVals,
-        numScaledVals,
-        preScaledUnits,
-        customScaleName
-    ));
-}
-
 x::errors::Error SugaredAPI::CreateAIVoltageChan(
     TaskHandle task,
     const char physicalChannel[],
@@ -754,26 +698,6 @@ x::errors::Error SugaredAPI::CreateAOVoltageChan(
         minVal,
         maxVal,
         units,
-        customScaleName
-    ));
-}
-
-x::errors::Error SugaredAPI::CreatePolynomialScale(
-    const char scaleName[],
-    const float64 forwardCoeffs[],
-    uInt32 numForwardCoeffs,
-    const float64 reverseCoeffs[],
-    uInt32 numReverseCoeffs,
-    int32 preScaledUnits,
-    const char customScaleName[]
-) {
-    return process_error(dmx->CreatePolynomialScale(
-        scaleName,
-        forwardCoeffs,
-        numForwardCoeffs,
-        reverseCoeffs,
-        numReverseCoeffs,
-        preScaledUnits,
         customScaleName
     ));
 }

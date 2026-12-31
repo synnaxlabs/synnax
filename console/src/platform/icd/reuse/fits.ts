@@ -59,8 +59,6 @@ export const isReusable = (shape: json.Shape, fields: icd.JSONField[]): boolean 
   );
 };
 
-const NO_STORED: ReadonlySet<icd.MessageKey> = new Set();
-
 /**
  * @returns the held messages that a topic picked whole can send for shape: those of the
  * ICD that fits it best, else of each ICD that ties for it, best first in each ICD. A
@@ -74,13 +72,12 @@ export const findWhole = (
 ): Fits => {
   // A target sends one shape, so its message needs no rule that tells shapes apart.
   const sent = { ...shapeOf(shape), present: undefined };
-  const source = { shapes: [sent], stored: NO_STORED };
-  const { reading, candidates } = find(source, icds, home);
+  const { reading, candidates } = find([sent], icds, home);
   const keys = reading == null ? candidates.map(({ icd: k }) => k) : [reading.icd];
   const options = icds
     .filter(({ key }) => keys.includes(key))
     .flatMap(({ key, name, messages }) =>
-      fitsOf(sent, messages, NO_STORED)
+      fitsOf(sent, messages)
         .filter(({ missing }) => missing.length === 0 || editable(key))
         .map((fit) => ({ icd: key, name, fit })),
     );
@@ -106,9 +103,6 @@ export const chosenOf = (
   choice === null
     ? undefined
     : (options.find(({ fit }) => fit.message.key === choice) ?? best);
-
-/** The note on a shape while a search for the ICDs of its stored messages runs. */
-export const SEARCHING = "Finding messages";
 
 /** @returns a note on a shape that n messages fit equally, when two or more do. */
 export const fitsNote = (n: number): string | undefined =>

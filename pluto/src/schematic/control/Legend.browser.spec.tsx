@@ -9,7 +9,7 @@
 
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { color } from "@synnaxlabs/x";
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, within } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -263,7 +263,8 @@ describe("schematic/control/Legend", () => {
     await control.hold({ ...PURGE, channel: 1 });
     const name = lines()[0].querySelector<HTMLElement>(".pluto-control-legend__name");
     await click(name);
-    const hex = await findByRole("textbox", { name: /hex/i });
+    const picker = await findByRole("dialog", { name: "Color picker" });
+    const hex = await within(picker).findByRole("textbox", { name: /hex/i });
     await act(async () => {
       fireEvent.change(hex, { target: { value: "00FF00" } });
       fireEvent.blur(hex);

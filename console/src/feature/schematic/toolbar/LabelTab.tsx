@@ -12,8 +12,8 @@ import type { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { Schematic } from "@synnaxlabs/pluto";
-import type { text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { LineLabelSection, linesOf } from "@/feature/schematic/toolbar/LineSections";
@@ -43,6 +43,10 @@ const labelsOf = (
 const canHide = (cfg?: Schematic.ElementConfig): boolean =>
   cfg?.variant !== "button" && cfg?.variant !== "off_page_reference";
 
+// The size of a button sets the text of its label.
+const takesTextStyle = (cfg?: Schematic.ElementConfig): boolean =>
+  cfg?.variant !== "button";
+
 /** @returns whether the Label tab has a field for any of the configs. */
 export const hasLabel = (configs: Map<string, Schematic.ElementConfig>): boolean =>
   labelsOf(configs).size > 0 || linesOf(configs).size > 0;
@@ -53,6 +57,8 @@ export const hasLabel = (configs: Map<string, Schematic.ElementConfig>): boolean
  * name and the label text of a symbol stay its own.
  */
 export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
+  const { colors } = Theming.use();
+  const pageLabelFallback = Schematic.Node.OffPageReference.useLabelFallback();
   const handleChange = useChange();
   const labels = labelsOf(configs);
   const common = <K extends keyof Label>(key: K): Label[K] | undefined =>
@@ -69,6 +75,20 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
       key === "hidden" && !canHide(base)
         ? base
         : { ...base, label: { ...base.label, [key]: value } },
+    );
+  const styled = [...configs.values()]
+    .filter(isLabeled)
+    .filter(takesTextStyle)
+    .map((config) => ({
+      ...config.label,
+      fallback:
+        config.variant === "off_page_reference"
+          ? pageLabelFallback(config)
+          : colors.text,
+    }));
+  const handleText = (edit: MultiEdit.EditText): void =>
+    update((base) =>
+      takesTextStyle(base) ? { ...base, label: edit(base.label) } : base,
     );
   const lines = linesOf(configs);
   const hideable = [...labels.keys()].find((key) => canHide(configs.get(key)));
@@ -98,12 +118,9 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
               dragScale={Schematic.Node.Label.WRAP_WIDTH_DRAG_SCALE}
             />
           </Input.Item>
-          <Input.Item label="Size">
-            <Select.Text.Level
-              value={common("level")}
-              onChange={(v: text.Level) => handleLabel("level", v)}
-            />
-          </Input.Item>
+          {styled.length > 0 && (
+            <MultiEdit.TextFields values={styled} onChange={handleText} />
+          )}
           <Input.Item label="Alignment">
             <Select.Flex.Alignment
               value={common("align")}

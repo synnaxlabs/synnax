@@ -19,6 +19,7 @@ import (
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -108,6 +109,9 @@ func styled(key string) table.Cell {
 	c := cell(key, textCfg("Pressure"))
 	c.FillColor = red
 	c.Borders.Bottom = &table.Line{Style: table.LineStyleSolid, Width: 2, Color: red}
+	c.Align = &spatial.LocationXY{
+		X: spatial.XCenterLocationRight, Y: spatial.YCenterLocationTop,
+	}
 	return c
 }
 
@@ -162,7 +166,7 @@ var _ = Describe("Reducer", func() {
 			Expect(configOf(out, "e")).To(Equal(textCfg("E")))
 		})
 
-		It("Should give each replica of a template its fill and borders", func() {
+		It("Should give each replica of a template its format", func() {
 			out := MustSucceed(
 				table.Reduce(create2x2(), table.NewAddRowAction(table.AddRowPayload{
 					Index: 2, Key: "r2", Size: 40, CellTemplate: styled("t"),
@@ -514,7 +518,7 @@ var _ = Describe("Reducer", func() {
 			Expect(allKeys(out)).To(HaveLen(4))
 		})
 
-		It("Should keep the fill and borders of the cell", func() {
+		It("Should keep the format of the cell", func() {
 			state := create2x2()
 			state.Rows[0].Cells[0] = styled("a")
 			out := MustSucceed(table.Reduce(state, table.NewSetCellAction(
@@ -605,7 +609,7 @@ var _ = Describe("Reducer", func() {
 			},
 		)
 
-		It("Should keep the fill and borders of a cell that stays", func() {
+		It("Should keep the format of a cell that stays", func() {
 			state := create3x3()
 			state.Rows[0].Cells[1] = styled("b")
 			out := MustSucceed(table.Reduce(state, table.NewEraseCellsAction(
@@ -686,6 +690,17 @@ var _ = Describe("Path actions", func() {
 			))
 			Expect(cellOf(next, "t-0000").Borders.Bottom.Width).To(Equal(uint8(4)))
 			Expect(cellOf(next, "t-0001").Borders.Bottom.Width).To(Equal(uint8(2)))
+		})
+
+		It("Should set one axis of the alignment and keep the other", func() {
+			state := create2x2()
+			state.Rows[0].Cells[0] = styled("a")
+			next := MustSucceed(
+				table.Reduce(state, set(cellPath("align", "x"), "left")),
+			)
+			Expect(cellOf(next, "a").Align).To(Equal(&spatial.LocationXY{
+				X: spatial.XCenterLocationLeft, Y: spatial.YCenterLocationTop,
+			}))
 		})
 
 		It("Should set the gridlines", func() {
@@ -796,6 +811,16 @@ var _ = Describe("Path actions", func() {
 			)))
 			Expect(cellOf(next, "a").FillColor).To(BeNil())
 			Expect(cellOf(next, "a").Borders).To(Equal(styled("a").Borders))
+		})
+
+		It("Should remove the alignment of a cell and keep its fill", func() {
+			state := create2x2()
+			state.Rows[0].Cells[0] = styled("a")
+			next := MustSucceed(table.Reduce(state, table.NewRemoveAction(
+				table.RemovePayload{Path: cellPath(), Key: "align"},
+			)))
+			Expect(cellOf(next, "a").Align).To(BeNil())
+			Expect(cellOf(next, "a").FillColor).To(Equal(styled("a").FillColor))
 		})
 
 		It("Should remove one line of a cell and keep the others", func() {

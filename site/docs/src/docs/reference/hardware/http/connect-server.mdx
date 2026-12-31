@@ -68,7 +68,7 @@ result of each health check.
 from synnax import http, tls
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("http")
+rack = client.racks.retrieve_embedded("http")
 server = client.http.servers.create(
     http.server.Server(
         name="Weather station",
@@ -84,7 +84,7 @@ server = client.http.servers.create(
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("http");
 const server = await client.http.servers.create({
   name: "Weather station",
   rack: rack.key,

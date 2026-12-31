@@ -13,12 +13,15 @@ import (
 	"context"
 	"encoding/json/v2"
 	"math/rand/v2"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -29,16 +32,20 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctask "github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -254,6 +261,67 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Replaced devices", func() {
+		var next device.Device
+		BeforeEach(func(ctx SpecContext) {
+			next = device.Device{
+				Rack:       dev.Rack,
+				Name:       "New " + uuid.New().String(),
+				Serial:     rand.Uint32(),
+				Connection: device.ConnectionUSB,
+				Model:      dev.Model,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Devices.NewWriter(tx).Create(ctx, &next)
+			})).To(Succeed())
+		})
+		replace := func(ctx context.Context) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Devices.NewWriter(tx).Replace(ctx, dev.Key, next.Key)
+			})
+		}
+		hash := func(ctx context.Context, key task.Key) string {
+			GinkgoHelper()
+			var t svctask.Task
+			Expect(tasks.NewRetrieve().
+				Where(svctask.MatchKeys(key)).
+				Entry(&t).
+				Exec(ctx, db)).To(Succeed())
+			Expect(t.ConfigHash).ToNot(BeEmpty())
+			return t.ConfigHash
+		}
+
+		DescribeTable("Should change the config hash of a task only with the hardware "+
+			"of its device",
+			func(ctx SpecContext, store func() config.Store) {
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": dev.Key,
+				}))
+				before := hash(ctx, key)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Devices.NewWriter(tx).Apply(ctx, dev.Key,
+						device.NewSetAction(device.SetPayload{
+							Path:  []string{"name"},
+							Value: "Renamed " + uuid.New().String(),
+						}))
+				})).To(Succeed())
+				Expect(hash(ctx, key)).To(Equal(before))
+				Expect(replace(ctx)).To(Succeed())
+				Expect(hash(ctx, key)).ToNot(Equal(before))
+			},
+			Entry("read", func() config.Store { return svc.Read }),
+			Entry("write", func() config.Store { return svc.Write }),
+		)
+
+		It("Should refuse a replacement that a task uses", func(ctx SpecContext) {
+			MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": next.Key,
+			}))
+			_, restricted := errors.AsType[gorp.RestrictError](replace(ctx))
+			Expect(restricted).To(BeTrue())
+		})
+	})
+
 	Describe("Stores", func() {
 		It("Should expose one store per LabJack task type", func() {
 			stores := svc.Stores()
@@ -295,6 +363,43 @@ var _ = Describe("Service", func() {
 			return store.Slots(ctx, db, key)
 		}
 
+		DescribeTable("Should take only a float for an input with a scale",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				variant, port string,
+			) {
+				found := MustSucceed(slots(ctx, store(), stand, map[string]any{
+					"type": variant, "key": "a", "port": port,
+					"scale": MustSucceed(scaletestutil.Create(ctx, db, scales, "V")),
+				}))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.Float64T))
+				Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
+				Expect(found[0].Converts).To(BeFalse())
+			},
+			Entry("analog input", func() config.Store { return svc.Read },
+				"analog", "AIN0"),
+			Entry("thermocouple", func() config.Store { return svc.Read },
+				"thermocouple", "AIN0"),
+		)
+
+		It(
+			"Should make float64 channels for an output with a scale, and take any number",
+			func(ctx SpecContext) {
+				found := MustSucceed(slots(ctx, svc.Write, stand, map[string]any{
+					"type": "analog", "key": "a", "port": "DAC0",
+					"scale": MustSucceed(scaletestutil.Create(ctx, db, scales, "V")),
+				}))
+				Expect(found).To(HaveLen(2))
+				for _, s := range found {
+					Expect(s.DataType).To(Equal(telem.Float64T))
+					Expect(s.Accepts).To(Equal(config.AnalogTypes()))
+					Expect(s.Misfit).To(Equal(config.MisfitKeep))
+				}
+			},
+		)
+
 		It("Should return the channel of each input, then its raw readings", func(
 			ctx SpecContext,
 		) {
@@ -311,22 +416,19 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(found).To(HaveLen(3))
-			Expect(found[0].Accepts).To(SatisfyAll(
-				ContainElements(telem.Float32T, telem.Int16T),
-				Not(ContainElement(telem.Uint8T)),
-			))
+			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
 			Expect(found[2].Accepts).
 				To(ContainElements(telem.Uint8T, telem.Float32T, telem.Int16T))
 			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
-					Name:      "stand_AIN0",
-					Entry:     "AIN0",
-					DataType:  telem.Float32T,
-					Converts:  true,
-					Path:      []string{"channels", "a", "channel"},
-					Position:  []string{"channels", "0", "channel"},
-					Exclusive: true,
+					Name:         "stand_AIN0",
+					Entry:        "AIN0",
+					DataType:     telem.Float32T,
+					Path:         []string{"channels", "a", "channel"},
+					Position:     []string{"channels", "0", "channel"},
+					NamePosition: []string{"channels", "0", "name"},
+					Exclusive:    true,
 				},
 				{
 					Entry:     "the raw reading of AIN0",
@@ -336,15 +438,16 @@ var _ = Describe("Service", func() {
 					RawOf:     true,
 				},
 				{
-					Name:      "valve",
-					Entry:     "DIO4",
-					DataType:  telem.Uint8T,
-					Converts:  true,
-					Path:      []string{"channels", "b", "channel"},
-					Position:  []string{"channels", "1", "channel"},
-					Channel:   ch,
-					Disabled:  true,
-					Exclusive: true,
+					Name:         "valve",
+					Entry:        "DIO4",
+					DataType:     telem.Uint8T,
+					Converts:     true,
+					Path:         []string{"channels", "b", "channel"},
+					Position:     []string{"channels", "1", "channel"},
+					NamePosition: []string{"channels", "1", "name"},
+					Channel:      ch,
+					Disabled:     true,
+					Exclusive:    true,
 				},
 			}))
 		})
@@ -387,9 +490,12 @@ var _ = Describe("Service", func() {
 				To(Equal([]string{"stand_DIO4_cmd", "stand_DIO4_state", "heat", "heat_now"}))
 			Expect(found[0].Path).To(Equal([]string{"channels", "a", "cmd_channel"}))
 			Expect(found[1].Path).To(Equal([]string{"channels", "a", "state_channel"}))
+			Expect(found[0].NamePosition).
+				To(Equal([]string{"channels", "0", "cmd_channel_name"}))
+			Expect(found[1].NamePosition).
+				To(Equal([]string{"channels", "0", "state_channel_name"}))
 			Expect(found[1].Entry).To(Equal("DIO4"))
-			Expect(found[0].Exclusive).To(BeFalse())
-			Expect(found[1].Exclusive).To(BeTrue())
+			Expect(found).To(HaveEach(HaveField("Exclusive", BeTrue())))
 			Expect(found[0].DataType).To(Equal(telem.Uint8T))
 			Expect(found[2].DataType).To(Equal(telem.Float32T))
 		})
@@ -633,6 +739,49 @@ var _ = Describe("Service", func() {
 			},
 			Entry("a v2 export", v2.Version),
 			Entry("a current export", versions.Latest),
+		)
+
+		DescribeTable("Should import the outputs that share a command", func(
+			ctx SpecContext, version imex.Version, disabled bool, reports int,
+		) {
+			channels := MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 3),
+			)
+			output := func(kind, port string, state channel.Key) map[string]any {
+				return map[string]any{
+					"type": kind, "key": port, "port": port,
+					"cmd_channel": channels[0], "state_channel": state,
+				}
+			}
+			decoded := MustSucceed(svc.Write.Decode(ctx, version, msgpack.EncodedJSON{
+				"channels": []any{
+					output("analog", "DAC0", channels[1]),
+					output("digital", "DIO4", channels[2]),
+				},
+			}))
+			name := "Valves " + uuid.New().String()
+			var out msgpack.EncodedJSON
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				out, err = decoded.Import(ctx, tx, name, imex.ImportOptions{
+					Allows: func(access.Action, resource.ID) bool { return true },
+				})
+				return err
+			})).To(Succeed())
+			Expect(out["channels"]).To(HaveExactElements(
+				HaveKeyWithValue("disabled", disabled),
+				HaveKeyWithValue("disabled", false),
+			))
+			var all []status.Status[any]
+			Expect(
+				statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db),
+			).To(Succeed())
+			Expect(lo.Filter(all, func(s status.Status[any], _ int) bool {
+				return s.Name == name &&
+					strings.Contains(s.Description, "disabled: DAC0.")
+			})).To(HaveLen(reports))
+		},
+			Entry("from v0.62", v3.Version, true, 1),
+			Entry("from this version", versions.Latest, false, 0),
 		)
 
 		DescribeTable(
@@ -1063,6 +1212,12 @@ var _ = Describe("Service", func() {
 			"sample_rate: must be greater than 0",
 		),
 		Entry("zero stream rate", 10.0, 0.0, "stream_rate: must be greater than 0"),
+		Entry(
+			"stream rate above the sample rate",
+			2.0,
+			5.0,
+			"stream_rate: must be less than or equal to the sample rate",
+		),
 		Entry(
 			"negative stream rate",
 			10.0,

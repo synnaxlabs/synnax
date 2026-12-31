@@ -9,6 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { color, DataType, deep, id } from "@synnaxlabs/x";
 import { fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -22,6 +23,9 @@ const path = deep.path<schematic.PipeEdgeConfig>();
 const { pipe: PIPE } = Edge.REGISTRY;
 
 const CONFIG = PIPE.defaultConfig();
+
+const RED = color.construct("#ff0000");
+const LIGHT = theme.themeZ.parse(theme.SYNNAX_LIGHT);
 
 const renderPipeForm = (config: schematic.PipeEdgeConfig, tab?: Properties.TabKey) =>
   renderForm(<PIPE.Form tab={tab} />, config, PIPE.configZ);
@@ -189,11 +193,24 @@ describe("Segmented form", () => {
     await waitFor(() => expect(value(path.label.text)).toBe("N2"));
   });
 
-  it("should set the size of the label", async () => {
-    const { getByText, value } = renderPipeForm(CONFIG, "label");
-    fireEvent.click(getByText("L"));
-    await waitFor(() => expect(value(path.label.level)).toBe("h3"));
-  });
+  it.each([
+    { variant: "pipe", drawn: "in the color of the line", shown: RED },
+    { variant: "vacuum", drawn: "in gray", shown: LIGHT.colors.gray.l10 },
+  ] as const)(
+    "should show Auto $drawn for the label of a colored $variant line",
+    ({ variant, shown }) => {
+      const spec = Edge.resolveSpec(variant);
+      const { container } = renderForm(
+        <spec.Form tab="label" />,
+        { ...spec.defaultConfig(), strokeColor: { type: "fixed", value: RED } },
+        spec.configZ,
+      );
+      const swatch = container.querySelector<HTMLElement>(".lyra-color-swatch");
+      expect(swatch?.style.getPropertyValue("--pluto-swatch-color")).toBe(
+        color.cssString(shown),
+      );
+    },
+  );
 
   it("should show an automatic path with no reset", () => {
     const { getByText, queryByText } = renderPipeForm(CONFIG, "arrange");

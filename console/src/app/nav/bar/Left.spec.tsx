@@ -51,7 +51,8 @@ describe("app/nav/bar/Left", () => {
   });
 
   describe("keys", () => {
-    const pressR = () => fireEvent.keyDown(document.body, { key: "r", code: "KeyR" });
+    const pressR = () =>
+      fireEvent.keyDown(document.body, { key: "®", code: "KeyR", altKey: true });
 
     it("should open a toolbar on its key", async () => {
       const { container, store } = await renderBar(<Bar.Left />, withActiveProject());

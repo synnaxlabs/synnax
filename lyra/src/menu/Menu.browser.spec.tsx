@@ -536,7 +536,7 @@ describe("Menu", () => {
 
       it("should run a create option of a selection in a submenu", async () => {
         const { onCreate, getByText } = await openSub("Labels");
-        await userEvent.click(getByText("New label"));
+        await userEvent.click(getByText("Create label"));
         await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
         expect(onCreate).toHaveBeenCalledExactlyOnceWith("");
       });

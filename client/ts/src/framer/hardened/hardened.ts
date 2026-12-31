@@ -38,7 +38,6 @@ import type {
   Streamer,
   StreamerConfig,
   StreamerUpdateOptions,
-  StreamOpener,
 } from "@/framer/streamer";
 
 type NormalizedStreamerConfig = Extract<StreamerConfig, { channels: unknown }>;
@@ -49,6 +48,11 @@ const normalizeConfig = (config: StreamerConfig): NormalizedStreamerConfig =>
   typeof config === "object" && !Array.isArray(config) && "channels" in config
     ? { ...config }
     : { channels: config };
+
+/** Opens a stream of a {@link HardenedStreamer} with the channels that it has now. */
+export type HardenedStreamOpener = (
+  config: NormalizedStreamerConfig,
+) => Promise<Streamer>;
 
 /** Options for {@link HardenedStreamer}. */
 export interface HardenedStreamerOptions {
@@ -82,7 +86,7 @@ export class HardenedStreamer implements Streamer {
 
   private current: Streamer | null = null;
   private readonly breaker: breaker.Breaker;
-  private readonly opener: StreamOpener;
+  private readonly opener: HardenedStreamOpener;
   private readonly config: NormalizedStreamerConfig;
   private readonly onReopen?: () => void;
   private readonly onDrop?: (error: Error) => void;
@@ -100,7 +104,7 @@ export class HardenedStreamer implements Streamer {
   private refusal: Error | null = null;
 
   constructor(
-    opener: StreamOpener,
+    opener: HardenedStreamOpener,
     config: StreamerConfig,
     {
       breaker: breakerConfig = {},
@@ -143,7 +147,7 @@ export class HardenedStreamer implements Streamer {
    * @returns A promise that resolves to a new hardened streamer
    */
   static async open(
-    opener: StreamOpener,
+    opener: HardenedStreamOpener,
     config: StreamerConfig,
     options?: HardenedStreamerOptions,
   ): Promise<HardenedStreamer> {

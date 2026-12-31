@@ -29,6 +29,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Channel } from "@/feature/channel";
 import { createVirtualChannel, waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Panel } from "@/platform/panel";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import {
@@ -216,6 +217,59 @@ describe("Channel.ContextMenu", () => {
       );
       expect(await screen.findByText("Edit items")).toBeTruthy();
       expect(screen.queryByText("Move to folder")).toBeNull();
+    });
+  });
+
+  describe("Move to Global and to the open project", () => {
+    const projectsOf = async (channels: channel.Channel[]) =>
+      (await client.channels.retrieve(channels.map(({ key }) => key))).map(
+        ({ project: key }) => key,
+      );
+
+    const renderMenu = async (channels: channel.Channel[]) =>
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={channels.map(({ key }) => key)} />,
+        { client },
+      );
+
+    it("should move every channel out of its project to Global", async () => {
+      const projectKey = await createPanelProject(client);
+      const channels = [
+        await createVirtualChannel(client, projectKey),
+        await createVirtualChannel(client, projectKey),
+      ];
+      await renderMenu(channels);
+      fireEvent.click(await screen.findByText("Move to Global"));
+      await waitFor(async () =>
+        expect(await projectsOf(channels)).toEqual([undefined, undefined]),
+      );
+    });
+
+    it("should move every global channel to the open project", async () => {
+      const channels = [
+        await createVirtualChannel(client),
+        await createVirtualChannel(client),
+      ];
+      const { store } = await renderMenu(channels);
+      const open = await selectTestProject(store, client);
+      const { name } = await client.projects.retrieve(open);
+      fireEvent.click(await screen.findByText(`Move to ${name}`));
+      await waitFor(async () =>
+        expect(await projectsOf(channels)).toEqual([open, open]),
+      );
+    });
+
+    it("should leave the move out for channels of a project and of Global", async () => {
+      const { store } = await renderMenu([
+        await createVirtualChannel(client),
+        await createVirtualChannel(client, await createPanelProject(client)),
+      ]);
+      const open = await selectTestProject(store, client);
+      const { name } = await client.projects.retrieve(open);
+      // The same permission shows both items.
+      await screen.findByText("Move to folder");
+      expect(screen.queryByText("Move to Global")).toBeNull();
+      expect(screen.queryByText(`Move to ${name}`)).toBeNull();
     });
   });
 
@@ -506,7 +560,7 @@ describe("Channel.ContextMenu", () => {
         { client },
       );
       fireEvent.click(await screen.findByText("Download data"));
-      expect(await screen.findByText("Download data for 2 channels")).toBeTruthy();
+      await findDownloadDialog();
       expect(await screen.findByText("2 selected")).toBeTruthy();
     });
   });

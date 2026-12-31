@@ -253,7 +253,7 @@ type filterInfo struct {
 	// Guard holds. It is set only when IsSlice.
 	Elems string
 	// IsArrayValue is true when the field is a required fixed-size array. Elems then
-	// slices a local copy, since a union's Base() returns an unaddressable value.
+	// slices a local copy, since a union's Base() returns a value with no address.
 	IsArrayValue bool
 	// Guard is the condition, joined by &&, that e holds the field. It is empty when
 	// every entry holds it.
@@ -366,6 +366,9 @@ type retrieveInfo struct {
 	Sibling *siblingInfo
 	// Place is the sibling index of a record whose name is @index sibling, or nil.
 	Place *siblingPlace
+	// HandlePlace is the sibling index of a record whose handle is @index sibling, or
+	// nil.
+	HandlePlace *siblingPlace
 }
 
 // entryForm renders the entry type that a table of records of a Go type holds: a
@@ -415,7 +418,7 @@ func (r retrieveInfo) HasSearch() bool { return len(r.Search) > 0 }
 // Used by the template to gate the indexes struct.
 func (r retrieveInfo) HasIndexes() bool {
 	return len(r.Indexes) > 0 || len(r.Refs) > 0 || len(r.NestedRefs) > 0 ||
-		r.HasSearch() || r.Sibling != nil || r.Place != nil
+		r.HasSearch() || r.Sibling != nil || r.Place != nil || r.HandlePlace != nil
 }
 
 // HasRefs reports whether the type holds any reference.
@@ -624,15 +627,23 @@ func extractInfos(
 				imps,
 				aliasOverrides,
 			)
-			if info.Place, err = placeOf(
-				typ,
-				info.TableName,
-				groups,
-				ctx,
-				table,
-				imps,
-				aliasOverrides,
-			); err != nil {
+			place := func(field string) (*siblingPlace, error) {
+				return placeOf(
+					typ,
+					field,
+					info.TableName,
+					groups,
+					r,
+					ctx,
+					table,
+					imps,
+					aliasOverrides,
+				)
+			}
+			if info.Place, err = place(nameField); err != nil {
+				return nil, nil, err
+			}
+			if info.HandlePlace, err = place(handleField); err != nil {
 				return nil, nil, err
 			}
 			infos = append(infos, *info)
@@ -1541,6 +1552,9 @@ type indexes struct {
 {{- with $ret.Place}}
 	sibling *gorp.UniqueIndex[{{$ret.KeyType}}, {{$ret.Entry}}, {{.Group}}Sibling]
 {{- end}}
+{{- with $ret.HandlePlace}}
+	handleSibling *gorp.UniqueIndex[{{$ret.KeyType}}, {{$ret.Entry}}, {{.Group}}Sibling]
+{{- end}}
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -1724,6 +1738,9 @@ func newIndexes({{refParams $ret.Inputs}}) indexes {
 {{- with $ret.Place}}
 		sibling: {{.Group}}NewNameIndex({{if .Space}}{{printf "%q" .Space}}{{else}}tableName{{end}}, siblingOf),
 {{- end}}
+{{- with $ret.HandlePlace}}
+		handleSibling: {{.Group}}NewHandleIndex({{if .Space}}{{printf "%q" .Space}}{{else}}tableName{{end}}, handleSiblingOf),
+{{- end}}
 	}
 }
 {{- with $ret.Place}}
@@ -1732,23 +1749,7 @@ func newIndexes({{refParams $ret.Inputs}}) indexes {
 {{- if .Exempt}}, and false when e can
 // share its name{{end}}.
 func siblingOf({{$ret.Param}}) ({{.Group}}Sibling, bool) {
-{{- if .Exempt}}
-	if {{.Exempt}} {
-		return {{.Group}}Sibling{}, false
-	}
-{{- end}}
-	s := {{.Group}}Sibling{Name: e.{{.Name}}}
-{{- if .Parent}}
-	if e.{{.Parent}} != nil {
-		s.Parent = *e.{{.Parent}}
-	}
-{{- end}}
-{{- if .Project}}
-	if {{if .Parent}}e.{{.Parent}} == nil && {{end}}e.{{.Project}} != nil {
-		s.Project = *e.{{.Project}}
-	}
-{{- end}}
-	return s, true
+{{- template "place" .}}
 }
 
 // named returns table with the rule that keeps the names of its records unique.
@@ -1772,6 +1773,38 @@ func (i indexes) named(
 	}
 }
 {{- end}}
+{{- with $ret.HandlePlace}}
+
+// handleSiblingOf returns the place of the handle of e among the {{$ret.GoName}}
+// records
+{{- if .Exempt}}, and false
+// when e can share its handle{{end}}.
+func handleSiblingOf({{$ret.Param}}) ({{.Group}}Sibling, bool) {
+{{- template "place" .}}
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[{{$ret.KeyType}}, {{$ret.Entry}}],
+) {{.Group}}HandledTable[{{$ret.KeyType}}, {{$ret.Entry}}] {
+	return {{.Group}}HandledTable[{{$ret.KeyType}}, {{$ret.Entry}}]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func({{$ret.Param}}) string { return e.{{.Name}} },
+{{- if .IsUnion}}
+		SetHandle: func({{$ret.Param}}, handle {{.HandleType}}) {
+			base := e.Base()
+			base.Handle = handle
+			e.SetBase(base)
+		},
+{{- else}}
+		SetHandle: func({{$ret.Param}}, handle {{.HandleType}}) { e.{{.Handle}} = handle },
+{{- end}}
+	}
+}
+{{- end}}
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
@@ -1785,6 +1818,9 @@ func (i indexes) all() []gorp.Index[{{$ret.KeyType}}, {{$ret.Entry}}] {
 {{- end}}
 {{- if or $ret.Sibling $ret.Place}}
 		i.sibling,
+{{- end}}
+{{- if $ret.HandlePlace}}
+		i.handleSibling,
 {{- end}}
 	}
 }
@@ -2209,5 +2245,25 @@ func {{$root.FuncName}}({{refParams $root.Inputs}}) []gorp.Reference[{{$root.Key
 				{{.CheckBody -}}
 			},
 {{- end}}
-		}){{end}}`),
+		}){{end}}{{- define "place"}}
+
+{{- if .Exempt}}
+	if {{.Exempt}} {
+		return {{.Group}}Sibling{}, false
+	}
+{{- end}}
+	s := {{.Group}}Sibling{Name: {{if .Handle}}string(e.{{.Handle}}){{else}}e.{{.Name}}{{end}}}
+{{- if .Parent}}
+	if e.{{.Parent}} != nil {
+		s.Parent = *e.{{.Parent}}
+	}
+{{- end}}
+{{- if .Project}}
+	if {{if .Parent}}e.{{.Parent}} == nil && {{end}}e.{{.Project}} != nil {
+		s.Project = *e.{{.Project}}
+	}
+{{- end}}
+	return s, true
+{{- end}}
+`),
 )

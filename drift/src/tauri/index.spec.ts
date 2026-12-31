@@ -101,6 +101,20 @@ describe("TauriRuntime", () => {
       await runtime.create("child", { position: { x: 1500, y: 100 } });
       expect(created).toMatchObject({ x: 0, y: 0 });
     });
+
+    it("should raise a tiny size and maximum size to the minimum", async () => {
+      const runtime = new TauriRuntime();
+      await runtime.create("child", {
+        size: { width: 10, height: 400 },
+        maxSize: { width: 300, height: 20 },
+      });
+      expect(created).toMatchObject({
+        width: 250,
+        height: 400,
+        maxWidth: 300,
+        maxHeight: 250,
+      });
+    });
   });
 
   describe("set size and position", () => {

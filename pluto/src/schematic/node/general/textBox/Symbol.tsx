@@ -10,24 +10,31 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { ReactElement } from "react";
 
-import { Color } from "@/color";
 import { Grid } from "@/schematic/node/common/grid";
 import { TextBox } from "@/schematic/node/general/textBox/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Text } from "@/text";
 
 export const Symbol = ({
   nodeKey,
   onConfigChange,
-  config: { textColor, inlineSize, align, autoFitDisabled, level, value, orientation },
+  config: {
+    textStyle,
+    textColor,
+    inlineSize,
+    align,
+    autoFitDisabled,
+    value,
+    orientation,
+  },
 }: NodeProps<schematic.TextBoxNodeConfig>): ReactElement => {
-  const resolve = Color.useResolve();
+  const look = Text.useLook(textStyle, textColor);
   return (
     <TextBox
       className={Grid.DRAG_HANDLE_CLASS}
       onChange={(value) => onConfigChange({ value })}
       value={value}
-      level={level}
-      textColor={resolve(textColor)}
+      look={look}
       key={nodeKey}
       inlineSize={inlineSize}
       align={align}
@@ -40,9 +47,10 @@ export const Symbol = ({
 /** Renders the symbol in the symbol list, with its colors resolved for the theme. */
 export const Preview = ({
   label: _label,
+  textStyle,
   textColor,
   ...rest
 }: schematic.TextBoxNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
-  return <TextBox {...rest} textColor={resolve(textColor)} value="Text box" />;
+  const look = Text.useLook(textStyle, textColor);
+  return <TextBox {...rest} look={look} value="Text box" />;
 };

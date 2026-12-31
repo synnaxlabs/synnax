@@ -14,3 +14,18 @@
 .lyra-select__frame > .lyra-list__scroll {
     border-radius: inherit;
 }
+
+/* The divider sets pinned options and buttons apart from the list. A create button has
+   the same space above it as at its sides. A hint, or a footer that renders nothing,
+   has no divider. */
+.lyra-select__divider {
+    margin-block: 0.5rem;
+
+    &:has(+ .lyra-create-list-item) {
+        margin-bottom: 1rem;
+    }
+
+    &:not(:has(+ .lyra-btn)) {
+        display: none;
+    }
+}

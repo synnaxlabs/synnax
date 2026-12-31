@@ -87,20 +87,27 @@ export interface Tare extends z.infer<typeof tareZ> {}
 const channelSlotZSchema = z.object({
   /**
    * path is the path of the slot in the task, in the form of the path of a set action:
-   * a segment into a list names the key of the entry. The path of a validation error
-   * names the position of the entry instead.
+   * a segment into a list names the key of the entry, or its position when the entry
+   * has no key, such as a message of an ICD. The path of a validation error always
+   * names the position.
    */
   path: z
     .string()
     .array()
     .default(() => []),
   /**
-   * name is the name of the channel that the next deploy creates for the slot. Empty
-   * when the slot keeps its channel, or when the task skips it.
+   * name is the name of the channel that a deploy creates for the slot. A slot that the
+   * task skips has the name that it gets once it is enabled. Empty when the slot holds
+   * a channel, or when the name is not known yet.
    */
   name: z.string().default(""),
-  /** dataTypes are the data types that a channel of the slot may have. */
-  dataTypes: telem.dataTypeZ.array().default(() => []),
+  /**
+   * dataType is the data type of the channel of the slot after the next deploy. Absent
+   * when the slot then has no channel.
+   */
+  dataType: telem.dataTypeZ.optional(),
+  /** accepts holds the data types that a channel of the slot may have. */
+  accepts: telem.dataTypeZ.array().default(() => []),
 });
 type ChannelSlotZSchema = typeof channelSlotZSchema;
 export interface ChannelSlotZ extends ChannelSlotZSchema {}
@@ -318,14 +325,26 @@ export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
 export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
-const readConfigZSchema = persistConfigZ.extend({
-  sampleRate: z.number().gt(0).max(1000000000).default(10),
-  streamRate: z.number().min(0).max(1000000000).default(5),
-});
+const readConfigZSchema = persistConfigZ
+  .extend({
+    sampleRate: z.number().gt(0).max(1000000000).default(10),
+    streamRate: z.number().min(0).max(1000000000).default(5),
+  })
+  .check(zod.fitDefaults("streamRate", "sampleRate"));
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}
 export const readConfigZ: ReadConfigZ = readConfigZSchema;
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
+
+/**
+ * Adds an issue when streamRate is above sampleRate.
+ * The schema does not, since a stored value can break the rule.
+ */
+export const validateReadConfigStreamRate = zod.atMost(
+  "streamRate",
+  "sampleRate",
+  "Stream rate must be less than or equal to the sample rate",
+);
 
 export const resourceID = resource.createIDFactory<Key>("task");
 export const TYPE_RESOURCE_ID = resourceID("");

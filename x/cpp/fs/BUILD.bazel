@@ -12,6 +12,13 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "fs",
+    srcs = [
+        "fs.cpp",
+        "open.h",
+    ] + select({
+        "@platforms//os:windows": ["open_windows.cpp"],
+        "//conditions:default": ["open_posix.cpp"],
+    }),
     hdrs = ["fs.h"],
     visibility = ["//visibility:public"],
     deps = [

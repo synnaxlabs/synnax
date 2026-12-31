@@ -72,7 +72,7 @@ class StalenessConfig(BaseModel):
     """
 
     staleness_timeout: telem.TimeSpan = Field(
-        default=telem.TimeSpan(5000000000), ge=1000000000, le=9007199254740991
+        default=telem.TimeSpan(30000000000), ge=1000000000, le=9007199254740991
     )
 
 

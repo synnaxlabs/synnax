@@ -13,6 +13,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { suggestIdentifiers } from "@/feature/labjack/device/identifier";
 import {
   useChangeIdentifier,
+  useReplace,
   useRetrieveMultiple,
   useSave,
   useSuspended,
@@ -34,15 +35,6 @@ const useConfigurable = (key: labjack.device.Key): Device.Configurable => {
   };
 };
 
-/** Binds the configure form and menu items to the LabJack device table. */
-export const ADAPTER: Device.Adapter = {
-  make: MAKE,
-  resourceID: labjack.device.resourceID,
-  use: useConfigurable,
-  useSave,
-  useChangeIdentifier,
-};
-
 const ALL = {};
 
 const useFound = (): Device.Found[] | undefined =>
@@ -54,8 +46,20 @@ const useFound = (): Device.Found[] | undefined =>
     location: d.connection,
     configured: d.identifier !== "",
     connected: d.status?.details.connected === true,
+    fit: `${d.rack}/${d.model}`,
     status: d.status,
   }));
+
+/** Binds the configure form and menu items to the LabJack device table. */
+export const ADAPTER: Device.Adapter = {
+  make: MAKE,
+  resourceID: labjack.device.resourceID,
+  use: useConfigurable,
+  useSave,
+  useChangeIdentifier,
+  useFound,
+  useReplace,
+};
 
 const ListFound = ({ children }: Device.ListFoundProps) => children(useFound());
 

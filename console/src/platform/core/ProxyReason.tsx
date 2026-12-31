@@ -13,7 +13,7 @@ import type { ReactElement } from "react";
 import type { Session } from "@/session";
 
 export interface ProxyReasonProps {
-  /** The reason from `Session.Core.proxyReasonOf`. */
+  /** The reason from `Session.Core.useProxyReason`. */
   parts: Session.Core.TextPart[];
 }
 

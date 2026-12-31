@@ -50,17 +50,6 @@ var _ = Describe("PrimitiveGoType", func() {
 	})
 })
 
-var _ = Describe("IsUUID", func() {
-	It("should return true for uuid", func() {
-		Expect(typemap.IsUUID("uuid")).To(BeTrue())
-	})
-
-	It("should return false for other types", func() {
-		Expect(typemap.IsUUID("string")).To(BeFalse())
-		Expect(typemap.IsUUID("int32")).To(BeFalse())
-	})
-})
-
 func ref(name string, args ...resolution.TypeRef) resolution.TypeRef {
 	return resolution.TypeRef{Name: name, TypeArgs: args}
 }

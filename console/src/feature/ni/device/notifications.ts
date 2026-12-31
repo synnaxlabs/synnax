@@ -7,61 +7,28 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  ni,
-  NotFoundError,
-  type rack,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
-import { Status } from "@synnaxlabs/lyra/status";
-import { Synnax } from "@synnaxlabs/pluto";
+import { NotFoundError, type rack, type Synnax } from "@synnaxlabs/client";
 import { errors } from "@synnaxlabs/x";
-import { useEffect, useRef } from "react";
-import * as z from "zod";
 
-import { HARDWARE } from "@/feature/ni/device/hardware";
+import { ADAPTER, HARDWARE } from "@/feature/ni/device/hardware";
 import { SCAN_TYPE } from "@/feature/ni/task/types";
 import { Device } from "@/platform/device";
 import type { Notifications } from "@/platform/notifications";
 
-const detailsZ = z.object({ unconfiguredNIDevice: ni.device.keyZ });
+const { useListenForChanges, Notification } = Device.createFoundNotifications({
+  hardware: HARDWARE,
+  adapter: ADAPTER,
+  detailsKey: "unconfiguredNIDevice",
+  message: (model) => `${model} connected`,
+  onAdded: (client, handler) =>
+    client.ni.devices.onSet((d, origin, added) => {
+      if (origin !== "stream" || !added) return;
+      const { key, name } = d;
+      handler({ key, name, model: d.model, configured: d.identifier != null });
+    }),
+});
 
-/**
- * Notifies once for each unconfigured typed NI device that arrives on the change stream
- * and is new to the cache, such as a device that the Driver finds. A device written
- * while the stream is down arrives through a fetch and gives no notice.
- */
-export const useListenForChanges = (): void => {
-  const client = Synnax.use();
-  const addStatus = Status.useAdder();
-  const notified = useRef(new Set<ni.device.Key>());
-  useEffect(
-    () =>
-      client?.ni.devices.onSet((dev, origin, added) => {
-        if (
-          origin !== "stream" ||
-          !added ||
-          dev.identifier != null ||
-          notified.current.has(dev.key)
-        )
-          return;
-        notified.current.add(dev.key);
-        addStatus<typeof detailsZ>({
-          variant: "info",
-          name: dev.name,
-          message: `${dev.model} connected`,
-          details: { unconfiguredNIDevice: dev.key },
-        });
-      }),
-    [client, addStatus],
-  );
-};
-
-const Notification = Device.createConfigureNotification(
-  detailsZ,
-  (details) => details.unconfiguredNIDevice,
-  HARDWARE,
-);
+export { useListenForChanges };
 
 export const NOTIFICATIONS: Notifications.Notification[] = [Notification];
 
@@ -84,7 +51,7 @@ export const NOTIFICATION_RULE: Notifications.Rule = {
  * typed device table. */
 export const SCANNER = {
   scanType: SCAN_TYPE,
-  hasConfiguredDevice: async (client: Client, rack: rack.Key): Promise<boolean> =>
+  hasConfiguredDevice: async (client: Synnax, rack: rack.Key): Promise<boolean> =>
     (await client.ni.devices.retrieve({ where: { rack: { eq: rack } } })).some(
       ({ identifier }) => identifier != null,
     ),
