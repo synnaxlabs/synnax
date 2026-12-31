@@ -8,15 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type channel,
+  type access,
+  channel,
   framer,
+  type resource,
   schematic,
   SessionEndedError,
   ValidationError,
 } from "@synnaxlabs/client";
 import {
+  createEmptyRole,
   createSeverableProxy,
   createTestClient,
+  createTestUser,
   FAST_RETRY,
   isRetrieveOf,
   newStoredChannel,
@@ -1080,6 +1084,65 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     expect(await authorities()).toEqual([255, 5]);
     controller.returnChannels([keyed.key]);
     await expect.poll(authorities).toEqual([0, 5]);
+  });
+
+  describe("channels that the user may not write", () => {
+    /** Mounts commands for a channel the user may write, and for one it may not. */
+    const setupRole = async () => {
+      const [ch, other] = [await createStored(), await createStored()];
+      const role = await createEmptyRole(client);
+      const grant = async (action: access.Action, objects: resource.ID[]) =>
+        await client.access.policies.create({
+          name: uuid.create(),
+          role: role.key,
+          objects,
+          actions: [action],
+        });
+      await grant("retrieve", [
+        channel.TYPE_RESOURCE_ID,
+        framer.TYPE_RESOURCE_ID,
+        schematic.TYPE_RESOURCE_ID,
+      ]);
+      await grant("create", [framer.resourceID(ch.key.toString())]);
+      const { username, password } = await createTestUser(client, { role: role.key });
+      const mounted = await setup([ch.key], undefined, { username, password });
+      const { controller, setState } = mounted;
+      const command = commandOn(controller, ch.key);
+      const deniedCommand = commandOn(controller, other.key);
+      await expect.poll(() => controller.state.needsControlOf).toHaveLength(2);
+      setState({ denied: [other.key] });
+      return { ...mounted, ch, other, command, deniedCommand };
+    };
+
+    it("should send a command to the one channel of a role", async () => {
+      const { ch, command, status } = await setupRole();
+      command.set(1);
+      await expect.poll(async () => await valuesOf(ch.key)).toEqual([1]);
+      expect(status()).toEqual("acquired");
+    });
+
+    it("should say why it sends no command to the other channel", async () => {
+      const { other, deniedCommand, status, statuses } = await setupRole();
+      deniedCommand.set(1);
+      await expect
+        .poll(statuses)
+        .toContainEqual(
+          text(
+            "Failed to command channel",
+            "Your role cannot write to this channel. Ask an admin for access.",
+          ),
+        );
+      expect(await valuesOf(other.key)).toEqual([]);
+      expect(status()).not.toEqual("acquired");
+    });
+
+    it("should close the writer with the last channel that the user may write", async () => {
+      const { ch, controller, status } = await setupRole();
+      controller.takeChannels({ channels: [ch.key] });
+      await expect.poll(status).toEqual("acquired");
+      controller.returnChannels([ch.key]);
+      await expect.poll(status).toEqual("released");
+    });
   });
 
   describe("disabled", () => {

@@ -11,10 +11,9 @@ import { framer } from "@synnaxlabs/client";
 import { Access } from "@synnaxlabs/pluto";
 
 /**
- * Reports whether the subject may command hardware. Starting, stopping, and deploying a
- * task, and taking control of a schematic, all write a command frame and never the
- * resource itself, so they answer to framer create rather than an update on the task or
- * the schematic.
+ * Reports whether the subject may command tasks. Starting, stopping, and deploying a
+ * task all write a command frame and never the task itself, so they answer to framer
+ * create rather than an update on the task.
  */
 export const useCanCommand = (): boolean =>
   Access.useCreateGranted(framer.TYPE_RESOURCE_ID);

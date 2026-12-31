@@ -49,6 +49,9 @@ export const controllerStateZ = z.object({
   source: xcontrol.referenceZ.optional(),
   status: statusZ.optional(),
   needsControlOf: channel.keyZ.array().default([]),
+  // The channels of needsControlOf that the user may not write. The Core refuses a
+  // whole writer for one of them, so the controller never opens a writer on them.
+  denied: channel.keyZ.array().default([]),
   // Bars the controller from writing or taking control on its own. It gives up any
   // control it holds. An explicit acquire is still honored, so a caller that sets this
   // owns what taking control means for its own state.
@@ -70,6 +73,19 @@ const ACQUIRE_FAILED = "Failed to acquire control";
 const RELEASE_FAILED = "Failed to release control";
 const TAKE_FAILED = "Failed to take control";
 const RETURN_FAILED = "Failed to return control";
+const COMMAND_FAILED = "Failed to command channel";
+
+const DENIED = "Your role cannot write to this channel. Ask an admin for access.";
+
+/** @returns the status for a command to a channel that the user may not write. */
+export const deniedStatus = (
+  name: string,
+): Pick<cstatus.Status, "variant" | "name" | "message" | "description"> => ({
+  variant: "warning",
+  name,
+  message: COMMAND_FAILED,
+  description: DENIED,
+});
 
 export const controllerMethodsZ = {
   acquire: z.function({ input: z.tuple([]), output: z.void() }),
@@ -261,6 +277,12 @@ export class Controller
     return keys;
   }
 
+  /** The channels that a writer of this controller opens on. */
+  private get writable(): channel.Key[] {
+    const { needsControlOf, denied } = this.state;
+    return needsControlOf.filter((key) => !denied.includes(key));
+  }
+
   /** Takes every channel that no writer holds with more authority. */
   acquire(): void {
     // Holds for a writer that opens now, ahead of this request.
@@ -343,7 +365,7 @@ export class Controller
     if (this.writer == null) await this.doAcquire();
     if (!widens || this.writer == null) return;
     try {
-      await this.setAuthority(this.state.needsControlOf, this.state.authority);
+      await this.setAuthority(this.writable, this.state.authority);
     } catch (err) {
       this.restore(before, wasPartial);
       throw errors.fromUnknown(err);
@@ -408,7 +430,7 @@ export class Controller
     if (this.writer == null) return;
     const before = channels.map((key) => [key, this.authorityOf(key)] as const);
     channels.forEach((key) => this.wanted.set(key, control.ZERO_AUTHORITY));
-    const holdsNone = this.state.needsControlOf.every(
+    const holdsNone = this.writable.every(
       (key) => this.authorityOf(key) === control.ZERO_AUTHORITY,
     );
     if (holdsNone) return await this.doRelease(RETURN_FAILED);
@@ -423,6 +445,8 @@ export class Controller
 
   /** Writes values to a channel, and takes the channel back first if it is free. */
   async command(key: channel.Key, values: CommandValue[]): Promise<void> {
+    if (this.state.denied.includes(key))
+      return this.internal.addStatus(deniedStatus(this.state.name));
     const command = this.claim(key).then(async () => await this.set(key, values));
     this.commands.add(command);
     try {
@@ -502,8 +526,8 @@ export class Controller
             ...missing.map((e) => e.message),
           ].join("\n"),
         });
-      const needsControlOf = this.state.needsControlOf;
-      if (needsControlOf.length === 0)
+      const { writable } = this;
+      if (writable.length === 0)
         return addStatus({
           variant: "warning",
           name,
@@ -513,13 +537,13 @@ export class Controller
 
       // Each command arrives alone, so each channel has times of its own. The Core
       // refuses a kind of time on a writer with no stored data channel.
-      const timeGroups = (await client.channels.retrieve(needsControlOf))
+      const timeGroups = (await client.channels.retrieve(writable))
         .filter((c) => !c.virtual)
         .map((c) => [c.key]);
       const writer = await this.openWriter(client, {
-        channels: needsControlOf,
+        channels: writable,
         controlSubject: { name: this.state.name, source: this.state.source },
-        authorities: needsControlOf.map((key) => this.authorityOf(key)),
+        authorities: writable.map((key) => this.authorityOf(key)),
         ...(timeGroups.length > 0 && { timeGroups, arrivalTimed: true }),
       });
       this.writer = writer;
@@ -701,7 +725,7 @@ export class SetChannelValue
       if (this.channel === 0)
         throw new ValidationError("No command channel specified for actuator");
       await this.controller.command(this.channel, values);
-    }, "Failed to command channel");
+    }, COMMAND_FAILED);
   }
 }
 
