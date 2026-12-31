@@ -10,6 +10,7 @@
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { ReactElement } from "react";
 
+import { DemoUpdate } from "@/app/settings/DemoUpdate";
 import {
   ABOUT,
   API_KEYS,
@@ -75,7 +76,10 @@ const Certificates = (): ReactElement => {
 const About = (): ReactElement => (
   <>
     <Core.Settings />
-    <CoreLink.Cores service={<Core.Service />} />
+    <CoreLink.Cores
+      service={<Core.Service />}
+      demoUpdate={(p) => <DemoUpdate {...p} />}
+    />
     <Version.Settings />
   </>
 );

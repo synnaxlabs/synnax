@@ -126,12 +126,12 @@ const readLinked = async (
   const { state } = status?.details ?? {};
   if (state !== "connected") {
     clients.delete(key);
-    const other = status?.description?.includes("this Core runs") === true;
+    const other = state === "other_release";
     return {
       name,
       isHere: false,
       away: {
-        message: other ? "Needs an update" : (status?.message ?? "Unknown"),
+        message: status?.message ?? "Unknown",
         // The time of this status starts again at each connect.
         since: other ? undefined : status?.time,
       },

@@ -42,8 +42,8 @@ import {
   nameTarget,
   pairOf,
   type Policy,
-  type Right,
   read,
+  type Right,
   save,
   useStore,
 } from "@/feature/replication/store";

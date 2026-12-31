@@ -33,7 +33,9 @@ import { Connection } from "@/platform/connection";
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { CoreLink } from "@/platform/core-link";
+import { Page } from "@/platform/page";
 import { Secret } from "@/platform/secret";
+import { Settings } from "@/platform/settings";
 import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
@@ -137,9 +139,15 @@ interface ItemProps
   reading?: Reading;
   /** The service of a Core, which reads from the Core around it. */
   service: ReactNode;
+  demoUpdate?: (p: { name: string; from: string; to: string }) => ReactNode;
 }
 
-const HereItem = ({ reading, service, ...props }: ItemProps): ReactElement | null => {
+const HereItem = ({
+  reading,
+  service,
+  demoUpdate: _,
+  ...props
+}: ItemProps): ReactElement | null => {
   const item = List.useItem<link.Key, Line>(props.itemKey);
   const status = Synnax.useConnectionStatus();
   const canRename = Access.useUpdateGranted(core.RESOURCE_ID);
@@ -201,12 +209,18 @@ const linkedStateOf = (
   };
 };
 
-const LinkItem = ({ reading, service, ...props }: ItemProps): ReactElement | null => {
+const LinkItem = ({
+  reading,
+  service,
+  demoUpdate,
+  ...props
+}: ItemProps): ReactElement | null => {
   const { itemKey } = props;
   const item = List.useItem<link.Key, link.Link>(itemKey);
   const canRename = Access.useUpdateGranted(link.resourceID(itemKey));
   const { update: rename } = Link.useRename();
   const unknown = Synnax.useUnknownStatus(item?.status);
+  const { nodeVersion } = Synnax.useConnectionStatus().details;
   if (item == null) return null;
   const { name, status } = item;
   const { client = null, problems = null, error = null } = reading ?? {};
@@ -221,6 +235,18 @@ const LinkItem = ({ reading, service, ...props }: ItemProps): ReactElement | nul
       <Core.ScopeProvider scope={{ client, name }}>
         <Details problems={problems}>{service}</Details>
       </Core.ScopeProvider>
+    );
+  else if (status?.details.state === "other_release")
+    details = (
+      <Page.Card>
+        <Settings.Entry label="Release" description={status.description}>
+          {demoUpdate?.({
+            name,
+            from: status.details.version ?? "",
+            to: nodeVersion ?? "",
+          })}
+        </Settings.Entry>
+      </Page.Card>
     );
   else if (silent)
     details = (
@@ -330,9 +356,10 @@ const useLines = (): Collection.TableData<link.Key, Line> => {
 export interface CoresProps {
   /** Shows the service that runs the Core around it. */
   service: ReactNode;
+  demoUpdate?: (p: { name: string; from: string; to: string }) => ReactNode;
 }
 
-const CoresTable = ({ service }: CoresProps): ReactElement => {
+const CoresTable = ({ service, demoUpdate }: CoresProps): ReactElement => {
   const list = useLines();
   const canCreate = Access.useCreateGranted(link.TYPE_RESOURCE_ID);
   const openCreate = CoreLink.useCreateModal();
@@ -378,6 +405,7 @@ const CoresTable = ({ service }: CoresProps): ReactElement => {
           const props = {
             ...p,
             service,
+            demoUpdate,
             reading: readings[itemKey],
             open: opened === itemKey,
             onOpenChange: (open: boolean) => {
