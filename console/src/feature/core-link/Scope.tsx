@@ -47,10 +47,13 @@ export const Scope: CoreScope.Scope = ({ core, fallback, children }): ReactNode 
     return fallback !== undefined ? (
       fallback
     ) : (
-      <Tooltip.Dialog location="bottom">
-        <CoreScope.AwayDetail message="Out of reach" />
-        <Status.Summary variant="warning" message="Out of reach" center />
-      </Tooltip.Dialog>
+      <>
+        <Status.Indicator variant="warning" />
+        <Tooltip.Dialog location="bottom">
+          <CoreScope.AwayDetail message="Out of reach" />
+          <Status.Summary variant="warning" message="Out of reach" hideIcon />
+        </Tooltip.Dialog>
+      </>
     );
   return (
     <Synnax.LinkedProvider link={link.key}>

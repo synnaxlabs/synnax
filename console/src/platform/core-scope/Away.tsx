@@ -62,7 +62,8 @@ export const AwayPane = (): ReactElement => {
         variant="warning"
         message="Out of reach"
         description={away?.reason}
-        grow={false}
+        center={false}
+        align="center"
       />
       {away?.next != null && (
         <Text.Text level="small" color={9}>
