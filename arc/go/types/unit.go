@@ -66,6 +66,9 @@ func PeriodFactor(from, to *Unit) float64 {
 // UnitFactor returns what to multiply a value in from by to get its value in to. A
 // factor that floating point puts next to a whole number is that whole number.
 func UnitFactor(from, to *Unit) float64 {
+	if from.Scale == to.Scale {
+		return 1
+	}
 	factor := from.Scale / to.Scale
 	if whole := math.Round(factor); whole != 0 &&
 		math.Abs(factor-whole) <= wholeFactorTolerance*math.Abs(whole) {
@@ -120,14 +123,22 @@ func QuotientUnit(a, b *Unit) *Unit {
 	return nil
 }
 
-// UnitsIncompatible reports whether a and b are units of different dimensions.
+// UnitsIncompatible reports whether a and b are different units that do not convert:
+// their dimensions differ, or one of them has no scale.
 func UnitsIncompatible(a, b *Unit) bool {
-	return a != nil && b != nil && !a.Dimensions.Equal(b.Dimensions)
+	return unitsDiffer(a, b) && !unitsConvert(a, b)
 }
 
-// UnitsConvertible reports whether a and b are different units of the same dimensions.
+// UnitsConvertible reports whether a and b are different units of the same dimensions
+// that both have a scale.
 func UnitsConvertible(a, b *Unit) bool {
-	return a != nil && b != nil && !a.Equal(*b) && a.Dimensions.Equal(b.Dimensions)
+	return unitsDiffer(a, b) && unitsConvert(a, b)
+}
+
+func unitsDiffer(a, b *Unit) bool { return a != nil && b != nil && !a.Equal(*b) }
+
+func unitsConvert(a, b *Unit) bool {
+	return a.Dimensions.Equal(b.Dimensions) && a.Scale != 0 && b.Scale != 0
 }
 
 // UnitsReciprocal reports whether from is a rate that converts to the time span to.

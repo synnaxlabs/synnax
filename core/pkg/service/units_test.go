@@ -13,14 +13,19 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -272,6 +277,63 @@ var _ = Describe("Units on screens", func() {
 		})).To(Succeed())
 	})
 
+	It("Should keep what each program does when its channel gets its first unit", func(
+		ctx SpecContext,
+	) {
+		ignored := []channel.UnitUse{{
+			Channel: key, Unit: channel.UnitKey(telem.UnknownUnit),
+		}}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: "over",
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: name + " > 50psi -> over_out",
+			}}},
+		}}}
+		calc := calculation.Calculation{Expression: "return " + name + " + 50psi"}
+		inTx(ctx, func(tx gorp.Tx) error {
+			if err := l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
+				Name: "over_out", DataType: telem.BooleanT, Virtual: true,
+			}); err != nil {
+				return err
+			}
+			if err := l.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
+				return err
+			}
+			_, err := l.Calculation.NewWriter(tx).
+				CreateOutput(ctx, &calc, channel.Channel{Name: "over_calculated"})
+			return err
+		})
+		automation := func() arc.Base {
+			GinkgoHelper()
+			var stored arc.Arc
+			Expect(l.Arc.NewRetrieve().
+				Where(arc.MatchKeys(a.Base().Key)).
+				Entry(&stored).
+				Exec(ctx, node.DB)).To(Succeed())
+			return stored.Base()
+		}
+		// hash is the one that marks a running automation as out of date.
+		hash := func() string {
+			GinkgoHelper()
+			compiled := MustSucceed(l.Arc.CompileProgram(ctx, a.Base().Key))
+			return MustSucceed(arc.HashProgram(*compiled.Program))
+		}
+		// The Core stores the channels that a program reads a moment after a save.
+		StartRun(l.Arc.Run)
+		Eventually(func() []channel.Key { return automation().Reads }).
+			WithTimeout(10 * time.Second).
+			Should(ConsistOf(key))
+		before := hash()
+		Expect(dispatch(ctx, label("K"))).To(Succeed())
+		Expect(automation().Units).To(Equal(ignored))
+		Expect(hash()).To(Equal(before))
+		Expect(l.Calculation.NewRetrieve().
+			Where(calculation.MatchKeys(calc.Key)).
+			Entry(&calc).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(calc.Units).To(Equal(ignored))
+	})
+
 	It("Should change neither the channel nor the screens when the change fails", func(
 		ctx SpecContext,
 	) {
@@ -382,5 +444,34 @@ var _ = Describe("Units on screens", func() {
 		pickBar(ctx)
 		reopen()
 		expectScreens(ctx, "bar")
+	})
+})
+
+var _ = Describe("Units of programs", func() {
+	It("Should keep an Arc from v0.62 as it is at the first unit of its channel", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"pt", "out"},
+			func(cs []channelv1.Channel) {
+				cs[0].DataType, cs[1].DataType = telem.Float64T, telem.Float64T
+			},
+		)
+		pt := stored[0].Key()
+		key := storeArcs(ctx, n, []string{"pt + 1psi -> out"}, nil)[0]
+		l := MustOpenContext(layer.Open(ctx, n))
+		before := MustSucceed(l.Arc.CompileProgram(ctx, key)).Program.WASM
+		By("Giving the channel a unit before the Core compiles the Arc on its own")
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := l.Channel.NewWriter(tx).Apply(ctx, pt,
+				channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: "K"}))
+			return err
+		})).To(Succeed())
+		Expect(
+			MustSucceed(l.Arc.CompileProgram(ctx, key)).Program.WASM,
+		).To(Equal(before))
 	})
 })

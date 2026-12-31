@@ -39,6 +39,18 @@ OrderField = Literal["name"]
 Name: TypeAlias = str
 
 
+class UnitUse(BaseModel):
+    """Is the unit that a program reads and writes a channel in.
+
+    Attributes:
+        channel: Is the channel.
+        unit: Is the unit, as its key in the units of the channel.
+    """
+
+    channel: Key = Field(ge=0, le=4294967295)
+    unit: UnitKey = Field(ge=0, le=65535)
+
+
 class Point(BaseModel):
     """Is a place where a task reads or writes a channel.
 

@@ -57,6 +57,7 @@ type Writer struct {
 	dispatcher actions.Dispatcher[Key, Action]
 	sweeper    textSweeper
 	written    *stamp.Set[Key]
+	held       heldChannels
 	resyncs    *gorp.Attachment[Key]
 	deletes    *gorp.Attachment[Key]
 	// folderDispatcher attaches the actions that change folders.
@@ -82,7 +83,8 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // Create creates the given Arc in the root folder. If the Arc does not have a key, a
 // new key will be generated. Create returns an error wrapping validate.ErrValidation
-// when an Arc with the key exists.
+// when an Arc with the key exists. It keeps the units of a, so the numbers of a
+// restored or copied Arc mean what they meant.
 func (w Writer) Create(ctx context.Context, a *Arc) error {
 	if a.Variant == nil {
 		return errors.Wrap(
@@ -435,30 +437,49 @@ func (w Writer) sync(ctx context.Context, a Arc, b Build) error {
 	return w.syncTask(ctx, a, b)
 }
 
-// syncKeys stores the channels that b found as the lists of the Arc with base. A build
-// that failed keeps the lists, and equal lists write nothing.
+// syncKeys stores the channels that b found as the lists of the Arc with base, without
+// the units of the channels that it no longer uses. A build that failed changes
+// nothing, and a build that found the same channels writes nothing.
 func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
-	changed := !slices.Equal(base.Reads, b.reads) ||
-		!slices.Equal(base.Writes, b.writes)
-	if b.err == nil && changed {
-		return w.storeKeys(ctx, base.Key, b.reads, b.writes)
+	next := base
+	if b.err == nil {
+		next = w.withKeys(base, b.reads, b.writes)
 	}
-	return nil
+	if slices.Equal(base.Reads, next.Reads) &&
+		slices.Equal(base.Writes, next.Writes) &&
+		len(base.Units) == len(next.Units) {
+		return nil
+	}
+	return w.storeKeys(ctx, base.Key, b.reads, b.writes)
 }
 
-// storeKeys writes reads and writes as the channel lists of the Arc with key, and
-// attaches the change as an action so that every cache sees it.
+// withKeys returns b with reads and writes as its channel lists, without the units of
+// the channels that it then no longer holds.
+func (w Writer) withKeys(b Base, reads, writes []channel.Key) Base {
+	b.Reads, b.Writes = reads, writes
+	b.Units = channel.KeepUnits(b.Units, w.held.all(b))
+	return b
+}
+
+// storeKeys stores the Arc with key as withKeys returns it, and attaches the change as
+// an action so that every cache sees it.
 func (w Writer) storeKeys(
 	ctx context.Context,
 	key Key,
 	reads, writes []channel.Key,
 ) error {
+	return w.storeBase(ctx, key, func(b *Base) { *b = w.withKeys(*b, reads, writes) })
+}
+
+// storeBase changes what the Core keeps in the base of the Arc with key, and attaches
+// the change as an action so that every cache sees it.
+func (w Writer) storeBase(ctx context.Context, key Key, change func(*Base)) error {
 	var synced Arc
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Arc](key)).
 		Change(func(_ gorp.Context, a *Arc) *Arc {
 			next := a.Base()
-			next.Reads, next.Writes = reads, writes
+			change(&next)
 			a.SetBase(next)
 			synced = *a
 			return a
@@ -466,7 +487,7 @@ func (w Writer) storeKeys(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	// No client action sets the lists, so every cache takes the Arc as a create.
+	// No client action sets these fields, so every cache takes the Arc as a create.
 	w.dispatcher.WithDispatchKey("").
 		Attach(w.tx, key, NewCreateAction(CreatePayload{Arc: synced}))
 	return nil

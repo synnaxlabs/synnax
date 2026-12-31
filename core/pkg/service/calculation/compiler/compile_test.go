@@ -11,6 +11,7 @@ package compiler_test
 
 import (
 	"fmt"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -110,6 +111,61 @@ var _ = Describe("Compile", func() {
 		},
 		Entry("a return in an if", "partial_if", "if %s > 0 { return %[1]s }"),
 		Entry("a return in a loop", "partial_loop", "for %s > 0 { return %[1]s }"),
+	)
+
+	DescribeTable("Should give the result in the unit of the output channel",
+		func(
+			ctx SpecContext,
+			expression, unit string,
+			ignored bool,
+			expected string,
+			dt telem.DataType,
+			ops ...calculation.Operation,
+		) {
+			base := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Units:    map[channel.UnitKey]string{0: "psi"},
+			}
+			Create(ctx, db, channelSvc, &base)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: strings.ReplaceAll(expression, "%s", base.Name),
+				Operations: ops,
+			}))
+			calc.DataType = dt
+			if unit != "" {
+				calc.Units = map[channel.UnitKey]string{0: unit}
+			}
+			record := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
+			if ignored {
+				record.Units = []channel.UnitUse{
+					{Channel: calc.Key(), Unit: channel.UnitKey(telem.UnknownUnit)},
+				}
+			}
+			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+				ChannelService: channelSvc,
+				Channel:        calc,
+				Calculation:    record,
+			}))
+			result := mod.Functions[0].Outputs[0].Type
+			if expected == "" {
+				Expect(result.Unit).To(BeNil())
+			} else {
+				Expect(result.Unit).To(HaveValue(HaveField("Name", expected)))
+			}
+		},
+		Entry("a unit that converts", "return %s", "bar", false, "bar", telem.Float32T),
+		Entry("a unit that the calculation ignores",
+			"return %s", "bar", true, "psi", telem.Float32T),
+		Entry("an output with no unit",
+			"return %s", "", false, "psi", telem.Float32T),
+		Entry("an expression with no unit",
+			"return %s / %s", "bar", false, "", telem.Float32T),
+		Entry("a derivative, whose unit is not the one of the expression",
+			"return %s", "psi/s", false, "psi", telem.Float64T,
+			calculation.Operation{Variant: calculation.DerivativeOperation{}}),
 	)
 
 	It("Should compile an expression whose last line ends in a comment", func(
@@ -635,6 +691,7 @@ var _ = Describe("Check", func() {
 			out,
 			c.Expression,
 			compiler.HasDerivative(c.Operations),
+			nil,
 		))
 		out.DataType = result.ChanDataType
 		c.Output = out.Key()
@@ -702,7 +759,7 @@ var _ = Describe("Check", func() {
 		}
 		result := MustSucceed(
 			compiler.NewAnalyzer(resolver.ByReader(channelSvc, db), db).
-				AnalyzeExpression(ctx, out, c.Expression, false),
+				AnalyzeExpression(ctx, out, c.Expression, false, nil),
 		)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).

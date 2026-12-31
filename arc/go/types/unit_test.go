@@ -71,6 +71,8 @@ var _ = Describe("UnitsConvertible", func() {
 	ns := &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"}
 	s := &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
 	psi := &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
+	kelvin := &types.Unit{Dimensions: types.DimTemperature, Scale: 1, Name: "K"}
+	celsius := &types.Unit{Dimensions: types.DimTemperature, Name: "°C"}
 
 	DescribeTable("unit conversion",
 		func(a, b *types.Unit, want bool) {
@@ -80,6 +82,7 @@ var _ = Describe("UnitsConvertible", func() {
 		Entry("ns to s", ns, s, true),
 		Entry("the same unit", ns, ns, false),
 		Entry("another dimension", psi, ns, false),
+		Entry("a unit with no scale", celsius, kelvin, false),
 		Entry("no unit on the source", (*types.Unit)(nil), ns, false),
 		Entry("no unit on the target", s, (*types.Unit)(nil), false),
 	)
@@ -89,12 +92,17 @@ var _ = Describe("UnitsIncompatible", func() {
 	ns := &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"}
 	s := &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
 	psi := &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
+	kelvin := &types.Unit{Dimensions: types.DimTemperature, Scale: 1, Name: "K"}
+	celsius := &types.Unit{Dimensions: types.DimTemperature, Name: "°C"}
 
 	DescribeTable("unit dimensions",
 		func(a, b *types.Unit, want bool) {
 			Expect(types.UnitsIncompatible(a, b)).To(Equal(want))
 		},
 		Entry("another dimension", psi, ns, true),
+		Entry("a unit with no scale", celsius, kelvin, true),
+		Entry("two units with no scale", celsius, &types.Unit{Name: "psig"}, true),
+		Entry("the same unit with no scale", celsius, celsius, false),
 		Entry("the same dimension", s, ns, false),
 		Entry("the same unit", ns, ns, false),
 		Entry("no unit on the source", (*types.Unit)(nil), ns, false),
@@ -206,6 +214,8 @@ var _ = Describe("InputScale", func() {
 		},
 		Entry("s variable into an ns input",
 			withUnit(types.VarRef(seconds, "v"), "ns", 1), 1e9),
+		Entry("a unit with no scale into itself",
+			withUnit(types.VarRef(withUnit(types.F64(), "°C", 0), "v"), "°C", 0), 1.0),
 		Entry(
 			"ns variable into an s input",
 			withUnit(

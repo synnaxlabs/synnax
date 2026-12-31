@@ -19,6 +19,7 @@ import (
 	gomegatypes "github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
@@ -79,19 +80,18 @@ var _ = Describe("Loader", func() {
 		sources = map[string]string{}
 		loads = map[string]int{}
 	})
-	source := func(_ context.Context, path string) (text.Text, error) {
+	source := func(_ context.Context, path string) (text.Module, error) {
 		loads[path]++
 		src, ok := sources[path]
 		if !ok {
-			return text.Text{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
+			return text.Module{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
 		}
-		return text.Text{Raw: src}, nil
+		return text.Module{Text: text.Text{Raw: src}, Channels: chans}, nil
 	}
 	newRoot := func() *symbol.Symbol {
 		loader := text.NewLoader(text.LoaderConfig{
-			Source:   source,
-			Channels: chans,
-			Ambient:  stl.NewSymbols,
+			Source:  source,
+			Ambient: stl.NewSymbols,
 		})
 		return symbol.NewRoot(chans, stl.NewSymbols(), symbol.WithModules(loader))
 	}
@@ -122,6 +122,63 @@ var _ = Describe("Loader", func() {
 		GinkgoHelper()
 		return text.AnalyzeModule(ctx, parse(source), newRoot())
 	}
+
+	Describe("Module.Channels", func() {
+		channelIn := func(unit string) symbol.Resolver {
+			GinkgoHelper()
+			return StaticResolver{{
+				Name: "p",
+				Kind: symbol.KindChannel,
+				Type: types.WithUnit(
+					types.Chan(types.F64()), MustBeOK(units.Resolve(unit)),
+				),
+				ID: 105,
+			}}
+		}
+		analyzeIn := func(
+			ctx context.Context,
+			modules map[string]symbol.Resolver,
+		) *diagnostics.Diagnostics {
+			GinkgoHelper()
+			loader := text.NewLoader(text.LoaderConfig{
+				Source: func(_ context.Context, path string) (text.Module, error) {
+					return text.Module{
+						Text: text.Text{
+							Raw: "export func high() bool { return p > 1bar }",
+						},
+						Channels: modules[path],
+					}, nil
+				},
+			})
+			root := symbol.NewRoot(
+				channelIn("K"), stl.NewSymbols(), symbol.WithModules(loader),
+			)
+			_, diag := text.Analyze(ctx, parse(
+				"import (\n\ta\n\tb\n)\nfunc f() bool { return a.high() or b.high() }",
+			), root)
+			return diag
+		}
+
+		It("Should give each module its own channels", func(ctx SpecContext) {
+			Expect(analyzeIn(ctx, map[string]symbol.Resolver{
+				"a": channelIn("psi"), "b": channelIn("kPa"),
+			})).To(HaveNoDiagnostics())
+		})
+
+		It(
+			"Should report the module whose channel does not fit",
+			func(ctx SpecContext) {
+				diag := analyzeIn(ctx, map[string]symbol.Resolver{
+					"a": channelIn("psi"), "b": channelIn("K"),
+				})
+				Expect(diag.Errors()).To(HaveLen(1), diag.String())
+				Expect(diag.Errors()[0].Message).To(ContainSubstring(
+					`module "b" does not compile: 1:33 incompatible dimensions: ` +
+						"temperature^1 vs length^-1 mass^1 time^-2",
+				))
+			},
+		)
+	})
 
 	Describe("An exported variable that names a copy of a body", func() {
 		const module = `
@@ -328,7 +385,6 @@ export waiter := starter(` + argument + `)
 			sources["pumps"] = `export func f() i64 { return 1 }`
 			loader := text.NewLoader(text.LoaderConfig{
 				Source:             source,
-				Channels:           chans,
 				Ambient:            stl.NewSymbols,
 				ChannelNamesHidden: hidden,
 			})
@@ -362,9 +418,8 @@ export waiter := starter(` + argument + `)
 			func(ctx SpecContext) {
 				sources["m"] = "export func f() i64 {\n\treturn out\n}"
 				loader := text.NewLoader(text.LoaderConfig{
-					Source:   source,
-					Channels: chans,
-					Ambient:  stl.NewSymbols,
+					Source:  source,
+					Ambient: stl.NewSymbols,
 				})
 				root := symbol.NewRoot(
 					chans,
@@ -390,9 +445,8 @@ export waiter := starter(` + argument + `)
 			func(ctx SpecContext, flow string) {
 				sources["m"] = "export func f() i64 {\n\treturn i64(trig)\n}"
 				loader := text.NewLoader(text.LoaderConfig{
-					Source:   source,
-					Channels: chans,
-					Ambient:  stl.NewSymbols,
+					Source:  source,
+					Ambient: stl.NewSymbols,
 				})
 				root := symbol.NewRoot(
 					chans,

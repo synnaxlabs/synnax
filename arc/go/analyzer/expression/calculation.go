@@ -25,7 +25,8 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 )
 
-// Write is a value that goes to a variable, a parameter, or a function result.
+// Write is a value that goes to a variable, a channel, a parameter, or a function
+// result.
 type Write struct {
 	// AST is where a diagnostic goes.
 	AST antlr.ParserRuleContext

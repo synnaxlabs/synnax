@@ -74,7 +74,8 @@ func (w Writer) channelWriter() channel.Writer {
 // query.ErrNotFound when the output does not exist. It fails as compile does, and sets
 // the data type of the output to the type of the expression. The commit broadcasts a
 // create action that holds the stored calculation, and to every reader of the output a
-// set of its calculated flag to true.
+// set of its calculated flag to true. It keeps the units of c for the channels that the
+// expression reads, so the numbers of a copy mean what they meant.
 func (w Writer) Create(ctx context.Context, c *Calculation) error {
 	if err := c.Validate(); err != nil {
 		return err
@@ -158,6 +159,7 @@ func (w Writer) CreateOutput(
 		placed,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 	)
 	if err != nil {
 		return nil, validate.PathedError(err, "expression")
@@ -256,6 +258,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err != nil {
 		return nil, err
 	}
+	next.Units = c.Units
 	if err = next.Validate(); err != nil {
 		return nil, err
 	}
@@ -287,6 +290,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		computed = append(computed, NewSetAction(SetPayload{
 			Path:  []string{"reads"},
 			Value: next.Reads,
+		}))
+	}
+	if len(next.Units) != len(c.Units) {
+		computed = append(computed, NewSetAction(SetPayload{
+			Path:  []string{"units"},
+			Value: next.Units,
 		}))
 	}
 	if !samePrimary(next.Primary, reduced) {
@@ -356,6 +365,7 @@ func (w Writer) compile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	)
 	if err != nil {
@@ -391,15 +401,22 @@ func (w Writer) compileAnalyzed(
 	if err = w.setPrimary(ctx, c, result, named, clocks); err != nil {
 		return err
 	}
+	// With no operations, only the result of the expression can fail, as when its unit
+	// does not convert to the one of output.
+	field := "expression"
+	if len(c.Operations) > 0 {
+		field = "operations"
+	}
 	if err = validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
 		ChannelService: w.channels,
 		Channel:        output,
 		Calculation:    *c,
 		Clocks:         clocks,
-	}), "operations"); err != nil {
+	}), field); err != nil {
 		return err
 	}
 	c.Reads = result.Deps
+	c.Units = channel.KeepUnits(c.Units, channelsOf(*c))
 	return nil
 }
 
@@ -438,6 +455,7 @@ func (w Writer) recompile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	)
 	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
@@ -566,9 +584,12 @@ func (w Writer) newAnalyzer() *compiler.Analyzer {
 	if w.allowed == nil {
 		return w.svc.newAnalyzer(w.tx, symbols, nil)
 	}
-	suggest := func(reader *project.Key) arc.SymbolResolver {
+	suggest := func(
+		reader *project.Key,
+		units ...channel.UnitUse,
+	) arc.SymbolResolver {
 		return suggesting{
-			SymbolResolver: symbols(reader),
+			SymbolResolver: symbols(reader, units...),
 			search: resolver.NewSubject(w.channels, w.tx, reader, func(
 				context.Context,
 			) (func(resource.ID) bool, error) {

@@ -47,6 +47,21 @@ UnitKey uint16 {
     @key
 }
 
+UnitUse struct {
+    channel Key     {
+        @doc value     "is the channel."
+        @ref kind      use
+        @ref on_delete weak
+    }
+    unit    UnitKey {
+        @doc value "is the unit, as its key in the units of the channel."
+    }
+
+    @doc value  "is the unit that a program reads and writes a channel in."
+    @go marshal
+    @go output  "core/pkg/service/channel"
+}
+
 Name = string {
     @doc value """
         is a human-readable name for a channel. It can hold any visible text, but no '.'
@@ -312,7 +327,6 @@ APIChannel struct {
         @pb number 17
     }
     units       map<UnitKey, string>? {
-        @cpp omit
         @doc value """
             is the text of each unit that the channel has had. Key 0 is for the samples
             from before the channel had a unit. Samples whose unit a repair lost have
