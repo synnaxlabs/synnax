@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -160,6 +161,16 @@ func MatchDevices(devices ...resource.ID) Filter {
 				}
 			}
 			return KeysFromResourceIDs(tasks)
+		})
+	}
+}
+
+// MatchHandles returns a filter for tasks whose Handle matches any of the provided
+// values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
+		return gorp.Match(func(_ gorp.Context, e *Task) (bool, error) {
+			return lo.Contains(vals, e.Handle), nil
 		})
 	}
 }
