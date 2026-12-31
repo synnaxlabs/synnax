@@ -12,6 +12,7 @@
 package macos_test
 
 import (
+	"context"
 	"io"
 	"net"
 	"os"
@@ -72,14 +73,14 @@ var _ = Describe("Authorization", func() {
 		}
 	})
 	// ask sends request over a socket, and returns the answer and the error of Answer.
-	ask := func(request string) (string, error) {
+	ask := func(ctx context.Context, request string) (string, error) {
 		GinkgoHelper()
 		listener := MustSucceed(net.Listen("unix", filepath.Join(root, "control")))
 		errs := make(chan error, 1)
 		go func() {
 			defer GinkgoRecover()
 			conn := MustSucceed(listener.Accept())
-			err := host.Answer(conn, actions)
+			err := host.Answer(ctx, conn, actions)
 			Expect(conn.Close()).To(Succeed())
 			errs <- err
 		}()
@@ -95,14 +96,14 @@ var _ = Describe("Authorization", func() {
 		return string(answer), err
 	}
 
-	It("Should restart the Core with no authorization", func() {
-		Expect(ask("restart\n")).To(Equal("ok\n"))
+	It("Should restart the Core with no authorization", func(ctx SpecContext) {
+		Expect(ask(ctx, "restart\n")).To(Equal("ok\n"))
 		Expect(calls).To(Equal([]string{"restart"}))
 	})
 
 	DescribeTable("Should do what an administrator asks for",
-		func(line, call string) {
-			Expect(ask(line + "\n" + approved)).To(Equal("ok\n"))
+		func(ctx SpecContext, line, call string) {
+			Expect(ask(ctx, line+"\n"+approved)).To(Equal("ok\n"))
 			Expect(calls).To(Equal([]string{call}))
 		},
 		Entry("start under a hold", "start-held", "start-held"),
@@ -110,11 +111,11 @@ var _ = Describe("Authorization", func() {
 		Entry("encrypt", "set encryption on", "set encryption on"),
 	)
 
-	It("Should do each request of the management tool", func() {
+	It("Should do each request of the management tool", func(ctx SpecContext) {
 		Expect(host.Install(io.Discard, binary)).To(Succeed())
 		core := newCore(host.Binary())
 		for _, request := range readContract().Requests {
-			Expect(ask(request+"\n"+approved)).To(HavePrefix("ok"), request)
+			Expect(ask(ctx, request+"\n"+approved)).To(HavePrefix("ok"), request)
 			switch {
 			case request == "move", request == "setup", request == "uninstall":
 				Expect(core.args()).To(Equal("service " + request + " --answer -"))
@@ -147,10 +148,10 @@ var _ = Describe("Authorization", func() {
 	})
 
 	DescribeTable("Should give another process the rest of the request",
-		func(line, args string) {
+		func(ctx SpecContext, line, args string) {
 			Expect(host.Install(io.Discard, binary)).To(Succeed())
 			core := newCore(host.Binary())
-			Expect(ask(line + "\n" + approved + "the content")).To(Equal("ok\n"))
+			Expect(ask(ctx, line+"\n"+approved+"the content")).To(Equal("ok\n"))
 			Expect(core.args()).To(Equal(args + " --answer -"))
 			Expect(core.read("input")).To(Equal("the content"))
 			Expect(core.read("group")).To(Equal("own group\n"))
@@ -173,20 +174,20 @@ var _ = Describe("Authorization", func() {
 		Entry("an uninstall", "uninstall", "service uninstall"),
 	)
 
-	It("Should answer when the other process did not start", func() {
-		Expect(ask("update-file\n" + approved)).
+	It("Should answer when the other process did not start", func(ctx SpecContext) {
+		Expect(ask(ctx, "update-file\n"+approved)).
 			To(HavePrefix("failed to start synnax update: "))
 	})
 
 	DescribeTable("Should refuse a request of the Core from an administrator",
-		func(line string) {
+		func(ctx SpecContext, line string) {
 			if os.Geteuid() == 0 {
 				Skip("root can act as the Core")
 			}
 			Expect(host.Install(io.Discard, binary)).To(Succeed())
 			Expect(os.Remove(host.Binary())).To(Succeed())
 			for _, authorization := range []string{"", approved} {
-				Expect(ask(line + "\n" + authorization)).
+				Expect(ask(ctx, line+"\n"+authorization)).
 					To(Equal("only the Core can ask for this\n"))
 			}
 		},
@@ -196,17 +197,17 @@ var _ = Describe("Authorization", func() {
 		Entry("an update that waits", "core-update-when-idle 0.64.0"),
 	)
 
-	It("Should stop the Core for the user of the connection", func() {
-		Expect(ask("stop\n" + approved)).To(Equal("ok\n"))
+	It("Should stop the Core for the user of the connection", func(ctx SpecContext) {
+		Expect(ask(ctx, "stop\n"+approved)).To(Equal("ok\n"))
 		Expect(calls).To(Equal([]string{
 			"stop for " + MustSucceed(user.Current()).Username,
 		}))
 	})
 
 	DescribeTable("Should do nothing with an authorization that macOS refuses",
-		func(line string) {
+		func(ctx SpecContext, line string) {
 			// An update that starts would give another answer.
-			Expect(ask(line + "\n" + refused)).
+			Expect(ask(ctx, line+"\n"+refused)).
 				To(Equal("only an administrator can do this\n"))
 			Expect(calls).To(BeEmpty())
 		},
@@ -226,8 +227,8 @@ var _ = Describe("Authorization", func() {
 	)
 
 	DescribeTable("Should do nothing with an authorization that does not end",
-		func(authorization string, cause error) {
-			answer, err := ask("stop\n" + authorization)
+		func(ctx SpecContext, authorization string, cause error) {
+			answer, err := ask(ctx, "stop\n"+authorization)
 			Expect(err).To(MatchError(cause))
 			Expect(answer).To(BeEmpty())
 			Expect(calls).To(BeEmpty())
@@ -236,15 +237,15 @@ var _ = Describe("Authorization", func() {
 		Entry("too few bytes", approved[1:], io.ErrUnexpectedEOF),
 	)
 
-	It("Should do nothing when it cannot ask macOS", func() {
+	It("Should do nothing when it cannot ask macOS", func(ctx SpecContext) {
 		host.Security = filepath.Join(root, "gone")
-		Expect(ask("stop\n" + approved)).To(ContainSubstring("no such file"))
+		Expect(ask(ctx, "stop\n"+approved)).To(ContainSubstring("no such file"))
 		Expect(calls).To(BeEmpty())
 	})
 
-	It("Should tell why an action failed, in one line", func() {
+	It("Should tell why an action failed, in one line", func(ctx SpecContext) {
 		actions.Restart = func() error { return errors.New("the Core\ndid not stop") }
-		Expect(ask("restart\n")).To(Equal("the Core did not stop\n"))
+		Expect(ask(ctx, "restart\n")).To(Equal("the Core did not stop\n"))
 	})
 
 	Describe("Rule", func() {
