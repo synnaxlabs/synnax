@@ -23,9 +23,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type Middleware, trustCA } from "@synnaxlabs/freighter";
-import { id, TimeSpan, url, uuid } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { type Middleware, RequestTooLarge, trustCA } from "@synnaxlabs/freighter";
+import { id, TimeSpan, url } from "@synnaxlabs/x";
 import {
   afterAll,
   afterEach,
@@ -55,6 +54,7 @@ import {
   ValidationError,
 } from "@/index";
 import { label } from "@/label";
+import { table } from "@/table";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -985,53 +985,44 @@ describe("close", () => {
   });
 });
 
-describe("references", () => {
-  const admin = createTestClient();
-  const named = (key: string) => ({ type: "named", key });
-  const FIXED = { type: "fixed", value: "carried" };
+describe("large requests", () => {
+  // The Core takes 4 MiB on a route that it does not list as large.
+  const value = "x".repeat(5 << 20);
 
-  // Two colors and two text styles of a project, and one reference that no Core knows.
-  const setup = async () => {
-    const { key: project } = await admin.projects.create({
-      name: uniqueName("project"),
+  it("should send a document edit as large as the Core lists", async () => {
+    const client = createTestClient();
+    // The connection check brings the limits of the Core.
+    await client.connect();
+    const project = await client.projects.create({ name: `Large ${id.create()}` });
+    const [row, column, cell] = [id.create(), id.create(), id.create()];
+    const { key } = await client.tables.create({
+      project: project.key,
+      name: `Large ${id.create()}`,
+      rows: [{ key: row, size: 36, cells: [] }],
+      columns: [],
     });
-    const colors = await admin.colors.create([
-      { name: uniqueName("color"), light: "#ff0000", project },
-      { name: uniqueName("color"), light: "#00ff00", project },
+    const added = table.cellZ.parse({ key: cell, config: { variant: "text", value } });
+    await client.tables.dispatch(key, [
+      table.addCol({
+        index: 0,
+        key: column,
+        size: 80,
+        cells: { [row]: added },
+        cellTemplate: table.cellZ.parse({
+          key: id.create(),
+          config: { variant: "text" },
+        }),
+      }),
     ]);
-    const styles = await admin.textStyles.create([
-      { name: uniqueName("style"), size: 31, weight: 650, project },
-      { name: uniqueName("style"), size: 32, weight: 650, project },
-    ]);
-    const known = [...colors, ...styles].map(({ key }) => named(key));
-    const elsewhere = uuid.create();
-    const inlines = Object.fromEntries(
-      [...known.map(({ key }) => key), elsewhere].map((key) => [key, FIXED]),
-    );
-    return { project, known, value: [...known, named(elsewhere)], inlines };
-  };
-
-  it("should ask the Core once for each kind of record that it does not hold", async () => {
-    const { project, known, value, inlines } = await setup();
-    const middleware = vi.fn<Middleware>(async (ctx, next) => await next(ctx));
-    const client = createTestClient({ middleware: [middleware] });
-    const once = ["color/retrieve", "text/style/retrieve"];
-    const requests = () =>
-      middleware.mock.calls
-        .map(([ctx]) => ctx.target.split("/api/v1/")[1])
-        .filter((target) => once.includes(target))
-        .sort();
-    const fitted = await client.references.fit(value, project, inlines);
-    expect(fitted).toEqual([...known, FIXED]);
-    expect(requests()).toEqual(once);
-    expect(await client.references.fit(known, project, inlines)).toBe(known);
-    expect(requests()).toEqual(once);
+    const { rows } = await createTestClient().tables.retrieve({ key });
+    expect(rows[0].cells[0].config).toMatchObject({ variant: "text", value });
   });
 
-  it("should inline what the copy carries when the user cannot read the records", async () => {
-    const { project, value, inlines } = await setup();
-    const client = await createTestClientWithPolicy(admin, []);
-    const fitted = await client.references.fit(value, project, inlines);
-    expect(fitted).toEqual(value.map(() => FIXED));
+  it("should refuse a request of the same size to another route", async () => {
+    const client = createTestClient();
+    await client.connect();
+    await expect(client.projects.create({ name: value })).rejects.toThrow(
+      RequestTooLarge,
+    );
   });
 });

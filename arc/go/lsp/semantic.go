@@ -386,9 +386,10 @@ func classifyTokenAt(
 			prevTokenType == parser.ArcLexerFLOAT_LITERAL) {
 		return nil
 	}
-	// IDENTIFIER after DOT is the member part of a qualified name (e.g.,
-	// "set_authority" in "control.set_authority").
-	if antlrType == parser.ArcLexerIDENTIFIER && prevTokenType == parser.ArcLexerDOT {
+	// IDENTIFIER (or FOR, in "stable.for") after DOT is the member part of a
+	// qualified name (e.g., "set_authority" in "control.set_authority").
+	if prevTokenType == parser.ArcLexerDOT &&
+		(antlrType == parser.ArcLexerIDENTIFIER || antlrType == parser.ArcLexerFOR) {
 		if docIR.Symbols == nil || qualifier == "" {
 			return nil
 		}

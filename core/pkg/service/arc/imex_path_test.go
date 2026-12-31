@@ -527,7 +527,10 @@ var _ = Describe("ImEx paths", func() {
 				doc := documentURI("automation", arc.ResourceID(b.Key))
 				server, client := edit(ctx, refuseFolders, noRename, doc, text)
 				Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
-					WithTransform(DiagnosticMessage, Equal(path+" does not exist")),
+					WithTransform(
+						DiagnosticMessage,
+						Equal("channel "+path+" does not exist"),
+					),
 					HaveField("Range", at(22, 22+len(path))),
 				)))
 				hover := MustSucceed(server.Hover(ctx, &protocol.HoverParams{

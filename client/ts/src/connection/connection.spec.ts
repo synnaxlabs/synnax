@@ -13,6 +13,7 @@ import {
   KeyExchangeRefused,
   type Middleware,
   NoTLS,
+  REQUEST_SIZE_LIMIT,
   RequiresTLS,
   Timeout,
   type UnaryClient,
@@ -2273,10 +2274,20 @@ describe("replays", () => {
           { path: "/label/create", keyed: true },
           { path: "/label/retrieve", keyed: false },
         ],
+        largeRoutes: [{ path: "/table/dispatch", sizeLimit: 32 * 1024 * 1024 }],
         replayableHash: "0123456789abcdef",
       }),
     ),
     use: vi.fn(),
+  });
+
+  it("should take the size limit of each large route from a check", async () => {
+    const client = createClient(listingUnary());
+    expect(client.sizeLimit("/table/dispatch")).toBe(REQUEST_SIZE_LIMIT);
+    await client.connect();
+    expect(client.sizeLimit("/table/dispatch")).toBe(32 * 1024 * 1024);
+    expect(client.sizeLimit("/channel/dispatch")).toBe(REQUEST_SIZE_LIMIT);
+    await client.close();
   });
 
   it("should parse the routes from a check response", async () => {
@@ -2397,6 +2408,15 @@ describe("replays", () => {
     core.set("bbbbbbbbbbbbbbbb", [DELETE]);
     await expect.poll(() => client.replays("/label/delete")).toBe(true);
     expect(client.replays("/label/retrieve")).toBe(false);
+    await client.close();
+  });
+
+  it("should use the default size limit for a Core that lists none", async () => {
+    const core = fakeCore("aaaaaaaaaaaaaaaa", [RETRIEVE]);
+    const client = createClient(core.unary);
+    await client.connect();
+    expect(client.replays("/label/retrieve")).toBe(true);
+    expect(client.sizeLimit("/table/dispatch")).toBe(REQUEST_SIZE_LIMIT);
     await client.close();
   });
 

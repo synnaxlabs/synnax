@@ -178,8 +178,9 @@ pub async fn updater_install<R: Runtime>(
 mod tests {
     use std::io::{self, Read, Write};
     use std::net::TcpListener;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, mpsc};
     use std::thread;
+    use std::time::Duration;
 
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
@@ -269,6 +270,8 @@ mod tests {
 
         /// Creates a Console that finds the newest release at the endpoints.
         fn with_endpoints(endpoints: &[String]) -> Self {
+            // Fails when another spec did it first.
+            let _ = desktop::crypto::default_provider().install_default();
             let mut context = mock_context(noop_assets());
             context.config_mut().plugins.0.insert(
                 "updater".into(),
@@ -342,6 +345,25 @@ mod tests {
         assert_eq!(latest.version, "2.0.0");
         let (result, _) = console.download(latest.rid);
         assert_eq!(result, Err(statement::Error::Missing.to_string()));
+    }
+
+    // The TLS comes from the reqwest of Cargo.toml, not from a feature of the plugin.
+    #[test]
+    fn opens_a_tls_connection_to_an_https_endpoint() {
+        const HANDSHAKE: u8 = 22;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("https://{}/manifest", listener.local_addr().unwrap());
+        let (sender, first) = mpsc::channel();
+        thread::spawn(move || {
+            let mut byte = [0];
+            listener.accept().unwrap().0.read_exact(&mut byte).unwrap();
+            sender.send(byte[0])
+        });
+        let console = Console::new();
+        let updater = console.webview.updater_builder().no_proxy();
+        let updater = updater.endpoints(vec![endpoint.parse().unwrap()]).unwrap();
+        assert!(block_on(updater.build().unwrap().check()).is_err());
+        assert_eq!(first.recv_timeout(Duration::from_secs(10)), Ok(HANDSHAKE));
     }
 
     #[test]

@@ -12,6 +12,7 @@ package slave
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
@@ -354,7 +355,7 @@ func (s *Service) stop(ctx context.Context, tasks busTasks) error {
 	}
 	name := "a task on the bus"
 	if visible(task.ResourceID(running[0])) {
-		name = tasks.names[running[0]]
+		name = strconv.Quote(tasks.names[running[0]])
 	}
 	return errors.Wrapf(
 		validate.ErrValidation,

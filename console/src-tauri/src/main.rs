@@ -141,6 +141,12 @@ fn main() {
             install::init(app.handle());
             #[cfg(feature = "desktop")]
             supervisor::commands::init(app.handle())?;
+            // tauri.conf.json holds the title of the Console. The Desktop config can
+            // only replace its whole list of windows, so the title changes here.
+            #[cfg(feature = "desktop")]
+            if let Some(win) = app.get_webview_window("main") {
+                win.set_title(&app.package_info().name)?;
+            }
             #[cfg(desktop)]
             app.handle()
                 .plugin(tauri_plugin_updater::Builder::new().build())?;

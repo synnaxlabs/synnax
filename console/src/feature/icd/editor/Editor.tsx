@@ -173,7 +173,7 @@ export const Editor = (): ReactElement => {
       <Flex.Box y empty full className={CSS.B("icd-editor")}>
         <Flex.Box
           x
-          align="center"
+          align="start"
           justify="between"
           gap="medium"
           className={CSS.BE("icd-editor", "header")}
@@ -195,13 +195,16 @@ export const Editor = (): ReactElement => {
               />
             )}
           </Form.Field>
-          <UsedBy.Popover itemKey={usesID} kind="ICD" uses={uses} anchor={null} />
-          {canEdit && (
-            <Button.Button variant="outlined" onClick={() => handleImport(key)}>
-              <Icon.Import />
-              Import
-            </Button.Button>
-          )}
+          {/* As tall as the name, whose error shows under it and moves nothing. */}
+          <Flex.Box x align="center" gap="medium" size="medium">
+            <UsedBy.Popover itemKey={usesID} kind="ICD" uses={uses} anchor={null} />
+            {canEdit && (
+              <Button.Button variant="outlined" onClick={() => handleImport(key)}>
+                <Icon.Import />
+                Import
+              </Button.Button>
+            )}
+          </Flex.Box>
         </Flex.Box>
         <Framing />
         <Flex.Box x bordered grow empty className={CSS.BE("icd-editor", "body")}>

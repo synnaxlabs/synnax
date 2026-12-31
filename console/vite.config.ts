@@ -61,13 +61,17 @@ const DESKTOP_BROWSER_SPECS = "src/**/*.desktop.browser.spec.{ts,tsx}";
 const SAMPLE_SPEC = "src/feature/project/sample.desktop.browser.spec.ts";
 const JSDOM = { environment: "jsdom", setupFiles: ["src/testutil/setuptests.ts"] };
 
+// Playwright starts a headless Chromium with every scroll bar hidden, so a box that
+// keeps the room of its bar lays out wider in the specs than in the Console.
+const LAUNCH_OPTIONS = { ignoreDefaultArgs: ["--hide-scrollbars"] };
+
 /**
  * @returns the Playwright provider, with each browser context printing one line for a
  * script from the Vite server that fails to load or loads with an error status. WebKit
  * reports both only as "Importing a module script failed", without the URL.
  */
 const loggedPlaywright = (): BrowserProviderOption => {
-  const base = playwright();
+  const base = playwright({ launchOptions: LAUNCH_OPTIONS });
   return {
     ...base,
     providerFactory: (project) => {
