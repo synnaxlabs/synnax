@@ -28,6 +28,7 @@ import {
   type WorkerAnswers,
 } from "@/feature/lineplot/testutil";
 import { findDownloadDialog } from "@/platform/framer/testutil";
+import { createTestRange } from "@/platform/range/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import { getBySelector } from "@/testutil";
@@ -50,10 +51,7 @@ const createDataChannel = async () =>
 describe("LinePlot legend", () => {
   it("should set the color of a line and not of its range with one range", async () => {
     const data = await createDataChannel();
-    const range = await client.ranges.create({
-      name: uniqueName("lp_legend_range"),
-      timeRange: TIME_RANGE,
-    });
+    const range = await createTestRange(client, { timeRange: TIME_RANGE });
     const { key } = await renderLinePlot(ContentInPointer, {
       linePlot: {
         channels: { y1: [data.key] },
@@ -99,11 +97,11 @@ describe("LinePlot legend", () => {
     },
   ])("should link $name to a library color", async ({ count, stored }) => {
     const data = await createDataChannel();
-    const ranges = await client.ranges.create(
-      Array.from({ length: count }, () => ({
-        name: uniqueName("lp_legend_range"),
-        timeRange: TIME_RANGE,
-      })),
+    const ranges = await Promise.all(
+      Array.from(
+        { length: count },
+        async () => await createTestRange(client, { timeRange: TIME_RANGE }),
+      ),
     );
     const named = await client.colors.create({
       name: uniqueName("lp_legend_color"),
@@ -171,10 +169,7 @@ describe("LinePlot context menu", () => {
 
   it("should download a range of the strip with the plotted channels", async () => {
     const data = await createDataChannel();
-    const range = await client.ranges.create({
-      name: uniqueName("lp_menu_range"),
-      timeRange: TIME_RANGE,
-    });
+    const range = await createTestRange(client, { timeRange: TIME_RANGE });
     await renderLinePlot(ContentInPointer, {
       linePlot: { channels: { y1: [data.key] } },
       additionalRegistry: createStubRegistry({
@@ -194,10 +189,7 @@ describe("LinePlot context menu", () => {
 
   it("should leave the default T0 of a range alone on a save with no edit", async () => {
     const data = await createDataChannel();
-    const range = await client.ranges.create({
-      name: uniqueName("lp_menu_range"),
-      timeRange: TIME_RANGE,
-    });
+    const range = await createTestRange(client, { timeRange: TIME_RANGE });
     await renderLinePlot(ContentInPointer, {
       linePlot: {
         channels: { y1: [data.key] },
