@@ -763,6 +763,17 @@ var _ = Describe("License", func() {
 				Expect(svc.Retrieve()).To(Equal(before))
 				Expect(svc.Check()).To(Succeed())
 			})
+			It("Should stay missing and announce nothing without a license", func(
+				ctx SpecContext,
+			) {
+				svc = open(ctx, clocked)
+				keys = announcements(svc)
+				StartRun(svc.Run)
+				pass(exp.Add(day))
+				Expect(svc.Retrieve().State).To(Equal(license.StateMissing))
+				Expect(warning()).To(BeEmpty())
+				Expect(keys).ToNot(Receive())
+			})
 			It("Should name the version cap past the grace period", func(
 				ctx SpecContext,
 			) {
