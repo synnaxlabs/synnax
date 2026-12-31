@@ -120,6 +120,12 @@ func (s *Service) Pass(
 			err = e
 		},
 	}
+	// The other Core can answer before the proxy has read the end of the body. An
+	// HTTP/1 server closes the body once an answer begins, and the failed read would
+	// then cut the answer off.
+	if err := nethttp.NewResponseController(w).EnableFullDuplex(); err != nil {
+		return err
+	}
 	proxy.ServeHTTP(personWriter{w}, r)
 	return err
 }
