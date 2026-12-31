@@ -323,8 +323,8 @@ const viewBoxOf = (svg: SVGSVGElement): DOMRect | undefined => {
   return view != null && view.width > 0 && view.height > 0 ? view : undefined;
 };
 
-// viewportBox returns the viewport of svg in the coordinates around it. Chromium reads a
-// percent as zero while the drawing has no layout, so a percent resolves here.
+// viewportBox returns the viewport of svg in the coordinates around it. Chromium reads
+// a percent as zero while the drawing has no layout, so a percent resolves here.
 const viewportBox = (svg: SVGSVGElement): xy.XY & dimensions.Dimensions => {
   const outer = svg.ownerSVGElement;
   const around = outer == null ? undefined : (viewBoxOf(outer) ?? viewportBox(outer));
