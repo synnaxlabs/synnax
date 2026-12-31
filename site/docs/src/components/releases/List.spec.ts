@@ -43,6 +43,13 @@ const years = (html: string): string[] =>
   });
 
 describe("List", () => {
+  it("should head the list one level below the title of the page", async () => {
+    const html = await render([{ slug: "062", text: "0.62", date: "Nov 19, 2026" }]);
+    const [heading] = named(fromHtml(html, { fragment: true }), "h5");
+    expect(text(heading)).toBe("History");
+    expect(heading.properties.ariaLevel).toBe(2);
+  });
+
   it("should group the releases under the year they shipped", async () => {
     const html = await render([
       { slug: "062", text: "0.62", date: "Nov 19, 2026" },
