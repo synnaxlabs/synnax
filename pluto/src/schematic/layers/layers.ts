@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
+import { map } from "@synnaxlabs/x";
 
 import { lineNameOf, nameOf } from "@/schematic/element";
 import { Group } from "@/schematic/group";
@@ -93,11 +94,7 @@ export const build = ({ nodes, edges }: BuildParams): Tree => {
     .forEach(({ e }) => {
       const owner = Group.ownerOf(e, parentOf);
       if (owner == null) loose.push(e.key);
-      else {
-        const lines = held.get(owner);
-        if (lines == null) held.set(owner, [e.key]);
-        else lines.push(e.key);
-      }
+      else map.getOrInsert(held, owner, () => []).push(e.key);
     });
   for (const key of Order.stackOf(nodes).reverse())
     if (key != null) placeIn(key).push({ key });

@@ -78,6 +78,7 @@ var _ = Describe("Check: the expression of a calculated channel", func() {
 				channel.Channel{Name: "calc"},
 				expression,
 				false,
+				nil,
 			)
 	}
 

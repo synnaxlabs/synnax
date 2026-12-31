@@ -67,7 +67,7 @@ Base struct {
         @doc value "is the unique identifier for this module."
         @key
     }
-    name    string        {
+    name    string            {
         @doc value         "is a human-readable name for the module."
         @filter
         @index sorted
@@ -77,7 +77,7 @@ Base struct {
     source  Source = text {
         @doc value "is the Arc's source code, written as text or drawn as a graph."
     }
-    folder  uuid?         {
+    folder  uuid?             {
         @doc value "is the key of the folder that holds the Arc."
     }
     reads   channel.Key[] = [] {
@@ -94,7 +94,14 @@ Base struct {
             since each node config holds its own.
         """
     }
-    project project.Key?  {
+    units   channel.UnitUse[] = [] {
+        @doc value """
+            are the units that the numbers of the Arc are in, at most one for each
+            channel. 65535 is no unit: the numbers are from before the channel had one.
+            A channel of reads or writes with none here has the unit of its new samples.
+        """
+    }
+    project project.Key?      {
         @cpp omit
         @doc value     """
             is the project that holds the Arc. Absent when the Arc is global.

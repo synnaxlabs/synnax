@@ -208,7 +208,7 @@ type TextRewriter interface {
 type Rewriter struct {
 	// Renames binds each name of v0.62 text to one channel.
 	Renames *Renames
-	// Config lexes and parses the text.
+	// Config lexes and parses the text. A parse always has free lines, as in v0.62.
 	Config parser.Config
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
@@ -935,6 +935,13 @@ func (p parsed) column(r Reference) int {
 	return r.Column
 }
 
+// stored returns w.Config with free lines, as a v0.62 Core parsed each text.
+func (w Rewriter) stored() parser.Config {
+	cfg := w.Config
+	cfg.FreeLines = true
+	return cfg
+}
+
 // parse parses raw, the text of src or a probe of it, as a v0.62 Core parsed src, and
 // binds the scope that holds it under a root that resolves channels with names. It
 // reports false when raw does not parse, or when a v0.62 Core could not bind the graph
@@ -946,6 +953,7 @@ func (w Rewriter) parse(
 	names symbol.Resolver,
 ) (parsed, bool, error) {
 	root := symbol.NewRoot(names, w.Ambient)
+	w.Config = w.stored()
 	switch src.Form {
 	case FormCalculation:
 		if block, diag := parser.ParseBlock("{"+raw+"}", w.Config); diag == nil {
