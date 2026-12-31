@@ -96,13 +96,8 @@ func (s *Service) Pass(
 		return err
 	}
 	ctl := nethttp.NewResponseController(w)
-	// The read timeout of the server suits small requests, and a document edit is
-	// large. A call with no body gets no deadline: net/http already waits for the end
-	// of its connection, and a deadline would end the call.
-	if r.ContentLength != 0 {
-		if err := ctl.SetReadDeadline(time.Now().Add(bodyReadTimeout)); err != nil {
-			return err
-		}
+	if err := extendBodyRead(ctl, r); err != nil {
+		return err
 	}
 	g, err := s.enterAsGuest(r.Context(), p, call.Session, isStream(r))
 	if err != nil {
@@ -141,6 +136,16 @@ func (s *Service) Pass(
 	}
 	proxy.ServeHTTP(personWriter{w}, r)
 	return err
+}
+
+// extendBodyRead gives the body of r more time than the read timeout of the server,
+// which suits small requests. A call with no body gets no deadline: net/http already
+// waits for the end of its connection, and a deadline would end the call.
+func extendBodyRead(ctl *nethttp.ResponseController, r *nethttp.Request) error {
+	if r.ContentLength == 0 {
+		return nil
+	}
+	return ctl.SetReadDeadline(time.Now().Add(bodyReadTimeout))
 }
 
 // personWriter ends the stream of a person who stops reading. ReverseProxy would wait
