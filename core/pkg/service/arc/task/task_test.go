@@ -80,8 +80,8 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero/experimental"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
@@ -6937,7 +6937,9 @@ var _ = Describe("Task", func() {
 				input := createVirtualCh(ctx, "in", telem.Uint8T)
 				output := createStored(ctx, "out")
 				startText(
-					ctx, arc.Text{Raw: input.Name + " -> " + output.Name}, "test-stored",
+					ctx,
+					arc.Text{Raw: input.Name + " -> " + output.Name},
+					"test-stored",
 				)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := channelSvc.NewWriter(tx).Apply(

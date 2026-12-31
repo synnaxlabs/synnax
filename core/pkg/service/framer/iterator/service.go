@@ -11,6 +11,7 @@ package iterator
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/samber/lo"
@@ -359,19 +360,15 @@ func (s *Service) newInputUnits(
 	ctx context.Context,
 	modules []compiler.Module,
 ) ([]*framer.UnitReader, error) {
-	type group struct {
-		units map[channel.Key]uint16
-		reads set.Set[channel.Key]
-	}
 	var (
-		groups  []group
+		groups  []map[channel.Key]uint16
 		groupOf = make([]int, len(modules))
 	)
 	for i, m := range modules {
 		units, reads := m.Dependencies.Units, m.Dependencies.Reads
-		groupOf[i] = slices.IndexFunc(groups, func(g group) bool {
+		groupOf[i] = slices.IndexFunc(groups, func(g map[channel.Key]uint16) bool {
 			for key := range reads {
-				if g.reads.Contains(key) && g.units[key] != units[key] {
+				if unit, ok := g[key]; ok && unit != units[key] {
 					return false
 				}
 			}
@@ -379,24 +376,19 @@ func (s *Service) newInputUnits(
 		})
 		if groupOf[i] < 0 {
 			groupOf[i] = len(groups)
-			groups = append(groups, group{
-				units: make(map[channel.Key]uint16, len(units)),
-				reads: make(set.Set[channel.Key], len(reads)),
-			})
+			groups = append(groups, make(map[channel.Key]uint16, len(reads)))
 		}
-		g := groups[groupOf[i]]
 		for key := range reads {
-			g.reads.Add(key)
-			if unit, ok := units[key]; ok {
-				g.units[key] = unit
-			}
+			groups[groupOf[i]][key] = units[key]
 		}
 	}
 	readers := make([]*framer.UnitReader, len(groups))
 	for i, g := range groups {
 		var err error
 		if readers[i], err = s.cfg.Framer.NewUnitReader(
-			ctx, framer.UnitSelection{Keys: g.units}, g.reads.Slice(),
+			ctx,
+			framer.UnitSelection{Keys: g},
+			slices.Collect(maps.Keys(g)),
 		); err != nil {
 			return nil, err
 		}

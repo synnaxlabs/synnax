@@ -127,9 +127,8 @@ func (s Selection) source(ch channel.Channel) (source, error) {
 
 // Reader converts the samples of each channel into one unit. The unit of a channel is
 // fixed when the reader gets the channel, until a Selection names another one. A
-// channel
-// that had none then gets the first unit that it has later. A Reader is not safe for
-// concurrent use.
+// channel that had none then gets the first unit that it has later. A Reader is not
+// safe for concurrent use.
 type Reader struct {
 	resolver channel.Resolver
 	// channels holds each channel of the reader that had a unit, and each other one

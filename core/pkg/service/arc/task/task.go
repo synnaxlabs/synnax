@@ -342,7 +342,7 @@ func (t *impl) newDataRuntime(
 		warnMixed:     t.warnMixed,
 		mixed:         make(set.Set[framer.MixedUnitsError]),
 		writeKeys:     deps.Writes.Slice(),
-		unitKeys:      deps.Units,
+		writeUnits:    deps.WriteUnits,
 	}
 	var err error
 	if drt.units, err = t.factoryCfg.Framer.NewUnitReader(
@@ -695,12 +695,7 @@ func (t *impl) connectWriter(
 				return drt.writeKeys.Contains(key)
 			},
 		),
-		UnitKeys: lo.PickBy(
-			drt.unitKeys,
-			func(key channel.Key, _ uint16) bool {
-				return drt.writeKeys.Contains(key)
-			},
-		),
+		UnitKeys:   drt.writeUnits,
 		TimeGroups: unclockedGroups(groups),
 		SkipsLate:  new(true),
 	}
@@ -1165,8 +1160,8 @@ type dataRuntime struct {
 	// code calls without a node Context, returns the same value as everything else.
 	timeMod   *time.Host
 	writeKeys channel.Keys
-	// unitKeys holds the key of the unit that the program takes each channel in.
-	unitKeys map[channel.Key]uint16
+	// writeUnits holds the key of the unit that the program writes each channel in.
+	writeUnits map[channel.Key]uint16
 	// blocked tracks the written channels that other writers control. It is nil when
 	// the program writes no channels.
 	blocked *blocked

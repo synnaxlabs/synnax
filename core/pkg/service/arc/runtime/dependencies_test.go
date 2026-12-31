@@ -158,14 +158,18 @@ var _ = Describe("Dependencies", Ordered, func() {
 				uint32(kept.Key()):    kept.Name,
 				uint32(follows.Key()): follows.Name,
 				uint32(none.Key()):    none.Name,
+			}, Write: map[uint32]string{
+				uint32(kept.Key()): kept.Name,
+				uint32(none.Key()): none.Name,
 			}})
 			deps := MustSucceed(runtime.NewDependencies(
 				ctx, db, channelSvc, prog,
 				channel.UnitUse{Channel: kept.Key(), Unit: 0},
 			))
 			Expect(deps.Units).To(Equal(map[channel.Key]uint16{
-				kept.Key(): 0, follows.Key(): 1,
+				kept.Key(): 0, follows.Key(): 1, none.Key(): 0,
 			}))
+			Expect(deps.WriteUnits).To(Equal(map[channel.Key]uint16{kept.Key(): 0}))
 			Expect(deps.LaterUnits).To(Equal(map[channel.Key]uint16{follows.Key(): 1}))
 			dataTypes := make(map[uint32]telem.DataType)
 			for _, d := range deps.ChannelDigests {

@@ -41,10 +41,12 @@ type Dependencies struct {
 	// Shared holds each channel the program touches whose writers share control: every
 	// virtual channel, and each channel of shared concurrency.
 	Shared set.Set[channel.Key]
-	// Units holds the key of the unit that the program takes each channel in. A channel
-	// with no unit has no entry: nobody knows the unit of its samples, so the Core
-	// refuses a first one while a writer has the channel open.
+	// Units holds the key of the unit that the program takes each channel in.
 	Units map[channel.Key]uint16
+	// WriteUnits holds the entries of Units that a writer of the program names: those
+	// of the written channels that have a unit. Nobody knows the unit of the samples of
+	// a channel with none, so the Core refuses a first one while the writer is open.
+	WriteUnits map[channel.Key]uint16
 	// LaterUnits holds the entries of Units that are not the first unit of the channel.
 	LaterUnits map[channel.Key]uint16
 }
@@ -117,11 +119,13 @@ func NewDependencies(
 	names := make(map[channel.Key]string, len(channels))
 	shared := make(set.Set[channel.Key])
 	unitKeys := make(map[channel.Key]uint16, len(channels))
+	writeUnits := make(map[channel.Key]uint16, len(writes))
 	laterUnits := make(map[channel.Key]uint16)
 	for _, ch := range channels {
 		unit, text := channel.UnitOf(ch, units)
-		if unit != channel.UnlabeledUnit || text != "" {
-			unitKeys[ch.Key()] = uint16(unit)
+		unitKeys[ch.Key()] = uint16(unit)
+		if writes.Contains(ch.Key()) && (unit != channel.UnlabeledUnit || text != "") {
+			writeUnits[ch.Key()] = uint16(unit)
 		}
 		if !channel.IsFirstUnit(ch, unit) {
 			laterUnits[ch.Key()] = uint16(unit)
@@ -149,6 +153,7 @@ func NewDependencies(
 		Names:          names,
 		Shared:         shared,
 		Units:          unitKeys,
+		WriteUnits:     writeUnits,
 		LaterUnits:     laterUnits,
 	}, nil
 }
