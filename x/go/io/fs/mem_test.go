@@ -213,7 +213,7 @@ var _ = Describe("Mem", func() {
 		const (
 			count = 16
 			part  = 1 << 20
-			held  = part - 1<<10
+			held  = part - 64<<10
 		)
 		fsys, block := fs.NewMem(), bytes.Repeat([]byte{0xff}, held)
 		files := make([]fs.File, count)
