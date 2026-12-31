@@ -200,6 +200,17 @@ describe("Ranger.TimelineEffect", () => {
       expect(container.textContent).toContain(".001");
     });
 
+    it("should drop digits below a crude resolution", async () => {
+      const { container } = await renderThemed(
+        <Ranger.TimelineEffect
+          changes={[{ kind: "moved", bound: "end", before: NOW, after: EXACT }]}
+          resolution={SECOND}
+        />,
+      );
+      expect(container.textContent).toMatch(/^Moves end to /);
+      expect(container.textContent).not.toContain(".001");
+    });
+
     it("should show every nanosecond of a cleared end", async () => {
       const { container } = await renderThemed(
         <Ranger.TimelineEffect

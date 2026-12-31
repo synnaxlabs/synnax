@@ -44,7 +44,7 @@ export const SelectDataType = ({
   const data = hideVariableDensity ? FIXED_DENSITY_DATA : DATA;
   const filteredData = data.filter(
     ({ key }) =>
-      key === rest.value || !hideDataTypes.some((h) => new DataType(h).equals(key)),
+      key === rest.value || !hideDataTypes.some((h) => new DataType(key).equals(h)),
   );
   return (
     <Select.Simple<string> {...rest} resourceName="data type">

@@ -53,6 +53,12 @@ describe("SelectDataType", () => {
     await expect.element(text(c, "int32")).not.toBeInTheDocument();
   });
 
+  it("should ignore a hidden data type that does not exist", async () => {
+    const c = await renderThemed(<SelectWrapper hideDataTypes={["unknown"]} />);
+    await clickInPage(text(c, "Data type"));
+    await expect.element(text(c, "int32")).toBeInTheDocument();
+  });
+
   it("should display the boolean data type as Boolean", async () => {
     const c = await renderThemed(<SelectWrapper />);
     await clickInPage(text(c, "Data type"));
