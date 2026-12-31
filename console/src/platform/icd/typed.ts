@@ -123,6 +123,8 @@ const UNSAFE_INTEGER_ERROR =
   "Integers must be from -9007199254740991 to 9007199254740991. Set a larger one " +
   "in the ICD editor.";
 
+const NON_FINITE_ERROR = "Numbers must be finite, as JSON holds no NaN or Infinity";
+
 /** A string, or a number, in the text of a JSON document. */
 const TOKEN = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 
@@ -180,7 +182,12 @@ type Node = string | Map<string, Node>;
 
 const textOf = (field: icd.JSONField): string | null => {
   const { type, default: fallback } = field;
-  if (!TYPED_KINDS.has(type) || fallback == null || typeof fallback === "object")
+  if (
+    !TYPED_KINDS.has(type) ||
+    fallback == null ||
+    typeof fallback === "object" ||
+    (typeof fallback === "number" && !Number.isFinite(fallback))
+  )
     return null;
   if (type === "string") return JSON.stringify(fallback);
   return String(fallback);
@@ -282,6 +289,8 @@ export const parseTyped = (
   if (holdsUnsafeInteger(text)) return { error: UNSAFE_INTEGER_ERROR };
   const found = leaves(document, "");
   if (found.length === 0 || found[0].pointer === "") return error;
+  if (found.some((f) => typeof f.default === "number" && !Number.isFinite(f.default)))
+    return { error: NON_FINITE_ERROR };
   const names = fieldNames(found.map(({ pointer }) => pointer));
   const fields = found.map((f, i) => icd.jsonFieldZ.parse({ ...f, name: names[i] }));
   return { value: icd.payloadZ.parse({ format, fields }) };
