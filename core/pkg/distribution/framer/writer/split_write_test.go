@@ -26,7 +26,8 @@ import (
 )
 
 var _ = Describe("A write that a late sample splits", func() {
-	It("Should not be authorized when another writer takes control between its halves",
+	It(
+		"Should store its older half when another writer takes control between its halves",
 		func(ctx SpecContext) {
 			// limit is how long a goroutine can take to reach the place where it waits.
 			const limit = 10 * time.Second
