@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	ccontext "github.com/synnaxlabs/arc/compiler/context"
 	"github.com/synnaxlabs/arc/compiler/expression"
 	"github.com/synnaxlabs/arc/compiler/resolve"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -3370,6 +3372,78 @@ var _ = Describe("CompileSum", func() {
 			ctx.Child(assignment), "+", types.WithUnit(types.I32(), ms), expr,
 		)).Error().To(MatchError(ContainSubstring("y")))
 	})
+})
+
+var _ = Describe("Comparison of two units", func() {
+	var (
+		ms  = &types.Unit{Dimensions: types.DimTime, Scale: 1e6, Name: "ms"}
+		s   = &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
+		pa  = &types.Unit{Dimensions: types.DimPressure, Scale: 1, Name: "Pa"}
+		psi = &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
+	)
+	// firstOrder is the index of the first order function in compileWithAnalyzer.
+	const firstOrder = uint32(4)
+	const upper = int64(9223372036854775)
+
+	DescribeTable("should order two 64-bit integers in their own units",
+		func(
+			bCtx SpecContext,
+			left, right types.Type,
+			warnings []diagnostics.Kind,
+			ops ...any,
+		) {
+			bytecode, t := compileWithAnalyzer(bCtx, "a > b", []symbol.Symbol{
+				scalarSymbol("a", left, 0), scalarSymbol("b", right, 1),
+			}, warnings...)
+			Expect(t).To(Equal(types.Bool()))
+			Expect(bytecode).To(MatchOpcodes(append(
+				append([]any{OpLocalGet, 0, OpLocalGet, 1}, ops...),
+				OpI32Const, int32(0), OpI32GtS,
+			)...))
+		},
+		Entry("the larger unit on the left",
+			types.WithUnit(types.I64(), s), types.WithUnit(types.I64(), ms), nil,
+			OpI64Const, int64(1000), OpI64Const, -upper, OpI64Const, upper,
+			OpCall, firstOrder),
+		Entry("the larger unit on the right",
+			types.WithUnit(types.I64(), ms), types.WithUnit(types.I64(), s), nil,
+			OpI64Const, int64(1000), OpI64Const, -upper, OpI64Const, upper,
+			OpCall, firstOrder+1),
+		Entry("unsigned integers",
+			types.WithUnit(types.U64(), s), types.WithUnit(types.U64(), ms), nil,
+			OpI64Const, int64(1000), OpI64Const, int64(0),
+			OpI64Const, int64(18446744073709551), OpCall, firstOrder+4),
+		Entry("a factor that is not whole",
+			types.WithUnit(types.I64(), psi), types.WithUnit(types.I64(), pa),
+			[]diagnostics.Kind{codes.UnitPrecisionLoss},
+			OpF64Const, float64(6894.76), OpCall, firstOrder+2),
+	)
+
+	DescribeTable("should order a series against another unit",
+		func(bCtx SpecContext, source string, wide bool, ops ...any) {
+			elem := types.I32()
+			if wide {
+				elem = types.I64()
+			}
+			bytecode, t := compileWithAnalyzer(bCtx, source, []symbol.Symbol{
+				seriesSymbol("xs", types.WithUnit(elem, s), 0),
+				seriesSymbol("ys", types.WithUnit(elem, ms), 1),
+				scalarSymbol("b", types.WithUnit(elem, ms), 2),
+			})
+			Expect(t).To(Equal(types.Series(types.Bool())))
+			Expect(bytecode).To(MatchOpcodes(append(
+				ops, OpCall, uint32(0), OpI32Const, int32(0), OpCall, uint32(1),
+			)...))
+		},
+		Entry("two series", "xs > ys", false, OpLocalGet, 0, OpLocalGet, 1,
+			OpF64Const, float64(1000), OpF64Const, float64(1)),
+		Entry("two series of 64 bits", "ys > xs", true, OpLocalGet, 1, OpLocalGet, 0,
+			OpF64Const, float64(1), OpF64Const, float64(1000)),
+		Entry("a series and a number", "xs > b", false, OpLocalGet, 0, OpLocalGet, 2,
+			OpF64Const, float64(1000), OpF64Const, float64(1)),
+		Entry("a number and a series", "b > xs", false, OpLocalGet, 0, OpLocalGet, 2,
+			OpF64Const, float64(1000), OpF64Const, float64(1)),
+	)
 })
 
 var _ = Describe("EmitSeriesCalculation", func() {

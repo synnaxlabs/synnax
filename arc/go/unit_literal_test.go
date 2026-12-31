@@ -90,8 +90,8 @@ var _ = Describe("Unit literals in arithmetic", func() {
 			"a u32 us := 3600000000\nb u32 h := a\nreturn i64(b)", 1),
 		Entry("u16 psi to Pa", "a u16 psi := 10\nb u16 Pa := a\nreturn i64(b)", 65535),
 		Entry("not for a 64-bit integer in a float type",
-			"a i64 min := 200000000000000000\nb f64 s := a\n"+
-				"if b > 1.1e19 { return 1 }\nreturn 0", 1),
+			"a i64 min := 200000000000000000\nb := f64 s(a)\n"+
+				"if b > 11000000000000000000.0 { return 1 }\nreturn 0", 1),
 		Entry("a sum of two units",
 			"a i64 s := 9223372036854776\nb i64 ms := 0\nreturn i64(b + a)",
 			9223372036854775807),
@@ -116,8 +116,8 @@ var _ = Describe("Unit literals in arithmetic", func() {
 			"a i32 s := -3\nb := u64 ms(a)\nreturn i64(b)", 0),
 		Entry(
 			"a u64 in a signed type",
-			"a u64 s := 9223372036854776\nb := i64 ms(a)\nreturn b == 9223372036854775807",
-			1,
+			"a u64 s := 9223372036854776\nb := i64 ms(a)\nreturn i64(b)",
+			9223372036854775807,
 		),
 		Entry("a 64-bit operand of a quotient",
 			"a i64 s := 9223372036854775807\nb i64 ms := 9223372036854775807\n"+

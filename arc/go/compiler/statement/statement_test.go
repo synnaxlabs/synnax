@@ -39,10 +39,13 @@ func compileBlock(bCtx SpecContext, source string) []byte {
 	aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 	analyzer.AnalyzeBlock(aCtx)
 	Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
-	ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
+	ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, resolve.NewResolver())
+	for _, c := range resolve.Calculations() {
+		ctx.Resolver.RegisterLocal(c.Name(), 0)
+	}
 	diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 	Expect(diverged).To(BeFalse())
-	return ctx.Writer.Bytes()
+	return FinalizeContext(ctx)
 }
 
 var _ = Describe("Statement Compiler", func() {
@@ -251,9 +254,6 @@ var _ = Describe("Statement Compiler", func() {
 				)
 				for _, t := range []types.Type{types.I64(), types.U64(), types.F64()} {
 					ctx.Resolver.RegisterLocal(resolve.BoundName(t), 0)
-				}
-				for _, c := range resolve.Calculations() {
-					ctx.Resolver.RegisterLocal(c.Name(), 0)
 				}
 				diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 				Expect(diverged).To(BeFalse())
@@ -1224,7 +1224,7 @@ var _ = Describe("Statement Compiler", func() {
 		bCtx SpecContext,
 	) {
 		Expect(importsOf(bCtx, "a := [1s, 2s]\nm := [1ms, 2ms]\nm += a")).To(
-			ContainElement("element_mul_i64"),
+			ContainElement("unit_series_add_i64"),
 		)
 	})
 

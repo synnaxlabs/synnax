@@ -94,10 +94,9 @@ func primaryLiteralOnly[N antlr.ParserRuleContext](
 // calculationType returns the type that op, which is not a sum or a product, calculates
 // in for a value of type left and an operand of type right in a different unit. For a
 // series, it is the type of the elements. A comparison, a quotient, and a remainder of
-// integers need a type that
-// holds the converted value: f64 orders each pair of them, and i64 divides them. wide
-// is false when op calculates in the type of left. compileOrder compiles the
-// comparisons that f64 cannot order.
+// integers need a type that holds the converted value: f64 orders each pair of them,
+// and i64 divides them. wide is false when op calculates in the type of left.
+// compileOrder compiles the comparisons that f64 cannot order.
 func calculationType(op string, left, right types.Type) (calc types.Type, wide bool) {
 	left = left.Unwrap()
 	if !isNarrowInteger(left) ||
@@ -390,8 +389,7 @@ func CompileRemainder(
 }
 
 // EmitScalarArithmetic writes op for two values on the stack, and converts the result
-// to
-// the numeric type t. An integer wraps, but a result of two units that does not fit
+// to the numeric type t. An integer wraps, but a result of two units that does not fit
 // stops at the bounds of t.
 func EmitScalarArithmetic[N antlr.ParserRuleContext](
 	ctx context.Context[N],
