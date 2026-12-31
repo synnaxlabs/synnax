@@ -1110,7 +1110,7 @@ func (s *Service[T, E]) retrieve(
 		Entry(&e).
 		Exec(ctx, snap)
 	if err != nil {
-		return e, errors.Wrapf(err, "%s config %s", s.cfg.Type, key)
+		return e, errors.Wrapf(err, "config %s of the task type %s", key, s.cfg.Type)
 	}
 	return e, nil
 }

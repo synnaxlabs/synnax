@@ -63,7 +63,7 @@ when a task on the device starts, and closes it when the last task stops.
 from synnax import udp
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("udp")
+rack = client.racks.retrieve_embedded("udp")
 socket = client.udp.sockets.create(
     udp.socket.Socket(
         rack=rack.key,
@@ -80,7 +80,7 @@ Leave out `remote` when no task writes to the device or polls it.
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("udp");
 const socket = await client.udp.sockets.create({
   name: "Flow controller",
   rack: rack.key,
@@ -190,15 +190,17 @@ Right-click the device in the devices toolbar and select **Edit connection**. Se
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Local port is required when the device has no remote"}>
+<Problem.Item message={"Port is required"}>
 <Problem.Cause>
 
-The device has no remote address and no local port, so no sender could reach it.
+The device has no remote address and no local port, so no sender could reach it. Or its
+remote address has no port.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Enter the local **Port** that the device sends to.
+Enter the local **Port** that the device sends to, or the **Port** of the remote
+address.
 
 </Problem.Fix>
 </Problem.Item>

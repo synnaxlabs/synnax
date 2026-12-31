@@ -34,6 +34,7 @@ import { Tree } from "@/platform/tree";
 import {
   awaitTextEditingElement,
   MONACO_TIMEOUT,
+  pickOption,
   queryIcon,
   resolveFocusedTab,
   uniqueToken,
@@ -931,12 +932,7 @@ describe("Channel.Overview", () => {
       const ch = await createChannel();
       await renderOverview(ch.key);
       fireEvent.click(await screen.findByRole("button", { name: /^Folder/ }));
-      // The list draws only the folders in view, and the Core can hold many.
-      await userEvent.fill(
-        await screen.findByPlaceholderText("Search folders..."),
-        folder.name,
-      );
-      fireEvent.click(await screen.findByText(folder.name));
+      await pickOption(folder.name, "Search folders...");
       await waitFor(async () => expect((await read(ch.key)).group).toBe(folder.key));
       await waitFor(() =>
         expect(screen.getByRole("button", { name: /^Folder/ })).toHaveTextContent(
@@ -1020,6 +1016,39 @@ describe("Channel.Overview", () => {
     const menu = await screen.findByRole("dialog", { name: "Channel actions" });
     await within(menu).findByText("Copy");
     expect(screen.queryByText("Open")).toBeNull();
+  });
+
+  it("should open the channel menu on a right click on the page", async () => {
+    const ch = await createChannel();
+    await renderOverview(ch.key);
+    fireEvent.contextMenu(await findSection("Details"));
+    await screen.findByRole("menuitem", { name: "Copy" });
+    expect(screen.queryByRole("menuitem", { name: "Open" })).toBeNull();
+  });
+
+  it("should not act on the channel from a right click on another record", async () => {
+    const [ch, output] = await Promise.all([createChannel(), createChannel()]);
+    const { tsk } = await createLabJackRead(ch);
+    const program = await client.arcs.create({
+      name: uniqueName("program"),
+      type: "automation",
+      source: { mode: "text", text: { raw: `${ch.name} * 2.0 -> ${output.name}` } },
+    });
+    await renderOverview(ch.key, { items: ITEMS });
+    const entry = await findEntry("Source", tsk.name);
+    const use = await within(await findSection("Used by")).findByText(program.name);
+    const details = await findSection("Details");
+    for (const record of [entry, use]) {
+      // The menu of the channel shows first, so the next one does not wait for a read.
+      fireEvent.contextMenu(details);
+      await screen.findByRole("menuitem", { name: "Copy" });
+      fireEvent.contextMenu(record);
+      await waitFor(() =>
+        expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
+          "Reload Console",
+        ]),
+      );
+    }
   });
 
   it("should show the new channel when the tab changes to it", async () => {

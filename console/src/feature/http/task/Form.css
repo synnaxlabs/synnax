@@ -16,10 +16,13 @@
     }
 
     .console-endpoint-details {
-        overflow-y: auto;
+        overflow-y: var(--pluto-scrollbar-overflow);
 
         .console-endpoint-form {
             padding: var(--console-details-padding);
+            padding-right: calc(
+                var(--console-details-padding) - var(--pluto-scrollbar-width)
+            );
         }
 
         .console-request-body {
