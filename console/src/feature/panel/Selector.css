@@ -19,7 +19,7 @@
     container: panel-tab / inline-size;
 }
 
-/* Dashes do not show in the hairline border of the other pills. */
+/* A dash shortens with its border, so a quiet gray is hard to see in a hairline. */
 .console-panel-selector__tab.console--draft {
     border-style: dashed;
     border-width: 1px;

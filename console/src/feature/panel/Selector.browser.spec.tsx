@@ -731,6 +731,16 @@ describe("Panel.Selector", () => {
       select(shared);
       expect(getTabStyle(draft).borderColor).toBe(resolve("var(--pluto-gray-l6)"));
     });
+
+    it("should keep the thickness of the dashes when the other borders change theirs", async () => {
+      const { draft, shared } = await renderDraftAndShared(FULL_WIDTH);
+      const { borderWidth } = getTabStyle(draft);
+      const root = document.documentElement;
+      root.style.setProperty("--pluto-border-width", `calc(2 * ${borderWidth})`);
+      onTestFinished(() => void root.style.removeProperty("--pluto-border-width"));
+      expect(getTabStyle(shared).borderWidth).not.toBe(borderWidth);
+      expect(getTabStyle(draft).borderWidth).toBe(borderWidth);
+    });
   });
 
   describe("rename", () => {
