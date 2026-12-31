@@ -105,6 +105,23 @@
 - A stale reading freezes the marks at 40% opacity. Reduce motion holds the marks still.
   A line has no glow.
 
+## Default colors
+
+- A part with no color of its own draws in one gray, gray l10, on both themes: a pipe, a
+  tank, a vessel, a valve, a pump, and the lines and fills of every other symbol. It is
+  the gray of the symbol names. `theme.symbolColor` holds it. Rejected: the brightest
+  ink on pipes and tanks, which is too bright, and tanks brighter than their pipes.
+- A wire with no color (a connection, a capillary, or an electric, power, or data line)
+  stays one step lighter, at gray l9, so the pipes lead. A pneumatic or hydraulic signal
+  draws as a tube, in the default gray.
+- A color that a person picks never changes with this default. A gray picked for a
+  symbol draws as black or white, whichever the theme reads as ink. A gray picked for a
+  line draws as picked.
+- The text of a text box and of a readout stays gray l11. The border of a readout is
+  gray l6.
+- The color picker shows the color that the part draws in while its color is Auto. For
+  the level of a tank, that is the tint of its wall.
+
 ## Line parts
 
 - A line part sits on its pipe and takes the width of the widest pipe at its ports. It
@@ -237,16 +254,20 @@
   moves only the dragged item of each symbol. No form has a position or a direction
   field for one item.
 - Items grow away from the body, so a long name or a live number never covers it.
-- The stale and unknown badges sit beside the name, 4 px away, on the side away from the
-  symbol: before the name, or after it when the name is on the right of the symbol. When
-  another item is there, they take the free end of the name. They follow the name when a
-  person moves it. They take no room, so a badge that comes or goes moves nothing. Their
-  ground is solid, and a click on one goes to the symbol.
+- The stale, unknown, and deleted badges sit beside the name, 4 px away, on the side
+  away from the symbol: before the name, or after it when the name is on the right of
+  the symbol. When another item is there, they take the free end of the name. They
+  follow the name when a person moves it. They take no room, so a badge that comes or
+  goes moves nothing. Their ground is solid, and a click on one goes to the symbol.
 - A name inside the drawing, as in an instrument bubble, has no room beside it, so its
   badges sit at the right of the body, or on a side with no item.
 - A symbol that shows no name shows no badge when a named symbol of the schematic shows
   the same problem of the same channel. Otherwise its badge sits at the right of the
   body, or on a side with no item.
+- A symbol whose channel was deleted shows a yellow badge with an X, with no clock and
+  no unknown badge for the same channel. Its hover panel says "Deleted channel" and to
+  pick another one. Rejected: a gray "Deleted channel" text under the symbol, a dashed
+  circle, which reads as the stale clock at 12 px, and a trash icon.
 - A button, a setpoint, a select, an input, a gauge, or a scale with no channel shows a
   gray badge with the None icon in the same place, to the right of a button. A control
   with no channel is grayed out and takes no press, but keeps its look while a person
@@ -281,11 +302,11 @@
   timeout from the usual gap of the channel.
 - A channel that has sent nothing counts as lost one second after a symbol or a line
   starts to read it, so a first sample on its way shows no badge.
-- A pipe that lost data shows one badge, however many lines and tees make it: stale,
-  unknown, or "Deleted channel". It sits in the middle of the longest straight stretch
-  of the lines that lost data, on a solid ground, and its hover panel gives the reason.
-  Where no stretch is 60 px long, it shows none when a symbol at the end of a line lost
-  data too.
+- A pipe that lost data shows one badge for each problem, stale, unknown, or deleted,
+  however many lines and tees make it. The badges sit in the middle of the longest
+  straight stretch of the lines that lost data, on a solid ground, and the hover panel
+  gives the reason. Where no stretch is 60 px long, it shows none when a symbol at the
+  end of a line lost data too.
 - A pipe runs on through a tee, a part on the line, and a meter, a check valve, or a
   regulator where two lines meet. It ends at every other symbol, because a wrong join
   hides a loss, and a missed join only draws one more badge. A line that a person still
@@ -977,8 +998,8 @@
 - An ISO symbol shows its state with a fill: its body fills at 40% of the symbol's color
   while it is open, running, or on, as a full design valve does, and is empty while it
   is not. It never turns gray, and the colors of its entries never show. A symbol with
-  no color strokes and fills in the theme's ink. Each ISO symbol with a state has a body
-  that can fill, so the blades of an agitator are a closed ribbon, not a line. A
+  no color strokes and fills in the default color. Each ISO symbol with a state has a
+  body that can fill, so the blades of an agitator are a closed ribbon, not a line. A
   normally open solenoid fills its valve while open and its coil while energized.
 - The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
   number state. Gray fills its liquid from the bottom, under a 1.5 px line in the

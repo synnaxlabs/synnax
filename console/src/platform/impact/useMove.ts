@@ -8,8 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { impact, type resource } from "@synnaxlabs/client";
+import { Synnax } from "@synnaxlabs/pluto";
 
 import { useDialog } from "@/platform/impact/Dialog";
+import type { Tree } from "@/platform/tree";
 
 /** A record as the tree shows it: its ID and name. */
 export interface Named extends Pick<resource.Resource, "id" | "name"> {}
@@ -70,5 +72,28 @@ export const useMove = (): ((params: MoveParams) => Promise<boolean>) => {
       if (applied != null) moved = true;
     }
     return moved;
+  };
+};
+
+/**
+ * Returns a function that moves channels and channel groups to the top of a project or
+ * of Global, in one change through the change dialog.
+ */
+export const useMoveToTier = (): ((items: Named[], to: Tree.Tier) => Promise<void>) => {
+  const client = Synnax.use();
+  const plan = useDialog();
+  return async (items, to) => {
+    if (client == null) return;
+    const groups = items.filter(({ id }) => id.type === "group");
+    const channels = items.filter(({ id }) => id.type === "channel");
+    await plan({
+      change: impact.moveToTier({
+        groups: groups.map(({ id }) => id.key),
+        channels: channels.map(({ id }) => Number(id.key)),
+        project: to ?? undefined,
+      }),
+      names: [...groups, ...channels].map(({ name }) => name),
+      to: to == null ? "Global" : (await client.projects.retrieve(to)).name,
+    });
   };
 };
