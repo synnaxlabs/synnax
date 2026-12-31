@@ -63,6 +63,11 @@ var _ = Describe("Change", func() {
 		Entry("a corrected unit", pressure, func(ch channel.Channel) channel.Channel {
 			return labeled(ch, "bar")
 		}, false, true, false),
+		Entry("a corrected unit and another one", pressure, func(
+			ch channel.Channel,
+		) channel.Channel {
+			return in(labeled(ch, "bar"), "kPa")
+		}, true, true, true),
 		Entry("another data type", pressure, func(ch channel.Channel) channel.Channel {
 			return typed(ch, telem.Float64T)
 		}, false, false, true),

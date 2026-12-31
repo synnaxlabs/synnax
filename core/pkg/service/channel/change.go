@@ -31,10 +31,19 @@ func (c Change) Moves() bool {
 	return move.Old != move.New
 }
 
-// Corrects returns whether c changes the text of a unit and keeps the unit of the new
-// samples.
+// Corrects returns whether c changes what a unit of the stored samples is called. It
+// can
+// give the new samples another unit too.
 func (c Change) Corrects() bool {
-	return c.Prev.Unit == c.Next.Unit && !maps.Equal(c.Prev.Units, c.Next.Units)
+	if c.Prev.Unit == c.Next.Unit {
+		return !maps.Equal(c.Prev.Units, c.Next.Units)
+	}
+	for key, text := range c.Prev.Units {
+		if c.Next.Units[key] != text {
+			return true
+		}
+	}
+	return false
 }
 
 // Retypes returns whether a program with uses gets the channel in another data type.

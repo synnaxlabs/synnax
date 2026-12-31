@@ -144,6 +144,29 @@ var _ = Describe("AffectedPrograms", func() {
 			}}))
 	})
 
+	It("Should return what a corrected label changes when the unit changes too", func(
+		ctx SpecContext,
+	) {
+		a := program(ctx, "unit_changes_both")
+		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       newName(),
+			Expression: "return " + pressure.Name + " + 50psi",
+		}))
+		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
+			pressure.ResourceID(), a.ResourceID(), out.ResourceID(),
+			resource.ID{Type: resource.TypeCalculation})
+		corrected := MustSucceed(apiSvc.AffectedPrograms(
+			AuthedCtx(ctx, reader), label("bar"),
+		))
+		Expect(corrected.Programs).To(HaveLen(2))
+		both := label("bar")
+		both.Actions = append(both.Actions, channel.NewSetUnitAction(
+			channel.SetUnitPayload{Unit: "kPa"},
+		))
+		Expect(apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), both)).
+			To(Equal(corrected))
+	})
+
 	It("Should return the Arcs and the calculations that a new unit changes", func(
 		ctx SpecContext,
 	) {
