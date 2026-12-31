@@ -185,7 +185,7 @@ describe("HTTP.Server.useConnectModal", () => {
       http.server.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    pressSubmit();
+    await submitAndPass(server.rack);
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(renamed);

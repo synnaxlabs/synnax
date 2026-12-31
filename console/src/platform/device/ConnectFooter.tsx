@@ -48,7 +48,7 @@ export const ConnectFooter = ({
   let summary: ReactElement | null = null;
   if (reason != null)
     summary = <Status.Summary variant="warning" center={false} {...reason} />;
-  else if (variant !== "success")
+  else if (variant !== "success" && variant !== "loading")
     summary = (
       <Status.Summary variant={variant} center={false}>
         {message != null && (

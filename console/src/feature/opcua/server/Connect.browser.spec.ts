@@ -22,7 +22,7 @@ import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
-import type { Device } from "@/platform/device";
+import { Device } from "@/platform/device";
 import {
   findButton,
   findLastButton,
