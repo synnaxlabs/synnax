@@ -560,14 +560,11 @@ describe("ICD.Entries", () => {
     const [message] = entry.messages;
     message.time = message.bindings[0].field;
     await renderEntries({ entries: [entry] });
-    fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
-    await screen.findByRole("checkbox", { name: "Skip invalid values" });
-    fireEvent.click(await screen.findByRole("treeitem", { name: /^sent/ }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("checkbox", { name: "Skip invalid values" }),
-      ).toBeNull(),
-    );
+    const { name } = await client.icds.retrieve(entry.icd);
+    fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
+    await screen.findByText("Payload value");
+    await screen.findByText("Data type");
+    expect(screen.queryByRole("checkbox", { name: "Skip invalid values" })).toBeNull();
   });
 
   it("should read a number field through a scale", async () => {
