@@ -7,8 +7,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Console } from "@/components/console";
-import { mdxOverrides } from "@/components/mdxOverrides";
-import { Video } from "@/components/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 
 export const components = mdxOverrides;
 
@@ -132,6 +132,9 @@ port on the host, so give a Core that serves the browser Console a hostname it d
 share with untrusted services. Another web page cannot show the browser Console in a
 frame.
 
+A [link that a colleague sends](/reference/visualize/share#send-a-link) opens in the
+browser Console after you log in.
+
 The browser Console connects to the Core that serves it. For a Core with a self-signed
 certificate, the browser warns about the certificate until you
 [install the certificate](/reference/enterprise/certificates) on your computer.
@@ -148,7 +151,6 @@ The browser Console does not do these things that the Console app does:
 - Open a panel in a new window, or move a tab out of its window.
 - Update itself. When the Core changes to a different minor version, the page loads
   again to match the Core.
-- Open `synnax://` links.
 - Write a large download directly to a file in Firefox or Safari. These browsers keep
   the full file in memory until the download completes. Chrome and Edge write it
   directly to a file.

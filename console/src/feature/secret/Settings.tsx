@@ -74,7 +74,7 @@ const CreateSecret = (): ReactElement => {
           <Form.Field path={path.name} showLabel={false} padHelpText={false}>
             {(p) => (
               <Input.Text
-                placeholder="Secret name"
+                placeholder="Name"
                 aria-label="Secret name"
                 autoFocus
                 onKeyDown={onKeyDown}

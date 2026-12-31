@@ -58,13 +58,9 @@ export const marksOf: RowsReader<Marked[]> = readRows(({ cells }) =>
  * show as one cell when they fill a rectangle and only the first one has content.
  */
 export const construct = (marks: Marked[][]): Merges => {
-  const groups = new Map<string, (Marked & xy.XY)[]>();
-  marks.forEach((cells, y) =>
-    cells.forEach((cell) => {
-      const group = groups.get(cell.mark);
-      if (group == null) groups.set(cell.mark, [{ ...cell, y }]);
-      else group.push({ ...cell, y });
-    }),
+  const groups = Map.groupBy(
+    marks.flatMap((cells, y) => cells.map((cell) => ({ ...cell, y }))),
+    ({ mark }) => mark,
   );
   const merges = new Map<string, Merged>();
   for (const [mark, [first, ...covered]] of groups) {

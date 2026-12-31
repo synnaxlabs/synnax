@@ -182,6 +182,16 @@ void wait_for_warning(WriteTaskSink &sink, const std::string &message) {
     );
 }
 
+/// @brief waits until server has received count requests.
+void wait_for_requests(const testutil::Server &server, const size_t count) {
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return server.received_requests().size(); },
+        count,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+}
+
 /// @brief builds and starts a WriteTaskSink that sends the enabled endpoints of cfg
 /// to the server at base_url, as configure_write builds it. Each command channel is a
 /// float64 channel.
@@ -930,12 +940,7 @@ TEST(HTTPWriteTask, NaNReportsWarningAndKeepsRunning) {
     ASSERT_TRUE(write_task->start("start", cancel));
     x::defer::defer stop_task([&] { write_task->stop("stop", true); });
 
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return server.received_requests().size(); },
-        size_t(1),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 1));
     EXPECT_EQ(x::json::json::parse(server.received_requests()[0].body)["value"], 3.5);
     const auto statuses = ctx->snapshot();
     const auto warning = std::ranges::find_if(statuses, [](const auto &s) {
@@ -1139,12 +1144,7 @@ TEST(HTTPWriteTask, RetriesCommandAfterTemporaryFailure) {
     ASSERT_TRUE(write_task->start("start", cancel));
     x::defer::defer stop_task([&] { write_task->stop("stop", true); });
 
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return server.received_requests().size(); },
-        size_t(3),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 3));
     EXPECT_EQ(
         bodies_for_path(server.received_requests(), "/api/control"),
         (std::vector<std::string>{
@@ -1234,12 +1234,7 @@ TEST(HTTPWriteTask, StopWaitsForRetryOnTheWire) {
     frame.emplace(synnax::channel::Key(1), x::telem::Series(1.0));
     frame.emplace(synnax::channel::Key(2), x::telem::Series(1.0));
     ASSERT_NIL(sink->write(frame));
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return server.received_requests().size(); },
-        size_t(3),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(1)
-    );
+    ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 3));
     const auto start = x::telem::Timestamp::now();
     ASSERT_NIL(sink->stop());
     EXPECT_GE(x::telem::Timestamp::now() - start, delay / 2);
@@ -1305,12 +1300,7 @@ TEST(HTTPWriteTask, FlushReturnsRetryClientError) {
     );
 
     send(*sink, 1, 1.0);
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return server.received_requests().size(); },
-        size_t(2),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(1)
-    );
+    ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 2));
     ASSERT_OCCURRED_AS(sink->flush(), errors::CRITICAL_ERROR);
     ASSERT_NIL(sink->flush());
 }
@@ -1337,12 +1327,7 @@ TEST(HTTPWriteTask, StopShowsRetryClientError) {
     ASSERT_TRUE(write_task->start("start", cancel));
     x::defer::defer stop_task([&] { write_task->stop("stop", true); });
 
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return server.received_requests().size(); },
-        size_t(2),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(1)
-    );
+    ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 2));
     ASSERT_TRUE(write_task->stop("stop", true));
     const auto stopped = ctx->snapshot().back();
     EXPECT_EQ(stopped.variant, synnax::status::VARIANT_ERROR);

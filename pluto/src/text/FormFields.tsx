@@ -12,12 +12,12 @@ import { Form } from "@synnaxlabs/lyra/form";
 import type { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import type { Item } from "@/text/library";
+import type { StyledConfig } from "@/text/library";
 import { LookFields, type LookFieldsProps } from "@/text/LookFields";
 
 export interface FormFieldsProps extends Pick<LookFieldsProps, "name" | "fallback"> {
   /** The path of the values that hold the style and the color of the text. */
-  path: deep.Path<Item>;
+  path: deep.Path<StyledConfig>;
 }
 
 /** The text style and the color of an item in the enclosing form. */

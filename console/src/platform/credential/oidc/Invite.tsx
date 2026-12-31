@@ -166,6 +166,8 @@ export interface InviteProps {
   subject: resource.ID;
   /** Receives the result of a change, or null when a new one starts. */
   onMessage: (message: string | null) => void;
+  /** Receives whether a new code shows. The modal stays open while one does. */
+  onIssuedChange: (issued: boolean) => void;
 }
 
 interface CodesProps extends InviteProps {
@@ -177,7 +179,7 @@ interface CodesProps extends InviteProps {
  * as the user, through a provider or a new password. The Core replaces a user's live
  * invite with each new one. Renders nothing for a caller who may not change invites.
  */
-export const Invite = ({ subject, onMessage }: InviteProps): ReactElement | null => {
+export const Invite = ({ subject, ...rest }: InviteProps): ReactElement | null => {
   const grants: Grants = {
     create: Access.useCreateGranted(subject),
     replace: Access.useUpdateGranted(subject),
@@ -187,12 +189,17 @@ export const Invite = ({ subject, onMessage }: InviteProps): ReactElement | null
   return (
     <Flex.Box y>
       <Text.Text level="h5">Invite</Text.Text>
-      <Codes subject={subject} grants={grants} onMessage={onMessage} />
+      <Codes subject={subject} grants={grants} {...rest} />
     </Flex.Box>
   );
 };
 
-const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
+const Codes = ({
+  subject,
+  grants,
+  onMessage,
+  onIssuedChange,
+}: CodesProps): ReactElement => {
   const query = { subject };
   const invalidate = Credential.OIDC.Invite.useInvalidate();
   const refresh = Credential.OIDC.Invite.useRefresh();
@@ -216,8 +223,14 @@ const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
       handleChange("Successfully revoked invite");
     },
   });
-  // Closing during a create would lose the only copy of the code.
-  Modals.useBusy(create.variant === "loading");
+  // Closing by accident would lose the only copy of the code.
+  const issued = token != null;
+  Modals.useBusy(create.variant === "loading" || issued);
+  useEffect(() => {
+    if (!issued) return;
+    onIssuedChange(true);
+    return () => onIssuedChange(false);
+  }, [issued]);
   const handleCreate = () => {
     onMessage(null);
     create.update(subject.key);
