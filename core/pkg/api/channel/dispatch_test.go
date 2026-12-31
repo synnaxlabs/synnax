@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -136,6 +137,35 @@ var _ = Describe("Dispatch text", func() {
 			})}
 		}),
 	)
+
+	// dispatchInTx dispatches req as u in an open transaction, as a batch does.
+	dispatchInTx := func(
+		ctx SpecContext,
+		u user.User,
+		req apichannel.DispatchRequest,
+	) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := apiSvc.Dispatch(AuthedCtx(ctx, u), tx, req)
+			return err
+		})
+	}
+
+	It("Should rename a channel in an open transaction", func(ctx SpecContext) {
+		ch := createChannel(ctx, telem.Float32T)
+		u := updater(ctx, channel.ResourceID(ch.Key()))
+		name := UniqueChannelName()
+		Expect(dispatchInTx(ctx, u, renameTo(ch.Key(), name))).To(Succeed())
+		Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(name))
+	}, SpecTimeout(30*time.Second))
+
+	It("Should check access in an open transaction before it reads the channel", func(
+		ctx SpecContext,
+	) {
+		u := CreateUser(ctx, db, layer)
+		missing := channel.Key(1 << 30)
+		Expect(dispatchInTx(ctx, u, renameTo(missing, UniqueChannelName()))).
+			To(Denied(u, access.ActionUpdate, channel.ResourceID(missing)))
+	}, SpecTimeout(30*time.Second))
 
 	It("Should refuse a move to a folder that does not exist with the error of the "+
 		"group field", func(ctx SpecContext) {

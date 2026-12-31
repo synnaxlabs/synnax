@@ -30,9 +30,7 @@ describe("sift.upload", async () => {
       apiKey: apiKey.key,
     });
   // The Core runs the Sift scan task on its embedded rack.
-  const [embedded] = await client.racks.retrieve({
-    where: { embedded: { eq: true }, integrations: { any: ["sift"] } },
-  });
+  const embedded = await client.racks.retrieveEmbedded("sift");
   const env = await createEnvironment(embedded.key);
   const data = await newStoredChannel(client);
 

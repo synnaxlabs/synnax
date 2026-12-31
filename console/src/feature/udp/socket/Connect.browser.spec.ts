@@ -170,13 +170,10 @@ describe("UDP.Socket.useConnectModal", () => {
     );
   });
 
-  it("should show port 0 with no remote on the port field", async () => {
+  it("should ask for a local port when the device has no remote", async () => {
     await openNew();
     pressSubmit();
-    await expectFieldError(
-      screen.getByPlaceholderText("Any"),
-      "Local port is required when the device has no remote",
-    );
+    await expectFieldError(screen.getByPlaceholderText("Any"), "Port is required");
   });
 
   it("should show a remote host that is not a host on its field", async () => {
@@ -298,7 +295,7 @@ describe("UDP.Socket.useConnectModal", () => {
     },
   );
 
-  it("should make each port field only as wide as the top port", async () => {
+  it("should make each port field narrow and fit the top port", async () => {
     const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const created = await createSocket(rack.key);
     await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: created.key }], {
