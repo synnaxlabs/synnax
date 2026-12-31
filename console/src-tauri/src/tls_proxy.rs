@@ -47,7 +47,6 @@ use rustls::pki_types::pem::{self, PemObject};
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls_platform_verifier::Verifier;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Mutex;
 use tokio::task::JoinSet;
 use tokio_rustls::TlsConnector;
 
@@ -55,6 +54,10 @@ use crate::background::Background;
 use crate::certificate::{self, Fingerprint};
 use crate::crypto::cnsa2_provider;
 use crate::failure::{self, FileError};
+
+mod pool;
+
+use pool::Pool;
 
 type Body = BoxBody<Bytes, hyper::Error>;
 
@@ -286,6 +289,7 @@ struct Shared {
     secret: String,
     origins: Vec<String>,
     tls: Background<TlsConnector>,
+    pool: Arc<Pool>,
     /// Counts the connections to a Core that ended, so a spec can wait for one.
     #[cfg(test)]
     closed: Arc<tokio::sync::watch::Sender<usize>>,
@@ -331,6 +335,7 @@ impl Proxy {
             secret: self.secret,
             origins: self.origins,
             tls,
+            pool: Arc::default(),
             #[cfg(test)]
             closed: self.closed,
         });
@@ -341,6 +346,8 @@ impl Proxy {
                 return;
             }
         };
+        let pool = shared.pool.clone();
+        tokio::spawn(async move { pool.close_idle().await });
         loop {
             let stream = match listener.accept().await {
                 Ok((stream, _)) => stream,
@@ -424,20 +431,12 @@ fn equal(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// The connection to the Core that one webview connection reuses.
-struct Upstream {
-    target: Target,
-    sender: SendRequest<Incoming>,
-}
-
 async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
     let _ = stream.set_nodelay(true);
-    let upstream = Arc::new(Mutex::new(None));
     let service = service_fn(move |req| {
         let shared = shared.clone();
-        let upstream = upstream.clone();
         async move {
-            let res = handle(req, shared, upstream).await;
+            let res = handle(req, shared).await;
             if let Err(e) = &res {
                 eprintln!("tls proxy: {e}");
             }
@@ -453,11 +452,7 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
 
 /// Sends req on to the Core it names. An error closes the webview connection without
 /// a response.
-async fn handle(
-    mut req: Request<Incoming>,
-    shared: Arc<Shared>,
-    upstream: Arc<Mutex<Option<Upstream>>>,
-) -> io::Result<Response<Body>> {
+async fn handle(mut req: Request<Incoming>, shared: Arc<Shared>) -> io::Result<Response<Body>> {
     let origin = req.headers().get(ORIGIN).and_then(|o| o.to_str().ok());
     if !origin.is_some_and(|o| shared.origins.iter().any(|allowed| allowed == o)) {
         return Ok(empty(StatusCode::FORBIDDEN));
@@ -473,25 +468,21 @@ async fn handle(
     if is_upgrade(&req) {
         return upgrade(req, &shared, &target).await;
     }
-    let mut upstream = upstream.lock().await;
-    let mut req = req;
-    if let Some(u) = upstream.as_mut().filter(|u| u.target == target)
-        && u.sender.ready().await.is_ok()
-    {
-        // The Core can close an idle connection while the request is on its way. Then
-        // the request was not sent, so it goes on a new connection.
-        match u.sender.try_send_request(req).await {
-            Ok(res) => return Ok(res.map(BodyExt::boxed)),
+    while let Some(mut sender) = shared.pool.take(&target).await {
+        match sender.try_send_request(req).await {
+            Ok(res) => return Ok(shared.pool.respond(target, sender, res)),
+            // The Core can close an idle connection while the request is on its way.
+            // Only a request that was not sent goes on another connection, so the Core
+            // never gets one twice.
             Err(mut e) => match e.take_message() {
                 Some(unsent) => req = unsent,
                 None => return Err(io::Error::other(e.into_error())),
             },
         }
     }
-    let sender = open(&shared, &target).await?;
-    let Upstream { sender, .. } = upstream.insert(Upstream { target, sender });
+    let mut sender = open(&shared, &target).await?;
     let res = sender.send_request(req).await.map_err(io::Error::other)?;
-    Ok(res.map(BodyExt::boxed))
+    Ok(shared.pool.respond(target, sender, res))
 }
 
 fn is_upgrade<B>(req: &Request<B>) -> bool {
@@ -656,12 +647,16 @@ mod tests {
     /// process can listen on the same port and take the connection.
     const CORE_HOST: &str = "127.0.0.1";
 
+    const UNANSWERED: &str = "/unanswered";
+
     /// A test Core: HTTP/1.1 over TLS. It answers with the body it received and the TLS
     /// parameters of the connection, and echoes five bytes after an upgrade. It refuses
-    /// an upgrade to the protocol "refuse" with 400.
+    /// an upgrade to the protocol "refuse" with 400. It closes the connection of a
+    /// request for [`UNANSWERED`] once it has the request.
     struct Core {
         port: u16,
         connections: Arc<AtomicUsize>,
+        unanswered: Arc<AtomicUsize>,
         tasks: Arc<std::sync::Mutex<Vec<tokio::task::AbortHandle>>>,
     }
 
@@ -704,22 +699,35 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let connections = Arc::new(AtomicUsize::new(0));
         let tasks = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let unanswered = Arc::new(AtomicUsize::new(0));
         let (counted, spawned) = (connections.clone(), tasks.clone());
+        let lost = unanswered.clone();
         tokio::spawn(async move {
             loop {
                 let (tcp, _) = listener.accept().await.unwrap();
-                let task = tokio::spawn(serve_core(acceptor.clone(), tcp, counted.clone()));
+                let task = tokio::spawn(serve_core(
+                    acceptor.clone(),
+                    tcp,
+                    counted.clone(),
+                    lost.clone(),
+                ));
                 spawned.lock().unwrap().push(task.abort_handle());
             }
         });
         Core {
             port,
             connections,
+            unanswered,
             tasks,
         }
     }
 
-    async fn serve_core(acceptor: TlsAcceptor, tcp: TcpStream, connections: Arc<AtomicUsize>) {
+    async fn serve_core(
+        acceptor: TlsAcceptor,
+        tcp: TcpStream,
+        connections: Arc<AtomicUsize>,
+        unanswered: Arc<AtomicUsize>,
+    ) {
         let Ok(tls) = acceptor.accept(tcp).await else {
             return;
         };
@@ -730,7 +738,16 @@ mod tests {
             session.negotiated_key_exchange_group().unwrap().name()
         );
         let suite = format!("{:?}", session.negotiated_cipher_suite().unwrap().suite());
-        let service = service_fn(move |req| respond(req, group.clone(), suite.clone()));
+        let service = service_fn(move |req: Request<Incoming>| {
+            let (group, suite, unanswered) = (group.clone(), suite.clone(), unanswered.clone());
+            async move {
+                if req.uri() == UNANSWERED {
+                    unanswered.fetch_add(1, Ordering::SeqCst);
+                    return Err(io::Error::other("no answer"));
+                }
+                respond(req, group, suite).await.map_err(|e| match e {})
+            }
+        });
         let _ = hyper::server::conn::http1::Builder::new()
             .serve_connection(TokioIo::new(tls), service)
             .with_upgrades()
@@ -899,7 +916,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn opens_a_new_connection_for_another_core() {
+    async fn keeps_a_connection_to_each_core() {
         let (first, second) = (
             start_core(cnsa2_core()).await,
             start_core(cnsa2_core()).await,
@@ -915,8 +932,41 @@ mod tests {
             let host = res.headers()["x-host"].to_str().unwrap().to_string();
             assert_eq!(host, format!("{CORE_HOST}:{}", core.port));
         }
-        assert_eq!(first.connections.load(Ordering::SeqCst), 2);
+        assert_eq!(first.connections.load(Ordering::SeqCst), 1);
         assert_eq!(second.connections.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn reuses_one_tls_connection_for_another_webview_connection() {
+        let core = start_core(cnsa2_core()).await;
+        let base = start_proxy(CA);
+        let path = format!("/{CORE_HOST}/{}/a", core.port);
+        for body in ["one", ""] {
+            let mut sender = connect(&base).await;
+            let res = sender
+                .send_request(request(&base, &path, Some(CONSOLE), body))
+                .await
+                .unwrap();
+            assert_eq!(text(res).await, body);
+        }
+        assert_eq!(core.connections.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn sends_a_request_once_when_the_core_closes_without_an_answer() {
+        let core = start_core(cnsa2_core()).await;
+        let base = start_proxy(CA);
+        let answered = format!("/{CORE_HOST}/{}/a", core.port);
+        let unanswered = format!("/{CORE_HOST}/{}{UNANSWERED}", core.port);
+        let mut sender = connect(&base).await;
+        let res = sender
+            .send_request(request(&base, &answered, Some(CONSOLE), "one"))
+            .await
+            .unwrap();
+        assert_eq!(text(res).await, "one");
+        assert!(closes_without_answer(&base, &unanswered).await);
+        assert_eq!(core.unanswered.load(Ordering::SeqCst), 1);
+        assert_eq!(core.connections.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
