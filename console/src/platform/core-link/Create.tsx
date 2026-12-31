@@ -215,7 +215,7 @@ const useIsThereNameless = (
 
 const TransportFields = (): ReactElement => {
   const name = useThereName();
-  return <TLS.TransportButtonsField path={path.transport} rack={NO_RACK} name={name} />;
+  return <TLS.EncryptionField path={path.transport} rack={NO_RACK} name={name} />;
 };
 
 const Create = ({
