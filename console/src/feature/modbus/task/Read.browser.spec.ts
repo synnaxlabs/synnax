@@ -893,7 +893,7 @@ describe("Read", () => {
         { ...holding(0, "uint16"), name: "engine.speed" },
         { ...holding(3, "uint16"), name: "tank.level" },
       ]);
-      fireEvent.click(getItems()[0]);
+      fireEvent.click(within(getItems()[0]).getAllByRole("checkbox")[0]);
       const track = container.querySelector<HTMLElement>(".console-modbus__track");
       if (track == null) throw new Error("no track");
       vi.spyOn(track, "getBoundingClientRect").mockReturnValue(
