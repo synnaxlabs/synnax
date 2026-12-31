@@ -293,6 +293,7 @@ hascomponent
 hasdc
 hashers
 headerless
+hexdigit
 historizing
 historyless
 hitl
