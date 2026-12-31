@@ -9,7 +9,7 @@
 
 import "@/text/Editable.css";
 
-import { strings } from "@synnaxlabs/x";
+import { type destructor, strings } from "@synnaxlabs/x";
 import {
   type KeyboardEvent,
   type ReactElement,
@@ -142,6 +142,21 @@ const getInnerText = (el: HTMLElement): string => strings.trimSpace(el.innerText
 // Only vertical text needs a reflow after a change, and each reflow is costly.
 const reflowVertical = (el: HTMLElement): void => {
   if (window.getComputedStyle(el).writingMode !== "horizontal-tb") triggerReflow(el);
+};
+
+// Typing scrolls each parent that hides its overflow to the caret, and the user cannot
+// scroll it back.
+const holdHiddenScroll = (el: HTMLElement): destructor.Destructor => {
+  const held: [HTMLElement, "scrollLeft" | "scrollTop", number][] = [];
+  for (let parent = el.parentElement; parent != null; parent = parent.parentElement) {
+    const { overflowX, overflowY } = window.getComputedStyle(parent);
+    if (overflowX === "hidden") held.push([parent, "scrollLeft", parent.scrollLeft]);
+    if (overflowY === "hidden") held.push([parent, "scrollTop", parent.scrollTop]);
+  }
+  return () =>
+    held.forEach(([parent, side, position]) => {
+      parent[side] = position;
+    });
 };
 
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/;
@@ -305,8 +320,9 @@ export const Editable = ({
 
   useLayoutEffect(() => {
     if (ref.current == null || !editable) return;
-    triggerReflow(ref.current);
     const { current: el } = ref;
+    const restoreScroll = holdHiddenScroll(el);
+    triggerReflow(el);
     // An edit runs over plain text, so the tint marks go.
     el.replaceChildren(el.textContent);
     startTextRef.current = el.textContent;
@@ -318,11 +334,10 @@ export const Editable = ({
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
-    // Editing scrolls a cut field, or a parent that hides its overflow, to the caret.
-    // The end of an edit scrolls both back, the parent by a reflow, in Chromium only.
+    // Editing scrolls a cut field to the caret, so the end of an edit scrolls it back.
     return () => {
       el.scrollLeft = 0;
-      triggerReflow(el);
+      restoreScroll();
       // The selection of the edit goes with the text it covers.
       el.replaceChildren(el.textContent);
     };

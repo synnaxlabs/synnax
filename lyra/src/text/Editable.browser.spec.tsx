@@ -9,7 +9,7 @@
 
 import { type ReactElement, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { server, userEvent } from "vitest/browser";
+import { userEvent } from "vitest/browser";
 
 import { renderThemed, selectedByTripleClick, withBodySelectionOff } from "@/styletest";
 import { Text } from "@/text";
@@ -133,27 +133,49 @@ describe("Editable", () => {
   });
 
   describe("a parent that hides its overflow", () => {
-    // WebKit leaves the parent scrolled.
-    it.runIf(server.browser === "chromium")(
-      "should scroll back to its start when an edit ends",
-      async () => {
+    it.each(["{Enter}", "{Escape}", "blur"])(
+      "should go back to where it was when %s ends an edit",
+      async (end) => {
         const { getByText } = await renderThemed(
           <div style={{ width: "8rem", overflow: "hidden" }}>
-            <Text.Editable value="Name" overflow="nowrap" onChange={() => {}} />
+            <Text.Editable
+              id={ID}
+              value={LONG_NAME}
+              overflow="nowrap"
+              onChange={() => {}}
+            />
           </div>,
         );
-        const el = getByText("Name").element();
+        const el = getByText(LONG_NAME).element() as HTMLElement;
         const parent = el.parentElement as HTMLElement;
-        await userEvent.dblClick(el);
+        parent.scrollLeft = 5;
+        Text.edit(ID);
         await expect.poll(() => document.activeElement).toBe(el);
-        await userEvent.keyboard(LONG_NAME);
-        expect(parent.scrollLeft).toBeGreaterThan(0);
-        await userEvent.keyboard("{Enter}");
+        await userEvent.keyboard(`${LONG_NAME}${LONG_NAME}`);
+        expect(parent.scrollLeft).toBeGreaterThan(5);
+        if (end === "blur") el.blur();
+        else await userEvent.keyboard(end);
         await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
-        expect(el.textContent).toBe(LONG_NAME);
-        expect(parent.scrollLeft).toBe(0);
+        expect(parent.scrollLeft).toBe(5);
       },
     );
+
+    it("should stay where the user scrolled it on the side that scrolls", async () => {
+      const { getByText } = await renderThemed(
+        <div style={{ height: "4rem", overflowX: "hidden", overflowY: "auto" }}>
+          <Text.Editable value="Name" onChange={() => {}} />
+          <div style={{ height: "40rem" }} />
+        </div>,
+      );
+      const el = getByText("Name").element() as HTMLElement;
+      const parent = el.parentElement as HTMLElement;
+      await userEvent.dblClick(el);
+      await expect.poll(() => document.activeElement).toBe(el);
+      parent.scrollTop = 30;
+      el.blur();
+      await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
+      expect(parent.scrollTop).toBe(30);
+    });
   });
 
   describe("an unchanged name", () => {
