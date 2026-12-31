@@ -156,8 +156,8 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
             &is_chassis_val
         ))
         dev.is_chassis = is_chassis_val;
-    // Tasks address a device by its stored alias, which an empty one would replace. A
-    // chassis stores no alias.
+    // Tasks address a device by its stored alias, which an empty one would replace. No
+    // task addresses a chassis, so its alias can be empty.
     if (!dev.is_chassis && dev.alias.empty()) {
         const auto msg = SCAN_LOG_PREFIX +
                          "device has an empty user alias, skipping: " + dev.model +
