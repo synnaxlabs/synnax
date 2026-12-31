@@ -1376,6 +1376,38 @@ var _ = Describe("Service", func() {
 			Expect(unitAt(ctx, t, "channel")).To(Equal("kPa"))
 		})
 
+		It("Should correct the unit of the old samples when asked to", func(
+			ctx SpecContext,
+		) {
+			sc := pressure(ctx, "psi")
+			t := readTask(dev, analog("a", "AIN0", entry{"scale": sc}))
+			Expect(create(ctx, &t)).To(Succeed())
+			held := retrieveChannel(ctx, keyAt(t, "a", "channel"))
+			Expect(scaletestutil.Set(ctx, db, scales, sc, "bar", "scaled_unit")).
+				To(Succeed())
+			changes := func(correct bool) channel.Changes {
+				GinkgoHelper()
+				var changes channel.Changes
+				Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+					changes, err = svc.Changes(ctx, snap, []task.Key{t.Key}, correct)
+					return err
+				})).To(Succeed())
+				Expect(changes).To(HaveLen(1))
+				return changes
+			}
+			Expect(changes(false)[0].Moves()).To(BeTrue())
+			Expect(changes(true)[0].Moves()).To(BeFalse())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).CorrectUnits().Apply(ctx, t.Key)
+				return err
+			})).To(Succeed())
+			corrected := retrieveChannel(ctx, held.Key())
+			Expect(corrected.Unit).To(Equal(held.Unit))
+			Expect(corrected.Units).To(Equal(map[channel.UnitKey]string{
+				held.Unit: "bar",
+			}))
+		})
+
 		DescribeTable("Should keep the unit of a channel", func(
 			ctx SpecContext,
 			build func(ctx SpecContext, held channel.Key) task.Task,
@@ -1729,7 +1761,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext, keys ...task.Key,
 		) (changes channel.Changes, err error) {
 			err = db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-				changes, err = svc.Changes(ctx, snap, keys)
+				changes, err = svc.Changes(ctx, snap, keys, false)
 				return err
 			})
 			return changes, err

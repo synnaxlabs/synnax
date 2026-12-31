@@ -371,6 +371,7 @@ describe("arc", () => {
             },
           ],
           hidden: 0,
+          unitMoves: [],
         });
       expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
     });
@@ -399,8 +400,9 @@ describe("arc", () => {
             },
           ],
           hidden: 0,
+          unitMoves: [{ channel: input.key, name: input.name, old: "psi", new: "V" }],
         });
-      expect(await retrieve("bar")).toEqual({ programs: [], hidden: 0 });
+      expect(await retrieve("bar")).toMatchObject({ programs: [], hidden: 0 });
       expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
     });
 
@@ -458,6 +460,7 @@ describe("arc", () => {
           },
         ],
         hidden: 0,
+        unitMoves: [],
       });
 
       it("should name what an edit of the type stops", async () => {
@@ -491,6 +494,7 @@ describe("arc", () => {
       expect(await client.arcs.retrieveAffectedPrograms({ arc: reader.key })).toEqual({
         programs: [],
         hidden: 0,
+        unitMoves: [],
       });
     });
   });

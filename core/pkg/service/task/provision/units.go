@@ -11,6 +11,10 @@ package provision
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -95,10 +99,84 @@ func (s *Service) StatedUnit(
 	return held.Unit, nil
 }
 
+// AffectedBy returns the tasks that send commands in other numbers after changes, or
+// skip them. A task converts each command from the unit of its channel to the one that
+// it states, so the first unit of the channel or a corrected one changes what it sends.
+// A later unit changes nothing, since the commands convert.
+func (s *Service) AffectedBy(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	changes channel.Changes,
+) ([]channel.AffectedProgram, error) {
+	uses, err := s.cfg.Channel.Uses(ctx, snap, changes.Keys())
+	if err != nil {
+		return nil, err
+	}
+	var (
+		holders  = config.NewHolders()
+		affected []channel.AffectedProgram
+	)
+	for i, c := range changes {
+		if c.Moves() || c.Prev.UnitText() == c.Next.UnitText() {
+			continue
+		}
+		for _, use := range uses[i] {
+			id, ok := holders.TaskOf(use.Holder)
+			if !ok || use.Direction != channel.DirectionRead {
+				continue
+			}
+			key, err := uuid.Parse(id.Key)
+			if err != nil {
+				return nil, err
+			}
+			t, err := s.retrieve(ctx, snap, key)
+			if err != nil {
+				return nil, err
+			}
+			stated, err := s.StatedUnit(ctx, snap, key, c.Next.Key())
+			if err != nil {
+				return nil, err
+			}
+			message := describeCommands(c.Next.UnitText(), stated)
+			if before := describeCommands(
+				c.Prev.UnitText(),
+				stated,
+			); message == before {
+				continue
+			} else if message == "" {
+				message = before + " until this change"
+			}
+			affected = append(affected, channel.AffectedProgram{
+				Record:  id,
+				Name:    t.Name,
+				Changes: []channel.ProgramChange{{Message: message}},
+			})
+		}
+	}
+	return affected, nil
+}
+
+// describeCommands returns what a task that states a unit does with commands in has, or
+// an empty string when it sends their numbers as they are.
+func describeCommands(has, stated string) string {
+	switch {
+	case has == "" || stated == "" || has == stated:
+		return ""
+	case !unit.Converts(has, stated):
+		return fmt.Sprintf(
+			"skips each command, since %s does not convert to %s", has, stated,
+		)
+	case unit.Differ(has, stated):
+		return fmt.Sprintf("converts each command from %s to %s", has, stated)
+	default:
+		return ""
+	}
+}
+
 // takeUnit gives the channel of st the unit that its slot states. The task converts
 // commands from the unit of their channel, so a command changes only a channel that has
 // none. It returns a path error when the task cannot convert them.
-func takeUnit(st *step) error {
+func (p planner) takeUnit(st *step) error {
 	next, held := st.slot.Unit, st.channel.UnitText()
 	if next == "" || next == held || !unit.Measures(st.channel.DataType) {
 		return nil
@@ -117,14 +195,32 @@ func takeUnit(st *step) error {
 			next,
 		), st.slot)
 	}
-	ch, err := channel.Reduce(
-		st.channel, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: next}),
-	)
+	acts := []channel.Action{
+		channel.NewSetUnitAction(channel.SetUnitPayload{Unit: next}),
+	}
+	if p.correctUnits && held != "" {
+		acts = relabel(st.channel, next)
+	}
+	ch, err := channel.Reduce(st.channel, acts...)
 	if err != nil {
 		return slotError(err, st.slot)
 	}
-	st.channel = ch
+	st.channel, st.unitEdits = ch, acts
 	return nil
+}
+
+// relabel returns the actions that call the unit of ch text, for its stored samples
+// too.
+func relabel(ch channel.Channel, text string) []channel.Action {
+	var acts []channel.Action
+	for _, key := range slices.Sorted(maps.Keys(ch.Units)) {
+		if ch.Units[key] == ch.UnitText() {
+			acts = append(acts, channel.NewLabelUnitAction(
+				channel.LabelUnitPayload{Key: key, Unit: text},
+			))
+		}
+	}
+	return acts
 }
 
 // edits returns the actions that change the channel of st from what it was to what the
@@ -136,8 +232,5 @@ func edits(st step) []channel.Action {
 			Path: []string{"data_type"}, Value: st.channel.DataType,
 		}))
 	}
-	if u := st.channel.UnitText(); u != st.prev.UnitText() {
-		acts = append(acts, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: u}))
-	}
-	return acts
+	return append(acts, st.unitEdits...)
 }

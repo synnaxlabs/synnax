@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type channel,
+  channel,
   opcua,
   scale,
   type Synnax,
@@ -145,6 +145,42 @@ describe("Scale.Section", () => {
       expect(opcua.readConfigZ.parse(config).channels[0].scale).toBeUndefined();
     });
     expect(await exists(s.key)).toBe(true);
+  });
+
+  describe("unit of the channel", () => {
+    /** Renders an input with a scale in psi and a channel in psi, and drops the scale. */
+    const dropScale = async (options?: RenderOptions): Promise<channel.Channel> => {
+      const s = await createScale(client);
+      const ch = await client.channels.create({
+        name: uniqueName("inlet"),
+        dataType: "float64",
+        virtual: true,
+      });
+      await client.channels.dispatch(ch.key, channel.setUnit({ unit: "psi" }));
+      await renderSection(await createTask({ scale: s.key, channel: ch.key }), options);
+      await awaitEditableForm();
+      await screen.findByLabelText("Scaled unit");
+      expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull();
+      await pickNoScale();
+      return ch;
+    };
+
+    it("should offer to remove the unit that a scale leaves behind", async () => {
+      const { key } = await dropScale();
+      fireEvent.click(await screen.findByRole("button", { name: "Remove unit" }));
+      await expect
+        .poll(async () => (await createTestClient().channels.retrieve(key)).unit)
+        .toBe("");
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull(),
+      );
+    });
+
+    it("should leave the unit to a deploy when the port has one", async () => {
+      await dropScale({ unit: "V" });
+      await waitFor(() => expect(screen.queryByLabelText("Scaled unit")).toBeNull());
+      expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull();
+    });
   });
 
   it("should name a new scale after the planned channel and start it at the range", async () => {

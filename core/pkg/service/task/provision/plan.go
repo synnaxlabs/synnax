@@ -45,6 +45,8 @@ type step struct {
 	// prev is the channel before a changeEdit of the step.
 	prev   channel.Channel
 	change change
+	// unitEdits change the unit of prev to the unit of channel.
+	unitEdits []channel.Action
 	// err refuses the deploy.
 	err error
 }
@@ -66,7 +68,7 @@ func (s *Service) Plan(
 	snap gorp.Snapshot,
 	t task.Task,
 ) ([]task.ChannelSlot, error) {
-	steps, err := s.plan(ctx, snap, t)
+	steps, err := s.plan(ctx, snap, t, false)
 	if err != nil {
 		return nil, err
 	}
@@ -96,12 +98,15 @@ func (s *Service) Plan(
 }
 
 // Changes returns what the next Apply of each task of keys, in that order, changes in
-// the channels that snap holds. A task with a slot that refuses the deploy changes
-// none. Changes returns an error wrapping query.ErrNotFound when a task does not exist.
+// the channels that snap holds. correctUnits is as in Writer.CorrectUnits. A task with
+// a
+// slot that refuses the deploy changes none. Changes returns an error wrapping
+// query.ErrNotFound when a task does not exist.
 func (s *Service) Changes(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []task.Key,
+	correctUnits bool,
 ) (channel.Changes, error) {
 	var changes channel.Changes
 	for _, key := range keys {
@@ -109,7 +114,7 @@ func (s *Service) Changes(
 		if err != nil {
 			return nil, err
 		}
-		steps, err := s.checkedPlan(ctx, snap, t)
+		steps, err := s.checkedPlan(ctx, snap, t, correctUnits)
 		if errors.Is(err, validate.ErrValidation) {
 			continue
 		}
@@ -131,8 +136,9 @@ func (s *Service) checkedPlan(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	t task.Task,
+	correctUnits bool,
 ) ([]step, error) {
-	steps, err := s.plan(ctx, snap, t)
+	steps, err := s.plan(ctx, snap, t, correctUnits)
 	if err != nil {
 		return nil, err
 	}
@@ -149,6 +155,7 @@ func (s *Service) plan(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	t task.Task,
+	correctUnits bool,
 ) ([]step, error) {
 	slots, err := s.slots(ctx, snap, t)
 	if err != nil {
@@ -164,8 +171,9 @@ func (s *Service) plan(
 		folderProject: sync.OnceValues(func() (*project.Key, error) {
 			return task.ChannelProject(ctx, snap, t)
 		}),
-		stored:   stored,
-		promised: make(set.Set[string]),
+		stored:       stored,
+		promised:     make(set.Set[string]),
+		correctUnits: correctUnits,
 	}
 	steps := make([]step, 0, len(slots))
 	for i, slot := range slots {
@@ -367,6 +375,8 @@ type planner struct {
 	stored map[channel.Key]channel.Channel
 	// promised holds the names that earlier slots take.
 	promised set.Set[string]
+	// correctUnits is as in Writer.CorrectUnits.
+	correctUnits bool
 }
 
 // hasRaw reports whether the input slot can have a slot for its raw readings, which a
@@ -410,7 +420,7 @@ func (p planner) keep(st *step, ch channel.Channel) {
 	if st.slot.Misfit == config.MisfitChange && !fits(*st) && bothNumbers(*st) {
 		st.channel.DataType = st.slot.DataType
 	}
-	if err := takeUnit(st); err != nil && st.err == nil {
+	if err := p.takeUnit(st); err != nil && st.err == nil {
 		st.err = err
 	}
 	if len(edits(*st)) > 0 {
@@ -440,7 +450,7 @@ func (p planner) create(
 	} else if st.err == nil && st.slot.Unnamed != nil {
 		st.err = validate.PathedError(st.slot.Unnamed, "config")
 	}
-	if err := takeUnit(st); err != nil && st.err == nil {
+	if err := p.takeUnit(st); err != nil && st.err == nil {
 		st.err = err
 	}
 	if st.channel.Name == "" {

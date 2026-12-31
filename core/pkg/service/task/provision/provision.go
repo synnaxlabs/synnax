@@ -93,8 +93,17 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer { return Writer{svc: s, tx: tx} }
 // The key of each new channel reaches every client as a normal edit of the task, also
 // the client that asked for the deploy. So an undo there cannot take the key away.
 type Writer struct {
-	svc *Service
-	tx  gorp.Tx
+	svc          *Service
+	tx           gorp.Tx
+	correctUnits bool
+}
+
+// CorrectUnits returns a copy of w that takes the unit that a task states as the right
+// name of the unit that its channel has. The stored samples then have the new unit too,
+// and no number changes. Without it, only new samples get the new unit.
+func (w Writer) CorrectUnits() Writer {
+	w.correctUnits = true
+	return w
 }
 
 // Create creates t as task.Writer.Create does, then makes the channels that its config
@@ -139,7 +148,7 @@ func (w Writer) Apply(
 	if err != nil {
 		return task.Task{}, err
 	}
-	steps, err := w.svc.checkedPlan(ctx, w.tx, t)
+	steps, err := w.svc.checkedPlan(ctx, w.tx, t, w.correctUnits)
 	if err != nil {
 		return task.Task{}, err
 	}

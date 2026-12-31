@@ -17,7 +17,7 @@ import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 
 const FAILED_NOTE =
-  " Synnax could not find the automations and calculations that change.";
+  " Synnax could not find the automations, calculations, and tasks that change.";
 
 export interface ConfirmEditProps {
   /** What the edit does to the samples and to the programs in general. */

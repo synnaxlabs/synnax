@@ -870,7 +870,7 @@ describe("Channel.Overview", () => {
       await screen.findByText(/^Automations, calculations, and screens keep/);
       expect(await queryInDetails(a.name)).toBeNull();
       await pick("It was always bar");
-      await screen.findByText(/These automations and calculations change:$/);
+      await screen.findByText(/These automations, calculations, and tasks change:$/);
       await findInDetails(a.name);
       await screen.findByText("Line 1: 50psi is 3.44738 bar");
     });
@@ -880,7 +880,7 @@ describe("Channel.Overview", () => {
       const a = await createReader(ch);
       await renderOverview(ch.key);
       await fill(await findUnit(), "V");
-      await screen.findByText(/These automations and calculations need attention:$/);
+      await screen.findByText(/These automations, calculations, and tasks need attention:$/);
       await findInDetails(a.name);
       await screen.findByText("skips each new sample, since V does not convert to psi");
     });
@@ -935,7 +935,7 @@ describe("Channel.Overview", () => {
       );
       await renderOverview(ch.key, { as });
       await fill(await findUnit(), "bar");
-      await screen.findByText(/could not find the automations and calculations/);
+      await screen.findByText(/could not find the automations, calculations, and tasks/);
       await choose("Change unit");
       await waitFor(async () => expect((await read(ch.key)).unit).toEqual("bar"));
     });

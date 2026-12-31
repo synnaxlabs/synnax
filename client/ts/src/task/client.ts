@@ -504,7 +504,9 @@ const createResZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
 const provisionNewReqZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({ task: payloadZ(schemas) });
-const provisionReqZ = dispatchReqZ.omit({ dispatchKey: true });
+const provisionReqZ = dispatchReqZ
+  .omit({ dispatchKey: true })
+  .extend({ correctUnits: z.boolean().optional() });
 const provisionResZ = z.object({ task: z.object({ key: keyZ }) });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -546,6 +548,16 @@ interface Parsed {
   schema: z.ZodType;
   tasks: WeakMap<Task, Task | undefined>;
   deleted: WeakMap<query.Deleted<Task>, query.Deleted<Task>>;
+}
+
+/** How {@link Client.provision} deploys a task. */
+export interface ProvisionOptions {
+  /**
+   * Whether the task states the right name of the unit that a channel has already. The
+   * stored samples then have the new unit too, and no number changes. By default, only
+   * new samples get the new unit.
+   */
+  correctUnits?: boolean;
 }
 
 /**
@@ -825,16 +837,21 @@ export class Client extends query.Retriever<
    * channel keeps it, and its data type changes when the entry needs another one. The
    * Driver gets the config on the next start command.
    * @param acts - The edits, in the form that {@link dispatch} takes.
+   * @param options - How to deploy.
    * @returns the stored task.
    * @throws {NotFoundError} if no task has the key.
    * @throws {ValidationError} if two enabled entries write one channel, or if a new
    * channel is not valid.
    */
-  async provision(key: Key, acts: Action | Action[] = []): Promise<Task> {
+  async provision(
+    key: Key,
+    acts: Action | Action[] = [],
+    { correctUnits }: ProvisionOptions = {},
+  ): Promise<Task> {
     await this.settled(key);
     const { payload } = await this.retrieve(key);
     const encoded = array.toArray(acts).map((action) => encode(payload, action));
-    await this.sendProvision({ key, actions: encoded }, provisionReqZ);
+    await this.sendProvision({ key, actions: encoded, correctUnits }, provisionReqZ);
     return await this.retrieve(key);
   }
 

@@ -16,16 +16,16 @@ import { type ReactElement, useState } from "react";
 
 import { ConfirmEdit } from "@/feature/channel/overview/ConfirmEdit";
 import type { PartProps } from "@/feature/channel/overview/Header";
+import { Channel as PlatformChannel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { RecordPage } from "@/platform/record-page";
 
 const UNKNOWN_NOTE = " Synnax does not know this unit, so it never converts it.";
 
-type ChoiceKey = "new" | "all";
 
 /** One way to save a unit that the user typed. */
 interface Choice {
-  key: ChoiceKey;
+  key: PlatformChannel.UnitChoice;
   label: string;
   /** What the choice does to the samples. */
   note: string;
@@ -49,9 +49,8 @@ const queryOf = (
 
 /** What happens to the stored samples in now, once new samples are in next. */
 const keepNote = ({ virtual }: channel.Channel, now: string, next: string): string => {
-  const refused = unit.find(next) != null && unit.Conversion.between(now, next) == null;
   const samples = virtual ? "" : `Stored samples stay in ${now}. `;
-  return refused
+  return PlatformChannel.isUnitRefused(now, next)
     ? `${samples}Synnax cannot convert ${next} to ${now}.`
     : `${samples}Automations, calculations, and screens keep their numbers.`;
 };
@@ -108,13 +107,8 @@ const propose = (ch: channel.Channel, next: string): Choice[] => {
 };
 
 /** The usual choice: a first unit is for every sample, and a later one for new ones. */
-const usualChoice = ({ unit: now }: channel.Channel): ChoiceKey =>
+const usualChoice = ({ unit: now }: channel.Channel): PlatformChannel.UnitChoice =>
   now === "" ? "all" : "new";
-
-const PROGRAMS_TITLES: Record<ChoiceKey, string> = {
-  new: "These automations and calculations need attention:",
-  all: "These automations and calculations change:",
-};
 
 /** @returns the full name of a unit, so that MA is not taken for mA. */
 const spell = ({ symbol, name }: unit.Unit): string =>
@@ -139,14 +133,14 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
   return (
     <>
       {choices.length > 1 && (
-        <Select.Buttons<ChoiceKey>
+        <Select.Buttons<PlatformChannel.UnitChoice>
           value={picked}
           onChange={setPicked}
           aria-label="Samples in the unit"
           className={CSS.BE("channel-overview", "choices")}
         >
           {choices.map(({ key, label }) => (
-            <Select.Item<ChoiceKey> key={key} itemKey={key}>
+            <Select.Item<PlatformChannel.UnitChoice> key={key} itemKey={key}>
               {label}
             </Select.Item>
           ))}
@@ -160,7 +154,7 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
             {known == null && next !== "" && UNKNOWN_NOTE}
           </>
         }
-        title={PROGRAMS_TITLES[picked]}
+        title={PlatformChannel.UNIT_CHOICE_TITLES[picked]}
         query={queryOf(ch, edit)}
         label={confirm}
         saving={saving}

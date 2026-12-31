@@ -193,6 +193,16 @@ var _ = Describe("Units and tasks", func() {
 		Expect(unit(ctx, key)).To(Equal("bar"))
 	})
 
+	It("Should take the unit off a channel while a task writes it", func(
+		ctx SpecContext,
+	) {
+		key := create(ctx, false).Key()
+		Expect(apply(ctx, key, label("psi"))).To(Succeed())
+		setRunning(ctx, createModbus(ctx, "modbus_read", key), true)
+		Expect(apply(ctx, key, set(""))).To(Succeed())
+		Expect(stored(ctx, key).UnitText()).To(BeEmpty())
+	})
+
 	It("Should give a virtual channel another unit while a task writes it", func(
 		ctx SpecContext,
 	) {

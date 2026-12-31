@@ -137,7 +137,7 @@ type unitCheck struct {
 // check returns a UnitTasksError when c is stored and a running task writes it, or when
 // c left a unit, which moved reports, and a task sends its values out. A task that
 // states a unit for c names it to the Core, so it writes c and converts from it as
-// before.
+// before. A writer goes on when c has no unit any more, since that converts no sample.
 func (u unitCheck) check(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -176,7 +176,7 @@ func (u unitCheck) check(
 			return err
 		}
 		switch {
-		case !reads && stated == "":
+		case !reads && stated == "" && c.UnitText() != "":
 			writers = append(writers, key)
 		case reads && (stated == "" || !unit.Converts(c.UnitText(), stated)):
 			refused.Outputs = append(refused.Outputs, id)

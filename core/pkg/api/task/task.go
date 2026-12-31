@@ -242,6 +242,8 @@ type ProvisionRequest struct {
 	Key task.Key `json:"key"`
 	// Actions are edits to apply to the stored task first.
 	Actions []task.Action `json:"actions"`
+	// CorrectUnits is as in provision.Writer.CorrectUnits.
+	CorrectUnits bool `json:"correct_units"`
 }
 
 // ProvisionResponse holds the task as it is stored.
@@ -264,6 +266,9 @@ func (s *Service) Provision(
 	req ProvisionRequest,
 ) (res ProvisionResponse, err error) {
 	w := s.provision.NewWriter(tx)
+	if req.CorrectUnits {
+		w = w.CorrectUnits()
+	}
 	hasKey := req.Key != (task.Key{})
 	switch {
 	case hasKey == (req.Task != nil):

@@ -79,6 +79,19 @@ class _AffectedProgramsRequest(BaseModel):
     tasks: list[task_.Key] | None = None
 
 
+class UnitMove(BaseModel):
+    """A channel whose new samples get another unit."""
+
+    channel: channel_.Key
+    """The key of the channel."""
+    name: str
+    """The name of the channel."""
+    old: str
+    """The unit of the stored samples."""
+    new: str
+    """The unit of the new samples."""
+
+
 class AffectedPrograms(BaseModel):
     """The records whose programs a change affects."""
 
@@ -86,6 +99,8 @@ class AffectedPrograms(BaseModel):
     """Each record that you may read, with what changes in its program."""
     hidden: int = 0
     """The number of records that you may not read."""
+    unit_moves: list[UnitMove] = Field(default_factory=list)
+    """Each channel that you may read and that gets another unit."""
 
 
 class Automation(AutomationPayload):
