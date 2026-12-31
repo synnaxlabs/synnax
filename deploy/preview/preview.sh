@@ -417,6 +417,30 @@ request() {
     ) 8> "$PREVIEW_SITES/.requests.lock"
 }
 
+core_runs() { [[ $(docker inspect -f '{{.State.Running}}' "$1") == true ]]; }
+
+# Prints the state of the Core for pull request $1 and the end of its log, without its
+# secrets, because CI prints the output in a public log. SSM cuts a long output at the
+# end, so only the last 16000 bytes of the log go out.
+report_core() {
+    local name log state="{{.State.Status}}, exit code {{.State.ExitCode}}, "
+    state+="out of memory: {{.State.OOMKilled}}"
+    name=$(container "$1")
+    echo "Core for pull request $1: $(docker inspect -f "$state" "$name")"
+    log=$(docker logs --tail 200 "$name" 2>&1)
+    log=${log//"$SYNNAX_PASSWORD"/***}
+    log=${log//"$SYNNAX_LICENSE_KEY"/***}
+    tail -c 16000 <<< "$log"
+}
+
+# Ends an up that exits with status $2 for pull request $1. A Core whose deploy fails
+# keeps running, so it gets the low priority too.
+finish_up() {
+    if (($2 != 0)); then report_core "$1" || true; fi
+    docker update --cpu-shares "$PREVIEW_SHARES" --restart unless-stopped \
+        "$(container "$1")" > /dev/null
+}
+
 up() {
     local pr=$1 image=$2 sample=$3 at=${5:-0} devices=${6:-} name sim
     check_pr "$pr"
@@ -459,17 +483,18 @@ up() {
     create_password "$pr"
     SYNNAX_PASSWORD=$(cat "$(password_file "$pr")")
     export SYNNAX_PASSWORD
-    # In-memory storage: each deploy starts from an empty Core.
-    docker run --detach --name "$name" --network preview --restart unless-stopped \
+    # In-memory storage: each deploy starts from an empty Core. A restart during the
+    # load would empty it again and hide why it stopped, so restarts are off until up
+    # ends.
+    docker run --detach --name "$name" --network preview --restart no \
         --memory "$memory" --memory-swap "$memory" \
         --cpus "$PREVIEW_CPUS" --env SYNNAX_LICENSE_KEY \
         --env GOMEMLIMIT="$PREVIEW_GO_MEMORY" \
         --env SYNNAX_PASSWORD \
         --label synnax.preview="$pr" --label synnax.preview.deployed="$(date +%s)" \
         "$image" "${flags[@]}" > /dev/null
-    # A Core whose deploy fails keeps running, so it gets the low priority too.
     # shellcheck disable=SC2064
-    trap "docker update --cpu-shares $PREVIEW_SHARES $name > /dev/null" EXIT
+    trap "finish_up $pr \$?" EXIT
     prune_images
     # Pulled after the prune, which would delete it.
     if [[ -n $devices ]]; then
@@ -500,11 +525,13 @@ up() {
                     --env SYNNAX_PASSWORD "$devices" \
                     devices/seed.py "http://$name:9090" "$sim"
             fi
-            return
+            if core_runs "$name"; then return; fi
+            echo "Core for pull request $pr stopped during its deploy" >&2
+            exit 1
         fi
+        if ! core_runs "$name"; then break; fi
         sleep 2
     done
-    docker logs --tail 100 "$name" >&2
     echo "Core for pull request $pr did not start" >&2
     exit 1
 }
