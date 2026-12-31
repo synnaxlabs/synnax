@@ -417,7 +417,7 @@ var _ = Describe("Source", func() {
 			ctx SpecContext,
 		) {
 			u := new(read.Unseen)
-			var names []string
+			names := make([]string, 0, 12)
 			for i := range 12 {
 				s := newSource(ctx, readOf(mixed, skipping(bind(tempField, tempCh))))
 				from := "s" + strconv.Itoa(i)
