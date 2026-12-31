@@ -211,12 +211,7 @@ func checkArgType[T antlr.ParserRuleContext](
 	}
 	subject := fmt.Sprintf("parameter '%s' of '%s'", param.Name, fnName)
 	if paramType.Kind == types.KindChan {
-		// A channel parameter takes the channel and not a value, so nothing converts.
-		from, to := argType.Unwrap().Unwrap().Unit, paramType.Unwrap().Unwrap().Unit
-		if types.UnitsIncompatible(from, to) {
-			ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
-				arg.AST, "cannot write %s to %s (%s)", from.Name, subject, to.Name,
-			).WithNote("signature: " + signature))
+		if !checkChannelDimensions(ctx, arg, subject, paramType, argType, signature) {
 			return
 		}
 	} else if paramType.Unwrap().Kind != types.KindVariable {
@@ -246,6 +241,27 @@ func checkArgType[T antlr.ParserRuleContext](
 		}
 		ctx.Diagnostics.Add(d.WithNote("signature: " + signature))
 	}
+}
+
+// checkChannelDimensions reports whether the units of the channels param and value have
+// the same dimensions, and adds an error when they do not. A channel parameter takes
+// the
+// channel and not a value, so nothing converts.
+func checkChannelDimensions[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	arg symbol.Argument,
+	subject string,
+	param, value types.Type,
+	signature string,
+) bool {
+	from, to := value.Unwrap().Unwrap().Unit, param.Unwrap().Unwrap().Unit
+	if !types.UnitsIncompatible(from, to) {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
+		arg.AST, "cannot write %s to %s (%s)", from.Name, subject, to.Name,
+	).WithNote("signature: " + signature))
+	return false
 }
 
 // readsFlowVariable reports whether expr names a variable outside a function body.

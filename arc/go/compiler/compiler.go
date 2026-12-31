@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
 	xmath "github.com/synnaxlabs/x/math"
+	"github.com/synnaxlabs/x/set"
 )
 
 // ScaleSyntheticPrefix marks a synthesized function that converts its input to the
@@ -86,14 +87,7 @@ func Compile(ctx context.Context, program ir.IR) (Output, error) {
 		compiled = append(compiled, cf)
 	}
 
-	bodies := make(map[string]*wasm.Writer, len(compiled))
-	for _, cf := range compiled {
-		bodies[cf.scopeName] = cf.writer
-	}
-	once := resolver.Callers("channels", "read_series", bodies)
-	for i := range compiled {
-		compiled[i].once = once.Contains(compiled[i].scopeName)
-	}
+	once := markOnce(resolver, compiled)
 	for _, t := range batchTargets {
 		if once.Contains(t.key) {
 			continue
@@ -112,6 +106,24 @@ func Compile(ctx context.Context, program ir.IR) (Output, error) {
 		WASM:              generateModule(compCtx.Module, compiled, helpers),
 		OutputMemoryBases: mem.bases,
 	}, nil
+}
+
+// markOnce sets once on each of functions that reads a chan series, by itself or
+// through
+// a call, and returns the names of those functions.
+func markOnce(
+	resolver *resolve.Resolver,
+	functions []compiledFunction,
+) set.Set[string] {
+	bodies := make(map[string]*wasm.Writer, len(functions))
+	for _, f := range functions {
+		bodies[f.scopeName] = f.writer
+	}
+	once := resolver.Callers("channels", "read_series", bodies)
+	for i := range functions {
+		functions[i].once = once.Contains(functions[i].scopeName)
+	}
+	return once
 }
 
 // generateModule adds the compiled functions and the helpers to m, exports each

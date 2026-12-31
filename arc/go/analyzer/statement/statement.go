@@ -1498,6 +1498,26 @@ func analyzeExprReadReassignment(
 	sym.Reassigned = true
 }
 
+// recordChannelWrite adds channel to the channels that the function around ctx writes.
+func recordChannelWrite(
+	ctx context.Context[parser.IAssignmentContext],
+	channel *symbol.Symbol,
+) {
+	fn, err := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
+	if errors.Skip(err, query.ErrNotFound) != nil {
+		panic(err)
+	}
+	if fn == nil {
+		return
+	}
+	// A variable that holds a channel has the ID of that channel in SourceID.
+	id := uint32(channel.ID)
+	if channel.SourceID != nil {
+		id = uint32(*channel.SourceID)
+	}
+	fn.Channels.Write[id] = channel.Name
+}
+
 func analyzeChannelAssignment(
 	ctx context.Context[parser.IAssignmentContext],
 	channelSym *symbol.Symbol,
@@ -1506,23 +1526,7 @@ func analyzeChannelAssignment(
 		!atypes.CheckWritable(ctx, channelSym) {
 		return
 	}
-	// Validate we're in a function context (channel writes only allowed in imperative
-	// context)
-	fn, fnErr := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
-	if errors.Skip(fnErr, query.ErrNotFound) != nil {
-		panic(fnErr)
-	}
-	if fn != nil {
-		// Use SourceID if available (for variables assigned from input params),
-		// otherwise use the symbol's own ID
-		writeID := uint32(channelSym.ID)
-		if channelSym.SourceID != nil {
-			writeID = uint32(*channelSym.SourceID)
-		}
-		fn.Channels.Write[writeID] = channelSym.Name
-	}
-
-	// Track this as a channel write in the function
+	recordChannelWrite(ctx, channelSym)
 
 	// Analyze and type-check the expression
 	expr := ctx.AST.Expression()
