@@ -562,8 +562,11 @@ func (r *Resolver) EmitArithmetic(
 	})
 	// The minimum of a narrower type divided by -1 fits in the i32 that holds it.
 	if op == "/" && (t.Kind == types.KindI32 || t.Kind == types.KindI64) {
-		r.EmitLocalCall(w, wID, DivideName(t), ct)
-		return nil
+		// Only a divisor of -1 can overflow.
+		if divisor, ok := w.TopConstant(); !ok || divisor == -1 {
+			r.EmitLocalCall(w, wID, DivideName(t), ct)
+			return nil
+		}
 	}
 	if op != "%" || !t.IsFloat() {
 		return w.WriteArithmetic(op, t)

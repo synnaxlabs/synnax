@@ -10,6 +10,8 @@
 package wasm_test
 
 import (
+	"math"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/compiler/wasm"
@@ -35,6 +37,29 @@ var _ = Describe("WASM Writer", func() {
 			}))
 		})
 	})
+
+	DescribeTable("TopConstant",
+		func(write func(*wasm.Writer), expected int64, expectedOk bool) {
+			w := wasm.NewWriter()
+			write(w)
+			val, ok := w.TopConstant()
+			Expect(ok).To(Equal(expectedOk))
+			if ok {
+				Expect(val).To(Equal(expected))
+			}
+		},
+		Entry("an empty writer", func(*wasm.Writer) {}, int64(0), false),
+		Entry("an i32", func(w *wasm.Writer) { w.WriteI32Const(-1) }, int64(-1), true),
+		Entry("an i64", func(w *wasm.Writer) {
+			w.WriteI32Const(3)
+			w.WriteI64Const(math.MinInt64)
+		}, int64(math.MinInt64), true),
+		Entry("a constant before another instruction", func(w *wasm.Writer) {
+			w.WriteI32Const(3)
+			w.WriteLocalGet(3)
+		}, int64(0), false),
+		Entry("a float", func(w *wasm.Writer) { w.WriteF64Const(3) }, int64(0), false),
+	)
 
 	Describe("Instruction Encoding", func() {
 		var encoder *wasm.Writer

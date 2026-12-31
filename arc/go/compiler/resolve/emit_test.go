@@ -409,6 +409,26 @@ var _ = Describe("Emit", func() {
 		Entry("i64", types.I64(), "$divide_i64"),
 	)
 
+	DescribeTable("EmitArithmetic with a constant divisor",
+		func(t types.Type, divisor int64, checked bool) {
+			if t.Is64Bit() {
+				writer.WriteI64Const(divisor)
+			} else {
+				writer.WriteI32Const(int32(divisor))
+			}
+			Expect(resolver.EmitArithmetic(writer, writerID, "/", t)).To(Succeed())
+			Expect(resolver.References(resolve.DivideName(t))).To(Equal(checked))
+		},
+		Entry("i32 by 2", types.I32(), int64(2), false),
+		Entry("i32 by -2", types.I32(), int64(-2), false),
+		Entry("i32 by 0", types.I32(), int64(0), false),
+		Entry("i32 by -1", types.I32(), int64(-1), true),
+		Entry("i64 by 2", types.I64(), int64(2), false),
+		Entry("i64 by -2", types.I64(), int64(-2), false),
+		Entry("i64 by 0", types.I64(), int64(0), false),
+		Entry("i64 by -1", types.I64(), int64(-1), true),
+	)
+
 	Describe("EmitSeriesIndexFrom", func() {
 		DescribeTable("should import the host function for the index type",
 			func(ctx SpecContext, t types.Type, name string) {
