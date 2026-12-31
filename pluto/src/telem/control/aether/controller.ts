@@ -611,8 +611,8 @@ export class Controller
 
   private async doRelease(message?: string): Promise<void> {
     await Promise.allSettled(this.commands);
-    // A writer still opening would otherwise outlive the release. A command can start to
-    // open another one during the wait.
+    // A writer still opening would otherwise outlive the release. A command can start
+    // to open another one during the wait.
     while (this.acquirePromise != null) await this.acquirePromise;
     await this.closeAndRelease(message);
   }

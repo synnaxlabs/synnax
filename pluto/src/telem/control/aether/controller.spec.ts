@@ -731,7 +731,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       vi.spyOn(controller, "authorityOf").mockReturnValueOnce(0);
       const retrieve = vi
         .spyOn(mounted.control, "retrieve")
-        .mockReturnValueOnce(lookup.promise as never);
+        .mockReturnValueOnce(lookup.promise);
       const refused = expect(controller.command(ch.key, [2])).rejects.toThrow(
         "WriterClosed",
       );
