@@ -11,7 +11,6 @@
 package types
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,6 +21,7 @@ import (
 	"github.com/synnaxlabs/oracle/domain/key"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/domain/resource"
+	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/cpp/internal/defaults"
@@ -67,51 +67,32 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	req = req.OmitFields("cpp")
 	resp := &plugin.Response{Files: make([]plugin.File, 0)}
 
-	typeDefCollector, err := framework.CollectDistinct("cpp", req)
+	c, err := collect(req)
 	if err != nil {
 		return nil, err
 	}
-
-	structCollector, err := framework.CollectStructs("cpp", req)
-	if err != nil {
-		return nil, err
-	}
-
-	aliasCollector, err := framework.CollectAliases("cpp", req)
-	if err != nil {
-		return nil, err
-	}
-
-	unionCollector := framework.NewCollector("cpp", req)
-	if err := unionCollector.AddAll(req.Resolutions.UnionTypes()); err != nil {
-		return nil, err
-	}
-
 	combinedOrder, enumOutputPaths := outputOrder(
-		structCollector,
-		aliasCollector,
-		typeDefCollector,
-		unionCollector,
+		c.structs,
+		c.aliases,
+		c.typeDefs,
+		c.unions,
 		req.Resolutions,
 	)
 	for _, outputPath := range combinedOrder {
-		structs := structCollector.Get(outputPath)
+		structs := c.structs.Get(outputPath)
 		standalone, hasStandalone := enumOutputPaths[outputPath]
-		unions := unionCollector.Get(outputPath)
+		unions := c.unions.Get(outputPath)
 		enums := outputEnums(
 			outputPath,
 			structs,
-			aliasCollector.Get(outputPath),
+			c.aliases.Get(outputPath),
 			unions,
 			standalone,
 			hasStandalone,
 			req.Resolutions,
 		)
-		var typeDefs []resolution.Type
-		if typeDefCollector.Has(outputPath) {
-			typeDefs = typeDefCollector.Remove(outputPath)
-		}
-		aliases := aliasCollector.Get(outputPath)
+		typeDefs := c.typeDefs.Remove(outputPath)
+		aliases := c.aliases.Get(outputPath)
 		content, err := p.generateFile(
 			outputPath,
 			structs,
@@ -127,12 +108,39 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		resp.Files = append(resp.Files, p.file(outputPath, content))
 	}
 
-	typeDefFiles, err := p.generateTypeDefFiles(typeDefCollector, req.Resolutions)
+	typeDefFiles, err := p.generateTypeDefFiles(c.typeDefs, req.Resolutions)
 	if err != nil {
 		return nil, err
 	}
 	resp.Files = append(resp.Files, typeDefFiles...)
 	return resp, nil
+}
+
+// collectors hold the types of each kind that the plugin generates, by output path.
+type collectors struct {
+	typeDefs, structs, aliases, unions *framework.Collector
+}
+
+// collect returns the types of req that the plugin generates.
+func collect(req *plugin.Request) (collectors, error) {
+	var (
+		c   collectors
+		err error
+	)
+	if c.typeDefs, err = framework.CollectDistinct("cpp", req); err != nil {
+		return collectors{}, err
+	}
+	if c.structs, err = framework.CollectStructs("cpp", req); err != nil {
+		return collectors{}, err
+	}
+	if c.aliases, err = framework.CollectAliases("cpp", req); err != nil {
+		return collectors{}, err
+	}
+	c.unions = framework.NewCollector("cpp", req)
+	if err = c.unions.AddAll(req.Resolutions.UnionTypes()); err != nil {
+		return collectors{}, err
+	}
+	return c, nil
 }
 
 // outputOrder returns the output paths to generate, in order, and the enums that get a
@@ -312,11 +320,7 @@ func (p *Plugin) generateFile(
 
 	p.addSortedDecls(sortedTypes, data)
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // fileOrigin returns the namespace and schema file of the first of structs, typeDefs,
@@ -684,6 +688,18 @@ func (p *Plugin) processStruct(entry resolution.Type, data *templateData) struct
 		}
 	}
 	sd.Methods = append(sd.Methods, addDomainExtras(entry, data)...)
+	saved := validation.AtMosts(entry, data.table)
+	if sd.HasExtends {
+		saved = validation.OwnAtMosts(entry, data.table)
+	}
+	if len(saved) > 0 {
+		sd.Methods = append(
+			sd.Methods,
+			`/// @brief adds a field error to parser for each field above the field that
+    /// bounds it. parse does not, since a stored value can break the rule.
+    void validate_save(x::json::Parser &parser) const`,
+		)
+	}
 	return sd
 }
 
@@ -745,7 +761,7 @@ func (p *Plugin) addArrayWrapper(
 		data.AddSystem("vector")
 	}
 	tdd.Methods = append(tdd.Methods, addDomainExtras(td, data)...)
-	if hasPBFlag(td) && !omit.IsSkipped(td, "pb") && hasExplicitPBName(td) {
+	if !omit.IsSkipped(td, "pb") && hasExplicitPBName(td) {
 		if msg, ok := addProtoMessage(td, data); ok {
 			tdd.HasProto = true
 			tdd.ProtoType = msg.typ

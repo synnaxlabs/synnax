@@ -7,23 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <algorithm>
-#include <iterator>
 #include <memory>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "client/cpp/synnax.h"
+
+#include "driver/bus/inputs.h"
 #include "driver/bus/tasks.h"
 #include "driver/icd/retrieve.h"
 
 namespace driver::bus {
 Source::Source(
     Acquire acquire,
-    std::unique_ptr<Holders::Claim> claim,
+    std::unique_ptr<common::Holders::Claim> claim,
     Receiver receiver,
-    std::vector<synnax::channel::Channel> bound,
+    std::vector<common::Input> bound,
     const bool data_saving_disabled
 ):
     acquire(std::move(acquire)),
@@ -33,16 +34,14 @@ Source::Source(
     data_saving_disabled(data_saving_disabled) {}
 
 synnax::framer::WriterConfig Source::writer_config() const {
-    auto keys = this->receiver.channels();
-    std::ranges::copy(this->receiver.indexes(), std::back_inserter(keys));
     return {
-        .channels = std::move(keys),
+        .channels = this->receiver.channels(),
         .mode = common::data_saving_writer_mode(this->data_saving_disabled),
         .time_groups = this->receiver.time_groups(),
     };
 }
 
-std::vector<synnax::channel::Channel> Source::channels() const {
+std::vector<common::Input> Source::inputs() const {
     return this->bound;
 }
 
@@ -79,7 +78,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::string &device,
     Acquire acquire,
     const bool datagram,
-    ReadClaims &claims
+    common::ReadClaims &claims
 ) {
     std::set<synnax::icd::Key> icds;
     std::set<synnax::channel::Key> channels;
@@ -101,10 +100,13 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     if (receiver_err) return {common::ConfigureResult{}, receiver_err};
     auto [claim, claim_err] = claims.claim(device, task);
     if (claim_err) return {common::ConfigureResult{}, claim_err};
-    std::vector<synnax::channel::Channel> bound;
-    bound.reserve(resources.channels.size());
-    for (const auto &[_, ch]: resources.channels)
-        bound.push_back(ch);
+    auto bound = inputs_of(entries, resources, device);
+    if (const auto err = common::bind_inputs(
+            ctx->client->channels,
+            ctx->client->scales,
+            bound
+        ))
+        return {common::ConfigureResult{}, err};
     return {
         common::ConfigureResult{
             .task = std::make_unique<common::ReadTask>(

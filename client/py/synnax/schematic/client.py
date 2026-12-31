@@ -30,6 +30,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     schematics: list[Schematic]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -51,13 +52,29 @@ class Client:
         self.symbols = symbol.Client(client, file_transport)
 
     @overload
-    def create(self, *, name: str, project: project_.Key) -> Schematic: ...
+    def create(
+        self,
+        *,
+        name: str,
+        project: project_.Key,
+        rename_if_taken: bool = ...,
+    ) -> Schematic: ...
 
     @overload
-    def create(self, schematics: Schematic) -> Schematic: ...
+    def create(
+        self,
+        schematics: Schematic,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Schematic: ...
 
     @overload
-    def create(self, schematics: list[Schematic]) -> list[Schematic]: ...
+    def create(
+        self,
+        schematics: list[Schematic],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Schematic]: ...
 
     def create(
         self,
@@ -65,6 +82,7 @@ class Client:
         *,
         name: str = "",
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Schematic | list[Schematic]:
         """Create one or more schematics.
 
@@ -74,6 +92,9 @@ class Client:
         :param name: The name of the schematic to create when ``schematics`` is omitted.
         :param project: The key of the project that holds the schematic when
             ``schematics`` is omitted.
+        :param rename_if_taken: Whether a schematic whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created schematic, or a list of created schematics when
             ``schematics`` is a list.
         :raises ValidationError: If a schematic does not belong to a project.
@@ -81,7 +102,9 @@ class Client:
         is_single = not isinstance(schematics, list)
         if schematics is None:
             schematics = Schematic(name=name, project=project)
-        req = _CreateRequest(schematics=normalize(schematics))
+        req = _CreateRequest(
+            schematics=normalize(schematics), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/schematic/create", req, _CreateResponse)
         return res.schematics[0] if is_single else res.schematics
 
@@ -90,6 +113,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -105,6 +129,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        projects: project_.Key | list[project_.Key] = ...,
+        groups: group_.Key | list[group_.Key] = ...,
+        grouped: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        one: bool = ...,
+    ) -> Schematic: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -121,6 +162,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -143,9 +185,11 @@ class Client:
         """Retrieves schematics. With no arguments, retrieves every schematic.
 
         Each filter field takes a value, a list of values, or an operator, and a
-        schematic must match every field. A plain ``key`` returns one schematic.
+        schematic must match every field. A plain ``key`` or ``handle`` returns one
+        schematic.
 
         :param key: Keeps schematics with this key.
+        :param handle: Keeps schematics with this handle.
         :param and_: Keeps schematics that match every filter in the list.
         :param or_: Keeps schematics that match any filter in the list.
         :param not_: Keeps schematics that do not match the filter.
@@ -156,8 +200,9 @@ class Client:
         :param grouped: Keeps only schematics in a group when True, and only schematics
             in no group when False.
         :param one: Returns one schematic for any filter.
-        :returns: One schematic for a plain ``key`` or when ``one`` is set, otherwise a
-            list of schematics. The list leaves out keys that do not exist.
+        :returns: One schematic for a plain ``key`` or ``handle`` or when ``one`` is
+            set, otherwise a list of schematics. The list leaves out keys that do not
+            exist.
         :raises NotFoundError: If one schematic is wanted and none matches.
         :raises MultipleFoundError: If one schematic is wanted and more than one
             matches.

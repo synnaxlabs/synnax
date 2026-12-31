@@ -534,7 +534,7 @@ func (f *failOnceDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) 
 }
 
 var _ = Describe("Failed index population", func() {
-	It("Should find a status by name with a scan", func(ctx SpecContext) {
+	It("Should fail a retrieve by name", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(&failOnceDB{DB: memkv.New()}))
 		StartRun(db.Run)
 		svc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
@@ -547,17 +547,11 @@ var _ = Describe("Failed index population", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Set(ctx, &st)
 		})).To(Succeed())
-		key, multiple := MustSucceed2(
-			svc.SetByKeyOrName(ctx, "pump", "on", string(status.VariantSuccess)),
-		)
-		Expect(key).To(Equal("stored"))
-		Expect(multiple).To(BeFalse())
 		var matched []status.Status[any]
 		Expect(svc.NewRetrieve[any]().
 			Where(status.MatchNames[any]("pump")).
 			Entries(&matched).
-			Exec(ctx, db)).To(Succeed())
-		Expect(matched).To(HaveExactElements(HaveField("Message", "on")))
+			Exec(ctx, db)).To(MatchError(ContainSubstring("index failed to populate")))
 	})
 })
 

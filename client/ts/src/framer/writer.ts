@@ -24,11 +24,14 @@ import { SynnaxError } from "@/errors";
 import {
   type ChannelRetriever,
   type CrudeSamples,
+  inProject,
+  unitParamsZ,
   WriteAdapter,
 } from "@/framer/adapter";
 import { WSWriterCodec } from "@/framer/codec";
 import { type CrudeFrame, frameZ } from "@/framer/frame";
 import { WriterCommand } from "@/framer/types.gen";
+import { util } from "@/util";
 
 /** Whether a writer persists its samples, streams them to subscribers, or both. */
 export enum WriterMode {
@@ -67,17 +70,19 @@ export type CrudeWriterMode = z.input<typeof writerModeZ>;
 const baseWriterConfigZ = z.object({
   /**
    * start sets where the time range that the writer claims begins. The claim keeps late
-   * data and deletes of other callers out. With no start, the writer claims no time
-   * until its first write, in every mode. A writer that writes data channels without
-   * their index needs a start, and it must be a sample of that index.
+   * data of other callers out, and that of a writer that only persists also keeps their
+   * deletes out. With no start, the writer claims no time until its first write, in
+   * every mode. A writer opened with timeOf needs a start, and it must be a stored
+   * stamp of that channel.
    */
   start: TimeStamp.z.optional(),
   /**
-   * controlSubject sets the control subject of the writer. Without a name, the Core
-   * names it "<owner> (<qualifier>)": the user or rack that logged in, and its API key
-   * name or username.
+   * controlSubject says what opens the writer: a name, and the resource that it writes
+   * for as source. Without a name, the Core names it "<owner> (<qualifier>)": the user
+   * or rack that logged in, and its API key name or username. The Core makes the key of
+   * the subject, which the writer holds as subjectKey.
    */
-  controlSubject: control.subjectZ.partial({ name: true }).optional(),
+  controlSubject: control.writerSubjectZ.optional(),
   /** authorities set the control authority to set for each channel on the writer.
    * Defaults to absolute authority. If not working with concurrent control, it's best
    * to leave this as the default.
@@ -117,27 +122,35 @@ const netWriterConfigZ = baseWriterConfigZ.extend({
   keys: channel.keyZ.array().optional(),
   timeGroups: channel.keyZ.array().array().optional(),
   timeOf: channel.keyZ.optional(),
+  units: z.record(channel.keyZ, z.string()).optional(),
 });
 
 export type NetWriterConfig = z.input<typeof netWriterConfigZ>;
 
 // The writer config schema, with channels given as params.
 const intermediateWriterConfigZ = baseWriterConfigZ.extend({
+  ...channel.projectOptionsZ.shape,
   channels: channel.paramsZ,
   /**
    * timeGroups sets the channels that share their times. Each item is one group, and
-   * each stored data channel with no index channel is in exactly one group. A write
-   * holds all or none of the channels of a group. A channel with an index channel that
-   * is in no group takes the times of its index channel. Without it, the channels that
-   * have one index channel share their times. The channels with no index channel then
-   * also share one time, and a write can hold some of them.
+   * each stored channel is in exactly one group. A write holds all or none of the
+   * channels of a group. Without it, the channels of the writer share one time, and a
+   * write can hold some of them.
    */
   timeGroups: channel.paramsZ.array().optional(),
   /**
-   * timeOf names a stored channel whose stamps the samples take, in order, from start.
-   * Use it to add data to times that are already stored.
+   * timeOf names a stored channel whose stamps the samples take. Use it to add data to
+   * times that are already stored. Each write holds `time`, and the Core refuses a
+   * write with a time at which that channel has no stored sample. While the disk of the
+   * Core is full, a write fails with a DiskFullError.
    */
   timeOf: channel.lookupZ.optional(),
+  /**
+   * unit is the unit that the samples are in, such as "psi": see {@link UnitParams}. A
+   * channel that it does not name takes samples in its own unit. The unit does not
+   * change that of the channel: a read converts the samples.
+   */
+  unit: unitParamsZ.optional(),
 });
 
 /** Zod schema for {@link WriterConfig}. A bare channel list parses as a config. */
@@ -164,8 +177,11 @@ const resZ = z.object({
   end: TimeStamp.z,
   err: errors.payloadZ.optional(),
   authorized: z.boolean(),
+  unsaved: z.boolean().default(false),
   // The keys that the time of the channels is under, in the reply to an open.
   clocks: channel.keyZ.array().nullish(),
+  // The key of the control subject of the writer, in the reply to an open.
+  subjectKey: z.string().optional(),
 });
 
 /** The result of a commit. */
@@ -181,11 +197,18 @@ export interface CommitResult {
    * commit only. The writer stays open so that it can regain control.
    */
   authorized: boolean;
+  /**
+   * True if the Core streamed a write since the last commit and did not save it,
+   * because its disk was full. Each such write is reported at one commit only. The
+   * writer saves again once the disk has room.
+   */
+  unsaved: boolean;
 }
 
 const authorityParamsZ = z
   .tuple([
     z.union([
+      channel.payloadZ.transform((p) => util.keyOf("channel", p)),
       z.map(channel.lookupZ, control.authorityZ),
       z.record(channel.lookupZ, control.authorityZ),
       channel.lookupZ,
@@ -258,6 +281,7 @@ export class Writer {
 
   private readonly stream: Stream<typeof reqZ, typeof resZ>;
   private readonly adapter: WriteAdapter;
+  private openedSubjectKey = "";
   // The calls that wait, in the order of their requests. The Core answers in order.
   private waiting: Waiting[] = [];
   private readonly endHandlers = new Set<EndHandler>();
@@ -279,27 +303,43 @@ export class Writer {
     config: WriterConfig,
   ): Promise<Writer> {
     const cfg = zod.parse(writerConfigZ, config);
-    const adapter = await WriteAdapter.open(retrieveChannels, cfg.channels);
+    const adapter = await WriteAdapter.open(
+      inProject(retrieveChannels, cfg.project),
+      cfg.channels,
+    );
     client = client.withCodec(new WSWriterCodec(adapter.codec));
-    const [timeGroups, timeOf] = await Promise.all([
+    const [timeGroups, timeOf, units] = await Promise.all([
       cfg.timeGroups == null
         ? undefined
         : Promise.all(cfg.timeGroups.map(async (g) => await adapter.adaptParams(g))),
       cfg.timeOf == null ? [] : adapter.adaptParams(cfg.timeOf),
+      cfg.unit == null ? undefined : adapter.adaptUnits(cfg.unit),
     ]);
     const stream = await client.stream("/frame/write", reqZ, resZ);
     const writer = new Writer(stream, adapter);
-    const { clocks } = await writer.execute({
+    const { clocks, subjectKey } = await writer.execute({
       command: WriterCommand.Open,
-      config: { ...cfg, keys: adapter.keys, timeGroups, timeOf: timeOf[0] },
+      config: { ...cfg, keys: adapter.keys, timeGroups, timeOf: timeOf[0], units },
     });
     adapter.setClocks(clocks ?? [], timeGroups);
+    writer.openedSubjectKey = subjectKey ?? "";
     return writer;
   }
 
-  async write(channel: channel.Key | channel.Name, data: CrudeSamples): Promise<void>;
+  /**
+   * The key that the Core made for the control subject of the writer. The writer holds
+   * a channel when the subject in the control state of the channel has this key.
+   */
+  get subjectKey(): string {
+    return this.openedSubjectKey;
+  }
+
   async write(
-    channel: channel.Key[] | channel.Name[],
+    channel: channel.Lookup | channel.Payload,
+    data: CrudeSamples,
+  ): Promise<void>;
+  async write(
+    channel: (channel.Lookup | channel.Payload)[],
     data: CrudeSamples[],
   ): Promise<void>;
   async write(
@@ -314,19 +354,15 @@ export class Writer {
   /**
    * Writes data to the channels of the writer.
    *
-   * @param channelsOrData - A channel key or name, or a list of them, with their data
-   * in `series`. Otherwise, a frame or a record of channel keys or names to series.
-   * `time` holds the time of the samples. It goes to the index channel of each channel
-   * in the write, except an index channel that the write holds. When the writer opened
-   * on a channel named `time`, `time` is that channel. The data must follow these
-   * rules:
+   * @param channelsOrData - A channel, its key, or its name, or a list of them, with
+   * their data in `series`. Otherwise, a frame or a record of channel keys or names to
+   * series. `time` holds the time of the samples, and is never a channel. The data must
+   * follow these rules:
    *
-   *    1. An index channel and each of its data channels have the same number of
-   *       samples, and each channel of the writer that shares the index is in the
-   *       write.
-   *    2. The writer writes an index channel before or together with its data
-   *       channels, unless arrivalTimed is on. Then no write holds an index channel.
-   *    3. The values of an index channel increase monotonically.
+   *    1. A write of stored channels holds `time`, unless the writer opened with
+   *       arrivalTimed. Then no write holds it.
+   *    2. `time` and each channel have the same number of samples.
+   *    3. The values of `time` increase from sample to sample and from write to write.
    *
    * An array holds many samples, one for each item. A Uint8Array for a bytes channel
    * and an object for a json channel are each one sample. To write one json sample that
@@ -401,8 +437,10 @@ export class Writer {
    */
   async commitResult(): Promise<CommitResult> {
     if (this.endErr != null) throw this.endErr;
-    const { end, authorized } = await this.execute({ command: WriterCommand.Commit });
-    return { end, authorized };
+    const { end, authorized, unsaved } = await this.execute({
+      command: WriterCommand.Commit,
+    });
+    return { end, authorized, unsaved };
   }
 
   /**

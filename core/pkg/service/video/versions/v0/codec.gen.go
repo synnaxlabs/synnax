@@ -13,18 +13,26 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v5"
 	"github.com/synnaxlabs/x/encoding/orc"
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (vv Video) EncodeOrc(w *orc.Writer) error {
 	w.Write(vv.Key[:])
+	w.String(vv.Handle)
 	w.String(vv.Name)
 	if vv.Channel != nil {
 		w.Bool(true)
 		w.Uint32(uint32(*vv.Channel))
+	} else {
+		w.Bool(false)
+	}
+	if vv.Range != nil {
+		w.Bool(true)
+		w.Write((*vv.Range)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -49,6 +57,9 @@ func (vv *Video) DecodeOrc(r *orc.Reader) error {
 	if _, err := r.Read(vv.Key[:]); err != nil {
 		return err
 	}
+	if vv.Handle, err = r.String(); err != nil {
+		return err
+	}
 	if vv.Name, err = r.String(); err != nil {
 		return err
 	}
@@ -67,6 +78,19 @@ func (vv *Video) DecodeOrc(r *orc.Reader) error {
 				hv = channel.Key(rawV)
 			}
 			vv.Channel = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv ranger.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			vv.Range = &hv
 		}
 	}
 	{

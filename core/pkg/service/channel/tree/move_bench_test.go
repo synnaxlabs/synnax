@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -50,8 +51,7 @@ func openMoveBench(b *testing.B) moveBench {
 	db := gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec))
 	stop := xtestutil.GoRun(ctx, db.Run)
 	m := moveBench{db: db}
-	services := make(io.MultiCloser, 0, 4)
-	var err error
+	services := make(io.MultiCloser, 0, 5)
 	closeAll := func() error {
 		return errors.Join(services.Close(), stop(), db.Close(), node.Close())
 	}
@@ -60,19 +60,16 @@ func openMoveBench(b *testing.B) moveBench {
 			b.Errorf("failed to close: %v", err)
 		}
 	})
-	if m.groups, err = group.OpenService(ctx, group.ServiceConfig{
+	m.groups = xtestutil.MustSucceed(group.OpenService(ctx, group.ServiceConfig{
 		DB:        db,
 		NameRules: channeltestutil.NameRules(),
-	}); err != nil {
-		b.Fatalf("failed to open the groups: %v", err)
-	}
+	}))
 	services = append(services, m.groups)
-	statuses, err := status.OpenService(ctx, status.ServiceConfig{DB: db})
-	if err != nil {
-		b.Fatalf("failed to open the statuses: %v", err)
-	}
+	statuses := xtestutil.MustSucceed(
+		status.OpenService(ctx, status.ServiceConfig{DB: db}),
+	)
 	services = append(services, statuses)
-	if m.channels, err = channel.OpenService(ctx, channel.ServiceConfig{
+	m.channels = xtestutil.MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel:   node.Channel,
 		Framer:    node.Framer,
 		TS:        node.Storage.TS,
@@ -81,11 +78,30 @@ func openMoveBench(b *testing.B) moveBench {
 		Status:    statuses,
 		Group:     m.groups,
 		Retargets: func(gorp.ReferenceID) bool { return true },
-	}); err != nil {
-		b.Fatalf("failed to open the channels: %v", err)
-	}
+	}))
 	services = append(services, m.channels)
-	if m.bindings, err = gorp.OpenTable(ctx, gorp.TableConfig[string, *binding]{
+	m.bindings = openBindings(b, db)
+	services = append(services, m.bindings)
+	gomega.Expect(m.channels.Heal(ctx)).To(gomega.Succeed())
+	rules := xtestutil.MustSucceed(
+		retention.OpenService(ctx, retention.ServiceConfig{DB: db}),
+	)
+	services = append(services, rules)
+	m.svc = xtestutil.MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+		Channel:     m.channels,
+		Group:       m.groups,
+		Retention:   rules,
+		RecordOf:    recordOf,
+		DB:          m.db,
+		TextHolders: map[resource.Type]tree.TextHolder{},
+	}))
+	return m
+}
+
+// openBindings opens the table of the bindings in db. The caller closes it.
+func openBindings(b *testing.B, db *gorp.DB) *gorp.Table[string, *binding] {
+	b.Helper()
+	bindings, err := gorp.OpenTable(b.Context(), gorp.TableConfig[string, *binding]{
 		DB:   db,
 		Name: "binding",
 		References: []gorp.Reference[string, *binding]{
@@ -93,23 +109,11 @@ func openMoveBench(b *testing.B) moveBench {
 				return []*channel.Key{&b.Channel}
 			}),
 		},
-	}); err != nil {
+	})
+	if err != nil {
 		b.Fatalf("failed to open the bindings: %v", err)
 	}
-	services = append(services, m.bindings)
-	if err = m.channels.Heal(ctx); err != nil {
-		b.Fatalf("failed to start healing: %v", err)
-	}
-	if m.svc, err = tree.OpenService(ctx, tree.ServiceConfig{
-		Channel:     m.channels,
-		Group:       m.groups,
-		RecordOf:    recordOf,
-		DB:          m.db,
-		TextHolders: map[resource.Type]tree.TextHolder{},
-	}); err != nil {
-		b.Fatalf("failed to open the tree: %v", err)
-	}
-	return m
+	return bindings
 }
 
 // folder creates a channel folder.
@@ -200,11 +204,10 @@ func BenchmarkPlanMove(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				p, err := m.svc.PlanMove(
+				p, err := m.svc.Plan(
 					ctx,
 					m.db,
-					keys,
-					&to.Key,
+					m.svc.Move(keys, &to.Key),
 					nil,
 					impact.PlanOptions{},
 				)

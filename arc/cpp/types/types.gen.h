@@ -67,6 +67,7 @@ enum class Kind : std::uint8_t {
     Stage = 21,
     VarRef = 22,
     Bool = 23,
+    Struct = 24,
 };
 
 enum class ChanDirection : std::uint8_t {
@@ -132,7 +133,8 @@ struct Dimensions {
 struct Unit {
     /// @brief dimensions contains physical dimension exponents.
     Dimensions dimensions;
-    /// @brief scale is the scale factor relative to SI base units.
+    /// @brief scale is the scale factor relative to SI base units, or zero for a unit
+    /// that converts to no other, such as °C.
     double scale = 0;
     /// @brief name is the unit name (e.g., 'psi', 'ns', 'm/s').
     std::string name;

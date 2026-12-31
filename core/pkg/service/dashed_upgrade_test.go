@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -162,6 +163,7 @@ var _ = Describe("Dashed name upgrade", func() {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			id, err = l.ImEx.Import(ctx, tx, WireRoundTrip(env), imex.ImportOptions{
 				Parent: resource.ID{Type: resource.TypeProject, Key: "parent"},
+				Allows: func(access.Action, resource.ID) bool { return true },
 			})
 			return err
 		})).To(Succeed())

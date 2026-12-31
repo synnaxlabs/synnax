@@ -8,11 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 from scripts_common.testutil import (
+    LOGGED_SUDO,
     BlobPut,
     FakeBlob,
     FakeGH,
     git,
     init_repo,
+    read_lines,
     stub_env,
     write_files,
     write_stub,
@@ -20,11 +22,13 @@ from scripts_common.testutil import (
 )
 
 __all__ = [
+    "LOGGED_SUDO",
     "BlobPut",
     "FakeBlob",
     "FakeGH",
     "git",
     "init_repo",
+    "read_lines",
     "stub_env",
     "write_files",
     "write_stub",

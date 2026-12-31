@@ -12,9 +12,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "shepherd_work.sh"
+WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
 
 
 FINDINGS = "<!-- sedosaur_outside_diff -->\n\n- **Bug** `a.go:1`\n"
@@ -61,11 +63,13 @@ class Harness:
             SHEPHERD_RETRY_SECONDS="0",
             GH_API_RETRY_DELAY="0",
         )
+        self.permission("write")
         self.thread_count = 0
         self.review_count = 0
         self.queue_events: list[dict[str, Any]] = []
         self.pull()
         self.ok()
+        self.reruns()
         self.runs()
         self.gate("success")
         self.group_gate("success")
@@ -73,6 +77,12 @@ class Harness:
         self.codeql(check="success")
         self.graphql()
         self.comments()
+
+    def permission(self, permission: str) -> None:
+        """Serves the permission of the person who left the threads and reviews."""
+        self.gh.serve(
+            "api */collaborators/someone/permission", {"permission": permission}
+        )
 
     def pull(self, state: str = "clean") -> None:
         self.gh.serve(
@@ -84,6 +94,17 @@ class Harness:
             },
         )
 
+    def reruns(self, *runs: tuple[int, str]) -> None:
+        """Serves the Agent - Rerun runs, each for a CI run with a status. Call it
+        before runs, whose pattern also matches."""
+        workflow = yaml.safe_load((WORKFLOWS / "agent.rerun.yaml").read_text())
+        title = workflow["run-name"].replace("${{ inputs.pr }}", "7")
+        served = [
+            {"display_title": title.replace("${{ inputs.run }}", str(i)), "status": s}
+            for i, s in runs
+        ]
+        self.gh.serve("api */agent.rerun.yaml/runs*", {"workflow_runs": served})
+
     def runs(
         self,
         *conclusions: str | None,
@@ -93,7 +114,13 @@ class Harness:
     ) -> None:
         """Serves the CI and CodeQL runs on the head, then the merge group runs."""
         runs = [
-            {"id": i + 1, "conclusion": c, "status": status, "head_branch": "branch"}
+            {
+                "id": i + 1,
+                "run_attempt": 2,
+                "conclusion": c,
+                "status": status,
+                "head_branch": "branch",
+            }
             for i, c in enumerate(conclusions)
         ]
         runs += [
@@ -233,6 +260,13 @@ class TestShepherdWork:
         gh.gh.fail(pattern, STREAM_ERROR)
         assert gh.run() == ["conflict"]
 
+    def test_should_report_no_review_work_of_a_reader(self, gh: Harness) -> None:
+        gh.permission("read")
+        gh.runs("success")
+        gh.threads(2)
+        gh.reviews(1)
+        assert gh.run() == []
+
     def test_should_report_a_conflict(self, gh: Harness) -> None:
         gh.pull(state="dirty")
         assert gh.run() == ["conflict"]
@@ -245,7 +279,7 @@ class TestShepherdWork:
 
     def test_should_report_a_failed_ci_run_on_the_head(self, gh: Harness) -> None:
         gh.runs("failure")
-        assert gh.run() == ["ci 1"]
+        assert gh.run() == ["ci 1 2"]
 
     def test_should_ignore_a_ci_run_still_in_progress(self, gh: Harness) -> None:
         gh.runs("")
@@ -256,7 +290,47 @@ class TestShepherdWork:
     ) -> None:
         gh.runs(None)
         gh.ok("failure")
-        assert gh.run() == ["ci 1"]
+        assert gh.run() == ["ci 1 2"]
+
+    @pytest.mark.parametrize(
+        "status", ["queued", "in_progress", "waiting", "pending", "requested"]
+    )
+    def test_should_leave_a_failed_ci_run_to_its_unfinished_rerun(
+        self, gh: Harness, status: str
+    ) -> None:
+        gh.runs(None)
+        gh.ok("failure")
+        gh.reruns((1, status))
+        assert gh.run() == []
+
+    def test_should_report_the_other_work_during_a_rerun(self, gh: Harness) -> None:
+        gh.pull(state="dirty")
+        gh.runs("failure")
+        gh.reruns((1, "in_progress"))
+        gh.threads(count=1)
+        gh.reviews(count=1)
+        assert gh.run() == ["conflict", "threads 1", f"review 1 {COMMITTED} u1"]
+
+    def test_should_report_a_ci_run_that_failed_after_its_rerun(
+        self, gh: Harness
+    ) -> None:
+        gh.runs("failure")
+        gh.reruns((1, "completed"))
+        assert gh.run() == ["ci 1 2"]
+
+    def test_should_report_a_ci_run_during_the_rerun_of_another(
+        self, gh: Harness
+    ) -> None:
+        """Should match the whole id, since 1 starts 12 and ends 21."""
+        gh.runs("failure")
+        gh.reruns((12, "queued"), (21, "queued"))
+        assert gh.run() == ["ci 1 2"]
+
+    def test_should_fail_when_the_reruns_cannot_be_read(self, gh: Harness) -> None:
+        gh.runs("failure")
+        gh.gh.fail("api */agent.rerun.yaml/runs*", "gh: Not Found (HTTP 404)")
+        with pytest.raises(subprocess.CalledProcessError):
+            gh.run()
 
     def test_should_skip_the_ok_job_without_a_ci_run(self, gh: Harness) -> None:
         gh.pull(state="dirty")
@@ -417,7 +491,7 @@ class TestShepherdWork:
         gh.comments(outside=True)
         assert gh.run() == [
             "conflict",
-            "ci 1",
+            "ci 1 2",
             "codeql a.go:3 go/x Bad cast.",
             "queue 9",
             "threads 1",

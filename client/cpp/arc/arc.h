@@ -176,7 +176,7 @@ public:
     /// @param channels the keys of the channels that the program reads.
     /// @returns the calculations, and an error that matches access denied when the
     /// subject cannot retrieve a channel in them. That includes each nested calculated
-    /// channel and the index the Core creates for it, named `<channel>_time`.
+    /// channel.
     [[nodiscard]] std::pair<Calculations, x::errors::Error>
     calculations(const std::vector<channel::Key> &channels) const;
 

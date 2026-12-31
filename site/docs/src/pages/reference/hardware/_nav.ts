@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Nav } from "@/components/nav";
+import { ALLEN_BRADLEY_NAV } from "@/pages/reference/hardware/allen-bradley/_nav";
 import { CAN_NAV } from "@/pages/reference/hardware/can/_nav";
 import { ETHERCAT_NAV } from "@/pages/reference/hardware/ethercat/_nav";
 import { HTTP_NAV } from "@/pages/reference/hardware/http/_nav";
@@ -46,9 +47,14 @@ export const HARDWARE_NAV: Nav.PageNavNode = {
     },
     ICDS_NAV,
     {
+      href: "/reference/hardware/scales",
+      name: "Scales",
+    },
+    {
       href: "/reference/hardware/troubleshooting",
       name: "Troubleshooting",
     },
+    ALLEN_BRADLEY_NAV,
     CAN_NAV,
     ETHERCAT_NAV,
     HTTP_NAV,

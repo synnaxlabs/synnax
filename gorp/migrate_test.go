@@ -193,20 +193,29 @@ var _ = Describe("Migrate", func() {
 		})
 	})
 
-	Describe("Applied", func() {
-		It("Should report whether a namespace ran a migration", func(ctx SpecContext) {
-			testDB := DeferClose(OpenGorpMsgpackDB())
-			Expect(migrateWithEntryV1(ctx, testDB, []gorp.Migration{
-				migrate.New(
-					"noop",
-					func(context.Context, gorp.Tx, alamos.Instrumentation) error { return nil },
-				),
+	Describe("IsMigrating", func() {
+		It("Should report true only in the transaction of Migrate", func(
+			ctx SpecContext,
+		) {
+			db := DeferClose(OpenGorpMsgpackDB())
+			var inside bool
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:        db,
+				Namespace: testNamespace,
+				Migrations: []gorp.Migration{
+					migrate.New("check", func(
+						_ context.Context,
+						tx gorp.Tx,
+						_ alamos.Instrumentation,
+					) error {
+						inside = gorp.IsMigrating(tx)
+						return nil
+					}),
+				},
 			})).To(Succeed())
-			tx := testDB.OpenTx()
-			defer func() { Expect(tx.Close()).To(Succeed()) }()
-			Expect(gorp.Applied(tx, testNamespace, "noop")).To(BeTrue())
-			Expect(gorp.Applied(tx, testNamespace, "other")).To(BeFalse())
-			Expect(gorp.Applied(tx, "other", "noop")).To(BeFalse())
+			Expect(inside).To(BeTrue())
+			Expect(gorp.IsMigrating(DeferClose(db.OpenTx()))).To(BeFalse())
+			Expect(gorp.IsMigrating(db)).To(BeFalse())
 		})
 	})
 

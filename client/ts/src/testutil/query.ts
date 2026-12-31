@@ -12,16 +12,53 @@ import {
   id,
   observe,
   type record,
+  Series,
   sleep,
   TimeSpan,
 } from "@synnaxlabs/x";
 import { expect, onTestFinished } from "vitest";
+import * as z from "zod";
 
 import type Synnax from "@/client";
+import { framer } from "@/framer";
 import { query } from "@/query";
-import type { resource } from "@/resource";
+import { resource } from "@/resource";
 import { countRequests, createTestClient } from "@/testutil/client";
 import { waitForStreamLive } from "@/testutil/connection";
+import { PushStreamer } from "@/testutil/streamer";
+
+const FENCE_CHANNEL = "testutil_fence";
+
+export interface StreamedCache {
+  cache: query.Cache;
+  /** Streams the frame, and resolves once the cache applied it. */
+  push: (frame: framer.Frame) => Promise<void>;
+}
+
+/**
+ * Creates a cache whose change stream delivers the frames a spec pushes, with no Core.
+ * Closes the cache when the test finishes.
+ */
+export const createStreamedCache = (): StreamedCache => {
+  const stream = new PushStreamer();
+  const cache = new query.Cache({ openStreamer: async () => stream });
+  onTestFinished(async () => await cache.close());
+  let fence = Promise.withResolvers<void>();
+  // The cache applies frames in order, so this one follows the frame of the push.
+  cache.listen({
+    channel: FENCE_CHANNEL,
+    records: "fences",
+    schema: z.string(),
+    onChange: () => fence.resolve(),
+  });
+  const push = async (frame: framer.Frame): Promise<void> => {
+    fence = Promise.withResolvers<void>();
+    stream.push(frame);
+    stream.push(new framer.Frame({ [FENCE_CHANNEL]: new Series(["fence"]) }));
+    await fence.promise;
+  };
+  return { cache, push };
+};
 
 /** Asserts the cached answer is live (present and not deleted) and returns it. */
 export const expectLive = <D extends query.Data>(
@@ -80,6 +117,27 @@ export const subscribeSearch = async (
   await list.retrieve();
   await waitForStreamLive(client.connection);
   return list;
+};
+
+/**
+ * Subscribes to a search for the record with the id and the name, renames the record
+ * through rename, and waits until the search shows the new name.
+ */
+export const expectSearchRename = async (
+  client: Synnax,
+  id: resource.ID,
+  name: string,
+  rename: (name: string) => Promise<unknown>,
+): Promise<void> => {
+  const params = { searchTerm: name, types: [id.type] };
+  expect(await client.resources.search(params)).toHaveLength(1);
+  const list = await subscribeSearch(client, params);
+  const renamed = `${name} renamed`;
+  await rename(renamed);
+  const key = resource.idToString(id);
+  await expect
+    .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
+    .toBe(renamed);
 };
 
 interface NameOrder {

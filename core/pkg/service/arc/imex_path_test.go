@@ -23,7 +23,6 @@ import (
 	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
@@ -32,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -99,6 +99,28 @@ var _ = Describe("ImEx paths", func() {
 		expected := "func f() f32 { return " + folder + "." + name + " }"
 		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
 		Expect(rawOf(b)).To(Equal(expected))
+	})
+
+	It("Should read a bare name past a channel of a project, since an import is "+
+		"global", func(ctx SpecContext) {
+		folder, name := "plant_"+rand.Text(), channeltestutil.UniqueChannelName()
+		createIn(ctx, folder, name)
+		stand := project.Project{Name: "stand_" + rand.Text()}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := projectSvc.NewWriter(tx).Create(ctx, &stand); err != nil {
+				return err
+			}
+			return channelSvc.NewWriter(tx).Create(ctx, &channel.Channel{
+				Name:     name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Project:  &stand.Key,
+			})
+		})).To(Succeed())
+		text := func(name string) string { return "func f() f32 { return " + name + " }" }
+		b := importText(ctx, 4, "arc", "paths_"+rand.Text(), text(name))
+		Expect(rawOf(b)).To(Equal(text(folder + "." + name)))
+		Expect(warnings(ctx, b.Name)).To(BeEmpty())
 	})
 
 	It("Should write in quotes the path of a channel in a folder with a space", func(
@@ -336,14 +358,7 @@ var _ = Describe("ImEx paths", func() {
 					".f() }",
 			}}},
 		})
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
-			})).To(Succeed())
-		})
+		createScoped(ctx, &a)
 		Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(SatisfyAll(
 			ContainSubstring(`module "`+module+`"`),
 			ContainSubstring(storedGuard(name)),
@@ -436,7 +451,7 @@ var _ = Describe("ImEx paths", func() {
 				Expect(diags[0].Range).To(Equal(at(26, 26+n)))
 				Expect(diags[1].Range).To(Equal(at(29+n, 29+2*n)))
 				_, err := svc.CompileProgram(ctx, b.Key)
-				stored := MustBeOk(errors.AsType[*diagnostics.Diagnostics](err))
+				stored := MustBeOK(errors.AsType[*diagnostics.Diagnostics](err))
 				Expect(*stored).To(HaveLen(1))
 				for _, d := range diags {
 					Expect(d.Severity).To(Equal(protocol.DiagnosticSeverityError))
@@ -491,14 +506,12 @@ var _ = Describe("ImEx paths", func() {
 				name, folder := channeltestutil.UniqueChannelName(), "plant_"+rand.Text()
 				kept := createIn(ctx, folder, name)
 				top := channel.Channel{
-					Name:        name,
-					DataType:    telem.Float64T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
+					Name:     name,
+					DataType: telem.Float64T,
+					Virtual:  true,
+					RawKey:   channel.FreeKey,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &top)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &top)
 				path := folder + "." + name
 				text := "func f() f32 { return " + path + " }\n" +
 					"func g() f64 { return " + name + " }"
@@ -514,7 +527,10 @@ var _ = Describe("ImEx paths", func() {
 				doc := documentURI("automation", arc.ResourceID(b.Key))
 				server, client := edit(ctx, refuseFolders, noRename, doc, text)
 				Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
-					WithTransform(DiagnosticMessage, Equal(path+" does not exist")),
+					WithTransform(
+						DiagnosticMessage,
+						Equal("channel "+path+" does not exist"),
+					),
 					HaveField("Range", at(22, 22+len(path))),
 				)))
 				hover := MustSucceed(server.Hover(ctx, &protocol.HoverParams{
@@ -629,14 +645,7 @@ var _ = Describe("ImEx paths", func() {
 				Name:   "uses_" + module,
 				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &a)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
-				})).To(Succeed())
-			})
+			createScoped(ctx, &a)
 			_, automation := edit(
 				ctx,
 				readAll,

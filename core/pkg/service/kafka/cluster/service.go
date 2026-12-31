@@ -13,79 +13,18 @@ package cluster
 import (
 	"context"
 
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/certificate"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/synnax/pkg/service/signals"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
-	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // ServiceConfig is the configuration for opening a Service.
-type ServiceConfig struct {
-	// DB is the database clusters are stored in.
-	//
-	// [REQUIRED]
-	DB *gorp.DB
-	// Status stores each cluster's status.
-	//
-	// [REQUIRED]
-	Status *status.Service
-	// Secret holds the password of each cluster.
-	//
-	// [REQUIRED]
-	Secret *secret.Service
-	// Certificate holds the TLS certificates of each cluster.
-	//
-	// [REQUIRED]
-	Certificate *certificate.Service
-	// Rack holds the racks that connect to clusters.
-	//
-	// [REQUIRED]
-	Rack *rack.Service
-	// Signals publishes sy_kafka_cluster_set, sy_kafka_cluster_delete, and
-	// sy_kafka_cluster_action_set.
-	//
-	// [OPTIONAL]
-	Signals *signals.Provider
-	// Instrumentation is used for logging, tracing, and metrics.
-	//
-	// [OPTIONAL]
-	alamos.Instrumentation
-}
-
-var _ config.Config[ServiceConfig] = ServiceConfig{}
-
-// Override implements config.Config.
-func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.DB = override.Nil(c.DB, other.DB)
-	c.Status = override.Nil(c.Status, other.Status)
-	c.Secret = override.Nil(c.Secret, other.Secret)
-	c.Certificate = override.Nil(c.Certificate, other.Certificate)
-	c.Rack = override.Nil(c.Rack, other.Rack)
-	c.Signals = override.Nil(c.Signals, other.Signals)
-	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
-	return c
-}
-
-// Validate implements config.Config.
-func (c ServiceConfig) Validate() error {
-	v := validate.New()
-	v.NotNil("db", c.DB)
-	v.NotNil("status", c.Status)
-	v.NotNil("secret", c.Secret)
-	v.NotNil("certificate", c.Certificate)
-	v.NotNil("rack", c.Rack)
-	return v.Error()
-}
+type ServiceConfig = hardware.EndpointConfig
 
 // Service stores Kafka clusters.
 type Service struct {
@@ -110,14 +49,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Cluster]{
-		DB:      cfg.DB,
-		Name:    tableName,
-		Indexes: s.indexes.all(),
-		References: append(
-			s.indexes.references(),
-			passwordReference(cfg.Secret),
-			certificateReference(cfg.Certificate),
-		),
+		DB:         cfg.DB,
+		Name:       tableName,
+		Indexes:    s.indexes.all(),
+		References: s.indexes.references(),
+		// The delete of a folder rewrites the cluster outside any cluster write, so the
+		// service sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, c *Cluster) error {
+			s.state.Dispatcher().
+				Attach(tx, c.Key, NewCreateAction(CreatePayload{Cluster: *c}))
+			return nil
+		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
@@ -147,8 +89,29 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		certs:      s.cfg.Certificate,
 		racks:      s.cfg.Rack,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
+		handled:    s.handled(),
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// handled returns the table of the records with the rule that gives them handles.
+// An upgrade fills them in the order of what each one connects to.
+func (s *Service) handled() group.HandledTable[Key, *Cluster] {
+	t := s.indexes.handled(s.table)
+	t.OrderOf = func(c *Cluster) string {
+		var place string
+		if len(c.Brokers) > 0 {
+			place = hardware.AddressText(c.Brokers[0])
+		}
+		return hardware.HandleOrder(c.Rack, place)
+	}
+	return t
+}
+
+// FillHandles gives each stored cluster with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.handled().Fill(ctx, tx, nil)
 }
 
 // Observe returns an observable that notifies callers of changes to clusters.

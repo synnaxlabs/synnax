@@ -15,11 +15,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 )
 
 type (
 	Frame = frame.Frame
+
+	MixedUnitsError = units.MixedError
+	UnitReader      = units.Reader
+	UnitSelection   = units.Selection
 
 	Iterator                = iterator.Iterator
 	StreamIterator          = iterator.StreamIterator
@@ -49,16 +54,15 @@ var ErrIteratorClosed = iterator.ErrClosed
 const (
 	IteratorAutoSpan = iterator.AutoSpan
 
-	IteratorCommandNext         = iterator.CommandNext
-	IteratorCommandPrev         = iterator.CommandPrev
-	IteratorCommandSeekFirst    = iterator.CommandSeekFirst
-	IteratorCommandSeekLast     = iterator.CommandSeekLast
-	IteratorCommandSeekLE       = iterator.CommandSeekLE
-	IteratorCommandSeekGE       = iterator.CommandSeekGE
-	IteratorCommandValid        = iterator.CommandValid
-	IteratorCommandError        = iterator.CommandError
-	IteratorCommandSetBounds    = iterator.CommandSetBounds
-	IteratorCommandSeekKeyframe = iterator.CommandSeekKeyframe
+	IteratorCommandNext      = iterator.CommandNext
+	IteratorCommandPrev      = iterator.CommandPrev
+	IteratorCommandSeekFirst = iterator.CommandSeekFirst
+	IteratorCommandSeekLast  = iterator.CommandSeekLast
+	IteratorCommandSeekLE    = iterator.CommandSeekLE
+	IteratorCommandSeekGE    = iterator.CommandSeekGE
+	IteratorCommandValid     = iterator.CommandValid
+	IteratorCommandError     = iterator.CommandError
+	IteratorCommandSetBounds = iterator.CommandSetBounds
 
 	IteratorResponseVariantAck  = iterator.ResponseVariantAck
 	IteratorResponseVariantData = iterator.ResponseVariantData

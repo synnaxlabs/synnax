@@ -30,6 +30,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     buses: list[Bus]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -45,21 +46,26 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, buses: Bus) -> Bus: ...
+    def create(self, buses: Bus, *, rename_if_taken: bool = ...) -> Bus: ...
 
     @overload
-    def create(self, buses: list[Bus]) -> list[Bus]: ...
+    def create(self, buses: list[Bus], *, rename_if_taken: bool = ...) -> list[Bus]: ...
 
-    def create(self, buses: Bus | list[Bus]) -> Bus | list[Bus]:
+    def create(
+        self, buses: Bus | list[Bus], *, rename_if_taken: bool = False
+    ) -> Bus | list[Bus]:
         """Creates buses. The Core gives each new bus a pending status.
 
         :param buses: The buses to create.
+        :param rename_if_taken: Whether a bus whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The stored buses, without their statuses.
         :raises ValidationError: If a bus is invalid, its rack does not exist, or
             another bus holds its key.
         """
         is_single = not isinstance(buses, list)
-        req = _CreateRequest(buses=normalize(buses))
+        req = _CreateRequest(buses=normalize(buses), rename_if_taken=rename_if_taken)
         res = self._client.send("/can/bus/create", req, _CreateResponse)
         return res.buses[0] if is_single else res.buses
 
@@ -92,6 +98,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -108,6 +115,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -124,6 +132,24 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        rack: filter.SetInput[RackKey] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Bus: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         keys: list[Key] | None = ...,
@@ -141,6 +167,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         rack: filter.SetInput[RackKey] = ...,
         keys: list[Key] | None = ...,
@@ -169,11 +196,12 @@ class Client:
     ) -> Bus | list[Bus]:
         """Retrieves buses. With no arguments, retrieves every bus.
 
-        Each filter field takes a value, a list of values, or an operator, and a
-        bus must match every field. A plain ``key``, by position or by keyword, or a
-        plain ``name`` returns one bus.
+        Each filter field takes a value, a list of values, or an operator, and a bus
+        must match every field. A plain ``key``, by position or by keyword, or a plain
+        ``handle`` or ``name`` returns one bus.
 
         :param key: Keeps buses with this key.
+        :param handle: Keeps buses with this handle.
         :param name: Keeps buses with this name.
         :param rack: Keeps buses on this rack.
         :param and_: Keeps buses that match every filter in the list.
@@ -188,8 +216,8 @@ class Client:
             name.
         :param include_status: Whether to fill the status of each bus.
         :param one: Returns one bus for any filter.
-        :returns: One bus for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of buses.
+        :returns: One bus for a plain ``key``, ``handle``, or ``name`` or when ``one``
+            is set, otherwise a list of buses.
         :raises NotFoundError: If one bus is wanted and none matches.
         :raises MultipleFoundError: If one bus is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one bus is wanted

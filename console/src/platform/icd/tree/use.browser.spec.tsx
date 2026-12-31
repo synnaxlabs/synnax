@@ -15,7 +15,7 @@ import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { type FC, useRef, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
@@ -55,7 +55,6 @@ const Sources: FC = () => {
       sourceOf: (e) => (e.type === "plain" ? e : null),
       pathOf: topicPath,
       SourceItem,
-      bindingOf: (_, __, { key }) => icd.readBindingZ.parse({ field: key }),
       tareable: true,
       messageName: () => "Message",
       made,
@@ -84,7 +83,7 @@ const Sources: FC = () => {
           type="button"
           onClick={() => setNewMessage(entries[0].key, format)}
         >
-          New {format} message
+          Create {format} message
         </button>
       ))}
     </>
@@ -100,9 +99,7 @@ const Form: FC = () => {
   if (icdKeys.length === 0) return null;
   return (
     <ICD.WithFormats icdKeys={icdKeys}>
-      <ICD.Plans plans={[]}>
-        <Sources />
-      </ICD.Plans>
+      <Sources />
     </ICD.WithFormats>
   );
 };
@@ -468,7 +465,11 @@ describe("ICD.Tree.use", () => {
       const alarm = createMessage("Alarm", ["level"]);
       const ic = await createICD(status, alarm);
       await renderSources([ic, status], [ic, alarm]);
-      await dispatchElsewhere(ic.key, icd.set({ path: ["name"], value: " " }));
+      const rename = async (value: string) =>
+        await dispatchElsewhere(ic.key, icd.set({ path: ["name"], value }));
+      await rename(" ");
+      // The specs of the next browser take the same blank name on this Core.
+      onTestFinished(async () => await rename(ic.name));
       const [temperature] = await findField("temperature");
       const [level] = await findField("level");
       await openMenu(temperature, level);
@@ -555,7 +556,9 @@ describe("ICD.Tree.use", () => {
       const [message] = ic.messages;
       const retrieveMessages = async () =>
         (await client.icds.retrieve({ key: ic.key })).messages;
-      fireEvent.click(await screen.findByRole("button", { name: "New text message" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Create text message" }),
+      );
       const text = await waitFor(async () => {
         const messages = await retrieveMessages();
         expect(messages).toHaveLength(2);
@@ -565,7 +568,7 @@ describe("ICD.Tree.use", () => {
         name: "Message",
         payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
       });
-      fireEvent.click(screen.getByRole("button", { name: "New binary message" }));
+      fireEvent.click(screen.getByRole("button", { name: "Create binary message" }));
       await waitFor(async () =>
         expect(await retrieveMessages()).toMatchObject([
           { key: message.key },

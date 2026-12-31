@@ -258,6 +258,14 @@ class TestInlineFindings:
         [posted] = gh.written("POST", "pulls/7/reviews")
         assert posted["commit_id"] == "head"
 
+    def test_should_count_a_line_with_a_form_feed_once(self, gh: FakeGH) -> None:
+        patch = "@@ -0,0 +1,2 @@\n+one\f two\n+three"
+        gh.files.append({"filename": "b.go", "patch": patch})
+        found = [finding(path="b.go", line=n, title=f"T{n}") for n in (2, 3)]
+        post(record(*found), target=TARGET, gh=gh)
+        [posted] = gh.written("POST", "pulls/7/reviews")
+        assert [c["line"] for c in posted["comments"]] == [2]
+
     def test_should_post_nothing_on_a_head_a_force_push_dropped(
         self, gh: FakeGH
     ) -> None:
@@ -675,6 +683,14 @@ class TestReviewed:
         gh.edits = [summary_edit(b), summary_edit(a), summary_edit(b)]
         assert reviewed(TARGET, gh) == [b, a]
 
+    def test_should_skip_an_edit_by_a_person_named_like_the_bot(
+        self, gh: FakeGH
+    ) -> None:
+        edit = summary_edit("a" * 40)
+        edit["editor"]["__typename"] = "User"
+        gh.edits = [edit]
+        assert reviewed(TARGET, gh) == []
+
     def test_should_skip_an_edit_by_another_author(self, gh: FakeGH) -> None:
         gh.edits = [summary_edit("a" * 40, login="pat"), {"editor": None, "diff": None}]
         assert reviewed(TARGET, gh) == []
@@ -700,6 +716,7 @@ class TestReplies:
             member,
             conversation(3, "@sedosaur it is fine.", "reader"),
             conversation(4, "@sedosaur it is fine.", "dependabot", "Bot"),
+            conversation(7, "@sedosaur it is fine.", "synnax-codex"),
             conversation(5, "Looks good to me.", "member"),
             conversation(6, "> @sedosaur review\n\nThanks.", "member"),
             agent,

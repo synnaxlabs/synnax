@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/cluster"
-	"github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -46,11 +45,6 @@ type LayerConfig struct {
 	//
 	// [REQUIRED]
 	AdvertiseAddress address.Address
-	// ErrorHandler gets the cesium.ErrSamplesDropped errors of each writer that closes
-	// after its client is gone, so no caller gets them. It must not block.
-	//
-	// [OPTIONAL] - Defaults to a log of the error at the Error level.
-	ErrorHandler func(error)
 }
 
 var _ config.Config[LayerConfig] = LayerConfig{}
@@ -60,7 +54,6 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Storage = override.Nil(c.Storage, other.Storage)
 	c.AdvertiseAddress = override.String(c.AdvertiseAddress, other.AdvertiseAddress)
-	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	return c
 }
 
@@ -89,13 +82,11 @@ type Layer struct {
 	Identity cluster.Identity
 	// Host is the host node of the Core.
 	Host node.Node
-	// Channel is the distribution-layer channel allocator: it assigns local keys.
+	// Channel is the distribution-layer channel allocator: it assigns channel keys.
 	Channel *channel.Service
 	// Framer is for reading, writing, and streaming frames of telemetry.
 	Framer *framer.Service
-	// Control is for reading and observing the control state of channels.
-	Control *control.Service
-	closer  io.MultiCloser
+	closer io.MultiCloser
 	// guard orders Run against Close.
 	guard lifetime.Guard
 }
@@ -105,10 +96,10 @@ type Layer struct {
 // configuration is invalid, or any services fail to open, OpenLayer returns a nil layer
 // and an error.
 //
-// OpenLayer starts no goroutines, but the control service subscribes to the framer. If
-// the returned error is nil, the Layer must be closed by calling Close after use. None
-// of the services in the Layer should be used after Close is called. It is the
-// caller's responsibility to ensure that the Layer is not accessed after it is closed.
+// OpenLayer starts no goroutines. If the returned error is nil, the Layer must be
+// closed by calling Close after use. None of the services in the Layer should be used
+// after Close is called. It is the caller's responsibility to ensure that the Layer is
+// not accessed after it is closed.
 func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	cfg, err := config.New(LayerConfig{}, cfgs...)
 	if err != nil {
@@ -129,9 +120,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	l.DB = cfg.Storage.Gorp
 
 	if l.Channel, err = channel.NewService(ctx, channel.ServiceConfig{
-		Instrumentation: cfg.Child("channel"),
-		HostKey:         l.Identity.HostKey,
-		KV:              cfg.Storage.KV,
+		HostKey: l.Identity.HostKey,
+		KV:      cfg.Storage.KV,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -139,15 +129,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Framer, err = framer.OpenService(framer.ServiceConfig{
 		Instrumentation: cfg.Child("framer"),
 		TS:              cfg.Storage.TS,
-		ErrorHandler:    cfg.ErrorHandler,
+		DiskFull:        cfg.Storage.DiskFull,
+		DiskSpace:       cfg.Storage.DiskSpace,
 	}); !ok(err, l.Framer) {
-		return nil, err
-	}
-
-	if l.Control, err = control.OpenService(ctx, control.ServiceConfig{
-		Instrumentation: cfg.Child("control"),
-		Framer:          l.Framer,
-	}); !ok(err, l.Control) {
 		return nil, err
 	}
 

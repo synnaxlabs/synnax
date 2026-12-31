@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { http } from "@/http";
@@ -21,14 +22,14 @@ describe("statused.Client", async () => {
   const createPort = async (): Promise<serial.port.Port> =>
     await client.serial.ports.create({
       rack: rack.key,
-      name: "Scale",
+      name: uniqueName("Scale"),
       path: "/dev/ttyUSB0",
       line: { baudRate: 9600 },
     });
   const createServer = async (): Promise<http.server.Server> =>
     await client.http.servers.create({
       rack: rack.key,
-      name: "Weather API",
+      name: uniqueName("Weather API"),
       address: { host: "weather.example.com" },
     });
 

@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -60,7 +61,7 @@ var _ = Describe("Check: the replay of a durable Replace after a reopen", func()
 		func(versions set.Set[uint16], version uint16, threshold float32, limit int64) {
 			s := MustSucceed(state.Open(state.Config{
 				Versions:   versions,
-				Version:    version,
+				Version:    testutil.Version(version),
 				Threshold:  threshold,
 				EntryLimit: limit,
 				Append:     func(*log.Entry) {},

@@ -19,6 +19,12 @@ import (
 
 var _ = Describe("Bool", func() {
 	Describe("Basic Parsing", func() {
+		Specify("interface destination", func() {
+			var dest any
+			Expect(zyn.Bool().Parse("true", &dest)).To(Succeed())
+			Expect(dest).To(BeTrue())
+		})
+
 		Specify("boolean value", func() {
 			var dest bool
 			Expect(zyn.Bool().Parse(true, &dest)).To(Succeed())

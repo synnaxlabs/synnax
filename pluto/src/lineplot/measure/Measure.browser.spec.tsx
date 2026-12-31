@@ -12,28 +12,17 @@ import { type ReactElement, useState } from "react";
 import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { aether } from "@/aether/aether";
 import { LinePlot } from "@/lineplot";
 import { lineplot } from "@/lineplot/aether";
 import { Measure } from "@/lineplot/measure";
 import { measure } from "@/lineplot/measure/aether";
-import { render } from "@/testutil";
+import { aetherTest, render } from "@/testutil";
 
 // The harness measures canvas pixels from the body, so a body margin moves the canvas
 // away from the window's top left.
 const OFFSET = { x: 100, y: 50 };
 const FRAME_STYLE = { width: 400, height: 300 } as const;
 const POINT = { x: 60, y: 40 };
-
-const findMeasure = (node: aether.Component): measure.Measure | null => {
-  if (node instanceof measure.Measure) return node;
-  if (!(node instanceof aether.Composite)) return null;
-  for (const child of node.children) {
-    const found = findMeasure(child);
-    if (found != null) return found;
-  }
-  return null;
-};
 
 const Harness = (): ReactElement => {
   const [mode, setMode] = useState<measure.Mode>("one");
@@ -61,7 +50,7 @@ describe("Measure", () => {
     assert(viewport instanceof HTMLElement);
     let worker: measure.Measure | null = null;
     await waitFor(() => {
-      worker = findMeasure(root);
+      worker = aetherTest.find(root, measure.Measure);
       expect(worker).not.toBeNull();
     });
     const canvas = document.body.getBoundingClientRect();

@@ -8,7 +8,7 @@ description:
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 For errors about one channel of a task, see the
@@ -292,11 +292,9 @@ error.
 <Problem.Fix>
 
 Check the cables and the power of the module. If you replaced the module with one of the
-same model, the Console asks if the new module is your old one. Select **Yes**, or the
-old module by its position, to move the new module into the old device, so the task
-keeps working. Synnax first stops the EtherCAT tasks on the network. Start them again
-after the move. If you select **No**, edit the channels of the task to use the new
-module.
+same model, put the new module
+[in the place of the old one](/reference/hardware/devices#replace-a-device), then start
+the task again. For another model, edit the channels of the task to use the new module.
 
 </Problem.Fix>
 </Problem.Body>

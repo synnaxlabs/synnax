@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -113,8 +114,8 @@ func (t *readTopic) convert(payload []byte) ([]read.Sample, error) {
 // batch gathers the samples of many messages into one frame, with one series for each
 // channel. It keeps its buffers from one frame to the next.
 type batch struct {
-	// ended holds the indexes and clocks whose domains end after the samples of the
-	// batch. The batch takes no more samples once it holds any.
+	// ended holds the clocks whose domains end after the samples of the batch. The
+	// batch takes no more samples once it holds any.
 	ended channel.Keys
 	// at is the position in staged of each channel that the batch has held.
 	at     map[channel.Key]int
@@ -272,8 +273,9 @@ type reader struct {
 	skips *driver.Skips
 	// batch holds the samples of the next Read.
 	batch batch
-	// sample is scratch space for the sample of a Sparkplug B metric.
-	sample []byte
+	// sample and raw are scratch space for the sample of a Sparkplug B metric, and for
+	// its raw reading.
+	sample, raw []byte
 	// degraded is the other data loss that the task currently warns about.
 	degraded struct {
 		err   error
@@ -289,15 +291,6 @@ var _ driver.Reader = (*reader)(nil)
 
 // Start implements driver.Reader.
 func (r *reader) Start(clocks framer.PickedClocks) { r.clocks = clocks }
-
-// clockOf returns the key of the series that holds the times of timeKey in a frame: the
-// clock that storage picked for it, or else timeKey, an index channel.
-func (r *reader) clockOf(timeKey channel.Key) channel.Key {
-	if clock, ok := r.clocks[timeKey]; ok {
-		return clock
-	}
-	return timeKey
-}
 
 func (r *reader) subscribe(ctx context.Context) error {
 	if err := r.attachment.settle(ctx); err != nil {
@@ -512,9 +505,9 @@ func (r *reader) convert(now time.Time, msg message, b *batch) {
 	// reason is why the message lost a group, and the message counts as one skip.
 	var reason string
 	if err != nil {
-		reason = err.Error()
+		reason = task.ErrorText(err)
 	}
-	// An index takes timestamps in rising order only. A stale stamp marks a repeat of a
+	// Storage takes timestamps in rising order only. A stale stamp marks a repeat of a
 	// message, such as a QoS 1 redelivery, so none of its groups write. A retained
 	// message repeats a value that the task may have, so a stale one is no loss.
 	if r.repeats(t, samples) {
@@ -539,7 +532,7 @@ func (r *reader) convert(now time.Time, msg message, b *batch) {
 			r.lastStamp[key] = stamp
 			var data [8]byte
 			b.append(
-				r.clockOf(key),
+				r.clocks[key],
 				telem.TimestampT,
 				telem.ByteOrder.AppendUint64(data[:0], uint64(stamp)),
 			)
@@ -633,15 +626,27 @@ func (r *reader) appendMetric(
 	if !ok || m.Value == nil {
 		return
 	}
-	data, err := sparkplug.AppendSample(r.sample[:0], t.dataType, m.Value)
+	data, err := t.appendSample(r.sample[:0], m.Value)
 	if err != nil {
 		r.degrade(now, errors.Wrapf(err, "rejected a value of %s", t))
 		return
 	}
 	r.sample = data
+	if t.raw != nil {
+		raw, err := sparkplug.AppendSample(r.raw[:0], t.raw.dataType, m.Value)
+		if err != nil {
+			r.degrade(now, errors.Wrapf(err, "rejected a raw reading of %s", t))
+			return
+		}
+		r.raw = raw
+	}
 	if m.Historical {
-		// The history keeps the sample until it writes it.
-		if err = r.history.add(now, t, m.Timestamp, bytes.Clone(data)); err != nil {
+		// The history keeps the samples until it writes them.
+		v := historicalValue{stamp: m.Timestamp, data: bytes.Clone(data)}
+		if t.raw != nil {
+			v.raw = bytes.Clone(r.raw)
+		}
+		if err = r.history.add(now, t, v); err != nil {
 			r.degrade(now, err)
 		}
 		return
@@ -650,6 +655,9 @@ func (r *reader) appendMetric(
 		return
 	}
 	b.append(t.channel, t.dataType, data)
+	if t.raw != nil {
+		b.append(t.raw.channel, t.raw.dataType, r.raw)
+	}
 }
 
 // appendTime puts the timestamp of m into the times of t in b. It returns false when it
@@ -666,7 +674,7 @@ func (r *reader) appendTime(
 	if stamp == 0 {
 		stamp = received
 	}
-	// An index takes timestamps in rising order only. A birth repeats values that the
+	// Storage takes timestamps in rising order only. A birth repeats values that the
 	// task may have, so a stale one is no loss.
 	if stamp <= r.lastStamp[key] {
 		if !birth {
@@ -683,7 +691,7 @@ func (r *reader) appendTime(
 	}
 	var data [8]byte
 	b.append(
-		r.clockOf(key),
+		r.clocks[key],
 		telem.TimestampT,
 		telem.ByteOrder.AppendUint64(data[:0], uint64(stamp)),
 	)
@@ -701,14 +709,14 @@ func (r *reader) reads(scope tagScope) bool {
 	return false
 }
 
-// endDomains opens a gap for each tag in scope and returns the indexes and clocks that
-// end a domain.
+// endDomains opens a gap for each tag in scope and returns the clocks that end a
+// domain.
 func (r *reader) endDomains(scope tagScope) channel.Keys {
 	var ended channel.Keys
 	for id, t := range r.tags {
 		key := t.timeKey()
 		if scope.holds(id) && r.history.end(key, r.lastStamp[key]) {
-			ended = append(ended, r.clockOf(key))
+			ended = append(ended, r.clocks[key])
 		}
 	}
 	return ended

@@ -10,13 +10,11 @@
 package framer_test
 
 import (
-	"slices"
 	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/telem"
@@ -51,20 +49,20 @@ var _ = Describe("Check: a calculation opened on a quiet rig", func() {
 		GinkgoHelper()
 		for _, input := range order {
 			var (
-				keys   = r.pressure
+				group  = r.pressure
 				stamps = make([]telem.TimeStamp, frameSize)
 				values = make([]float64, frameSize)
 			)
 			if input == 'f' {
-				keys = r.flow
+				group = r.flow
 			}
 			for i := range frameSize {
 				stamps[i] = at(input, r.next+i)
 				values[i] = float64(r.next + i)
 			}
-			Expect(r.w.Write(frame.NewMulti(keys, []telem.Series{
+			Expect(r.w.Write(framed(r.w, []telem.Series{
 				telem.NewSeries(stamps), telem.NewSeries(values),
-			}))).To(BeTrue())
+			}, group))).To(BeTrue())
 		}
 		r.next += frameSize
 	}
@@ -77,11 +75,14 @@ var _ = Describe("Check: a calculation opened on a quiet rig", func() {
 		r.flow = r.stored(ctx, "flow", telem.Float64T)
 		r.output = r.calculation(ctx, "use_out", expression)
 		r.echo = r.calculation(ctx, "echo", lead+" * 1")
-		r.w = r.openWriter(ctx, "rig", 0, slices.Concat(r.pressure, r.flow))
+		r.w = r.openWriter(ctx, "rig", 0, r.pressure, r.flow)
+		first := r.streamKeys(ctx, r.flow)
 		for range 3 {
 			write(r, "pf")
 		}
 		MustSucceed2(r.w.Commit())
+		first.skip(r.flow[0], 3*frameSize)
+		first.close()
 		return r
 	}
 

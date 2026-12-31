@@ -13,12 +13,13 @@ package bus
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -40,9 +41,10 @@ type Retrieve struct {
 type indexes struct {
 	name          *gorp.SortedIndex[Key, *Bus, string]
 	rack          *gorp.KeyReference[Key, *Bus, rack.Key]
-	readsChannels *gorp.KeyReference[Key, *Bus, channel.Key]
-	writesChannel *gorp.KeyReference[Key, *Bus, channel.Key]
+	project       *gorp.KeyReference[Key, *Bus, project.Key]
 	search        *gorp.SearchIndex[Key, *Bus]
+	sibling       *gorp.UniqueIndex[Key, *Bus, group.Sibling]
+	handleSibling *gorp.UniqueIndex[Key, *Bus, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -74,101 +76,28 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		readsChannels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Bus, channel.Key]{
-			Name:     "reads.channels",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Bus) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Reads {
-					for _, k2 := range v1.Channels {
-						targets = append(targets, k2)
-					}
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Bus, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Owner:    true,
+			Targets: func(e *Bus) []project.Key {
+				if e.Project == nil {
+					return nil
 				}
-				return targets
-			},
-			Locate: func(e *Bus, t channel.Key) []string {
-				for k11, v12 := range e.Reads {
-					for k13, v14 := range v12.Channels {
-						if v14 == t {
-							return []string{"reads", fmt.Sprint(k11), "channels", fmt.Sprint(k13)}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Bus, t channel.Key) {
-				for k4, v3 := range e.Reads {
-					for k5, v6 := range v3.Channels {
-						if v6 == t {
-							delete(v3.Channels, k5)
-						}
-					}
-					e.Reads[k4] = v3
-				}
+				return []project.Key{*e.Project}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *Bus,
-				to map[channel.Key]channel.Key,
+				to map[project.Key]project.Key,
 			) error {
-				for k8, v7 := range e.Reads {
-					for k9, v10 := range v7.Channels {
-						if t, ok := to[v10]; ok {
-							v10 = t
-							v7.Channels[k9] = v10
-						}
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
 					}
-					e.Reads[k8] = v7
-				}
-				return nil
-			},
-		}),
-		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Bus, channel.Key]{
-			Name:     "writes.channel",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *Bus) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Writes {
-					if v1.Channel != 0 {
-						targets = append(targets, v1.Channel)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Bus, t channel.Key) []string {
-				for k6, v7 := range e.Writes {
-					if v7.Channel == t {
-						return []string{"writes", fmt.Sprint(k6), "channel"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Bus, t channel.Key) {
-				for k3, v2 := range e.Writes {
-					if v2.Channel == t {
-						v2.Channel = 0
-					}
-					e.Writes[k3] = v2
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Bus,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k5, v4 := range e.Writes {
-					if t, ok := to[v4.Channel]; ok {
-						v4.Channel = t
-					}
-					e.Writes[k5] = v4
 				}
 				return nil
 			},
@@ -176,9 +105,57 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Bus](
 			"search",
 			func(e *Bus) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), e.Name}
 			},
 		),
+		sibling:       group.NewNameIndex("device", siblingOf),
+		handleSibling: group.NewHandleIndex("device", handleSiblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Bus records.
+func siblingOf(e *Bus) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Bus],
+) group.NamedTable[Key, *Bus] {
+	return group.NamedTable[Key, *Bus]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Bus, name string) { e.Name = name },
+	}
+}
+
+// handleSiblingOf returns the place of the handle of e among the Bus
+// records.
+func handleSiblingOf(e *Bus) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Bus],
+) group.HandledTable[Key, *Bus] {
+	return group.HandledTable[Key, *Bus]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Bus) string { return e.Name },
+		SetHandle: func(e *Bus, handle handle.Handle) { e.Handle = handle },
 	}
 }
 
@@ -188,6 +165,8 @@ func (i indexes) all() []gorp.Index[Key, *Bus] {
 	return []gorp.Index[Key, *Bus]{
 		i.name,
 		i.search,
+		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -196,8 +175,7 @@ func (i indexes) all() []gorp.Index[Key, *Bus] {
 func (i indexes) references() []gorp.Reference[Key, *Bus] {
 	return []gorp.Reference[Key, *Bus]{
 		i.rack,
-		i.readsChannels,
-		i.writesChannel,
+		i.project,
 	}
 }
 
@@ -292,6 +270,18 @@ func MatchKeys(keys ...Key) Filter {
 	}
 }
 
+// MatchHandles returns a filter for
+// buses whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Bus] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Bus) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
+	}
+}
+
 // MatchRacks returns a filter for buses
 // whose Rack matches any of the provided
 // values.
@@ -317,6 +307,23 @@ func MatchNames(vals ...string) Filter {
 				return want.Contains(e.Name), nil
 			}),
 		)
+	}
+}
+
+// MatchProjects returns a filter for buses
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Bus] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for buses whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Bus] {
+		return r.indexes.project.FilterHolding(has)
 	}
 }
 

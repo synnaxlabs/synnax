@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
-#include <iterator>
 #include <map>
 #include <memory>
 #include <set>
@@ -19,6 +18,9 @@
 #include <variant>
 #include <vector>
 
+#include "client/cpp/synnax.h"
+
+#include "driver/bus/inputs.h"
 #include "driver/bus/receiver.h"
 #include "driver/can/tasks.h"
 #include "driver/errors/errors.h"
@@ -57,7 +59,7 @@ Source::Source(
     Subscribe subscribe,
     icd::Reader reader,
     Requester requester,
-    std::vector<synnax::channel::Channel> bound,
+    std::vector<common::Input> bound,
     const bool data_saving_disabled
 ):
     subscribe(std::move(subscribe)),
@@ -67,16 +69,14 @@ Source::Source(
     data_saving_disabled(data_saving_disabled) {}
 
 synnax::framer::WriterConfig Source::writer_config() const {
-    auto keys = this->reader.channels();
-    std::ranges::copy(this->reader.indexes(), std::back_inserter(keys));
     return {
-        .channels = std::move(keys),
+        .channels = this->reader.channels(),
         .mode = common::data_saving_writer_mode(this->data_saving_disabled),
         .time_groups = this->reader.time_groups(),
     };
 }
 
-std::vector<synnax::channel::Channel> Source::channels() const {
+std::vector<common::Input> Source::inputs() const {
     return this->bound;
 }
 
@@ -133,9 +133,9 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
             .description = parse_err.data(),
         };
         if (missing)
-            res.warning.description += ". The task skips each channel that shares an "
-                                       "index with the field. If the device can send a "
-                                       "message this short, set a default in the ICD "
+            res.warning.description += ". The task also skips the channels that it "
+                                       "writes with the field. If the device can send "
+                                       "a message this short, set a default in the ICD "
                                        "for each field past its end.";
     }
     this->requester.send(this->sub->session());
@@ -207,10 +207,13 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
         std::chrono::steady_clock::now
     );
     if (requester_err) return {common::ConfigureResult{}, requester_err};
-    std::vector<synnax::channel::Channel> bound;
-    bound.reserve(resources.channels.size());
-    for (const auto &[_, ch]: resources.channels)
-        bound.push_back(ch);
+    auto bound = bus::inputs_of(entries, resources, dev.key);
+    if (const auto err = common::bind_inputs(
+            ctx->client->channels,
+            ctx->client->scales,
+            bound
+        ))
+        return {common::ConfigureResult{}, err};
     return {
         common::ConfigureResult{
             .task = std::make_unique<common::ReadTask>(

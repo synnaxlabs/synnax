@@ -38,19 +38,12 @@ var _ = Describe("C++ PB Plugin", func() {
 		})
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(pbPlugin.Name()).To(Equal("cpp/pb"))
-		})
-
-		It("Should filter on cpp and pb domains", func() {
-			Expect(pbPlugin.Domains()).To(Equal([]string{"cpp", "pb"}))
-		})
-
-		It("Should require cpp/types and pb/types", func() {
-			Expect(pbPlugin.Requires()).To(Equal([]string{"cpp/types", "pb/types"}))
-		})
-	})
+	DescribePlugin(
+		pb.New(pb.DefaultOptions()),
+		"cpp/pb",
+		[]string{"cpp", "pb"},
+		[]string{"cpp/types", "pb/types"},
+	)
 
 	Describe("DefaultOptions", func() {
 		It("Should return options with default file pattern", func() {
@@ -983,7 +976,7 @@ var _ = Describe("C++ PB Plugin", func() {
 		Context("Map type handling", func() {
 			DescribeTable(
 				"Should range-check a narrow map key on decode",
-				func(field, keyType, assign string) {
+				func(field, keyType, assign, forward string) {
 					source := `
 					@cpp output "client/cpp/types"
 					@pb output "core/pkg/service/types/pb"
@@ -1001,15 +994,29 @@ var _ = Describe("C++ PB Plugin", func() {
 						"auto [key, key_err] = x::pb::narrow<"+keyType+">(k);",
 						"if (key_err) return {{}, key_err};",
 						assign,
-						"(*pb.mutable_items())[k] =",
+						forward,
 					)
 				},
-				Entry("a primitive value", "items map<uint8, uint32>",
-					"std::uint8_t", "cpp.items[key] = v;"),
+				Entry(
+					"a primitive value",
+					"items map<uint8, uint32>",
+					"std::uint8_t",
+					"cpp.items[key] = v;",
+					"(*pb.mutable_items())[k] =",
+				),
 				Entry("a struct value", "items map<uint16, Pair>",
-					"std::uint16_t", "cpp.items[key] = cpp_v;"),
-				Entry("a signed key", "items map<int16, string>",
-					"std::int16_t", "cpp.items[key] = v;"),
+					"std::uint16_t", "cpp.items[key] = cpp_v;",
+					"(*pb.mutable_items())[k] ="),
+				Entry(
+					"a signed key",
+					"items map<int16, string>",
+					"std::int16_t",
+					"cpp.items[key] = v;",
+					"(*pb.mutable_items())[k] =",
+				),
+				Entry("a bytes value", "items map<uint16, bytes>",
+					"std::uint16_t", "cpp.items[key].assign(v.begin(), v.end());",
+					"(*pb.mutable_items())[k].assign(v.begin(), v.end())"),
 			)
 
 			DescribeTable(
@@ -1042,6 +1049,11 @@ var _ = Describe("C++ PB Plugin", func() {
 					"(*pb.mutable_items())[k.to_string()] = pb_v;",
 					"auto [key, key_err] = x::uuid::UUID::parse(k);",
 					"cpp.items[key] = cpp_v;",
+				),
+				Entry("a UUID key with a bytes value", "items map<uuid, bytes>",
+					"(*pb.mutable_items())[k.to_string()].assign(v.begin(), v.end())",
+					"auto [key, key_err] = x::uuid::UUID::parse(k);",
+					"cpp.items[key].assign(v.begin(), v.end());",
 				),
 				Entry("a UUID value", "items map<string, uuid>",
 					"(*pb.mutable_items())[k] = v.to_string()",
@@ -1225,6 +1237,72 @@ var _ = Describe("C++ PB Plugin", func() {
 				},
 			)
 		})
+
+		DescribeTable(
+			"Should convert each element that proto holds as a Struct or as bytes",
+			func(field string, expected ...string) {
+				resp := MustGenerate(`
+					@cpp output "client/cpp/thing"
+					@pb output "core/pkg/service/thing/pb"
+
+					Doc record
+					Blob bytes
+					Val any
+
+					Thing struct {
+						`+field+`
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(expected...).
+					ToNotContain("pb.add_items(item)", "cpp.items.push_back(item)",
+						"(*pb.mutable_items())[k] = v;", "cpp.items[k] = v;")
+			},
+			Entry("an array of records", "items record[]",
+				`#include "x/cpp/json/struct.h"`,
+				"auto [v, err] = x::json::to_struct(item);",
+				"*pb.add_items() = v;",
+				"auto [v, err] = x::json::from_struct(item);",
+				"cpp.items.push_back(v);",
+			),
+			Entry("an array of a distinct record", "items Doc[]",
+				"auto [v, err] = x::json::to_struct(item);",
+				"*pb.add_items() = v;",
+				"cpp.items.push_back(v);",
+			),
+			Entry("an optional array of a distinct record", "items Doc[]?",
+				"*wrapper->add_values() = v;",
+				"cpp.items->push_back(v);",
+			),
+			Entry("an array of any", "items any[]",
+				"pb.add_items(item.dump());",
+				"cpp.items.push_back(x::json::json::parse(item, nullptr, false));",
+			),
+			Entry("an array of a distinct any", "items Val[]",
+				"pb.add_items(item.dump());",
+				"cpp.items.push_back(x::json::json::parse(item, nullptr, false));",
+			),
+			Entry("a map value of a distinct record", "items map<string, Doc>",
+				"auto [pb_v, err] = x::json::to_struct(v);",
+				"auto [cpp_v, err] = x::json::from_struct(v);",
+			),
+			Entry("a map value of any", "items map<string, any>",
+				"(*pb.mutable_items())[k] = v.dump()",
+				"cpp.items[k] = x::json::json::parse(v, nullptr, false);",
+			),
+			Entry("a map value of a distinct any", "items map<string, Val>",
+				"(*pb.mutable_items())[k] = v.dump()",
+				"cpp.items[k] = x::json::json::parse(v, nullptr, false);",
+			),
+			Entry("a map value of bytes", "items map<string, bytes>",
+				"(*pb.mutable_items())[k].assign(v.begin(), v.end())",
+				"cpp.items[k].assign(v.begin(), v.end());",
+			),
+			Entry("a map value of a distinct bytes", "items map<string, Blob>",
+				"(*pb.mutable_items())[k].assign(v.begin(), v.end())",
+				"cpp.items[k].assign(v.begin(), v.end());",
+			),
+		)
 
 		DescribeTable(
 			"Should convert a container of a distinct type over a struct as the struct",
@@ -2617,6 +2695,24 @@ var _ = Describe("C++ PB Plugin", func() {
 		})
 
 		Context("generic struct instance field", func() {
+			It("Should convert the parent fields of a generic struct", func() {
+				resp := MustGenerate(`
+					@cpp output "x/cpp/status"
+					@pb output "x/go/status/pb"
+
+					Base struct {
+						name string
+					}
+
+					Gen struct<T> extends Base {
+						item T
+					}
+				`, "status", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					"pb::Gen pb;\n    pb.set_name(this->name);",
+					"Gen<T> cpp;\n    cpp.name = pb.name();",
+				)
+			})
 			DescribeTable(
 				"Should convert a use through its own message unless an Any holds it",
 				func(arg, expected string) {

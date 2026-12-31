@@ -33,7 +33,7 @@ func AddFlags(cmd *cobra.Command) {
 	instrumentation.AddFlags(cmd)
 	cmd.Flags().String(
 		FlagCertsDir,
-		cert.DefaultLoaderConfig.CertsDir,
+		defaultDir(),
 		"The directory where certificates should be stored and/or written to",
 	)
 	cmd.Flags().String(

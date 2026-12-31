@@ -4,14 +4,15 @@ Where each domain keeps its facts. Read this file before you design a stored sha
 place a new fact, or review such a design. The principles behind it are in
 `stored-data.md`.
 
-<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 Q2166 Q2167 Q2168 Q2169 -->
+<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 Q2166 Q2167 Q2168 Q2169 Q2171 Q2172 Q2173 -->
 
 **A design SHOULD keep each fact where these decisions put it**
 
 - Default: a design that moves one of these facts is a deviation.
   - Records and integrations:
     - Commands and config stay apart. The owner stores a command's lasting result, and a
-      deploy always builds from config.
+      deploy always builds from config. So a task holds its tares outside its config,
+      and only its Driver writes them.
     - The ICD, the device record, and the task split a device's facts by one test:
       picture a second unit of the same kind, set up the same way, on another stand.
       What stays the same goes in the ICD, what changes with the unit goes on the
@@ -37,18 +38,22 @@ place a new fact, or review such a design. The principles behind it are in
       plain resource types with their own services.
     - A copy of another system's data, such as an OPC UA node index, gets its own table.
   - Channels:
-    - A channel has no sample rate. A data channel can have an index channel, which is
-      its clock. Storage picks the clock of a stored data channel with none, and no
-      record holds that clock.
+    - A channel has no sample rate and no link to a clock. Storage picks the clock of
+      each stored data channel, and no channel record holds it.
     - Any type change is allowed, narrowing included. Reads return each segment in its
       stored type, every reader handles mixed types, and the Core never casts to the
       current type. A whole-array read of mixed types widens by NumPy's rule, text
       against numbers is an error, and a read per series keeps exact types.
   - Shared items:
-    - Scales, limits, single colors, enumerations, and ICDs are each their own data
-      structure, never fields on the channel. A named item binds to a channel or to a
-      symbol. Units, limits, and a link from a channel to an enumeration wait for a
-      design of their own.
+    - Scales, limits, single colors, text styles, enumerations, and ICDs are each their
+      own data structure, never fields on the channel. A named item binds to a channel
+      or to a symbol. A channel holds its unit: `unit` is a key into `units`, the text
+      of each unit that the channel has had. Limits, and a link from a channel to an
+      enumeration, wait for a design of their own.
+    - A scale turns one raw reading into one scaled value with a line, two points, a
+      table, or a polynomial. Math that needs more than one input is a calculated
+      channel. The scale is also the calibration sheet of its sensor: units, serial
+      number, and dates.
     - Enumerations and named colors are separate records. An enumeration is the state
       map: each entry has an optional color, named or fixed, and with none the theme
       picks. A palette is a group of named colors, not its own record. A symbol refers
@@ -59,10 +64,37 @@ place a new fact, or review such a design. The principles behind it are in
       value. A color field is optional, and no derived color is stored.
     - One `color.Ref` union, named or fixed, is used everywhere. The record is
       `color.Named`.
+    - A text style holds a size in pixels, a weight, and an optional color. It has no
+      group and no position: every list sorts by size. Fill, lines, and spacing stay on
+      the table that draws them, never in a text style.
     - Enumeration entry values are `float64` for now. An entry stays one exact value;
       ranges wait for the `limit` type.
     - Code, schemas, and tables say `enumeration`, never `enum`, a reserved word in
       TypeScript and C++.
+    - A setting that means the same on a schematic symbol and in a table cell, such as
+      the channels and the actuation of a button, is written once, in `vis`. Each view
+      extends it with only its own layout and style.
+  - Standing rules, which a person sets once and the Core then applies on its own, such
+    as a retention rule:
+    - Each kind has its own record type and service. No general policy record or engine
+      goes over them. In code, `policy` means the access policy only.
+    - A kind has up to three parts, each with one writer. The rule holds only what a
+      person chose. The memory holds only the past facts that the next step needs and
+      that the Core cannot work out again. The Core alone writes it, it has no API, and
+      it goes with its rule. When it is lost, the Core takes the safe side. The status
+      tells people what happened, and the Core never reads it back.
+    - A rule points at its target: a channel, a folder, a project, or the whole Core.
+      The channel stores nothing, and a target with no rule inherits.
+    - A kind answers one question for one channel, and the nearest rule answers it
+      whole. The fields of two rules never merge.
+    - A person can ask which rule applies to a channel and what it does next. The
+      preview and the real pass use the same code.
+    - Kinds meet through a question, never through each other's records. A kind that
+      deletes asks the others whether they still need the time. A hold shows in the
+      status, and it ends when its task or link goes or when the disk is full. A delete
+      says whether a person or a rule caused it.
+    - Safety grows with what cannot be undone. A kind that deletes waits a day, shows a
+      preview, and stops on a sudden jump in what it would delete.
   - Schematic symbols:
     - Writes to several channels, interlocks, and pulses belong in Arc or the Driver,
       never in a schematic.

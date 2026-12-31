@@ -18,15 +18,11 @@ namespace driver::common {
 namespace {
 using Types = std::unordered_map<synnax::channel::Key, x::telem::DataType>;
 
-synnax::channel::Channel typed_channel(
-    const synnax::channel::Key key,
-    const x::telem::DataType &data_type,
-    const bool is_index = false
-) {
+synnax::channel::Channel
+typed_channel(const synnax::channel::Key key, const x::telem::DataType &data_type) {
     synnax::channel::Channel ch;
     ch.key = key;
     ch.data_type = data_type;
-    ch.is_index = is_index;
     return ch;
 }
 }
@@ -52,17 +48,6 @@ TEST(NameDataTypes, KeepsANamedType) {
     };
     name_data_types(cfg, {typed_channel(1, x::telem::FLOAT32_T)});
     EXPECT_EQ(cfg.data_types, (Types{{1, x::telem::INT16_T}}));
-}
-
-/// @brief it should not name the type of an index channel.
-TEST(NameDataTypes, SkipsAnIndex) {
-    synnax::framer::WriterConfig cfg{.channels = {1, 2}};
-    name_data_types(
-        cfg,
-        {typed_channel(1, x::telem::TIMESTAMP_T, true),
-         typed_channel(2, x::telem::FLOAT64_T)}
-    );
-    EXPECT_EQ(cfg.data_types, (Types{{2, x::telem::FLOAT64_T}}));
 }
 
 /// @brief it should not name a channel that the writer does not open.

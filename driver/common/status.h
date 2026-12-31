@@ -68,6 +68,22 @@ inline std::string config_err_description(const x::errors::Error &err) {
     return fields.has_value() ? fields->description : err.data();
 }
 
+/// @returns an error status of task for the reply to cmd, which the caller fills in.
+inline synnax::task::Status
+command_status(const synnax::task::Task &task, const synnax::task::Command &cmd) {
+    return {
+        .name = task.name,
+        .variant = synnax::status::VARIANT_ERROR,
+        .details =
+            synnax::task::StatusDetails{
+                .running = true,
+                .cmd = cmd.key,
+                .config_hash = task.config_hash,
+            },
+        .owner = synnax::task::resource_id(task.key),
+    };
+}
+
 /// @brief a source of a background warning on a task status. A source earlier in this
 /// order shows over a later one.
 enum class Background {
@@ -80,10 +96,14 @@ enum class Background {
     /// @brief the Core left out samples of the task, or did not send on old commands,
     /// since its start.
     LateSamples,
+    /// @brief a deploy removed the tare of a channel.
+    Tare,
+    /// @brief a channel does not hold its scaled values exactly.
+    Scaling,
 };
 
 /// @brief the number of Background sources.
-constexpr size_t BACKGROUND_SOURCES = 4;
+constexpr size_t BACKGROUND_SOURCES = 6;
 
 /// @brief a utility structure for managing the state of tasks. A status that answers no
 /// command is sent at most once per window, and only when it changes. Safe to call from
@@ -218,12 +238,21 @@ struct StatusHandler {
         this->maybe_set_status(lock);
     }
 
+    /// @brief marks the task as running and sends nothing. Call it before the task runs
+    /// when send_start comes later, so that a warning between the two shows a running
+    /// task.
+    void set_running() {
+        std::lock_guard lock(this->mu);
+        this->status.details.running = true;
+    }
+
     /// @brief sends a start message to the task state, using the provided command key
     /// as part of the state. If an error has been accumulated, then the error will be
     /// sent as part of the state. If the error is nil, then the task will be marked as
-    /// running. Skips the window because the Console waits for command acknowledgments
-    /// keyed by cmd. A start that failed with x::errors::CANCELLED sends nothing and
-    /// clears the error, since its operation answers it as stopped.
+    /// running, and a warning sent since the last reset keeps its text. Skips the
+    /// window because the Console waits for command acknowledgments keyed by cmd. A
+    /// start that failed with x::errors::CANCELLED sends nothing and clears the error,
+    /// since its operation answers it as stopped.
     void send_start(const std::string &cmd_key) {
         std::unique_lock lock(this->mu);
         // A start ended by its cancel is answered as stopped, and its error must not
@@ -235,7 +264,8 @@ struct StatusHandler {
         this->status.details.cmd = cmd_key;
         if (!this->accumulated_err) {
             this->status.details.running = true;
-            this->set_text("Started task");
+            if (this->status.variant != synnax::status::VARIANT_WARNING)
+                this->set_text("Started task");
         } else {
             this->status.variant = synnax::status::VARIANT_ERROR;
             this->status.details.running = false;
@@ -298,6 +328,26 @@ struct StatusHandler {
         this->status.details.running = running;
         this->status.details.cmd = cmd_key;
         this->set_status(lock);
+    }
+
+    /// @brief answers cmd_key for a command that neither starts nor stops the task:
+    /// with the current status, or with err and message, which says what failed. The
+    /// task keeps its state, so its own status shows again right after an error. Sends
+    /// nothing once the handler is closed.
+    void answer(
+        const std::string &cmd_key,
+        const x::errors::Error &err,
+        const std::string &message
+    ) {
+        std::unique_lock lock(this->mu);
+        if (this->closed) return;
+        auto out = this->status;
+        out.details.cmd = cmd_key;
+        if (err) {
+            out.variant = synnax::status::VARIANT_ERROR;
+            set_err_text(out, message, err);
+        }
+        this->reply(lock, std::move(out));
     }
 
 private:
@@ -373,11 +423,20 @@ private:
     /// @brief sets the status text for err, and replaces the data with its field
     /// errors. Requires mu.
     void set_err_text(const std::string &message, const x::errors::Error &err) {
+        set_err_text(this->status, message, err);
+    }
+
+    static void set_err_text(
+        synnax::task::Status &status,
+        const std::string &message,
+        const x::errors::Error &err
+    ) {
         auto fields = field_errors(err);
-        this->set_text(message, fields.has_value() ? fields->description : err.data());
-        this->status.details.data = fields.has_value()
-                                      ? std::optional(std::move(fields->data))
-                                      : std::nullopt;
+        status.message = message;
+        status.description = fields.has_value() ? fields->description : err.data();
+        status.details.data = fields.has_value()
+                                ? std::optional(std::move(fields->data))
+                                : std::nullopt;
     }
 
     [[nodiscard]] static bool
@@ -431,27 +490,32 @@ private:
         return status;
     }
 
-    /// @brief sends the current status outside the window, because the Console waits
-    /// for command acknowledgments. The status carries the latest state, so it replaces
-    /// a pending one. While another write is in progress, the flusher sends it after
-    /// that write. Never waits for a write. Requires lock to hold mu, and releases it.
+    /// @brief sends the current status as the answer to its command key. Requires lock
+    /// to hold mu, and releases it.
     void set_status(std::unique_lock<std::mutex> &lock) {
+        auto out = this->status;
+        // The key answers one command. Later unsolicited updates reuse this status
+        // object and must not claim it.
+        this->status.details.cmd = driver::task::NO_COMMAND;
+        this->reply(lock, std::move(out));
+    }
+
+    /// @brief sends out outside the window, because the Console waits for command
+    /// acknowledgments. The status of the task shows again after it, so out replaces a
+    /// pending one. While another write is in progress, the flusher sends out after
+    /// that write. Never waits for a write. Requires lock to hold mu, and releases it.
+    void reply(std::unique_lock<std::mutex> &lock, synnax::task::Status out) {
         std::unique_lock write_lock(this->write_mu, std::try_to_lock);
         this->pending.reset();
-        auto out = this->take(this->status);
-        auto last = this->status;
-        last.details.cmd = driver::task::NO_COMMAND;
+        out = this->take(std::move(out));
         const bool queued = !write_lock.owns_lock() || !this->answers.empty();
         if (queued) {
             this->answers.push_back(out);
             this->wake_flusher();
         }
         // A command answer never shows background, so show it again after.
-        if (!this->closed) this->defer(this->shown(last));
-        this->last = std::move(last);
-        // The key answers one command. Later unsolicited updates reuse this status
-        // object and must not claim it.
-        this->status.details.cmd = driver::task::NO_COMMAND;
+        if (!this->closed) this->defer(this->shown(this->status));
+        this->last = this->status;
         lock.unlock();
         if (!queued) this->ctx->set_status(out);
     }

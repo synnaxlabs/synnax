@@ -8,10 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import itertools
 import queue
 import threading
 import time
 from collections.abc import Callable, Iterator
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -23,8 +25,6 @@ from synnax.control import ScheduledCommand
 from synnax.control.controller import Controller, _RemainsTrueFor
 from tests.channel import (
     RetrieveCounter,
-    create_indexed,
-    create_on_index,
     create_stored,
 )
 from tests.user import create_user_client
@@ -82,6 +82,31 @@ def cycle_valve(auto: Controller, cmd: sy.Channel, state: sy.Channel) -> bool:
     auto[cmd.key] = False
     closed = auto.wait_until(lambda c: not c[state.key], timeout=2 * sy.TimeSpan.SECOND)
     return opened and closed
+
+
+def remains_true_in_sampled_window(
+    auto: Controller, condition: Callable[[Controller], bool], percentage: float = 1
+) -> bool:
+    """Observes a condition for 100 ms, and observes it again while no sample arrived,
+    since a slow machine can leave a window empty.
+
+    :returns: What remains_true_for returned for the first window with a sample in it,
+        or False when no sample arrived within HANDSHAKE_TIMEOUT.
+    """
+    window = 100 * sy.TimeSpan.MILLISECOND
+    samples = 0
+
+    def count(c: Controller) -> bool:
+        nonlocal samples
+        samples += 1
+        return condition(c)
+
+    start = sy.Timestamp.now()
+    while sy.Timestamp.now() - start < HANDSHAKE_TIMEOUT * sy.TimeSpan.SECOND:
+        remained = auto.remains_true_for(count, duration=window, percentage=percentage)
+        if samples > 0:
+            return remained
+    return False
 
 
 def acknowledge_valve_cycle(
@@ -237,9 +262,8 @@ class TestController:
             try:
                 with acquire_sequence(client, press_en_cmd, press_en) as auto:
                     assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
-                    assertions["remained_true"] = auto.remains_true_for(
-                        lambda c: not c[press_en.key],
-                        duration=100 * sy.TimeSpan.MILLISECOND,
+                    assertions["remained_true"] = remains_true_in_sampled_window(
+                        auto, lambda c: not c[press_en.key]
                     )
             finally:
                 stop.set()
@@ -248,9 +272,7 @@ class TestController:
             with acquire_daq(client, press_en_cmd, press_en) as auto:
                 if not acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev):
                     return
-                # Keep publishing closed-valve samples until the sequence finishes, so
-                # the observation window always contains samples no matter when it
-                # starts.
+                # Keep publishing closed-valve samples until the sequence finishes.
                 while not stop.is_set():
                     auto[press_en.key] = False
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
@@ -262,11 +284,10 @@ class TestController:
 
     def test_remains_true_for_target_percent(self, client: sy.Synnax) -> None:
         """Should return True when the condition holds for more than the target
-        percentage of the window."""
+        percentage of the samples in the window."""
         press_en_cmd, press_en = create_valve_set(client)
 
-        assertions: dict[str, bool | int] = {}
-        acked = threading.Event()
+        assertions = {}
         stop = threading.Event()
 
         def sequence(ev: threading.Event) -> None:
@@ -274,20 +295,12 @@ class TestController:
             try:
                 with acquire_sequence(client, press_en_cmd, press_en) as auto:
                     assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
-                    acked.set()
-                    c = 0
-
-                    def is_closed(auto: Controller) -> bool:
-                        nonlocal c
-                        c += 1
-                        return not auto[press_en.key]
-
-                    assertions["remained_true"] = auto.remains_true_for(
-                        is_closed,
-                        duration=100 * sy.TimeSpan.MILLISECOND,
-                        percentage=0.5,
+                    samples = itertools.count()
+                    # Fails for each fourth sample, so it holds for at least 75% of
+                    # the samples however many arrive.
+                    assertions["remained_true"] = remains_true_in_sampled_window(
+                        auto, lambda _: next(samples) % 4 != 3, percentage=0.5
                     )
-                    assertions["remained_true_count"] = c
             finally:
                 stop.set()
 
@@ -295,27 +308,15 @@ class TestController:
             with acquire_daq(client, press_en_cmd, press_en) as auto:
                 if not acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev):
                     return
-                # Keep publishing closed-valve samples until the sequence has observed
-                # the acknowledgment, so the second wait_until always fires. Then keep
-                # the valve closed for three out of every four samples (75% closed,
-                # comfortably above the 50% target) until the sequence finishes.
-                # Starting the pattern with its closed run right as the observation
-                # window opens means even a heavily-truncated window sees a
-                # closed-dominated prefix of the pattern.
-                while not acked.is_set() and not stop.is_set():
-                    auto[press_en.key] = False
-                    auto.sleep(5 * sy.TimeSpan.MILLISECOND)
-                i = 0
+                # Keep publishing samples until the sequence finishes.
                 while not stop.is_set():
-                    auto[press_en.key] = i % 4 == 3
-                    i += 1
+                    auto[press_en.key] = False
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
 
         run_sequence_and_daq(sequence, daq)
 
         assert assertions["acked"]
         assert assertions["remained_true"]
-        assert assertions["remained_true_count"] > 0
 
     def test_remains_true_for_bare_number_is_seconds(self, client: sy.Synnax) -> None:
         """Should read a bare number duration as seconds."""
@@ -755,6 +756,17 @@ class TestWaitOnCurrentState:
         assert results == [False, True]
         assert not overlapped
 
+    def test_empty_series_keeps_held_value(
+        self, client: sy.Synnax, held: Controller, channel: sy.Channel
+    ) -> None:
+        """Should keep the held value and keep streaming when a writer sends an empty
+        series.
+        """
+        with client.open_writer(channels=[channel.key], name="Empty") as w:
+            w.write({channel.key: np.array([], dtype=np.float64)})
+            w.write({channel.key: np.array([2.0], dtype=np.float64)})
+        assert held.wait_until(lambda c: c[channel.key] == 2, timeout=HANDSHAKE_TIMEOUT)
+
     def test_remains_true_for_ignores_held_value(
         self, held: Controller, channel: sy.Channel
     ) -> None:
@@ -845,14 +857,29 @@ class TestControllerChannelResolution:
 
 
 @pytest.mark.control
+class TestControllerChannelWithNoKey:
+    def test_refuses_channel_with_no_key(self) -> None:
+        """Should refuse the authority of a channel that was not created."""
+        auto = Controller(
+            name="auto",
+            write=None,
+            read=None,
+            frame_client=Mock(),
+            retriever=Mock(),
+            write_authorities=1,
+        )
+        ch = sy.Channel(name="new", data_type="float32")
+        with pytest.raises(sy.ValidationError, match="channel 'new' has no key"):
+            auto.set_authority({ch: 200})
+
+
+@pytest.mark.control
 class TestControllerWrite:
     """Tests of what a controller takes control of and writes."""
 
     def test_authority_per_channel(self, client: sy.Synnax) -> None:
-        """Should give each write channel its authority from the list, and the index
-        channel the highest one of its data channels."""
-        idx, a = create_indexed(client, sy.DataType.FLOAT64)
-        b = create_on_index(client, idx)
+        """Should give each write channel its authority from the list."""
+        a, b = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
         virtual = client.channels.create(
             name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
         )
@@ -863,45 +890,28 @@ class TestControllerWrite:
             write_authorities=[10, 20, 30],
         ):
             held = {
-                ch.key: client.control.retrieve(key=ch.key)
-                for ch in (a, virtual, b, idx)
+                ch.key: client.control.retrieve(key=ch.key) for ch in (a, virtual, b)
             }
         assert {k: s.authority for k, s in held.items() if s is not None} == {
             a.key: 10,
             virtual.key: 20,
             b.key: 30,
-            idx.key: 30,
         }
 
-    def test_authority_of_listed_index(self, client: sy.Synnax) -> None:
-        """Should keep the order of the list when it holds an index channel."""
-        idx, data = create_indexed(client, sy.DataType.FLOAT64)
-        with client.control.acquire(
-            name="authorities",
-            read=None,
-            write=[data.key, idx.key],
-            write_authorities=[10, 20],
-        ):
-            held = [client.control.retrieve(key=ch.key) for ch in (data, idx)]
-        assert [s.authority for s in held if s is not None] == [10, 20]
-
-    def test_set_authority_on_shared_index(self, client: sy.Synnax) -> None:
-        """Should move the index channel with one of its data channels, so that another
-        controller can take that channel."""
-        idx, a = create_indexed(client, sy.DataType.FLOAT64)
-        b = create_on_index(client, idx)
+    def test_set_authority_on_one_channel(self, client: sy.Synnax) -> None:
+        """Should change the authority on one channel and keep that on the other."""
+        a, b = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
         with client.control.acquire(
             name="handoff", read=None, write=[a.key, b.key]
         ) as ctrl:
             ctrl.set_authority(a.key, authority=50)
-            held = [client.control.retrieve(key=ch.key) for ch in (a, b, idx)]
-        assert [s.authority for s in held if s is not None] == [50, 255, 50]
+            held = [client.control.retrieve(key=ch.key) for ch in (a, b)]
+        assert [s.authority for s in held if s is not None] == [50, 255]
 
-    def test_handoff_on_shared_index(self, client: sy.Synnax) -> None:
+    def test_handoff_of_one_channel(self, client: sy.Synnax) -> None:
         """Should let a second controller write a channel that the first one handed
-        off, when the channel shares its index with a channel the first one keeps."""
-        idx, a = create_indexed(client, sy.DataType.FLOAT64)
-        b = create_on_index(client, idx)
+        off while the first one keeps another channel."""
+        a, b = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
         with client.control.acquire(
             name="first", read=None, write=[a.key, b.key]
         ) as first:
@@ -915,22 +925,6 @@ class TestControllerWrite:
             assert list(a.read(sy.TimeRange.MAX)) == [7]
 
         assert_eventually(check)
-
-    def test_two_commands_on_one_index(self, client: sy.Synnax) -> None:
-        """Should write two command channels that share an index channel together,
-        and refuse a write of one alone."""
-        idx, a = create_indexed(client, sy.DataType.FLOAT64)
-        b = create_on_index(client, idx)
-        with pytest.raises(sy.ValidationError, match="holds both or neither"):
-            with client.control.acquire(
-                name="shared", read=None, write=[a.key, b.key]
-            ) as ctrl:
-                ctrl.set({a.key: 1, b.key: 2})
-                ctrl.set(a.key, 3)
-                ctrl.set(a.key, 4)
-        stored = client.read(sy.TimeRange.MAX, [a.key, b.key])
-        assert list(stored[a.key]) == [1]
-        assert list(stored[b.key]) == [2]
 
     def test_repeated_channel(self, client: sy.Synnax) -> None:
         """Should take a channel once when the list names it by name and by key."""
@@ -953,19 +947,6 @@ class TestControllerWrite:
         first, second = stored.time(data.key).to_numpy().astype("int64")
         assert before - 10 * sy.TimeSpan.SECOND < first < second
 
-    def test_set_index_channel(self, client: sy.Synnax) -> None:
-        """Should refuse a command to an index channel, and keep control."""
-        idx, data = create_indexed(client, sy.DataType.FLOAT64)
-        with client.control.acquire(
-            name="index", read=[data.key], write=[data.key, idx.key]
-        ) as ctrl:
-            with pytest.raises(sy.ValidationError, match="index channel"):
-                ctrl.set(idx.name, 1)
-            with pytest.raises(sy.ValidationError, match="index channel"):
-                ctrl.set({data.key: 1, idx.key: 1})
-            ctrl.set(data.key, 7)
-            assert_echoed(ctrl, data.key, 7)
-
 
 @pytest.mark.control
 @pytest.mark.access
@@ -985,7 +966,7 @@ class TestControllerAcquireFailure:
         role = client.access.roles.create(sy.Role(name=f"control_{random_name()}"))
         client.access.policies.create(
             sy.Policy(
-                name="control",
+                name=f"control {random_name()}",
                 objects=[
                     cmd.resource_id,
                     sy.resource.ID(type="framer", key=str(cmd.key)),
@@ -1000,27 +981,6 @@ class TestControllerAcquireFailure:
                 name="failed_acquire", read=[hidden.name], write=[cmd.key]
             )
         assert client.control.retrieve(key=cmd.key) is None
-
-    def test_no_create_access_on_index(self, client: sy.Synnax) -> None:
-        """Should refuse control of a stored channel to a subject that cannot create
-        samples in its index channel."""
-        _, data = create_indexed(client, sy.DataType.FLOAT64)
-        role = client.access.roles.create(sy.Role(name=f"control_{random_name()}"))
-        client.access.policies.create(
-            sy.Policy(
-                name="control",
-                objects=[
-                    data.resource_id,
-                    sy.resource.ID(type="framer", key=str(data.key)),
-                ],
-                actions=["retrieve", "create"],
-                role=role.key,
-            )
-        )
-        _, user_client = create_user_client(client, role.key)
-        with pytest.raises(sy.AccessDenied):
-            user_client.control.acquire(name="no_index", read=None, write=[data.key])
-        assert client.control.retrieve(key=data.key) is None
 
 
 @pytest.mark.control
@@ -1122,11 +1082,26 @@ class TestRetrieve:
         )
         with client.open_writer(
             start=sy.Timestamp.now(), channels=[ch.key], name="philadelphia"
-        ):
+        ) as writer:
             state = client.control.retrieve(key=ch.key)
             assert state is not None
             assert state.resource == ch.key
             assert state.subject.name == "philadelphia"
+            assert state.subject.key == writer.subject_key != ""
+
+    @pytest.mark.asyncio
+    async def test_retrieve_async_writer(self, client: sy.Synnax) -> None:
+        """Should hold the key that the async writer reports."""
+        ch = client.channels.create(
+            name="control_retrieve_async",
+            data_type=sy.DataType.FLOAT64,
+            virtual=True,
+            retrieve_if_name_exists=True,
+        )
+        async with await client.open_async_writer(sy.Timestamp.now(), ch.key) as writer:
+            state = client.control.retrieve(key=ch.key)
+            assert state is not None
+            assert state.subject.key == writer.subject_key != ""
 
     def test_retrieve_default_subject_name(self, client: sy.Synnax) -> None:
         """Should name a writer opened without a name after the user and username."""

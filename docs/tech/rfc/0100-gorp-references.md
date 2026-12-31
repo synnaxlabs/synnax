@@ -160,8 +160,7 @@ with one entry per array element, and a set of the entries that hold no target
 (`gorp/internal/index/multi.go`). A probe (`Get`, `Filter`, `FilterHolding`, and
 `Table.Dependents`) sees the writes staged in its own transaction. The index fills in
 the background at open, and a probe waits for it or for its context. After a failed
-fill, `Filter` and `FilterHolding` fall back to a scan, and the other probes fail with
-`gorp.ErrIndexInvalid`.
+fill, every probe fails until the Core restarts.
 
 **Delete**: A `Delete` that a `Table` builds runs in three steps (`plan` and `apply` in
 `gorp/registry.go`):

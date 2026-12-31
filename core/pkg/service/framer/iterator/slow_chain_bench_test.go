@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
@@ -24,26 +23,12 @@ import (
 // delay.
 func (e *benchIterEnv) writeSlow(
 	b *testing.B,
-	index *channel.Channel,
 	data []*channel.Channel,
 	count int,
 	step, delay telem.TimeSpan,
 ) {
 	b.Helper()
-	keys := make(channel.Keys, 0, len(data)+1)
-	keys = append(keys, index.Key())
-	for _, ch := range data {
-		keys = append(keys, ch.Key())
-	}
-	w, err := e.node.Framer.OpenWriter(b.Context(), framer.WriterConfig{
-		Start:            telem.SecondTS,
-		Keys:             keys,
-		EnableAutoCommit: new(true),
-		ControlSubject:   testSubject,
-	})
-	if err != nil {
-		b.Fatalf("failed to open writer: %v", err)
-	}
+	w, keys := e.openWriter(b, telem.SecondTS, data)
 	for start := 0; start < count; start += histWriteChunk {
 		var (
 			size   = min(histWriteChunk, count-start)
@@ -109,8 +94,8 @@ func BenchmarkIteratorCalc_SlowWeek(b *testing.B) {
 func BenchmarkIteratorCalc_SharedClock(b *testing.B) {
 	env := newBenchIterEnv(b)
 	defer env.close(b)
-	index, data := env.createChannels(b, "shared", 1)
-	env.writeSlow(b, index, data, 86400, telem.Second, 0)
+	data := env.createChannels(b, "shared", 1)
+	env.writeSlow(b, data, 86400, telem.Second, 0)
 	keys := make(channel.Keys, 0, 8)
 	for i := range 8 {
 		name := fmt.Sprintf("shared_calc_%d", i)
@@ -139,10 +124,10 @@ func BenchmarkIteratorCalc_SlowPieces(b *testing.B) {
 		b.Run(rate.name, func(b *testing.B) {
 			env := newBenchIterEnv(b)
 			defer env.close(b)
-			pIndex, p := env.createChannels(b, "piece_p", 1)
-			qIndex, q := env.createChannels(b, "piece_q", 1)
-			env.writeSlow(b, pIndex, p, rate.count, rate.step, 0)
-			env.writeSlow(b, qIndex, q, rate.count, rate.step, 0)
+			p := env.createChannels(b, "piece_p", 1)
+			q := env.createChannels(b, "piece_q", 1)
+			env.writeSlow(b, p, rate.count, rate.step, 0)
+			env.writeSlow(b, q, rate.count, rate.step, 0)
 			key := env.createCalculation(
 				b, "piece_sum", "return "+p[0].Name+" + "+q[0].Name,
 			).Key()
@@ -214,20 +199,20 @@ func benchChain(b *testing.B, stamps string, count int, step telem.TimeSpan) {
 	b.Helper()
 	env := newBenchIterEnv(b)
 	defer env.close(b)
-	pIndex, p := env.createChannels(b, "slow_p", 1)
+	p := env.createChannels(b, "slow_p", 1)
 	second := "slow_q_sensor_0"
 	if stamps == "one_clock" {
-		pIndex, p = env.createChannels(b, "slow_both", 2)
+		p = env.createChannels(b, "slow_both", 2)
 		second = p[1].Name
 	} else {
 		var delay telem.TimeSpan
 		if stamps == "apart" {
 			delay = step * 7 / 10
 		}
-		qIndex, q := env.createChannels(b, "slow_q", 1)
-		env.writeSlow(b, qIndex, q, count, step, delay)
+		q := env.createChannels(b, "slow_q", 1)
+		env.writeSlow(b, q, count, step, delay)
 	}
-	env.writeSlow(b, pIndex, p, count, step, 0)
+	env.writeSlow(b, p, count, step, 0)
 	for level, expression := range []string{
 		"return " + p[0].Name + " + " + second,
 		"return slow_level_0 - " + p[0].Name,

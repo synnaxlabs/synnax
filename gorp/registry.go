@@ -64,8 +64,38 @@ type registeredTable interface {
 	// targetSet runs the hook of the table for a set of an entry of the table named
 	// table, with the entry of the text key k.
 	targetSet(ctx context.Context, tx Tx, k, table string) error
+	linkedTable
+}
+
+// linkedTable is the part of a registeredTable that reads the owner and the links of
+// its entries.
+type linkedTable interface {
+	// normalize returns the key that k names in the text form that FormatKey returns,
+	// and false when k names no key of the table.
+	normalize(k string) (string, bool)
+	// owned reports whether the table has an Owner reference.
+	owned() bool
+	// linksAnyOwner reports TableConfig.LinksAnyOwner.
+	linksAnyOwner() bool
+	// heldOwner returns the target that the entry with the text key k holds through the
+	// Owner reference of the table, or the zero Target when it holds none or tx has no
+	// such entry. It waits for the index of the reference to load.
+	heldOwner(ctx context.Context, tx Tx, k string) (Target, error)
+	// uses returns the targets that the entry with the text key k holds through the Use
+	// references of the table, or nil when the table links any owner. It waits for the
+	// indexes of the references to load.
+	uses(ctx context.Context, tx Tx, k string) ([]use, error)
+	// keysOf returns the keys of targets, entries of the table, as the keys that
+	// registeredReference.dependents takes.
+	keysOf(targets []Target) (any, error)
 	// links returns the links that the entry with the text key k holds in snap.
 	links(ctx context.Context, snap Snapshot, k string) ([]Link, error)
+}
+
+// use is a target that an entry holds through the Use reference named reference.
+type use struct {
+	target    Target
+	reference string
 }
 
 // registeredReference is the part of a Reference that the delete walk reaches.
@@ -78,7 +108,15 @@ type registeredReference interface {
 	canRetarget() bool
 	linkKind() LinkKind
 	referenceTag() uint8
+	// ownerReference reports KeyReferenceConfig.Owner.
+	ownerReference() bool
 	targetTables() []string
+	holderIndex
+}
+
+// holderIndex is the part of a registeredReference that finds the entries that hold a
+// target.
+type holderIndex interface {
 	// dependents returns, at each position of targets, the text keys of the entries
 	// that hold that target, or nil when no entry holds any of targets. keys is nil or
 	// a slice of the keys of targets, which a reference whose values have that type
@@ -221,7 +259,7 @@ func (r *registry) tableName(prefix []byte) (string, bool) {
 
 // addReferences adds refs to the references that deletes of their target tables
 // follow. It fails, adding none, when a Weak reference points at an open table with no
-// TableConfig.Issued.
+// TableConfig.Issued, or when an Owner reference closes a loop of owners.
 func (r *registry) addReferences(refs []registeredReference) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -235,6 +273,9 @@ func (r *registry) addReferences(refs []registeredReference) error {
 			}
 		}
 	}
+	if err := r.checkOwnerLoops(refs); err != nil {
+		return err
+	}
 	for _, ref := range refs {
 		for _, target := range ref.targetTables() {
 			r.referencing[target] = append(r.referencing[target], ref)
@@ -242,6 +283,63 @@ func (r *registry) addReferences(refs []registeredReference) error {
 	}
 	clear(r.watches)
 	return nil
+}
+
+// checkOwnerLoops fails when an Owner reference of refs, with the Owner references
+// that r holds, makes a chain of owners that returns to the table of that reference.
+// The owner of an entry in such a loop has no end. The caller holds the lock of r.
+func (r *registry) checkOwnerLoops(refs []registeredReference) error {
+	owners := make(map[string][]string)
+	addOwner := func(ref registeredReference) {
+		if ref.ownerReference() {
+			holder := ref.referenceID().Table
+			owners[holder] = append(owners[holder], ref.targetTables()...)
+		}
+	}
+	for _, held := range r.referencing {
+		for _, ref := range held {
+			addOwner(ref)
+		}
+	}
+	for _, ref := range refs {
+		addOwner(ref)
+	}
+	for _, ref := range refs {
+		if !ref.ownerReference() {
+			continue
+		}
+		id := ref.referenceID()
+		for _, target := range ref.targetTables() {
+			if reachesOwner(owners, target, id.Table) {
+				return errors.Newf(
+					"[gorp] - owner reference %s of table %q closes a loop of owners "+
+						"through table %q",
+					id.Name,
+					id.Table,
+					target,
+				)
+			}
+		}
+	}
+	return nil
+}
+
+// reachesOwner reports whether the chain of owners from the table from, through the
+// owner tables of each table that owners gives, reaches the table to.
+func reachesOwner(owners map[string][]string, from, to string) bool {
+	reached := make(set.Set[string])
+	for next := []string{from}; len(next) > 0; {
+		table := next[len(next)-1]
+		next = next[:len(next)-1]
+		if table == to {
+			return true
+		}
+		if !reached.Contains(table) {
+			reached.Add(table)
+			next = append(next, owners[table]...)
+		}
+	}
+	return false
 }
 
 // checkIssues fails when ref is Weak and its target table, named name, has no
@@ -285,13 +383,19 @@ func (r *registry) unregister(name string, prefix []byte, leave func(*registry))
 }
 
 func (r *registry) table(name string) (registeredTable, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	t, ok := r.tables[name]
+	t, ok := r.openTable(name)
 	if !ok {
 		return nil, errors.Newf("[gorp] - no open table is named %q", name)
 	}
 	return t, nil
+}
+
+// openTable returns the open table named name, and false when no open table has it.
+func (r *registry) openTable(name string) (registeredTable, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	t, ok := r.tables[name]
+	return t, ok
 }
 
 // referencesTo returns the references that may point at the table named table.
@@ -479,13 +583,25 @@ func (r *registry) targetSet(
 				}
 			}
 		}
-		for _, u := range users {
-			owner := p.watching[u.Table]
-			if err := owner.targetSet(ctx, tx, u.Key, target.Table); err != nil {
-				return err
-			}
+		if err := p.runHooks(ctx, tx, users, target.Table); err != nil {
+			return err
 		}
 		frontier = holders
+	}
+	return nil
+}
+
+// runHooks runs the target hook of each of users for a set of an entry of table.
+func (p watchPlan) runHooks(
+	ctx context.Context,
+	tx Tx,
+	users []Target,
+	table string,
+) error {
+	for _, u := range users {
+		if err := p.watching[u.Table].targetSet(ctx, tx, u.Key, table); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -719,13 +835,11 @@ type planWalk struct {
 	limit        int
 	queue        []Target
 	restrictions []restriction
-	restricted   set.Set[Target]
+	// restricted holds each dependent of restrictions.
+	restricted set.Set[Target]
 	// effects holds, by OnDelete, the effect of the walk on each entry it meets, for
 	// PlanDelete. It is nil for a delete.
 	effects *[Weak + 1][]DeleteEffect
-	// links holds every Restrict link that the walk meets when effects is not nil,
-	// where restrictions holds only the first link of each dependent.
-	links []restriction
 }
 
 // record adds the effect of the delete of target on dep, which holds it through ref,
@@ -806,23 +920,14 @@ func (w *planWalk) visit(ref registeredReference, dep, target Target) error {
 		if w.plan.contains(dep) {
 			return nil
 		}
-		if w.effects != nil {
-			w.links = append(
-				w.links,
-				restriction{ref: ref, dependent: dep, target: target},
-			)
-		}
-		if w.restricted.Contains(dep) {
-			return nil
-		}
-		w.restricted.Add(dep)
 		w.restrictions = append(
 			w.restrictions,
 			restriction{ref: ref, dependent: dep, target: target},
 		)
+		w.restricted.Add(dep)
 		// The closure holds at most limit entries, so at least one restricted
 		// dependent stays outside it.
-		if len(w.restrictions) > w.limit {
+		if len(w.restricted) > w.limit {
 			if err := w.checkRestrictions(); err != nil {
 				if w.effects != nil {
 					return w.tooManyRestricts()

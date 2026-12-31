@@ -61,7 +61,7 @@ var _ = Describe("Batch wrapper", func() {
 		MustSucceed(batch.Call(ctx, uint64(len(values)), uint64(out),
 			uint64(xs), 8, uint64(k), 0))
 		for i, v := range values {
-			Expect(MustBeOk(mem.ReadFloat64Le(out + uint32(i)*8))).To(Equal(v * 2.5))
+			Expect(MustBeOK(mem.ReadFloat64Le(out + uint32(i)*8))).To(Equal(v * 2.5))
 		}
 	})
 
@@ -75,7 +75,7 @@ var _ = Describe("Batch wrapper", func() {
 		mem := mod.Memory()
 		Expect(mem.WriteUint64Le(0x8000, math.MaxUint64)).To(BeTrue())
 		MustSucceed(batch.Call(ctx, 0, 0x8000, 0x8100, 8))
-		Expect(MustBeOk(mem.ReadUint64Le(0x8000))).To(Equal(uint64(math.MaxUint64)))
+		Expect(MustBeOK(mem.ReadUint64Le(0x8000))).To(Equal(uint64(math.MaxUint64)))
 	})
 
 	It("Should truncate narrow samples to their own width", func(ctx SpecContext) {
@@ -88,7 +88,7 @@ var _ = Describe("Batch wrapper", func() {
 		mem := mod.Memory()
 		Expect(mem.Write(0x8100, []byte{7, 254, 255})).To(BeTrue())
 		MustSucceed(batch.Call(ctx, 3, 0x8000, 0x8100, 1))
-		Expect(MustBeOk(mem.Read(0x8000, 3))).To(Equal([]byte{8, 255, 0}))
+		Expect(MustBeOK(mem.Read(0x8000, 3))).To(Equal([]byte{8, 255, 0}))
 	})
 
 	It("Should sign-extend narrow signed samples", func(ctx SpecContext) {
@@ -101,7 +101,7 @@ var _ = Describe("Batch wrapper", func() {
 		mem := mod.Memory()
 		Expect(mem.Write(0x8100, []byte{0xFE, 0xFF, 1})).To(BeTrue())
 		MustSucceed(batch.Call(ctx, 3, 0x8000, 0x8100, 1))
-		Expect(MustBeOk(mem.Read(0x8000, 3))).To(Equal([]byte{0xFF, 0, 0}))
+		Expect(MustBeOK(mem.Read(0x8000, 3))).To(Equal([]byte{0xFF, 0, 0}))
 	})
 
 	DescribeTable(
@@ -112,7 +112,7 @@ var _ = Describe("Batch wrapper", func() {
 			mem := mod.Memory()
 			Expect(mem.Write(0x8100, sample)).To(BeTrue())
 			MustSucceed(batch.Call(ctx, 1, 0x8000, 0x8100, uint64(len(sample))))
-			Expect(int64(MustBeOk(mem.ReadUint64Le(0x8000)))).To(Equal(expected))
+			Expect(int64(MustBeOK(mem.ReadUint64Le(0x8000)))).To(Equal(expected))
 			results := MustSucceed(mod.ExportedFunction("test").Call(ctx, arg))
 			Expect(int64(results[0])).To(Equal(expected))
 		},

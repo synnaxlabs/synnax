@@ -26,9 +26,11 @@ from console.pages import PagesClient
 from console.panels import PanelsClient
 from console.project import ProjectClient
 from console.range import Client as RangesClient
+from console.scales import ScaleClient
 from console.secrets import CertificateClient, SecretClient
 from console.statuses import StatusesClient
 from console.tasks import TaskClient
+from console.text_styles import TextStyleClient
 
 
 class Console:
@@ -47,6 +49,7 @@ class Console:
     cluster: ClusterClient
     docs: DocsClient
     enumerations: EnumerationClient
+    scales: ScaleClient
     labels: LabelClient
     certificates: CertificateClient
     layout: LayoutClient
@@ -56,6 +59,7 @@ class Console:
     secrets: SecretClient
     statuses: StatusesClient
     tasks: TaskClient
+    text_styles: TextStyleClient
     project: ProjectClient
     pages: PagesClient
     panels: PanelsClient
@@ -69,6 +73,7 @@ class Console:
         self.docs = DocsClient(self.layout)
         self.labels = LabelClient(layout=self.layout, client=self.client)
         self.enumerations = EnumerationClient(layout=self.layout, client=self.client)
+        self.scales = ScaleClient(layout=self.layout, client=self.client)
         self.secrets = SecretClient(self.layout)
         self.certificates = CertificateClient(self.layout)
         self.devices = DevicesClient(layout=self.layout, client=self.client)
@@ -77,13 +82,12 @@ class Console:
         self.channels = ChannelClient(layout=self.layout, client=self.client)
         self.cluster = ClusterClient(self.layout)
         self.project = ProjectClient(self.layout)
-        self.pages = PagesClient(
-            layout=self.layout, client=self.client, project=self.project
-        )
+        self.pages = PagesClient(layout=self.layout, client=self.client)
         self.panels = PanelsClient(self.layout)
         self.ranges = RangesClient(self.layout)
         self.statuses = StatusesClient(self.layout)
         self.tasks = TaskClient(self.layout)
+        self.text_styles = TextStyleClient(layout=self.layout, client=self.client)
 
     def screenshot(self, name: str | None = None) -> None:
         """Take a screenshot of the entire console page."""

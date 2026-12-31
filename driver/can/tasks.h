@@ -32,6 +32,7 @@
 #include "driver/can/session.h"
 #include "driver/can/status.h"
 #include "driver/common/common.h"
+#include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/icd/reader.h"
 #include "driver/task/task.h"
@@ -54,7 +55,7 @@ class Source final : public common::Source {
     Subscribe subscribe;
     icd::Reader reader;
     Requester requester;
-    std::vector<synnax::channel::Channel> bound;
+    std::vector<common::Input> bound;
     bool data_saving_disabled;
     /// @brief sub is the subscription to the session while the source runs.
     std::unique_ptr<Subscription> sub;
@@ -67,20 +68,20 @@ public:
     /// @param subscribe subscribes to the session of the bus.
     /// @param reader reads the messages of the entries.
     /// @param requester sends the requests of the entries.
-    /// @param bound the channel of each binding of the entries.
+    /// @param bound the input of each binding of the entries.
     /// @param data_saving_disabled true when the task streams its data without saving
     /// it.
     Source(
         Subscribe subscribe,
         icd::Reader reader,
         Requester requester,
-        std::vector<synnax::channel::Channel> bound,
+        std::vector<common::Input> bound,
         bool data_saving_disabled
     );
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const override;
 
-    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
+    [[nodiscard]] std::vector<common::Input> inputs() const override;
 
     /// @brief subscribes to the session of the bus, and makes each request due.
     /// @returns transport::CONFIG_ERROR or transport::CRITICAL_ERROR when the bus

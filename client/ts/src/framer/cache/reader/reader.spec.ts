@@ -10,7 +10,6 @@
 import { Unreachable } from "@synnaxlabs/freighter";
 import {
   DataType,
-  id,
   MultiSeries,
   Rate,
   Series,
@@ -22,7 +21,7 @@ import {
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
@@ -30,7 +29,7 @@ import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { addTime } from "@/framer/testutil";
 import { NotFoundError, UnexpectedError } from "@/index";
-import { createTestClient, SyntheticCore } from "@/testutil";
+import { createTestClient, newStoredChannel, SyntheticCore } from "@/testutil";
 
 const blockRange = (tile: number): TimeRange =>
   grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
@@ -289,6 +288,78 @@ describe("Reader", () => {
   });
 
   describe("clocks", () => {
+    it("should keep the Core alignment of a later series on its own clock", async () => {
+      const [old, current, data] = [1, 2, 3];
+      const oldCore = 9n << 32n;
+      const series = (clock: number, alignment: bigint, s: number, value?: number) =>
+        new Series({
+          data:
+            value == null
+              ? new BigInt64Array([at(s).valueOf()])
+              : new Float32Array([value]),
+          dataType: value == null ? DataType.TIMESTAMP : DataType.FLOAT32,
+          alignment,
+          timeRange: at(s).spanRange(TimeSpan.NANOSECOND),
+          clock,
+        });
+      // The Core holds one sample per series. The old clock has a stamp at 20 s for
+      // another channel, so the sample of data at 35 s has Core alignment 4 on it, not
+      // its position 3 in data.
+      const stored = new Map<channel.Key, Series[]>([
+        [old, [1, 2, 3, 20, 35].map((t, n) => series(old, oldCore + BigInt(n), t))],
+        [current, [1, 2].map((t, n) => series(current, (4n << 32n) + BigInt(n), t))],
+        [
+          data,
+          [
+            [0, 1, 1],
+            [1, 2, 2],
+            [2, 3, 3],
+            [4, 35, 4],
+          ].map(([n, t, value]) => series(old, oldCore + BigInt(n), t, value)),
+        ],
+      ]);
+      let now = at(30);
+      const store = new cacheStore.Store({ now: () => now });
+      const { reader } = createReader({
+        store,
+        now: () => now,
+        retrieveChannels: async (keys) =>
+          [
+            { key: old, name: "old_clock", dataType: "timestamp" },
+            { key: current, name: "current_clock", dataType: "timestamp" },
+            { key: data, name: "data", dataType: "float32" },
+          ]
+            .filter(({ key }) => keys.includes(key))
+            .map((p) => channel.payloadZ.parse({ leaseholder: 1, ...p })),
+        // The Core returns only the samples written before now, and the stamps of the
+        // clock of each series it returns.
+        readRemote: async (tr, keys) => {
+          const read = (key: channel.Key): Series[] =>
+            (stored.get(key) ?? []).filter(
+              ({ timeRange: { start } }) => tr.contains(start) && start.before(now),
+            );
+          const frame = new framer.Frame(new Map(keys.map((k) => [k, read(k)])));
+          new Set(frame.series.map(({ clock }) => clock)).forEach((c) =>
+            read(c).forEach((stamps) => addTime(frame, stamps)),
+          );
+          return frame;
+        },
+      });
+      // A read must bring the clock of each series it returns, so each read also reads
+      // the old clock. Both blocks start at the same time, so they share one Core read.
+      const fill = async (end: number): Promise<void> => {
+        const tr = at(0).range(at(end));
+        await Promise.all([reader.fill(tr, data), reader.fill(tr, old)]);
+      };
+      await fill(5);
+      // The second read starts at the coverage end of the first, at 24.5 s.
+      now = at(60);
+      await fill(40);
+      const held = store.findRaw(data, 100)?.fetchedOf(old) ?? [];
+      expect(held.flatMap((s) => Array.from(s))).toEqual([1, 2, 3, 4]);
+      expect(held.at(-1)?.alignment).toBe(oldCore + 4n);
+    });
+
     it("should fail a read of a series with no time for its clock", async () => {
       const { store, fetches, read } = createReader({
         elapsed: 30,
@@ -822,18 +893,9 @@ describe("Reader", () => {
   describe("Core", () => {
     it("should cover a span the Core answers with no data after one fetch", async () => {
       const client = createTestClient();
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const data = await newStoredChannel(client, DataType.FLOAT32);
       const start = TimeStamp.now().sub(TimeSpan.minutes(5));
-      await client.write(start, { [time.key]: [start], [data.key]: [1] });
+      await client.write(start, { time: [start], [data.key]: [1] });
       const fetched: framer.Frame[] = [];
       const store = new cacheStore.Store();
       const reader = new cacheReader.Reader({
@@ -855,23 +917,14 @@ describe("Reader", () => {
 
     it("should seal only the blocks that the channel's samples pass", async () => {
       const client = createTestClient();
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const data = await newStoredChannel(client, DataType.FLOAT32);
       const first = cacheBlock.rawTile(TimeStamp.now().sub(TimeSpan.minutes(10)));
       // One sample per second from 5 seconds into the first block to inside the third.
       const times = Array.from({ length: 146 }, (_, i) =>
         blockRange(first).start.add(TimeSpan.seconds(5 + i)),
       );
       await client.write(times[0], {
-        [time.key]: times,
+        time: times,
         [data.key]: times.map((_, i) => i),
       });
       const store = new cacheStore.Store();

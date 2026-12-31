@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -64,45 +65,18 @@ func (h *frameHold) cut(image xfs.FS) {
 	Expect(f.Close()).To(Succeed())
 }
 
-// frameHoldFS writes log 1 through h.
-type frameHoldFS struct {
-	xfs.FS
-	h *frameHold
-}
-
-// Sub keeps the hold on the root that Open gives the engine.
-func (f frameHoldFS) Sub(name string) (xfs.FS, error) {
-	if name != "" {
-		return f.FS.Sub(name)
-	}
-	return f, nil
-}
-
-func (f frameHoldFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || name != log.Name(1) {
-		return file, err
-	}
-	return frameHoldFile{File: file, name: name, h: f.h}, nil
-}
-
-type frameHoldFile struct {
-	xfs.File
-	name string
-	h    *frameHold
-}
-
-func (f frameHoldFile) WriteAt(p []byte, off int64) (int, error) {
-	if f.h.armed.Load() {
-		if !f.h.framed {
-			f.h.framed, f.h.name, f.h.off, f.h.size = true, f.name, off, int64(len(p))
+// writeAt is the rule of the writes to log 1.
+func (h *frameHold) writeAt(c *Call, next func() error) error {
+	if h.armed.Load() {
+		if !h.framed {
+			h.framed, h.name, h.off, h.size = true, c.Path, c.Offset, int64(len(c.Data))
 		} else {
-			f.h.armed.Store(false)
-			close(f.h.held)
-			<-f.h.release
+			h.armed.Store(false)
+			close(h.held)
+			<-h.release
 		}
 	}
-	return f.File.WriteAt(p, off)
+	return next()
 }
 
 const coverSpare cesium.ChannelKey = 3
@@ -114,14 +88,16 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			h    *frameHold
 			db   *cesium.DB
 		)
-		BeforeEach(func() {
-			DeferCleanup(func() { disk, h, db = nil, nil, nil })
-		})
 		BeforeEach(func(ctx SpecContext) {
+			DeferCleanup(func() { disk, h, db = nil, nil, nil })
 			disk = MustSucceed(fault.New(fault.Config{}))
 			h = newFrameHold()
 			var closeDB func()
-			db, closeDB = breakOpen(ctx, frameHoldFS{FS: disk, h: h})
+			held := Intercept(disk)
+			held.Add(func(c *Call) bool {
+				return c.Op == OpWriteAt && c.Path == log.Name(1)
+			}, h.writeAt)
+			db, closeDB = breakOpen(ctx, held)
 			DeferCleanup(func() {
 				h.let()
 				closeDB()

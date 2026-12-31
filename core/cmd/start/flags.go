@@ -22,7 +22,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/telem"
 )
+
+// DefaultUsername is the username of the root user when no setting gives another.
+const DefaultUsername = "synnax"
 
 // Flag names used for starting a Synnax Core.
 const (
@@ -38,10 +43,11 @@ const (
 	FlagSessionIdleTimeout  = "session-idle-timeout"
 	FlagIdempotencyTTL      = "idempotency-ttl"
 	FlagKeyMaxLifetime      = "api-key-max-lifetime"
+	FlagHSTSMaxAge          = "hsts-max-age"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
 	// providers, each with a name, issuer, client-id, optional client-secret, optional
-	// user-creation-disabled, and optional pictures-disabled.
+	// user-creation-enabled, and optional pictures-disabled.
 	FlagOIDCProviders = "oidc-providers"
 	// FlagConfigVersion is read from the config file only. It is the format of a
 	// service config file. A file with no version comes from an install that wrote
@@ -57,12 +63,22 @@ const (
 	FlagStopOnStdinClose             = "stop-on-stdin-close"
 	FlagSecretsKey                   = "secrets-key"
 	FlagSecretsKeyFile               = "secrets-key-file"
+	FlagResetSecretsKey              = "reset-secrets-key"
 	FlagSecretsDir                   = "secrets-dir"
 	FlagNoUpdateBackup               = "no-update-backup"
 	FlagCheckReads                   = "check-reads"
+	FlagDiskReserve                  = "disk-reserve"
+	FlagNoCompression                = "no-compression"
+	FlagBackgroundDiskRate           = "background-disk-rate"
+	FlagProfilerPort                 = "profiler-port"
 )
 
-const defaultStreamPartSize = 1 << 20
+const (
+	defaultStreamPartSize = 1 << 20
+	// defaultDiskReserve is the default of storage.LayerConfig.DiskReserve on a disk of
+	// 20 GB or more, in megabytes. It is for the help text only.
+	defaultDiskReserve = 1000
+)
 
 // ServiceConfigVersion is the FlagConfigVersion that synnax service install writes.
 const ServiceConfigVersion = 2
@@ -91,7 +107,7 @@ func AddFlags(cmd *cobra.Command) {
 		FlagInsecure,
 		"i",
 		false,
-		"Disable encryption, authentication, and authorization",
+		"Turn off TLS. Users still log in. Do not use it in production",
 	)
 	cmd.Flags().Bool(
 		FlagFIPS,
@@ -105,13 +121,13 @@ func AddFlags(cmd *cobra.Command) {
 			"(ML-KEM groups only), or cnsa2 (ML-KEM-1024 groups and "+
 			"TLS_AES_256_GCM_SHA384 only)",
 	)
-	cmd.Flags().String(FlagUsername, "synnax", "Username for the admin user")
+	cmd.Flags().String(FlagUsername, DefaultUsername, "Username for the admin user")
 	cmd.Flags().String(
 		FlagPassword,
 		"",
-		"Password for the admin user. Without it, a new Core writes a random "+
-			"password to "+rootPasswordFilename+" in the data directory, or prints "+
-			"it to standard error with --mem",
+		"Password for the admin user, with 15 to 256 characters. Without it, a "+
+			"new Core writes a random password to "+RootPasswordFilename+" in the "+
+			"data directory, or prints it to standard error with --mem",
 	)
 	cmd.Flags().Bool(
 		cert.FlagAutoCert,
@@ -131,6 +147,34 @@ func AddFlags(cmd *cobra.Command) {
 		"Check each block of stored samples that a read reads against its checksum, "+
 			"and fail the read of a damaged block. Without it, a read of a damaged "+
 			"block returns wrong data with no error",
+	)
+	cmd.Flags().Int64(
+		FlagDiskReserve,
+		defaultDiskReserve,
+		"Free disk space in megabytes at which the Core stops saving telemetry. Live "+
+			"values and control go on, and saving starts again once the disk has room. "+
+			"Zero never stops it and never warns. The default on a disk under 20 GB is "+
+			"5 % of the disk",
+	)
+	cmd.Flags().Bool(
+		FlagNoCompression,
+		false,
+		"Leave new telemetry uncompressed on the disk. Compressed telemetry still "+
+			"reads. A later start without the flag compresses what this one left. When "+
+			"very much telemetry waits, some of it stays uncompressed for good",
+	)
+	cmd.Flags().Int64(
+		FlagBackgroundDiskRate,
+		int64(storage.DefaultBackgroundDiskRate/telem.Megabyte),
+		"Most megabytes a second that the background work on stored telemetry reads: "+
+			"the compression, and the copies that free the space of deleted "+
+			"telemetry. It writes no more than it reads",
+	)
+	cmd.Flags().Uint16(
+		FlagProfilerPort,
+		0,
+		"Port on 127.0.0.1 that serves Go profiles to programs on this computer, "+
+			"with no login. Zero serves none",
 	)
 	cmd.Flags().Bool(
 		FlagStopOnStdinClose,
@@ -155,6 +199,14 @@ func AddFlags(cmd *cobra.Command) {
 		FlagKeyMaxLifetime,
 		0,
 		"Longest lifetime of a new API key. Zero means no limit",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
+		FlagHSTSMaxAge,
+		0,
+		"Tell browsers to refuse a connection to the host of the Core without TLS, or "+
+			"with a certificate they do not trust, for this long. Zero tells them "+
+			"nothing. A lost or replaced certificate can then lock users out",
 	)
 	cmd.Flags().StringSlice(
 		FlagAuthMethods,
@@ -215,6 +267,11 @@ func AddFlags(cmd *cobra.Command) {
 		FlagSecretsKeyFile,
 		"",
 		"File that holds the base64 key that encrypts stored secrets. Defaults to secrets.key in the data directory",
+	)
+	cmd.Flags().Bool(
+		FlagResetSecretsKey,
+		false,
+		"Start with the given secrets key when it cannot decrypt the stored secrets and passwords, for a lost key. Clears the value of each stored secret and the password of each user, then sets the root password from the start settings, or generates one when they have none",
 	)
 	cmd.Flags().String(
 		FlagSecretsDir,

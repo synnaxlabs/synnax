@@ -9,20 +9,25 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type bounds, location, type notation, type text } from "@synnaxlabs/x";
+import { type bounds, location, type notation } from "@synnaxlabs/x";
 import { useNodesStore } from "@xyflow/react";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
 import { Lens } from "@/schematic/lens";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { telem } from "@/telem/aether";
+import { Text as PText } from "@/text";
+import type { text } from "@/text/aether";
+import { Readout as BaseReadout } from "@/vis/readout";
 import { Value } from "@/vis/value";
 
-// The level that a new readout stores.
-const LEVEL: text.Level = "h4";
+const NUMBER_LOOK: text.Look = { size: 16, weight: 400 };
+const NAME_LOOK: text.Look = { size: 16, weight: 500 };
 
 interface NumberProps {
   /** The channel that the readout shows as a number when it has no name to show. */
@@ -73,43 +78,52 @@ const Number = ({
     `${layout} ${slot}`,
   );
   const faded = Lens.useFaded(nodeKey);
-  const { width, groupWidth } = Value.use({
+  const { unit } = BaseReadout.useUnit(channel, units);
+  const {
+    width,
+    groupWidth,
+    units: shown = unit,
+  } = Value.use({
     faded,
     aetherKey: `${nodeKey}-readout`,
-    level: LEVEL,
+    look: NUMBER_LOOK,
     box,
     // A number with no names has units beside it. Another takes the place of a name.
-    group: names == null ? { units, range } : undefined,
+    group: names == null ? { units: unit, range } : undefined,
     location: location.CENTER,
-    telem: Value.stringSource({ channel, precision, notation }),
+    telem: telem.streamChannelValue({ channel, units }),
     precision,
     notation,
     minWidth: 0,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: BaseReadout.PLACEHOLDER,
   });
+  // The canvas measures the default width after the box mounts.
+  Keepout.useRefit(nodeKey, groupWidth == null ? null : true);
   return (
     <Primitive.Box
       {...rest}
       ref={ref}
-      level={LEVEL}
+      look={NAME_LOOK}
       width={width}
       minWidth={groupWidth}
-      units={units}
+      units={names == null ? shown : undefined}
       names={names}
     />
   );
 };
 
 const Internal = ({ name, className, ...rest }: InternalProps): ReactElement => {
+  Keepout.useRefit(rest.nodeKey, rest.names?.join("\n"));
+  const pageProps = PText.usePageProps(NAME_LOOK);
   const cls = CSS.cls(CSS.BE("symbol", "readout"), className);
   if (name == null) return <Number {...rest} className={cls} />;
   const { nodeKey, channel, units, range, precision, notation, layout, ...box } = rest;
   return (
-    <Primitive.Box {...box} className={cls} level={LEVEL}>
+    <Primitive.Box {...box} className={cls} look={NAME_LOOK}>
       {name.length === 0 ? (
-        <Primitive.Placeholder level={LEVEL} />
+        <BaseReadout.Placeholder look={NAME_LOOK} />
       ) : (
-        <Text.Text level={LEVEL} variant="numeric">
+        <Text.Text {...pageProps} variant="numeric">
           {name}
         </Text.Text>
       )}

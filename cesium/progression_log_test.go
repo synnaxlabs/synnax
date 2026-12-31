@@ -15,13 +15,12 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
-	"strings"
-	"sync"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -37,8 +36,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 		checked   bool
 		db        *cesium.DB
 		stop      func()
-		errsMu    sync.Mutex
-		errs      []error
+		errs      *errorLog
 		idx, data cesium.ChannelKey
 	)
 	BeforeEach(func() {
@@ -49,12 +47,8 @@ var _ = Describe("Progressions on the pointer log", func() {
 		opts := []cesium.Option{
 			cesium.WithFS(fs),
 			heldIdentity(fs),
-			cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
-			cesium.WithErrorHandler(func(err error) {
-				errsMu.Lock()
-				defer errsMu.Unlock()
-				errs = append(errs, err)
-			}),
+			cesium.WithGCConfig(rewrite.GCConfig{Rate: rate}),
+			errs.handler(),
 		}
 		if checked {
 			opts = append(opts, cesium.WithReadsChecked())
@@ -68,13 +62,8 @@ var _ = Describe("Progressions on the pointer log", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 	}
-	reported := func() []error {
-		errsMu.Lock()
-		defer errsMu.Unlock()
-		return slices.Clone(errs)
-	}
 	BeforeEach(func() {
-		mem, rate, checked, errs = xfs.NewMem(), 1<<30, false, nil
+		mem, rate, checked, errs = xfs.NewMem(), 1<<30, false, &errorLog{}
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		fs = countFS{
 			FS:      mem,
@@ -88,15 +77,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 	})
 	// files returns the sizes of the segment files of key.
 	files := func(key cesium.ChannelKey) func() []int64 {
-		return func() []int64 {
-			var out []int64
-			for _, e := range MustSucceed(mem.List(strconv.FormatUint(uint64(key), 10))) {
-				if strings.HasSuffix(e.Name(), ".seg") {
-					out = append(out, e.Size())
-				}
-			}
-			return out
-		}
+		return func() []int64 { return segmentSizes(mem, key) }
 	}
 	// fill writes stamps to the clock and their positions to data, per stamps a write,
 	// and leaves the segments open.
@@ -132,24 +113,16 @@ var _ = Describe("Progressions on the pointer log", func() {
 		GinkgoHelper()
 		keys := []cesium.ChannelKey{idx, data}
 		last := stamps[len(stamps)-1] + (1<<22)*telem.SecondTS
-		w := MustSucceed(db.OpenWriter(
-			ctx,
-			cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    last,
-				Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
-			},
-		))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			keys,
-			[]telem.Series{
-				telem.NewSeries([]telem.TimeStamp{last}),
-				telem.NewSeries([]int64{-1}),
-			},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx, db, idx, last, testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			telem.MultiFrame(
+				keys,
+				[]telem.Series{
+					telem.NewSeries([]telem.TimeStamp{last}),
+					telem.NewSeries([]int64{-1}),
+				},
+			),
+		)).To(Succeed())
 	}
 	// write writes stamps as fill does, and seals their segments.
 	write := func(ctx context.Context, stamps []telem.TimeStamp, per int) {
@@ -200,8 +173,8 @@ var _ = Describe("Progressions on the pointer log", func() {
 		}
 		return out
 	}
-	// irregular returns 40,000 stamps at random gaps of up to 1 ms, which do not
-	// encode.
+	// irregular returns 40,000 stamps at random gaps of up to 1 ms, which progressions
+	// do not halve.
 	irregular := func() []telem.TimeStamp {
 		r := rand.New(rand.NewPCG(3, 4))
 		out := make([]telem.TimeStamp, 40_000)
@@ -255,7 +228,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 				reopen(ctx)
 				_, v, _ = read(ctx, stamps[20_000].Range(stamps[20_100]))
 				Expect(v).To(Equal(want))
-				Expect(reported()).To(BeEmpty())
+				Expect(errs.sent()).To(BeEmpty())
 			})
 
 			It("Should encode a clock with a dead middle range, and read it as before",
@@ -283,7 +256,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 					_, v, _ = read(ctx, stamps[9_990].Range(stamps[30_010]))
 					Expect(v).To(HaveLen(20))
 					Expect(v[10]).To(BeEquivalentTo(30_000))
-					Expect(reported()).To(BeEmpty())
+					Expect(errs.sent()).To(BeEmpty())
 				})
 
 			It(
@@ -311,91 +284,49 @@ var _ = Describe("Progressions on the pointer log", func() {
 					Eventually(files(idx)).Should(Equal([]int64{8}))
 					_, v, _ = read(ctx, telem.TimeRangeMax)
 					Expect(v).To(Equal([]int64{-1}))
-					Expect(reported()).To(BeEmpty())
+					Expect(errs.sent()).To(BeEmpty())
 				},
 			)
 		})
 	}
 
-	It("Should keep an irregular clock at version 1, and read it no more after a "+
-		"reopen", func(ctx SpecContext) {
+	DescribeTable("Should pack an irregular clock, and read, search, and cut it as "+
+		"version 1 did", func(ctx SpecContext, readsChecked bool) {
 		stamps := irregular()
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		rate, checked = 1, readsChecked
+		open(ctx)
 		write(ctx, stamps, 1_000)
-		// The pass at open tries the sealed clock before the pass of the delete, which
-		// pads the 20,000 live samples of data to 3 blocks.
+		mid := stamps[1_000].Range(stamps[30_000])
+		s1, v1, a1 := read(ctx, telem.TimeRangeMax)
+		s2, v2, a2 := read(ctx, mid)
+		Expect(files(idx)()).To(ContainElements(int64(320_016), int64(8)))
+		rate = 1 << 30
 		reopen(ctx)
-		deleteData(ctx, stamps[0].Range(stamps[20_000]))
-		Eventually(files(data)).Should(ContainElement(int64(196_620)))
-		before := files(idx)()
-		Expect(before).To(ConsistOf(int64(320_016), int64(8)), "the try left no file")
-		reopen(ctx)
-		// The delete searches the clock, so the count starts after it. The pass of the
-		// delete then pads the 1,000 live samples of data to one block.
-		deleteData(ctx, stamps[20_000].Range(stamps[39_000]))
-		fs.reads.Store(0)
-		Eventually(files(data)).Should(ContainElement(int64(65_540)))
-		Expect(fs.reads.Load()).To(BeZero())
-		Expect(files(idx)()).To(Equal(before))
-		Expect(reported()).To(BeEmpty())
-	})
-
-	// writeHalf writes the stamps of irregular, deletes the middle half of them from
-	// both channels, and seals their segments. It returns the stamps. The delete comes
-	// before the seal, so no try sees the whole clock.
-	writeHalf := func(ctx context.Context) []telem.TimeStamp {
-		GinkgoHelper()
-		stamps := irregular()
-		fill(ctx, stamps, 1_000)
+		// The gaps take 20 bits each, so the 320,000 bytes of stamps fit in 2 blocks.
+		Eventually(files(idx)).Should(ConsistOf(int64(131_080), int64(8)))
+		for range 2 {
+			s, v, a := read(ctx, telem.TimeRangeMax)
+			Expect(s).To(Equal(s1))
+			Expect(v).To(Equal(v1))
+			Expect(a).To(Equal(a1))
+			s, v, a = read(ctx, mid)
+			Expect(s).To(Equal(s2))
+			Expect(v).To(Equal(v2))
+			Expect(a).To(Equal(a2))
+			reopen(ctx)
+		}
 		dead := stamps[10_000].Range(stamps[30_000])
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, nil, dead)).
 			To(Succeed())
-		seal(ctx, stamps)
-		return stamps
-	}
-
-	It("Should free the dead half of an irregular clock with a version 1 copy", func(
-		ctx SpecContext,
-	) {
-		writeHalf(ctx)
-		s1, v1, a1 := read(ctx, telem.TimeRangeMax)
-		Expect(v1).To(HaveLen(20_000 + 1))
-		Eventually(files(idx)).Should(ConsistOf(int64(196_620), int64(8)),
-			"20,000 live stamps padded to 3 blocks")
-		s, v, a := read(ctx, telem.TimeRangeMax)
-		Expect(s).To(Equal(s1))
-		Expect(v).To(Equal(v1))
-		Expect(a).To(Equal(a1))
-		reopen(ctx)
-		s, v, a = read(ctx, telem.TimeRangeMax)
-		Expect(s).To(Equal(s1))
-		Expect(v).To(Equal(v1))
-		Expect(a).To(Equal(a1))
-		Expect(reported()).To(BeEmpty())
-	})
-
-	It(
-		"Should try the version 1 copy of an irregular clock once, and never again",
-		func(
-			ctx SpecContext,
-		) {
-			stamps := writeHalf(ctx)
-			kept := ConsistOf(int64(196_620), int64(8))
-			Eventually(files(idx)).Should(kept)
-			// The signal of a small delete starts a pass that tries the copy. The
-			// writers created 2 files, and the compactor a try, the copy, and a try of
-			// the copy.
-			deleteData(ctx, stamps[0].Range(stamps[10]))
-			Eventually(fs.creates.Load).Should(BeEquivalentTo(5))
-			Eventually(files(idx)).Should(kept, "the last try left no file")
-			reopen(ctx)
-			// The second pass starts after the first one ends, with any try in it.
-			deleteData(ctx, stamps[10].Range(stamps[5_000]))
-			Eventually(files(data)).Should(ContainElement(int64(131_080)))
-			deleteData(ctx, stamps[5_000].Range(stamps[39_000]))
-			Eventually(files(data)).Should(ContainElement(int64(65_540)))
-			Expect(fs.creates.Load()).To(BeEquivalentTo(5))
-			Expect(files(idx)()).To(kept)
-			Expect(reported()).To(BeEmpty())
-		},
+		Eventually(files(idx)).Should(ConsistOf(int64(65_540), int64(8)))
+		s, v, _ := read(ctx, telem.TimeRangeMax)
+		Expect(s).To(Equal(slices.Delete(slices.Clone(s1), 10_000, 30_000)))
+		Expect(v).To(Equal(slices.Delete(slices.Clone(v1), 10_000, 30_000)))
+		Expect(errs.sent()).To(BeEmpty())
+	},
+		Entry("with reads not checked", false),
+		Entry("with reads checked", true),
 	)
 })

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { mqtt, type Synnax, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -29,6 +29,7 @@ import {
   awaitTextEditingElement,
   commitTextEdit,
   findDialogTriggerByText,
+  getInputItem,
   getLabeledInput,
   pickOption,
 } from "@/testutil";
@@ -45,7 +46,9 @@ const ZERO_DRAFT: task.New<MQTT.Task.EdgeSchemas> = {
 };
 
 const createDraft = async (client: Synnax, config: mqtt.EdgeConfig) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.EDGE_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.EDGE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const createTag = (
   key: string,
@@ -55,6 +58,11 @@ const createTag = (
 const commandChannelOf = ({ command }: MQTT.Task.EdgeTag): number => {
   if (command.type !== "channel") throw new Error(`command is ${command.type}`);
   return command.channel;
+};
+
+const middle = (el: HTMLElement): number => {
+  const { top, height } = el.getBoundingClientRect();
+  return top + height / 2;
 };
 
 const createDataChannel = async (dataType: string = "float64") =>
@@ -121,6 +129,9 @@ describe("MQTT Edge form", () => {
     await screen.findByLabelText(/^Group/);
     expect(screen.getByLabelText(/^Edge node/)).toBeTruthy();
     expect(getLabeledInput("Authority").value).toBe("0");
+    within(getInputItem("Authority")).getByText(
+      "The control authority of the writes that commands make",
+    );
     expect(screen.getByRole("button", { name: "Auto start" })).toBeTruthy();
   });
 
@@ -204,6 +215,32 @@ describe("MQTT Edge form", () => {
       ]),
     );
     expect(await client.channels.retrieve({ name: [cmdName] })).toEqual([]);
+  });
+
+  it("should take the commands of a tag from the channel that the user picks", async () => {
+    const ch = await createDataChannel();
+    const cmd = await newStoredChannel(client);
+    const { draft } = await renderEdge([
+      createTag("t1", {
+        name: "setpoint",
+        channel: ch.key,
+        command: { type: "create", name: "setpoint_cmd" },
+      }),
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
+    await pickOption(cmd.name, "Search channels...");
+    await waitFor(async () =>
+      expect(await retrieveTags(draft.key)).toMatchObject([
+        { channel: ch.key, command: { type: "channel", channel: cmd.key } },
+      ]),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Create channel/ }));
+    await waitFor(async () =>
+      expect(await retrieveTags(draft.key)).toMatchObject([
+        { channel: ch.key, command: { type: "create", name: "setpoint_cmd" } },
+      ]),
+    );
   });
 
   it("should mark a new command channel, unless its tag is disabled", async () => {
@@ -311,6 +348,24 @@ describe("MQTT Edge form", () => {
   });
 
   describe("deploying against a live Core", () => {
+    it("should keep the controls of a tag on the line of its name when it needs one", async () => {
+      const ch = await createDataChannel();
+      const { container } = await renderEdge([createTag("t1", { channel: ch.key })]);
+      const name = await screen.findByLabelText("Tag name");
+      const controls = [
+        await findDialogTriggerByText(ch.name),
+        await findDialogTriggerByText("Double"),
+        screen.getByText("No command channel"),
+        screen.getByLabelText("Enabled"),
+      ];
+      const offsets = (): number[] => controls.map((c) => middle(c) - middle(name));
+      const before = offsets();
+      before.forEach((offset) => expect(Math.abs(offset)).toBeLessThan(1));
+      await clickDeploy(container);
+      await screen.findByText("Name is required");
+      expect(offsets()).toEqual(before);
+    });
+
     it("should put the deploy errors on the fields they belong to", async () => {
       const dev = await createBroker(client);
       const config = { ...createEdgeConfig(dev.key, [createTag("t1")]), group: "a/b" };
@@ -376,7 +431,6 @@ describe("MQTT Edge form", () => {
       );
       expect(cmd.name).toBe(cmdName);
       expect(cmd.dataType.toString()).toBe("float32");
-      expect(cmd.index).toBe(0);
     });
 
     it("should create a virtual command channel for a string tag", async () => {

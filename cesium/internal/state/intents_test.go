@@ -72,7 +72,7 @@ var _ = Describe("A delete of BeginIntents", func() {
 	It("Should log nothing and return ErrStale when a delete on the clock began "+
 		"since the begin, and log once it begins again", func() {
 		d := MustSucceed(s.BeginIntents([]uint32{6}, []uint32{5}))
-		other := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, 100, 5))
+		other := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 0, 100, 5))
 		Expect(returned(d)).To(SatisfyAll(
 			MatchError(state.ErrStale),
 			MatchError(ContainSubstring("delete in flight on a clock")),

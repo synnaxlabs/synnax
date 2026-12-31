@@ -145,6 +145,9 @@ type ScanTaskConfig[K gorp.Key, R Resource[K], P Pointer[K, R], D any] struct {
 	//
 	// [REQUIRED]
 	Resources Resources[K, R, P, D]
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// ReachableMessage is the status message of a resource that passes its check.
 	//
@@ -401,7 +404,7 @@ func (t *resourceScan[K, R, P, D]) check(ctx context.Context, resources []R) []h
 				results[i] = health{
 					variant:     status.VariantWarning,
 					message:     t.cfg.UnreachableMessage,
-					description: err.Error(),
+					description: task.ErrorText(err),
 				}
 				return
 			}

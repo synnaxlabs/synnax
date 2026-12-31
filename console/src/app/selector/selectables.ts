@@ -24,8 +24,16 @@ export const VIS_SELECTABLES: Selector.Selectable[] = [
   ...Video.SELECTABLES,
 ];
 
+const VIS_SECTION: Selector.Section = {
+  key: "visualization",
+  selectables: VIS_SELECTABLES,
+};
+
+/** The one section of the picker that offers only visualizations. */
+export const VIS_SECTIONS: Selector.Section[] = [VIS_SECTION];
+
 export const SECTIONS: Selector.Section[] = [
-  { key: "visualization", title: "Visualization", selectables: VIS_SELECTABLES },
+  { ...VIS_SECTION, title: "Visualization" },
   { key: "automation", title: "Automation", selectables: Arc.SELECTABLES },
   { ...Task.SECTION, title: "Tasks" },
 ];

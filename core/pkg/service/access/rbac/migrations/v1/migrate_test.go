@@ -58,13 +58,13 @@ var _ = Describe("User role migration", func() {
 	}
 	createRole := func(ctx SpecContext, key role.Key, grants ...policy.Policy) role.Key {
 		GinkgoHelper()
-		r := role.Role{Key: key, Name: "role"}
+		r := role.Role{Key: key, Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return roles.NewWriter(tx, false).Create(ctx, &r)
 		})).To(Succeed())
 		for _, p := range grants {
 			p.Role = r.Key
-			p.Name = "policy"
+			p.Name = uuid.New().String()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return policies.NewWriter(tx, false).Create(ctx, &p)
 			})).To(Succeed())

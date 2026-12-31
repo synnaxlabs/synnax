@@ -60,6 +60,7 @@ var _ = Describe("Provider pictures", func() {
 			NewUserRole: viewer.Key,
 			Providers: []oidc.Provider{{
 				Name: "idp", Issuer: idp.Issuer(), ClientID: testutil.ClientID,
+				UserCreationEnabled: true,
 			}},
 			CopyPicture: svc.CopyPicture,
 		}))
@@ -116,7 +117,7 @@ var _ = Describe("Provider pictures", func() {
 		avatars := retrieve(ctx, db, svc, subject)
 		Expect(avatars).To(HaveLen(1))
 		v, ok := avatars[0].Variant.(avatar.ProviderAvatar)
-		return MustBeOk(v, ok)
+		return MustBeOK(v, ok)
 	}
 	write := func(ctx context.Context, f func(avatar.Writer) error) {
 		GinkgoHelper()

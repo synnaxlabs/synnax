@@ -11,10 +11,10 @@ package cesium_test
 
 import (
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -33,8 +33,7 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 		DescribeTable("Should cut only the data key at a take over and keep the clock",
 			func(ctx SpecContext, first telem.TimeStamp, n int, shared bool) {
 				var (
-					mu   sync.Mutex
-					errs []error
+					errs errorLog
 					fs   = xfs.NewMem()
 				)
 				db := MustOpenContext(cesium.Open(
@@ -42,28 +41,12 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 					"",
 					cesium.WithFS(fs),
 					cesium.WithLogFileSize(minLogFileSize),
-					cesium.WithErrorHandler(func(err error) {
-						mu.Lock()
-						errs = append(errs, err)
-						mu.Unlock()
-					}),
+					errs.handler(),
 				))
 				StartRun(db.Run)
-				sent := func() []error {
-					mu.Lock()
-					defer mu.Unlock()
-					return slices.Clone(errs)
-				}
 				idx, data := GenerateChannelKey(), GenerateChannelKey()
 				keys := []cesium.ChannelKey{idx, data}
-				types := testutil.Types(
-					testutil.Channel{
-						Key:      idx,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-				)
+				types := testutil.Types(withIndex(idx, data, telem.Int64T)...)
 				open := func(start telem.TimeStamp) *cesium.Writer {
 					GinkgoHelper()
 					return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -119,25 +102,22 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 					MustSucceed2(w.Commit(ctx, nil))
 					Expect(w.Close(ctx)).To(Succeed())
 				}
-				dir := MustSucceed(fs.Sub(strconv.Itoa(int(data))))
-				var names []string
-				for _, info := range MustSucceed(dir.List("")) {
-					if strings.HasSuffix(info.Name(), ".seg") {
-						names = append(names, info.Name())
-					}
-				}
-				Expect(names).To(HaveLen(1))
-				f := MustSucceed(dir.Open(names[0], os.O_RDWR))
+				name := segmentFile(fs, data)
+				f := MustSucceed(fs.Open(name, os.O_RDWR))
 				last := MustSucceed(f.Stat()).Size() - 1
 				Expect(f.Truncate(last)).To(Succeed())
 				Expect(f.Close()).To(Succeed())
 				w = open(30)
-				reports := sent()
+				reports := errs.sent()
 				Expect(reports).To(HaveLen(1))
 				Expect(reports[0]).To(MatchError(place.ErrCorrupt))
 				msg := reports[0].Error()
 				id := MustSucceed(
-					strconv.ParseUint(strings.TrimSuffix(names[0], ".seg"), 16, 64),
+					strconv.ParseUint(
+						strings.TrimSuffix(path.Base(name), ".seg"),
+						16,
+						64,
+					),
 				)
 				Expect(msg).To(ContainSubstring(
 					"sealed segment %d of channel %d, whose tail fails its check",

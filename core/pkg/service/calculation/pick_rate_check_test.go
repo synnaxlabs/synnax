@@ -15,14 +15,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -41,17 +38,14 @@ var _ = Describe("Pick rate checks", func() {
 		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channels,
-			Framer:  node.Framer,
 		}))
-		upgrade = openPickUpgrade(ctx, node.DB, channels, statuses, svc)
+		upgrade = openPickUpgrade(ctx, node, channels, statuses, svc)
 	})
 
 	start := 10 * telem.SecondTS
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 	// stored creates a channel whose index holds, in one stretch, a stamp at start and
@@ -65,31 +59,24 @@ var _ = Describe("Pick rate checks", func() {
 		index := createChannel(ctx, channel.Channel{
 			Name:     name + "_time",
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		})
+		data := createChannel(ctx, channel.Channel{
+			Name:     name,
+			DataType: telem.Float32T,
+		})
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			channeltestutil.StageIndexFacts(ctx, tx, index.Key(), data.Key())
+			return nil
+		})).To(Succeed())
 		if len(intervals) > 0 {
 			stamps := make([]telem.TimeStamp, len(intervals)+1)
 			stamps[0] = start
 			for i, span := range intervals {
 				stamps[i+1] = stamps[i].Add(span)
 			}
-			w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-				Keys:           channel.Keys{index.Key()},
-				Start:          start,
-				Sync:           new(true),
-				ControlSubject: control.Subject{Name: "pick_rate_check"},
-			}))
-			Expect(w.Write(frame.NewUnary(index.Key(), telem.NewSeriesV(stamps...)))).
-				To(BeTrue())
-			_, authorized := MustSucceed2(w.Commit())
-			Expect(authorized).To(BeTrue())
-			Expect(w.Close()).To(Succeed())
+			storeV062(ctx, node.Storage.TS, index.Key(), data.Key(), stamps)
 		}
-		return createChannel(ctx, channel.Channel{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		})
+		return data
 	}
 	repeat := func(n int, span telem.TimeSpan) []telem.TimeSpan {
 		return slices.Repeat([]telem.TimeSpan{span}, n)
@@ -113,8 +100,10 @@ var _ = Describe("Pick rate checks", func() {
 		winner string,
 	) {
 		clocks := map[string]channel.Key{
-			"rated":  stored(ctx, "rated", intervals...).Index(),
-			"steady": stored(ctx, "steady", repeat(16, steadySpan)...).Index(),
+			"rated": upgrade.index(ctx, stored(ctx, "rated", intervals...)),
+			"steady": upgrade.index(
+				ctx, stored(ctx, "steady", repeat(16, steadySpan)...),
+			),
 		}
 		Expect(clockOf(ctx, "return rated + steady")).To(Equal(clocks[winner]))
 	},
@@ -164,7 +153,8 @@ var _ = Describe("Pick rate checks", func() {
 			a := stored(ctx, "a")
 			b := stored(ctx, "b")
 			Expect(b.Key()).To(BeNumerically(">", a.Key()))
-			Expect(clockOf(ctx, "return b + a")).To(Equal(b.Index()))
+			clock := upgrade.index(ctx, b)
+			Expect(clockOf(ctx, "return b + a")).To(Equal(clock))
 		},
 	)
 })

@@ -34,7 +34,6 @@ const createDevice = async (identifier = ""): Promise<labjack.device.Device> => 
     serial: Math.floor(Math.random() * 400_000) * 10_000 + 2,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
     identifier,
   });
 };
@@ -78,6 +77,7 @@ describe("ADAPTER", () => {
   });
 
   it("should save the name and identifier and keep the ports", async () => {
+    const name = uniqueName("Bench T7");
     const dev = await createDevice();
     let save: ReturnType<typeof LabJack.Device.ADAPTER.useSave> | undefined;
     const Save = () => {
@@ -86,17 +86,17 @@ describe("ADAPTER", () => {
     };
     await renderMenuItem(<Save />, { client });
     await act(async () => {
-      await save?.updateAsync({ key: dev.key, name: "Bench T7", identifier: "bench" });
+      await save?.updateAsync({ key: dev.key, name, identifier: "bench" });
     });
     await waitFor(async () => {
       const got = await client.labjack.devices.retrieve({ key: dev.key });
-      expect(got.name).toBe("Bench T7");
+      expect(got.name).toBe(name);
       expect(got.identifier).toBe("bench");
-      expect(got.ports).toEqual(dev.ports);
+      expect(got.connection).toBe(dev.connection);
     });
   });
 
-  it("should change the identifier and keep the name and ports", async () => {
+  it("should change the identifier and keep the name and connection", async () => {
     const dev = await createDevice("dev1");
     let change:
       ReturnType<typeof LabJack.Device.ADAPTER.useChangeIdentifier> | undefined;
@@ -112,7 +112,7 @@ describe("ADAPTER", () => {
       const got = await client.labjack.devices.retrieve({ key: dev.key });
       expect(got.identifier).toBe("dev2");
       expect(got.name).toBe(dev.name);
-      expect(got.ports).toEqual(dev.ports);
+      expect(got.connection).toBe(dev.connection);
     });
   });
 });

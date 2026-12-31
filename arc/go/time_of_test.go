@@ -22,8 +22,8 @@ import (
 )
 
 var _ = Describe("time.of", func() {
-	// trig (100) has no index, pressure (200) is on index 201, virtual (400) has no
-	// index, and stamp_out (300) takes stamps.
+	// trig (100) and virtual (400) have no clock, pressure (200) is on clock 201, and
+	// stamp_out (300) takes stamps.
 	syms := channelSymbols(map[string]channelDef{
 		"trig":           {types.U8(), 100},
 		"pressure":       {types.F32(), 200},
@@ -33,8 +33,8 @@ var _ = Describe("time.of", func() {
 	})
 	digests := []channels.Digest{
 		{Key: 100, DataType: telem.Uint8T, Virtual: true},
-		{Key: 200, DataType: telem.Float32T, Index: 201},
-		{Key: 201, DataType: telem.TimestampT, Index: 201},
+		{Key: 200, DataType: telem.Float32T},
+		{Key: 201, DataType: telem.TimestampT},
 		{Key: 300, DataType: telem.TimestampT, Virtual: true},
 		{Key: 400, DataType: telem.Float32T, Virtual: true},
 	}
@@ -46,7 +46,7 @@ var _ = Describe("time.of", func() {
 		return arc.CompileText(ctx, arc.Text{Raw: source}, root)
 	}
 
-	It("Should fail on a local with a type error that names a channel", func(
+	It("Should fail on a local that is not a channel", func(
 		ctx SpecContext,
 	) {
 		Expect(compile(ctx, `
@@ -55,9 +55,10 @@ var _ = Describe("time.of", func() {
 			x := 1.0
 			return time.of(x)
 		}
-		trig -> stamp() -> stamp_out`)).Error().To(MatchError(
-			ContainSubstring("expected a channel, got f64"),
-		))
+		trig -> stamp() -> stamp_out`)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring("argument for parameter 'channel'"),
+			ContainSubstring("must be a channel"),
+		)))
 	})
 
 	It("Should record the read of the channel of a call", func(ctx SpecContext) {
@@ -67,7 +68,7 @@ var _ = Describe("time.of", func() {
 			return time.of(pressure)
 		}
 		trig -> stamp() -> stamp_out`))
-		fn := MustBeOk(prog.Functions.Find("stamp"))
+		fn := MustBeOK(prog.Functions.Find("stamp"))
 		Expect(fn.Channels.Read).To(HaveKey(uint32(200)))
 	})
 

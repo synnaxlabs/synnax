@@ -110,8 +110,8 @@ resource "aws_iam_role_policy_attachment" "ssm" {
 
 data "aws_caller_identity" "current" {}
 
-# Agents run pull request content, so they must not read the fleet controller's
-# secrets under /runners.
+# Agents run pull request content, and no seat needs a parameter, so this keeps every
+# parameter out of reach.
 resource "aws_iam_role_policy" "deny_runner_secrets" {
   name = "DenyRunnerSecrets"
   role = aws_iam_role.runner.id
@@ -126,10 +126,7 @@ resource "aws_iam_role_policy" "deny_runner_secrets" {
         "ssm:GetParametersByPath",
         "ssm:GetParameterHistory",
       ]
-      Resource = [
-        "arn:aws:ssm:*:${local.account}:parameter/runners",
-        "arn:aws:ssm:*:${local.account}:parameter/runners/*",
-      ]
+      Resource = "*"
     }]
   })
 }

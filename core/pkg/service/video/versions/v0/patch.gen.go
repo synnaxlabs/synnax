@@ -16,10 +16,14 @@ import "github.com/synnaxlabs/x/patch"
 // Patch applies the path action at c, which is not done, to the value.
 func (vv *Video) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&vv.Handle, c.Next())
 	case "name":
 		return patch.Value(&vv.Name, c.Next())
 	case "channel":
 		return patch.OptionalValue(&vv.Channel, c.Next())
+	case "range":
+		return patch.OptionalValue(&vv.Range, c.Next())
 	case "group":
 		return patch.OptionalValue(&vv.Group, c.Next())
 	case "project":

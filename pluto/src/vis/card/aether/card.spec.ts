@@ -100,6 +100,45 @@ describe("card", () => {
       expect(box.top(boxes[0])).toEqual(box.top(bound));
     });
 
+    it("should leave the offset between the position and a card to its left", () => {
+      const boxes = list({
+        length: 1,
+        position: xy.construct(200, 100),
+        root: location.TOP_RIGHT,
+        itemHeight: 10,
+        width: 50,
+        offset: xy.construct(4),
+        padding: xy.construct(3),
+      });
+      expect(box.right(boxes[0]) + 3).toEqual(200 - 4);
+    });
+
+    it("should leave the offset between the position and a card above it", () => {
+      const boxes = list({
+        length: 2,
+        position: xy.construct(200, 100),
+        root: location.TOP_LEFT,
+        itemHeight: 10,
+        width: 50,
+        offset: xy.construct(4),
+        padding: xy.construct(3),
+      });
+      expect(box.bottom(boxes[1]) + 3).toEqual(100 - 4);
+    });
+
+    it("should leave the offset between the position and a card below it", () => {
+      const boxes = list({
+        length: 1,
+        position: xy.construct(200, 100),
+        root: location.BOTTOM_RIGHT,
+        itemHeight: 10,
+        width: 50,
+        offset: xy.construct(4),
+        padding: xy.construct(3),
+      });
+      expect(box.top(boxes[0]) - 3).toEqual(100 + 4);
+    });
+
     it("should not draw any item for an empty list", () => {
       expect(
         list({ length: 0, position: xy.ZERO, itemHeight: 10, width: 100 }),

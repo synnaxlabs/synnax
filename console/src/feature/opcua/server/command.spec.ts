@@ -15,11 +15,11 @@ import { ZERO_FORM_VALUES } from "@/feature/opcua/server/form";
 
 const connection = (
   clientTimeout: TimeSpan,
-  readTimeout?: TimeSpan,
+  readTimeout = new TimeSpan(ZERO_FORM_VALUES.connection.readNodeTimeout),
 ): opcua.server.Connection => ({
   ...ZERO_FORM_VALUES.connection,
   clientTimeout: Number(clientTimeout.valueOf()),
-  readNodeTimeout: readTimeout == null ? undefined : Number(readTimeout.valueOf()),
+  readNodeTimeout: Number(readTimeout.valueOf()),
 });
 
 describe("commandTimeout", () => {

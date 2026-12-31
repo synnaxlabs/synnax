@@ -8,16 +8,21 @@
 // included in the file licenses/APL.txt.
 
 import { modbus, status, type task, TimeSpan } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createListPortsReply,
+  createRunningRack,
+  createSerialScanDriver,
+  createTestClient,
+} from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { expectNarrowPort } from "@/platform/address/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
+import { openSection } from "@/testutil";
 
 const client = createTestClient();
 
@@ -49,12 +54,14 @@ describe("Modbus.Server.useConnectModal", () => {
       unitId: 7,
       bytesSwapped: true,
     },
+    requestPolicy?: modbus.server.New["requestPolicy"],
   ) => {
     const { rack, scan } = await createScanRack();
     const server = await client.modbus.servers.create({
       rack: rack.key,
       name: uniqueName("modbus_server"),
       connection,
+      requestPolicy,
     });
     return { server, scan };
   };
@@ -73,6 +80,40 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(screen.getByText("Little-endian")).toBeTruthy();
   });
 
+  it("should say what the closed sections of a server hold", async () => {
+    const { server } = await createServer(
+      {
+        transport: "tcp",
+        address: { host: "modbus-existing.local" },
+        timeout: TimeSpan.milliseconds(500),
+        retries: 0,
+      },
+      {
+        delay: TimeSpan.milliseconds(20),
+        maxReadRegisters: 50,
+        maxGap: 10,
+        writeFunction: "single",
+        maskWriteSupported: true,
+      },
+    );
+    await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByRole("button", {
+      name: "Timing 500ms timeout, 0 retries, 20ms delay 3 changed",
+    });
+    screen.getByRole("button", {
+      name: "Requests 50 registers, gaps up to 10, single writes, mask writes 4 changed",
+    });
+  });
+
+  it("should start the cursor on the name", async () => {
+    await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
+  });
+
   it("should create a server in the typed table", async () => {
     const { rack, scan } = await createScanRack();
     const { result } = await renderModalOpener(
@@ -80,7 +121,10 @@ describe("Modbus.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByPlaceholderText("localhost"), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("modbus_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "gateway.local" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("255"), "12");
@@ -91,7 +135,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(server.rack).toBe(rack.key);
     expect(server.connection).toMatchObject({
       transport: "tcp",
-      address: { host: "gateway.local", port: 502 },
+      address: { host: "gateway.local" },
       unitId: 12,
     });
   });
@@ -145,6 +189,7 @@ describe("Modbus.Server.useConnectModal", () => {
       { client },
     );
     await screen.findByDisplayValue(server.name);
+    await openSection("Timing");
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "500");
     await testAndSubmit(scan);
     expect(await result()).toBe(server.key);
@@ -165,7 +210,25 @@ describe("Modbus.Server.useConnectModal", () => {
       expect(screen.getByLabelText<HTMLInputElement>("Unit ID").value).toBe("1"),
     );
     expect(screen.getByText("Little-endian")).toBeTruthy();
-    expect(screen.queryByPlaceholderText("localhost")).toBeNull();
+    expect(screen.queryByLabelText(/^Host/)).toBeNull();
+  });
+
+  it("should fill the serial port with one that the Driver finds", async () => {
+    const rack = await createRunningRack(client, "modbus", "serial");
+    const path = "/dev/ttyUSB7";
+    const { answered } = await createSerialScanDriver(
+      client,
+      rack,
+      createListPortsReply([{ path }]),
+    );
+    await renderModalOpener(Modbus.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByText("Serial"));
+    fireEvent.click(await screen.findByRole("button", { name: "Find ports" }));
+    fireEvent.mouseDown(await screen.findByText(path));
+    expect(screen.getByLabelText<HTMLInputElement>(/^Serial port/).value).toBe(path);
+    await answered;
   });
 
   it("should show the request counters that the Driver reports", async () => {
@@ -238,14 +301,17 @@ describe("Modbus.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByPlaceholderText("localhost"), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("modbus_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "tested.local" },
     });
     const cmd = await testAndSubmit(scan);
     expect(cmd.args).toMatchObject({
       serverConnection: {
         transport: "tcp",
-        address: { host: "tested.local", port: 502 },
+        address: { host: "tested.local" },
       },
       requestPolicy: { maxReadRegisters: 125, writeFunction: "multiple" },
     });
@@ -255,7 +321,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(server.rack).toBe(rack.key);
     expect(server.connection).toMatchObject({
       transport: "tcp",
-      address: { host: "tested.local", port: 502 },
+      address: { host: "tested.local" },
     });
   });
 
@@ -268,7 +334,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "unreachable.local" },
     });
     const { answered } = await answerNextCommand(client, scan, {
@@ -282,6 +348,26 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(
       await client.modbus.servers.retrieve({ where: { name: { eq: name } } }),
     ).toEqual([]);
+  });
+
+  it("should ask for a name when a new server has none", async () => {
+    const { rack } = await createScanRack();
+    await renderModalOpener(Modbus.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const name = await screen.findByLabelText<HTMLInputElement>("Name");
+    expect(name.value).toBe("");
+    pressSubmit();
+    expect(await screen.findByText("Name is required")).toBeTruthy();
+  });
+
+  it("should mark the host and the serial port as required", async () => {
+    await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
+    const mark = (input: HTMLElement) =>
+      input.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator");
+    expect(mark(await screen.findByLabelText(/^Host/))).toBeTruthy();
+    fireEvent.click(screen.getByText("Serial"));
+    expect(mark(await screen.findByLabelText(/^Serial port/))).toBeTruthy();
   });
 
   it("should not show diagnostics for a new server", async () => {
@@ -324,7 +410,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(stored.connection).not.toHaveProperty("address.port");
   });
 
-  it("should make the port field only as wide as the top port", async () => {
+  it("should make the port field narrow and fit the top port", async () => {
     const { server } = await createServer();
     await renderModalOpener(
       Modbus.Server.useConnectModal,

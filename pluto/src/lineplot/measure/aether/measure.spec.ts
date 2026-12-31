@@ -32,13 +32,19 @@ class Requestor extends aether.Composite<typeof Requestor.stateZ> {
   }
 }
 
-const point = (position: xy.XY, value: xy.XY): line.FindResult => ({
+const point = (
+  position: xy.XY,
+  value: xy.XY,
+  names: Partial<Pick<line.FindResult, "units" | "axisLabel">> = {},
+): line.FindResult => ({
   key: "line",
   position,
   value,
   color: color.construct("#ff0000"),
   label: "line",
+  units: "",
   bounds: { lower: 0, upper: 10 },
+  ...names,
 });
 
 const texts = (recorder: canvasTest.Recorder): string[] =>
@@ -78,13 +84,15 @@ const mount = (
   broken = false,
   pointer: xy.XY | null = null,
   recorder: canvasTest.Recorder = canvasTest.record(),
+  names: Parameters<typeof point>[2] = {},
 ) => {
   const m = create(relative, recorder);
   const one = point(
     { x: 0.75, y: 0.75 },
     { x: Number(TimeSpan.seconds(10).valueOf()), y: 0 },
+    names,
   );
-  const two = point({ x: 0.25, y: 0.25 }, { x: 0, y: 10 });
+  const two = point({ x: 0.25, y: 0.25 }, { x: 0, y: 10 }, names);
   canvasTest.frame(m, {
     findByXDecimal: (x) => [x > 0.5 ? one : two],
     findByXValue: (x) => [x > 0 ? one : two],
@@ -128,6 +136,14 @@ describe("Measure", () => {
     expect(mount(true).texts).toContain("T+10.000 s");
   });
 
+  it.each([
+    { name: "the units of the line", names: { units: "bar", axisLabel: "Pressure" } },
+    { name: "the label of the axis with no units", names: { axisLabel: "bar" } },
+  ])("should measure in $name", ({ names }) => {
+    const { texts } = mount(false, false, null, canvasTest.record(), names);
+    expect(texts).toEqual(expect.arrayContaining(["10 bar", "-1 bar / s"]));
+  });
+
   describe("layout", () => {
     it("should lay out the value nearest the pointer, and none with no pointer", () => {
       const m = create(false, canvasTest.record());
@@ -167,6 +183,25 @@ describe("Measure", () => {
         arcs(mount(false).recorder),
       );
     });
+  });
+
+  it("should show a zero ΔX for two points at the same time", () => {
+    const recorder = canvasTest.record();
+    const m = create(false, recorder);
+    const one = point({ x: 0.75, y: 0.75 }, { x: 0, y: 0 });
+    const two = point({ x: 0.75, y: 0.25 }, { x: 0, y: 10 });
+    canvasTest.frame(m, {
+      findByXDecimal: (x) => [x > 0.5 ? one : two],
+      findByXValue: () => [one],
+      closedBetween: () => false,
+      region: REGION,
+      canvases: ["upper2d"],
+      pointer: null,
+    });
+    const deltaX = canvasTest
+      .labeledValues(recorder)
+      .find(({ label }) => label.text === "ΔX");
+    expect(deltaX?.value.text).toEqual("0s");
   });
 
   describe("across a closed break", () => {

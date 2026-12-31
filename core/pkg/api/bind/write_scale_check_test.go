@@ -33,12 +33,9 @@ var _ = Describe("Write and large records", func() {
 			labels := make([]label.Label, n)
 			reads := make([]string, n)
 			for i := range labels {
-				labels[i] = label.Label{
-					Key:   uuid.New(),
-					Name:  "read",
-					Color: labelColor,
-				}
-				reads[i] = labels[i].Key.String()
+				key := uuid.New()
+				reads[i] = key.String()
+				labels[i] = label.Label{Key: key, Name: reads[i], Color: labelColor}
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).CreateMany(ctx, &labels)

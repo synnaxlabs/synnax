@@ -136,8 +136,7 @@ func (f Frame[K]) SeriesSlice() []Series {
 // RawSeries returns the raw slice of series in the frame. This includes any series that
 // have been filtered out by KeepKeys or ExcludeKeys. To check whether an index in this
 // slice has been filtered out, use ShouldExcludeRaw. Use it only on
-// performance-critical paths where the closures that Series and SeriesI allocate cost
-// too much.
+// performance-critical paths where the closure that Series allocates costs too much.
 //
 // It is not safe to modify the contents of the returned slice.
 func (f Frame[K]) RawSeries() []Series { return f.series }
@@ -346,16 +345,6 @@ func (f Frame[K]) Extend(frames ...Frame[K]) Frame[K] {
 		}
 	}
 	return f
-}
-
-// ShallowCopy returns a shallow copy of the frame, i.e., the keys and series slices
-// are copied, but the series themselves are not.
-func (f Frame[K]) ShallowCopy() Frame[K] {
-	keys := make([]K, len(f.keys))
-	copy(keys, f.keys)
-	series := make([]Series, len(f.series))
-	copy(series, f.series)
-	return Frame[K]{keys: keys, series: series, mask: f.mask}
 }
 
 // KeepKeys filters the frame to only include the keys in the given set, returning a

@@ -32,6 +32,7 @@ from x.sensitive import SensitiveModel
 
 class _CreateRequest(SensitiveModel):
     certificates: list[New]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -45,15 +46,33 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, certificates: New) -> Certificate: ...
+    def create(
+        self,
+        certificates: New,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Certificate: ...
 
     @overload
-    def create(self, certificates: list[New]) -> list[Certificate]: ...
+    def create(
+        self,
+        certificates: list[New],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Certificate]: ...
 
-    def create(self, certificates: New | list[New]) -> Certificate | list[Certificate]:
+    def create(
+        self,
+        certificates: New | list[New],
+        *,
+        rename_if_taken: bool = False,
+    ) -> Certificate | list[Certificate]:
         """Creates certificates.
 
         :param certificates: The certificates to create.
+        :param rename_if_taken: Whether a certificate whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created certificates.
         :raises PathError: If a certificate has no name, a PEM does not parse, or a
             private key does not match its certificate.
@@ -62,7 +81,9 @@ class Client:
             secrets for private keys.
         """
         is_single = not isinstance(certificates, list)
-        req = _CreateRequest(certificates=normalize(certificates))
+        req = _CreateRequest(
+            certificates=normalize(certificates), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/certificate/create", req, _CreateResponse)
         return res.certificates[0] if is_single else res.certificates
 
@@ -113,6 +134,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -128,6 +150,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -143,6 +166,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_uses: bool = ...,
+        one: bool = ...,
+    ) -> Certificate: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -159,6 +199,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -191,9 +232,10 @@ class Client:
 
         Each filter field takes a value, a list of values, or an operator, and a
         certificate must match every field. A plain ``key``, by position or by keyword,
-        or a plain ``name`` returns one certificate.
+        or a plain ``handle`` or ``name`` returns one certificate.
 
         :param key: Keeps certificates with this key.
+        :param handle: Keeps certificates with this handle.
         :param name: Keeps certificates with this name.
         :param and_: Keeps certificates that match every filter in the list.
         :param or_: Keeps certificates that match any filter in the list.
@@ -211,9 +253,9 @@ class Client:
             IDs of the resources that use it and that the caller can read. Certificates
             come back with no uses when false.
         :param one: Returns one certificate for any filter.
-        :returns: One certificate for a plain ``key`` or ``name`` or when ``one`` is
-            set, otherwise a list of certificates. The list leaves out keys that no
-            certificate has.
+        :returns: One certificate for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of certificates. The list leaves out keys
+            that no certificate has.
         :raises NotFoundError: If one certificate is wanted and none matches.
         :raises MultipleFoundError: If one certificate is wanted and more than one
             matches.

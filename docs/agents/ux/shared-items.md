@@ -2,8 +2,8 @@
 
 ## Shared items
 
-- A shared item is a record that many places use: a named color, an enumeration, a
-  label, or an ICD message.
+- A shared item is a record that many places use: a named color, a text style, an
+  enumeration, a scale, a label, or an ICD message.
 - A user never needs to leave the field to create or edit a shared item. The Library is
   still a full editor for every type: create, edit, find, and delete, and, where the
   type supports them, see what uses an item and Replace with.
@@ -20,6 +20,11 @@
   The draft stays in the picker when the picker already edits that kind of value, as the
   color picker does. Otherwise it opens the create modal, as for a label or an
   enumeration. The modal asks before Esc or a click outside discards a changed draft.
+- A scale is the exception: **Create scale** in an input makes the record at once, named
+  after the channel, and its fields show in the form under the picker and save as the
+  user types. Most scales belong to one sensor, so a draft would put a dialog between
+  the user and a few numbers. When the user picks another scale or none before an edit
+  to the new one, the Console deletes it.
 - A right click on an item in a picker opens its menu, with Edit. Shift+F10 and the Menu
   key open it on a focused item. Edit opens the type's editor in place. A picker has no
   hover edit button.
@@ -94,3 +99,21 @@
 - The saturation and brightness plane has the tiny radius.
 - The hex and alpha inputs pack into one control, and the alpha input keeps its opacity
   icon. Hex codes are Inter, and the inputs fit the widest hex.
+
+## Text style picker
+
+- A place that draws text has one style picker with the Color field beside it, never a
+  size field and a weight field.
+- The picker has the Library and Custom tabs of the color picker, and opens on the same
+  one: Library while the text points at a style, Custom while it holds its own values.
+- A text size is a number in pixels, from 8 to 120.
+- A size or a weight set under Custom takes the text off its style, and the button then
+  reads the values, such as `19 px, Medium`. The text keeps the color that the style
+  gave it. The way back is to pick the style.
+- A color never takes the text off its style. Auto is the color of the style, else the
+  color of the theme. For the label of a line, it is the color of the line.
+- For several items the picker shows Mixed where they differ. A picked style goes to
+  every item. A size leaves the weight of each item alone, and a weight leaves the size.
+- The Library tab draws each name in its style, from the largest to the smallest, at 28
+  px at most. The size and the weight sit at the end of the line, in gray.
+- Create and edit use one view, laid out as the view of a named color.

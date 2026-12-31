@@ -305,7 +305,7 @@ void Receiver::parse(
         warning = {.message = "Failed to decode message", .description = err.data()};
     if (auto stall = this->reader.stall_warning(); !stall.empty() && warning.empty())
         warning = {
-            .message = "Index timestamps not increasing",
+            .message = "Timestamps not increasing",
             .description = std::move(stall),
         };
 }
@@ -393,10 +393,6 @@ std::vector<synnax::channel::Key> Receiver::channels() const {
 
 std::vector<std::vector<synnax::channel::Key>> Receiver::time_groups() const {
     return this->reader.time_groups();
-}
-
-std::vector<synnax::channel::Key> Receiver::indexes() const {
-    return this->reader.indexes();
 }
 
 void Receiver::drop() {

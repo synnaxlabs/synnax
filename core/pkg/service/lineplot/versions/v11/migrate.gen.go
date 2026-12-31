@@ -21,6 +21,10 @@ import (
 )
 
 func autoMigrateLinePlot(ctx context.Context, old v10.LinePlot) (LinePlot, error) {
+	title, err := MigrateTitle(ctx, old.Title)
+	if err != nil {
+		return LinePlot{}, err
+	}
 	channels, err := MigrateChannels(ctx, old.Channels)
 	if err != nil {
 		return LinePlot{}, err
@@ -50,7 +54,7 @@ func autoMigrateLinePlot(ctx context.Context, old v10.LinePlot) (LinePlot, error
 	return LinePlot{
 		Key:      old.Key,
 		Name:     old.Name,
-		Title:    old.Title,
+		Title:    title,
 		Legend:   old.Legend,
 		Channels: channels,
 		Ranges:   ranges,
@@ -59,6 +63,12 @@ func autoMigrateLinePlot(ctx context.Context, old v10.LinePlot) (LinePlot, error
 		Rules:    rules,
 		Group:    old.Group,
 		Project:  old.Project,
+	}, nil
+}
+
+func autoMigrateTitle(_ context.Context, old v10.Title) (Title, error) {
+	return Title{
+		Visible: old.Visible,
 	}, nil
 }
 

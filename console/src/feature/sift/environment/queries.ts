@@ -98,10 +98,11 @@ const EDITABLE_FIELDS: Array<keyof FormValues & string> = [
 
 export const ZERO_FORM_VALUES: FormValues = {
   key: "",
+  handle: "",
   rack: 0,
   name: "",
   address: { host: "" },
-  transport: { type: "tls", serverTrust: { type: "system_roots" } },
+  transport: sift.environment.environmentZ.shape.transport.parse(undefined),
   apiKey: "",
 };
 

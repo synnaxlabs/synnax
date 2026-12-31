@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, xy } from "@synnaxlabs/x";
+import { box, location, xy } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Color } from "@/color";
@@ -17,7 +17,9 @@ import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { telem } from "@/telem/aether";
 import { BandStrip } from "@/vis/bandStrip";
+import { Readout } from "@/vis/readout";
 import { Value } from "@/vis/value";
 
 // A percentage with no width of its own holds 100.
@@ -32,6 +34,7 @@ export const Number = ({
 }: KindProps): ReactElement => {
   const {
     nodeKey,
+    look,
     config: {
       channel,
       rollingAverage,
@@ -39,8 +42,6 @@ export const Number = ({
       notation,
       redline,
       stalenessTimeout,
-      level,
-      textColor,
       strokeColor,
       fillColor,
       inlineSize,
@@ -55,24 +56,31 @@ export const Number = ({
     BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const [offNominal, setOffNominal] = useState(false);
   const faded = Lens.useFaded(nodeKey);
-  const sample = Value.numberSource({ channel, rollingAverage });
-  const { width, groupWidth, stale, received } = Value.use({
+  const source = telem.streamChannelValue({ channel, rollingAverage, units });
+  const { unit } = Readout.useUnit(channel, units);
+  const {
+    width,
+    groupWidth,
+    stale,
+    received,
+    units: shown = unit,
+  } = Value.use({
     aetherKey: nodeKey,
     faded,
-    color: resolve(textColor),
-    level,
+    look,
+    fill: resolve(fillColor),
     box: loading ? box.ZERO : content,
-    telem: Value.stringSource({ channel, rollingAverage, precision, notation }),
+    telem: source,
     precision,
     notation,
     group: {
       width: inlineSize,
-      range: units === "%" ? PERCENT : undefined,
-      units,
-      sample: inlineSize == null ? undefined : sample,
+      range: unit === "%" ? PERCENT : undefined,
+      units: unit,
     },
+    location: location.CENTER,
     stalenessTimeout,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: Readout.PLACEHOLDER,
   });
   Lens.useReport(nodeKey, {
     reading: true,
@@ -84,10 +92,11 @@ export const Number = ({
     <Frame
       {...rest}
       stale={stale}
-      unknown={unreadable}
+      missing={!received && !unreadable}
+      unreadable={unreadable}
       width={groupWidth == null ? undefined : width}
       minWidth={groupWidth ?? inlineSize}
-      units={units}
+      units={shown}
       strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
       strip={
@@ -98,9 +107,9 @@ export const Number = ({
             faded={faded}
             onOffNominalChange={setOffNominal}
             box={loading ? box.ZERO : stripBox}
-            source={sample}
+            source={source}
             scale={redline}
-            stale={stale}
+            stalenessTimeout={stalenessTimeout}
             borderRadius={{
               topLeft: 0,
               topRight: 0,

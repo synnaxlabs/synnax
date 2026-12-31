@@ -94,21 +94,32 @@ var _ = Describe("Budget", func() {
 				fs = opfs.New(makeFS(), "open", "close", "sync", "syncdir")
 			})
 
-			// dirty returns n handles of b with one write each since their last sync.
-			dirty := func(b *segment.Budget, n int, prefix string) []*segment.Handle {
+			// fresh returns n new handles of b with no write, so the first sync of each
+			// syncs only its directory.
+			fresh := func(b *segment.Budget, n int, prefix string) []*segment.Handle {
 				GinkgoHelper()
 				hs := make([]*segment.Handle, n)
 				for i := range hs {
 					name := fmt.Sprintf("%s%d.seg", prefix, i)
 					hs[i] = MustSucceed(b.Create(fs, name))
-					Expect(b.Sync(hs[i : i+1])).To(Succeed())
-					Expect(hs[i].WriteAt([]byte(name), 0)).To(Equal(len(name)))
 				}
 				DeferCleanup(func() {
 					for _, h := range hs {
 						Expect(h.Close()).To(Succeed())
 					}
 				})
+				return hs
+			}
+
+			// dirty returns n handles of b with one write each since their last sync.
+			dirty := func(b *segment.Budget, n int, prefix string) []*segment.Handle {
+				GinkgoHelper()
+				hs := fresh(b, n, prefix)
+				for i, h := range hs {
+					name := fmt.Sprintf("%s%d.seg", prefix, i)
+					Expect(b.Sync(hs[i : i+1])).To(Succeed())
+					Expect(h.WriteAt([]byte(name), 0)).To(Equal(len(name)))
+				}
 				return hs
 			}
 
@@ -164,10 +175,12 @@ var _ = Describe("Budget", func() {
 				))
 			})
 
-			It("Should run at most its width of syncs at once across callers", func() {
+			It("Should run at most its width of file and directory syncs at once "+
+				"across callers", func() {
 				b := MustSucceed(segment.NewBudget(16, 2, goExec))
-				first, second := dirty(b, 3, "a"), dirty(b, 3, "b")
+				first, second := dirty(b, 3, "a"), fresh(b, 3, "b")
 				release := fs.Hold()
+				DeferCleanup(fs.Free)
 				done := make(chan error, 2)
 				go func() { done <- b.Sync(first) }()
 				go func() { done <- b.Sync(second) }()
@@ -180,7 +193,7 @@ var _ = Describe("Budget", func() {
 				Eventually(done).WithTimeout(syncTimeout).Should(Receive(BeNil()))
 				Expect(fs.MaxSyncs()).To(Equal(2))
 				Expect(b.Sync(slices.Concat(first, second))).To(Succeed())
-				Expect(fs.Ops()).To(HaveLen(6*3), "a synced handle syncs once")
+				Expect(fs.Ops()).To(HaveLen(3*3+3*2), "a synced handle syncs once")
 			})
 
 			It(

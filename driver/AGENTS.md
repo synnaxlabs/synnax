@@ -5,7 +5,8 @@ Status text: @../docs/agents/status.md
 # Driver system
 
 C++ real-time hardware integration connecting industrial hardware (LabJack, NI, OPC UA,
-Modbus TCP/IP, EtherCAT, HTTP, WebSocket, serial, TCP, UDP, CAN) to Synnax.
+Modbus TCP/IP, Allen-Bradley, EtherCAT, HTTP, WebSocket, serial, TCP, UDP, CAN) to
+Synnax.
 
 ## Architecture (4 layers)
 
@@ -30,8 +31,8 @@ Modbus TCP/IP, EtherCAT, HTTP, WebSocket, serial, TCP, UDP, CAN) to Synnax.
    `Factory → {Read|Write|Scan}Task → Source/Sink → Device API`.
 
 Shared task bases in `/driver/common/`: `sample_clock.h` (hardware/software timed),
-`read_task.h` (`common::Source`), `write_task.h` (`common::Sink`), `scan_task.h`,
-`status.h`, `factory.h`.
+`read_task.h` (`common::Source`), `input.h` (a channel and its scale), `scaler.h`,
+`tare.h`, `write_task.h` (`common::Sink`), `scan_task.h`, `status.h`, `factory.h`.
 
 ## Integrations
 
@@ -45,11 +46,18 @@ Shared task bases in `/driver/common/`: `sample_clock.h` (hardware/software time
   (`ConnectsToLinkName`/`ProvidesLinkName`). Each scan stores the NI MAX `alias` that
   tasks name DAQmx channels by. Error codes: `DEVICE_DISCONNECTED`, `REQUIRES_RESTART`,
   `APPLICATION_TOO_SLOW`. Windows/Linux/NI Linux Real-Time. **Excluded on macOS.**
-- **Modbus** (`/driver/modbus/`) — vendored libmodbus. `device::Device` (RAII around
-  `modbus_t*`), `device::Manager` (connection pooling via weak_ptr cache), byte/word
-  swap config. Readers: `RegisterReader` (holding/input registers), `BitReader`
-  (coils/discrete inputs). Channel types: `holding_register`, `input_register`, `coil`,
-  `discrete_input`. **Excluded on NI Linux Real-Time.**
+- **Modbus** (`/driver/modbus/`) — vendored libmodbus. `device::Connection` (RAII around
+  `modbus_t*`, shared by the units on one endpoint), `device::Device` (one unit on a
+  shared connection), `device::Manager` (connection pooling via weak_ptr cache),
+  byte/word swap config. Readers: `RegisterReader` (holding/input registers),
+  `BitReader` (coils/discrete inputs). Channel types: `holding_register`,
+  `input_register`, `coil`, `discrete_input`. **Excluded on NI Linux Real-Time.**
+- **Allen-Bradley** (`/driver/logix/`): vendored libplctag, for ControlLogix and
+  CompactLogix tags. `connection::Client` opens tag handles, `tags::Reader` and
+  `tags::Writer` move values, `browse` reads the controller's lists of tags, and
+  `testutil::Controller` simulates a controller for the specs. Never set `read_cache_ms`
+  or `auto_sync`: the scheduler of libplctag costs about three times the CPU of our own
+  reads.
 - **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR OpenSSL. `connection::Pool`
   shared clients; ReadTask modes for array vs scalar reads; NodeId-based writes;
   security policy support. Windows/Linux/macOS.
@@ -78,7 +86,7 @@ tests" in `docs/agents/testing.md`. The user runs bazel test invocations.
 ## Gotchas
 
 - SDKs required: LabJack LJM, NI-DAQmx.
-- Connection pooling: Modbus and OPC UA share connections; LabJack/NI don't.
+- Connection pooling: Modbus, OPC UA, and LabJack share connections; NI doesn't.
 - Minimize blocking in real-time acquisition loops.
 - Platform differences via Bazel `select()`, not `#ifdef`.
 - Each integration has specialized error types — wrap with context when propagating.

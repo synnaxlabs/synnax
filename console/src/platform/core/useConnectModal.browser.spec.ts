@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { installation } from "@synnaxlabs/client";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -61,6 +62,8 @@ const openConnect = async (
   await waitFor(() => expect(connectNameInput()).toBeTruthy());
   return handle;
 };
+
+const CA = "a1".repeat(32);
 
 // Picks a value of the Security select, which shows shown.
 const pickSecurity = async (shown: string, value: string): Promise<void> => {
@@ -145,7 +148,22 @@ describe("useConnectModal", () => {
       await waitFor(() => expect(savedCore(store, "PortTest")?.port).toEqual(65535));
     });
 
-    it("should be only as wide as the top port", async () => {
+    it("should wrap the error of a stored port above the range under the input", async () => {
+      const alpha = createCore("Alpha", { port: 70000 });
+      await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
+      const width = () => connectPortInput().getBoundingClientRect().width;
+      const before = width();
+      fireEvent.click(findButton("Save"));
+      const message = await screen.findByText("Port must be between 1 and 65535");
+      expect(width()).toEqual(before);
+      const frame = connectPortInput().closest(".lyra-input");
+      if (frame == null) throw new Error("the port input has no frame");
+      expect(message.getBoundingClientRect().right).toBeLessThanOrEqual(
+        frame.getBoundingClientRect().right,
+      );
+    });
+
+    it("should be narrow and fit the top port", async () => {
       await openConnect([]);
       fillConnectForm("PortTest", "localhost", "65535");
       const input = connectPortInput();
@@ -163,32 +181,32 @@ describe("useConnectModal", () => {
 
     it("should not offer CNSA 2.0 in a browser", async () => {
       await openConnect([]);
-      expect(await securityValues("None")).toEqual(["None", "TLS"]);
+      expect(await securityValues("TLS")).toEqual(["None", "TLS"]);
     });
 
     it("should offer CNSA 2.0 on desktop", async () => {
       mocks.engine = "tauri";
       mocks.tlsProxy = TLS_PROXY;
       await openConnect([]);
-      expect(await securityValues("None")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
+      expect(await securityValues("TLS")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
     });
 
     it("should not offer CNSA 2.0 on desktop when the proxy did not start", async () => {
       mocks.engine = "tauri";
       await openConnect([]);
-      expect(await securityValues("None")).toEqual(["None", "TLS"]);
+      expect(await securityValues("TLS")).toEqual(["None", "TLS"]);
     });
 
     it("should show why the proxy did not start", async () => {
       mocks.engine = "tauri";
       mocks.tlsProxyError = TLS_PROXY_ERROR;
       await openConnect([]);
-      const trigger = await findDialogTriggerByText("None");
+      const trigger = await findDialogTriggerByText("TLS");
       expect(trigger.getAttribute("aria-invalid")).toBeNull();
       fireEvent.pointerOver(trigger, { pointerType: "mouse" });
       const tooltip = await screen.findByRole("tooltip");
       expectProxyReason(tooltip);
-      expect(await securityValues("None")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
+      expect(await securityValues("TLS")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
     });
 
     it("should mark CNSA 2.0 as an error when the proxy did not start", async () => {
@@ -225,6 +243,30 @@ describe("useConnectModal", () => {
     });
   });
 
+  describe("plain text warning", () => {
+    const WARNING = /others on the network can read your password/;
+
+    it("should warn about a remote Core without TLS, and stop at TLS", async () => {
+      await openConnect([]);
+      fillConnectForm("Remote", "10.0.0.4", "9090");
+      expect(screen.queryByText(WARNING)).toBeNull();
+      await pickSecurity("TLS", "None");
+      expect(await screen.findByText(WARNING)).toBeTruthy();
+      await pickSecurity("None", "TLS");
+      await waitFor(() => expect(screen.queryByText(WARNING)).toBeNull());
+    });
+
+    it("should follow the host, and not warn for a loopback address", async () => {
+      await openConnect([]);
+      await pickSecurity("TLS", "None");
+      expect(screen.queryByText(WARNING)).toBeNull();
+      fillConnectForm("Local", "core.example.com", "9090");
+      expect(await screen.findByText(WARNING)).toBeTruthy();
+      fillConnectForm("Local", "127.0.0.1", "9090");
+      await waitFor(() => expect(screen.queryByText(WARNING)).toBeNull());
+    });
+  });
+
   describe("submission", () => {
     it("should add the Core and close the modal after connecting", async () => {
       const { store } = await openConnect([]);
@@ -241,9 +283,22 @@ describe("useConnectModal", () => {
       await waitFor(() => expect(screen.queryByLabelText(/^Name/)).toBeNull());
     });
 
-    it("should save None as insecure by default", async () => {
+    it("should save a new Core with TLS by default", async () => {
       const { store } = await openConnect([]);
       fillConnectForm("TLSTest", "localhost", "9092");
+      fireEvent.click(findButton("Connect"));
+      await waitFor(() =>
+        expect(savedCore(store, "TLSTest")).toMatchObject({
+          insecure: false,
+          cnsa2: false,
+        }),
+      );
+    });
+
+    it("should save None as insecure", async () => {
+      const { store } = await openConnect([]);
+      fillConnectForm("TLSTest", "localhost", "9092");
+      await pickSecurity("TLS", "None");
       fireEvent.click(findButton("Connect"));
       await waitFor(() =>
         expect(savedCore(store, "TLSTest")).toMatchObject({
@@ -253,10 +308,7 @@ describe("useConnectModal", () => {
       );
     });
 
-    it.each([
-      ["TLS", false],
-      ["TLS (CNSA 2.0)", true],
-    ])("should save %s as TLS with cnsa2 %s", async (value, cnsa2) => {
+    it("should save TLS (CNSA 2.0) as TLS with cnsa2", async () => {
       mocks.engine = "tauri";
       mocks.tlsProxy = TLS_PROXY;
       onTestFinished(() => {
@@ -265,10 +317,13 @@ describe("useConnectModal", () => {
       });
       const { store } = await openConnect([]);
       fillConnectForm("TLSTest", "localhost", "9092");
-      await pickSecurity("None", value);
+      await pickSecurity("TLS", "TLS (CNSA 2.0)");
       fireEvent.click(findButton("Connect"));
       await waitFor(() =>
-        expect(savedCore(store, "TLSTest")).toMatchObject({ insecure: false, cnsa2 }),
+        expect(savedCore(store, "TLSTest")).toMatchObject({
+          insecure: false,
+          cnsa2: true,
+        }),
       );
     });
 
@@ -344,6 +399,56 @@ describe("useConnectModal", () => {
           cnsa2: true,
         }),
       );
+    });
+
+    it("should keep the accepted certificate of a Core that moves", async () => {
+      const alpha = createCore("Alpha", { insecure: false, ca: CA });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      expect(screen.getByText(installation.certificateCode(CA))).toBeTruthy();
+      fireEvent.change(connectHostInput(), { target: { value: "moved.lan" } });
+      fireEvent.click(findButton("Save"));
+      await waitFor(() =>
+        expect(Session.Core.selectState(store.getState(), alpha.key)).toMatchObject({
+          host: "moved.lan",
+          ca: CA,
+        }),
+      );
+    });
+
+    it("should forget the accepted certificate only on a save", async () => {
+      const alpha = createCore("Alpha", { insecure: false, ca: CA });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      fireEvent.click(findButton("Forget"));
+      await waitFor(() =>
+        expect(screen.queryByText(installation.certificateCode(CA))).toBeNull(),
+      );
+      const saved = (): Session.Core.Core | undefined =>
+        Session.Core.selectState(store.getState(), alpha.key);
+      expect(saved()?.ca).toBe(CA);
+      fireEvent.click(findButton("Save"));
+      await waitFor(() => expect(saved()?.ca).toBeUndefined());
+    });
+
+    it("should drop the accepted certificate of a Core set to no TLS", async () => {
+      const alpha = createCore("Alpha", { insecure: false, ca: CA });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      await pickSecurity("TLS", "None");
+      expect(screen.queryByText(installation.certificateCode(CA))).toBeNull();
+      fireEvent.click(findButton("Save"));
+      await waitFor(() => {
+        const saved = Session.Core.selectState(store.getState(), alpha.key);
+        expect(saved?.insecure).toBe(true);
+        expect(saved?.ca).toBeUndefined();
+      });
     });
 
     it("should save the Security that the user picks for an edited Core", async () => {

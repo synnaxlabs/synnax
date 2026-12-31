@@ -38,6 +38,7 @@ import { LinePlot } from "@/platform/lineplot";
 import { Link } from "@/platform/link";
 import { Log } from "@/platform/log";
 import { Modals } from "@/platform/modals";
+import { Retention } from "@/platform/retention";
 import { Schematic } from "@/platform/schematic";
 import { Table } from "@/platform/table";
 import { Tree } from "@/platform/tree";
@@ -51,8 +52,6 @@ export interface ContextMenuProps {
   primaryMenuItems?: ReactNode;
   /** Edits the name of the project. Without it, Rename is absent. */
   onRename?: (record: project.Project) => void;
-  /** Items the surface adds after Rename, such as Group selection in a tree. */
-  editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and export items. */
   extraMenuItems?: ReactNode;
 }
@@ -67,7 +66,6 @@ export const ContextMenu = ({
   keys,
   primaryMenuItems,
   onRename,
-  editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
   const projects = Project.useResultMultiple({ keys }).data ?? [];
@@ -80,12 +78,11 @@ export const ContextMenu = ({
   const canCreateTable = Access.useCreateGranted(table.TYPE_RESOURCE_ID);
   const canCreateSchematic = Access.useCreateGranted(schematic.TYPE_RESOURCE_ID);
   const canCreateVideo = Access.useCreateGranted(video.TYPE_RESOURCE_ID);
-  const [firstKey] = keys;
-  const createPlot = LinePlot.useCreate({ project: firstKey });
-  const createLog = Log.useCreate({ project: firstKey });
-  const createTable = Table.useCreate({ project: firstKey });
-  const createSchematic = Schematic.useCreate({ project: firstKey });
-  const createVideo = Video.useCreate({ project: firstKey });
+  const createPlot = LinePlot.useCreate();
+  const createLog = Log.useCreate();
+  const createTable = Table.useCreate();
+  const createSchematic = Schematic.useCreate();
+  const createVideo = Video.useCreate();
   const importComponent = Import.use();
   const handleLink = Core.useCopyLinkToClipboard();
   const handleExport = Export.use();
@@ -114,13 +111,8 @@ export const ContextMenu = ({
     <Base.Menu>
       {primaryMenuItems}
       <Menu.Divider />
-      {canUpdate && (
-        <>
-          {single != null && onRename != null && (
-            <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
-          )}
-          {editMenuItems}
-        </>
+      {canUpdate && single != null && onRename != null && (
+        <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
       )}
       <Menu.Divider />
       {single != null && (
@@ -198,6 +190,12 @@ export const ContextMenu = ({
         </>
       )}
       {extraMenuItems}
+      {single != null && (
+        <Retention.RuleMenuItem
+          id={project.resourceID(single.key)}
+          name={single.name}
+        />
+      )}
       <Menu.Divider />
       {canDelete && <Base.DeleteItem onClick={() => handleDelete(keys)} />}
       <Menu.Divider />

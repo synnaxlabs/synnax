@@ -95,8 +95,9 @@ export interface Placeable {
   itemKey: string;
   /** location is the side of the screen that the item starts on. */
   location: location.Location;
-  /** fixed keeps the item in its location, after every other item there. */
-  fixed?: boolean;
+  /** floating keeps the item off the sides until a person places it, so it takes no
+   * room there and moves no other item. */
+  floating?: boolean;
 }
 
 export interface Arranged<I extends Placeable> {
@@ -131,7 +132,7 @@ export const isLaidOut = ({ side, direction, align }: Side): boolean =>
 /**
  * arrange returns the items on each side of the screen. An item that the places do not
  * list sits at its own location, before the first listed item that comes later in the
- * order of items.
+ * order of items. A floating item that the places do not list is on no side.
  * @param items - The items of the body, in their default order.
  * @param allowCenter - Whether the body can hold its label.
  */
@@ -154,26 +155,28 @@ export const arrange = <I extends Placeable>(
   };
   const all = [...OUTER, "center" as const].map(side);
   const sides = Object.fromEntries(all.map((s) => [s.side, s])) as Sides<I>;
-  const movable = items.filter((i) => !i.fixed);
   const listed = new Set<I>();
   for (const { item: key, side: stored, nudge } of places.items) {
-    const item = movable.find((i) => i.itemKey === key);
+    const item = items.find((i) => i.itemKey === key);
     const loc = turn(stored, frame);
     if (item == null || !canHold(key, loc, allowCenter)) continue;
     listed.add(item);
     sides[loc].items.push({ item, nudge: turnNudge(nudge, frame) });
   }
-  movable.forEach((item, i) => {
-    if (listed.has(item)) return;
+  items.forEach((item, i) => {
+    if (listed.has(item) || item.floating === true) return;
     const on = sides[item.location].items;
-    const next = on.findIndex((o) => listed.has(o.item) && movable.indexOf(o.item) > i);
+    const next = on.findIndex((o) => listed.has(o.item) && items.indexOf(o.item) > i);
     on.splice(next === -1 ? on.length : next, 0, { item, nudge: xy.ZERO });
-  });
-  items.forEach((item) => {
-    if (item.fixed) sides[item.location].items.push({ item, nudge: xy.ZERO });
   });
   return sides;
 };
+
+/** @returns whether a side holds the item, which is false while the item floats. */
+export const holds = (sides: Sides, itemKey: string): boolean =>
+  Object.values(sides).some(({ items }) =>
+    items.some(({ item }) => item.itemKey === itemKey),
+  );
 
 /** @returns a text that changes when the place of an item on the screen changes. */
 export const layoutKey = (sides: Sides): string =>
@@ -201,6 +204,20 @@ export const sideOf = (
   if (placed == null) return start;
   const side = turn(placed.side, frameOf(config));
   return canHold(item, side, allowCenter) ? side : start;
+};
+
+/**
+ * isLabelInside returns whether the label sits inside the body, which no turn of the
+ * body changes.
+ * @param start - The side that the label sits on until a person moves it.
+ */
+export const isLabelInside = (
+  { items }: schematic.Places,
+  start: location.Location,
+  allowCenter: boolean = false,
+): boolean => {
+  const side = items.find((i) => i.item === "label")?.side ?? start;
+  return side === "center" && (allowCenter || start === "center");
 };
 
 /**
@@ -239,7 +256,7 @@ export const write = (
     const side = unturn(s.side, frame);
     const next = s.items.flatMap(({ item, nudge }): schematic.PlacedItem[] => {
       const kind = schematic.itemKindZ.safeParse(item.itemKey);
-      if (item.fixed === true || !kind.success) return [];
+      if (!kind.success) return [];
       return [{ item: kind.data, side, nudge: turnNudge(nudge, invert(frame)) }];
     });
     // An item with no drawing goes after the closest item before it that stays.

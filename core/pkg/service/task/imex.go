@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -64,15 +65,12 @@ func (s *Service) Export(
 			"no config store registered for task type %q", t.Type,
 		)
 	}
-	body, err := store.Export(ctx, snap, t.Key)
+	env := imex.Envelope{Version: store.Format().Version, Type: t.Type, Name: t.Name}
+	err = store.Export(ctx, snap, t.Key, &env)
 	if errors.Is(err, query.ErrNotFound) {
-		body, err = map[string]any{}, nil
+		err = env.Encode(map[string]any{})
 	}
 	if err != nil {
-		return imex.Envelope{}, err
-	}
-	env := imex.Envelope{Version: store.Version(), Type: t.Type, Name: t.Name}
-	if err := env.Encode(body); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -93,16 +91,26 @@ func (*Service) Match(map[string]any) bool { return false }
 // configures.
 func (*Service) RequiresLinks() bool { return true }
 
+// Format implements imex.Importer. It returns only the resource type for a task type
+// that has no config store, which Decode refuses.
+func (s *Service) Format(typ string) imex.Format {
+	if store, ok := s.cfg.Configs.Store(typ); ok {
+		return store.Format()
+	}
+	return imex.Format{Type: resource.TypeTask, Updates: true}
+}
+
 // Decode decodes env as a task file — the flat body is the task's config with the type,
 // name, and version headers stamped on top — that its Write creates as a draft on the
 // rack of the devices that its config uses, or on no rack when it uses none. The
 // version dispatches through the type's config store: legacy versions upgrade through
 // the same rewrites as the boot migration, and a version newer than the store's returns
 // a validation error. A file with no version header is a legacy Console export at
-// version zero.
+// version zero. With opts.Record, the Write replaces only the config of that task.
 //
-// The Write ignores opts: a task always parents under its config record and the task
-// group.
+// The Write creates the task in the project of a tree file (project.SharedOwner), and
+// as a global task from any other file. It takes no group from its options, because a
+// task has none.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	store, ok := s.cfg.Configs.Store(env.Type)
 	if !ok {
@@ -135,14 +143,31 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	return func(
 		ctx context.Context,
 		tx gorp.Tx,
-		_ imex.ImportOptions,
+		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		config, err := decoded.Normalize(ctx, tx)
+		config, err := decoded.Import(ctx, tx, env.Name, opts)
 		if err != nil {
 			return resource.ID{}, err
 		}
-		t := Task{Name: env.Name, Type: env.Type, Config: config}
-		if err := s.NewWriter(tx).Create(ctx, &t); err != nil {
+		if opts.Record != nil {
+			key, err := resource.ParseUUIDKey(*opts.Record)
+			if err != nil {
+				return resource.ID{}, err
+			}
+			if _, err = s.NewWriter(tx).Apply(ctx, key, NewSetAction(SetPayload{
+				Path: []string{"config"}, Value: config,
+			})); err != nil {
+				return resource.ID{}, fileError(err)
+			}
+			return *opts.Record, nil
+		}
+		owner, err := project.SharedOwner(opts.Parent, opts.Tree)
+		if err != nil {
+			return resource.ID{}, err
+		}
+		t := Task{Name: env.Name, Type: env.Type, Config: config, Project: owner}
+		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
+		if err := w.Create(ctx, &t); err != nil {
 			return resource.ID{}, fileError(err)
 		}
 		return ResourceID(t.Key), nil

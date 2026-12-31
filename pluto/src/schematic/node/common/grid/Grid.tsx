@@ -11,6 +11,7 @@ import "@/schematic/node/common/grid/grid.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { context } from "@synnaxlabs/lyra/context";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
@@ -67,6 +68,12 @@ type ItemElement = ReactElement<ElementProps>;
 export interface ItemProps extends Places.Placeable {
   children: ItemElement;
 }
+
+/** Whether a selected symbol shows its edit controls: resize, rotate, and lock. */
+export const [ControlsContext, useControlsContext] = context.create<boolean>({
+  defaultValue: true,
+  displayName: "Schematic.Node.Grid.ControlsContext",
+});
 
 const TAG = Symbol.for("pluto.grid.item");
 
@@ -243,9 +250,15 @@ export interface SlotValue {
   side: location.Location;
   /** layout changes when the item can move without a change of size. */
   layout: string;
+  /** floating is true for an item that is on no side, which places itself. */
+  floating: boolean;
 }
 
-const SlotContext = createContext<SlotValue>({ side: "bottom", layout: "" });
+const SlotContext = createContext<SlotValue>({
+  side: "bottom",
+  layout: "",
+  floating: false,
+});
 SlotContext.displayName = "Grid.SlotContext";
 
 /** useSlot returns where the item that holds the caller draws. */
@@ -283,7 +296,7 @@ const nudgeStyle = (nudge: xy.XY): CSSProperties =>
   xy.equals(nudge, xy.ZERO) ? {} : { translate: `${nudge.x}px ${nudge.y}px` };
 
 interface PlacedItemProps
-  extends xy.XY, Pick<ItemProps, "itemKey" | "fixed">, Pick<SlotProps, "onDrag"> {
+  extends xy.XY, Pick<ItemProps, "itemKey">, Pick<SlotProps, "onDrag"> {
   children: ItemElement;
   held: boolean;
 }
@@ -295,7 +308,6 @@ const PlacedItem = ({
   x,
   y,
   itemKey,
-  fixed = false,
   held,
   onDrag,
   children,
@@ -303,7 +315,7 @@ const PlacedItem = ({
   const props: ElementProps = {
     style: { ...children.props.style, ...nudgeStyle({ x, y }) },
   };
-  if (onDrag != null && !fixed) {
+  if (onDrag != null) {
     props.className = CSS.cls(
       children.props.className,
       CSS.BE("grid", "movable"),
@@ -327,7 +339,7 @@ const Slot = ({
 }: SlotProps): ReactElement | null => {
   if (side.items.length === 0) return null;
   return (
-    <SlotContext value={{ side: side.side, layout }}>
+    <SlotContext value={{ side: side.side, layout, floating: false }}>
       <Flex.Box
         direction={side.direction}
         className={CSS.cls(
@@ -340,11 +352,10 @@ const Slot = ({
         style={style}
         {...flexOf(side)}
       >
-        {side.items.map(({ item: { itemKey, fixed, children }, nudge }) => (
+        {side.items.map(({ item: { itemKey, children }, nudge }) => (
           <PlacedItem
             key={itemKey}
             itemKey={itemKey}
-            fixed={fixed}
             x={nudge.x}
             y={nudge.y}
             held={held === itemKey}
@@ -354,6 +365,24 @@ const Slot = ({
           </PlacedItem>
         ))}
       </Flex.Box>
+    </SlotContext>
+  );
+};
+
+interface FloatProps extends Pick<SlotProps, "layout" | "onDrag" | "held"> {
+  item: ItemProps;
+  offset: xy.XY;
+}
+
+const Float = ({ item, layout, onDrag, held, offset }: FloatProps): ReactElement => {
+  const { itemKey, location: side, children } = item;
+  const isHeld = held === itemKey;
+  const { x, y } = isHeld ? offset : xy.ZERO;
+  return (
+    <SlotContext value={{ side, layout, floating: true }}>
+      <PlacedItem itemKey={itemKey} x={x} y={y} held={isHeld} onDrag={onDrag}>
+        {children}
+      </PlacedItem>
     </SlotContext>
   );
 };
@@ -606,7 +635,7 @@ export const Grid: FC<GridProps> = ({
   const insets =
     inset == null ? "" : `${inset.top} ${inset.right} ${inset.bottom} ${inset.left}`;
   const bodyLayout = `${orientation}|${insets}|${foot ?? 0}`;
-  const { sides, hints, held, startDrag } = usePlaceDrag({
+  const { sides, hints, held, offset, startDrag } = usePlaceDrag({
     nodeKey,
     bodyRef,
     items,
@@ -619,6 +648,9 @@ export const Grid: FC<GridProps> = ({
     onChange: (next) => onPlacesChange?.({ places: next }),
   });
   const slots = Places.layoutKey(sides);
+  const floats = items.filter(
+    ({ floating, itemKey }) => floating === true && !Places.holds(sides, itemKey),
+  );
   // Lines keep their way around an item until it lands.
   const layout = `${bodyLayout}|${Places.layoutKey(stored)}`;
   Keepout.useReport(nodeKey, bodyRef, layout);
@@ -627,7 +659,8 @@ export const Grid: FC<GridProps> = ({
   const locked = useNodesStore((s) => s.nodeLookup.get(nodeKey)?.draggable === false);
   const handleRotate = () =>
     onRotate?.({ orientation: location.rotate(orientation, "clockwise") });
-  const controls = editable && !locked && onResize != null && (
+  const adjustable = useControlsContext() && editable && !locked;
+  const controls = adjustable && onResize != null && (
     <ResizeControls
       keepAspectRatio={keepAspectRatio}
       resizeHandles={resizeHandles}
@@ -641,6 +674,7 @@ export const Grid: FC<GridProps> = ({
       }
     />
   );
+  const onDrag = editable && !locked && onPlacesChange != null ? startDrag : undefined;
   return (
     <>
       {[...SIDES, ...(allowCenter ? ["center" as const] : [])].map((side) => (
@@ -648,13 +682,23 @@ export const Grid: FC<GridProps> = ({
           key={side}
           side={sides[side]}
           layout={slots}
-          onDrag={editable && !locked && onPlacesChange != null ? startDrag : undefined}
+          onDrag={onDrag}
           held={held}
           style={style}
         />
       ))}
+      {floats.map((item) => (
+        <Float
+          key={item.itemKey}
+          item={item}
+          layout={slots}
+          onDrag={onDrag}
+          held={held}
+          offset={offset}
+        />
+      ))}
       {hints != null && <Hints {...hints} />}
-      {editable && !locked && allowRotate && (
+      {adjustable && allowRotate && (
         <Button.Button
           className={CSS.BE("grid", "rotate")}
           style={style}

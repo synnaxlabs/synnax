@@ -56,7 +56,6 @@ type (
 	derivativeFn = func(
 		telem.Series,
 		telem.Series,
-		*float64,
 		*telem.TimeStamp,
 		*bool,
 		*telem.Series,
@@ -375,6 +374,14 @@ func NewHost(ctx context.Context, rt wazero.Runtime, opts ...Option) (*Host, err
 		WithFunc(func(_ context.Context, base, exp float64) float64 {
 			return math.Pow(base, exp)
 		}).Export("pow_f64")
+	builder = builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, a, b float32) float32 {
+			return float32(math.Mod(float64(a), float64(b)))
+		}).Export("mod_f32")
+	builder = builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, a, b float64) float64 {
+			return math.Mod(a, b)
+		}).Export("mod_f64")
 
 	builder = bindI32Unary(builder, "neg", "i8", func(a int8) int8 { return -a })
 	builder = bindI32Unary(builder, "neg", "i16", func(a int16) int16 { return -a })
@@ -423,7 +430,9 @@ func (h *Host) Create(nodeCfg node.Config) (node.Node, error) {
 		reductionFn, ok = ops[nodeType].For(dataType)
 	}
 	if !ok {
-		return nil, errors.Newf("%s does not support data type %s", nodeType, dataType)
+		return nil, errors.Newf(
+			"the function %s does not support data type %s", nodeType, dataType,
+		)
 	}
 	resetIdx := -1
 	if _, found := nodeCfg.Program.Edges.FindByTarget(ir.Handle{
@@ -826,19 +835,44 @@ var (
 			U8:  op.MaxU8,
 		},
 	}
-	derivOps = op.Numeric[derivativeFn]{
-		F64: op.DerivativeF64,
-		F32: op.DerivativeF32,
-		I64: op.DerivativeI64,
-		I32: op.DerivativeI32,
-		I16: op.DerivativeI16,
-		I8:  op.DerivativeI8,
-		U64: op.DerivativeU64,
-		U32: op.DerivativeU32,
-		U16: op.DerivativeU16,
-		U8:  op.DerivativeU8,
+	derivOps = op.Numeric[func() derivativeFn]{
+		F64: withPrev(op.DerivativeF64),
+		F32: withPrev(op.DerivativeF32),
+		I64: withPrev(op.DerivativeI64),
+		I32: withPrev(op.DerivativeI32),
+		I16: withPrev(op.DerivativeI16),
+		I8:  withPrev(op.DerivativeI8),
+		U64: withPrev(op.DerivativeU64),
+		U32: withPrev(op.DerivativeU32),
+		U16: withPrev(op.DerivativeU16),
+		U8:  withPrev(op.DerivativeU8),
 	}
 )
+
+// withPrev returns a constructor that gives each derivative its own previous value.
+func withPrev[T telem.NumericSample](
+	derivative func(
+		telem.Series,
+		telem.Series,
+		*T,
+		*telem.TimeStamp,
+		*bool,
+		*telem.Series,
+		*telem.Series,
+	),
+) func() derivativeFn {
+	return func() derivativeFn {
+		var prev T
+		return func(
+			input, inputTime telem.Series,
+			prevTS *telem.TimeStamp,
+			hasPrev *bool,
+			output, outputTime *telem.Series,
+		) {
+			derivative(input, inputTime, &prev, prevTS, hasPrev, output, outputTime)
+		}
+	}
+}
 
 func createDerivative(cfg node.Config) (node.Node, error) {
 	inputIdx, err := cfg.State.ResolveInput(ir.DefaultInputParam)
@@ -846,18 +880,21 @@ func createDerivative(cfg node.Config) (node.Node, error) {
 		return nil, err
 	}
 	dataType := cfg.State.Input(inputIdx).DataType
-	derivFn, ok := derivOps.For(dataType)
-	if !ok || dataType == telem.TimestampT {
+	newDerivative, ok := derivOps.For(dataType)
+	if !ok {
 		return nil, query.ErrNotFound
 	}
-	return &derivativeNode{State: cfg.State, inputIdx: inputIdx, process: derivFn}, nil
+	return &derivativeNode{
+		State:    cfg.State,
+		inputIdx: inputIdx,
+		process:  newDerivative(),
+	}, nil
 }
 
 type derivativeNode struct {
 	*node.State
 	process       derivativeFn
 	inputIdx      int
-	prevValue     float64
 	prevTimestamp telem.TimeStamp
 	hasPrev       bool
 }
@@ -866,7 +903,6 @@ var _ node.Node = (*derivativeNode)(nil)
 
 func (d *derivativeNode) Reset(ctx node.Context) {
 	d.State.Reset(ctx)
-	d.prevValue = 0
 	d.prevTimestamp = 0
 	d.hasPrev = false
 }
@@ -882,7 +918,7 @@ func (d *derivativeNode) Next(ctx node.Context) {
 	}
 	d.process(
 		inputData, inputTime,
-		&d.prevValue, &d.prevTimestamp, &d.hasPrev,
+		&d.prevTimestamp, &d.hasPrev,
 		d.Output(0), d.OutputTime(0),
 	)
 	if d.TimeSourceIdx() < 0 {

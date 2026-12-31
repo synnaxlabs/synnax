@@ -74,7 +74,7 @@ const bodyOf = (draw: Draw): ReactElement => {
       <path
         d="M1,7H21"
         strokeWidth={heavy ? 2.5 : undefined}
-        strokeDasharray={dashed === true ? "3 2" : undefined}
+        strokeDasharray={dashed ? "3 2" : undefined}
       />
       {glyph != null && MARKS.map((x) => markOf(glyph, x))}
     </>

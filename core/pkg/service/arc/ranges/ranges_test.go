@@ -421,6 +421,7 @@ var _ = Describe("createNode.Next", func() {
 			Expect(calls[0].message).To(Equal("Failed to create range"))
 			Expect(calls[0].description).To(HavePrefix("The color "))
 			Expect(calls[0].description).To(ContainSubstring(" is not valid: "))
+			Expect(calls[0].description).To(HaveSuffix(`"not-a-color"`))
 		},
 	)
 
@@ -463,6 +464,20 @@ var _ = Describe("createNode.Next", func() {
 			))
 		},
 	)
+
+	It("Should warn when the parent does not exist", func(ctx SpecContext) {
+		missing := uuid.New().String()
+		n, state := build("orphan_"+uuid.New().String(), missing, "")
+		n.Next(nodeCtx(ctx))
+
+		Expect(state.Output(0).Unmarshal[string]()).To(Equal([]string{""}))
+		calls := rep.get()
+		Expect(calls).To(HaveLen(1))
+		Expect(calls[0].message).To(Equal("Failed to create range"))
+		Expect(calls[0].description).To(Equal(
+			"parent: range " + missing + " does not exist",
+		))
+	})
 
 	It("Should read a var-bound parent at fire time", func(ctx SpecContext) {
 		// The configured "" would succeed parentless; only the live slot value
@@ -577,6 +592,7 @@ var _ = Describe("Analyzer hooks", func() {
 		for _, e := range diags.Errors() {
 			if matchesColor(e.Message) {
 				Expect(e.Code).To(Equal(codes.FuncArgValue.Code))
+				Expect(e.Message).To(HaveSuffix(`"not-a-color"`))
 				return true
 			}
 		}
@@ -679,7 +695,7 @@ var _ = Describe("WASM host functions", func() {
 					U32(nameH), U32(colorH), U32(parentH))
 				out := AsU32(res[0])
 				Expect(out).ToNot(BeZero())
-				newKey := MustBeOk(strs.Get(out))
+				newKey := MustBeOK(strs.Get(out))
 				r := MustSucceed(retrieveRange(ctx, newKey))
 				Expect(r.Name).To(Equal(name))
 				Expect(r.TimeRange.End).To(Equal(telem.TimeStampMax))
@@ -720,7 +736,7 @@ var _ = Describe("WASM host functions", func() {
 
 				res := rt.Call(ctx, "ranges", "end", U32(keyH))
 				out := AsU32(res[0])
-				Expect(MustBeOk(strs.Get(out))).To(Equal(r.Key.String()))
+				Expect(MustBeOK(strs.Get(out))).To(Equal(r.Key.String()))
 				updated := MustSucceed(retrieveRange(ctx, r.Key.String()))
 				Expect(updated.TimeRange.End).To(BeNumerically(">=", before))
 				Expect(updated.TimeRange.End).To(BeNumerically("<=", telem.Now()))

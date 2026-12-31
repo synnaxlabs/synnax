@@ -10,16 +10,8 @@
 import { schematic } from "@synnaxlabs/client";
 import { patch, xy } from "@synnaxlabs/x";
 
-import { isAssembly, isHost, kindOf } from "@/schematic/assembly/actions";
-import {
-  coilOf,
-  fitCoil,
-  fitsCoil,
-  JACKET_GAP,
-  jacketOf,
-  type Tank,
-} from "@/schematic/assembly/geometry";
-import { outlineOf, placed, pointOf } from "@/schematic/node/vessels/tank/nozzles";
+import { type Host, isHost, kindOf } from "@/schematic/assembly/actions";
+import { Node } from "@/schematic/node";
 
 const affected = (a: schematic.Action): string | undefined => {
   if (a.type === "remove_node") return a.removeNode.key;
@@ -29,18 +21,18 @@ const affected = (a: schematic.Action): string | undefined => {
   return path[1];
 };
 
-const mountAt = ({ config }: Tank, param: string) => {
-  const nozzle = placed(config.nozzles)[param];
+const mountAt = ({ config }: Host, param: string) => {
+  const nozzle = Node.Tank.placed(config.nozzles)[param];
   if (nozzle == null) return;
-  return pointOf(config.dimensions, outlineOf(config), nozzle);
+  return Node.Tank.pointOf(config.dimensions, Node.Tank.outlineOf(config), nozzle);
 };
 
 // Keep a coil's own settings and a jacket's level independent of the tank. The
 // agitator follows its nozzle without changing the dimensions of the drive or blade.
 const fit = (
   part: schematic.Node,
-  tank: Tank,
-  previous: Tank,
+  tank: Host,
+  previous: Host,
   edges: schematic.Edge[],
   out: schematic.Action[],
 ) => {
@@ -49,8 +41,12 @@ const fit = (
     if (!xy.equals(position, part.position))
       out.push(schematic.setNodePosition({ key, position }));
   };
-  if (base.variant === "tank" && base.jacketCoverage != null) {
-    const { position, ...shape } = jacketOf(tank, base.jacketCoverage);
+  if (Node.Tank.isJacket(base)) {
+    const { position, ...shape } = Node.Tank.jacketOf(
+      tank.position,
+      tank.config,
+      base.jacketCoverage,
+    );
     move(position);
     out.push(...schematic.setChanged({ key, base, next: { ...base, ...shape } }));
     return;
@@ -58,7 +54,10 @@ const fit = (
   if (base.variant !== "symbol") return;
   const kind = kindOf(part);
   if (kind === "coil") {
-    const { position, scale } = coilOf(tank);
+    const { position, scale } = Node.Coil.placeIn(
+      tank.position,
+      tank.config.dimensions,
+    );
     move(position);
     if (base.scale !== scale)
       out.push(...schematic.setChanged({ key, base, next: { ...base, scale } }));
@@ -85,14 +84,15 @@ export const reflow = (
   const touched = new Set(actions.map(affected).filter((k) => k != null));
   if (touched.size === 0) return actions;
   const owners = new Set<string>();
-  const jackets: Tank[] = [];
+  const jackets: { node: schematic.Node; config: Node.Tank.JacketConfig }[] = [];
   for (const node of current.nodes) {
     if (!touched.has(node.key)) continue;
     if (node.parent != null) owners.add(node.parent);
-    if (node.config.variant === "tank" && node.config.jacketCoverage != null)
-      jackets.push({ ...node, config: node.config });
+    if (Node.Tank.isJacket(node.config)) jackets.push({ node, config: node.config });
   }
-  const groups = current.nodes.filter((n) => owners.has(n.key) && isAssembly(n.config));
+  const groups = current.nodes.filter(
+    (n) => owners.has(n.key) && Node.GroupBox.isAssembly(n.config),
+  );
   if (groups.length === 0 && jackets.length === 0) return actions;
   const { next } = schematic.reduceAll(current, actions);
   const out = [...actions];
@@ -105,10 +105,10 @@ export const reflow = (
       continue;
     }
     let [tank] = hosts;
-    if (!fitsCoil(tank.config) && members.some((m) => kindOf(m) === "coil")) {
+    if (!Node.Coil.fits(tank.config) && members.some((m) => kindOf(m) === "coil")) {
       const config = {
         ...tank.config,
-        dimensions: fitCoil(tank.config.dimensions, tank.config.shape),
+        dimensions: Node.Coil.growTank(tank.config.dimensions, tank.config.shape),
       };
       out.push(
         ...schematic.setChanged({ key: tank.key, base: tank.config, next: config }),
@@ -123,24 +123,21 @@ export const reflow = (
   }
   // A detached jacket keeps its bottom in place. The last coverage and height
   // give the height of the vessel it used to surround.
-  for (const old of jackets) {
-    if (groups.some((n) => n.key === old.parent)) continue;
-    const { key } = old;
+  const { JACKET_GAP } = Node.Tank;
+  for (const { node, config } of jackets) {
+    const { key } = node;
+    if (groups.some((n) => n.key === node.parent)) continue;
     const base = next.nodes.find((n) => n.key === key)?.config;
-    if (
-      base?.variant !== "tank" ||
-      base.jacketCoverage == null ||
-      base.jacketCoverage === old.config.jacketCoverage
-    )
+    if (!Node.Tank.isJacket(base) || base.jacketCoverage === config.jacketCoverage)
       continue;
-    const previous = old.config.dimensions.height;
+    const previous = config.dimensions.height;
     const height =
       JACKET_GAP +
-      ((previous - JACKET_GAP) * base.jacketCoverage) / old.config.jacketCoverage!;
+      ((previous - JACKET_GAP) * base.jacketCoverage) / config.jacketCoverage;
     out.push(
       schematic.setNodePosition({
         key,
-        position: xy.translate(old.position, { x: 0, y: previous - height }),
+        position: xy.translate(node.position, { x: 0, y: previous - height }),
       }),
       ...schematic.setChanged({
         key,

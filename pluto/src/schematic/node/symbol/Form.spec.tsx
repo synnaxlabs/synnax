@@ -17,8 +17,8 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Form } from "@/schematic/node/symbol/Form";
-import { CreatePromptStub } from "@/schematic/node/testutil";
 import {
   createAsyncSynnaxWrapper,
   createSynnaxWrapper,
@@ -59,7 +59,7 @@ describe("Symbol form", () => {
       virtual: true,
     });
     const symbol = await client.schematics.symbols.create({
-      name: "Heater",
+      name: `Heater ${id.create()}`,
       data: schematic.symbol.specZ.parse({
         drawing: { type: "svg", markup: "<svg/>" },
         states: [
@@ -253,7 +253,7 @@ describe("Symbol form", () => {
       spec: VALVE,
       states: [schematic.stateBindingZ.parse({ key: "active", default: 5 })],
     });
-    expect(await findByText("No entry has the value 5.")).toBeDefined();
+    expect(await findByText("No entry has the value 5")).toBeDefined();
   });
 
   it.each(["Telemetry", "Control"] as const)(
@@ -445,13 +445,13 @@ describe("Symbol form", () => {
         { spec: heater },
         "control",
       );
-      expect(await findByLabelText("Control chip")).toBeDefined();
+      expect(await findByLabelText("Control icon")).toBeDefined();
       expect(queryByLabelText("Clickable")).toBeNull();
     });
 
     it("should keep the Control tab when every command has a state", async () => {
       const symbol = await client.schematics.symbols.create({
-        name: "Lamp",
+        name: `Lamp ${id.create()}`,
         data: schematic.symbol.specZ.parse({
           drawing: { type: "svg", markup: "<svg/>" },
           states: [{ type: "enumeration", key: "active", name: "Active" }],
@@ -469,7 +469,7 @@ describe("Symbol form", () => {
         { spec: { type: "custom", key: symbol.key } },
         "control",
       );
-      expect(await findByLabelText("Control chip")).toBeDefined();
+      expect(await findByLabelText("Control icon")).toBeDefined();
     });
 
     it("should open the Telemetry tab of a light when Control was open", async () => {

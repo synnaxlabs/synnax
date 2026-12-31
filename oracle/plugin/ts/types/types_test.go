@@ -1318,7 +1318,7 @@ var _ = Describe("TS Types Plugin", func() {
 		)
 
 		It(
-			"Should wrap a field with zod.sensitive when @ts sensitive is specified",
+			"Should wrap a field with zod.sensitive when @sensitive is specified",
 			func() {
 				source := `
 				@ts output "out"
@@ -1326,10 +1326,10 @@ var _ = Describe("TS Types Plugin", func() {
 				Login struct {
 					username string
 					password string {
-						@ts sensitive
+						@sensitive
 					}
 					code string? {
-						@ts sensitive
+						@sensitive
 					}
 				}
 			`
@@ -1345,6 +1345,45 @@ var _ = Describe("TS Types Plugin", func() {
 				Expect(content).To(ContainSubstring(`import { zod }`))
 			},
 		)
+
+		It("Should wrap a field that a child struct marks @sensitive", func() {
+			resp := MustGenerate(`
+				@ts output "out"
+
+				Base struct {
+					code  string
+					token string
+				}
+
+				Login struct extends Base {
+					code  string  { @sensitive }
+					token string? { @sensitive }
+				}
+			`, "login", loader, typesPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(`code: zod.sensitive(z.string()),`))
+			Expect(content).To(MatchRegexp(`token: zod\.sensitive\(.+\),`))
+		})
+
+		It("Should not wrap a field when a child struct removes its mark", func() {
+			resp := MustGenerate(`
+				@ts output "out"
+
+				Login struct {
+					code string { @sensitive }
+				}
+
+				Shown struct extends Login {
+					code -@sensitive
+				}
+			`, "login", loader, typesPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(`code: zod.sensitive(z.string()),`))
+			_, shown, found := strings.Cut(content, "const shownZSchema")
+			Expect(found).To(BeTrue())
+			Expect(shown).To(ContainSubstring("code: z.string()"))
+			Expect(shown).ToNot(ContainSubstring("sensitive"))
+		})
 
 		It(
 			"Should wrap only the fallback of a type parameter field with caseconv.preserveCase",
@@ -1958,6 +1997,33 @@ var _ = Describe("TS Types Plugin", func() {
 				Expect(content).NotTo(ContainSubstring(`z.infer<T>`))
 				Expect(content).NotTo(ContainSubstring(`<T extends z.ZodType`))
 			},
+		)
+
+		DescribeTable(
+			"Should fall back to a number schema for a numeric default of a narrow width",
+			func(width string) {
+				source := `
+				@ts output "out"
+
+				Bounds struct<T extends numeric = ` + width + `> {
+					lower T
+				}
+
+				Box struct<T = ` + width + `> {
+					value T
+				}
+			`
+				resp := MustGenerate(source, "test", loader, typesPlugin)
+				content := string(resp.Files[0].Content)
+				Expect(content).To(ContainSubstring(`lower: t ?? z.number()`))
+				Expect(
+					content,
+				).To(ContainSubstring(`T extends z.ZodType = z.ZodNumber`))
+				Expect(content).To(ContainSubstring(`value: t ?? z.number()`))
+				Expect(content).NotTo(ContainSubstring(`z.unknown()`))
+			},
+			Entry("uint12", "uint12"),
+			Entry("uint20", "uint20"),
 		)
 
 		It(
@@ -3170,14 +3236,14 @@ var _ = Describe("TS Types Plugin", func() {
 					source := `
 					import "schemas/ranger"
 
-					@ts output "client/ts/src/ranger/kv"
+					@ts output "client/ts/src/ranger/metadata"
 
 					Pair struct {
 						range ranger.Key
 						key string
 					}
 				`
-					resp := MustGenerate(source, "kv", loader, typesPlugin)
+					resp := MustGenerate(source, "metadata", loader, typesPlugin)
 					ExpectContent(resp, "types.gen.ts").
 						ToContain(
 							`import * as ranger from "@/ranger/types.gen"`,
@@ -3586,6 +3652,71 @@ var _ = Describe("TS Types Plugin", func() {
 					"group: zod.nullToUndefined(z.string()),",
 				)
 			})
+
+			It("Should parse null as absent in a @patch field that documents inherit",
+				func() {
+					resp := MustGenerate(`
+						import "schemas/x/patch"
+
+						@ts output "out"
+
+						Base struct {
+							group string? {
+								@patch
+							}
+						}
+
+						Doc struct extends Base {
+							name string
+
+							action Set = patch.Set
+						}
+
+						Other struct extends Base {
+							title string
+
+							action Set = patch.Set
+						}
+					`, "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						"group: zod.nullToUndefined(z.string()),",
+						"name: z.string(),",
+						"title: z.string(),",
+					)
+				},
+			)
+
+			DescribeTable(
+				"Should parse null as absent in an inherited field that a document restates",
+				func(base, restated string) {
+					resp := MustGenerate(fmt.Sprintf(`
+						import "schemas/x/patch"
+
+						@ts output "out"
+
+						Base struct {
+							name string
+							%s
+						}
+
+						Doc struct extends Base {
+							%s
+
+							action Set = patch.Set
+						}
+					`, base, restated), "doc", loader, typesPlugin)
+					ExpectContent(resp, "types.gen.ts").ToContain(
+						".omit({ group: true })",
+						"group: zod.nullToUndefined(z.string()),",
+					).ToNotContain(".partial(")
+				},
+				Entry("with @patch on the restated field",
+					"group string?", "group string? {\n@patch\n}"),
+				Entry("with @patch on a restated field that becomes optional",
+					"group string", "group string? {\n@patch\n}"),
+				Entry("that becomes optional and has @patch in the parent",
+					"group string {\n@patch\n}", "group string?"),
+			)
 
 			It("Should parse null as absent in a struct with @patch on the type",
 				func() {

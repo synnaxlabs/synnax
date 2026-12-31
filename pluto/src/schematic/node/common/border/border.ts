@@ -9,12 +9,6 @@
 
 import { border, type dimensions } from "@synnaxlabs/x";
 
-// Symbols store radii as percentages so corners stay proportional as the user resizes.
-export const cssRadius = (radius: border.Radius): string => {
-  const { topLeft, topRight, bottomLeft, bottomRight } = radius;
-  return `${topLeft.x}% ${topRight.x}% ${bottomRight.x}% ${bottomLeft.x}% / ${topLeft.y}% ${topRight.y}% ${bottomRight.y}% ${bottomLeft.y}%`;
-};
-
 export const pixelToPercent = (pixel: number, total: number): number =>
   (pixel / total) * 100;
 

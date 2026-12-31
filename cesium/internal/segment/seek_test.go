@@ -263,6 +263,34 @@ var _ = Describe("Seek", func() {
 				},
 			)
 
+			// A search that only halves the blocks takes up to 14 reads on each entry.
+			DescribeTable("Should find a sample in few reads",
+				func(sizes []int, limit int) {
+					stream, starts := write(sizes...)
+					buf := make([]byte, segment.BlockSize)
+					for pos := 0; pos < len(starts); pos += 1 + len(starts)/500 {
+						r := &countingReader{ReaderAt: h}
+						Expect(committed(stream).SeekFrom(
+							unchecked, r, buf, 0, uint32(pos),
+						)).To(Equal(starts[pos]), "position %d", pos)
+						Expect(r.reads).To(
+							BeNumerically("<=", limit), "position %d", pos,
+						)
+					}
+				},
+				Entry("samples of one size", repeat(1_000, 17_000), 9),
+				Entry("a large sample among many small ones", func() []int {
+					sizes := repeat(8_000, 2_200)
+					for i := 0; i < len(sizes); i += 60 {
+						sizes[i] = 50_000
+					}
+					return sizes
+				}(), 11),
+				Entry("samples that each span blocks", repeat(200_000, 100), 9),
+				Entry("small samples, then large ones",
+					append(repeat(20, 20_000), repeat(30_000, 600)...), 17),
+			)
+
 			// trailer is a change to field off (0 first_pos, 4 first_off) of the
 			// trailer of full block b.
 			type trailer struct {
@@ -280,9 +308,9 @@ var _ = Describe("Seek", func() {
 				return t
 			}
 
-			// Each entry seeks 10 samples from sample 2, at the start of block 1. The
+			// Each entry seeks 14 samples from sample 2, at the start of block 1. The
 			// walk ends at sample 4, the start of block 2, whose trailer stays good.
-			// The search for sample 12 then reads only the changed trailers that lead
+			// The search for sample 16 then reads only the changed trailers that lead
 			// it astray.
 			DescribeTable(
 				"Should refuse trailers that disagree with one another past the first "+
@@ -298,7 +326,7 @@ var _ = Describe("Seek", func() {
 							h,
 							make([]byte, 16),
 							starts[2],
-							10,
+							14,
 						),
 					).Error().To(SatisfyAll(
 						MatchError(place.ErrCorrupt),
@@ -308,19 +336,15 @@ var _ = Describe("Seek", func() {
 				Entry("every block but block 2 counts more samples before it",
 					allBut(100, 2, 1<<31), "segment block 0 counts samples before it"),
 				Entry(
-					"block 6 starts no sample, and blocks 0, 1, and 3 count too many",
-					[]trailer{
-						{0, 0, 12},
-						{1, 0, 12},
-						{3, 0, 12},
-						{6, 4, noStart},
-					},
+					"block 8 starts no sample, and each block before it but block 2 "+
+						"counts too many",
+					append(allBut(8, 2, 1<<31), trailer{8, 4, noStart}),
 					"segment block 0 starts no sample",
 				),
 				Entry(
-					"blocks 5 and 6 start no sample",
-					[]trailer{{5, 4, noStart}, {6, 4, noStart}},
-					"segment block 5 starts no sample, but the block after it counts more",
+					"blocks 7 and 8 start no sample",
+					[]trailer{{7, 4, noStart}, {8, 4, noStart}},
+					"segment block 7 starts no sample, but the block after it counts more",
 				),
 			)
 

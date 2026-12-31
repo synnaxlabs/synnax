@@ -18,4 +18,11 @@ TEST(ProdAPILinux, FindsNoUSBAdapterForLoopbackOrAMissingInterface) {
     EXPECT_FALSE(api.on_usb("lo"));
     EXPECT_FALSE(api.on_usb("no-such-interface"));
 }
+
+/// @brief it should find the loopback interface, and none for an unknown name.
+TEST(ProdAPILinux, FindsOnlyAnInterfaceOfTheComputer) {
+    ProdAPI api;
+    EXPECT_TRUE(api.interface_exists("lo"));
+    EXPECT_FALSE(api.interface_exists("no-such-interface"));
+}
 }

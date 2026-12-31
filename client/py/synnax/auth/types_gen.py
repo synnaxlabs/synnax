@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from synnax import resource
 from x import telem
+from x.sensitive import SensitiveModel
 
 METHOD_PASSWORD: Literal["password"] = "password"
 
@@ -31,7 +32,7 @@ Method = Literal["password", "api_key", "oidc"]
 SessionKey: TypeAlias = UUID
 
 
-class Credentials(BaseModel):
+class Credentials(SensitiveModel):
     """Is a plaintext username and password pair presented at login.
 
     Attributes:
@@ -40,20 +41,20 @@ class Credentials(BaseModel):
     """
 
     username: str = Field(min_length=1)
-    password: str = Field(min_length=1)
+    password: str = Field(min_length=1, repr=False)
 
 
-class APIKeyCredentials(BaseModel):
+class APIKeyCredentials(SensitiveModel):
     """Is an API key presented at login.
 
     Attributes:
         key: Is the full API key, as it was shown at creation.
     """
 
-    key: str = Field(min_length=1)
+    key: str = Field(min_length=1, repr=False)
 
 
-class OIDCCredentials(BaseModel):
+class OIDCCredentials(SensitiveModel):
     """Is an OpenID Connect authorization code presented at login. The Core exchanges it
     with the provider.
 
@@ -65,8 +66,8 @@ class OIDCCredentials(BaseModel):
     """
 
     provider: str = Field(min_length=1)
-    code: str = Field(min_length=1)
-    verifier: str = Field(min_length=1)
+    code: str = Field(min_length=1, repr=False)
+    verifier: str = Field(min_length=1, repr=False)
     redirect_uri: str = Field(min_length=1)
 
 

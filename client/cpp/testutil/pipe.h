@@ -18,6 +18,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -137,6 +138,8 @@ class CorePipe {
         std::array<uint8_t, FRAME_HEADER_SIZE> header{};
         size_t header_read = 0;
         size_t payload_left = 0;
+        /// @brief the HEADERS frames read, one for each call.
+        size_t calls = 0;
 
         /// @returns the number of HEADERS and DATA frames whose header ends in the
         /// size bytes at data.
@@ -160,6 +163,7 @@ class CorePipe {
                                              this->header[1] << 8 | this->header[2];
                         const uint8_t type = this->header[3];
                         if (type == HEADERS_FRAME || type == DATA_FRAME) found++;
+                        if (type == HEADERS_FRAME) this->calls++;
                     }
                 }
                 data += n;
@@ -200,6 +204,7 @@ class CorePipe {
     std::atomic<bool> stalled{false};
     std::atomic<size_t> held_count{0};
     std::atomic<size_t> lost_count{0};
+    std::atomic<size_t> call_count{0};
     std::mutex mu;
     std::vector<Socket> sockets;
     std::vector<std::shared_ptr<Connection>> connections;
@@ -224,6 +229,7 @@ class CorePipe {
                 reinterpret_cast<const uint8_t *>(buf.data()),
                 static_cast<size_t>(n)
             );
+            this->call_count += std::exchange(frames.calls, 0);
             if (this->stalled) {
                 this->lost_count += call_frames;
                 continue;
@@ -391,6 +397,10 @@ public:
     /// @returns the number of HEADERS and DATA frames of calls that a stall dropped
     /// from clients. Pings and flow control frames do not count.
     [[nodiscard]] size_t lost() const { return this->lost_count; }
+
+    /// @returns the number of gRPC calls that clients began. Each writer, iterator, and
+    /// unary request is one call.
+    [[nodiscard]] size_t calls() const { return this->call_count; }
 
     /// @returns the number of connections held since hold or stall.
     [[nodiscard]] size_t held() const { return this->held_count; }

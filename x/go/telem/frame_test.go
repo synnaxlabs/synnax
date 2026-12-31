@@ -1123,65 +1123,6 @@ var _ = Describe("Frame", func() {
 		})
 	})
 
-	Describe("ShallowCopy", func() {
-		It("Should create a shallow copy of an unmasked frame", func() {
-			original := telem.MultiFrame(
-				[]int32{1, 2, 3},
-				[]telem.Series{
-					telem.NewSeriesV[int32](1, 2, 3),
-					telem.NewSeriesV[int32](4, 5, 6),
-					telem.NewSeriesV[int32](7, 8, 9),
-				},
-			)
-
-			copied := original.ShallowCopy()
-
-			Expect(copied.KeysSlice()).To(Equal(original.KeysSlice()))
-			Expect(copied.SeriesSlice()).To(Equal(original.SeriesSlice()))
-
-			copied = copied.Append(4, telem.NewSeriesV[int32](10, 11, 12))
-			Expect(copied.KeysSlice()).To(HaveLen(4))
-			Expect(original.KeysSlice()).To(HaveLen(3))
-
-			newSeries := telem.NewSeriesV[int32](13, 14, 15)
-			copied.SetRawSeriesAt(0, newSeries)
-			Expect(SeriesAt(copied, 0)).To(Equal(newSeries))
-
-			Expect(SeriesAt(original, 0)).NotTo(Equal(newSeries))
-		})
-
-		It("Should preserve masking in the copy", func() {
-			original := telem.MultiFrame(
-				[]int32{1, 2, 3, 4},
-				[]telem.Series{
-					telem.NewSeriesV[int32](1, 2, 3),
-					telem.NewSeriesV[int32](4, 5, 6),
-					telem.NewSeriesV[int32](7, 8, 9),
-					telem.NewSeriesV[int32](10, 11, 12),
-				},
-			)
-
-			filtered := original.KeepKeys(set.New[int32](1, 3))
-			copied := filtered.ShallowCopy()
-
-			Expect(copied.KeysSlice()).To(Equal([]int32{1, 3}))
-			Expect(copied.SeriesSlice()).To(Equal([]telem.Series{
-				telem.NewSeriesV[int32](1, 2, 3),
-				telem.NewSeriesV[int32](7, 8, 9),
-			}))
-
-			furtherFiltered := copied.KeepKeys(set.New[int32](1))
-			Expect(furtherFiltered.KeysSlice()).To(Equal([]int32{1}))
-			Expect(filtered.KeysSlice()).To(Equal([]int32{1, 3}))
-		})
-
-		It("Should handle empty frames", func() {
-			empty := telem.Frame[int32]{}
-			copied := empty.ShallowCopy()
-			Expect(copied.Empty()).To(BeTrue())
-		})
-	})
-
 	Describe("Extend", func() {
 		It("Should extend a frame with another frame's keys and series", func() {
 			frame1 := telem.MultiFrame(

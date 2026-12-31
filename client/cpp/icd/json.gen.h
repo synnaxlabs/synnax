@@ -12,16 +12,27 @@
 #pragma once
 
 #include <cmath>
-#include <cstdint>
 #include <string>
-#include <variant>
 #include <vector>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#include <cstdint>
+#include <variant>
 
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/enumeration/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/scale/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/payload/json.gen.h"
@@ -201,18 +212,29 @@ inline x::json::json Checksum::to_json() const {
 inline ICD ICD::parse(x::json::Parser parser) {
     ICD result{
         .key = parser.field<Key>("key", x::uuid::create()),
+        .handle = parser.field<::x::handle::Handle>("handle", ""),
         .name = parser.field<std::string>("name"),
-        .messages = parser.field<std::vector<Message>>(
-            "messages",
-            std::vector<Message>{}
-        ),
-        .framing = parser.has("framing")
+        .framing = parser.has("framing") &&
+                           !parser.field<x::json::json>("framing").is_null()
                      ? std::optional<Framing>(parse_framing(parser.child("framing")))
                      : std::nullopt,
         .uses = parser.field<std::optional<std::vector<::synnax::resource::ID>>>(
             "uses"
         ),
+        .messages = parser.field<std::vector<Message>>(
+            "messages",
+            std::vector<Message>{}
+        ),
     };
+    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+        );
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
+        parser.field_err("handle", "must be at most 63 characters long");
     if (!parser.field_has_err("name") && result.name.empty())
         parser.field_err("name", "This field is required");
     return result;
@@ -221,11 +243,12 @@ inline ICD ICD::parse(x::json::Parser parser) {
 inline x::json::json ICD::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    j["handle"] = this->handle;
     j["name"] = this->name;
-    j["messages"] = x::json::to_array(this->messages);
     if (this->framing.has_value())
         j["framing"] = ::synnax::icd::to_json(*this->framing);
     if (this->uses.has_value()) j["uses"] = x::json::to_array(*this->uses);
+    j["messages"] = x::json::to_array(this->messages);
     return j;
 }
 
@@ -235,6 +258,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
+        .handle = parser.field<std::optional<::x::filter::String>>("handle"),
     };
 }
 
@@ -244,6 +268,7 @@ inline x::json::json Where::to_json() const {
     if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
+    if (this->handle.has_value()) j["handle"] = this->handle->to_json();
     return j;
 }
 
@@ -255,6 +280,8 @@ inline ReadBinding ReadBinding::parse(x::json::Parser parser) {
             ::synnax::channel::Key(0)
         ),
         .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
+        .scale = parser.field<std::optional<::synnax::scale::Key>>("scale"),
+        .raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw"),
     };
 }
 
@@ -263,6 +290,8 @@ inline x::json::json ReadBinding::to_json() const {
     j["field"] = this->field.to_json();
     j["channel"] = this->channel;
     if (this->data_type.has_value()) j["data_type"] = *this->data_type;
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     return j;
 }
 
@@ -274,6 +303,10 @@ inline ReadMessage ReadMessage::parse(x::json::Parser parser) {
             "bindings",
             std::vector<ReadBinding>{}
         ),
+        .disabled_bindings = parser.field<std::vector<ReadBinding>>(
+            "disabled_bindings",
+            std::vector<ReadBinding>{}
+        ),
     };
 }
 
@@ -282,6 +315,7 @@ inline x::json::json ReadMessage::to_json() const {
     j["message"] = this->message.to_json();
     if (this->time.has_value()) j["time"] = this->time->to_json();
     j["bindings"] = x::json::to_array(this->bindings);
+    j["disabled_bindings"] = x::json::to_array(this->disabled_bindings);
     return j;
 }
 
@@ -300,14 +334,24 @@ inline x::json::json WriteBaseBinding::to_json() const {
 inline WriteMessage WriteMessage::parse(x::json::Parser parser) {
     return WriteMessage{
         .message = parser.field<MessageKey>("message"),
-        .bindings = [&] {
-            std::vector<WriteBinding> result;
-            if (parser.has("bindings"))
-                parser.iter("bindings", [&result](x::json::Parser &p) {
-                    result.push_back(parse_write_binding(p));
-                });
-            return result;
-        }(),
+        .bindings =
+            [&] {
+                std::vector<WriteBinding> result;
+                if (parser.has("bindings"))
+                    parser.iter("bindings", [&result](x::json::Parser &p) {
+                        result.push_back(parse_write_binding(p));
+                    });
+                return result;
+            }(),
+        .disabled_bindings =
+            [&] {
+                std::vector<WriteBinding> result;
+                if (parser.has("disabled_bindings"))
+                    parser.iter("disabled_bindings", [&result](x::json::Parser &p) {
+                        result.push_back(parse_write_binding(p));
+                    });
+                return result;
+            }(),
     };
 }
 
@@ -319,6 +363,12 @@ inline x::json::json WriteMessage::to_json() const {
         for (const auto &item: this->bindings)
             arr.push_back(::synnax::icd::to_json(item));
         j["bindings"] = arr;
+    }
+    {
+        auto arr = x::json::json::array();
+        for (const auto &item: this->disabled_bindings)
+            arr.push_back(::synnax::icd::to_json(item));
+        j["disabled_bindings"] = arr;
     }
     return j;
 }
@@ -783,7 +833,8 @@ inline TimestampJSONField TimestampJSONField::parse(x::json::Parser parser) {
     TimestampJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
     result.time_format = parser.field<std::string>("time_format");
-    result.default_ = parser.has("default")
+    result.default_ = parser.has("default") &&
+                              !parser.field<x::json::json>("default").is_null()
                         ? std::optional<TimestampDefault>(
                               parse_timestamp_default(parser.child("default"))
                           )
@@ -823,7 +874,8 @@ inline x::json::json JSONJSONField::to_json() const {
 inline UUIDJSONField UUIDJSONField::parse(x::json::Parser parser) {
     UUIDJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
-    result.default_ = parser.has("default")
+    result.default_ = parser.has("default") &&
+                              !parser.field<x::json::json>("default").is_null()
                         ? std::optional<UUIDDefault>(
                               parse_uuid_default(parser.child("default"))
                           )
@@ -962,7 +1014,8 @@ inline x::json::json PresentJSONMatch::to_json() const {
 inline BinaryPayload BinaryPayload::parse(x::json::Parser parser) {
     BinaryPayload result;
     result.length = parser.field<std::optional<std::uint16_t>>("length");
-    result.identifier = parser.has("identifier")
+    result.identifier = parser.has("identifier") &&
+                                !parser.field<x::json::json>("identifier").is_null()
                           ? std::optional<Identifier>(
                                 parse_identifier(parser.child("identifier"))
                             )
@@ -1028,7 +1081,8 @@ inline x::json::json TextPayload::to_json() const {
 
 inline JSONPayload JSONPayload::parse(x::json::Parser parser) {
     JSONPayload result;
-    result.match = parser.has("match")
+    result.match = parser.has("match") &&
+                           !parser.field<x::json::json>("match").is_null()
                      ? std::optional<JSONMatch>(parse_json_match(parser.child("match")))
                      : std::nullopt;
     result.fields = [&] {

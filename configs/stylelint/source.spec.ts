@@ -75,6 +75,17 @@ describe("read", () => {
       expect(owners("lyra-mosaic")).toEqual([]);
     });
 
+    it("should use the manager prefix for the helpers the manager defines", () => {
+      write({
+        "manager/src/panel/Panel.tsx": `
+          import { CSS } from "@/css";
+          CSS.B("panel");
+        `,
+      });
+      expect(owners("manager-panel")).toEqual(["manager"]);
+      expect(owners("lyra-panel")).toEqual([]);
+    });
+
     it("should model the bare helpers of a file that calls newBEM", () => {
       write({
         "lyra/src/css/css.ts": `

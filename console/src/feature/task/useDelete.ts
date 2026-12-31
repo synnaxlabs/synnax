@@ -36,24 +36,13 @@ const deleteEach = async (
   return failures;
 };
 
-interface Owned {
-  channels: channel.Key[];
-  /** The indexes of the channels that the tasks do not own. */
-  indexes: channel.Key[];
-}
-
 const retrieveOwned = async (
   channels: channel.Client | undefined,
   keys: channel.Key[],
-): Promise<Owned> => {
-  if (channels == null || keys.length === 0) return { channels: [], indexes: [] };
+): Promise<channel.Key[]> => {
+  if (channels == null || keys.length === 0) return [];
   const owned = await channels.retrieve({ where: { key: { in: keys } } });
-  return {
-    channels: owned.map(({ key }) => key),
-    indexes: unique
-      .unique(owned.map(({ index }) => index))
-      .filter((key) => key !== 0 && !keys.includes(key)),
-  };
+  return owned.map(({ key }) => key);
 };
 
 const CHANNELS_DESCRIPTION =
@@ -72,22 +61,20 @@ export const useDelete = (): ((tasks: task.Task[]) => void) => {
   const { updateAsync: deleteTasks } = Task.useDelete();
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();
-  // The Core refuses to delete a channel that a task uses, and an index that a channel
-  // uses, so the tasks go first, then the channels, then their indexes.
+  // The Core refuses to delete a channel that a task uses, so the tasks go first.
   return (tasks) => {
     const ownedKeys = canDeleteChannels
       ? unique.unique(tasks.flatMap(ownedChannelsOf))
       : [];
     handleError(
       async () => {
-        const { channels, indexes } = await retrieveOwned(client?.channels, ownedKeys);
-        const count = channels.length + indexes.length;
+        const channels = await retrieveOwned(client?.channels, ownedKeys);
         let withChannels = false;
-        if (count === 0) {
+        if (channels.length === 0) {
           if (!(await confirmDelete(tasks))) return;
         } else {
           const answer = await confirmDelete(tasks, {
-            label: `Also delete the ${pluralize("channel", count, true)} ${
+            label: `Also delete the ${pluralize("channel", channels.length, true)} ${
               tasks.length === 1 ? "it" : "they"
             } created`,
             description: CHANNELS_DESCRIPTION,
@@ -102,10 +89,7 @@ export const useDelete = (): ((tasks: task.Task[]) => void) => {
           .map(({ key }) => key);
         if (taskKeys.length === 0) return;
         if (!(await deleteTasks(taskKeys)) || !withChannels || client == null) return;
-        const failures = [
-          ...(await deleteEach(client.channels, channels)),
-          ...(await deleteEach(client.channels, indexes)),
-        ];
+        const failures = await deleteEach(client.channels, channels);
         if (failures.length > 0)
           addStatus({
             variant: "warning",

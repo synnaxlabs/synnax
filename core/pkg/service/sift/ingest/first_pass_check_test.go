@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
@@ -27,21 +26,21 @@ import (
 )
 
 var _ = Describe("Check: values written while a stream reads its backlog", func() {
-	// The stream reads one stamp of its backlog at a time. While it is in the backlog,
-	// a session writes each late channel in one frame, over all the stamps, so the
-	// stream has sent past the first stamps of that frame when it finds the frame.
-	// The stream gets no live frame of a session that only persists.
+	// The stream reads one stamp of its backlog at a time. The paused server holds it
+	// there while a session writes each late channel in one frame, over all the stamps,
+	// so the stream has sent past the first stamps of that frame when it finds the
+	// frame. The stream gets no live frame of a session that only persists.
 	DescribeTable("Should send every value of a channel written over stamps that the "+
 		"stream sent past", func(ctx SpecContext, mode framer.WriterMode, lates int) {
 		const count = 3000
 		server := MustOpen(fake.Open(fake.Config{}))
+		server.Pause()
 		conn := MustOpen(grpc.NewClient(
 			server.Address(),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 		))
 		rec := &recorder{}
-		idx := createIndex(ctx)
-		other := createData(ctx, idx, telem.Float64T)
+		other := createData(ctx, telem.Float64T)
 		var (
 			late   = make([]channel.Channel, lates)
 			keys   = append(make(channel.Keys, 0, 1+lates), other.Key())
@@ -49,13 +48,13 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 			values = make([]float64, count)
 		)
 		for i := range late {
-			late[i] = createData(ctx, idx, telem.Float64T)
+			late[i] = createData(ctx, telem.Float64T)
 			keys = append(keys, late[i].Key())
 		}
 		for i := range stamps {
 			stamps[i], values[i] = at(i+1), float64(i+1)
 		}
-		write(ctx, idx, stamps, map[channel.Key]telem.Series{
+		write(ctx, stamps, map[channel.Key]telem.Series{
 			other.Key(): telem.NewSeries(values),
 		})
 		e := MustSucceed(ingest.New(ctx, ingest.Config{
@@ -75,13 +74,16 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 				MaxRetries:   breaker.InfiniteRetries,
 			},
 		}))
+		from := make(ingest.Positions, len(keys))
+		for _, key := range keys {
+			from[key] = at(0)
+		}
 		done := make(chan error, 1)
-		go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+		go func() { done <- e.Stream(ctx, from) }()
 		sent := func(ch channel.Channel) func() int {
 			return func() int { return len(server.Points("stand", ch.Name)) }
 		}
-		Eventually(sent(other)).WithTimeout(10 * time.Second).
-			Should(BeNumerically(">", 20))
+		Eventually(server.Streams).WithTimeout(10 * time.Second).Should(Equal(1))
 		for _, ch := range late {
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           channel.Keys{ch.Key()},
@@ -89,24 +91,29 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 				Mode:           mode,
 				ControlSubject: testSubject,
 			}))
-			Expect(MustSucceed(w.Write(
-				frame.NewUnary(ch.Key(), telem.NewSeries(values)),
-			))).To(BeTrue())
+			Expect(MustSucceed(w.Write(timed(w, stamps, map[channel.Key]telem.Series{
+				ch.Key(): telem.NewSeries(values),
+			})))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 		}
-		Expect(sent(other)()).To(BeNumerically("<", count), "the backlog ended first")
+		server.Resume()
 		Eventually(sent(other)).WithTimeout(30 * time.Second).Should(Equal(count))
-		counts := func() map[string]int {
-			out := make(map[string]int, lates)
+		total := func() (n int) {
 			for _, ch := range late {
-				if n := sent(ch)(); n != count {
-					out[ch.Name] = n
-				}
+				n += sent(ch)()
 			}
-			return out
+			return n
 		}
-		Eventually(counts).WithTimeout(10*time.Second).
-			Should(BeEmpty(), "values at Sift of each channel that lacks some")
+		// The time that these reads of one stamp take depends on the load of the
+		// machine, so each wait asks only for the next part of the values.
+		for want := count; want <= lates*count; want += count {
+			Eventually(total).WithTimeout(10*time.Second).
+				WithPolling(100*time.Millisecond).
+				Should(BeNumerically(">=", want), "values at Sift of the late channels")
+		}
+		for _, ch := range late {
+			Expect(sent(ch)()).To(Equal(count))
+		}
 		e.Stop()
 		Eventually(done).Should(Receive(Succeed()))
 		Expect(server.Invalid()).To(BeEmpty())

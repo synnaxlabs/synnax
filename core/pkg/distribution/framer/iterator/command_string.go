@@ -26,15 +26,14 @@ func _() {
 	_ = x[CommandValid-7]
 	_ = x[CommandError-8]
 	_ = x[CommandSetBounds-9]
-	_ = x[CommandSeekKeyframe-10]
 }
 
-const _Command_name = "CommandNextCommandPrevCommandSeekFirstCommandSeekLastCommandSeekLECommandSeekGECommandValidCommandErrorCommandSetBoundsCommandSeekKeyframe"
+const _Command_name = "CommandNextCommandPrevCommandSeekFirstCommandSeekLastCommandSeekLECommandSeekGECommandValidCommandErrorCommandSetBounds"
 
-var _Command_index = [...]uint8{0, 11, 22, 38, 53, 66, 79, 91, 103, 119, 138}
+var _Command_index = [...]uint8{0, 11, 22, 38, 53, 66, 79, 91, 103, 119}
 
 func (i Command) String() string {
-	if i < 1 || i > 10 {
+	if i < 1 || i > 9 {
 		return "Command(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
 	idx := uint64(i) - 1

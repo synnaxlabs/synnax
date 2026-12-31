@@ -10,14 +10,13 @@
 import { query } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Channel, Schematic, Staleness } from "@synnaxlabs/pluto";
-import { unique } from "@synnaxlabs/x";
+import { Channel, Schematic } from "@synnaxlabs/pluto";
+import { unique, unit } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Category } from "@/feature/schematic/category";
 import {
   declaresTab,
-  Reach,
   type TabProps,
   useChange,
   useSelection,
@@ -39,32 +38,31 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
   const { data } = Channel.useResultMultiple(
     channels.length === 0 ? null : query.keysRequest(channels),
   );
-  const dataTypes = new Map(data?.map(({ key, dataType }) => [key, dataType]));
+  const byKey = new Map(data?.map((ch) => [ch.key, ch]));
   const rates = Array.from(configs).flatMap(([key, base]) => {
-    const rate = Category.rateOf(base, (channel) => dataTypes.get(channel));
-    return rate == null ? [] : [{ key, base, rate }];
+    const rate = Category.rateOf(base, (channel) => byKey.get(channel)?.dataType);
+    if (rate == null) return [];
+    const recorded = byKey.get(rate.channel ?? 0)?.unit ?? "";
+    return [{ key, base, rate, units: unit.show(recorded, rate.units ?? "").unit }];
   });
   const specOf = useSpecOf([...configs.values()]);
   const readouts = Array.from(configs).flatMap(([key, base]) =>
     Category.takesReadout(base, specOf) ? [{ key, base }] : [],
   );
-  const timeouts = selection
-    .values("stalenessTimeout")
-    .map((t) => t ?? Staleness.DEFAULT_TIMEOUT);
-  const notations = selection.values("notation").map((n) => n ?? "standard");
-  const precisions = selection.values("precision").map((p) => p ?? 2);
   return (
     <Form.Sections x>
       {Array.from(
-        Map.groupBy(rates, (r) => r.rate.key),
+        // One number means two rates in two units, so each unit gets its own field.
+        Map.groupBy(rates, ({ rate, units }) => `${rate.key} ${units}`),
         ([key, items]) => (
           <Form.Section
             key={key}
             title={items[0].rate.name}
-            actions={<Reach count={items.length} total={total} />}
+            actions={<MultiEdit.Reach count={items.length} total={total} />}
           >
             <Schematic.Node.Form.NominalField
               value={MultiEdit.common(items.map(({ rate }) => rate.bounds.upper))}
+              units={items[0].units}
               onChange={(bounds) =>
                 change(
                   items.map(({ key, base, rate }) => ({
@@ -81,7 +79,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
       {readouts.length > 0 && (
         <Form.Section
           title="Readout"
-          actions={<Reach count={readouts.length} total={total} />}
+          actions={<MultiEdit.Reach count={readouts.length} total={total} />}
         >
           <Input.Item label="Show readout" align="start" padHelpText={false}>
             <Input.Switch
@@ -99,27 +97,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
           </Input.Item>
         </Form.Section>
       )}
-      {timeouts.length > 0 && (
-        <MultiEdit.StalenessSection
-          actions={<Reach count={timeouts.length} total={total} />}
-          timeout={selection.first("stalenessTimeout")}
-          mixed={MultiEdit.common(timeouts) == null}
-          onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
-        />
-      )}
-      {precisions.length > 0 && (
-        <MultiEdit.NumberFormatSection
-          actions={<Reach count={precisions.length} total={total} />}
-          mixed={{
-            notation: MultiEdit.common(notations) == null,
-            precision: MultiEdit.common(precisions) == null,
-          }}
-          notation={selection.first("notation")}
-          precision={selection.first("precision")}
-          onNotationChange={(v) => selection.set("notation", v)}
-          onPrecisionChange={(v) => selection.set("precision", v)}
-        />
-      )}
+      <MultiEdit.TelemetrySections selection={selection} total={total} />
     </Form.Sections>
   );
 };

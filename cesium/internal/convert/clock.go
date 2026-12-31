@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"slices"
 	"sort"
+	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -56,6 +57,12 @@ type clock struct {
 	// the number of lost ones after it.
 	cut, cutTail      []uint32
 	cutFirst, cutLast []telem.TimeStamp
+	// mu guards checked and fell, which the keys of a clock share. fell holds the time
+	// ranges that the stamps went through again after a fall. checked is true once
+	// falls filled it.
+	mu      sync.Mutex
+	checked bool
+	fell    []telem.TimeRange
 }
 
 func (c *clock) count(k int) uint32 { return c.ptrs[k].size / stampSize }
@@ -200,7 +207,10 @@ func (r *reader) indexes() error {
 		if err == nil {
 			err = h.cuts(clocks[i])
 		}
-		return errors.Join(err, h.close())
+		if err = errors.Join(err, h.close()); err != nil {
+			return err
+		}
+		return r.advance(1)
 	}); err != nil {
 		return err
 	}
@@ -481,6 +491,44 @@ func (h *handle) search(
 	return g, nil
 }
 
+// falls returns the time ranges that the stamps of c went through again after a fall,
+// each from the lowest stamp after the fall to the highest one before it.
+func (h *handle) falls(c *clock) ([]telem.TimeRange, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.checked {
+		return c.fell, nil
+	}
+	var (
+		fell []telem.TimeRange
+		high telem.TimeStamp
+		down bool
+	)
+	for k := range c.ptrs {
+		for pos := uint32(0); pos < c.count(k); pos += scanStamps {
+			ts, err := h.stamps(c, k, pos, min(scanStamps, c.count(k)-pos))
+			if err != nil {
+				return nil, err
+			}
+			for _, t := range ts {
+				switch {
+				case t >= high:
+					down = down && t == high
+					high = t
+				case t == 0:
+				case down:
+					last := &fell[len(fell)-1]
+					last.Start = min(last.Start, t)
+				default:
+					fell, down = append(fell, t.Range(high+1)), true
+				}
+			}
+		}
+	}
+	c.checked, c.fell = true, fell
+	return fell, nil
+}
+
 // lost reports whether s is not the stamp that the old layout wrote at its position: a
 // lost block reads as zeros, and the stamps of a pointer rise, here from low to high.
 func lost(s, low, high telem.TimeStamp) bool { return s == 0 || s < low || s > high }
@@ -550,7 +598,10 @@ func (r *reader) splitData() error {
 		h := &handle{fs: r.FS, w: r.w}
 		key := chs[i].Key
 		pieces[i], err = h.data(chs[i], r.clocks[chs[i].Index], r.ptrs[key])
-		return errors.Join(err, h.close())
+		if err = errors.Join(err, h.close()); err != nil {
+			return err
+		}
+		return r.advance(1)
 	}); err != nil {
 		return err
 	}
@@ -1096,10 +1147,17 @@ func (s *splitter) start(t telem.TimeStamp) (spot, error) {
 		return spot{k: k, first: c.first[k]}, nil
 	}
 	k, _ = slices.BinarySearch(c.last, t)
-	switch {
-	case k == len(c.ptrs):
+	if k == len(c.ptrs) {
 		return spot{k: k}, nil
-	case c.first[k] >= t:
+	}
+	// In stamps that fall, t can be past the start of a pointer and at or below its
+	// first stamp.
+	if t > c.ptrs[k].start {
+		if at, ok, err := s.h.oldStart(c, k, t); err != nil || ok {
+			return at, err
+		}
+	}
+	if c.first[k] >= t {
 		return spot{
 			k:     k,
 			pos:   c.cut[k],
@@ -1110,6 +1168,39 @@ func (s *splitter) start(t telem.TimeStamp) (spot, error) {
 	}
 	g, err := s.h.search(c, k, c.cut[k], c.first[k], t)
 	return spot{k: k, pos: g.after, lost: g.lost(), last: g.last, first: g.next}, err
+}
+
+// oldStart returns the spot in pointer k of c where v0.62 starts data from t: the end
+// of a binary search over all stamps of k. In stamps that fall, the order of the reads
+// decides that spot, so this order must stay as it is. ok is false when k does not end
+// at its last stamp, as a damaged one, or when the search reads a lost stamp.
+func (h *handle) oldStart(
+	c *clock,
+	k int,
+	t telem.TimeStamp,
+) (at spot, ok bool, err error) {
+	if c.last[k] != c.ptrs[k].end-1 {
+		return spot{}, false, nil
+	}
+	at = spot{k: k, first: c.last[k]}
+	for end := c.count(k); at.pos < end; {
+		mid := (at.pos + end - 1) / 2
+		stamp, err := h.stamp(c, k, mid)
+		switch {
+		case err != nil || stamp == 0:
+			return spot{}, false, err
+		case stamp < t:
+			at.pos, at.last = mid+1, stamp
+		default:
+			end, at.first = mid, stamp
+		}
+	}
+	// The samples of the stamps that c cut go, so the first stamp is the one after
+	// them.
+	if at.pos < c.cut[k] {
+		at.first = c.first[k]
+	}
+	return at, true, nil
 }
 
 // cut logs the cut of bytes off to end of old data file file, whose samples have no

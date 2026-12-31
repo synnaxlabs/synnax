@@ -57,9 +57,9 @@ const hiddenStrokes = (markup: string): string[] => {
 };
 
 describe("Iso drawings", () => {
-  it.each(Object.entries(Iso.BUILTINS))(
+  it.each(Object.entries(Iso.DEFINITIONS))(
     "should draw no stroke of %s under a body drawn after it",
-    (_, spec) => {
+    (_, { spec }) => {
       expect(hiddenStrokes(spec.drawing.markup)).toEqual([]);
     },
   );

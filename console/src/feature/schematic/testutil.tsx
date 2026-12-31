@@ -9,6 +9,7 @@
 
 import {
   type channel,
+  type connection,
   DataType,
   type group,
   project,
@@ -18,8 +19,8 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { aether } from "@synnaxlabs/pluto/ether";
+import { Panel, Schematic as PSchematic, Synnax } from "@synnaxlabs/pluto";
+import { aether, latestSample } from "@synnaxlabs/pluto/ether";
 import { color, id, type runtime } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -41,6 +42,11 @@ import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
 import { Vis } from "@/platform/vis";
+import {
+  createControlRegistry,
+  inPointer,
+  POINTER_REGISTRY,
+} from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
@@ -68,20 +74,9 @@ export const preloadTab = async (): Promise<void> => {
 
 const stubStateZ = z.looseObject({});
 
-// The real diagram worker needs a canvas, and the published ether entry does not export
-// the control workers.
+// The real diagram worker needs a canvas.
 class DiagramStub extends aether.Composite<typeof stubStateZ> {
   static readonly TYPE = "Diagram";
-  override schema = stubStateZ;
-}
-
-class ControllerStub extends aether.Composite<typeof stubStateZ> {
-  static readonly TYPE = "Controller";
-  override schema = stubStateZ;
-}
-
-class LegendStub extends aether.Leaf<typeof stubStateZ> {
-  static readonly TYPE = "Legend";
   override schema = stubStateZ;
 }
 
@@ -101,6 +96,11 @@ class StringValueStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
+class GaugeStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "gauge";
+  override schema = stubStateZ;
+}
+
 class BackdropStub extends aether.Leaf<typeof stubStateZ> {
   static readonly TYPE = "backdrop";
   override schema = stubStateZ;
@@ -113,17 +113,18 @@ class GridStub extends aether.Leaf<typeof stubStateZ> {
 
 /**
  * Stubs the Aether workers that a schematic on a visible canvas mounts, so its symbols
- * and lines render with no GPU.
+ * and lines render with no GPU. The schematic sends commands to one channel.
  */
 export const STUB_REGISTRY: aether.ComponentRegistry = {
   [DiagramStub.TYPE]: DiagramStub,
-  [ControllerStub.TYPE]: ControllerStub,
-  [LegendStub.TYPE]: LegendStub,
+  ...createControlRegistry(1),
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,
+  [GaugeStub.TYPE]: GaugeStub,
   [BackdropStub.TYPE]: BackdropStub,
   [GridStub.TYPE]: GridStub,
+  ...latestSample.REGISTRY,
 };
 
 /**
@@ -131,19 +132,17 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
  * session wiring, so a render count sees only what the children read.
  */
 export const SchematicBench = ({ children }: PropsWithChildren): ReactElement => {
-  const { key } = PlutoPanel.useTabResource();
+  const { key } = Panel.useTabResource();
   return (
     <PSchematic.Suspended schematicKey={key}>
       <PSchematic.Schematic
         editable
         visible
-        viewport={{ position: { x: 0, y: 0 }, zoom: 1 }}
-        onViewportChange={() => {}}
         onEditableChange={() => {}}
-        fitViewOnResize={false}
-        setFitViewOnResize={() => {}}
         viewportMode="select"
         onViewportModeChange={() => {}}
+        snap={{ disabled: true, mode: "partner" }}
+        onSnapChange={() => {}}
       >
         {children}
       </PSchematic.Schematic>
@@ -183,15 +182,6 @@ export const createPreloadedState = (
   },
 });
 
-// Canvas.useRegion measures against the lower2d canvas and bails without it, so the
-// diagram never reads as sized.
-const mountCanvas = (): void => {
-  if (document.querySelector(".pluto-canvas--lower2d") != null) return;
-  const canvas = document.createElement("div");
-  canvas.className = "pluto-canvas--lower2d";
-  document.body.appendChild(canvas);
-};
-
 /**
  * Mounts a stand-in for the text that the canvas draws over a diagram. The canvas
  * passes presses through, but the stand-in takes them, so the element at a point is the
@@ -213,19 +203,21 @@ export interface RenderSchematicOptions {
   /** The client the component renders against; defaults to the root client. */
   as?: Client;
   /**
-   * Selects the panel and its tab and mounts a canvas, so the diagram renders its
-   * contents.
+   * Selects the panel and its tab in the pointer scope of a canvas, so the diagram
+   * renders its contents.
    */
   visible?: boolean;
   /** Keys bound beside the schematic's own commands, by command. */
   bindings?: Record<string, string[]>;
   /** The platform the keys show for. Defaults to the Console wrapper's. */
   os?: runtime.OS;
+  /** The connection status the component sees. Defaults to disconnected. */
+  connectionStatus?: connection.Status;
 }
 
 const BINDINGS = Command.createBindings([
   ...Schematic.COMMANDS,
-  ...Vis.DIAGRAM_COMMANDS,
+  ...Schematic.CANVAS_COMMANDS,
 ]);
 
 /**
@@ -244,13 +236,16 @@ export const renderSchematic = async (
     visible = false,
     bindings,
     os,
+    connectionStatus,
   }: RenderSchematicOptions = {},
 ) => {
   const created = await createSchematic(overrides);
   const { wrapper: Wrapper, store } = await createConsoleWrapper({
     client: as,
     preloadedState: createPreloadedState(created.key, sessionState),
-    additionalRegistry,
+    additionalRegistry: { ...POINTER_REGISTRY, ...additionalRegistry },
+    // The tooltip of a symbol reads the newest sample of its channel.
+    telemetry: visible,
     bindings: { ...BINDINGS, ...bindings },
     os,
   });
@@ -258,26 +253,35 @@ export const renderSchematic = async (
   const { panelKey, tabKey } = await createResourceTab(
     client,
     schematic.resourceID(created.key),
+    created.project,
   );
   await primePanel(Wrapper, panelKey);
   if (visible) {
-    mountCanvas();
     store.dispatch(Session.Panel.select({ key: panelKey }));
     store.dispatch(
       Session.Panel.internalSelectTab({ key: panelKey, tabKey, otherTabKeys: [] }),
     );
   }
+  const Placed = visible ? inPointer(Component) : Component;
+  const Content = (): ReactElement =>
+    connectionStatus == null ? (
+      <Placed />
+    ) : (
+      <Synnax.TestProvider client={as} status={connectionStatus}>
+        <Placed />
+      </Synnax.TestProvider>
+    );
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves
   // the work it queues unflushed.
   let result!: ReturnType<typeof render>;
   await act(async () => {
     result = render(
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
-          <Component />
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
+          <Content />
           <Modals.Stack />
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>,
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>,
       { wrapper: Wrapper },
     );
   });
@@ -328,10 +332,6 @@ export const getInspector = (): HTMLElement =>
 /** Returns the state strip above the drawing of the symbol editor. */
 export const getStateStrip = (): HTMLElement =>
   getEditorPart("console-symbol-editor__strip", "state strip");
-
-/** Returns the open paint dialog of the symbol editor. */
-export const getPaintDialog = (): HTMLElement =>
-  getEditorPart("console-symbol-editor__paint-dialog", "paint dialog");
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -419,46 +419,6 @@ export const getPane = (): HTMLElement => {
  * is open. */
 export const isControlPinned = (control: Element): boolean =>
   control.closest(`.${Vis.CONTROLS_PINNED_CLASS}`) != null;
-
-/** An item of an open menu: its label, and whether it leads with an icon. */
-export interface MenuItem {
-  label: string;
-  icon: boolean;
-}
-
-/**
- * Reads the open context menu, or the open submenu named title, as its groups: the
- * items between the dividers that show.
- */
-export const readMenu = (title?: string): MenuItem[][] => {
-  const surface =
-    title == null
-      ? document.querySelector<HTMLElement>(".lyra-menu-context")
-      : screen.getByRole("dialog", { name: title, hidden: true });
-  assertDefined(surface, "no open menu");
-  const groups: MenuItem[][] = [[]];
-  for (const child of Array.from(surface.children)) {
-    if (child.classList.contains("lyra-menu__divider")) {
-      if (getComputedStyle(child).display !== "none") groups.push([]);
-      continue;
-    }
-    const item = child.matches('[role="menuitem"]')
-      ? child
-      : child.querySelector('[role="menuitem"]');
-    if (item == null) continue;
-    const label = item.cloneNode(true) as Element;
-    label.querySelector('[aria-label="shortcut"]')?.remove();
-    groups[groups.length - 1].push({
-      label: (label.textContent ?? "").trim(),
-      icon: item.querySelector(":scope > svg:first-child") != null,
-    });
-  }
-  return groups;
-};
-
-/** Reads the labels of the open context menu or submenu, by group. */
-export const readMenuLabels = (title?: string): string[][] =>
-  readMenu(title).map((group) => group.map(({ label }) => label));
 
 /** Returns the symbol-edit preview overlay handles with the given orientation. */
 export const getOverlayHandles = (

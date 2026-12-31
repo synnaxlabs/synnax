@@ -43,7 +43,7 @@ var _ = Describe("Legacy project bundles", func() {
 		ctx SpecContext, l *service.Layer, db *gorp.DB, path, filename string,
 	) project.Project {
 		GinkgoHelper()
-		b := MustSucceed(l.Bundle.Decode(ctx, LoadBundle(path), filename, nil))
+		b := MustSucceed(l.Bundle.Decode(ctx, LoadBundle(path), filename, nil, nil))
 		tx := db.OpenTx()
 		defer func() { Expect(tx.Close()).To(Succeed()) }()
 		p := MustSucceed(l.Bundle.Import(ctx, tx, b))
@@ -141,7 +141,6 @@ var _ = Describe("Legacy project bundles", func() {
 				Serial:     440010001,
 				Connection: ljdevice.ConnectionUSB,
 				Model:      ljdevice.ModelT4,
-				Ports:      ljdevice.Ports{Variant: ljdevice.T4Ports{}},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
@@ -182,7 +181,7 @@ var _ = Describe("Legacy project bundles", func() {
 			// import fails rather than dropping it quietly.
 			l, _ := openLayer(ctx)
 			Expect(l.Bundle.Decode(
-				ctx, LoadBundle(path), "Dropped.zip", nil,
+				ctx, LoadBundle(path), "Dropped.zip", nil, nil,
 			)).Error().To(SatisfyAll(
 				MatchError(ContainSubstring("98dbf43a")),
 				MatchError(ContainSubstring("not found")),

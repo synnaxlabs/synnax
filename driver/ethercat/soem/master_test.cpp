@@ -60,6 +60,11 @@ const dc::OpMode DC_SECOND{
     .assign_activate = 0x0700,
     .sync0_cycle = 1000000000,
 };
+
+/// @brief an SII PDO category with one TxPDO, 0x1A00, with entry 0x6000:01
+/// (INTEGER16).
+const std::vector<uint8_t> ONE_TX_PDO =
+    {8, 0, 0x00, 0x1A, 1, 3, 0, 0, 0, 0, 0x00, 0x60, 1, 0, 0x03, 16, 0, 0};
 }
 
 class SOEMMasterTest : public ::testing::Test {
@@ -148,6 +153,27 @@ protected:
         slave.Ibits = 32;
         slave.Obits = 16;
         this->add_slave(slave);
+    }
+
+    /// @brief adds a slave in PRE-OP that lists CoE.
+    void add_coe_slave() {
+        MockSlaveInfo slave;
+        slave.state = EC_STATE_PRE_OP;
+        slave.mbx_proto = ECT_MBXPROT_COE;
+        this->add_slave(slave);
+    }
+
+    /// @brief writes category to the SII of the first slave as its PDO category of
+    /// type.
+    void set_sii_pdos(
+        const std::vector<uint8_t> &category,
+        const uint16_t type = ECT_SII_PDO
+    ) {
+        constexpr uint16_t start = 0x40;
+        auto &slave = this->mock->slave_infos[0];
+        slave.sii_categories = {{type, start}};
+        for (size_t i = 0; i < category.size(); ++i)
+            slave.sii_bytes[start + i] = category[i];
     }
 
     void initialize_with_slave() {
@@ -410,6 +436,23 @@ TEST_F(SOEMMasterTest, ScanSocketCheckFails) {
     );
     ASSERT_OCCURRED_AS_P(this->master->scan(), errors::PERMISSION_DENIED);
     EXPECT_FALSE(this->mock->init_called);
+}
+
+/// @brief it should tell the user that the computer has no such interface, and not ask
+/// for permission to open it.
+TEST_F(SOEMMasterTest, ScanReportsAMissingInterface) {
+    this->mock->has_interface = false;
+    this->mock->check_socket_err = errors::PERMISSION_DENIED;
+    const auto err = this->master->scan().second;
+    ASSERT_OCCURRED_AS(err, errors::MASTER_INIT_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "The computer that runs the Driver has no network interface eth0. Check the "
+        "name, or connect the adapter."
+    );
+    this->mock->check_socket_err = x::errors::NIL;
+    this->mock->init_return = 0;
+    EXPECT_EQ(this->master->scan().second.data(), err.data());
 }
 
 /// @brief it should tell the user how to get raw Ethernet access when the socket fails
@@ -749,6 +792,43 @@ TEST_F(SOEMMasterTest, CoEDiscoveryReadsTheNamesOfASlaveWithUnknownModules) {
     EXPECT_EQ(slaves[1].properties.input_pdos[0].data_type, x::telem::INT16_T);
 }
 
+/// @brief it should share the names of a model whose slaves list the most modules that
+/// an object can hold.
+TEST_F(SOEMMasterTest, CoEDiscoveryReadsTheNamesOnceForTheMostModules) {
+    this->add_slave(create_named_slave(1));
+    this->add_slave(create_named_slave(1));
+    const std::vector<uint32_t> modules(254, 0x1001);
+    set_modules(this->mock->slave_infos[0], modules);
+    set_modules(this->mock->slave_infos[1], modules);
+    this->mock->slave_infos[0].oe_entries = {{{0x6000, 1}, {"Status", 0x0006}}};
+
+    const auto slaves = ASSERT_NIL_P(this->master->scan());
+
+    ASSERT_EQ(slaves.size(), 2);
+    ASSERT_EQ(slaves[1].properties.input_pdos.size(), 1);
+    EXPECT_EQ(slaves[1].properties.input_pdos[0].name, "Status");
+}
+
+/// @brief it should treat the modules of a slave as unknown when the slave counts more
+/// than an object can hold.
+TEST_F(SOEMMasterTest, CoEDiscoveryRefusesAModuleCountAboveTheMaximum) {
+    this->add_slave(create_named_slave(1));
+    this->add_slave(create_named_slave(1));
+    for (auto &slave: this->mock->slave_infos) {
+        set_modules(slave, std::vector<uint32_t>(255, 0x1001));
+        slave.sdo_objects[{0xF050, 0}] = 1000;
+    }
+    this->mock->slave_infos[0].oe_entries = {{{0x6000, 1}, {"Status", 0x0006}}};
+    this->mock->slave_infos[1].oe_entries = {{{0x6000, 1}, {"Value", 0x0003}}};
+
+    const auto slaves = ASSERT_NIL_P(this->master->scan());
+
+    ASSERT_EQ(slaves.size(), 2);
+    ASSERT_EQ(slaves[1].properties.input_pdos.size(), 1);
+    EXPECT_EQ(slaves[1].properties.input_pdos[0].name, "Value");
+    EXPECT_EQ(slaves[1].properties.input_pdos[0].data_type, x::telem::INT16_T);
+}
+
 /// @brief it should give each slave of a model the synchronization modes that it read
 /// from the SII of the first one.
 TEST_F(SOEMMasterTest, ScanReadsTheOpModesOfAModelOnce) {
@@ -812,17 +892,8 @@ TEST_F(SOEMMasterTest, CoEDiscoveryWaitsForPreOp) {
 /// @brief it should read the PDOs of a CoE slave from its SII when the slave has no
 /// sync manager type object, as SOEM then maps it from its SII.
 TEST_F(SOEMMasterTest, CoEDiscoveryReadsTheSIIWithoutSyncManagerTypes) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
-    constexpr uint16_t start = 0x40;
-    this->mock->slave_infos[0].sii_categories = {{ECT_SII_PDO, start}};
-    // One TxPDO, 0x1A00, with entry 0x6000:01 (INTEGER16).
-    const std::vector<uint8_t> category =
-        {8, 0, 0x00, 0x1A, 1, 3, 0, 0, 0, 0, 0x00, 0x60, 1, 0, 0x03, 16, 0, 0};
-    for (size_t i = 0; i < category.size(); ++i)
-        this->mock->slave_infos[0].sii_bytes[start + i] = category[i];
+    this->add_coe_slave();
+    this->set_sii_pdos(ONE_TX_PDO);
 
     const auto slaves = ASSERT_NIL_P(this->master->scan());
 
@@ -835,17 +906,9 @@ TEST_F(SOEMMasterTest, CoEDiscoveryReadsTheSIIWithoutSyncManagerTypes) {
 /// manager count, as SOEM maps the slave from its SII, and keep the error of the CoE
 /// read.
 TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenTheSyncManagerCountFails) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
+    this->add_coe_slave();
     this->mock->slave_infos[0].sdo_read_aborts = {{{0x1C00, 0}, 0x06010000}};
-    constexpr uint16_t start = 0x40;
-    this->mock->slave_infos[0].sii_categories = {{ECT_SII_PDO, start}};
-    const std::vector<uint8_t> category =
-        {8, 0, 0x00, 0x1A, 1, 3, 0, 0, 0, 0, 0x00, 0x60, 1, 0, 0x03, 16, 0, 0};
-    for (size_t i = 0; i < category.size(); ++i)
-        this->mock->slave_infos[0].sii_bytes[start + i] = category[i];
+    this->set_sii_pdos(ONE_TX_PDO);
 
     const auto slaves = ASSERT_NIL_P(this->master->scan());
 
@@ -860,11 +923,8 @@ TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenTheSyncManagerCountFails
 
 /// @brief it should report why a CoE slave failed to give its sync manager count when
 /// its SII lists no PDOs either.
-TEST_F(SOEMMasterTest, CoEDiscoveryReportsAFailedReadWithoutSIIPDOs) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
+TEST_F(SOEMMasterTest, CoEDiscoveryReportsAFailedReadWhenTheSIIHasNoPDOs) {
+    this->add_coe_slave();
     this->mock->slave_infos[0].sdo_read_aborts = {{{0x1C00, 0}, 0x06010000}};
 
     const auto slaves = ASSERT_NIL_P(this->master->scan());
@@ -879,11 +939,8 @@ TEST_F(SOEMMasterTest, CoEDiscoveryReportsAFailedReadWithoutSIIPDOs) {
 
 /// @brief it should read the PDOs in the SII of a CoE slave whose failed reads leave no
 /// CoE PDOs, as SOEM maps the slave from its SII.
-TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoCoEPDO) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
+TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoPDO) {
+    this->add_coe_slave();
     this->mock->slave_infos[0].sdo_objects = {
         {{0x1C00, 0}, 4},
         {{0x1C00, 3}, 3},
@@ -892,12 +949,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoCoEPDO) {
         {{ECT_SDO_TXPDOASSIGN, 0}, 1},
         {{ECT_SDO_TXPDOASSIGN, 1}, 0x1A00},
     };
-    constexpr uint16_t start = 0x40;
-    this->mock->slave_infos[0].sii_categories = {{ECT_SII_PDO, start}};
-    const std::vector<uint8_t> category =
-        {8, 0, 0x00, 0x1A, 1, 3, 0, 0, 0, 0, 0x00, 0x60, 1, 0, 0x03, 16, 0, 0};
-    for (size_t i = 0; i < category.size(); ++i)
-        this->mock->slave_infos[0].sii_bytes[start + i] = category[i];
+    this->set_sii_pdos(ONE_TX_PDO);
 
     const auto slaves = ASSERT_NIL_P(this->master->scan());
 
@@ -912,11 +964,8 @@ TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoCoEPDO) {
 
 /// @brief it should keep the CoE PDOs it reads around a failed read, without the PDOs
 /// in the SII, as SOEM does.
-TEST_F(SOEMMasterTest, CoEDiscoveryKeepsTheCoEPDOsAroundAFailedRead) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
+TEST_F(SOEMMasterTest, CoEDiscoveryKeepsThePDOsAroundAFailedRead) {
+    this->add_coe_slave();
     this->mock->slave_infos[0].sdo_objects = {
         {{0x1C00, 0}, 4},
         {{0x1C00, 3}, 3},
@@ -929,12 +978,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryKeepsTheCoEPDOsAroundAFailedRead) {
     this->mock->slave_infos[0].sdo_read_aborts = {
         {{ECT_SDO_TXPDOASSIGN, 0}, 0x06010000}
     };
-    constexpr uint16_t start = 0x40;
-    this->mock->slave_infos[0].sii_categories = {{ECT_SII_PDO, start}};
-    const std::vector<uint8_t> category =
-        {8, 0, 0x00, 0x1A, 1, 3, 0, 0, 0, 0, 0x00, 0x60, 1, 0, 0x03, 16, 0, 0};
-    for (size_t i = 0; i < category.size(); ++i)
-        this->mock->slave_infos[0].sii_bytes[start + i] = category[i];
+    this->set_sii_pdos(ONE_TX_PDO);
 
     const auto slaves = ASSERT_NIL_P(this->master->scan());
 
@@ -952,10 +996,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryKeepsTheCoEPDOsAroundAFailedRead) {
 /// PDO assign object while its other sync managers have assigned PDOs, as SOEM leaves
 /// the fixed sync manager unmapped.
 TEST_F(SOEMMasterTest, CoEDiscoveryRejectsAFixedSyncManagerNextToAnAssignedOne) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
+    this->add_coe_slave();
     this->mock->slave_infos[0].sdo_objects = {
         {{0x1C00, 0}, 4},
         {{0x1C00, 3}, 3},
@@ -965,13 +1006,11 @@ TEST_F(SOEMMasterTest, CoEDiscoveryRejectsAFixedSyncManagerNextToAnAssignedOne) 
         {{0x1A00, 0}, 1},
         {{0x1A00, 1}, 0x60000110},
     };
-    constexpr uint16_t start = 0x40;
-    this->mock->slave_infos[0].sii_categories = {{ECT_SII_PDO + 1, start}};
     // One RxPDO, 0x1600 on SM2, with entry 0x7000:01 (INTEGER16).
-    const std::vector<uint8_t> category =
-        {8, 0, 0x00, 0x16, 1, 2, 0, 0, 0, 0, 0x00, 0x70, 1, 0, 0x03, 16, 0, 0};
-    for (size_t i = 0; i < category.size(); ++i)
-        this->mock->slave_infos[0].sii_bytes[start + i] = category[i];
+    this->set_sii_pdos(
+        {8, 0, 0x00, 0x16, 1, 2, 0, 0, 0, 0, 0x00, 0x70, 1, 0, 0x03, 16, 0, 0},
+        ECT_SII_PDO + 1
+    );
 
     const auto slaves = ASSERT_NIL_P(this->master->scan());
 
@@ -980,7 +1019,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryRejectsAFixedSyncManagerNextToAnAssignedOne) 
     EXPECT_EQ(
         slaves[0].status.pdo_discovery_error,
         "SOEM cannot map this module because sync manager 2 has fixed PDOs and the "
-        "other sync managers have assigned PDOs. Use IgH for this module"
+        "other sync managers have assigned PDOs. Use IgH for this module."
     );
     EXPECT_TRUE(this->mock->eeprom_held.empty());
 }
@@ -988,10 +1027,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryRejectsAFixedSyncManagerNextToAnAssignedOne) 
 /// @brief it should keep the assigned PDOs of a CoE slave when its SII lists no PDOs on
 /// the sync manager that has no PDO assign object.
 TEST_F(SOEMMasterTest, CoEDiscoveryKeepsAFixedSyncManagerWithNoPDOs) {
-    MockSlaveInfo slave;
-    slave.state = EC_STATE_PRE_OP;
-    slave.mbx_proto = ECT_MBXPROT_COE;
-    this->add_slave(slave);
+    this->add_coe_slave();
     this->mock->slave_infos[0].sdo_objects = {
         {{0x1C00, 0}, 4},
         {{0x1C00, 3}, 3},
@@ -1014,13 +1050,7 @@ TEST_F(SOEMMasterTest, SIIDiscoveryGivesTheEEPROMBackToTheSlave) {
     MockSlaveInfo slave;
     slave.state = EC_STATE_PRE_OP;
     this->add_slave(slave);
-    constexpr uint16_t start = 0x40;
-    this->mock->slave_infos[0].sii_categories = {{ECT_SII_PDO, start}};
-    // One TxPDO, 0x1A00, with entry 0x6000:01 (INTEGER16).
-    const std::vector<uint8_t> category =
-        {8, 0, 0x00, 0x1A, 1, 3, 0, 0, 0, 0, 0x00, 0x60, 1, 0, 0x03, 16, 0, 0};
-    for (size_t i = 0; i < category.size(); ++i)
-        this->mock->slave_infos[0].sii_bytes[start + i] = category[i];
+    this->set_sii_pdos(ONE_TX_PDO);
 
     ASSERT_NIL_P(this->master->scan());
 
@@ -2520,7 +2550,7 @@ TEST_F(SOEMMasterTest, ReceiveKeepsAFailedSendBehindTheFrameInFlight) {
 /// @brief it should say that a USB adapter can hold frames back when no frame comes
 /// back, but only while a frame came back less than a second before, even when the
 /// sends fail.
-TEST_F(SOEMMasterTest, ReceiveBlamesAUSBAdapterOnlyWhileFramesComeBack) {
+TEST_F(SOEMMasterTest, ReceiveBlamesTheUSBAdapterOnlyWhileFramesComeBack) {
     this->mock->usb_interfaces.insert("eth0");
     this->mock->adapter_names["eth0"] = "Ethernet 2";
     this->initialize_with_slave();
@@ -2540,7 +2570,7 @@ TEST_F(SOEMMasterTest, ReceiveBlamesAUSBAdapterOnlyWhileFramesComeBack) {
         late.data(),
         "process data receive failed. Ethernet 2 is a USB adapter, which can hold "
         "frames back. Use a PCIe or onboard Ethernet adapter, or lower the rate of the "
-        "fastest task on the network"
+        "fastest task on the network."
     );
     this->skip(x::telem::MILLISECOND);
     this->mock->send_return = 0;

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Component } from "@synnaxlabs/lyra/component";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
 import type { deep } from "@synnaxlabs/x";
 import type { FC } from "react";
@@ -32,7 +32,7 @@ export interface QoSFieldProps {
 }
 
 export const QoSField: FC<QoSFieldProps> = ({ path }) => (
-  <PForm.Field path={path} label="Quality of service" padHelpText={false}>
+  <Form.Field path={path} label="Quality of service" padHelpText={false}>
     {renderSelect}
-  </PForm.Field>
+  </Form.Field>
 );

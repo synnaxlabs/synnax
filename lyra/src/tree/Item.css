@@ -10,26 +10,13 @@
  */
 
 .lyra-tree {
-    &.lyra--show-rules .lyra-tree__item::after {
-        /* One rule per ancestor, starting under the depth 0 caret. */
-        content: "";
-        position: absolute;
-        left: calc(2.25rem - 0.5px);
-        top: 0;
-        bottom: 0;
-        width: var(--pluto-tree-item-rules-width);
-        background: repeating-linear-gradient(
-            to right,
-            var(--pluto-gray-l6) 0 1px,
-            transparent 1px var(--pluto-tree-item-step)
-        );
-        opacity: 0;
-        transition: opacity 0.2s ease-in-out;
-    }
-
     .lyra-tree__item {
         /* Icons size by the item's text level. */
         --pluto-tree-item-icon-size: 2.5rem;
+
+        /* The middle of the caret of an item with no ancestors. */
+        --pluto-tree-rules-center: 2.25rem;
+        --pluto-tree-rules-left: 0;
 
         min-height: 4.5rem;
         padding-right: 1.5rem;
@@ -43,7 +30,7 @@
         }
 
         /* A button inside the row sizes its own icon. */
-        & .lyra-icon:not(.lyra-tree__item .lyra-btn *) {
+        & .lyra-icon:not(.lyra-tree__item .lyra-btn *, .lyra-caret-disclosure) {
             width: calc(var(--pluto-icon-aspect, 1) * var(--pluto-tree-item-icon-size));
             height: var(--pluto-tree-item-icon-size);
         }
@@ -58,11 +45,12 @@
         }
 
         &.lyra--margin {
-            margin-left: var(--pluto-tree-item-offset);
+            --pluto-tree-rules-left: calc(-1 * var(--pluto-tree-item-offset));
 
-            &::after {
-                left: calc(2.25rem - 0.5px - var(--pluto-tree-item-offset));
-            }
+            /* The margin leaves the item the 2rem of padding of a button. */
+            --pluto-tree-rules-center: 4.25rem;
+
+            margin-left: var(--pluto-tree-item-offset);
         }
 
         &:not(.lyra--margin) {
@@ -77,10 +65,6 @@
            committed here rather than left to grow. */
         height: var(--pluto-list-item-height);
         flex-shrink: 0;
-    }
-
-    &:hover .lyra-tree__item.lyra--show-rules::after {
-        opacity: 1;
     }
 
     /* The tree holds the focus for its items, so the selection carries the ring. With

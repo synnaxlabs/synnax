@@ -12,8 +12,8 @@
 package v3
 
 import (
-	role "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v0"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	role "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/validate"
@@ -53,6 +53,8 @@ const (
 	IntegrationKafka Integration = "kafka"
 	// IntegrationLabjack reads and writes LabJack devices.
 	IntegrationLabjack Integration = "labjack"
+	// IntegrationLogix reads and writes Allen-Bradley Logix controllers.
+	IntegrationLogix Integration = "logix"
 	// IntegrationModbus reads and writes Modbus devices.
 	IntegrationModbus Integration = "modbus"
 	// IntegrationMqtt reads and writes MQTT brokers.
@@ -81,7 +83,7 @@ const (
 // values.
 func (i Integration) IsValid() bool {
 	switch i {
-	case IntegrationArc, IntegrationCAN, IntegrationEtherCAT, IntegrationFile, IntegrationHTTP, IntegrationKafka, IntegrationLabjack, IntegrationModbus, IntegrationMqtt, IntegrationNI, IntegrationOpc, IntegrationPagerduty, IntegrationRTSP, IntegrationSerial, IntegrationSift, IntegrationTCP, IntegrationUDP, IntegrationWebsocket:
+	case IntegrationArc, IntegrationCAN, IntegrationEtherCAT, IntegrationFile, IntegrationHTTP, IntegrationKafka, IntegrationLabjack, IntegrationLogix, IntegrationModbus, IntegrationMqtt, IntegrationNI, IntegrationOpc, IntegrationPagerduty, IntegrationRTSP, IntegrationSerial, IntegrationSift, IntegrationTCP, IntegrationUDP, IntegrationWebsocket:
 		return true
 	default:
 		return false
@@ -99,6 +101,7 @@ func IntegrationValues() []Integration {
 		IntegrationHTTP,
 		IntegrationKafka,
 		IntegrationLabjack,
+		IntegrationLogix,
 		IntegrationModbus,
 		IntegrationMqtt,
 		IntegrationNI,

@@ -19,16 +19,20 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/freighter/recovery"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"
@@ -95,8 +99,14 @@ var _ = Describe("NewErrorCodec", func() {
 		Entry("invalid license", license.ErrInvalid, "sy.license.invalid"),
 		Entry("license edition", license.ErrEdition, "sy.license.edition"),
 		Entry("license fingerprint", license.ErrFingerprint, "sy.license.fingerprint"),
+		Entry("disk full", storage.ErrDiskFull, "sy.storage.full"),
 		Entry("too many channels", license.ErrTooMany, "sy.license.too_many"),
 	)
+	It("Should encode a disk with no space left as a full disk", func() {
+		pld := codec.Encode(errors.Wrap(ErrDiskFull, "writing the log"), false)
+		Expect(pld.Type).To(Equal("sy.storage.full"))
+		Expect(codec.Decode(pld)).To(MatchError(storage.ErrDiskFull))
+	})
 	DescribeTable(
 		"Should keep the wire type of a link refusal",
 		func(pld errors.Payload) {
@@ -112,10 +122,48 @@ var _ = Describe("NewErrorCodec", func() {
 			Type: "sy.validation.account_linked",
 			Data: "provider account is linked to another user",
 		}),
+		Entry("crossed link", errors.Payload{
+			Type: "sy.validation.crossed_link",
+			Data: "arc Purge is in project A, so it cannot use channel pt_01",
+		}),
+		Entry("crossed link of a global record", errors.Payload{
+			Type: "sy.validation.crossed_link.global",
+			Data: "arc Purge is in Global, so it cannot use channel pt_01",
+		}),
+		Entry("crossed link at a path", errors.Payload{
+			Type: "sy.validation.path",
+			Data: `{"error":{"type":"sy.validation.crossed_link",` +
+				`"data":"it cannot use channel pt_01"},"path":["0"]}`,
+		}),
 		Entry("overlap", errors.Payload{
 			Type: "sy.validation.overlap",
 			Data: "write overlaps with existing data in database",
 		}),
+	)
+	DescribeTable("Should encode a link between two owners as a crossed link",
+		func(holderOwner gorp.Target, typ, data string) {
+			pld := codec.Encode(gorp.OwnerError{Links: []gorp.CrossedLink{{
+				Holder:      gorp.Target{Table: "arc", Key: "1"},
+				HolderOwner: holderOwner,
+				Target:      gorp.Target{Table: "channel", Key: "2"},
+				TargetOwner: gorp.Target{Table: "project", Key: "3"},
+				Reference:   "source",
+			}}}, false)
+			Expect(pld).To(Equal(errors.Payload{Type: typ, Data: data}))
+			decoded := codec.Decode(pld)
+			Expect(decoded).To(MatchError(data))
+			Expect(
+				MustBeOK(errors.AsType[gorp.OwnerError](decoded)).Links,
+			).To(BeEmpty())
+		},
+		Entry("of a global record", gorp.Target{},
+			"sy.validation.crossed_link.global",
+			"arc 1 has no owner and cannot reference channel 2 of project 3 "+
+				"through source"),
+		Entry("of a record of another project", gorp.Target{Table: "project", Key: "4"},
+			"sy.validation.crossed_link",
+			"arc 1 belongs to project 4 and cannot reference channel 2 of project 3 "+
+				"through source"),
 	)
 	It(
 		"Should encode a refused writer subject of one channel as subject taken",

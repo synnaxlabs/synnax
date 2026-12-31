@@ -35,16 +35,47 @@ func autoMigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, 
 	}, nil
 }
 
-func autoMigrateWriteConfig(_ context.Context, old v2.WriteConfig) (WriteConfig, error) {
+func autoMigrateWriteConfig(ctx context.Context, old v2.WriteConfig) (WriteConfig, error) {
+	channels, err := lo.MapErr(old.Channels, func(v v2.WriteChannel, _ int) (WriteChannel, error) {
+		return autoMigrateWriteChannel(ctx, v)
+	})
+	if err != nil {
+		return WriteConfig{}, err
+	}
 	return WriteConfig{
-		Channels: old.Channels,
+		Channels: channels,
 	}, nil
 }
 
-func autoMigrateReadChannel(_ context.Context, old v2.ReadChannel) (ReadChannel, error) {
+func autoMigrateReadChannel(ctx context.Context, old v2.ReadChannel) (ReadChannel, error) {
+	baseChannel, err := MigrateBaseChannel(ctx, old.BaseChannel)
+	if err != nil {
+		return ReadChannel{}, err
+	}
 	return ReadChannel{
-		BaseChannel: old.BaseChannel,
+		BaseChannel: baseChannel,
 		Channel:     old.Channel,
 		Field:       old.Field,
+	}, nil
+}
+
+func autoMigrateWriteChannel(ctx context.Context, old v2.WriteChannel) (WriteChannel, error) {
+	baseChannel, err := MigrateBaseChannel(ctx, old.BaseChannel)
+	if err != nil {
+		return WriteChannel{}, err
+	}
+	return WriteChannel{
+		BaseChannel: baseChannel,
+		CmdChannel:  old.CmdChannel,
+	}, nil
+}
+
+func autoMigrateBaseChannel(_ context.Context, old v2.BaseChannel) (BaseChannel, error) {
+	return BaseChannel{
+		Key:      old.Key,
+		Name:     old.Name,
+		Disabled: old.Disabled,
+		NodeID:   old.NodeID,
+		NodeName: old.NodeName,
 	}, nil
 }

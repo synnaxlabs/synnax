@@ -106,7 +106,7 @@ var _ = Describe("A batch that writes text and then moves a folder", func() {
 		Expect(res.StatusCode).To(Equal(http.StatusOK), string(body))
 		src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 		Expect(ok).To(BeTrue())
-		Expect(src).To(Equal(fn(parent.Name + "." + f.Name + "." + ch.Name)))
+		Expect(src.Source).To(Equal(fn(parent.Name + "." + f.Name + "." + ch.Name)))
 	})
 })
 
@@ -189,7 +189,7 @@ var _ = Describe(
 				))).Error().To(match)
 				stored, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 				Expect(ok).To(BeTrue())
-				Expect(stored).To(Equal(src))
+				Expect(stored.Source).To(Equal(src))
 			},
 			Entry("a subject that cannot retrieve the Arc", false),
 			Entry("a subject that can retrieve the Arc", true),

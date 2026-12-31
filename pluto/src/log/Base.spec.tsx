@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 import { Log } from "@/log";
 import { createAetherSetup, DEFAULT_STATE, initialStateOf } from "@/log/testutil";
 import { createSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
 
 // Controls the worker-computed log state, such as empty, scrolling, and selectionStart.
 const mockAetherUse = vi.hoisted(() => vi.fn());
@@ -34,7 +35,10 @@ const BINDINGS: Record<string, string[]> = {
   [Log.HOLD_COMMAND]: ["H"],
 };
 
-const SynnaxWrapper = createSynnaxWrapper({ client: null });
+const SynnaxWrapper = createSynnaxWrapper({
+  client: null,
+  renderContext: canvasTest.record(),
+});
 const Wrapper: FC<PropsWithChildren> = ({ children }) => (
   <SynnaxWrapper>
     <Shortcut.Provider bindings={BINDINGS} os="Linux">
@@ -691,7 +695,12 @@ describe("log/Base", () => {
     });
 
     it("should pass timestampPrecision to aether state", () => {
-      renderLog({ timestampPrecision: 3 });
+      renderLog({ timestampPrecision: 6 });
+      expect(getAetherInitialState().timestampPrecision).toBe(6);
+    });
+
+    it("should default timestampPrecision to milliseconds", () => {
+      renderLog();
       expect(getAetherInitialState().timestampPrecision).toBe(3);
     });
 

@@ -14,6 +14,7 @@ import { stubImageSize } from "@synnaxlabs/site-common/testutil/image";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import Company from "@/pages/company.astro";
+import Contact from "@/pages/contact.astro";
 import Index from "@/pages/index.astro";
 import Privacy from "@/pages/privacy.astro";
 import { GET } from "@/pages/sitemap.xml";
@@ -22,6 +23,7 @@ import Terms from "@/pages/terms.astro";
 import { renderAstro } from "@/testutil";
 
 import config from "../astro.config";
+import vercel from "../vercel.json";
 
 const CDN = "https://synnax.nyc3.cdn.digitaloceanspaces.com/";
 
@@ -34,6 +36,12 @@ const render = (
 const all = <E extends Element>(parent: ParentNode, selector: string): E[] => [
   ...parent.querySelectorAll<E>(selector),
 ];
+
+/** The places on the page that link to the contact page and name themselves. */
+const contactLocations = (doc: Document): string[] =>
+  all<HTMLAnchorElement>(doc, 'a[href^="/contact#from-"]').map((a) =>
+    a.getAttribute("href")!.replace("/contact#from-", ""),
+  );
 
 const cdnImages = (doc: Document): HTMLImageElement[] =>
   all<HTMLImageElement>(doc, "picture img").filter(
@@ -62,6 +70,14 @@ describe("pages", () => {
         );
         expect(targets.length).toBeGreaterThan(0);
         for (const target of new Set(targets)) expect(ids).toContain(target);
+      });
+
+      it("should keep each section that a redirect opens", () => {
+        const targets = vercel.redirects
+          .map(({ destination }) => new URL(destination, config.site))
+          .filter((url) => url.pathname === "/" && url.hash !== "");
+        expect(targets.length).toBeGreaterThan(0);
+        for (const { hash } of targets) expect(doc.querySelector(hash)).not.toBeNull();
       });
 
       it("should number each product card as its section is numbered", () => {
@@ -183,6 +199,27 @@ describe("pages", () => {
         ]);
         for (const a of links) expect(a.dataset.event).toBe("desktop_download_clicked");
       });
+
+      it("should name its place in each contact button's link", () => {
+        expect(contactLocations(doc)).toEqual([
+          "header",
+          "drawer",
+          "drawer",
+          "hero",
+          "hero",
+        ]);
+      });
+
+      it("should offer phones an email with the download link", () => {
+        const links = all<HTMLAnchorElement>(doc, 'a[href^="mailto:?"]');
+        expect(links.map((a) => a.dataset.location)).toEqual(["drawer", "hero"]);
+        for (const a of links) {
+          expect(a.dataset.event).toBe("desktop_link_email_clicked");
+          expect(new URL(a.href).searchParams.get("body")).toContain(
+            "https://docs.synnaxlabs.com/releases/desktop/download",
+          );
+        }
+      });
     });
 
     describe("structured data", () => {
@@ -214,6 +251,33 @@ describe("pages", () => {
       expect(images.length).toBeGreaterThan(0);
       for (const img of images) expect(img.getAttribute("loading")).toBe("lazy");
     });
+
+    it("should tag its contact button with a location", async () => {
+      const doc = await render(Company, "/company");
+      expect(contactLocations(doc)).toEqual(["header", "drawer", "drawer", "company"]);
+    });
+  });
+
+  describe("contact", () => {
+    let doc: Document;
+
+    beforeAll(async () => {
+      doc = await render(Contact, "/contact");
+    });
+
+    it("should render under its own title, with one heading and no section number", () => {
+      expect(doc.title).toBe("Contact | Synnax");
+      expect(all(doc, "h1").map((h) => h.textContent.trim())).toEqual([
+        "Talk to an engineer",
+      ]);
+      expect(doc.querySelector(".contact-label")).toBeNull();
+    });
+
+    it("should link the email address", () => {
+      expect(doc.querySelector(".contact-email")?.getAttribute("href")).toBe(
+        "mailto:info@synnaxlabs.com",
+      );
+    });
   });
 
   describe("sponsorships", () => {
@@ -222,6 +286,16 @@ describe("pages", () => {
     beforeAll(async () => {
       stubImageSize(1600, 900);
       doc = await render(Sponsorships, "/sponsorships");
+    });
+
+    it("should tag each contact link with its own location", () => {
+      expect(contactLocations(doc)).toEqual([
+        "header",
+        "drawer",
+        "drawer",
+        "sponsorships",
+        "sponsorships_grid",
+      ]);
     });
 
     it("should show each team logo once", () => {
@@ -285,9 +359,12 @@ describe("pages", () => {
       const response = GET({ site: new URL(config.site!) });
       const xml = await response.text();
       const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-      expect(locs.sort()).toEqual([
+      const pages = locs.filter((loc) => !loc.includes("/blog/"));
+      expect(pages.sort()).toEqual([
         "https://www.synnaxlabs.com/",
+        "https://www.synnaxlabs.com/blog",
         "https://www.synnaxlabs.com/company",
+        "https://www.synnaxlabs.com/contact",
         "https://www.synnaxlabs.com/privacy",
         "https://www.synnaxlabs.com/sponsorships",
         "https://www.synnaxlabs.com/terms",

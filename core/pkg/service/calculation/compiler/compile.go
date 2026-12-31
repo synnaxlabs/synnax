@@ -12,6 +12,7 @@
 package compiler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
+	arcunits "github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	arcjoin "github.com/synnaxlabs/arc/join"
@@ -40,7 +42,7 @@ import (
 )
 
 // PickedClock stands in Config.Clocks for the clocks that storage picks for the
-// segments of a stored channel with no index. It names no channel.
+// segments of a stored channel. It names no channel.
 const PickedClock channel.Key = math.MaxUint32
 
 // OwnClock returns the clock that a calculation with the given output has for itself:
@@ -68,11 +70,16 @@ type Config struct {
 	Calculation calculation.Calculation
 	// Clocks holds the clock of reads of Calculation, as calculation.Service.Clocks
 	// returns them. A read with a clock of zero pairs by arrival, since nothing stores
-	// its stamps. A calculation that a stored channel with no index times has
-	// PickedClock. A read with no entry has the clock of its index.
+	// its stamps. A calculation that a stored channel times has PickedClock. A read
+	// with no entry has no clock.
 	//
 	// [OPTIONAL]
 	Clocks map[channel.Key]channel.Key
+	// Relabeled is a channel with other texts of its units than the store has. The
+	// calculation compiles as if the store had them.
+	//
+	// [OPTIONAL]
+	Relabeled *channel.Channel
 }
 
 var _ config.Config[Config] = Config{}
@@ -82,6 +89,7 @@ func (c Config) Override(other Config) Config {
 	c.Calculation = other.Calculation
 	c.ChannelService = override.Nil(c.ChannelService, other.ChannelService)
 	c.Clocks = override.Nil(c.Clocks, other.Clocks)
+	c.Relabeled = override.Nil(c.Relabeled, other.Relabeled)
 	return c
 }
 
@@ -103,57 +111,24 @@ const (
 	joinKey        = "join"
 )
 
-// PreProcess compiles the expression of the calculation to discover channel references
-// and infer output types without building the full execution graph. It looks up
-// channels in snap.
-func PreProcess(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	cfg Config,
-) (arc.Program, error) {
-	return preProcess(
-		ctx,
-		snap,
-		cfg,
-		resolver.NewConsistent(resolver.New(cfg.ChannelService, snap)),
-	)
-}
-
-func preProcess(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	cfg Config,
-	symbols arc.SymbolResolver,
-) (arc.Program, error) {
-	ana := NewAnalyzer(symbols, snap).WithChannels(cfg.ChannelService, nil)
-	result, err := ana.AnalyzeExpression(
-		ctx,
-		cfg.Channel,
-		cfg.Calculation.Expression,
-		HasDerivative(cfg.Calculation.Operations),
-		cfg.Calculation.Reads...,
-	)
-	if err != nil {
-		return arc.Program{}, err
-	}
-	fn := ir.Function{
-		Key: calculationKey,
-		Outputs: types.Params{
-			{Name: ir.DefaultOutputParam, Type: outputType(cfg, result)},
-		},
-		Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
-	}
-	g := arc.Graph{Functions: ir.Functions{fn}}
-	return arc.CompileGraph(ctx, g, newRoot(symbols))
-}
-
 // outputType returns the type of the output of the calculation of cfg, which result
-// analyzes: the expression's type, or the output channel's when they differ.
+// analyzes: the expression's type, or the output channel's when they differ. An
+// expression with a unit gives the unit of the output channel when that has one, so a
+// result in psi converts to a channel in bar. After a derivative, the channel does not
+// have the unit of the expression.
 func outputType(cfg Config, result AnalysisResult) types.Type {
 	if cfg.Channel.DataType != result.ChanDataType {
 		return types.FromTelem(cfg.Channel.DataType)
 	}
-	return result.ExpressionReturnType
+	t := result.ExpressionReturnType
+	if t.Unit == nil || HasDerivative(cfg.Calculation.Operations) {
+		return t
+	}
+	_, unit := channel.UnitOf(cfg.Channel, cfg.Calculation.Units)
+	if in := arcunits.In(t, unit); in.Unit != nil {
+		return in
+	}
+	return t
 }
 
 // Check compiles the calculation of cfg, which result analyzes, against snap, as
@@ -168,13 +143,7 @@ func Check(
 	if err != nil {
 		return err
 	}
-	_, err = compileAnalyzed(
-		ctx,
-		snap,
-		cfg,
-		resolver.NewConsistent(resolver.New(cfg.ChannelService, snap)),
-		result,
-	)
+	_, err = compileAnalyzed(ctx, snap, cfg, consistentSymbols(snap, cfg), result)
 	return err
 }
 
@@ -205,6 +174,45 @@ type Module struct {
 	Primary channel.Key
 }
 
+// SameCode reports whether m and other compute the same values from the same samples.
+// The names of their channels can differ.
+func (m Module) SameCode(other Module) bool { return bytes.Equal(m.WASM, other.WASM) }
+
+// CompileIn compiles the calculation of cfg against snap, as Compile does without its
+// retries.
+func CompileIn(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfgs ...Config,
+) (Module, error) {
+	cfg, err := config.New(Config{}, cfgs...)
+	if err != nil {
+		return Module{}, err
+	}
+	return compile(ctx, snap, cfg, consistentSymbols(snap, cfg), nil)
+}
+
+// consistentSymbols returns the resolver of the channels that the calculation of cfg
+// reads through snap.
+func consistentSymbols(snap gorp.Snapshot, cfg Config) arc.SymbolResolver {
+	return resolver.NewConsistent(
+		cfg.relabel(resolver.New(
+			cfg.ChannelService,
+			snap,
+			cfg.Channel.Project,
+			cfg.Calculation.Units...,
+		)),
+	)
+}
+
+// relabel returns symbols with the units of c.Relabeled.
+func (c Config) relabel(symbols arc.SymbolResolver) arc.SymbolResolver {
+	if c.Relabeled == nil {
+		return symbols
+	}
+	return resolver.Relabeled(symbols, *c.Relabeled, c.Calculation.Units...)
+}
+
 // Compile builds a full execution Module for the given calculated channel. The module
 // includes WASM bytecode, an execution graph with operation nodes, and the channel
 // dependencies the calculation reads from and writes to. It reads db as
@@ -222,7 +230,13 @@ func Compile(ctx context.Context, db *gorp.DB, cfgs ...Config) (Module, error) {
 			ctx,
 			snap,
 			cfg,
-			resolver.NewChecked(cfg.ChannelService, snap, lookups),
+			cfg.relabel(resolver.NewChecked(
+				cfg.ChannelService,
+				snap,
+				cfg.Channel.Project,
+				lookups,
+				cfg.Calculation.Units...,
+			)),
 			lookups,
 		)
 	})
@@ -359,10 +373,9 @@ func inputsOf(
 // joinOf returns the symbol of the join node that pairs inputs by sample time, or nil
 // when the calculation of cfg pairs them with no join node: when it reads one channel,
 // or none of its channels has a clock, so its inputs pair by arrival, live only. A
-// stored channel has a clock, even with no index, since the clocks of its segments time
-// it. Another channel has the clock that cfg.Clocks holds for it, or else the clock of
-// its index. The join has no primary when the calculation names none of inputs as its
-// primary.
+// stored channel has a clock, since the clocks of its segments time it. Another channel
+// has the clock that cfg.Clocks holds for it. The join has no primary when the
+// calculation names none of inputs as its primary.
 func joinOf(cfg Config, inputs []input) *symbol.Symbol {
 	clocked := func(in input) bool { return clockedInput(cfg, in) }
 	if channelCount(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {
@@ -386,18 +399,9 @@ func channelCount(inputs []input) int {
 }
 
 // clockedInput returns true when in has stamps that can time a calculation: it is
-// stored, or clockOf returns a clock for it.
+// stored, or cfg.Clocks holds a clock for it.
 func clockedInput(cfg Config, in input) bool {
-	return !in.channel.Virtual || clockOf(cfg, in) != 0
-}
-
-// clockOf returns the clock of in: the clock that cfg.Clocks holds for it, or else its
-// index.
-func clockOf(cfg Config, in input) channel.Key {
-	if clock, ok := cfg.Clocks[in.channel.Key()]; ok {
-		return clock
-	}
-	return in.channel.Index()
+	return !in.channel.Virtual || cfg.Clocks[in.channel.Key()] != 0
 }
 
 // primaryOf returns the position of the primary input of the calculation of cfg among
@@ -433,7 +437,7 @@ func timingOf(
 	if !clockedInput(cfg, in) {
 		return 0, 0, false
 	}
-	if clock = clockOf(cfg, in); clock == PickedClock {
+	if clock = cfg.Clocks[in.channel.Key()]; clock == PickedClock {
 		clock = 0
 	}
 	return clock, in.channel.Key(), true
@@ -474,7 +478,7 @@ func compile(
 	lookups *resolver.Lookups,
 ) (Module, error) {
 	result, err := NewAnalyzer(
-		symbols,
+		resolver.ForEvery(symbols),
 		snap,
 	).WithChannels(cfg.ChannelService, lookups).
 		AnalyzeExpression(
@@ -482,6 +486,7 @@ func compile(
 			cfg.Channel,
 			cfg.Calculation.Expression,
 			HasDerivative(cfg.Calculation.Operations),
+			cfg.Calculation.Units,
 			cfg.Calculation.Reads...,
 		)
 	if err != nil {
@@ -498,21 +503,7 @@ func compileAnalyzed(
 	symbols arc.SymbolResolver,
 	result AnalysisResult,
 ) (Module, error) {
-	g := arc.Graph{
-		Functions: ir.Functions{
-			ir.Function{
-				Key: calculationKey,
-				Outputs: types.Params{
-					{Name: ir.DefaultOutputParam, Type: outputType(cfg, result)},
-				},
-				Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
-			},
-		},
-		Inputs: map[string]xmsgpack.EncodedJSON{},
-	}
-	addNode(&g, calculationKey, calculationKey, nil)
-	addNode(&g, writeKey, writeKey, xmsgpack.EncodedJSON{"channel": cfg.Channel.Key()})
-	addOperations(&g, cfg.Calculation.Operations)
+	g := newGraph(cfg, outputType(cfg, result))
 	inputs, err := inputsOf(ctx, snap, cfg, symbols, result)
 	if err != nil {
 		return Module{}, err
@@ -533,7 +524,13 @@ func compileAnalyzed(
 	if err != nil {
 		return Module{}, err
 	}
-	deps, err := runtime.NewDependencies(ctx, snap, cfg.ChannelService, program)
+	deps, err := runtime.NewDependencies(
+		ctx,
+		snap,
+		cfg.ChannelService,
+		program,
+		cfg.Calculation.Units...,
+	)
 	if err != nil {
 		return Module{}, err
 	}
@@ -565,6 +562,27 @@ func compileAnalyzed(
 	return mod, nil
 }
 
+// newGraph returns the graph that computes the calculation of cfg, whose expression has
+// the type output, and writes its channel. It does not hold the reads.
+func newGraph(cfg Config, output types.Type) arc.Graph {
+	g := arc.Graph{
+		Functions: ir.Functions{
+			ir.Function{
+				Key: calculationKey,
+				Outputs: types.Params{
+					{Name: ir.DefaultOutputParam, Type: output},
+				},
+				Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
+			},
+		},
+		Inputs: map[string]xmsgpack.EncodedJSON{},
+	}
+	addNode(&g, calculationKey, calculationKey, nil)
+	addNode(&g, writeKey, writeKey, xmsgpack.EncodedJSON{"channel": cfg.Channel.Key()})
+	addOperations(&g, cfg.Calculation.Operations)
+	return g
+}
+
 // timeOutput returns deps with output, the one write of deps, in a group of its own on
 // clock, so the program sends the time of output under clock. A group on clock zero
 // sends no time until the calculator sets its clock. The writes of deps do not change,
@@ -573,13 +591,6 @@ func timeOutput(
 	deps runtime.Dependencies,
 	output, clock channel.Key,
 ) runtime.Dependencies {
-	digests := slices.Clone(deps.ChannelDigests)
-	for i, d := range digests {
-		if d.Key == uint32(output) {
-			digests[i].Index = uint32(clock)
-		}
-	}
-	deps.ChannelDigests = digests
 	deps.Groups = []stlchannels.Group{
 		{Channels: []uint32{uint32(output)}, Clock: uint32(clock)},
 	}

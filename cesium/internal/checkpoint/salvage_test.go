@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -64,13 +65,15 @@ func writeAt(fs xfs.FS, name string, p []byte, off int64) {
 
 var _ = Describe("Salvage", func() {
 	var (
+		files *fstestutil.FaultyFS
 		fs    *opFS
 		c     *checkpoint.Owner
 		mu    sync.Mutex
 		heads map[uint64][]state.Part
 	)
 	BeforeEach(func() {
-		fs, heads = newOpFS(xfs.NewMem()), map[uint64][]state.Part{}
+		files = fstestutil.WrapFaultyFS(xfs.NewMem())
+		fs, heads = newOpFS(files), map[uint64][]state.Part{}
 		c = MustSucceed(checkpoint.New(checkpoint.Config{
 			FS:         fs,
 			DB:         db,
@@ -143,6 +146,7 @@ var _ = Describe("Salvage", func() {
 			func(key uint32, seg state.Segment) { out = append(out, record{key, seg.ID}) },
 		),
 		)
+		Eventually(files.OpenFiles).Should(BeZero())
 		return out, lost
 	}
 	salvage := func(hp state.Part, keys map[uint64]uint32) []record {
@@ -383,6 +387,18 @@ var _ = Describe("Salvage", func() {
 			).To(Equal(checkpoint.Lost{Keys: map[uint32]int{}, Unnamed: true}))
 		},
 	)
+
+	It("Should leave out a dead marked record after records that do not read", func() {
+		s := wide(300, 10)
+		hp, name := parted(s)
+		flip(fs, name, bodyStart+chunkSize+100)
+		read := salvage(hp, keysOf(s))
+		last := read[len(read)-1]
+		Expect(last.id).To(BeNumerically(">", len(read)))
+		hp.Dead = make([]byte, 3000/8)
+		hp.Dead[(last.id-1)/8] = 1 << ((last.id - 1) % 8)
+		Expect(salvage(hp, keysOf(s))).To(Equal(read[:len(read)-1]))
+	})
 
 	It("Should not count a lost record that is dead marked or whose key kills refuses",
 		func() {

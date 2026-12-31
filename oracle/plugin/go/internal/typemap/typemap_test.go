@@ -21,7 +21,7 @@ import (
 var _ = Describe("PrimitiveGoType", func() {
 	DescribeTable("should map supported primitives",
 		func(input, expected string) {
-			goType := MustBeOk(typemap.PrimitiveGoType(input))
+			goType := MustBeOK(typemap.PrimitiveGoType(input))
 			Expect(goType).To(Equal(expected))
 		},
 		Entry("string", "string", "string"),
@@ -47,17 +47,6 @@ var _ = Describe("PrimitiveGoType", func() {
 	It("should return false for unsupported primitives", func() {
 		_, ok := typemap.PrimitiveGoType("unknown_type")
 		Expect(ok).To(BeFalse())
-	})
-})
-
-var _ = Describe("IsUUID", func() {
-	It("should return true for uuid", func() {
-		Expect(typemap.IsUUID("uuid")).To(BeTrue())
-	})
-
-	It("should return false for other types", func() {
-		Expect(typemap.IsUUID("string")).To(BeFalse())
-		Expect(typemap.IsUUID("int32")).To(BeFalse())
 	})
 })
 

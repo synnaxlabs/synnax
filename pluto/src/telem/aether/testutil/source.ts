@@ -11,7 +11,6 @@ import type { status } from "@synnaxlabs/client";
 import {
   type Aggregation,
   type bounds,
-  type color,
   type destructor,
   id,
   MultiSeries,
@@ -23,8 +22,6 @@ import {
 import * as z from "zod";
 
 import {
-  type BooleanSourceSpec,
-  type ColorSourceSpec,
   type Edge,
   type LookBack,
   type NumberSourceSpec,
@@ -55,6 +52,7 @@ export class TestSource<V> implements Source<V>, Telem {
   /** The look-back that a value call serves when its props ask for one. */
   lookBack?: LookBack;
   private _value: V;
+  private shown: Pick<Result<V>, "unit" | "converted" | "mismatched"> = {};
   private _destructor: destructor.Destructor;
 
   constructor(initialValue: V) {
@@ -79,6 +77,7 @@ export class TestSource<V> implements Source<V>, Telem {
       appended,
       stretches,
       time,
+      ...this.shown,
       lookBack: props?.lookBack == null ? undefined : this.lookBack,
     };
   }
@@ -88,25 +87,24 @@ export class TestSource<V> implements Source<V>, Telem {
     this.observer.notify();
   }
 
+  /** Sets how the value shows in the unit that a screen asks for. */
+  setShown(shown: Pick<Result<V>, "unit" | "converted" | "mismatched">): void {
+    this.shown = shown;
+    this.observer.notify();
+  }
+
   cleanup(): void {
     this._destructor();
   }
 
   // Takes the props of a spec for the same test source.
   update(props: unknown): boolean {
-    return propsZ.parse(props).testId === this.id;
+    return propsZ.safeParse(props).data?.testId === this.id;
   }
 }
 
 export const source = <V>(initialValue: V): TestSource<V> =>
   new TestSource(initialValue);
-
-export const booleanSourceSpec = (source: TestSource<boolean>): BooleanSourceSpec => ({
-  type: TestSource.TYPE,
-  props: { testId: source.id },
-  variant: "source",
-  valueType: "boolean",
-});
 
 export const numberSourceSpec = (source: TestSource<number>): NumberSourceSpec => ({
   type: TestSource.TYPE,
@@ -129,13 +127,6 @@ export const seriesSourceSpec = (
   props: { testId: source.id },
   variant: "source",
   valueType: "series",
-});
-
-export const colorSourceSpec = (source: TestSource<color.Color>): ColorSourceSpec => ({
-  type: TestSource.TYPE,
-  props: { testId: source.id },
-  variant: "source",
-  valueType: "color",
 });
 
 /** @returns the spec of a test source that holds one float64 series of data. */

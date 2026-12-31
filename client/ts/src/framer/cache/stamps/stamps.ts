@@ -112,9 +112,9 @@ class Domain {
 }
 
 /**
- * The stamps of the writes to a channel with no index. The Core stamps the samples of a
- * write 1ns apart. Alignments compare only inside one domain, which each writer has for
- * itself. The caller forgets the writes it no longer holds.
+ * The stamps of the writes to a channel with no stored clock. The Core stamps the
+ * samples of a write 1ns apart. Alignments compare only inside one domain, which each
+ * writer has for itself. The caller forgets the writes it no longer holds.
  */
 export class Stamps {
   // domains holds no empty domain.

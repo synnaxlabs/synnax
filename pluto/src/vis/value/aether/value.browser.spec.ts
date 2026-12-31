@@ -62,8 +62,9 @@ const mount = (dpr: number, b: box.Box, zoom = 1, pan: xy.XY = xy.ZERO): Mounted
   });
   stack.driver.update([...diagramPath, "value"], value.Value.TYPE, {
     box: b,
-    level: "h2",
-    telem: telemTest.stringSourceSpec(telemTest.source(TEXT)),
+    look: { size: 27, weight: 400 },
+    telem: telemTest.numberSourceSpec(telemTest.source(Number(TEXT))),
+    precision: 1,
   });
   const m: Mounted = {
     surface,

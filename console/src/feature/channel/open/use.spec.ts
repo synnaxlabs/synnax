@@ -9,188 +9,204 @@
 
 import {
   channel,
+  color,
   DataType,
   lineplot,
   log,
-  type panel,
-  video,
+  panel,
+  project,
+  type Synnax,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createPanelProject,
+  createTestClient,
+  newStoredChannel,
+} from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Open } from "@/feature/channel/open";
 import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
+import { focusResource } from "@/platform/panel/testutil";
 import { createResource } from "@/platform/tree/testutil";
-import { createConsoleWrapper, resolveFocusedTab, selectTestProject } from "@/testutil";
+import {
+  createConsoleWrapper,
+  createTestClientWithGrants,
+  resolveFocusedTab,
+  resolvePendingOpen,
+  selectTestProject,
+} from "@/testutil";
 
 const client = createTestClient();
 
-const createIndexed = async () => {
-  const index = await client.channels.create({
-    name: uniqueName("time"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
+const createVirtual = async (dataType: DataType = DataType.FLOAT32) =>
+  await client.channels.create({ name: uniqueName("ch"), dataType, virtual: true });
+
+/** Creates a channel in a new project, which no spec selects. */
+const createForeign = async (dataType: DataType) =>
+  await client.channels.create({
+    name: uniqueName("foreign"),
+    dataType,
+    virtual: dataType.equals(DataType.VIDEO),
+    project: await createPanelProject(client),
   });
-  const data = await client.channels.create({
-    name: uniqueName("data"),
-    dataType: DataType.FLOAT32,
-    index: index.key,
+
+const plotted = async (key: lineplot.Key): Promise<channel.Key[]> =>
+  (await client.linePlots.retrieve(key)).channels.y1;
+
+const logged = async (key: log.Key): Promise<channel.Key[]> =>
+  (await client.logs.retrieve(key)).channels.map((c) => c.channel);
+
+/** Renders the hook as a user, with a new project selected. */
+const renderOpen = async (as: Synnax = client) => {
+  const { wrapper, store } = await createConsoleWrapper({ client: as });
+  await selectTestProject(store, client);
+  const analytics = createTestSink();
+  const { result } = renderHook(Open.use, {
+    wrapper: wrapWithSink(wrapper, analytics),
   });
-  return { index, data };
+  const open = (ch: channel.Channel, options?: Open.OpenOptions): void =>
+    act(() => {
+      result.current(createResource(channel.resourceID(ch.key), ch.name), options);
+    });
+  /** Waits for a focused view of the type other than old, and returns its key. */
+  const findView = async (type: string, old?: string): Promise<string> => {
+    const tab = await resolveFocusedTab(
+      store,
+      client,
+      (t) =>
+        t.variant === "resource" && t.resource.type === type && t.resource.key !== old,
+    );
+    if (tab.variant !== "resource") throw new Error("expected a resource tab");
+    return tab.resource.key;
+  };
+  return { store, analytics, open, findView };
 };
 
-const isResourceOf =
-  ({ type }: { type: string }) =>
-  (tab: panel.Tab): boolean =>
-    tab.variant === "resource" && tab.resource.type === type;
-
-describe("Open.viewOf", () => {
-  it("should open a calculated channel in a plot", () => {
-    const calculated = {
-      virtual: true,
-      calculated: true,
-      isIndex: false,
-      dataType: DataType.FLOAT32,
-    };
-    expect(Open.viewOf(calculated)).toBe("plot");
-  });
-
-  it("should open a virtual channel that no calculation writes in a log", () => {
-    const unwritten = {
-      virtual: true,
-      calculated: false,
-      isIndex: false,
-      dataType: DataType.FLOAT32,
-    };
-    expect(Open.viewOf(unwritten)).toBe("log");
-  });
-});
-
 describe("Open.use", () => {
-  it("should report the line plot it created for a channel", async () => {
-    const { data } = await createIndexed();
-    const { wrapper, store } = await createConsoleWrapper({ client });
-    await selectTestProject(store, client);
-    const analytics = createTestSink();
-    const { result } = renderHook(Open.use, {
-      wrapper: wrapWithSink(wrapper, analytics),
-    });
-    act(() => {
-      result.current(createResource(channel.resourceID(data.key), data.name));
-    });
-    await waitFor(() =>
-      expect(analytics.capture).toHaveBeenCalledWith("plot_created", {}),
-    );
-  });
-
-  it("should open a data channel with no index in a line plot", async () => {
-    const data = await client.channels.create({
-      name: uniqueName("free"),
-      dataType: DataType.FLOAT32,
-    });
-    const { wrapper, store } = await createConsoleWrapper({ client });
-    await selectTestProject(store, client);
-    const { result } = renderHook(Open.use, { wrapper });
-    act(() => {
-      result.current(createResource(channel.resourceID(data.key), data.name));
-    });
-    await resolveFocusedTab(store, client, isResourceOf(lineplot.TYPE_RESOURCE_ID));
+  it.each([
+    ["stored", async () => await newStoredChannel(client)],
+    ["calculated", async () => await createTestCalculatedChannel(client)],
+  ])("should open a %s channel in a new line plot", async (_, create) => {
+    const ch = await create();
+    const { analytics, open, findView } = await renderOpen();
+    open(ch);
+    const key = await findView("lineplot");
+    expect((await client.linePlots.retrieve(key)).name).toBe("Line plot");
+    expect(await plotted(key)).toEqual([ch.key]);
+    expect(analytics.capture).toHaveBeenCalledWith("plot_created", {});
   });
 
   it.each([
-    ["an index", async () => (await createIndexed()).index],
-    [
-      "a timestamp channel that is not an index",
-      async () =>
-        await client.channels.create({
-          name: uniqueName("stamp"),
-          dataType: DataType.TIMESTAMP,
-        }),
-    ],
-  ])("should open %s in a log", async (_, create) => {
+    ["virtual", async () => await createVirtual()],
+    ["timestamp", async () => await newStoredChannel(client, DataType.TIMESTAMP)],
+    ["stored string", async () => await newStoredChannel(client, DataType.STRING)],
+  ])("should open a %s channel in a new log", async (_, create) => {
     const ch = await create();
-    const { wrapper, store } = await createConsoleWrapper({ client });
-    await selectTestProject(store, client);
-    const { result } = renderHook(Open.use, { wrapper });
-    act(() => {
-      result.current(createResource(channel.resourceID(ch.key), ch.name));
-    });
-    const tab = await resolveFocusedTab(
-      store,
-      client,
-      isResourceOf(log.TYPE_RESOURCE_ID),
-    );
-    if (tab.variant !== "resource") throw new Error("expected a resource tab");
-    const opened = await client.logs.retrieve({ key: tab.resource.key });
-    expect(opened.channels.map((c) => c.channel)).toEqual([ch.key]);
+    const { open, findView } = await renderOpen();
+    open(ch);
+    const key = await findView("log");
+    const opened = await client.logs.retrieve(key);
+    expect(opened.name).toBe("Log");
+    expect(opened.timestampPrecision).toBe(3);
+    expect(await logged(key)).toEqual([ch.key]);
   });
 
   it("should open a video channel in a video view, even with a log in focus", async () => {
-    const { index } = await createIndexed();
-    const camera = await client.channels.create({
-      name: uniqueName("camera"),
-      dataType: DataType.VIDEO,
-      virtual: true,
-    });
-    const { wrapper, store } = await createConsoleWrapper({ client });
-    await selectTestProject(store, client);
-    const { result } = renderHook(Open.use, { wrapper });
-    act(() => {
-      result.current(createResource(channel.resourceID(index.key), index.name));
-    });
-    await resolveFocusedTab(store, client, isResourceOf(log.TYPE_RESOURCE_ID));
-    act(() => {
-      result.current(createResource(channel.resourceID(camera.key), camera.name));
-    });
-    const tab = await resolveFocusedTab(
-      store,
-      client,
-      isResourceOf(video.TYPE_RESOURCE_ID),
-    );
-    if (tab.variant !== "resource") throw new Error("expected a resource tab");
-    const opened = await client.videos.retrieve(tab.resource.key);
+    const camera = await createVirtual(DataType.VIDEO);
+    const { open, findView } = await renderOpen();
+    open(await createVirtual());
+    await findView("log");
+    open(camera);
+    const opened = await client.videos.retrieve(await findView("video"));
     expect(opened.channel).toBe(camera.key);
   });
 
   it("should add to the focused plot, and create a new one with newView", async () => {
-    const { data } = await createIndexed();
-    const { data: other } = await createIndexed();
-    const { wrapper, store } = await createConsoleWrapper({ client });
-    await selectTestProject(store, client);
-    const { result } = renderHook(Open.use, { wrapper });
-    act(() => {
-      result.current(createResource(channel.resourceID(data.key), data.name));
-    });
-    const first = await resolveFocusedTab(
-      store,
-      client,
-      isResourceOf(lineplot.TYPE_RESOURCE_ID),
+    const data = await newStoredChannel(client);
+    const other = await newStoredChannel(client);
+    const { open, findView } = await renderOpen();
+    open(data);
+    const first = await findView("lineplot");
+    open(other);
+    await waitFor(async () =>
+      expect(await plotted(first)).toEqual([data.key, other.key]),
     );
-    if (first.variant !== "resource") throw new Error("expected a resource tab");
-    act(() => {
-      result.current(createResource(channel.resourceID(other.key), other.name));
+    open(other, { newView: true });
+    expect(await plotted(await findView("lineplot", first))).toEqual([other.key]);
+  });
+
+  it("should add virtual and stored channels to the focused log", async () => {
+    const first = await createVirtual();
+    const { open, findView } = await renderOpen();
+    open(first);
+    const key = await findView("log");
+    const keys = [first.key];
+    for (const ch of [await createVirtual(), await newStoredChannel(client)]) {
+      open(ch);
+      keys.push(ch.key);
+      await waitFor(async () => expect(await logged(key)).toEqual(keys));
+    }
+  });
+
+  it("should open a line plot when the user cannot edit the focused log", async () => {
+    const EDITED = [
+      lineplot.TYPE_RESOURCE_ID,
+      panel.TYPE_RESOURCE_ID,
+      project.TYPE_RESOURCE_ID,
+    ];
+    const ch = await newStoredChannel(client);
+    const editor = await createTestClientWithGrants(client, {
+      retrieve: [
+        channel.TYPE_RESOURCE_ID,
+        color.TYPE_RESOURCE_ID,
+        log.TYPE_RESOURCE_ID,
+        ...EDITED,
+      ],
+      create: EDITED,
+      update: EDITED,
     });
-    await waitFor(async () => {
-      const plot = await client.lineplots.retrieve({ key: first.resource.key });
-      expect(plot.channels.y1).toEqual([data.key, other.key]);
+    const { store, open, findView } = await renderOpen(editor);
+    const { key: proj } = await client.projects.create({ name: uniqueName("proj") });
+    const { key } = await client.logs.create({
+      project: proj,
+      name: uniqueName("log"),
     });
-    act(() => {
-      result.current(createResource(channel.resourceID(other.key), other.name), {
-        newView: true,
-      });
+    await act(async () => {
+      await focusResource(client, store, log.resourceID(key), proj);
     });
-    const second = await resolveFocusedTab(
-      store,
-      client,
-      (tab) =>
-        isResourceOf(lineplot.TYPE_RESOURCE_ID)(tab) &&
-        tab.variant === "resource" &&
-        tab.resource.key !== first.resource.key,
-    );
-    if (second.variant !== "resource") throw new Error("expected a resource tab");
-    const plot = await client.lineplots.retrieve({ key: second.resource.key });
-    expect(plot.channels.y1).toEqual([other.key]);
+    open(ch);
+    expect(await plotted(await findView("lineplot"))).toEqual([ch.key]);
+    expect(await logged(key)).toEqual([]);
+  });
+
+  it.each([
+    { view: "plot", type: "lineplot", dataType: DataType.FLOAT32 },
+    { view: "log", type: "log", dataType: DataType.TIMESTAMP },
+    { view: "video", type: "video", dataType: DataType.VIDEO },
+  ])(
+    "should open a channel of another project in a $view of that project",
+    async ({ type, dataType }) => {
+      const ch = await createForeign(dataType);
+      const { store, open } = await renderOpen();
+      open(ch);
+      const pending = await resolvePendingOpen(store);
+      expect(pending.project).toEqual(ch.project);
+      expect(pending.resource.type).toEqual(type);
+    },
+  );
+
+  it("should not add a channel of another project to the focused plot", async () => {
+    const data = await newStoredChannel(client);
+    const foreign = await createForeign(DataType.FLOAT32);
+    const { store, open, findView } = await renderOpen();
+    open(data);
+    const focused = await findView("lineplot");
+    open(foreign);
+    const { resource } = await resolvePendingOpen(store);
+    expect(await plotted(resource.key)).toEqual([foreign.key]);
+    expect(await plotted(focused)).toEqual([data.key]);
   });
 });

@@ -29,7 +29,6 @@ from tests.driver.task import (
     WriteTaskCase,
     create_json_read,
     create_json_write,
-    delete_channels,
 )
 from x import net
 
@@ -118,11 +117,13 @@ def watermarks(consumer: Consumer, topic: str) -> tuple[int, int]:
         return 0, 0
 
 
-def tail(consumer: Consumer, topic: str, start: int) -> list[Record]:
+def tail(
+    consumer: Consumer, topic: str, start: int, *, count: int = TAIL
+) -> list[Record]:
     """Return the key and JSON value of each record of topic from offset start, oldest
-    first, and at most the last 64. Empty when the topic does not exist yet."""
+    first, and at most the last count. Empty when the topic does not exist yet."""
     low, high = watermarks(consumer, topic)
-    start = max(low, start, high - TAIL)
+    start = max(low, start, high - count)
     if start >= high:
         return []
     consumer.assign([TopicPartition(topic, 0, start)])
@@ -242,22 +243,13 @@ class KafkaCase(SimulatorCase):
         return self.cluster.key
 
     def delete_cluster(self) -> None:
-        """Delete the cluster of the simulator and the channels that its reads hold.
-        The tasks that name the cluster must be gone."""
+        """Delete the cluster of the simulator. The tasks that name the cluster must be
+        gone."""
         if self.cluster is None:
             return
         key = self.cluster.key
-        try:
-            reads = self.client.kafka.clusters.retrieve(key).reads
-        except sy.NotFoundError:
-            reads = []
         self.client.kafka.clusters.delete(key)
         self.cluster = None
-        delete_channels(self.client, [r.channel for r in reads])
-
-    def release_channels(self) -> None:
-        """Delete the cluster, whose reads keep the task channels from deletion."""
-        self.delete_cluster()
 
     @override
     def delete_test_servers(self) -> None:

@@ -7,9 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/channel"
+import "schemas/synnax/group"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/telem"
 
@@ -59,16 +64,81 @@ Status<Data? = record> = status.Status<StatusDetails<Data>> {
     """
 }
 
+Tare struct {
+    channel channel.Key     {
+        @doc value     "is the channel whose values the offset is subtracted from."
+        @ref kind      use
+        @ref on_delete detach
+    }
+    offset  float64         {
+        @doc value "is what the task subtracts from each value, in its unit."
+    }
+    input   string          {
+        @doc value """
+            is the hash of all that makes the value of the channel before the tare: the
+            settings of its input and its scale. A task drops a tare whose input
+            changed.
+        """
+    }
+    time    telem.TimeStamp {
+        @doc value "is when the tare was taken."
+    }
+
+    @doc value  """
+        is an offset that a task subtracts from each value of a channel, so that the
+        value at one time reads zero.
+    """
+    @go marshal
+}
+
+ChannelSlot struct {
+    path      string[]         {
+        @doc value """
+            is the path of the slot in the task, in the form of the path of a set
+            action: a segment into a list names the key of the entry, or its position
+            when the entry has no key, such as a message of an ICD. The path of a
+            validation error always names the position.
+        """
+    }
+    name      string = "" {
+        @doc value """
+            is the name of the channel that a deploy creates for the slot. A slot that
+            the task skips has the name that it gets once it is enabled. Empty when the
+            slot holds a channel, or when the name is not known yet.
+        """
+    }
+    data_type telem.DataType?  {
+        @doc value """
+            is the data type of the channel of the slot after the next deploy. Absent
+            when the slot then has no channel.
+        """
+    }
+    accepts   telem.DataType[] {
+        @doc value "holds the data types that a channel of the slot may have."
+    }
+
+    @doc value "is a place in the config of a task that holds the key of a channel."
+}
+
 Task struct<
     Type extends string = string,
     Config extends record = record,
     StatusData? = record
 > {
-    key         Key = create {
+    key           Key = create {
         @doc value "is the unique identifier for this task."
         @key
     }
-    rack        rack.Key?           {
+    handle        handle.Handle = "" {
+        @doc value     """
+            names the task in files, links, and scripts. It is unique in its project.
+        """
+        @index exempt  internal type "arc"
+        @index sibling project
+        @patch
+        @search
+    }
+    rack          rack.Key?           {
         @doc value     """
             is the key of the rack this task deploys to. Absent for a draft that has not
             been assigned a rack; required to start.
@@ -77,39 +147,82 @@ Task struct<
         @ref kind      place
         @ref on_delete cascade
     }
-    name        string              {
+    name          string              {
         @doc value         "is a human-readable name for the task."
+        @index exempt      internal type "arc"
+        @index sibling     project
         @index sorted
         @patch
         @search
         @validate required
     }
-    type        Type                {
+    type          Type                {
         @doc value """
             is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
             Determines which hardware integration handles the task.
         """
         @search
     }
-    config      Config              {
+    config        Config              {
         @doc value """
             is task-specific configuration stored as JSON. Structure varies by task
             type.
         """
     }
-    config_hash string = "" {
+    config_hash   string = "" {
         @doc value """
             is the Core-assigned hash of config, rewritten on every write and ignored on
             writes from clients. Compare against a status's config_hash to detect drift.
         """
     }
-    internal    bool = false {
+    tares         Tare[] = [] {
+        @doc value """
+            are the tares of the channels that the task writes, at most one for each.
+            Only the tare commands of the task change them: a create stores none, and
+            the Core refuses an action that sets them.
+        """
+    }
+    internal      bool = false {
         @doc value "is true if this is an internal system task."
     }
-    status      Status<StatusData>? {
+    status        Status<StatusData>? {
         @doc value  "is the current execution status of the task."
         @go marshal omit
         @include
+    }
+    project       project.Key?        {
+        @cpp omit
+        @doc value     """
+            is the project that holds the task. Absent when the task is global.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
+    }
+    channel_group group.Key?          {
+        @cpp omit
+        @doc value     """
+            is the group that takes the channels a deploy creates for the task. Without
+            one, they go to the top of the channel tree. An exported task file does not
+            carry it, and a task that creates no channels, such as an Arc or a scan
+            task, does not read it.
+        """
+        @patch
+        @pb omit
+        @ref kind      use
+        @ref on_delete detach
+    }
+    channel_slots ChannelSlot[]?      {
+        @cpp omit
+        @doc value  """
+            are the places in the config that hold a channel, in deploy order. Only a
+            retrieve that asks for them fills them.
+        """
+        @go marshal omit
+        @include
+        @pb omit
     }
 
     action Create {
@@ -148,20 +261,30 @@ Task struct<
 
 Where filter Task {
     key
+    handle
     name
     type
     rack
-    on_rack  bool   {
+    on_rack  bool          {
         @doc value "matches the tasks on a rack, or the drafts on no rack when false."
     }
     internal
-    arcs     uuid[] {
+    arcs     uuid[]        {
         @cpp omit
         @doc value "matches the tasks that run any of the Arcs with the given keys."
     }
-    icds     uuid[] {
+    icds     uuid[]        {
         @cpp omit
         @doc value "matches the tasks that use any of the ICDs with the given keys."
+    }
+    devices  resource.ID[] {
+        @cpp omit
+        @doc value "matches the tasks that use any of the given devices."
+    }
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the tasks in any of the given projects."
+        @pb omit
     }
 
     @doc value         "is a filter that selects tasks."
@@ -235,7 +358,11 @@ ReadConfig struct extends PersistConfig {
         @ts type   "number"
     }
     stream_rate telem.Rate = 5Hz {
-        @doc value "is the rate at which samples are streamed to Synnax, in Hertz."
+        @doc value """
+            is the rate at which samples are streamed to Synnax, in Hertz. It must be at
+            most the sample rate. When only one of the two rates is set, the default of
+            the other one moves to fit it.
+        """
         @ts type   "number"
     }
 
@@ -253,72 +380,5 @@ ScanConfig struct extends KeyedConfig {
     }
 
     @doc value "carries the fields shared by every scan task configuration."
-    @pb omit
-}
-
-Scale union on type {
-    linear {
-        slope  float64 = 1 {
-            @doc value "is the multiplier applied to the raw value."
-        }
-        offset float64 = 0 {
-            @doc value "is the offset added after scaling."
-        }
-
-        @doc value "maps raw values to engineering units with a slope and offset."
-    }
-    map {
-        pre_scaled_min float64 = 0 {
-            @default group "pre_scaled"
-            @doc value     "is the lower bound of the raw input range."
-        }
-        pre_scaled_max float64 = 1 {
-            @default group "pre_scaled"
-            @doc value     "is the upper bound of the raw input range."
-        }
-        scaled_min     float64 = 0 {
-            @default group "scaled"
-            @doc value     "is the lower bound of the scaled output range."
-        }
-        scaled_max     float64 = 1 {
-            @default group "scaled"
-            @doc value     "is the upper bound of the scaled output range."
-        }
-
-        @doc value "maps a raw range linearly onto a scaled range."
-    }
-    polynomial {
-        coeffs float64[] = [] {
-            @doc value """
-                are the coefficients from the constant term up, so that index i holds
-                the coefficient of x^i.
-            """
-        }
-
-        @doc value "maps raw values to engineering units with a polynomial."
-    }
-    table {
-        pre_scaled_vals float64[] = [] {
-            @doc value "are the raw breakpoints, in increasing order."
-        }
-        scaled_vals     float64[] = [] {
-            @doc value "are the engineering-unit values at each breakpoint."
-        }
-
-        @doc value """
-            maps raw values to engineering units by linear interpolation between the
-            breakpoints, and clips raw values outside the table to its first or last
-            scaled value.
-        """
-    }
-    none {
-        @doc value "applies no scaling; the raw value is used directly."
-    }
-
-    @doc value  """
-        determines how the raw values of a hardware read channel are transformed to
-        engineering units.
-    """
-    @go marshal
     @pb omit
 }

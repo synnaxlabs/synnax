@@ -62,7 +62,7 @@ func (w Writer) Set(
 			Created:  telem.Now(),
 		}).Exec(ctx, w.tx)
 	}
-	if err = h.check(p); err != nil {
+	if err := h.check(p); err != nil {
 		return err
 	}
 	return w.svc.table.NewUpdate().
@@ -85,7 +85,7 @@ func (w Writer) SetHash(ctx context.Context, subject resource.ID, h Hash) error 
 	if err != nil {
 		return err
 	}
-	if err = h.check(p); err != nil {
+	if err := h.check(p); err != nil {
 		return err
 	}
 	return w.svc.table.NewUpdate().
@@ -93,6 +93,20 @@ func (w Writer) SetHash(ctx context.Context, subject resource.ID, h Hash) error 
 		Change(func(_ gorp.Context, p *Password) *Password {
 			p.Hash = w.svc.seal(p.Key, h.value)
 			p.Created = auth.NextVersion(p.Created, telem.Now())
+			return p
+		}).
+		Exec(ctx, w.tx)
+}
+
+// ClearHashes clears the hash of each password and keeps its record, so no password
+// logs in until it is set again. Each password gets a new version, so the sessions
+// that it opened end.
+func (w Writer) ClearHashes(ctx context.Context) error {
+	now := telem.Now()
+	return w.svc.table.NewUpdate().
+		Change(func(_ gorp.Context, p *Password) *Password {
+			p.Hash = nil
+			p.Created = auth.NextVersion(p.Created, now)
 			return p
 		}).
 		Exec(ctx, w.tx)
@@ -115,7 +129,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		return err
 	}
 	if changed.Username != p.Username {
-		if err = w.assertUsernameFree(ctx, p.Subject, changed.Username); err != nil {
+		if err := w.assertUsernameFree(ctx, p.Subject, changed.Username); err != nil {
 			return err
 		}
 	}
@@ -142,7 +156,7 @@ func (w Writer) assertUsernameFree(
 ) error {
 	var holders []Password
 	if err := w.svc.NewRetrieve().
-		Where(w.svc.matchFolded(foldUsername(username))).
+		Where(w.svc.matchFolded(FoldUsername(username))).
 		Entries(&holders).
 		Exec(ctx, w.tx); err != nil {
 		return err

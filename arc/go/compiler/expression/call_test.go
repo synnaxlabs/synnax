@@ -166,7 +166,7 @@ var _ = Describe("CompileCall", func() {
 		Entry("default value of the wrong type", "bad_default", "", []string{},
 			"unexpected default value type string for i64"),
 		Entry("callee is not a function", "v", "", []string{},
-			"v is not a function"),
+			"'v' is not a function"),
 		Entry("callee is flow-only", "flow_only", "", []string{},
 			"cannot be called inside a func block"),
 		Entry("callee is undefined", "nope", "", []string{},
@@ -193,4 +193,74 @@ var _ = Describe("CompileCall", func() {
 		Entry("an indexed value", "s[0](2)", "only a function name can be called"),
 		Entry("a parenthesized value", "(s)(2)", "only a function name can be called"),
 	)
+})
+
+var _ = Describe("Struct arguments", func() {
+	var ctx ccontext.Context[antlr.ParserRuleContext]
+	BeforeEach(func(bCtx SpecContext) {
+		ctx = NewContext(bCtx)
+		ctx.Resolver.RegisterLocal("total", 0)
+		tank := types.Struct("tank", types.Params{
+			{Name: "limit", Type: types.F64()},
+			{Name: "count", Type: types.I64()},
+		})
+		decl := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+			Name: "tank", Kind: symbol.KindStruct, Type: tank,
+		}))
+		MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+			Name: "total",
+			Kind: symbol.KindFunction,
+			Exec: symbol.ExecWASM,
+			Type: types.Function(types.FunctionProperties{
+				Inputs: types.Params{{Name: "t", Type: tank}},
+				Outputs: types.Params{
+					{Name: ir.DefaultOutputParam, Type: types.F64()},
+				},
+			}),
+		}))
+		for _, field := range tank.Inputs {
+			MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: symbol.FieldName("r", field.Name),
+				Kind: symbol.KindInput,
+				Type: field.Type,
+			}))
+		}
+		MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+			Name: "r", Kind: symbol.KindInput, Type: tank, Struct: decl,
+		}))
+	})
+	// The parentheses make the brace of a struct value in a lone expression.
+	argument := func(source string) []symbol.Argument {
+		GinkgoHelper()
+		expr := MustSucceed(parser.ParseExpression("(" + source + ")"))
+		return []symbol.Argument{{Expr: expr, AST: expr}}
+	}
+
+	DescribeTable("Should emit one value for each field of the struct parameter",
+		func(source string, expected ...any) {
+			Expect(expression.CompileCall(ctx, "total", "", argument(source))).
+				To(Equal(types.F64()))
+			Expect(FinalizeContext(ctx)).To(MatchOpcodes(expected...))
+		},
+		Entry("a struct parameter of the caller", "r",
+			OpLocalGet, 0, OpLocalGet, 1, OpCall, uint32(0)),
+		Entry("a struct value", "tank{limit = 3.5, count = 4}",
+			OpF64Const, float64(3.5), OpI64Const, int64(4), OpCall, uint32(0)),
+		Entry("a struct value with the fields in another order",
+			"tank{count = 4, limit = 3.5}",
+			OpF64Const, float64(3.5), OpI64Const, int64(4), OpCall, uint32(0)),
+		Entry("a field value of another type", "tank{limit = i32(3), count = 4}",
+			OpI32Const, int32(3), OpF64ConvertI32S, OpI64Const, int64(4),
+			OpCall, uint32(0)),
+	)
+
+	It("Should name the field with a value that does not compile", func() {
+		Expect(expression.CompileCall(
+			ctx, "total", "", argument("tank{limit = nope, count = 4}"),
+		)).Error().To(MatchError(And(
+			ContainSubstring("argument 0"),
+			ContainSubstring("field limit"),
+			ContainSubstring("undefined symbol: nope"),
+		)))
+	})
 })

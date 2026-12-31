@@ -51,14 +51,12 @@ namespace driver::can {
 namespace {
 const x::telem::Timestamp RECEIVED(5000);
 
-/// @returns a channel of dt with key that index 1 indexes.
+/// @returns a channel of dt with key.
 synnax::channel::Channel
 channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
     synnax::channel::Channel ch;
     ch.key = key;
     ch.data_type = dt;
-    ch.index = 1;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
     return ch;
 }
 
@@ -75,7 +73,7 @@ synnax::can::bus::Bus props() {
 }
 
 /// @brief Fixture holds an ICD with a message of identifier whose byte at offset, v,
-/// writes to float64 channel 2, which channel 1 indexes.
+/// writes to float64 channel 2.
 struct Fixture {
     synnax::icd::ICD ic;
     std::vector<synnax::icd::ReadMessage> reads;
@@ -125,7 +123,7 @@ struct Fixture {
             },
             std::move(reader),
             std::move(requester),
-            std::vector{this->channels.at(2)},
+            std::vector{common::Input{.ch = this->channels.at(2)}},
             false
         );
     }
@@ -361,7 +359,7 @@ TEST_F(SourceTest, ReadsEachFrameThatSubscriptionHolds) {
 }
 
 /// @brief it should stamp a frame 1 ns after the last one when the host time goes
-/// back, so the index stays increasing.
+/// back, so the time stays increasing.
 TEST_F(SourceTest, StampsFrameAfterLastWhenTimeGoesBack) {
     this->backend->push(
         {testutil::data_frame(0x123, {7}, RECEIVED),
@@ -526,7 +524,7 @@ TEST(Source, ReadsShortMessageOnlyWithDefault) {
             ASSERT_EQ(
                 res.warning.description,
                 "field second: the payload has 8 bytes and the field needs 10. The "
-                "task skips each channel that shares an index with the field. If the "
+                "task also skips the channels that it writes with the field. If the "
                 "device can send a message this short, set a default in the ICD for "
                 "each field past its end."
             );
@@ -625,15 +623,14 @@ TEST(Source, FailsStartWithConfigError) {
     ASSERT_OCCURRED_AS(src->start("", cancel), transport::CONFIG_ERROR);
 }
 
-/// @brief it should write the bound channels, timed by the group of their index, and
-/// open the writer on the index too.
-TEST(Source, WritesBoundChannelsAndIndexes) {
+/// @brief it should write the bound channels, timed by one group.
+TEST(Source, WritesBoundChannels) {
     const auto src = Fixture().source(sessions(std::make_shared<testutil::Backend>()));
     const auto cfg = src->writer_config();
-    ASSERT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{2, 1}));
+    ASSERT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{2}));
     ASSERT_EQ(cfg.time_groups, (std::vector<std::vector<synnax::channel::Key>>{{2}}));
-    ASSERT_EQ(src->channels().size(), 1U);
-    ASSERT_EQ(src->channels()[0].key, 2U);
+    ASSERT_EQ(src->inputs().size(), 1U);
+    ASSERT_EQ(src->inputs()[0].ch.key, 2U);
 }
 
 /// @brief it should show an interface that is down as a task status that names the
@@ -650,7 +647,7 @@ TEST(ReadTask, ShowsDownInterfaceInStatus) {
     const auto st = read_failure(*ctx);
     ASSERT_EQ(st.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(st.description.starts_with(
-        "can0 is down. To bring it up, run `ip link set can0 up type can bitrate "
+        "Interface can0 is down. To bring it up, run `ip link set can0 up type can bitrate "
         "500000` as root. Next retry 1/∞ in"
     ));
     tsk->stop("stop", true);
@@ -666,7 +663,7 @@ TEST(ReadTask, ShowsBusOffInterfaceInStatus) {
     x::breaker::Breaker cancel;
     ASSERT_TRUE(tsk->start("start", cancel));
     ASSERT_EVENTUALLY_TRUE(read_failure(*ctx).description.starts_with(
-        "can0 is bus-off after too many errors on the bus. Check the wiring, the "
+        "Interface can0 is bus-off after too many errors on the bus. Check the wiring, the "
         "termination, and the bitrate, and that another node acknowledges frames. "
         "The Driver restarts it until it stays on the bus."
     ));

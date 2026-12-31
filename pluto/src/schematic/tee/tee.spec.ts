@@ -43,7 +43,7 @@ const labeled = (
     label: {
       text,
       hidden: false,
-      level: "small",
+      textStyle: { type: "fixed", size: 12, weight: 400 },
       positions: positions.map((along) => ({ along, below })),
     },
   },
@@ -109,7 +109,7 @@ describe("tee", () => {
 
   describe("nearest", () => {
     const elbow = {
-      lines: [{ key: "p", points: L, tubular: true, width: 10 }],
+      lines: [{ key: "p", points: L, draw: "tube" as const, width: 10 }],
       pipes: [pipe()],
       source: { position: at(100, -100), orientation: "bottom" },
       cursor: at(100, 0),
@@ -144,7 +144,7 @@ describe("tee", () => {
         ).toBeNull();
       expect(tee.nearest({ ...elbow, source: undefined })).toBeNull();
       expect(
-        tee.nearest({ ...elbow, lines: [{ ...elbow.lines[0], tubular: false }] }),
+        tee.nearest({ ...elbow, lines: [{ ...elbow.lines[0], draw: {} }] }),
       ).toBeNull();
       expect(tee.nearest({ ...elbow, cursor: at(107, -6) })).toBeNull();
     });
@@ -454,6 +454,7 @@ describe("tee", () => {
     };
     const current = (edges: schematic.Edge[]): schematic.Schematic => ({
       key: "s",
+      handle: "s",
       name: "s",
       nodes: [node("a"), node("b"), node("c"), J],
       edges,
@@ -674,6 +675,7 @@ describe("tee", () => {
     describe("a removed symbol", () => {
       const doc = (edges: schematic.Edge[]): schematic.Schematic => ({
         key: "s",
+        handle: "s",
         name: "s",
         nodes: [node("a"), node("b"), node("c"), node("v"), node("w"), J],
         edges,

@@ -16,11 +16,14 @@ import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 
-export const BADGE_CLASS = CSS.B("stale-badge");
-
 /** Marks a symbol whose data is stale. */
 export const Badge = (): ReactElement => (
-  <Base.Badge status="warning" className={BADGE_CLASS} role="img" aria-label="Stale">
+  <Base.Badge
+    status="warning"
+    className={CSS.B("stale-badge")}
+    role="img"
+    aria-label="Stale"
+  >
     <Status.Indicator variant="warning">
       <Icon.TimeOutline className={CSS.BE("stale-badge", "icon")} />
     </Status.Indicator>

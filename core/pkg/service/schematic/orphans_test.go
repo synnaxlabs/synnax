@@ -172,7 +172,8 @@ var _ = Describe("Orphan vectors", func() {
 				}
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Symbol.NewWriter(tx).Apply(ctx, sym.Key, acts...)
+				_, err := svc.Symbol.NewWriter(tx).Apply(ctx, sym.Key, acts...)
+				return err
 			})).To(Succeed())
 			var stored schematic.Schematic
 			Expect(svc.NewRetrieve().

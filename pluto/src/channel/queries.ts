@@ -15,6 +15,7 @@ import {
   channel,
   DataType,
   group,
+  project,
   query,
   type status as _status,
   type Synnax as Client,
@@ -26,6 +27,7 @@ import {
   primitive,
   scheduler,
   TimeSpan,
+  unit,
   verbs,
 } from "@synnaxlabs/x";
 import { useEffect } from "react";
@@ -39,6 +41,7 @@ import {
   type RetrieveMultipleQuery,
   type RetrieveQuery,
 } from "@/channel/aether/queries";
+import { expressionRefusal } from "@/channel/expressionRefusal";
 import { resolveIcon } from "@/channel/resolveIcon";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -60,6 +63,7 @@ export const formSchema = channel.payloadZ
     virtual: true,
     concurrency: true,
     group: true,
+    project: true,
     description: true,
   })
   .extend({
@@ -90,6 +94,7 @@ export const calculatedFormSchema = z.object({
   calculation: calculation.keyZ.optional(),
   name: channel.nameZ,
   group: group.keyZ.optional(),
+  project: project.keyZ.optional(),
   description: descriptionZ,
   expression: z
     .string()
@@ -112,6 +117,7 @@ const channelToFormValues = ({
   virtual,
   concurrency,
   group,
+  project,
   description,
 }: channel.Channel): z.infer<typeof formSchema> => ({
   key,
@@ -121,6 +127,7 @@ const channelToFormValues = ({
   virtual,
   concurrency,
   group,
+  project,
   description,
 });
 
@@ -136,12 +143,18 @@ export const ZERO_FORM_VALUES: z.infer<typeof formSchema> = {
   description: "",
 };
 
-export const { use, useResult, useEnsure, createSelector, createResultSelector } =
-  Flux.createRetrieve<RetrieveQuery, channel.Channel>(retrieveDefinition);
+export const {
+  use,
+  useResult,
+  useEnsure,
+  useTombstone,
+  createSelector,
+  createResultSelector,
+} = Flux.createRetrieve<RetrieveQuery, channel.Channel>(retrieveDefinition);
+
+export const useName = createSelector(({ name }) => name);
 
 export const useResultName = createResultSelector(({ name }) => name);
-
-export const useResultIsIndex = createResultSelector(({ isIndex }) => isIndex);
 
 /**
  * The key of the calculation that writes the channel, when the caller can retrieve
@@ -155,6 +168,21 @@ export const useResultDataType = createResultSelector(
   ({ dataType }) => dataType,
   (a, b) => a.equals(b),
 );
+
+const unitOf = (ch: channel.Channel): string =>
+  unit.measures(ch.dataType) ? ch.unit : "";
+
+/** The unit of the numbers in the channel, empty when it has none. */
+export const useResultUnit = createResultSelector(unitOf);
+
+/**
+ * @returns the unit of the numbers in the channel, empty when it has none or the client
+ * does not hold the channel.
+ */
+export const cachedUnit = (client: Client, key: channel.Key): string => {
+  const ch = client.channels.watch(key).getCached();
+  return query.isLive(ch) ? unitOf(ch) : "";
+};
 
 /**
  * The icon of the channel, and whether it is built-in or virtual. Compared by value.
@@ -222,6 +250,13 @@ const getCachedFormValues = ({
 /** A channel that the Core has not created has the zero key. */
 const isNew = ({ key }: { key: channel.Key }): boolean => primitive.isZero(key);
 
+/** The project that a create names. A channel in a folder takes its project. */
+const projectOfNew = ({
+  group,
+  project,
+}: Pick<channel.New, "group" | "project">): project.Key | undefined =>
+  group == null ? project : undefined;
+
 const updateForm = async ({
   client,
   set,
@@ -232,7 +267,11 @@ const updateForm = async ({
   if (values.requires != null) delete values.requires;
   values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
-    const ch = await client.channels.create(values);
+    const { key: _, ...created } = values;
+    const ch = await client.channels.create({
+      ...created,
+      project: projectOfNew(values),
+    });
     set(formPath.key, ch.key);
     return;
   }
@@ -388,6 +427,7 @@ const updateCalculatedForm = async ({
     const calc = await client.calculations.create({
       name: values.name,
       group: values.group,
+      project: projectOfNew(values),
       description: values.description,
       expression: values.expression,
       operations: fromFormOperations(values.operations),
@@ -425,6 +465,8 @@ export const useCalculatedForm = Flux.createForm<
   schema: calculatedFormSchema,
   initialValues: ZERO_CALCULATED_FORM_VALUES,
   isNew,
+  refusalText: (path, message) =>
+    path === String(calculatedFormPath.expression) ? expressionRefusal(message) : null,
   retrieve: retrieveCalculatedFormValues,
   getCached: ({ client, query: { key } }) => cachedCalculatedFormValues(client, key),
   update: updateCalculatedForm,
@@ -520,6 +562,17 @@ export const { useResult: useResultList } = Flux.createRetrieve<
   ...flux.listReads(({ client, query }) => client.channels.watch(query)),
 });
 
+/**
+ * Reads the channels that {@link useResultList} gives for the query. The hook can start
+ * with an old answer, from when its list was last watched. This read gets such a list
+ * from the Core again.
+ */
+export const retrieveList = async (
+  client: Client,
+  query: ListQuery,
+): Promise<channel.Channel[]> =>
+  (await client.channels.watch(normalizeListQuery(query)).retrieve()).records;
+
 export interface RenameParams extends Pick<channel.Payload, "key" | "name"> {}
 
 export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
@@ -540,6 +593,10 @@ export interface EditParams {
   description?: string;
   /** The new data type. Absent, the data type stays. Stored samples keep theirs. */
   dataType?: string;
+  /** The unit of new samples, for a channel that has none. Absent, the unit stays. */
+  unit?: string;
+  /** The right text of units that the channel has had, for every sample in them. */
+  unitLabels?: channel.LabelUnitPayload[];
 }
 
 /** Edits the properties of one channel together, so a refused edit changes none. */
@@ -547,7 +604,7 @@ export const { useUpdate: useEdit } = Flux.createUpdate<EditParams>({
   name: RESOURCE_NAME,
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
-    const { key, description, dataType } = data;
+    const { key, description, dataType, unit, unitLabels } = data;
     const edits: channel.Action[] = [];
     if (description != null)
       edits.push(
@@ -555,6 +612,8 @@ export const { useUpdate: useEdit } = Flux.createUpdate<EditParams>({
       );
     if (dataType != null)
       edits.push(channel.set({ path: ["data_type"], value: dataType }));
+    if (unit != null) edits.push(channel.setUnit({ unit }));
+    if (unitLabels != null) edits.push(...unitLabels.map(channel.labelUnit));
     if (edits.length > 0) await client.channels.dispatch(key, edits);
     return data;
   },

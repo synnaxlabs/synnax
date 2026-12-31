@@ -13,6 +13,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -45,9 +46,6 @@ const (
 	CommandError
 	// CommandSetBounds sets the time bounds the iterator operates over.
 	CommandSetBounds
-	// CommandSeekKeyframe positions the iterator at the last keyframe at or before a
-	// timestamp.
-	CommandSeekKeyframe
 )
 
 // Request is a request to an Iterator.
@@ -56,7 +54,7 @@ type Request struct {
 	Keys channel.Keys `json:"keys"`
 	// Bounds should be set during calls to SetBounds.
 	Bounds telem.TimeRange `json:"bounds"`
-	// Stamp should be set during calls to SeekLE, SeekGE, and SeekKeyframe.
+	// Stamp should be set during calls to SeekLE and SeekGE.
 	Stamp telem.TimeStamp `json:"stamp"`
 	// Span should be set during calls to Next and Prev.
 	Span telem.TimeSpan `json:"span"`
@@ -73,6 +71,9 @@ type Request struct {
 	// not those of a live stream or of another read, so the reader never joins by them.
 	// As with UntimedKeys, only the API reads it.
 	Contiguous bool `json:"contiguous"`
+	// Units is the unit that the reader gets each channel in. As with UntimedKeys, only
+	// the API reads it.
+	Units units.Selection `json:"units"`
 	// Command is the command to execute on the Iterator.
 	Command Command `json:"command"`
 }
@@ -110,4 +111,7 @@ type Response struct {
 	// Ack is only relevant for variant ResponseVariantAck. Is true if the Iterator
 	// successfully executed the request.
 	Ack bool `json:"ack"`
+	// Units is, in the reply of the API to the request that opens an iterator only, the
+	// selection that gives another reader the same numbers.
+	Units units.Selection `json:"units,omitzero"`
 }

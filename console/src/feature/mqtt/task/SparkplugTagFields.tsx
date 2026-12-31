@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
 
 import type { SparkplugTagID } from "@/feature/mqtt/task/types";
@@ -26,13 +26,13 @@ export const SparkplugNodeFields = ({
   const node = deep.widen(path);
   return (
     <Flex.Box x>
-      <PForm.TextField
+      <Form.TextField
         path={node.group}
         label="Group"
         inputProps={autoFocus ? FOCUSED_GROUP_INPUT_PROPS : undefined}
         grow
       />
-      <PForm.TextField path={node.edgeNode} label="Edge node" grow />
+      <Form.TextField path={node.edgeNode} label="Edge node" grow />
     </Flex.Box>
   );
 };
@@ -44,18 +44,18 @@ export interface SparkplugTagFieldsProps {
 export const SparkplugTagFields = ({ path }: SparkplugTagFieldsProps) => {
   const tag = deep.widen(path);
   // A tag added by name has no group yet, so its fields open on the group.
-  const group = PForm.useFieldValue(tag.group);
+  const group = Form.useFieldValue(tag.group);
   return (
     <>
       <SparkplugNodeFields path={path} autoFocus={group === ""} />
       <Flex.Box x>
-        <PForm.TextField
+        <Form.TextField
           path={tag.device}
           label="Device"
           inputProps={DEVICE_INPUT_PROPS}
           grow
         />
-        <PForm.TextField path={tag.tag} label="Tag" grow />
+        <Form.TextField path={tag.tag} label="Tag" grow />
       </Flex.Box>
     </>
   );

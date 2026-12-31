@@ -10,7 +10,6 @@
 import { sift } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -21,9 +20,7 @@ import {
 } from "@/feature/sift/environment/queries";
 import { INTEGRATION, MAKE } from "@/feature/sift/environment/scan";
 import { Address } from "@/platform/address";
-import { Analytics } from "@/platform/analytics";
-import { Device as PlatformDevice } from "@/platform/device";
-import { Rack } from "@/platform/rack";
+import { Device } from "@/platform/device";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
@@ -33,34 +30,20 @@ const DEFAULT_PORT = 443;
 
 const path = deep.path<FormValues>();
 
-const TRANSPORT_ITEMS = (
-  <>
-    <Select.Item itemKey="tls">TLS</Select.Item>
-    <Select.Item itemKey="plaintext">Plaintext</Select.Item>
-  </>
-);
-
-const TransportFields = (): ReactElement => {
-  const name = Form.useFieldValue(path.name);
+const EncryptionFields = (): ReactElement => {
+  const name = Form.useFieldValue(path.name) || DEFAULT_NAME;
   const rack = Form.useFieldValue(path.rack);
-  return (
-    <TLS.TransportField
-      path={path.transport}
-      rack={rack}
-      name={name || DEFAULT_NAME}
-      items={TRANSPORT_ITEMS}
-    />
-  );
+  return <TLS.EncryptionField path={path.transport} rack={rack} name={name} />;
 };
 
 const APIKeyField = (): ReactElement => {
-  const name = Form.useFieldValue(path.name);
+  const name = Form.useFieldValue(path.name) || DEFAULT_NAME;
   const rack = Form.useFieldValue(path.rack);
   return (
     <Secret.Field
       path={path.apiKey}
       label="API key"
-      defaultName={`${name || DEFAULT_NAME} API key`}
+      defaultName={`${name} API key`}
       rack={rack}
       padHelpText={false}
       required
@@ -68,54 +51,39 @@ const APIKeyField = (): ReactElement => {
   );
 };
 
-export const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const result = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
-    afterSave: ({ get }) => {
-      if (deviceKey == null) capture("device_connected", { integration: INTEGRATION });
-      close(get(path.key).value);
-    },
-  });
-  const rack = Form.useFieldValue(path.rack, { ctx: result.form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION,
-    name: "Sift",
-    rack,
-  });
+const useConnectForm = Device.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION,
+  name: "Sift",
+  initialValues: ZERO_FORM_VALUES,
+});
+
+export const Connect = (props: Device.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.Logo.Sift />}
-      header={HEADER}
+      title="Sift environment"
       namePlaceholder="Environment name"
-      reason={reason}
-      onCancel={() => close()}
-      onBack={onBack}
+      onCancel={() => props.close()}
+      onBack={props.onBack}
     >
       <Form.Section title="Connection">
+        <Device.RackField integration={INTEGRATION} />
         <Address.Field path={path.address} defaultPort={DEFAULT_PORT} />
-        <APIKeyField />
-        <PlatformDevice.RackField integration={INTEGRATION} />
       </Form.Section>
       <Form.Section title="Security">
-        <TransportFields />
+        <APIKeyField />
+        <EncryptionFields />
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION);
 
-const HEADER = ["Sift environment", "Connect"];
-
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION,
   name: "Sift",
   title: "Sift",

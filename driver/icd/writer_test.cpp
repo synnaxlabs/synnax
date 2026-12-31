@@ -423,6 +423,29 @@ TEST(Writer, DropOnlyCommandOfField) {
     );
 }
 
+/// @brief it should send each command of a field after a failed send of a command of a
+/// narrower data type than its channel.
+TEST(Writer, SendCommandsAfterFailedNarrowCommand) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    ASSERT_OCCURRED_AS(
+        w.write(
+             frame(2, x::telem::Series(std::uint8_t{9}), 3, x::telem::Series(1.0)),
+             fail
+        )
+            .error,
+        x::errors::VALIDATION
+    );
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(5.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(1.0))),
+        (std::vector<std::string>{"1,5"})
+    );
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(2.0))),
+        (std::vector<std::string>{"2,5"})
+    );
+}
+
 /// @brief it should drop each command that only the failed payload held, the ones that
 /// waited for it included, give back the latest that waited, and keep a command that no
 /// payload held yet.

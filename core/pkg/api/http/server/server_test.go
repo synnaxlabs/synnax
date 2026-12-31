@@ -10,6 +10,7 @@
 package server_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,15 +20,12 @@ import (
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
-	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -56,27 +54,12 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			serverType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, serverType)
 	}
 	// grantWrites lets u write any HTTP server, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), serverType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, serverType, r.ResourceID())
 	}
 	retrieveServer := func(ctx SpecContext, key server.Key) server.Server {
 		GinkgoHelper()
@@ -86,21 +69,6 @@ var _ = Describe("Service", func() {
 			Entry(&s).
 			Exec(ctx, db)).To(Succeed())
 		return s
-	}
-	createChannels := func(ctx SpecContext, count int) channel.Keys {
-		GinkgoHelper()
-		chs := make([]channel.Channel, count)
-		for i := range chs {
-			chs[i] = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
-				Virtual:  true,
-			}
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).CreateMany(ctx, &chs)
-		})).To(Succeed())
-		return channel.KeysFromChannels(chs)
 	}
 	createServer := func(ctx SpecContext, overrides ...func(*server.Server)) server.Server {
 		GinkgoHelper()
@@ -266,6 +234,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, serverType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newServer()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apiserver.CreateRequest{
+				Servers:       []server.Server{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Servers[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
@@ -368,60 +354,14 @@ var _ = Describe("Service", func() {
 			}
 		}
 
-		It("Should rename the server and keep its reads", func(ctx SpecContext) {
-			chs := createChannels(ctx, 2)
-			s := createServer(ctx, func(s *server.Server) {
-				s.Reads = []server.Read{
-					{
-						Key: "temp",
-						Request: server.ReadRequest{
-							Method: http.MethodGet,
-							Path:   "/weather",
-						},
-						Pointer: "/temp",
-						Channel: chs[1],
-					},
-				}
-			})
+		It("Should rename the server and keep its address", func(ctx SpecContext) {
+			s := createServer(ctx)
 			grantWrites(ctx, s.Rack)
 			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "Renamed", "name")))
 			got := retrieveServer(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Reads).To(Equal(s.Reads))
+			Expect(got.Address).To(Equal(s.Address))
 		})
-
-		It(
-			"Should set the writes and return the normalized requests",
-			func(ctx SpecContext) {
-				ch := createChannels(ctx, 1)[0]
-				s := createServer(ctx)
-				grantWrites(ctx, s.Rack)
-				testutil.Grant(
-					ctx,
-					db,
-					svc,
-					u,
-					[]access.Action{access.ActionRetrieve},
-					channel.ResourceID(ch),
-				)
-				writes := []server.Write{{
-					Key:     "valve",
-					Request: server.Request{Method: http.MethodPost, Path: "valve"},
-					Channel: ch,
-				}}
-				res := MustSucceed(
-					dispatch(testutil.AuthedCtx(ctx, u), set(s, writes, "writes")),
-				)
-				got := retrieveServer(ctx, s.Key)
-				Expect(got.Writes).To(HaveLen(1))
-				Expect(got.Writes[0].Channel).To(Equal(ch))
-				Expect(got.Writes[0].Request.Path).To(Equal("/valve"))
-				Expect(got.Name).To(Equal(s.Name))
-				Expect(res.Actions).To(HaveLen(1))
-				Expect(res.Actions[0].Set.Path).
-					To(Equal([]string{"writes", "valve", "request"}))
-			},
-		)
 
 		It("Should move a server only with update access on the new rack", func(
 			ctx SpecContext,

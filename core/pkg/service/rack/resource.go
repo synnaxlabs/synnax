@@ -31,11 +31,6 @@ func (s *Service) Resources() *resource.TableProvider[Key, *Rack] {
 	})
 }
 
-// ResourceIDs returns the resource ID of the rack with each key.
-func ResourceIDs(keys []Key) []resource.ID {
-	return lo.Map(keys, func(key Key, _ int) resource.ID { return key.ResourceID() })
-}
-
 // ResourceIDsFromRacks returns the resource ID of each rack.
 func ResourceIDsFromRacks(racks []Rack) []resource.ID {
 	return lo.Map(racks, func(r Rack, _ int) resource.ID { return r.ResourceID() })

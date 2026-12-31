@@ -72,10 +72,9 @@ var _ = Describe("Purge of data that the pointer log wrote", func() {
 			Types: cesiumtestutil.Types(
 				cesiumtestutil.Channel{
 					Key:      12,
-					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
-				cesiumtestutil.Channel{Key: 13, Index: 12, DataType: telem.Float64T},
+				cesiumtestutil.Channel{Key: 13, DataType: telem.Float64T},
 			),
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{

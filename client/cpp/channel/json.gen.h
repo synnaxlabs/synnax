@@ -13,27 +13,29 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/node/types.gen.h"
+#include "client/cpp/project/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
 
 namespace synnax::channel {
 
-inline CommandStatePair CommandStatePair::parse(x::json::Parser parser) {
-    return CommandStatePair{
-        .command = parser.required_field<Key>("command"),
-        .state = parser.field<std::optional<Key>>("state"),
+inline UnitUse UnitUse::parse(x::json::Parser parser) {
+    return UnitUse{
+        .channel = parser.field<Key>("channel"),
+        .unit = parser.field<UnitKey>("unit"),
     };
 }
 
-inline x::json::json CommandStatePair::to_json() const {
+inline x::json::json UnitUse::to_json() const {
     x::json::json j = x::json::json::object();
-    j["command"] = this->command;
-    if (this->state.has_value()) j["state"] = *this->state;
+    j["channel"] = this->channel;
+    j["unit"] = this->unit;
     return j;
 }
 
@@ -46,8 +48,6 @@ inline Channel Channel::parse(x::json::Parser parser) {
             ::synnax::node::Key(0)
         ),
         .data_type = parser.field<::x::telem::DataType>("data_type"),
-        .is_index = parser.field<bool>("is_index", false),
-        .index = parser.field<Key>("index", Key(0)),
         .is_virtual = parser.field<bool>("virtual", false),
         .builtin = parser.field<bool>("builtin", false),
         .concurrency = parser.field<::x::control::Concurrency>(
@@ -56,6 +56,11 @@ inline Channel Channel::parse(x::json::Parser parser) {
         ),
         .path = parser.field<std::optional<std::string>>("path"),
         .description = parser.field<std::string>("description", ""),
+        .unit = parser.field<std::string>("unit", ""),
+        .units = parser.field<std::optional<std::unordered_map<UnitKey, std::string>>>(
+            "units"
+        ),
+        .unit_key = parser.field<UnitKey>("unit_key", UnitKey(0)),
     };
     if (!parser.field_has_err("description") &&
         x::json::code_points(result.description) > 1024)
@@ -69,13 +74,19 @@ inline x::json::json Channel::to_json() const {
     j["name"] = this->name;
     j["leaseholder"] = this->leaseholder;
     j["data_type"] = this->data_type;
-    j["is_index"] = this->is_index;
-    j["index"] = this->index;
     j["virtual"] = this->is_virtual;
     j["builtin"] = this->builtin;
     j["concurrency"] = this->concurrency;
     if (this->path.has_value()) j["path"] = *this->path;
     j["description"] = this->description;
+    j["unit"] = this->unit;
+    if (this->units.has_value()) {
+        auto obj = x::json::json::object();
+        for (const auto &[key, item]: *this->units)
+            obj[std::to_string(key)] = item;
+        j["units"] = obj;
+    }
+    j["unit_key"] = this->unit_key;
     return j;
 }
 
@@ -94,7 +105,6 @@ inline Where Where::parse(x::json::Parser parser) {
                          .field<std::optional<::x::filter::Set<::x::telem::DataType>>>(
                              "data_type"
                          ),
-        .is_index = parser.field<std::optional<::x::filter::Bool>>("is_index"),
         .builtin = parser.field<std::optional<::x::filter::Bool>>("builtin"),
         .virtual_ = parser.field<std::optional<bool>>("virtual"),
         .path = parser.field<std::optional<::x::filter::Set<std::string>>>("path"),
@@ -110,7 +120,6 @@ inline x::json::json Where::to_json() const {
     if (this->name.has_value()) j["name"] = this->name->to_json();
     if (this->leaseholder.has_value()) j["leaseholder"] = this->leaseholder->to_json();
     if (this->data_type.has_value()) j["data_type"] = this->data_type->to_json();
-    if (this->is_index.has_value()) j["is_index"] = this->is_index->to_json();
     if (this->builtin.has_value()) j["builtin"] = this->builtin->to_json();
     if (this->virtual_.has_value()) j["virtual"] = *this->virtual_;
     if (this->path.has_value()) j["path"] = this->path->to_json();
@@ -153,6 +162,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_path = parser.field<bool>("include_path", false),
+        .project = parser.field<std::optional<::synnax::project::Key>>("project"),
         .strict = parser.field<bool>("strict", false),
     };
 }
@@ -165,6 +175,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_path"] = this->include_path;
+    if (this->project.has_value()) j["project"] = this->project->to_json();
     j["strict"] = this->strict;
     return j;
 }

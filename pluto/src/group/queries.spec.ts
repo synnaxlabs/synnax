@@ -68,7 +68,7 @@ describe("Group queries", () => {
         name: `nested-${uuid.create()}`,
       });
       const other = await client.groups.create({
-        scope: "project",
+        scope: "color",
         name: `other-${uuid.create()}`,
       });
       const { result } = renderHook(
@@ -176,7 +176,7 @@ describe("Group queries", () => {
 
       expect(result.current.variant).toBe("error");
       expect(result.current.status.description).toContain(
-        `group ${g.key} already exists`,
+        `Group ${g.key} already exists`,
       );
       const retrieved = await client.groups.retrieve(g.key);
       expect(retrieved.name).toBe("original-name");

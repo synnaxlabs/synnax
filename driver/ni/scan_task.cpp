@@ -23,6 +23,7 @@
 #include "absl/log/log.h"
 
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/strings/strings.h"
 
 #include "driver/common/scan_task.h"
 #include "driver/errors/errors.h"
@@ -110,6 +111,7 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
     if (dev.model.starts_with(MODEL_PREFIX))
         dev.model = dev.model.substr(MODEL_PREFIX.size());
     dev.name = MAKE + " " + dev.model;
+    dev.name = std::string(x::strings::trim_unicode(dev.name));
 
     if (const auto err = this->syscfg->GetResourceIndexedProperty(
             resource,
@@ -154,8 +156,8 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
             &is_chassis_val
         ))
         dev.is_chassis = is_chassis_val;
-    // Tasks address a device by its stored alias, which an empty one would replace. A
-    // chassis stores no alias.
+    // Tasks address a device by its stored alias, which an empty one would replace. No
+    // task addresses a chassis, so its alias can be empty.
     if (!dev.is_chassis && dev.alias.empty()) {
         const auto msg = SCAN_LOG_PREFIX +
                          "device has an empty user alias, skipping: " + dev.model +
@@ -228,26 +230,28 @@ Scanner::find(const common::ScannerContext &ctx) {
 x::errors::Error Scanner::scan(const common::ScannerContext &ctx) {
     auto [found, err] = this->find(ctx);
     if (err) return err;
-    for (auto &dev: found)
-        if (!dev.is_chassis) this->read_hardware(dev);
-    return this->resources->sync(found);
+    // Loads the library with no devices too, so that the user learns of an old one
+    // before a task needs it.
+    const auto [dmx, load_err] = this->dmx->get();
+    if (!load_err)
+        for (auto &dev: found)
+            if (!dev.is_chassis) this->read_hardware(*dmx, dev);
+    if (const auto sync_err = this->resources->sync(found)) return sync_err;
+    if (load_err) return {common::PARTIAL_SCAN_ERROR, load_err.data()};
+    return x::errors::NIL;
 }
 
-void Scanner::read_hardware(Device &dev) {
+void Scanner::read_hardware(daqmx::SugaredAPI &dmx, Device &dev) {
     if (const auto stored = this->resources->stored_hardware(dev);
         stored.has_value() && is_complete(*stored))
         return;
-    auto [dmx, err] = this->dmx->get();
+    auto [hardware, err] = probe(dmx, dev.alias);
     if (!err) {
-        auto [hardware, probe_err] = probe(*dmx, dev.alias);
-        err = probe_err;
-        if (!err) {
-            const bool complete = is_complete(hardware);
-            dev.hardware = std::move(hardware);
-            if (complete) {
-                this->unread_keys.erase(dev.key);
-                return;
-            }
+        const bool complete = is_complete(hardware);
+        dev.hardware = std::move(hardware);
+        if (complete) {
+            this->unread_keys.erase(dev.key);
+            return;
         }
     }
     std::ostringstream msg;

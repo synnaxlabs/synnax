@@ -29,7 +29,9 @@
 namespace driver::common {
 /// @brief returns the stamps of the samples of series, a series of channel in frame, or
 /// nothing when frame holds no stamp for one of them. They are in the time of the clock
-/// of series that holds its alignments. A series of an index holds its own stamps.
+/// of series that holds its alignments. A series that is its own clock holds its own
+/// stamps, as an old time channel does. frame comes from the Core, as a frame of the
+/// bus names no clock.
 inline std::optional<x::telem::Series> stamps_of(
     const x::telem::Frame &frame,
     const synnax::channel::Key channel,
@@ -61,7 +63,7 @@ inline std::optional<x::telem::Series> stamps_of(
 }
 
 /// @brief reads the time of the last sample stored in any of the channels.
-/// @param channels the keys of the channels, at least one, which can be index channels.
+/// @param channels the keys of the channels, at least one.
 /// @param canceler ends the read from another thread with x::errors::CANCELLED.
 /// @returns the timestamp, or nothing when no channel holds data, and the error of the
 /// read.
@@ -146,6 +148,8 @@ constexpr size_t MOST_SAMPLE_BYTES = MOST_SAMPLES << 10;
 /// @param channel the key of the channel.
 /// @param type the data type of the channel.
 /// @param count the number of samples to read at or before at, at least 1.
+/// @param units the unit to get the samples in, or none for the unit that the channel
+/// has now.
 /// @returns a frame of the samples in the order of their stamps, which stamps_of gives,
 /// empty when the channel holds none, and the error of the read.
 inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
@@ -154,13 +158,15 @@ inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
     const x::telem::DataType &type,
     const x::telem::Timestamp at,
     const x::telem::Timestamp before = x::telem::TIMESTAMP_MAX,
-    const size_t count = 1
+    const size_t count = 1,
+    synnax::framer::Units units = {}
 ) {
     auto [it, open_err] = client.open_iterator({
         .channels = {channel},
         .bounds = {x::telem::Timestamp(0), before},
         // A gRPC message holds at most 4 MiB, and one text can be long.
         .chunk_size = type.is_variable() ? 1 : 1024,
+        .units = std::move(units),
     });
     if (open_err) return {x::telem::Frame(), open_err};
     std::vector<x::telem::Frame> steps;

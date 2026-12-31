@@ -38,9 +38,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -272,11 +274,10 @@ func createLabJackDevice(
 	GinkgoHelper()
 	dev := ljdevice.Device{
 		Rack:       rack,
-		Name:       "T7",
+		Name:       uuid.New().String(),
 		Serial:     serial,
 		Connection: ljdevice.ConnectionUSB,
 		Model:      ljdevice.ModelT7,
-		Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return lj.Devices.NewWriter(tx).Create(ctx, &dev)
@@ -372,6 +373,7 @@ var _ = Describe("Task", Ordered, func() {
 		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		named := MustOpen(
 			config.OpenService(
@@ -568,7 +570,7 @@ var _ = Describe("Task", Ordered, func() {
 			t := &task.Task{
 				Type:   testType,
 				Rack:   new(testRack.Key),
-				Name:   "Test Task",
+				Name:   "Test Task " + uuid.New().String(),
 				Config: config,
 			}
 			Expect(w.Create(ctx, t)).To(Succeed())
@@ -634,7 +636,7 @@ var _ = Describe("Task", Ordered, func() {
 					t := &task.Task{
 						Type:   "labjack_read",
 						Rack:   new(testRack.Key),
-						Name:   "LabJack Read",
+						Name:   "LabJack Read " + uuid.New().String(),
 						Config: config,
 					}
 					Expect(w.Create(ctx, t)).To(Succeed())
@@ -831,7 +833,7 @@ var _ = Describe("Task", Ordered, func() {
 					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
-				store := MustBeOk(configs.Store(testType))
+				store := MustBeOK(configs.Store(testType))
 				data := MustSucceed(store.Read(ctx, tx, t.Key))
 				Expect(data).To(HaveKeyWithValue("routing_key", routingKey1))
 				Expect(t.Config).To(HaveKeyWithValue("routing_key", routingKey1))
@@ -895,7 +897,7 @@ var _ = Describe("Task", Ordered, func() {
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				Expect(w.Delete(ctx, t.Key, false)).To(Succeed())
-				store := MustBeOk(configs.Store(testType))
+				store := MustBeOK(configs.Store(testType))
 				Expect(
 					store.Read(ctx, tx, t.Key),
 				).Error().To(MatchError(query.ErrNotFound))
@@ -1369,7 +1371,7 @@ var _ = Describe("Task", Ordered, func() {
 				return MustSucceed(store.Hash(ctx, db, watched.Key))
 			}
 			BeforeEach(func(ctx SpecContext) {
-				store = MustBeOk(configs.Store(watchedType))
+				store = MustBeOK(configs.Store(watchedType))
 				setStatus(ctx, db, stat, stWatch, "a")
 				watched = &task.Task{
 					Type:   watchedType,
@@ -1679,7 +1681,11 @@ var _ = Describe("Task", Ordered, func() {
 		It("Should resume strictly past the key", func(ctx SpecContext) {
 			keys := make([]task.Key, 3)
 			for i := range keys {
-				t := &task.Task{Type: testType, Rack: new(testRack.Key), Name: "Paged"}
+				t := &task.Task{
+					Type: testType,
+					Rack: new(testRack.Key),
+					Name: fmt.Sprintf("Paged %d", i),
+				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				keys[i] = t.Key
 			}
@@ -1718,6 +1724,24 @@ var _ = Describe("Task", Ordered, func() {
 					To(MatchError("this task service cannot filter tasks by ICD"))
 			},
 		)
+
+		It("Should filter tasks by handle", func(ctx SpecContext) {
+			first := &task.Task{
+				Type: testType, Rack: new(testRack.Key), Name: "Handle Task A",
+			}
+			second := &task.Task{
+				Type: testType, Rack: new(testRack.Key), Name: "Handle Task B",
+			}
+			Expect(w.Create(ctx, first)).To(Succeed())
+			Expect(w.Create(ctx, second)).To(Succeed())
+			var found []task.Task
+			Expect(svc.NewRetrieve().
+				Where(task.MatchHandles("handle_task_b", "no_such_task")).
+				Entries(&found).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(found).To(HaveLen(1))
+			Expect(found[0].Key).To(Equal(second.Key))
+		})
 
 		It("Should filter tasks by internal status", func(ctx SpecContext) {
 			regular := &task.Task{
@@ -1813,7 +1837,7 @@ var _ = Describe("Task", Ordered, func() {
 				Config: msgpack.EncodedJSON{"routing_key": routingKey1},
 			}
 			Expect(w.Create(ctx, m)).To(Succeed())
-			store := MustBeOk(configs.Store(testType))
+			store := MustBeOK(configs.Store(testType))
 			Expect(store.Read(ctx, tx, m.Key)).Error().ToNot(HaveOccurred())
 			Expect(w.Delete(ctx, m.Key, false)).To(Succeed())
 			Expect(
@@ -1868,7 +1892,7 @@ var _ = Describe("Task", Ordered, func() {
 					Internal: true,
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
-				store := MustBeOk(configs.Store(testType))
+				store := MustBeOK(configs.Store(testType))
 				MustSucceed(store.Read(ctx, tx, t.Key))
 				Expect(w.DeleteRacks(ctx, r.Key)).To(Succeed())
 				Expect(store.Read(ctx, tx, t.Key)).Error().
@@ -2141,7 +2165,7 @@ var _ = Describe("Task", Ordered, func() {
 				t := &task.Task{
 					Type: testType,
 					Rack: new(r.Key),
-					Name: "Test Task",
+					Name: "Suspect Task",
 					Status: &task.Status{
 						Variant: status.VariantSuccess,
 						Message: "Task is running",
@@ -2163,7 +2187,7 @@ var _ = Describe("Task", Ordered, func() {
 						Exec(ctx, db)).To(Succeed())
 					g.Expect(taskStatus.Message).To(Equal("Task stopped responding"))
 					g.Expect(taskStatus.Variant).To(Equal(status.VariantWarning))
-					g.Expect(taskStatus.Name).To(Equal("Test Task"))
+					g.Expect(taskStatus.Name).To(Equal("Suspect Task"))
 					g.Expect(taskStatus.Description).To(Equal(
 						"The Core lost contact with the Driver on suspect rack " +
 							"while the task was running.",
@@ -2317,7 +2341,7 @@ var _ = Describe("Task", Ordered, func() {
 				frozenNow.Store(int64(now))
 				DeferCleanup(func() { frozenNow.Store(0) })
 				r := rack.Rack{Name: "reported rack"}
-				t := &task.Task{Type: testType, Name: "Reported Task"}
+				t := &task.Task{Type: testType, Name: "Task Reported Late"}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := rackService.NewWriter(tx).Create(ctx, &r); err != nil {
 						return err
@@ -2636,9 +2660,9 @@ var _ = Describe("SyncConfigs", func() {
 		defer func() { Expect(svc.Close()).To(Succeed()) }()
 		f(svc, watched)
 	}
-	create := func(ctx context.Context, name string, cfg msgpack.EncodedJSON) task.Task {
+	createTask := func(ctx context.Context, t task.Task) task.Task {
 		GinkgoHelper()
-		t := task.Task{Type: watchedType, Name: name, Config: cfg}
+		t.Type = watchedType
 		start(
 			ctx,
 			func(svc *task.Service, _ *config.Service[kafka.WriteConfig, *kafka.WriteConfig]) {
@@ -2648,6 +2672,10 @@ var _ = Describe("SyncConfigs", func() {
 			},
 		)
 		return t
+	}
+	create := func(ctx context.Context, cfg msgpack.EncodedJSON) task.Task {
+		GinkgoHelper()
+		return createTask(ctx, task.Task{Name: "Watched", Config: cfg})
 	}
 	sync := func(ctx context.Context) {
 		GinkgoHelper()
@@ -2703,7 +2731,7 @@ var _ = Describe("SyncConfigs", func() {
 
 	It("Should store the current config hash of each task", func(ctx SpecContext) {
 		setStatus(ctx, db, stat, device, "a")
-		t := create(ctx, "Watched", msgpack.EncodedJSON{"device": device})
+		t := create(ctx, msgpack.EncodedJSON{"device": device})
 		row := t
 		row.Config, row.Status, row.ConfigHash = nil, nil, "stale"
 		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&row).Exec(ctx, db)).
@@ -2718,7 +2746,7 @@ var _ = Describe("SyncConfigs", func() {
 		"record, and report the task in a status with no owner", func(ctx SpecContext) {
 		setStatus(ctx, db, stat, device, detachMessage)
 		t := create(
-			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+			ctx, msgpack.EncodedJSON{"device": device, "targets": targets},
 		)
 		before, _ := stored(ctx, t.Key)
 		Expect(before).To(HaveLen(1))
@@ -2743,14 +2771,25 @@ var _ = Describe("SyncConfigs", func() {
 			description string,
 		) {
 			setStatus(ctx, db, stat, device, detachMessage)
-			create(
-				ctx, "Pump", msgpack.EncodedJSON{"device": device, "targets": targets},
+			projects := MustOpen(
+				project.OpenService(ctx, project.ServiceConfig{DB: db}),
 			)
+			stand3, stand4 := project.Project{Name: "stand_3"},
+				project.Project{Name: "stand_4"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := projects.NewWriter(tx)
+				return errors.Combine(w.Create(ctx, &stand3), w.Create(ctx, &stand4))
+			})).To(Succeed())
+			createTask(ctx, task.Task{
+				Name:    "Pump",
+				Project: &stand3.Key,
+				Config:  msgpack.EncodedJSON{"device": device, "targets": targets},
+			})
 			cfg := msgpack.EncodedJSON{"device": device}
 			if repaired {
 				cfg["targets"] = targets
 			}
-			create(ctx, other, cfg)
+			createTask(ctx, task.Task{Name: other, Project: &stand4.Key, Config: cfg})
 			sync(ctx)
 			Expect(reports(ctx)).To(HaveLen(reported))
 			Expect(reports(ctx)).To(HaveEach(SatisfyAll(
@@ -2785,7 +2824,7 @@ var _ = Describe("SyncConfigs", func() {
 	) {
 		setStatus(ctx, db, stat, device, detachMessage)
 		t := create(
-			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+			ctx, msgpack.EncodedJSON{"device": device, "targets": targets},
 		)
 		sync(ctx)
 		before, own := reports(ctx), taskStatus(ctx, t)
@@ -2799,7 +2838,7 @@ var _ = Describe("SyncConfigs", func() {
 	) {
 		setStatus(ctx, db, stat, device, "a")
 		t := create(
-			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+			ctx, msgpack.EncodedJSON{"device": device, "targets": targets},
 		)
 		own := taskStatus(ctx, t)
 		sync(ctx)
@@ -2813,7 +2852,7 @@ var _ = Describe("SyncConfigs", func() {
 		ctx SpecContext,
 	) {
 		setStatus(ctx, db, stat, device, "a")
-		t := create(ctx, "Watched", msgpack.EncodedJSON{"device": device})
+		t := create(ctx, msgpack.EncodedJSON{"device": device})
 		setStatus(ctx, db, stat, device, brokenMessage)
 		Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
 		sync(ctx)
@@ -2890,6 +2929,7 @@ var _ = Describe("MatchICDs", func() {
 				ctx,
 				enumeration.ServiceConfig{DB: db},
 			)),
+			Scale: MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		writes := MustOpen(
 			config.OpenService(
@@ -2942,7 +2982,7 @@ var _ = Describe("MatchICDs", func() {
 		svc := openService(ctx, config.NewHolders())
 		createICD := func() icd.Key {
 			GinkgoHelper()
-			ic := icd.ICD{Name: "Plant"}
+			ic := icd.ICD{Name: "Plant " + uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icds.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
@@ -2953,7 +2993,7 @@ var _ = Describe("MatchICDs", func() {
 			t := task.Task{
 				Type: kafka.WriteTaskType,
 				Rack: r,
-				Name: "Setpoints",
+				Name: "Setpoints " + uuid.New().String(),
 				Config: msgpack.EncodedJSON{"targets": []any{
 					map[string]any{"key": "plant", "icd": ic.String()},
 				}},
@@ -2987,6 +3027,95 @@ var _ = Describe("MatchICDs", func() {
 	})
 })
 
+var _ = Describe("MatchDevices", func() {
+	var (
+		db    *gorp.DB
+		stat  *status.Service
+		racks *rack.Service
+		lj    *labjack.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    1,
+			Status:     stat,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+		}))
+		lj = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:     db,
+			Status: stat,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+		}))
+	})
+	openService := func(ctx SpecContext, holders *config.Holders) *task.Service {
+		GinkgoHelper()
+		return MustOpen(task.OpenService(ctx, task.ServiceConfig{
+			DB:      db,
+			Rack:    racks,
+			Status:  stat,
+			ImEx:    imex.NewService(),
+			Configs: MustSucceed(config.NewRegistry(lj.Stores()...)),
+			Holders: holders,
+		}))
+	}
+	createDevice := func(ctx SpecContext, serial uint32) resource.ID {
+		GinkgoHelper()
+		return ljdevice.ResourceID(
+			createLabJackDevice(ctx, db, lj, racks.EmbeddedKey, serial),
+		)
+	}
+
+	It("Should keep the tasks and drafts whose config uses any of the devices", func(
+		ctx SpecContext,
+	) {
+		svc := openService(ctx, config.NewHolders())
+		create := func(device resource.ID, r *rack.Key) task.Key {
+			GinkgoHelper()
+			t := task.Task{
+				Type:   "labjack_read",
+				Rack:   r,
+				Name:   "Read " + uuid.New().String(),
+				Config: msgpack.EncodedJSON{"device": device.Key},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			return t.Key
+		}
+		matched := func(devices ...resource.ID) []task.Key {
+			GinkgoHelper()
+			var res []task.Task
+			Expect(svc.NewRetrieve().
+				Where(task.MatchDevices(devices...)).
+				Entries(&res).
+				Exec(ctx, db)).To(Succeed())
+			return lo.Map(res, func(t task.Task, _ int) task.Key { return t.Key })
+		}
+		left, right := createDevice(ctx, 470010011), createDevice(ctx, 470010012)
+		unused := createDevice(ctx, 470010013)
+		saved, draft := create(left, new(racks.EmbeddedKey)), create(left, nil)
+		other := create(right, new(racks.EmbeddedKey))
+		Expect(matched(left)).To(ConsistOf(saved, draft))
+		Expect(matched(left, right)).To(ConsistOf(saved, draft, other))
+		Expect(matched(unused)).To(BeEmpty())
+		Expect(matched()).To(BeEmpty())
+	})
+
+	It("Should fail to filter by device on a service with no holders", func(
+		ctx SpecContext,
+	) {
+		Expect(openService(ctx, nil).NewRetrieve().
+			Where(task.MatchDevices(createDevice(ctx, 470010014))).
+			Entries(&[]task.Task{}).
+			Exec(ctx, db)).
+			To(MatchError("this task service cannot filter tasks by device"))
+	})
+})
+
 var _ = Describe("Writer in concurrent transactions", func() {
 	var (
 		db       *gorp.DB
@@ -3002,7 +3131,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			Key:    key,
 			Type:   testType,
 			Rack:   new(testRack.Key),
-			Name:   "Concurrent",
+			Name:   "Concurrent " + key.String(),
 			Config: msgpack.EncodedJSON{"routing_key": routingKey(i)},
 		}
 	}

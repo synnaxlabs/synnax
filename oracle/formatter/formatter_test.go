@@ -251,6 +251,11 @@ var _ = Describe("Format", func() {
 			Expect(result).To(ContainSubstring("LONG_NAME = 2"))
 		})
 
+		It("should format a member that has a keyword as its name", func() {
+			Expect(format("Kind enum {\n  chan = 1\n  struct = 2\n}\n")).
+				To(Equal("Kind enum {\n    chan   = 1\n    struct = 2\n}\n"))
+		})
+
 		It("should format an enum that extends others", func() {
 			result := format("AxisKey enum extends XAxisKey, YAxisKey {}\n")
 			Expect(
@@ -396,7 +401,7 @@ var _ = Describe("Format", func() {
 				loader := testutil.NewMockFileLoader().Add("t", source)
 				table, diag := analyzer.Analyze([]string{"t"}, loader, nil)
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
-				expr := MustBeOk(
+				expr := MustBeOK(
 					table.MustGet("t.A").Domains["go"].Expressions.Find("output"),
 				)
 				return expr.Values[0].StringValue
@@ -419,7 +424,7 @@ var _ = Describe("Format", func() {
 				names := []string{"output", "name"}
 				out := make([]string, 0, len(names))
 				for _, name := range names {
-					expr := MustBeOk(dom.Expressions.Find(name))
+					expr := MustBeOK(dom.Expressions.Find(name))
 					out = append(out, expr.Values[0].StringValue)
 				}
 				return out
@@ -1166,6 +1171,41 @@ var _ = Describe("Format", func() {
 				"    @doc value \"matches labels.\"\n  }\n}\n"
 			once := format(source)
 			Expect(format(once)).To(Equal(once))
+		})
+	})
+
+	Describe("Constant Definitions", func() {
+		It("should format an empty list", func() {
+			Expect(format("Units   const   Unit[]  = [ ]\n")).
+				To(Equal("Units const Unit[] = []\n"))
+		})
+
+		It("should keep a short list on one line", func() {
+			Expect(format("Names const string[]=[\"a\",\"b\"]\n")).
+				To(Equal("Names const string[] = [\"a\", \"b\"]\n"))
+		})
+
+		It("should put each value of a long list on its own line", func() {
+			source := "Units const Unit[] = [{ symbol = \"psi\", " +
+				"factor = 6894.757293168362 }, { symbol = \"bar\", " +
+				"factor = 100000.0 }]\n"
+			formatted := "Units const Unit[] = [\n" +
+				"    { symbol = \"psi\", factor = 6894.757293168362 },\n" +
+				"    { symbol = \"bar\", factor = 100000.0 }\n" +
+				"]\n"
+			Expect(format(source)).To(Equal(formatted))
+			Expect(format(formatted)).To(Equal(formatted))
+		})
+
+		It("should keep comments and domains", func() {
+			source := "Key uint8\n\n// Pressures\nUnits const Unit[] = [\n  // gauge\n" +
+				"  { symbol = \"psig\" } // US\n] {\n" +
+				"  @doc value \"holds each unit.\"\n}\n"
+			formatted := "Key uint8\n\n// Pressures\nUnits const Unit[] = [\n    // gauge\n" +
+				"    { symbol = \"psig\" } // US\n] {\n" +
+				"    @doc value \"holds each unit.\"\n}\n"
+			Expect(format(source)).To(Equal(formatted))
+			Expect(format(formatted)).To(Equal(formatted))
 		})
 	})
 

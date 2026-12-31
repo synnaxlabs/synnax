@@ -22,7 +22,7 @@ var _ = Describe("Cache", func() {
 	// value returns the value of k, which c must hold.
 	value := func(k string) int {
 		GinkgoHelper()
-		return MustBeOk(c.Get(k))
+		return MustBeOK(c.Get(k))
 	}
 	// evicted takes out every value that Evict gives, in order.
 	evicted := func(held func(int) bool) []int {

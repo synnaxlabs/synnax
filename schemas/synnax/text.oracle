@@ -1,0 +1,141 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/color"
+import "schemas/synnax/project"
+import "schemas/synnax/resource"
+import "schemas/x/filter"
+import "schemas/x/handle"
+import "schemas/x/patch"
+
+@go output "core/pkg/service/text"
+@py output "client/py/synnax/text"
+@ts output "client/ts/src/text"
+
+Key = uuid {
+    @doc value "is the key of a text style."
+}
+
+Style struct {
+    key     Key = create {
+        @doc value "is the key of the text style."
+        @key
+    }
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the text style in files, links, and scripts. It is unique in its
+            project.
+        """
+        @index sibling project
+        @patch
+        @search
+    }
+    name    string         {
+        @doc value     "is the name of the text style."
+        @index sibling project
+        @index sorted
+        @patch
+        @search
+    }
+    size    uint8          {
+        @doc value "is the font size in pixels."
+        @patch
+    }
+    weight  uint16         {
+        @doc value "is the font weight, as in CSS."
+        @patch
+    }
+    color   color.Ref?     {
+        @doc value """
+            is the color of the text, a named color or a fixed color. When absent, the
+            theme picks the color.
+        """
+        @patch
+    }
+    uses    resource.ID[]? {
+        @doc value  """
+            are the resources that use the text style and that the caller can read,
+            filled only when a retrieve request asks for them.
+        """
+        @go marshal omit
+        @include
+    }
+    project project.Key?   {
+        @doc value     "is the project that holds the text style. Absent when global."
+        @patch
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
+    }
+
+    action Create {
+        style Style
+
+        @doc value """
+            replaces the text style with the given created state. Emitted by the Core
+            when a text style is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     "is a size, a weight, and an optional color for text, with a name."
+    @go entry
+    @go marshal
+    @go migrate
+    @resource type "text_style"
+    @retrieve
+    @retrieve noun "text style"
+}
+
+Where filter Style {
+    key
+    handle
+    name
+    projects project.Key[] {
+        @doc value "matches the text styles in any of the given projects."
+    }
+
+    @doc value         "is a filter that selects text styles."
+    @go request_output "core/pkg/api/text"
+}
+
+Ref union on type {
+    named {
+        key Key {
+            @doc value     "is the key of the text style."
+            @ref kind      use
+            @ref on_delete inline
+        }
+
+        @doc value "is a reference to a text style."
+    }
+    fixed {
+        size   uint8  {
+            @doc value "is the font size in pixels."
+        }
+        weight uint16 {
+            @doc value "is the font weight, as in CSS."
+        }
+
+        @doc value "is a size and a weight with no name."
+    }
+
+    @doc value  """
+        is the size and weight of an item's text: a text style or fixed values.
+    """
+    @go marshal
+}

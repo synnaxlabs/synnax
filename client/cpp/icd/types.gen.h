@@ -21,9 +21,11 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/scale/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/json/types.gen.h"
@@ -536,6 +538,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {
@@ -628,6 +632,11 @@ struct ReadBinding {
     /// field. Absent takes the default of the field's kind. The Core ignores it once
     /// the channel exists.
     std::optional<::x::telem::DataType> data_type;
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
 
     static ReadBinding parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -987,6 +996,10 @@ struct ReadMessage {
     /// @brief bindings are the fields the task reads. A field with no binding is not
     /// read.
     std::vector<ReadBinding> bindings = {};
+    /// @brief disabled_bindings are the fields that a person switched off. The task
+    /// does not read them. Each keeps its channel and its other settings for when it is
+    /// switched on.
+    std::vector<ReadBinding> disabled_bindings = {};
 
     static ReadMessage parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -1042,8 +1055,8 @@ struct HTTPRequest {
     /// request.
     std::vector<HTTPParameter> parameters = {};
     /// @brief idempotent is true when the server takes a request sent twice as one, so
-    /// a task may send it again after the server may have acted on it. A GET, HEAD,
-    /// PUT, or DELETE request is idempotent whatever this value is.
+    /// a task may send it again after the server may have acted on it. A request of any
+    /// method but POST and PATCH is idempotent whatever this value is.
     bool idempotent = false;
 
     static HTTPRequest parse(x::json::Parser parser);
@@ -1541,6 +1554,9 @@ struct WriteMessage {
     /// @brief bindings are the fields that command channels or fixed values fill. Each
     /// other field sends its default.
     std::vector<WriteBinding> bindings = {};
+    /// @brief disabled_bindings are the fields that a person switched off. Each sends
+    /// its default, and keeps its channel or fixed value for when it is switched on.
+    std::vector<WriteBinding> disabled_bindings = {};
 
     static WriteMessage parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -1654,16 +1670,19 @@ struct Message {
 struct ICD {
     /// @brief key is the unique identifier for the ICD.
     Key key;
+    /// @brief handle names the ICD in files, links, and scripts. It is unique in its
+    /// project.
+    ::x::handle::Handle handle = "";
     /// @brief name is a human-readable name for the ICD.
     std::string name;
-    /// @brief messages are the messages the ICD holds.
-    std::vector<Message> messages = {};
     /// @brief framing is how a byte stream splits into the ICD's messages, or absent
     /// when each message arrives whole.
     std::optional<Framing> framing;
     /// @brief uses are the tasks that use the ICD and that the caller can read, filled
     /// only when a retrieve request asks for them.
     std::optional<std::vector<::synnax::resource::ID>> uses;
+    /// @brief messages are the messages the ICD holds.
+    std::vector<Message> messages = {};
 
     static ICD parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

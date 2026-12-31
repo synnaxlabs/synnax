@@ -10,7 +10,7 @@
 import { uuid } from "@synnaxlabs/x";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { POST as acceptRoute } from "@/pages/api/invitations/[key]/accept";
+import { POST } from "@/pages/api/invitations/[key]/accept";
 import { schema } from "@/server/db";
 import { failingEvents, useMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, MEMBER_ROLE } from "@/server/directory";
@@ -49,8 +49,7 @@ describe("invitation routes", () => {
     h.directory.members[userID]?.find((t) => t.clerkOrgID === ACME)?.role;
 
   describe("POST /api/invitations/[key]/accept", () => {
-    const accept = async (key: string) =>
-      await h.call(acceptRoute, { params: { key } });
+    const accept = async (key: string) => await h.call(POST, { params: { key } });
 
     const invite = async (role = MEMBER_ROLE, email = "user_cy@acme.com") =>
       await createInvitation(store, { organization: acme.key, email, role });

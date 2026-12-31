@@ -13,6 +13,7 @@ package camera
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera/versions"
 	"github.com/synnaxlabs/x/filter"
@@ -43,9 +44,6 @@ type NoneAuth = versions.NoneAuth
 // UsernameAuth sends a user name and an optional password.
 type UsernameAuth = versions.UsernameAuth
 
-// Read binds a stream of a camera to a channel.
-type Read = versions.Read
-
 // StatusDetails identifies the camera and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 
@@ -65,6 +63,8 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Rack selects by rack.
@@ -73,4 +73,6 @@ type Where struct {
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the cameras in a group, or in no group when false.
 	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Projects matches the cameras in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

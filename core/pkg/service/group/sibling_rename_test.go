@@ -56,26 +56,31 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		err := write(ctx, func(w group.Writer) error { return w.Create(ctx, &g) })
 		return g, err
 	}
-	createErr := func(
-		ctx context.Context,
-		name string,
-		scope resource.Type,
-		parent *group.Group,
-	) error {
-		_, err := create(ctx, name, scope, parent)
+	createErr := func(ctx context.Context, name string, scope resource.Type) error {
+		_, err := create(ctx, name, scope, nil)
 		return err
 	}
-	taken := MatchError(MatchRegexp("a (group|channel) named .* already exists"))
+	taken := MatchError(
+		MatchRegexp("a (group|palette|channel) named .* already exists"),
+	)
 
 	It("Should refuse two root folders of the channel scope with one name", func(
 		ctx SpecContext,
 	) {
 		name := unique("root")
 		MustSucceed(create(ctx, name, resource.TypeChannel, nil))
-		Expect(createErr(ctx, name, resource.TypeChannel, nil)).To(taken)
+		Expect(createErr(ctx, name, resource.TypeChannel)).To(taken)
 		Expect(
-			createErr(ctx, name, resource.TypeChannel, nil),
+			createErr(ctx, name, resource.TypeChannel),
 		).To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should call a group of named colors a palette", func(ctx SpecContext) {
+		held := MustSucceed(create(ctx, unique("held"), resource.TypeColor, nil))
+		g := MustSucceed(create(ctx, unique("live"), resource.TypeColor, nil))
+		refused := MatchError("name: a palette named " + held.Name + " already exists")
+		Expect(createErr(ctx, held.Name, resource.TypeColor)).To(refused)
+		Expect(svc.CheckRename(ctx, db, g.Key, held.Name, nil)).To(refused)
 	})
 
 	It("Should keep a folder writable when it is renamed to its own name", func(
@@ -186,7 +191,7 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		Expect(write(ctx, func(w group.Writer) error {
 			return w.Rename(ctx, g.Key, "A\u030A "+suffix)
 		})).To(taken)
-		Expect(createErr(ctx, "A\u030A "+suffix, resource.TypeChannel, nil)).To(taken)
+		Expect(createErr(ctx, "A\u030A "+suffix, resource.TypeChannel)).To(taken)
 	})
 
 	It(
@@ -243,18 +248,40 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		})).To(Succeed())
 	})
 
-	It("Should allow repeated names in the groups of other scopes", func(
-		ctx SpecContext,
-	) {
-		for _, scope := range []resource.Type{
-			resource.TypeProject,
-			resource.TypeColor,
-			resource.TypeSchematicSymbol,
-		} {
+	DescribeTable("Should refuse a repeated name in the groups of each other scope",
+		func(ctx SpecContext, scope resource.Type) {
 			name := unique("other")
 			MustSucceed(create(ctx, name, scope, nil))
-			MustSucceed(create(ctx, name, scope, nil))
-		}
+			Expect(createErr(ctx, name, scope)).To(taken)
+		},
+		Entry(nil, resource.TypeColor),
+		Entry(nil, resource.TypeDevice),
+		Entry(nil, resource.TypeSchematicSymbol),
+	)
+
+	It(
+		"Should number a taken name for a writer that can rename",
+		func(ctx SpecContext) {
+			name := unique("palette")
+			MustSucceed(create(ctx, name, resource.TypeColor, nil))
+			second := group.Group{Name: name, Scope: resource.TypeColor}
+			Expect(write(ctx, func(w group.Writer) error {
+				return w.WithRenameIfTaken(true).Create(ctx, &second)
+			})).To(Succeed())
+			Expect(second.Name).To(Equal(name + " (1)"))
+		},
+	)
+
+	It("Should refuse a taken name in a scope with a name rule for each writer", func(
+		ctx SpecContext,
+	) {
+		name := unique("ruled")
+		MustSucceed(create(ctx, name, resource.TypeChannel, nil))
+		Expect(write(ctx, func(w group.Writer) error {
+			return w.WithRenameIfTaken(true).Create(
+				ctx, &group.Group{Name: name, Scope: resource.TypeChannel},
+			)
+		})).To(taken)
 	})
 
 	It(

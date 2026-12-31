@@ -8,13 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { http, type secret, TimeSpan } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { HTTP } from "@/feature/http";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import {
@@ -22,7 +21,7 @@ import {
   commitFieldInput,
   selectFromDropdown,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText } from "@/testutil";
+import { findDialogTriggerByText, getInputItem, openSection } from "@/testutil";
 
 const client = createTestClient();
 
@@ -59,6 +58,23 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("/v2")).toBeTruthy();
   });
 
+  it("should say what the closed sections of a server hold", async () => {
+    const server = await createServer({
+      timeout: TimeSpan.milliseconds(100),
+      maxConcurrentRequests: 1,
+    });
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ deviceKey: server.key }], {
+      client,
+    });
+    await screen.findByRole("button", { name: "Timing 100ms timeout 1 changed" });
+    screen.getByRole("button", { name: "Requests 1 at once 1 changed" });
+  });
+
+  it("should start the cursor on the name", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
+  });
+
   it("should create a server in the typed table", async () => {
     const rack = await createRunningRack(client, "http");
     const { result } = await renderModalOpener(
@@ -66,7 +82,10 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText(/^Host/), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("http_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "weather.example.com" },
     });
     pressSubmit();
@@ -98,11 +117,20 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(stored.address).toEqual(server.address);
   });
 
-  it("should hide the TLS fields over plain text", async () => {
+  it("should suggest a certificate name for a server with no name", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
-    expect(await screen.findByText("Server trust")).toBeTruthy();
-    fireEvent.click(screen.getByText("Plain text"));
-    await waitFor(() => expect(screen.queryByText("Server trust")).toBeNull());
+    await screen.findByText("Trust");
+    fireEvent.click(await findDialogTriggerByText("No certificate"));
+    fireEvent.click(await screen.findByText("Create certificate"));
+    const input = await screen.findByLabelText("Certificate name");
+    expect(input).toHaveProperty("value", "HTTP server client certificate");
+  });
+
+  it("should hide the TLS fields with no encryption", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    expect(await screen.findByText("Trust")).toBeTruthy();
+    fireEvent.click(within(getInputItem("Encryption")).getByText("None"));
+    await waitFor(() => expect(screen.queryByText("Trust")).toBeNull());
   });
 
   it("should read a timeout typed alone as seconds", async () => {
@@ -113,6 +141,7 @@ describe("HTTP.Server.useConnectModal", () => {
       { client },
     );
     await screen.findByDisplayValue(server.name);
+    await openSection("Timing");
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "30");
     pressSubmit();
     expect(await result()).toBe(server.key);
@@ -143,13 +172,24 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(stored.address.host).toBe("gateway.example.com");
   });
 
+  it("should ask for a name when a new server has none", async () => {
+    const rack = await createRunningRack(client, "http");
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const name = await screen.findByLabelText<HTMLInputElement>("Name");
+    expect(name.value).toBe("");
+    pressSubmit();
+    expect(await screen.findByText("Name is required")).toBeTruthy();
+  });
+
   it("should show the default port of the transport", async () => {
     const rack = await createRunningRack(client, "http");
     await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {
       client,
     });
     await screen.findByPlaceholderText("443");
-    fireEvent.click(screen.getByText("Plain text"));
+    fireEvent.click(within(getInputItem("Encryption")).getByText("None"));
     expect(await screen.findByPlaceholderText("80")).toBeTruthy();
   });
 
@@ -190,7 +230,7 @@ describe("HTTP.Server.useConnectModal", () => {
     );
     await screen.findByDisplayValue("X-API-Key");
     fireEvent.click(screen.getByText("Query parameter"));
-    fireEvent.change(await screen.findByLabelText(/^Parameter/), {
+    fireEvent.change(await screen.findByLabelText(/^Name \*/), {
       target: { value: "api_key" },
     });
     pressSubmit();
@@ -246,7 +286,7 @@ describe("HTTP.Server.useConnectModal", () => {
 
   it("should ask for a username and password secret for basic auth", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
-    fireEvent.click(await screen.findByText("Basic"));
+    fireEvent.click(await screen.findByText("Username"));
     expect(await screen.findByLabelText(/^Username/)).toBeTruthy();
     expect(screen.getByText("Password")).toBeTruthy();
     expect(await findDialogTriggerByText("No secret")).toBeTruthy();
@@ -259,10 +299,13 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText(/^Host/), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("http_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "weather.example.com" },
     });
-    fireEvent.click(screen.getByText("Basic"));
+    fireEvent.click(screen.getByText("Username"));
     fireEvent.change(await screen.findByLabelText(/^Username/), {
       target: { value: "ops" },
     });
@@ -395,7 +438,8 @@ describe("HTTP.Server.useConnectModal", () => {
       { client },
     );
     await screen.findByDisplayValue(server.name);
-    fireEvent.click(screen.getByText("Expected value"));
+    fireEvent.click(screen.getByText("Custom"));
+    fireEvent.click(await screen.findByText("Expected value"));
     fireEvent.change(await screen.findByLabelText(/^JSON pointer/), {
       target: { value: "/state" },
     });
@@ -412,15 +456,77 @@ describe("HTTP.Server.useConnectModal", () => {
     });
   });
 
+  it("should ask only for the base path until the health check is custom", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    const custom = await screen.findByText("Custom");
+    expect(screen.queryByLabelText(/^Request/)).toBeNull();
+    fireEvent.click(custom);
+    fireEvent.change(await screen.findByLabelText(/^Request/), {
+      target: { value: "/ready" },
+    });
+    fireEvent.click(screen.getByText("GET base path"));
+    await waitFor(() => expect(screen.queryByLabelText(/^Request/)).toBeNull());
+    fireEvent.click(screen.getByText("Custom"));
+    expect(await screen.findByLabelText(/^Request/)).toHaveProperty("value", "/ready");
+  });
+
+  it("should stay custom while a person clears the only custom value", async () => {
+    const server = await createServer({ healthCheck: { path: "/ready" } });
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ deviceKey: server.key }], {
+      client,
+    });
+    const request = await screen.findByDisplayValue("/ready");
+    fireEvent.change(request, { target: { value: "" } });
+    expect(screen.getByPlaceholderText("Base path")).toBe(request);
+    fireEvent.change(request, { target: { value: "/health" } });
+    expect(screen.getByDisplayValue("/health")).toBe(request);
+  });
+
+  it("should store the default health check once it is no longer custom", async () => {
+    const server = await createServer({ healthCheck: { path: "/ready" } });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByDisplayValue("/ready");
+    fireEvent.click(screen.getByText("GET base path"));
+    pressSubmit();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.healthCheck.path).toBe("");
+  });
+
   it("should accept any successful response again", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    fireEvent.click(await screen.findByText("Custom"));
     fireEvent.click(await screen.findByText("Expected value"));
-    expect(await screen.findByLabelText(/^JSON pointer/)).toHaveProperty(
-      "placeholder",
-      "Whole body",
-    );
+    expect(await screen.findByLabelText(/^JSON pointer/)).toBeTruthy();
     fireEvent.click(screen.getByText("Any success"));
     await waitFor(() => expect(screen.queryByLabelText(/^JSON pointer/)).toBeNull());
+  });
+
+  it("should ask for the JSON pointer of an expected value", async () => {
+    const rack = await createRunningRack(client, "http");
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("http_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
+      target: { value: "weather.example.com" },
+    });
+    fireEvent.click(screen.getByText("Custom"));
+    fireEvent.click(await screen.findByText("Expected value"));
+    // A required field has a mark and no placeholder.
+    expect(await screen.findByLabelText("JSON pointer *")).toHaveProperty(
+      "placeholder",
+      "",
+    );
+    pressSubmit();
+    const field = getInputItem("JSON pointer");
+    expect(await within(field).findByText("JSON pointer is required")).toBeTruthy();
   });
 
   it("should save a number and a boolean as the expected value", async () => {
@@ -458,7 +564,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue("text/plain"), {
       target: { value: "application/json" },
     });
-    fireEvent.change(screen.getByLabelText(/^Path/), {
+    fireEvent.change(screen.getByLabelText(/^Request/), {
       target: { value: "/ready" },
     });
     await selectFromDropdown("GET", "HEAD");
@@ -474,7 +580,8 @@ describe("HTTP.Server.useConnectModal", () => {
 
   it("should show the body only for a method that sends one", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
-    await screen.findByLabelText(/^Path/);
+    fireEvent.click(await screen.findByText("Custom"));
+    await screen.findByLabelText(/^Request/);
     expect(screen.queryByLabelText(/^Body/)).toBeNull();
     await selectFromDropdown("GET", "POST");
     expect(await screen.findByLabelText(/^Body/)).toBeTruthy();

@@ -11,14 +11,15 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import color as color_, resource
+from synnax import color as color_, project as project_, resource
 from synnax.resource import ID
-from x import filter
+from x import filter, handle as handle_
+from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -67,7 +68,9 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
+        projects: Matches the enumerations in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -76,7 +79,14 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
+    projects: list[project_.Key] | None = None
+
+    @field_validator("projects", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -88,7 +98,9 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -114,14 +126,21 @@ class Enumeration(BaseModel):
 
     Attributes:
         key: Is the key of the enumeration.
+        handle: Names the enumeration in files, links, and scripts. It is unique in its
+            project.
         name: Is the name of the enumeration.
+        project: Is the project that holds the enumeration. Absent when global.
         entries: Are the states of the enumeration.
         uses: Are the resources that use the enumeration and that the caller can read,
             filled only when a retrieve request asks for them.
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     name: str = Field(min_length=1)
+    project: project_.Key | None = None
     entries: list[Entry] = Field(default_factory=list)
     uses: list[resource.ID] | None = None
 

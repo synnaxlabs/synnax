@@ -16,6 +16,8 @@ import { EtherCAT } from "@/feature/ethercat";
 import { createIdentifier, createMaster } from "@/feature/ethercat/testutil";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
+import { Logix } from "@/feature/logix";
+import { createController } from "@/feature/logix/testutil";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { RTSP } from "@/feature/rtsp";
@@ -28,13 +30,13 @@ interface Scanner {
   hasConfiguredDevice: (client: Synnax, rack: rack.Key) => Promise<boolean>;
 }
 
-// The Core keeps a Kafka, MQTT, RTSP, or Sift record off a rack that does not run its
-// integration.
+// The Core keeps a Kafka, Logix, MQTT, RTSP, or Sift record off a rack that does not
+// run its integration.
 const createRack = async (): Promise<rack.Key> =>
   (
     await client.racks.create({
       name: uniqueName("rack"),
-      integrations: ["kafka", "mqtt", "rtsp", "sift"],
+      integrations: ["kafka", "logix", "mqtt", "rtsp", "sift"],
     })
   ).key;
 
@@ -58,6 +60,11 @@ describe.each<[string, Scanner, (rack: rack.Key) => Promise<unknown>]>([
         name: uniqueName("kafka_cluster"),
         brokers: [{ host: "localhost", port: 9092 }],
       }),
+  ],
+  [
+    "Logix",
+    Logix.Controller.SCANNER,
+    async (rack) => await createController(client, { rack }),
   ],
   [
     "Modbus",

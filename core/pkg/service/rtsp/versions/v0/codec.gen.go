@@ -12,6 +12,7 @@
 package v0
 
 import (
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	camera "github.com/synnaxlabs/synnax/pkg/service/rtsp/camera/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -21,6 +22,7 @@ import (
 func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(rc.Key[:])
 	w.Bool(rc.AutoStart)
+	w.Bool(rc.DataSavingDisabled)
 	if rc.Device != nil {
 		w.Bool(true)
 		w.Write((*rc.Device)[:])
@@ -28,6 +30,7 @@ func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
 		w.Bool(false)
 	}
 	w.String(rc.Path)
+	w.Uint32(uint32(rc.Channel))
 	return nil
 }
 
@@ -38,6 +41,9 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if rc.AutoStart, err = r.Bool(); err != nil {
+		return err
+	}
+	if rc.DataSavingDisabled, err = r.Bool(); err != nil {
 		return err
 	}
 	{
@@ -55,6 +61,13 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 	}
 	if rc.Path, err = r.String(); err != nil {
 		return err
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		rc.Channel = channel.Key(rawV)
 	}
 	return nil
 }

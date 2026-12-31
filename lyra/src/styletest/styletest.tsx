@@ -160,18 +160,22 @@ export const resolve = (value: string, property: string = "color"): string => {
 export type DropHighlight = "none" | "light" | "strong";
 
 /**
- * @returns the drop highlight that the element shows, as an overlay or as its own fill.
+ * @returns the drop highlight that the element shows, as an overlay or as a tint over
+ * its own fill.
  * @throws {Error} if the theme does not tell the light and strong highlights apart.
  */
 export const dropHighlight = (el: Element): DropHighlight => {
   const light = resolve("var(--haul-background)", "background-color");
   const strong = resolve("var(--haul-over-background)", "background-color");
   if (light === strong) throw new Error("the drop highlight tokens are not set");
-  const fills = [getComputedStyle(el, "::before"), getComputedStyle(el)].map((s) =>
-    s.getPropertyValue("background-color"),
+  const fills = [getComputedStyle(el, "::before"), getComputedStyle(el)].flatMap(
+    (s) => [
+      s.getPropertyValue("background-color"),
+      s.getPropertyValue("background-image"),
+    ],
   );
-  if (fills.includes(strong)) return "strong";
-  if (fills.includes(light)) return "light";
+  if (fills.some((f) => f.includes(strong))) return "strong";
+  if (fills.some((f) => f.includes(light))) return "light";
   return "none";
 };
 
@@ -258,6 +262,54 @@ export const withBodySelectionOff = async <T,>(fn: () => Promise<T>): Promise<T>
     style.removeProperty("-webkit-user-select");
     style.removeProperty("user-select");
   }
+};
+
+const SCROLLBAR_RULES = `
+  :root { --pluto-scrollbar-width: 1rem; --pluto-scrollbar-overflow: scroll; }
+  ::-webkit-scrollbar { width: 1rem; height: 1rem; }
+`;
+
+/**
+ * Runs fn with the scroll bars of the Console. The headless Chromium hides every scroll
+ * bar, so there a bar takes no room.
+ */
+export const withScrollbars = async <T,>(fn: () => Promise<T>): Promise<T> => {
+  const style = document.createElement("style");
+  style.textContent = SCROLLBAR_RULES;
+  document.head.appendChild(style);
+  try {
+    return await fn();
+  } finally {
+    style.remove();
+  }
+};
+
+/** @returns the room between the element and each side of the box that scrolls it. */
+export const sideGaps = (
+  el: Element,
+  box: Element,
+): { left: number; right: number } => {
+  const inner = el.getBoundingClientRect();
+  const outer = box.getBoundingClientRect();
+  return { left: inner.left - outer.left, right: outer.right - inner.right };
+};
+
+/**
+ * Sizes the box to show all of its content, then to scroll it.
+ * @returns the room beside the element in each case.
+ */
+export const scrollGaps = (
+  el: Element,
+  box: HTMLElement,
+): Record<"fits" | "scrolls", { left: number; right: number }> => {
+  box.style.flex = "none";
+  box.style.maxHeight = "none";
+  box.style.height = `${2 * box.scrollHeight}px`;
+  if (box.scrollHeight > box.clientHeight) throw new Error("the box does not fit");
+  const fits = sideGaps(el, box);
+  box.style.height = `${Math.floor(el.getBoundingClientRect().height / 2)}px`;
+  if (box.scrollHeight <= box.clientHeight) throw new Error("the box does not scroll");
+  return { fits, scrolls: sideGaps(el, box) };
 };
 
 /**

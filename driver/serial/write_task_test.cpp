@@ -27,12 +27,12 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "driver/bus/holders.h"
 #include "driver/bus/receiver.h"
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/read_task.h"
 #include "driver/common/testutil.h"
 #include "driver/common/write_task.h"
@@ -215,7 +215,7 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
     t.key = x::uuid::create();
     t.name = "serial read";
     const auto writes = std::make_shared<pipeline::testutil::WriterFactory>();
-    bus::ReadClaims claims(INTEGRATION_NAME);
+    common::ReadClaims claims(INTEGRATION_NAME);
     common::ReadTask reader(
         t,
         this->ctx,
@@ -224,7 +224,7 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
             this->acquire(this->props()),
             ASSERT_NIL_P(claims.claim("device", t)),
             std::move(receiver),
-            std::vector{ch},
+            std::vector{common::Input{.ch = ch}},
             true
         ),
         writes
@@ -301,8 +301,8 @@ TEST_F(SerialWriteTask, CompletesFrameOfFailedFirstMessage) {
     const Link link("/dev/synnax-missing-port");
     auto props = this->props();
     props.path = link.path.string();
-    const auto v_ch = bus::testutil::channel(2, x::telem::FLOAT64_T, 0);
-    const auto w_ch = bus::testutil::channel(3, x::telem::FLOAT64_T, 0);
+    const auto v_ch = bus::testutil::channel(2, x::telem::FLOAT64_T);
+    const auto w_ch = bus::testutil::channel(3, x::telem::FLOAT64_T);
     bus::Sink sink(
         this->acquire(props),
         ASSERT_NIL_P(

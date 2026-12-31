@@ -12,6 +12,7 @@ package lineplot_test
 import (
 	"context"
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -43,6 +45,7 @@ var (
 	db         *gorp.DB
 	channelSvc *channel.Service
 	colorSvc   *color.Service
+	textSvc    *text.Service
 	rangerSvc  *ranger.Service
 	groupSvc   *group.Service
 	proj       project.Project
@@ -107,6 +110,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:    db,
 		Group: groupSvc,
 	}))
+	textSvc = MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	imexSvc = imex.NewService()
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
@@ -122,11 +126,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Ranger:  rangerSvc,
 		Channel: channelSvc,
 	}))
-	proj.Name = "test-project"
+})
+
+// Each spec gets a project of its own, because a name is unique in its project.
+var _ = BeforeEach(func(ctx SpecContext) {
+	proj = project.Project{Name: uuid.New().String()}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return projectSvc.NewWriter(tx).Create(ctx, &proj)
 	})).To(Succeed())
-})
+}, OncePerOrdered)
 
 // dispatch runs Writer.Apply in a transaction of its own.
 func dispatch(

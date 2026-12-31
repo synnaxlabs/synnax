@@ -319,6 +319,34 @@ func modelOutputs(inputs int, oneClock bool, frames []ruleFrame) []ruleOutput {
 	return m.outputs
 }
 
+// outputsAfter returns the outputs of out, which a join gave at now for frames, and the
+// alignment after the last one. It fails for an output of the domain of end that starts
+// below end, since an Arc drops such an output.
+func outputsAfter(
+	end telem.Alignment,
+	now telem.TimeStamp,
+	out join.Output,
+	frames []ruleFrame,
+) ([]ruleOutput, telem.Alignment) {
+	GinkgoHelper()
+	var outputs []ruleOutput
+	for _, run := range out.Runs {
+		first := run.Time.Alignment
+		if first.DomainIndex() == end.DomainIndex() {
+			Expect(first).To(BeNumerically(">=", end), "frames %v", frames)
+		}
+		end = run.Time.AlignmentBounds().Upper
+		for k, stamp := range times(run.Time) {
+			held := make([]string, len(run.Values))
+			for i, v := range run.Values {
+				held[i] = strconv.Itoa(int(floats(v)[k]))
+			}
+			outputs = append(outputs, ruleOutput{now, stamp, strings.Join(held, " ")})
+		}
+	}
+	return outputs, end
+}
+
 // joinOutputs returns the outputs that a live join gives for frames.
 func joinOutputs(inputs int, oneClock bool, frames []ruleFrame) []ruleOutput {
 	GinkgoHelper()
@@ -329,23 +357,24 @@ func joinOutputs(inputs int, oneClock bool, frames []ruleFrame) []ruleOutput {
 		Live:    true,
 		Now:     func() telem.TimeStamp { return now },
 	}))
-	var outputs []ruleOutput
+	var (
+		outputs []ruleOutput
+		end     telem.Alignment
+	)
 	next := func() {
 		GinkgoHelper()
-		var out join.Output
+		var (
+			out join.Output
+			got []ruleOutput
+		)
 		j.Next(telem.TimeStampMax, &out)
-		for _, run := range out.Runs {
-			for k, stamp := range times(run.Time) {
-				held := make([]string, len(run.Values))
-				for i, v := range run.Values {
-					held[i] = strconv.Itoa(int(floats(v)[k]))
-				}
-				outputs = append(
-					outputs,
-					ruleOutput{now, stamp, strings.Join(held, " ")},
-				)
-			}
+		if oneClock {
+			// The frames give each input a domain of its own on the clock, which no
+			// clock has, so the order of the outputs' alignments says nothing.
+			end = 0
 		}
+		got, end = outputsAfter(end, now, out, frames)
+		outputs = append(outputs, got...)
 	}
 	quiet := func(to telem.TimeStamp) {
 		GinkgoHelper()

@@ -57,7 +57,6 @@ type_to_pb(const std::string &cpp) {
         {TYPE_NI_CHASSIS, ::service::resource::pb::TYPE_NI_CHASSIS},
         {TYPE_NI_DEVICE, ::service::resource::pb::TYPE_NI_DEVICE},
         {TYPE_OPCUA_SERVER, ::service::resource::pb::TYPE_OPCUA_SERVER},
-        {TYPE_ARC_DIRECTORY, ::service::resource::pb::TYPE_ARC_DIRECTORY},
         {TYPE_SECRET, ::service::resource::pb::TYPE_SECRET},
         {TYPE_CERTIFICATE, ::service::resource::pb::TYPE_CERTIFICATE},
         {TYPE_COLOR, ::service::resource::pb::TYPE_COLOR},
@@ -74,6 +73,13 @@ type_to_pb(const std::string &cpp) {
         {TYPE_WEBSOCKET_SERVER, ::service::resource::pb::TYPE_WEBSOCKET_SERVER},
         {TYPE_RTSP_CAMERA, ::service::resource::pb::TYPE_RTSP_CAMERA},
         {TYPE_VIDEO, ::service::resource::pb::TYPE_VIDEO},
+        {TYPE_LOGIX_CONTROLLER, ::service::resource::pb::TYPE_LOGIX_CONTROLLER},
+        {TYPE_COMMIT, ::service::resource::pb::TYPE_COMMIT},
+        {TYPE_SCALE, ::service::resource::pb::TYPE_SCALE},
+        {TYPE_GIT_REMOTE, ::service::resource::pb::TYPE_GIT_REMOTE},
+        {TYPE_RETENTION_RULE, ::service::resource::pb::TYPE_RETENTION_RULE},
+        {TYPE_TEXT_STYLE, ::service::resource::pb::TYPE_TEXT_STYLE},
+        {TYPE_ARC_FOLDER, ::service::resource::pb::TYPE_ARC_FOLDER},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -146,8 +152,6 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_NI_DEVICE, x::errors::NIL};
         case ::service::resource::pb::TYPE_OPCUA_SERVER:
             return {TYPE_OPCUA_SERVER, x::errors::NIL};
-        case ::service::resource::pb::TYPE_ARC_DIRECTORY:
-            return {TYPE_ARC_DIRECTORY, x::errors::NIL};
         case ::service::resource::pb::TYPE_SECRET:
             return {TYPE_SECRET, x::errors::NIL};
         case ::service::resource::pb::TYPE_CERTIFICATE:
@@ -180,6 +184,20 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_RTSP_CAMERA, x::errors::NIL};
         case ::service::resource::pb::TYPE_VIDEO:
             return {TYPE_VIDEO, x::errors::NIL};
+        case ::service::resource::pb::TYPE_LOGIX_CONTROLLER:
+            return {TYPE_LOGIX_CONTROLLER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_COMMIT:
+            return {TYPE_COMMIT, x::errors::NIL};
+        case ::service::resource::pb::TYPE_SCALE:
+            return {TYPE_SCALE, x::errors::NIL};
+        case ::service::resource::pb::TYPE_GIT_REMOTE:
+            return {TYPE_GIT_REMOTE, x::errors::NIL};
+        case ::service::resource::pb::TYPE_RETENTION_RULE:
+            return {TYPE_RETENTION_RULE, x::errors::NIL};
+        case ::service::resource::pb::TYPE_TEXT_STYLE:
+            return {TYPE_TEXT_STYLE, x::errors::NIL};
+        case ::service::resource::pb::TYPE_ARC_FOLDER:
+            return {TYPE_ARC_FOLDER, x::errors::NIL};
         default:
             return {
                 {},

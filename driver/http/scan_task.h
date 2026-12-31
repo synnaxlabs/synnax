@@ -129,9 +129,5 @@ private:
         const synnax::task::Command &cmd,
         const std::optional<synnax::secret::Grant> &grant
     ) const;
-
-    /// @returns an error status for the reply to cmd.
-    [[nodiscard]] synnax::task::Status
-    command_status(const synnax::task::Command &cmd) const;
 };
 }

@@ -10,7 +10,7 @@
 import { capture, fixtures } from "@/index";
 
 import { CORE_RACK } from "./common/server";
-import { ASSET, CONNECTION, SIFT, siftScript } from "./common/sift";
+import { ASSET, chooseChannels, CONNECTION, SIFT, siftScript } from "./common/sift";
 import { choose, recordTask } from "./common/task";
 
 export const desktop = true;
@@ -36,17 +36,7 @@ export default siftScript(async (session) => {
       await choose(session, form, "Asset", ASSET);
     },
     channels: async (session, form) => {
-      const select = form.getByText("Select channels to send").first();
-      await session.click(select, { text: true });
-      await session.hold(500);
-      await session.type("ox_");
-      for (const name of CHANNELS) {
-        const option = page.getByRole("option", { name, exact: true }).first();
-        await session.waitFor(option);
-        await session.click(option, { text: true });
-        await session.hold(250);
-      }
-      await page.keyboard.press("Escape");
+      await chooseChannels(session, form, "ox_", CHANNELS);
       await session.hold(500);
       const labels = form.getByText("Select labels", { exact: true }).first();
       await session.click(labels, { text: true });

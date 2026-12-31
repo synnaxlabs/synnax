@@ -9,7 +9,10 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,11 +35,13 @@
 #include "client/cpp/http/client.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/client.h"
+#include "client/cpp/logix/client.h"
 #include "client/cpp/modbus/client.h"
 #include "client/cpp/ni/client.h"
 #include "client/cpp/opcua/client.h"
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/ranger/ranger.h"
+#include "client/cpp/scale/scale.h"
 #include "client/cpp/secret/secret.h"
 #include "client/cpp/serial/client.h"
 #include "client/cpp/status/status.h"
@@ -110,8 +115,9 @@ struct Config {
     std::uint16_t port = 9090;
     /// @brief the username to use when authenticating with the Core.
     std::string username = "synnax";
-    /// @brief the password to use when authenticating with the Core.
-    std::string password = "seldon";
+    /// @brief the password to use when authenticating with the Core. Required without
+    /// an api_key.
+    std::string password;
     /// @brief whether to connect without TLS, as to a Core that runs with --insecure.
     /// When unset, the client uses TLS. See tls.
     std::optional<bool> insecure;
@@ -122,8 +128,10 @@ struct Config {
     /// @brief sets the clock skew threshold at which a warning will be logged. A slow
     /// connection raises it by half the round trip.
     x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND * 1;
-    /// @brief sets the maximum number of login retries before giving up.
-    std::uint32_t max_retries = 5;
+    /// @brief the most times to retry a request that fails to reach the Core. The
+    /// client retries only a request that the Core lists as safe to send again, so it
+    /// retries no request before the Core first answers a check.
+    std::uint32_t max_retries = 3;
     /// @brief an API key to log in with. When set, the username and password are
     /// ignored.
     std::string api_key;
@@ -232,6 +240,16 @@ struct Config {
         return {TLS{.ca_cert = this->ca_cert}, x::errors::NIL};
     }
 
+    /// @brief checks that the configuration can log in.
+    /// @returns a validation error when it has neither an API key nor a password.
+    [[nodiscard]] x::errors::Error check_credentials() const {
+        if (!this->api_key.empty() || !this->password.empty()) return x::errors::NIL;
+        return x::errors::Error(
+            x::errors::VALIDATION,
+            "No credentials were given. Give an API key or a username and password."
+        );
+    }
+
     [[nodiscard]] x::json::json to_json() const {
         x::json::json j = {
             {"host", this->host},
@@ -255,7 +273,8 @@ namespace details {
 std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg);
 
 /// @brief returns the auth middleware that logs in to the Core with the credentials in
-/// cfg, using the session and API key transports of t.
+/// cfg, using the session and API key transports of t. Without credentials in cfg, each
+/// login fails with a validation error and sends nothing to the Core.
 std::shared_ptr<auth::Middleware> new_auth(Transport &t, const Config &cfg);
 
 /// @brief names the cause and the fix in each freighter::NO_TLS error of a call to the
@@ -281,15 +300,19 @@ public:
 };
 }
 
-/// @brief the backoff of a request that the Core may have received and can safely
-/// replay.
-inline const x::breaker::Config REPLAY_BREAKER{
-    .name = "synnax.replay",
-    .base_interval = 100 * x::telem::MILLISECOND,
-    .max_retries = 3,
-    .scale = 2,
-    .max_interval = x::telem::SECOND,
-};
+/// @brief returns the backoff of a request that the Core may have received and can
+/// safely replay, with at most max_retries replays.
+inline x::breaker::Config replay_breaker(const std::uint32_t max_retries) {
+    // A larger value would wrap to a negative count.
+    constexpr std::uint32_t largest = std::numeric_limits<int>::max();
+    return {
+        .name = "synnax.replay",
+        .base_interval = 100 * x::telem::MILLISECOND,
+        .max_retries = static_cast<int>(std::min(max_retries, largest)),
+        .scale = 2,
+        .max_interval = x::telem::SECOND,
+    };
+}
 
 /// @brief Client to perform operations against a Synnax Core.
 class Synnax {
@@ -329,6 +352,8 @@ public:
     ::synnax::opcua::Client opcua;
     /// @brief Clients for managing HTTP servers.
     ::synnax::http::Client http;
+    /// @brief Clients for managing Logix controllers.
+    ::synnax::logix::Client logix;
     /// @brief Clients for managing Modbus servers.
     ::synnax::modbus::Client modbus;
     /// @brief Clients for managing TCP servers.
@@ -355,10 +380,13 @@ public:
     icd::Client icds;
     /// @brief Client for retrieving enumerations.
     enumeration::Client enumerations;
+    /// @brief Client for retrieving scales.
+    scale::Client scales;
 
     /// @brief constructs the Synnax client from the provided configuration. When cfg
     /// sets neither insecure nor ca_cert, the client reads them from
-    /// SYNNAX_CLIENT_INSECURE and SYNNAX_CLIENT_CA_CERT.
+    /// SYNNAX_CLIENT_INSECURE and SYNNAX_CLIENT_CA_CERT. A client without credentials
+    /// can only check connectivity: each other call fails with a validation error.
     /// @param middleware runs, in order, before authentication on each call except
     /// login, logout, API key rotation, and the connectivity check.
     /// @param login the auth of another client to the same Core, whose session and
@@ -383,7 +411,7 @@ public:
             this->t.use(
                 std::make_shared<connection::ReplayMiddleware>(
                     r,
-                    REPLAY_BREAKER,
+                    replay_breaker(cfg.max_retries),
                     [](const x::telem::TimeSpan span) {
                         std::this_thread::sleep_for(
                             std::chrono::nanoseconds(span.nanoseconds())
@@ -431,7 +459,8 @@ public:
             this->t.task_create,
             this->t.task_retrieve,
             this->t.task_delete,
-            this->t.task_dispatch
+            this->t.task_dispatch,
+            this->t.task_tare
         ),
         telem(
             std::move(this->t.frame_stream),
@@ -497,6 +526,12 @@ public:
                 std::move(this->t.http_server_retrieve)
             ),
         },
+        logix{
+            .controllers = ::synnax::logix::controller::Client(
+                std::move(this->t.logix_controller_create),
+                std::move(this->t.logix_controller_retrieve)
+            ),
+        },
         modbus{
             .servers = ::synnax::modbus::server::Client(
                 std::move(this->t.modbus_server_create),
@@ -550,7 +585,8 @@ public:
         arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_calculations),
         control(this->t.control_retrieve),
         icds(this->t.icd_create, this->t.icd_retrieve, this->t.icd_shapes),
-        enumerations(this->t.enumeration_retrieve) {
+        enumerations(this->t.enumeration_retrieve),
+        scales(this->t.scale_retrieve) {
         details::check_little_endian();
     }
 

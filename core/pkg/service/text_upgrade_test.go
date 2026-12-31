@@ -15,13 +15,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	arcfolder "github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -33,17 +34,17 @@ func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.K
 	GinkgoHelper()
 	Expect(MustSucceed(svcarc.OpenTable(ctx, svcarc.TableConfig{DB: n.DB})).Close()).
 		To(Succeed())
-	isRoot := func(_ gorp.Context, d *directory.Directory) (bool, error) {
+	isRoot := func(_ gorp.Context, d *arcfolder.Folder) (bool, error) {
 		return d.Parent == nil, nil
 	}
-	var root directory.Directory
-	Expect(gorp.BindValue(gorp.NewRetrieve[directory.Key, *directory.Directory]().
+	var root arcfolder.Folder
+	Expect(gorp.BindValue(gorp.NewRetrieve[arcfolder.Key, *arcfolder.Folder]().
 		Where(gorp.Match(isRoot)), &root).
 		Exec(ctx, n.DB)).To(Succeed())
 	a := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
-		Key:       uuid.New(),
-		Name:      "graph",
-		Directory: &root.Key,
+		Key:    uuid.New(),
+		Name:   "graph",
+		Folder: &root.Key,
 		Source: svcarc.Source{Variant: svcarc.GraphSource{Graph: graph.Graph{
 			Functions: fns,
 		}}},
@@ -52,20 +53,24 @@ func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.K
 	return a.Base().Key
 }
 
-// bodiesOf returns the body of each graph function of the Arc with key.
+// bodiesOf returns the body of each graph function of the Arc with key, which the
+// upgrade writes as text when it can.
 func bodiesOf(ctx context.Context, n testutil.Node, key svcarc.Key) []string {
 	GinkgoHelper()
 	var a svcarc.Arc
 	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
 		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 		Exec(ctx, n.DB)).To(Succeed())
-	src, ok := a.Base().Source.Variant.(svcarc.GraphSource)
-	Expect(ok).To(BeTrue())
-	bodies := make([]string, len(src.Graph.Functions))
-	for i, f := range src.Graph.Functions {
-		bodies[i] = f.Body.Raw
+	switch src := a.Base().Source.Variant.(type) {
+	case svcarc.TextSource:
+		return graphBodies(src.Text.Materialize().Raw)
+	case svcarc.GraphSource:
+		return lo.Map(src.Graph.Functions, func(f ir.Function, _ int) string {
+			return f.Body.Raw
+		})
 	}
-	return bodies
+	Fail("unexpected source")
+	return nil
 }
 
 // keptStatuses returns each status that reports an old name kept in text.

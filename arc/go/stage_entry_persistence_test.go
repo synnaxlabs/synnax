@@ -88,20 +88,16 @@ sequence main() {
 	})
 
 	newHarness := func(ctx SpecContext, check string) *runtimeHarness {
-		return newRuntimeHarness(
+		h := newRuntimeHarness(
 			ctx,
 			program(check),
 			resolver,
-			channels.Digest{Key: stepIdxKey, DataType: telem.TimestampT},
-			channels.Digest{Key: stepKey, DataType: telem.Int64T, Index: stepIdxKey},
-			channels.Digest{Key: sensorIdxKey, DataType: telem.TimestampT},
-			channels.Digest{
-				Key:      sensorKey,
-				DataType: telem.Float64T,
-				Index:    sensorIdxKey,
-			},
+			channels.Digest{Key: stepKey, DataType: telem.Int64T},
+			channels.Digest{Key: sensorKey, DataType: telem.Float64T},
 			channels.Digest{Key: seenKey, DataType: telem.Float64T},
 		)
+		h.channelState.SetClock(stepKey, stepIdxKey)
+		return h
 	}
 
 	stepWrites := func(fr telem.Frame[uint32]) (vals []int64, stamps []telem.TimeStamp) {

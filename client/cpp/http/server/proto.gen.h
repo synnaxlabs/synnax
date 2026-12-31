@@ -203,134 +203,6 @@ HealthCheck::from_proto(const ::service::http_server::pb::HealthCheck &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::http_server::pb::Request, x::errors::Error>
-Request::to_proto() const {
-    ::service::http_server::pb::Request pb;
-    {
-        auto [v, err] = ::x::http::method_to_pb(this->method);
-        if (err) return {{}, err};
-        pb.set_method(v);
-    }
-    pb.set_path(this->path);
-    for (const auto &item: this->query) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_query() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Request, x::errors::Error>
-Request::from_proto(const ::service::http_server::pb::Request &pb) {
-    Request cpp;
-    {
-        auto [v, err] = ::x::http::method_from_pb(pb.method());
-        if (err) return {{}, err};
-        cpp.method = v;
-    }
-    cpp.path = pb.path();
-    if (auto err = x::pb::from_proto_repeated<::x::http::QueryParam>(
-            cpp.query,
-            pb.query()
-        ))
-        return {{}, err};
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::ReadRequest, x::errors::Error>
-ReadRequest::to_proto() const {
-    ::service::http_server::pb::ReadRequest pb;
-    {
-        auto [v, err] = ::x::http::method_to_pb(this->method);
-        if (err) return {{}, err};
-        pb.set_method(v);
-    }
-    pb.set_path(this->path);
-    for (const auto &item: this->query) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_query() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<ReadRequest, x::errors::Error>
-ReadRequest::from_proto(const ::service::http_server::pb::ReadRequest &pb) {
-    ReadRequest cpp;
-    {
-        auto [v, err] = ::x::http::method_from_pb(pb.method());
-        if (err) return {{}, err};
-        cpp.method = v;
-    }
-    cpp.path = pb.path();
-    if (auto err = x::pb::from_proto_repeated<::x::http::QueryParam>(
-            cpp.query,
-            pb.query()
-        ))
-        return {{}, err};
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::Read, x::errors::Error>
-Read::to_proto() const {
-    ::service::http_server::pb::Read pb;
-    pb.set_key(this->key);
-    {
-        auto [v, err] = this->request.to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_request() = v;
-    }
-    pb.set_pointer(this->pointer);
-    pb.set_channel(this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Read, x::errors::Error>
-Read::from_proto(const ::service::http_server::pb::Read &pb) {
-    Read cpp;
-    cpp.key = pb.key();
-    {
-        auto [v, err] = ReadRequest::from_proto(pb.request());
-        if (err) return {{}, err};
-        cpp.request = v;
-    }
-    cpp.pointer = pb.pointer();
-    cpp.channel = pb.channel();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::Write, x::errors::Error>
-Write::to_proto() const {
-    ::service::http_server::pb::Write pb;
-    pb.set_key(this->key);
-    {
-        auto [v, err] = this->request.to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_request() = v;
-    }
-    pb.set_channel(this->channel);
-    if (this->field.has_value()) pb.set_field(this->field->to_string());
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Write, x::errors::Error>
-Write::from_proto(const ::service::http_server::pb::Write &pb) {
-    Write cpp;
-    cpp.key = pb.key();
-    {
-        auto [v, err] = Request::from_proto(pb.request());
-        if (err) return {{}, err};
-        cpp.request = v;
-    }
-    cpp.channel = pb.channel();
-    if (pb.has_field()) {
-        auto [v, err] = x::uuid::UUID::parse(pb.field());
-        if (err) return {{}, err};
-        cpp.field = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::http_server::pb::StatusDetails, x::errors::Error>
 StatusDetails::to_proto() const {
     ::service::http_server::pb::StatusDetails pb;
@@ -357,6 +229,7 @@ inline std::pair<::service::http_server::pb::Server, x::errors::Error>
 Server::to_proto() const {
     ::service::http_server::pb::Server pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     pb.set_rack(this->rack);
     pb.set_name(this->name);
     {
@@ -382,16 +255,6 @@ Server::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_health_check() = v;
     }
-    for (const auto &item: this->reads) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_reads() = v;
-    }
-    for (const auto &item: this->writes) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_writes() = v;
-    }
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
         if (err) return {{}, err};
@@ -408,6 +271,7 @@ Server::from_proto(const ::service::http_server::pb::Server &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     cpp.rack = pb.rack();
     cpp.name = pb.name();
     {
@@ -433,10 +297,6 @@ Server::from_proto(const ::service::http_server::pb::Server &pb) {
         if (err) return {{}, err};
         cpp.health_check = v;
     }
-    if (auto err = x::pb::from_proto_repeated<Read>(cpp.reads, pb.reads()))
-        return {{}, err};
-    if (auto err = x::pb::from_proto_repeated<Write>(cpp.writes, pb.writes()))
-        return {{}, err};
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());
         if (err) return {{}, err};
@@ -474,6 +334,11 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_key() = v;
     }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
+    }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
         if (err) return {{}, err};
@@ -509,6 +374,11 @@ Where::from_proto(const ::service::http_server::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());

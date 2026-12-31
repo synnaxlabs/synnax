@@ -37,12 +37,10 @@ type Index struct {
 	limit uint64
 }
 
-// indexed is a part with its key table: the key of each of its channels, in rising
-// order, the index of the first segment record of each, and the number of its records.
+// indexed is a part with its key table.
 type indexed struct {
 	part
-	keys, firsts []uint32
-	count        int
+	keyTable
 	// unread is true until a switch reads the key table. Until then, keys are the keys
 	// of which the part can hold a live record.
 	unread bool
@@ -98,32 +96,34 @@ func killsByKey(kills []state.Kill) map[uint32][]state.Kill {
 	return byKey
 }
 
+// KillsIn returns the kills lookup of Scan and Salvage for the part p. keys rise, and
+// chs holds the channel of each, or nil for none. The lookup returns false for a key
+// whose channel cannot hold a live record of p.
+func KillsIn(
+	p state.Part,
+	keys []uint32,
+	chs []*state.Channel,
+) func(key uint32) ([]state.Kill, bool) {
+	return func(key uint32) ([]state.Kill, bool) {
+		i, ok := slices.BinarySearch(keys, key)
+		if !ok || !chs[i].MayHold(p.ID) {
+			return nil, false
+		}
+		return chs[i].Kills, true
+	}
+}
+
 // read reads the key table of p through c, unless p has it. It returns a PartError.
 func (p *indexed) read(c *Cache) error {
 	if !p.unread {
 		return nil
 	}
-	keys, firsts, count, err := c.keyTable(p.ID)
+	t, err := c.keyTable(p.ID)
 	if err != nil {
 		return err
 	}
-	p.keys, p.firsts, p.count, p.unread = keys, firsts, count, false
+	p.keyTable, p.unread = t, false
 	return nil
-}
-
-// bounds returns the indices of the first segment record of channel j of p and of the
-// record after its last.
-func (p *indexed) bounds(j int) (lo, hi int) {
-	hi = p.count
-	if j+1 < len(p.keys) {
-		hi = int(p.firsts[j+1])
-	}
-	return int(p.firsts[j]), hi
-}
-
-// channel returns the index of the channel of key in the key table of p.
-func (p *indexed) channel(key uint32) (int, bool) {
-	return slices.BinarySearch(p.keys, key)
 }
 
 // rangesAfter returns the part range of each key that live records of the parts of x
@@ -262,6 +262,34 @@ func live(
 	kills map[killTarget]state.Kill,
 ) bool {
 	return !marked(dead, i) && !killed(kills, generation, key, segment)
+}
+
+// liveOnly returns a function that takes the records of a part and calls yield with
+// each live one. The switch of generation wrote the part, and dead holds its dead
+// marks. The records of a key must come one after the other, each with its index in the
+// part. kills returns the kills of a key, and false for a key whose records liveOnly
+// leaves out.
+func liveOnly(
+	dead []byte,
+	generation uint64,
+	kills func(key uint32) ([]state.Kill, bool),
+	yield func(key uint32, record state.Segment),
+) func(i int, key uint32, seg state.Segment) {
+	var (
+		last        uint32
+		asked, want bool
+		marked      map[killTarget]state.Kill
+	)
+	return func(i int, key uint32, seg state.Segment) {
+		if !asked || key != last {
+			var ks []state.Kill
+			ks, want = kills(key)
+			marked, last, asked = latestKills(ks), key, true
+		}
+		if want && live(dead, i, generation, key, seg.ID, marked) {
+			yield(key, seg)
+		}
+	}
 }
 
 // marked reports whether the bitmap dead marks record i.

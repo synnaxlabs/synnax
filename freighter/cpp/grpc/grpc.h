@@ -28,14 +28,13 @@
 #include "grpcpp/security/tls_certificate_provider.h"
 #include "grpcpp/security/tls_certificate_verifier.h"
 #include "grpcpp/security/tls_credentials_options.h"
+#include "openssl/err.h"
+#include "openssl/pem.h"
+#include "openssl/x509.h"
 
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/fs/fs.h"
-
-#include "openssl/err.h"
-#include "openssl/pem.h"
-#include "openssl/x509.h"
 
 namespace freighter::grpc {
 namespace priv {
@@ -120,9 +119,10 @@ inline x::errors::Error err_from_status(const ::grpc::Status &status) {
 /// PEM file. A leaf certificate can be its own anchor.
 /// @param ca_cert the path to the PEM file. When empty, the credentials use the file
 /// named by GRPC_DEFAULT_SSL_ROOTS_FILE_PATH, or the system trust store when that is
-/// unset.
+/// unset or names a file that does not open.
 /// @returns the credentials, or an error when the file at ca_cert cannot be read or
-/// holds no certificates, or when the trust anchors are not valid PEM.
+/// holds no certificates, when the file of the variable opens but cannot be read, or
+/// when the trust anchors are not valid PEM.
 inline std::pair<std::shared_ptr<::grpc::ChannelCredentials>, x::errors::Error>
 ssl_credentials(const std::string &ca_cert) {
     // Both files go in as explicit roots, because gRPC allows a leaf certificate as
@@ -144,11 +144,13 @@ ssl_credentials(const std::string &ca_cert) {
         roots = std::move(contents);
     } else if (
         const char *path = std::getenv(priv::ROOTS_FILE_ENV.c_str()); path != nullptr
-    )
-        if (auto [contents, err] = x::fs::read_file(path); !err) {
-            roots = std::move(contents);
-            roots_path = path;
-        }
+    ) {
+        auto [contents, err] = x::fs::read_file(path);
+        // As in gRPC, a missing file means the system trust store.
+        if (err && !err.matches(x::fs::NOT_FOUND)) return {nullptr, err};
+        roots = std::move(contents);
+        roots_path = path;
+    }
     ::grpc::experimental::TlsChannelCredentialsOptions opts;
     if (!roots.empty()) {
         auto provider = std::make_shared<
@@ -180,6 +182,11 @@ const std::chrono::milliseconds UNARY_TIMEOUT = std::chrono::seconds(60);
 /// A call in that wait fails at once, so it must be shorter than the time between the
 /// tries of a caller. The gRPC default grows to two minutes over a long outage.
 const std::chrono::milliseconds MAX_RECONNECT_BACKOFF = std::chrono::seconds(1);
+
+/// @brief the longest message in bytes that a client reads. A longer one fails its call
+/// with RESOURCE_EXHAUSTED. It is about twice the largest frame that the Core sends for
+/// a read: 256 MiB of samples and stamps, and one sample of up to 256 MiB.
+constexpr int MAX_RECEIVE_SIZE = 1 << 30;
 
 class Pool {
     std::mutex mu;
@@ -259,6 +266,7 @@ public:
             GRPC_ARG_MAX_RECONNECT_BACKOFF_MS,
             static_cast<int>(MAX_RECONNECT_BACKOFF.count())
         );
+        args.SetMaxReceiveMessageSize(MAX_RECEIVE_SIZE);
         auto channel = CreateCustomChannel(host_addr, this->credentials, args);
         this->channels[host_addr] = channel;
         return {channel, x::errors::NIL};

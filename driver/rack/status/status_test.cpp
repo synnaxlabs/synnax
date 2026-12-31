@@ -518,7 +518,7 @@ TEST(stateTests, WritesDeviceStatusOnTheNextHeartbeat) {
     const auto rack = ASSERT_NIL_P(client->racks.create("device_status_rack"));
     synnax::tcp::server::Server server{
         .rack = rack.key,
-        .name = "heartbeat",
+        .name = make_unique_name("heartbeat"),
         .address = {.host = "127.0.0.1", .port = 9},
     };
     ASSERT_NIL(client->tcp.servers.create(server));

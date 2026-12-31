@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -47,6 +48,29 @@ const apiBase = "/api/v1"
 type route[RQ, RS freighter.Payload] struct {
 	freighter.UnaryServer[RQ, RS]
 	path string
+}
+
+// largeRoute is a route that takes requests over the limit of the router.
+type largeRoute[RQ, RS freighter.Payload] struct {
+	freighter.UnaryServer[RQ, RS]
+	route bind.LargeRoute
+}
+
+// LargeRoute returns the path of the route below apiBase and its size limit.
+func (r *largeRoute[RQ, RS]) LargeRoute() bind.LargeRoute { return r.route }
+
+func largeUnary[RQ, RS freighter.Payload](
+	router *http.Router,
+	path string,
+	large *http.LargeRequests,
+) freighter.UnaryServer[RQ, RS] {
+	return &largeRoute[RQ, RS]{
+		UnaryServer: unary[RQ, RS](router, path, http.WithLargeRequests(large)),
+		route: bind.LargeRoute{
+			Path:      strings.TrimPrefix(path, apiBase),
+			SizeLimit: large.SizeLimit(),
+		},
+	}
 }
 
 // Route returns the path of the route below apiBase.
@@ -102,15 +126,8 @@ func sessionCookieMiddleware() freighter.Middleware {
 		_, hasHeader := ctx.Get("Authorization")
 		injected := !hasHeader && fromCookie != ""
 		if injected {
-			origin, _ := ctx.GetDefault("Origin", "").(string)
-			if !sameOrigin(origin, host) {
-				return freighter.Context{}, errors.Wrapf(
-					svcauth.ErrAccessDenied,
-					"session cookie sent from origin %q to host %q; a reverse proxy "+
-						"must forward the Host header the browser sent",
-					origin,
-					host,
-				)
+			if err := checkCookieOrigin(ctx, host); err != nil {
+				return freighter.Context{}, err
 			}
 			ctx.Set("Authorization", "Bearer "+fromCookie)
 		}
@@ -145,6 +162,22 @@ func sessionCookieMiddleware() freighter.Middleware {
 		oCtx.Set("Set-Cookie", lines)
 		return oCtx, err
 	})
+}
+
+// checkCookieOrigin returns [svcauth.ErrAccessDenied] when a page on an origin other
+// than host sent the request of ctx.
+func checkCookieOrigin(ctx freighter.Context, host string) error {
+	origin, _ := ctx.GetDefault("Origin", "").(string)
+	if !sameOrigin(origin, host) {
+		return errors.Wrapf(
+			svcauth.ErrAccessDenied,
+			"session cookie sent from origin %q to host %q; a reverse proxy "+
+				"must forward the Host header the browser sent",
+			origin,
+			host,
+		)
+	}
+	return nil
 }
 
 // sameOrigin reports whether a request came from a page on the Core's own host and
@@ -188,16 +221,14 @@ func sessionCookieValue(params freighter.Params, name string) string {
 	if !ok {
 		return ""
 	}
-	cookies, err := nethttp.ParseCookie(line)
+	// A request skips each cookie that does not parse, but ParseCookie fails on one, so
+	// a cookie that another service on the host set would hide the session.
+	r := nethttp.Request{Header: nethttp.Header{"Cookie": {line}}}
+	c, err := r.Cookie(name)
 	if err != nil {
 		return ""
 	}
-	for _, c := range cookies {
-		if c.Name == name {
-			return c.Value
-		}
-	}
-	return ""
+	return c.Value
 }
 
 // sessionCookieHeader clears the cookie for a zero lifetime.

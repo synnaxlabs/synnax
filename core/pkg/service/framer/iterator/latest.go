@@ -27,15 +27,15 @@ import (
 
 // part puts each requested calculation at a position of its own, where the read is now.
 func (p *pacer) part(ctx context.Context) error {
-	if p.own == nil && len(p.keep) > 1 {
-		own := make([]*pacer, 0, len(p.keep))
+	if p.own == nil && len(p.cfg.keep) > 1 {
+		own := make([]*pacer, 0, len(p.cfg.keep))
 		for i := range p.modules {
 			key := p.modules[i].Channel.Key()
-			if !p.keep.Contains(key) {
+			if !p.cfg.keep.Contains(key) {
 				continue
 			}
 			cfg := p.cfg
-			cfg.keep, cfg.stored, cfg.modules = set.New(key), nil, nil
+			cfg.keep, cfg.storedTimes, cfg.modules = set.New(key), nil, nil
 			for _, j := range p.chain(i) {
 				cfg.modules = append(cfg.modules, p.modules[j].Module)
 			}
@@ -46,16 +46,19 @@ func (p *pacer) part(ctx context.Context) error {
 				}
 				return err
 			}
-			o.timeKeys = p.timeKeys
+			o.numbering = p.numbering
 			own = append(own, o)
 		}
 		p.own = own
 	}
 	for _, o := range p.own {
-		o.bounds, o.positioned, o.onSample = p.bounds, true, p.onSample
-		o.cursor, o.prevStart = p.cursor, p.prevStart
-		o.pass, o.pending, o.apart, o.floor = pass{}, framer.Frame{}, true, nil
-		o.late = nil
+		o.bounds, o.position = p.bounds, position{
+			positioned: true,
+			cursor:     p.cursor,
+			prevStart:  p.prevStart,
+			onSample:   p.onSample,
+			apart:      true,
+		}
 	}
 	p.apart = true
 	return nil
@@ -110,7 +113,7 @@ func (p *pacer) runOwn(
 	if !moved {
 		return false, late
 	}
-	err := p.emit(frame.Merge(outs), &sent, send)
+	err := p.emit(ctx, frame.Merge(outs), &sent, send)
 	return moved, err
 }
 
@@ -137,7 +140,8 @@ func (p *pacer) readFloor(ctx context.Context) error {
 					continue
 				}
 				var err error
-				if stamp, err = calculation.FirstStamp(ctx, p.framer, ch); err != nil {
+				stamp, err = calculation.FirstStamp(ctx, p.cfg.framer, ch)
+				if err != nil {
 					if ctx.Err() != nil {
 						return err
 					}
@@ -148,7 +152,7 @@ func (p *pacer) readFloor(ctx context.Context) error {
 			first = max(first, stamp)
 		}
 		firsts[m.Channel.Key()] = first
-		if p.keep.Contains(m.Channel.Key()) {
+		if p.cfg.keep.Contains(m.Channel.Key()) {
 			floor = min(floor, first)
 		}
 	}
@@ -245,7 +249,7 @@ func (p *pacer) prevAuto(
 		return false, err
 	}
 	var (
-		l      = &latest{keep: p.keep, limit: p.fill, start: telem.TimeStampMin}
+		l      = &latest{keep: p.cfg.keep, limit: p.fill, start: telem.TimeStampMin}
 		fill   = max(1, p.fill)
 		cursor = p.prevStart
 		low    = p.prevStart
@@ -268,7 +272,6 @@ func (p *pacer) prevAuto(
 			break
 		}
 		if !found {
-			low = p.bounds.Start
 			break
 		}
 		if chunks == 1 {
@@ -276,11 +279,8 @@ func (p *pacer) prevAuto(
 		}
 		low, p.onSample = tr.Start, true
 	}
-	if low <= *p.floor {
-		low = p.bounds.Start
-	}
 	p.cursor, p.prevStart = cursor, max(low, l.start)
-	if err := p.emit(l.out, &sent, send); err != nil || sent {
+	if err := p.emit(ctx, l.out, &sent, send); err != nil || sent {
 		return sent, err
 	}
 	return false, p.late
@@ -336,13 +336,13 @@ func (p *pacer) withStamps(fr framer.Frame) framer.Frame {
 	)
 	times := fr.Times()
 	for i, key := range fr.RawKeys() {
-		if fr.ShouldExcludeRaw(i) || !p.keep.Contains(key) {
+		if fr.ShouldExcludeRaw(i) || !p.cfg.keep.Contains(key) {
 			continue
 		}
 		s, t := fr.RawSeriesAt(i), times[i]
 		clock := channel.Key(s.Clock)
 		if t.DataType == "" || t.Len() != s.Len() ||
-			p.untimed.Contains(key) && !compiler.IsOwnClock(clock) {
+			p.cfg.untimed.Contains(key) && !compiler.IsOwnClock(clock) {
 			out = out.Append(key, s)
 			continue
 		}

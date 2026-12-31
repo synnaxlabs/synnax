@@ -375,7 +375,7 @@ func {{.Name}}{{$.Type.Name}}(series telem.Series, scalar {{$.Type.GoType}}, out
 
 // Template for derivative operations (pointwise rate of change)
 const derivativeFuncTemplate = `
-func Derivative{{$.Type.Name}}(input, inputTime telem.Series, prevVal *float64, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
+func Derivative{{$.Type.Name}}(input, inputTime telem.Series, prevVal *{{$.Type.GoType}}, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
 	n := input.Len()
 	inData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](input.Data)
 	inTime := unsafe.CastSlice[uint8, telem.TimeStamp](inputTime.Data)
@@ -384,7 +384,7 @@ func Derivative{{$.Type.Name}}(input, inputTime telem.Series, prevVal *float64, 
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 	outTime := unsafe.CastSlice[uint8, telem.TimeStamp](outputTime.Data)
 	for i := int64(0); i < n; i++ {
-		cur := float64(inData[i])
+		cur := inData[i]
 		ts := inTime[i]
 		outTime[i] = ts
 		if !*hasPrev {
@@ -394,7 +394,7 @@ func Derivative{{$.Type.Name}}(input, inputTime telem.Series, prevVal *float64, 
 			if dtSeconds <= 0 {
 				outData[i] = 0
 			} else {
-				outData[i] = (cur - *prevVal) / dtSeconds
+				{{if and (eq $.Type.Size 8) (not $.Type.IsFloat)}}outData[i] = diff64(cur, *prevVal) / dtSeconds{{else}}outData[i] = (float64(cur) - float64(*prevVal)) / dtSeconds{{end}}
 			}
 		}
 		*prevVal = cur

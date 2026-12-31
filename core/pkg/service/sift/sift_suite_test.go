@@ -20,17 +20,19 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -45,16 +47,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 var (
-	db         *gorp.DB
+	db *gorp.DB
+	// tsFS holds the samples. A spec that sets a fault must clear it.
+	tsFS       *FaultyFS
 	statusSvc  *status.Service
 	rackSvc    *rack.Service
 	deviceSvc  *device.Service
@@ -78,16 +86,13 @@ func TestSift(t *testing.T) {
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node := testutil.NewNode(ctx)
+	node := openNode(ctx)
 	db = node.DB
-	groupSvc = MustOpen(
-		group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		),
-	)
-	labelSvc = MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	svcs := framertestutil.OpenServices(ctx, node)
+	labelSvc = svcs.Label
+	statusSvc = svcs.Status
+	groupSvc = svcs.Group
+	channelSvc = svcs.Channel
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 	rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 		DB:         db,
@@ -116,34 +121,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:     db,
 		Status: statusSvc,
 	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      db,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
-	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-		DB:      db,
-		Channel: channelSvc,
-		Framer:  node.Framer,
-	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:          db,
-		Calculation: calcSvc,
-		Channel:     channelSvc,
-		Status:      statusSvc,
-		Group:       groupSvc,
-	}))
-	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-		DB:           db,
-		Framer:       node.Framer,
-		Channel:      channelSvc,
-		Calculation:  calcSvc,
-		ChannelGraph: channelGraph,
-	}))
+	framerSvc = svcs.OpenFramer(ctx, node)
 	rangerSvc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
 		DB:    db,
 		Group: groupSvc,
@@ -172,6 +150,28 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Configs: MustSucceed(taskconfig.NewRegistry(siftSvc.Stores()...)),
 	}))
 })
+
+// openNode opens a node that stores its samples in tsFS.
+func openNode(ctx context.Context) testutil.Node {
+	GinkgoHelper()
+	tsFS = WrapFaultyFS(xfs.NewMem())
+	clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
+		ErrorHandler: func(err error) { panic(err) },
+	}))
+	layer := DeferClose(storagetestutil.OpenLayer(
+		GinkgoT().Context(),
+		storage.LayerConfig{
+			TSFS: tsFS,
+			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys, err := clocks.Take(ctx, n)
+				return keys.Uint32(), err
+			},
+		},
+	))
+	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer.Layer})
+	clocks.Bind(node.Channel)
+	return node
+}
 
 // factoryConfig returns the configuration of a factory on the services of the suite.
 func factoryConfig() sift.FactoryConfig {
@@ -328,28 +328,12 @@ func environmentStatus(
 	return stat
 }
 
-// createIndex creates an index channel with a unique name.
-func createIndex(ctx context.Context) channel.Channel {
-	GinkgoHelper()
-	idx := channel.Channel{
-		Name:     "time_" + uuid.New().String()[:8],
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &idx)
-	})).To(Succeed())
-	return idx
-}
-
-// createData creates a float64 channel on idx with a unique name. It has no index when
-// idx is the zero channel.
-func createData(ctx context.Context, idx channel.Channel) channel.Channel {
+// createData creates a float64 channel with a unique name.
+func createData(ctx context.Context) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:       "data_" + uuid.New().String()[:8],
-		DataType:   telem.Float64T,
-		LocalIndex: idx.LocalKey,
+		Name:     "data_" + uuid.New().String()[:8],
+		DataType: telem.Float64T,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -357,31 +341,52 @@ func createData(ctx context.Context, idx channel.Channel) channel.Channel {
 	return ch
 }
 
-// write writes the samples of ch at stamps to storage, in the data type of values. ch
-// has no index when idx is the zero channel.
+// createIndex stores an index channel, as a v0.62 Core left it, that timed the channels
+// of timed.
+func createIndex(ctx context.Context, timed ...channel.Key) channel.Channel {
+	GinkgoHelper()
+	idx := createData(ctx)
+	idx.Name, idx.DataType = "time_"+uuid.New().String()[:8], telem.TimestampT
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		channeltestutil.StageIndexFacts(ctx, tx, idx.Key(), timed...)
+		return gorp.WrapWriter[channel.Key, *channel.Channel](tx).Set(ctx, &idx)
+	})).To(Succeed())
+	return idx
+}
+
+// write writes the samples of ch at stamps to storage, in the data type of values.
 func write(
 	ctx context.Context,
-	idx, ch channel.Channel,
+	ch channel.Channel,
 	stamps []telem.TimeStamp,
 	values telem.Series,
 ) {
 	GinkgoHelper()
-	keys := channel.Keys{ch.Key()}
-	if idx.IsIndex {
-		keys = channel.Keys{idx.Key(), ch.Key()}
+	writeTogether(ctx, channel.Keys{ch.Key()}, stamps, values)
+}
+
+// writeTogether writes the samples of keys at stamps to storage, on one clock, with one
+// series of values for each key.
+func writeTogether(
+	ctx context.Context,
+	keys channel.Keys,
+	stamps []telem.TimeStamp,
+	values ...telem.Series,
+) {
+	GinkgoHelper()
+	types := make(map[channel.Key]telem.DataType, len(keys))
+	for i, key := range keys {
+		types[key] = values[i].DataType
 	}
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 		Keys:           keys,
 		Start:          stamps[0],
 		ControlSubject: testSubject,
-		DataTypes:      map[channel.Key]telem.DataType{ch.Key(): values.DataType},
+		DataTypes:      types,
 	}))
-	if !idx.IsIndex {
-		keys = channel.Keys{w.Clocks()[ch.Key()], ch.Key()}
-	}
 	Expect(MustSucceed(w.Write(frame.NewMulti(
-		keys,
-		[]telem.Series{telem.NewSeries(stamps), values},
+		append(channel.Keys{w.Clocks()[keys[0]]}, keys...),
+		append([]telem.Series{telem.NewSeries(stamps)}, values...),
 	)))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
 }

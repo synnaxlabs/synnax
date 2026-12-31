@@ -56,6 +56,25 @@ var _ = Describe("Edge Cases", func() {
 			Expect(content).To(ContainSubstring(`resourceID(0)`))
 		})
 
+		DescribeTable(
+			"Should emit a numeric zero for narrow unsigned keys",
+			func(width string) {
+				source := `
+				@ts output "out"
+
+				Item struct {
+					key ` + width + ` @key
+					@resource type "item"
+				}
+			`
+				resp := MustGenerate(source, "item", loader, p)
+				content := MustContentOf(resp, "types.gen.ts")
+				Expect(content).To(ContainSubstring(`resourceID(0)`))
+			},
+			Entry("uint12", "uint12"),
+			Entry("uint20", "uint20"),
+		)
+
 		It("Should emit a boolean zero for bool keys", func() {
 			source := `
 				@ts output "out"

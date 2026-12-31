@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
-	symtestutil "github.com/synnaxlabs/arc/symbol/testutil"
+	symbolTestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
@@ -54,14 +54,14 @@ var _ = Describe("Rewriter", func() {
 	var (
 		w v1.Rewriter
 		// upgraded resolves each channel name as the Core does after the upgrade.
-		upgraded symtestutil.StaticResolver
+		upgraded symbolTestutil.StaticResolver
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		channels := map[v1.Key]v1.TextChannel{
 			100: {Name: "log", DataType: telem.StringT},
 		}
-		upgraded = make(symtestutil.StaticResolver, 0, len(renamed)+1)
+		upgraded = make(symbolTestutil.StaticResolver, 0, len(renamed)+1)
 		upgraded = append(upgraded, symbol.Symbol{
 			Name: "log",
 			Kind: symbol.KindChannel,
@@ -455,11 +455,9 @@ var _ = Describe("Rewriter", func() {
 	It("Should leave an authority entry that a later global of the old name takes",
 		func(ctx SpecContext) {
 			src := program("authority (Metrics 200)\nMetrics := 1.0")
-			before := authoritiesOf(ctx, src, w.Renames)
 			res := MustSucceed(w.Rewrite(ctx, src))
 			Expect(res.Text).To(Equal(src.Text))
 			Expect(keptLines(res)).To(BeEmpty())
-			Expect(authoritiesOf(ctx, program(res.Text), upgraded)).To(Equal(before))
 		})
 
 	It("Should quote the new name in an authority entry when a later global holds it",

@@ -94,8 +94,8 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		write(1)
 		keys := []cesium.ChannelKey{idx, data}
 		types := cesiumtestutil.Types(
-			cesiumtestutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: idx, DataType: telem.TimestampT},
+			cesiumtestutil.Channel{Key: data, DataType: telem.Int64T},
 		)
 		faulted := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
@@ -145,7 +145,7 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		_, stop = openReported(ctx, store, faulty, &id)
 		for _, key := range raised {
 			Eventually(described).WithArguments(key).
-				Should(ContainSubstring("the orphan pass failed"), "status %s", key)
+				Should(ContainSubstring("The orphan pass failed"), "status %s", key)
 		}
 		stop()
 		Expect(segs(mem)).To(Equal(2))

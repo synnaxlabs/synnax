@@ -21,18 +21,17 @@ import (
 )
 
 var _ = Describe("Check: the latest read of a calculation", func() {
-	// createInput creates a channel on an index of its own, and writes its seconds as
-	// its value each second from 1 s to end.
+	// createInput creates a channel, and writes to it each second from 1 s to end, as
+	// the value and the time of a sample.
 	createInput := func(ctx SpecContext, end int) svcchannel.Channel {
 		GinkgoHelper()
 		stamps, values := make([]telem.TimeStamp, end), make([]float64, end)
 		for i := range end {
 			stamps[i], values[i] = telem.TimeStamp(i+1)*telem.SecondTS, float64(i+1)
 		}
-		index, channels := createIndexed(ctx, telem.Float64T)
+		channels := createChannels(ctx, telem.Float64T)
 		write(
 			ctx,
-			index,
 			telem.NewSeries(stamps),
 			channels,
 			telem.NewSeries(values),
@@ -53,7 +52,6 @@ var _ = Describe("Check: the latest read of a calculation", func() {
 				GinkgoHelper()
 				res := response(
 					[]svcchannel.Channel{calc},
-					nil,
 					svcframer.IteratorConfig{ChunkSize: int64(latest)},
 				)
 				res.Latest = latest

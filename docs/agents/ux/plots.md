@@ -27,6 +27,20 @@
   the plot shows that zoom, the item reads "Zoom out". The tooltip hides while the menu
   is open.
 
+## Plot zoom on live data
+
+- A zoomed or panned plot follows the newest data if and only if the newest data is in
+  view. Otherwise it keeps its exact times while new data records, until the user resets
+  the zoom or moves back to the newest data. There is no pixel allowance near the edge,
+  only slack for float rounding. A view that follows keeps its span and the place of the
+  newest sample. A view of the future waits until the data fills it, then follows.
+- A view that keeps its times keeps the values on each y axis too, also when its auto or
+  manual bounds change. An axis that joins the view, or that gets a new line, shows its
+  normal bounds. A view that follows fits its y axes to the live data.
+- The Session stores a view that keeps its times, or a zoom made in a pause, as exact
+  times and the values of each y axis. It stores any other view as a position. So a
+  reload shows the same data.
+
 ## Plot breaks
 
 - On an absolute time x1 axis, each gap between ranges, past a margin on each side,
@@ -62,13 +76,71 @@
   window, never saved with the plot. A setting saved with the plot goes in the toolbar,
   even when it changes what the plot shows, such as the time mode.
 
+## Sparklines
+
+- A sparkline is a setting of a value, never a component of its own. It draws the recent
+  samples of the value's channel, by default the last 2 min, with no axis, no time
+  labels, and no hover. A person who needs those opens a line plot.
+- The number stays fixed: a new sample never moves it, and it draws over the line. With
+  overlay off, the line takes the free space beside, above, or below the number. With no
+  free space, it draws behind the number, lighter.
+- The line is the average, 1.25 px in primary blue, over a pale band from the least to
+  the greatest sample, so a spike of one sample shows. A 2 px dot marks the newest
+  sample of a line that ends inside its cell.
+- The scale is automatic and has no setting. Noise fills at most a quarter of the
+  height, and a move below the last digit of the number stays flat.
+- Extra channels are gray lines under the line of the value, on the same scale.
+- A redline tints its zones behind the line at 22%. It reaches the scale only when its
+  threshold is near the line.
+- A line ends at the newest sample, not at the clock. It breaks where the channel has no
+  samples, and dims to 40% when the number goes stale.
+
+## Why data is lost
+
+A plot gives the reason, the count, and the list of a schematic. "Why data is lost" in
+`symbols.md` has the rules that they share.
+
+- The legend shows the clock of a line that stopped sending, or a "?" when its channel
+  has sent nothing. Hover on the line's legend entry gives the reason. Rejected: a clock
+  at the end of the line in the plot.
+- Only a line that can still get samples can be lost: one on a live window, or on a
+  running range. A plot of a past range shows no clock and no count.
+- A line is lost by its own pace: after three times the usual gap between its samples,
+  and never before 30 s. The usual gap is the second longest gap of its last 100
+  samples, so one old outage does not count. A channel stores no rate. Rejected: one
+  fixed time, which calls each slower channel lost between two samples.
+- The count shows and hides with the controls. It stays while its list is open, and
+  while the legend is hidden, because no clock shows then.
+- A line of the list fades the other lines to 25% and their legend entries to 40%. In
+  relative time, the lost line stays bright in every range. When it has left the window,
+  only its legend entry stays bright.
+- A plot has no edit mode, so the clocks, the count, and the reasons always show.
+
 ## Video view
 
-- A live picture has no sign. A sign to the left of the pause button shows only while
-  the picture is paused ("Paused 2s ago") or late ("No new picture for 2s"), and stays
-  when the pointer leaves. A late picture also dims. Rejected: a "Live" sign, because it
-  says only that nothing is wrong, and "Live" as the pause button, because in other
-  players a click on it returns to live.
+- A live picture has no sign. A sign to the left of the buttons shows only while the
+  picture is late ("No new picture for 2s"), or paused with nothing recorded ("Paused 2s
+  ago"), and stays when the pointer leaves. A late picture also dims. Rejected: a "Live"
+  sign, because it says only that nothing is wrong, and "Live" as the pause button,
+  because in other players a click on it returns to live.
+- When the channel holds stored video, a time strip sits under the picture: the time
+  that is recorded, the ranges of a line plot over it, and its ticks. Rejected: a strip
+  over the picture, which hides part of it, and a drag on the picture with no strip,
+  which shows nobody where the recordings are.
+- A pause keeps the picture, and play goes on from it. "Live" shows only while the view
+  is not live.
+- The sign of a recorded picture is its time: whole seconds while it plays, milliseconds
+  while it is paused. In a gap it adds "Not recorded, picture from 14s before", and the
+  picture dims. An old picture never looks current.
+- A tile under 480px wide hides the speed and the step buttons. The arrow keys still
+  step.
+- A view with a saved range opens paused at the start of the range, with the strip over
+  all of it. A later edit of the range moves no open view: each user keeps their place.
+  "Live" leaves the range, and the strip follows now again. A deleted range says
+  "Deleted range", and a camera with nothing recorded says "Not recorded". Neither shows
+  a picture: live video in its place would pass for the recording.
+- An empty range field says "Live", and so does the option under its list that empties
+  it.
 - The sign has an l2 background and an l7 border, so it reads over any picture.
 - The pause button keeps the corner, so it does not move when the text of the sign
   changes.
@@ -85,6 +157,13 @@
 - The toolbar's axes sit in a `Properties.Rail` on the left, the same rail as the
   schematic element config. Each tab shows `LinePlot.axisIcon`: a faint plot frame with
   the axis side drawn solid. An inset band was rejected for the first style.
+- A person who can edit the plot clicks the unit on an axis to change it. It looks like
+  text until the pointer is on it, and it stays text for everyone else. Units of a
+  schematic and a table: `symbols.md`.
+- An axis takes the unit of its first channel that has one. A line that does not convert
+  draws its own numbers, and the axis names the unit of that line too.
+- A pick converts the limits and the rules of the axis in the same edit and the same
+  undo. A typed limit or a rule saves the unit of the axis, so the axis offers no Auto.
 
 ## Plot data tab
 
@@ -117,15 +196,20 @@
 
 ## Plot legend
 
+- A legend that no one moved starts inside the plot area, 12 px right of the left axis.
+  It follows the edge of the plot when an axis is added or grows, so it covers no axis
+  label. After a drag it keeps its place in the frame.
 - A padded Lyra `Divider` separates the axis groups: the shared border, with 0.5rem
   above and below. A 1 px line with no space was too heavy.
 - In relative time, each range name sits above its channels. The range name is weight
   500 in gray l10, and a channel is weight 400 in gray l9. Only the range has a swatch.
-  When the lines use more than one axis, each channel starts with its axis ("Y1") under
-  the swatch, in the style of the axis names of the absolute legend and the Data tab:
-  weight 500 in gray l9. With one axis, the label adds nothing. Rejected: a swatch on
-  each channel (one color again and again), a guide or bar in the range color, an axis
-  at the end of the channel, and an axis icon (a small box at text size).
+  With one range that has a zero, each channel has its line's swatch and the range name
+  has none (`foundations.md`, "Series colors"). When the lines use more than one axis,
+  each channel starts with its axis ("Y1") under or after the swatch, in the style of
+  the axis names of the absolute legend and the Data tab: weight 500 in gray l9. With
+  one axis, the label adds nothing. Rejected: a swatch on each channel (one color again
+  and again), a guide or bar in the range color, an axis at the end of the channel, and
+  an axis icon (a small box at text size).
 - A range name wraps to a second line, then is cut. A channel name stays on one line and
   fades. Each name is at most 40rem wide. The swatch, the T0 badge, and the eye stay on
   the first line, 3 px or more after the name. A wrapped name keeps the full width of
@@ -134,6 +218,8 @@
   the end of a long name, where names often differ.
 - The eyes take no room at rest. On hover the legend grows to the right as they fade in,
   so no text moves.
+- The clock of a line that lost its data sits before the eye, at the right edge. All
+  clocks share one column, the column of the T0 badges, however long the names are.
 - Option or Alt click on an eye shows only that item, and a second one restores what was
   hidden before. A channel hidden in all ranges shows again only in the range whose eye
   the user clicks. A rolling window is named as its saved range is, such as "Rolling
@@ -152,9 +238,11 @@
   and 24rem, which cut common channel names after about 20 characters.
 - The pointer on a legend entry draws its lines twice as wide and on top. The other
   lines draw at 25 percent over the background: the other ranges in relative time, and
-  the other channels in absolute time. The pointer on a line of the plot only makes its
-  tooltip entry bold. Rejected: a dim from the plot, which flickers as the pointer
-  crosses lines to read values.
+  the other channels in absolute time and in relative time with one range. This is the
+  count of ranges that picks the color, so the color and the dim always change together.
+  The name of the only range dims nothing, because each line belongs to it. The pointer
+  on a line of the plot only makes its tooltip entry bold. Rejected: a dim from the
+  plot, which flickers as the pointer crosses lines to read values.
 - The tooltip groups by channel. Under each channel, each range shows its color, name,
   and value, from high to low. Rejected: channels under each range, and one flat list.
 - The tooltip lists as many entries as fit inside the plot, and stays inside it. The

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -29,27 +30,31 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var _ = Describe("CallsTimeOf", func() {
+	DescribeTable("Should report whether an expression calls time.of",
+		func(expression string, want bool) {
+			Expect(compiler.CallsTimeOf(expression)).To(Equal(want))
+		},
+		Entry("in its code", "return time.of(ai_0)", true),
+		Entry("with spaces", "return time . of ( ai_0 )", true),
+		Entry("in a placeholder", "return f\"at {time.of(ai_0)}\"", true),
+		Entry("in a comment only", "// time.of(ai_0)\nreturn ai_0", false),
+		Entry("in the text of a string only", "return \"time.of(ai_0)\"", false),
+		Entry("of another module", "return uptime.of(ai_0)", false),
+		Entry("with no call", "return ai_0", false),
+	)
+})
+
 var _ = Describe("time.of", func() {
 	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch
 	}
-	// timed creates a data channel with an index of its own.
+	// timed creates a stored channel.
 	timed := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		index := create(ctx, channel.Channel{
-			Name:     name + "_time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		})
-		return create(ctx, channel.Channel{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		})
+		return create(ctx, channel.Channel{Name: name, DataType: telem.Float32T})
 	}
 	// compileCalc creates the calculation name of expression, applies change to it, and
 	// compiles it.
@@ -96,7 +101,8 @@ var _ = Describe("time.of", func() {
 		)
 	}
 	body := func(mod compiler.Module) string {
-		fn := MustBeOk(mod.Functions.Find("calculation"))
+		GinkgoHelper()
+		fn := MustBeOK(mod.Functions.Find("calculation"))
 		return fn.Body.Raw
 	}
 
@@ -135,16 +141,7 @@ var _ = Describe("time.of", func() {
 		on int,
 		lowered string,
 	) {
-		index := create(ctx, channel.Channel{
-			Name:     name + " time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		})
-		ch := channel.Channel{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		}
+		ch := channel.Channel{Name: name, DataType: telem.Float32T}
 		if folder != "" {
 			g := MustSucceed(groups.CreateOrRetrieve(ctx, folder, resource.TypeChannel))
 			ch.Group = &g.Key
@@ -189,7 +186,7 @@ var _ = Describe("time.of", func() {
 		Expect(nodesOf(mod, stljoin.Type)).To(BeEmpty())
 		Expect(mod.JoinInputs).To(BeEmpty())
 		Expect(mod.Primary).To(Equal(a.Key()))
-		Expect(mod.Clock).To(Equal(a.Index()))
+		Expect(mod.Clock).To(BeZero())
 		// The C++ scheduler runs a source only from the first stratum.
 		Expect(mod.Root.Strata).ToNot(BeEmpty())
 		first := lo.FilterMap(
@@ -222,7 +219,7 @@ var _ = Describe("time.of", func() {
 			return ch.Key()
 		})).To(Equal([]channel.Key{a.Key(), b.Key(), a.Key()}))
 		Expect(mod.JoinTimes).To(Equal(set.New(1, 2)))
-		n := MustBeOk(lo.Find(mod.Nodes, func(n ir.Node) bool {
+		n := MustBeOK(lo.Find(mod.Nodes, func(n ir.Node) bool {
 			return n.Type == stljoin.Type
 		}))
 		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(0))
@@ -262,7 +259,7 @@ var _ = Describe("time.of", func() {
 		Expect(body(mod)).To(ContainSubstring(fmt.Sprintf("((time_of_%d))", a.Key())))
 	})
 
-	It("Should fail on a local with a type error that names a channel", func(
+	It("Should fail on a local that is not a channel", func(
 		ctx SpecContext,
 	) {
 		a := timed(ctx, "time_of_local_a")
@@ -271,7 +268,7 @@ var _ = Describe("time.of", func() {
 			"time_of_local",
 			a,
 			"x := 1.0\nreturn time.of(x)",
-		)).Error().To(MatchError(ContainSubstring("expected a channel, got f64")))
+		)).Error().To(MatchError(ContainSubstring("must be a channel")))
 	})
 
 	DescribeTable("Should fail when a local takes the name of the input of a call",
@@ -323,10 +320,14 @@ var _ = Describe("time.of", func() {
 
 	It("Should read a channel named time", func(ctx SpecContext) {
 		ch := create(ctx, channel.Channel{
-			Name:     "time",
+			Name:     "time_stored",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		})
+		// A store of v0.62 can hold the name, and a new channel cannot take it.
+		ch.Name = "time"
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
+			To(Succeed())
 		mod := MustSucceed(compileCalc(ctx, "time_doubled", "return time * 2"))
 		Expect(mod.Dependencies.Reads.Contains(ch.Key())).To(BeTrue())
 	})

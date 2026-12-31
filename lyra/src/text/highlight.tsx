@@ -84,7 +84,8 @@ export const renderHighlight = (text: string, term: string): ReactElement | stri
 export const paintHighlight = (el: HTMLElement, text: string, term?: string): void => {
   const runs = term == null ? null : split(text, term);
   if (runs == null) {
-    el.textContent = text;
+    // A write of the same text would still lay the page out again.
+    if (el.childElementCount > 0 || el.textContent !== text) el.textContent = text;
     return;
   }
   const wrapper = document.createElement("span");

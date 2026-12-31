@@ -26,9 +26,11 @@ import {
   removeRule,
   setAxisBounds,
   setAxisLabel,
+  setAxisLabelColor,
   setAxisLabelDirection,
-  setAxisLabelLevel,
+  setAxisLabelStyle,
   setAxisTickSpacing,
+  setAxisUnits,
   setChannels,
   setLegendHidden,
   setLegendPosition,
@@ -48,12 +50,13 @@ import {
   setRuleLineWidth,
   setRulePosition,
   setRuleUnits,
-  setTitleLevel,
+  setTitleColor,
+  setTitleStyle,
   setTitleVisible,
   setXChannel,
 } from "@/lineplot/actions.gen";
 import { reconcileLines } from "@/lineplot/line";
-import type { LinePlot, XAxisKind } from "@/lineplot/types.gen";
+import type { LinePlot, XAxisKind, YAxisKey } from "@/lineplot/types.gen";
 import { project } from "@/project";
 import type { ranger } from "@/ranger";
 
@@ -61,6 +64,7 @@ import type { ranger } from "@/ranger";
 // sends a cleared group or project as null.
 const documentZ = z.object({
   name: z.string(),
+  handle: z.string(),
   group: zod.nullToUndefined(group.keyZ),
   project: zod.nullToUndefined(project.keyZ),
 });
@@ -69,11 +73,16 @@ const applyPath = (state: Draft<LinePlot>, action: patch.Action): HandlerResult 
   actions.applyField(state, action, documentZ);
 
 // Handlers report the narrowest resource each action touches as its target,
-// type-prefixed to keep the key spaces (numeric channels, "y1" axes, uuid lines/rules)
-// from colliding within a plot's undo state. Plot-level config (title, legend) targets
-// the plot key itself, and a path action targets its path. Everything else targets the
-// specific channel/range/axis/line/rule so concurrent edits to distinct resources
-// neither coalesce nor invalidate each other's undoables.
+// type-prefixed to keep the key spaces (numeric channels, "y1" axes, uuid lines/rules,
+// axis orders) from colliding within a plot's undo state. Plot-level config (title,
+// legend) targets the plot key itself, and a path action targets its path. Everything
+// else targets the specific channel/range/axis/line/rule/order so concurrent edits to
+// distinct resources neither coalesce nor invalidate each other's undoables.
+
+// orderTarget names the channel order of a y-axis. The undo of setChannels writes the
+// whole list, so setChannels targets the order. An edit that adds or removes one
+// channel only touches it, which keeps the undo of that edit per channel.
+const orderTarget = (axis: YAxisKey): string => `order:${axis}`;
 
 // AnyRef is a range reference or a draft of one.
 type AnyRef = ranger.Ref | Draft<ranger.Ref>;
@@ -177,11 +186,20 @@ const handlers: Handlers = {
     };
   },
 
-  setTitleLevel: (state, payload) => {
-    const oldLevel = state.title.level;
-    state.title.level = payload.level;
+  setTitleStyle: (state, payload) => {
+    const oldStyle = actions.snapshotDraft(state.title.textStyle);
+    state.title.textStyle = payload.textStyle;
     return {
-      inverse: [setTitleLevel({ level: oldLevel })],
+      inverse: [setTitleStyle({ textStyle: oldStyle })],
+      targets: [state.key],
+    };
+  },
+
+  setTitleColor: (state, payload) => {
+    const oldColor = actions.snapshotDraft(state.title.textColor);
+    state.title.textColor = payload.textColor;
+    return {
+      inverse: [setTitleColor({ textColor: oldColor })],
       targets: [state.key],
     };
   },
@@ -216,18 +234,18 @@ const handlers: Handlers = {
     return {
       inverse: [removeChannel({ axisKey: axis, channel: payload.channel })],
       targets: [`channel:${payload.channel}`],
+      touches: [orderTarget(axis)],
     };
   },
 
-  // removeChannel drops the y-channel and reconciles the line set; every line it
-  // produced is dropped. Dropped lines are restored verbatim on undo so user
+  // removeChannel drops each copy of the y-channel and reconciles the line set; every
+  // line it produced is dropped. Dropped lines are restored verbatim on undo so user
   // styling survives a remove/add cycle.
   removeChannel: (state, payload) => {
     const axis = payload.axisKey;
     const slice = state.channels[axis];
-    const idx = slice.indexOf(payload.channel);
-    if (idx === -1) return actions.NO_OP_RESULT;
-    slice.splice(idx, 1);
+    if (!slice.includes(payload.channel)) return actions.NO_OP_RESULT;
+    state.channels[axis] = slice.filter((c) => c !== payload.channel);
     const { lines, dropped } = reconcileLines(state.key, state.channels, state.lines);
     state.lines = lines;
     return {
@@ -236,15 +254,16 @@ const handlers: Handlers = {
         ...dropped.map((l) => setLine({ line: actions.snapshotDraft(l) })),
       ],
       targets: [`channel:${payload.channel}`],
+      touches: [orderTarget(axis)],
     };
   },
 
-  // setChannels replaces a y-axis's whole channel set in one edit, reconciling
-  // the line set once. It is the bulk form of addChannel/removeChannel for the
-  // multi-select toolbar: channels new to the set add lines, channels dropped
-  // from it tear theirs down. Dropped lines are restored verbatim on undo so
-  // styling survives, and targets name only the channels that actually changed
-  // so the undoable invalidation stays per-channel.
+  // setChannels replaces a y-axis's whole channel set in one edit, reconciling the line
+  // set once. It is the bulk form of addChannel/removeChannel for the multi-select
+  // toolbar: channels new to the set add lines, channels dropped from it tear theirs
+  // down. Dropped lines are restored verbatim on undo so styling survives. An edit
+  // targets the channels that changed and the axis order, because its undo writes the
+  // whole list.
   setChannels: (state, payload) => {
     const axis = payload.axisKey;
     const current = state.channels[axis];
@@ -252,8 +271,20 @@ const handlers: Handlers = {
     const currentSet = new Set(current);
     const removed = current.filter((channel) => !nextSet.has(channel));
     const added = payload.channels.filter((channel) => !currentSet.has(channel));
-    if (added.length === 0 && removed.length === 0) return actions.NO_OP_RESULT;
     const oldChannels = actions.snapshotDraft(current);
+    if (deep.equal(oldChannels, payload.channels)) return actions.NO_OP_RESULT;
+    // A new order or a dropped duplicate changes no membership, so the channels at
+    // each position that differs and the order are the targets.
+    const sameMembers = added.length === 0 && removed.length === 0;
+    const changed = sameMembers
+      ? Array.from(
+          { length: Math.max(current.length, payload.channels.length) },
+          (_, i) => [payload.channels[i], current[i]],
+        )
+          .filter(([a, b]) => a !== b)
+          .flat()
+          .filter((c): c is channel.Key => c != null)
+      : [...removed, ...added];
     state.channels[axis] = [...payload.channels];
     const { lines, dropped } = reconcileLines(state.key, state.channels, state.lines);
     state.lines = lines;
@@ -262,7 +293,10 @@ const handlers: Handlers = {
         setChannels({ axisKey: axis, channels: oldChannels }),
         ...dropped.map((l) => setLine({ line: actions.snapshotDraft(l) })),
       ],
-      targets: [...removed, ...added].map((channel) => `channel:${channel}`),
+      targets: [
+        ...[...new Set(changed)].map((channel) => `channel:${channel}`),
+        orderTarget(axis),
+      ],
     };
   },
 
@@ -402,6 +436,13 @@ const handlers: Handlers = {
     return { inverse, targets: [`axis:${payload.key}`] };
   },
 
+  setAxisUnits: (state, payload) => {
+    const axis = state.axes[payload.key];
+    const inverse = [setAxisUnits({ key: payload.key, units: axis.units })];
+    axis.units = payload.units;
+    return { inverse, targets: [`axis:${payload.key}`] };
+  },
+
   setAxisLabelDirection: (state, payload) => {
     const axis = state.axes[payload.key];
     const inverse = [
@@ -411,13 +452,24 @@ const handlers: Handlers = {
     return { inverse, targets: [`axis:${payload.key}`] };
   },
 
-  setAxisLabelLevel: (state, payload) => {
+  setAxisLabelStyle: (state, payload) => {
     const axis = state.axes[payload.key];
-    const inverse = [
-      setAxisLabelLevel({ key: payload.key, labelLevel: axis.labelLevel }),
-    ];
-    axis.labelLevel = payload.labelLevel;
-    return { inverse, targets: [`axis:${payload.key}`] };
+    const oldStyle = actions.snapshotDraft(axis.labelStyle);
+    axis.labelStyle = payload.labelStyle;
+    return {
+      inverse: [setAxisLabelStyle({ key: payload.key, labelStyle: oldStyle })],
+      targets: [`axis:${payload.key}`],
+    };
+  },
+
+  setAxisLabelColor: (state, payload) => {
+    const axis = state.axes[payload.key];
+    const oldColor = actions.snapshotDraft(axis.labelColor);
+    axis.labelColor = payload.labelColor;
+    return {
+      inverse: [setAxisLabelColor({ key: payload.key, labelColor: oldColor })],
+      targets: [`axis:${payload.key}`],
+    };
   },
 
   setAxisBounds: (state, payload) => {
@@ -617,10 +669,14 @@ export const kindOf = (actions: Action[]): string => {
       return `axis:${a.setAxisLabel.key}`;
     case "set_axis_label_direction":
       return `axis:${a.setAxisLabelDirection.key}`;
-    case "set_axis_label_level":
-      return `axis:${a.setAxisLabelLevel.key}`;
+    case "set_axis_label_style":
+      return `axis:${a.setAxisLabelStyle.key}`;
+    case "set_axis_label_color":
+      return `axis:${a.setAxisLabelColor.key}`;
     case "set_axis_bounds":
       return `axis:${a.setAxisBounds.key}`;
+    case "set_axis_units":
+      return `axis:${a.setAxisUnits.key}`;
     case "set_axis_tick_spacing":
       return `axis:${a.setAxisTickSpacing.key}`;
     case "set_range_color":

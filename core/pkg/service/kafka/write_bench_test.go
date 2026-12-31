@@ -92,7 +92,7 @@ func runWriteBench(ctx SpecContext, sc writeBenchScenario) {
 	groups := createBenchGroups(
 		ctx, benchScenario{shape: wide, channels: sc.channels},
 	)
-	index, data := groups[0].index, groups[0].data
+	data := groups[0].data
 	topic := uniqueTopic()
 	cfg, byName := writeBenchConfig(ctx, data, topic, sc.fields)
 	t := newTask(ctx, kafka.WriteTaskType, cfg)
@@ -102,7 +102,7 @@ func runWriteBench(ctx SpecContext, sc writeBenchScenario) {
 	Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd-2"})).
 		To(Succeed())
 
-	keys := append(channel.Keys{index.Key()}, channel.KeysFromChannels(data)...)
+	keys := channel.KeysFromChannels(data)
 	base := telem.Now() - telem.TimeStamp(telem.Hour)
 	stamp := func(frameI, sampleI int) telem.TimeStamp {
 		return base + telem.TimeStamp(frameI*sc.samples+sampleI)*telem.MillisecondTS
@@ -112,6 +112,7 @@ func runWriteBench(ctx SpecContext, sc writeBenchScenario) {
 		Start:          base,
 		ControlSubject: testSubject,
 	}))
+	framed := append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
 	stamps := make([]telem.TimeStamp, sc.samples)
 	values := make([]float64, sc.samples)
 
@@ -126,16 +127,8 @@ func runWriteBench(ctx SpecContext, sc writeBenchScenario) {
 		for i := range sc.samples {
 			stamps[i] = stamp(k, i)
 		}
-		// The relay reads a written frame after Write returns, so each one is new.
-		series := make([]telem.Series, len(keys))
-		series[0] = telem.NewSeries(stamps)
-		for c := range data {
-			for i := range sc.samples {
-				values[i] = benchValue(c, k*sc.samples+i)
-			}
-			series[c+1] = telem.NewSeries(values)
-		}
-		Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).To(BeTrue())
+		series := benchSeries(stamps, values, len(data), k)
+		Expect(MustSucceed(w.Write(frame.NewMulti(framed, series)))).To(BeTrue())
 	}
 	total := sc.channels * sc.samples * sc.frames
 	records := consume(ctx, topic, total)
@@ -143,6 +136,21 @@ func runWriteBench(ctx SpecContext, sc writeBenchScenario) {
 	profile.stop()
 	checkWriteRecords(records, byName, len(data), sc.samples, sc.fields, stamp, written)
 	GinkgoWriter.Printf("BENCH %s %d records in %s\n", sc.name(), len(records), elapsed)
+}
+
+// benchSeries returns the series of frame k: stamps, then the values of each of n
+// channels, which it computes in values. The relay reads a written frame after Write
+// returns, so each series is new.
+func benchSeries(stamps []telem.TimeStamp, values []float64, n, k int) []telem.Series {
+	series := make([]telem.Series, n+1)
+	series[0] = telem.NewSeries(stamps)
+	for c := range n {
+		for i := range values {
+			values[i] = benchValue(c, k*len(values)+i)
+		}
+		series[c+1] = telem.NewSeries(values)
+	}
+	return series
 }
 
 // writeBenchConfig returns the config of a write task that sends data to topic, and the
@@ -209,7 +217,7 @@ func liftWrite(ctx context.Context, in kafka.InlineWrite) []kafka.WriteTarget {
 		if err != nil {
 			return err
 		}
-		return icdSvc.NewWriter(tx).Create(ctx, &ic)
+		return icdSvc.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &ic)
 	})).To(Succeed())
 	return cfg.Targets
 }

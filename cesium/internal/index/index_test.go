@@ -14,23 +14,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Errors", func() {
-	It(
-		"Should name the position that the index cannot resolve, and its length",
-		func() {
-			Expect(index.NewDiscontinuousOffsetError(5, 3)).To(SatisfyAll(
-				MatchError(index.ErrDiscontinuous),
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"failed to resolve position 5 in continuous index of length 3",
-				)),
-			))
-		},
-	)
-
 	It("Should name the stamp that the index does not hold", func() {
 		Expect(index.NewDiscontinuousStampError(telem.SecondTS)).To(SatisfyAll(
 			MatchError(index.ErrDiscontinuous),

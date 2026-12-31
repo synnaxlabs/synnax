@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, group as group_, resource
+from synnax import channel as channel_, group as group_, project as project_, resource
 from x import telem
 
 EFFECT_RESTRICT: Literal["restrict"] = "restrict"
@@ -71,8 +71,9 @@ class Entry(BaseModel):
         choices: Are the picks the caller may make, empty when it has none.
         default: Is the pick that applies when the caller makes none.
         path: Is the path of the channel that a tombstone entry or an import entry
-            names, with its segments joined by a dot. Absent on other entries, and on an
-            import entry whose path passes a group that the caller cannot retrieve.
+            names, with its segments joined by a dot. Absent on other entries, on an
+            import entry of a key of no live channel, and on one whose channel, or a
+            group above it, the caller cannot retrieve.
         notes: Are what the plan notes about the record, empty when none.
     """
 
@@ -93,12 +94,16 @@ class ImportPlanParams(BaseModel):
             holds no name.
         parent: Is the record to create the imported record under.
         group: Is the group to put the imported record in.
+        rename_if_taken: Gives the imported record the first free number, such as
+            "Overview (1)", when its name is taken. Without it, a taken name fails the
+            import.
         picks: Maps the text form of the record of an entry to the pick for it.
     """
 
     filename: str
     parent: resource.ID | None = None
     group: group_.Key | None = None
+    rename_if_taken: bool = False
     picks: dict[str, Effect] = Field(default_factory=dict)
 
 
@@ -164,6 +169,20 @@ class MoveGroupsChange(BaseModel):
     parent: group_.Key | None = None
 
 
+class MoveToTierChange(BaseModel):
+    """Moves channels and channel folders to the top of a project or of the Global tier,
+    in one write, and heals each tombstone at a new path. A move that leaves a link from
+    one project to another, or from a global record to a record of a project, fails.
+    """
+
+    type: Literal["move_to_tier"] = "move_to_tier"
+    channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    groups: list[group_.Key] = Field(default_factory=list)
+    project: project_.Key | None = None
+
+
 # Is a change that a plan covers. The import of a file has upload routes of its
 # own, which carry the file as the body (ImportPlanParams).
 Change = Annotated[
@@ -173,7 +192,8 @@ Change = Annotated[
     | MoveChannelsChange
     | RenameChannelChange
     | RenameGroupChange
-    | MoveGroupsChange,
+    | MoveGroupsChange
+    | MoveToTierChange,
     Field(discriminator="type"),
 ]
 
@@ -283,6 +303,13 @@ class MoveGroupsResponse(BaseModel):
     plan: Plan
 
 
+class MoveToTierResponse(BaseModel):
+    """Answers a move to a project or to the Global tier."""
+
+    type: Literal["move_to_tier"] = "move_to_tier"
+    plan: Plan
+
+
 class ImportResponse(BaseModel):
     """Answers an import of a file."""
 
@@ -299,6 +326,7 @@ Response = Annotated[
     | RenameChannelResponse
     | RenameGroupResponse
     | MoveGroupsResponse
+    | MoveToTierResponse
     | ImportResponse,
     Field(discriminator="type"),
 ]

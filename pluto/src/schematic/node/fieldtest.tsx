@@ -36,6 +36,6 @@ export const readoutTag = async (
   await act(async () => {
     result = renderNode(Wrapper, node);
   });
-  return result?.container.querySelector(`.${CSS.BE("symbol-field", "readout-value")}`)
+  return result?.container.querySelector(`.${CSS.BE("symbol-readout-tray", "value")}`)
     ?.tagName;
 };

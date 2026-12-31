@@ -103,10 +103,8 @@ describe("websocket", () => {
       const myClient = new WebSocketClient({ endpoint, codec: new binary.JSONCodec() });
       let c = 0;
       myClient.use(async (md, next): Promise<Context> => {
-        if (md.params !== undefined) {
-          c++;
-          md.params.Test = "test";
-        }
+        c++;
+        md.params.Test = "test";
         return await next(md);
       });
       await myClient.stream("stream/middlewareCheck", messageSchema, messageSchema);

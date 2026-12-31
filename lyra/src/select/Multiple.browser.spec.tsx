@@ -17,30 +17,13 @@ import { Input } from "@/input";
 import { List } from "@/list";
 import type { Menu } from "@/menu";
 import { Select } from "@/select";
+import { renderTestItem, TEST_DATA, type TestEntry } from "@/select/testutil";
 import { dropHighlight, renderThemed } from "@/styletest";
 import { mockGeometry } from "@/testutil";
 import { Text } from "@/text";
 
 describe("Select.Multiple", () => {
   beforeAll(() => mockGeometry(100, 100));
-  interface TestEntry {
-    key: string;
-    name: string;
-  }
-  const testData: TestEntry[] = [
-    { key: "1", name: "First Item" },
-    { key: "2", name: "Second Item" },
-    { key: "3", name: "Third Item" },
-  ];
-  const listItemRenderProp = Component.renderProp((props: List.ItemProps<string>) => {
-    const { itemKey } = props;
-    const item = testData.find((i) => i.key === itemKey);
-    return (
-      <Select.Item {...props}>
-        <Text.Text>{item?.name} Option</Text.Text>
-      </Select.Item>
-    );
-  });
 
   const createSelectMultiple = (
     initialValue: string[] = [],
@@ -55,7 +38,7 @@ describe("Select.Multiple", () => {
       >,
     ) => {
       const { data, getItem, search } = List.useStaticData<string, TestEntry>({
-        data: testData,
+        data: TEST_DATA,
       });
       const [value, setValue] = useState<string[]>(initialValue);
       const handleChange = (keys: string[]) => {
@@ -72,7 +55,7 @@ describe("Select.Multiple", () => {
           onSearch={search}
           {...props}
         >
-          {listItemRenderProp}
+          {renderTestItem}
         </Select.Multiple>
       );
     };
@@ -81,6 +64,14 @@ describe("Select.Multiple", () => {
       onChange,
     };
   };
+
+  it("should name its dialog and its list after the trigger", () => {
+    const { SelectMultiple } = createSelectMultiple();
+    const c = render(<SelectMultiple initialVisible />);
+    const name = "Options for Test Items";
+    expect(c.getByRole("dialog", { name })).toBeTruthy();
+    expect(c.getByRole("listbox", { name })).toBeTruthy();
+  });
 
   it("should show the missing text of a tag whose key names no item", () => {
     const { SelectMultiple } = createSelectMultiple(["1", "gone"]);

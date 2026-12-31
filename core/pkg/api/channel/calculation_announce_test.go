@@ -79,6 +79,8 @@ var _ = Describe("Calculation announcements", func() {
 			Password:    layer.Password,
 			Rack:        layer.Rack,
 			Task:        layer.Task,
+			Activity:    layer.Activity,
+			Ranger:      layer.Ranger,
 			Namer: MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
 				DB:      db,
 				Channel: channelSvc,
@@ -361,11 +363,11 @@ var _ = Describe("Calculation announcements", func() {
 				); err != nil {
 					return err
 				}
-				_, err := apiSvc.Dispatch(ctx, tx, apichannel.DispatchRequest{
+				_, err := apiSvc.DispatchPrepared(ctx, tx, apichannel.DispatchRequest{
 					Key:         out.Key(),
 					DispatchKey: "announce-check",
 					Actions:     []channel.Action{setOf("group", g.Key.String())},
-				})
+				}, nil)
 				return err
 			})).To(Succeed())
 			rename(ctx, witness)
@@ -443,10 +445,9 @@ var _ = Describe("Calculation announcements", func() {
 					for sample := range series.Samples() {
 						var b batch
 						Expect(json.Unmarshal(sample, &b)).To(Succeed())
-						switch b.Key {
-						case witness.Key():
+						if b.Key == witness.Key() {
 							done = true
-						case key:
+						} else if b.Key == key {
 							frame = append(frame, b)
 						}
 					}

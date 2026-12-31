@@ -15,13 +15,14 @@ import {
   panel,
   project,
   schematic,
+  type text,
 } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Diagram, Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { canvas } from "@synnaxlabs/pluto/ether";
+import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import {
   box,
   color,
@@ -29,12 +30,14 @@ import {
   type runtime,
   sleep,
   TimeSpan,
+  uuid,
   type xy,
 } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { Channel } from "@/feature/channel";
 import { Schematic } from "@/feature/schematic";
@@ -48,9 +51,8 @@ import {
   getPane,
   isControlPinned,
   mountCanvasText,
+  pickSymbol,
   preloadTab,
-  readMenu,
-  readMenuLabels,
   renderSchematic,
   retrieveConfigs,
   SchematicBench,
@@ -58,18 +60,23 @@ import {
   TabToolbar,
   testProjectKey,
 } from "@/feature/schematic/testutil";
+import { getHexInput } from "@/platform/multiedit/testutil";
 import { Nav } from "@/platform/nav";
 import { createResource } from "@/platform/tree/testutil";
 import { Vis } from "@/platform/vis";
+import { createControlRegistry } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
+  CaptureStatuses,
   createTestClientWithGrants,
   dragHandle,
   getIconButton,
   type Grants,
   HaulProvider,
   installMissingGPU,
+  readMenu,
+  readMenuLabels,
 } from "@/testutil";
 
 const EDIT: Grants = {
@@ -83,10 +90,18 @@ const EDIT: Grants = {
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 
-const openMenu = async (grants: Grants): Promise<void> => {
+const heldStatesZ = z.looseObject({ states: z.unknown().array().default([]) });
+
+const openMenu = async (
+  grants: Grants,
+  ...commandChannels: number[]
+): Promise<void> => {
   await renderSchematic(Content, {
     as: await createTestClientWithGrants(client, grants),
-    additionalRegistry: STUB_REGISTRY,
+    additionalRegistry: {
+      ...STUB_REGISTRY,
+      ...createControlRegistry(...commandChannels),
+    },
     sessionState: { editable: false },
     visible: true,
   });
@@ -131,12 +146,17 @@ describe("Schematic tab content", () => {
 
   describe("control menu", () => {
     it("should offer control to a user who can command", async () => {
-      await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] });
+      await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] }, 1);
       expect(await screen.findByText("Take control")).toBeTruthy();
     });
 
     it("should not offer control to a user who cannot command", async () => {
-      await openMenu(EDIT);
+      await openMenu(EDIT, 1);
+      expect(screen.queryByText("Take control")).toBeNull();
+    });
+
+    it("should not offer control of a schematic that sends no command", async () => {
+      await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] });
       expect(screen.queryByText("Take control")).toBeNull();
     });
   });
@@ -187,7 +207,10 @@ describe("Schematic tab content", () => {
         visible: true,
         os,
       });
-      await waitFor(() => getElement(nodes[0].key));
+      // A node stays hidden until React Flow measures it, and some items need its size.
+      await waitFor(() =>
+        nodes.forEach(({ key }) => expect(getElement(key)).toBeVisible()),
+      );
       return rendered;
     };
 
@@ -303,7 +326,7 @@ describe("Schematic tab content", () => {
       expect(readMenuLabels()[0]).toEqual(["Open line plot"]);
       fireEvent.click(item);
       await waitFor(async () => {
-        const [plot] = await client.lineplots.retrieve({ searchTerm: label });
+        const [plot] = await client.linePlots.retrieve({ searchTerm: label });
         expect(plot?.name).toBe(label);
         expect(plot?.channels.y1).toEqual([ch.key]);
       });
@@ -717,6 +740,46 @@ describe("Schematic tab content", () => {
       );
     });
 
+    it("should say so when there is no line to straighten", async () => {
+      const line = schematic.edgeZ.parse({
+        key: "ab",
+        source: { node: "a", param: "8" },
+        target: { node: "b", param: "7" },
+        config: { variant: "pipe" },
+      });
+      const onStatuses = vi.fn();
+      const WithStatuses = (): ReactElement => (
+        <>
+          <Content />
+          <CaptureStatuses onStatuses={onStatuses} />
+        </>
+      );
+      const { key } = await renderSchematic(WithStatuses, {
+        schematic: { nodes: [tank("a", 0), tank("b", 200)], edges: [line] },
+        sessionState: { editable: true, selected: ["b"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitForMeasured("b");
+      await open(getElement("b"));
+      clickItem("Arrange");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Straighten lines", hidden: true }),
+      );
+      await waitFor(() =>
+        expect(onStatuses).toHaveBeenLastCalledWith([
+          expect.objectContaining({
+            variant: "info",
+            message: "No lines to straighten",
+          }),
+        ]),
+      );
+      expect(await positionsOf(key)).toEqual({
+        a: { x: 0, y: 0 },
+        b: { x: 200, y: 0 },
+      });
+    });
+
     it("should straighten a line by its free end when the other end is locked", async () => {
       const line = schematic.edgeZ.parse({
         key: "ab",
@@ -807,6 +870,91 @@ describe("Schematic tab content", () => {
             { strokeColor: RED },
             { strokeColor: RED },
           ]);
+        });
+      });
+
+      it("should paste the size and weight of a copied style that is deleted", async () => {
+        const style = await client.textStyles.create({
+          name: uniqueName("style"),
+          size: 31,
+          weight: 650,
+        });
+        const textStyle: text.Ref = { type: "named", key: style.key };
+        const { key, store } = await renderMenu(["a"], {
+          nodes: [tank("a", 0, { label: { textStyle } }), tank("b", 200)],
+          edges: [],
+        });
+        await copyFromA(key, store, ["b"]);
+        const { copied } = store.getState()[Session.Schematic.SLICE_NAME];
+        expect(copied?.inlines).toMatchObject({
+          [style.key]: { type: "fixed", size: 31, weight: 650 },
+        });
+        await client.textStyles.delete(style.key);
+        await open(getElement("b"));
+        clickItem("Paste properties");
+        fireEvent.click(
+          await screen.findByRole("menuitem", { name: "Label", hidden: true }),
+        );
+        await waitFor(async () => {
+          const { b } = await retrieveConfigs(key);
+          expect(b).toMatchObject({
+            label: { textStyle: { type: "fixed", size: 31, weight: 650 } },
+          });
+        });
+      });
+
+      // A window opened after the delete never held the style.
+      it("should paste the size and weight of a copied style that the client does not know", async () => {
+        const { key, store } = await renderMenu(["b"], {
+          nodes: [tank("b", 200)],
+          edges: [],
+        });
+        const styleKey = uuid.create();
+        const { config } = tank("a", 0, {
+          label: { textStyle: { type: "named", key: styleKey } },
+        });
+        const inlines = {
+          [styleKey]: { type: "fixed" as const, size: 31, weight: 650 },
+        };
+        act(() => {
+          store.dispatch(Session.Schematic.copyProperties({ config, inlines }));
+        });
+        await open(getElement("b"));
+        clickItem("Paste properties");
+        fireEvent.click(
+          await screen.findByRole("menuitem", { name: "Label", hidden: true }),
+        );
+        await waitFor(async () => {
+          const { b } = await retrieveConfigs(key);
+          expect(b).toMatchObject({ label: { textStyle: inlines[styleKey] } });
+        });
+      });
+
+      it("should paste the value of a copied color of another project", async () => {
+        const project = await client.projects.create({ name: uniqueName("project") });
+        const owned = await client.colors.create({
+          name: uniqueName("color"),
+          light: "#00FF00",
+          project: project.key,
+        });
+        const { key, store } = await renderMenu(["b"], {
+          nodes: [tank("b", 200)],
+          edges: [],
+        });
+        const { config } = tank("a", 0, {
+          fillColor: { type: "named", key: owned.key },
+        });
+        act(() => {
+          store.dispatch(Session.Schematic.copyProperties({ config, inlines: {} }));
+        });
+        await open(getElement("b"));
+        clickItem("Paste properties");
+        fireEvent.click(
+          await screen.findByRole("menuitem", { name: "Style", hidden: true }),
+        );
+        await waitFor(async () => {
+          const { b } = await retrieveConfigs(key);
+          expect(b).toMatchObject({ fillColor: { type: "fixed", value: owned.light } });
         });
       });
 
@@ -949,7 +1097,7 @@ describe("Schematic tab content", () => {
           states: [{ ...copied, bounds: { lower: 0, upper: 20 } }],
         });
         act(() => {
-          store.dispatch(Session.Schematic.copyProperties({ config }));
+          store.dispatch(Session.Schematic.copyProperties({ config, inlines: {} }));
         });
         getCanvas().focus();
         await act(async () => {
@@ -984,13 +1132,12 @@ describe("Schematic tab content", () => {
     it("should act on the symbol under the pointer in view mode", async () => {
       const { node } = await createReadout(uniqueName("Pressure"));
       await renderMenu([], { nodes: [node, NODES[0]], edges: [], editable: false });
-      const VIEW_MODES = ["Enable editing", "Take control"];
       await open(getElement("v"));
       await findOpenLinePlot();
-      expect(readMenuLabels()).toEqual([["Open line plot"], VIEW_MODES]);
+      expect(readMenuLabels()).toEqual([["Open line plot"], ["Enable editing"]]);
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
       await open(getElement("a"));
-      expect(readMenuLabels()).toEqual([VIEW_MODES]);
+      expect(readMenuLabels()).toEqual([["Enable editing"]]);
     });
 
     it("should open the view-mode menu on Shift+F10 in the canvas", async () => {
@@ -1237,53 +1384,137 @@ describe("Schematic tab content", () => {
     });
   });
 
-  describe("arrange keys", () => {
-    // The nav bar binds R to the Ranges toolbar, outside any area.
-    const RANGES: Nav.Toolbar = {
-      key: "ranges",
-      content: <div />,
-      icon: <Icon.Range />,
-      tooltip: "Ranges",
-      name: "ranges",
-      keys: ["R"],
-    };
-    const NAV_BINDINGS = { [Nav.toggleCommand(RANGES)]: RANGES.keys };
+  describe("control legend", () => {
+    it("should hide while the schematic is edited", async () => {
+      const command = await client.channels.create({
+        name: uniqueName("command"),
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+      const holder = "Press sequence";
 
-    const Bench = ({ onToggle }: { onToggle: () => void }): ReactElement => (
-      <>
-        <Nav.Menu
-          items={RANGES}
-          onSelect={() => {}}
-          onStartHover={() => {}}
-          onStopHover={() => {}}
-          onToggle={onToggle}
-          onPin={() => {}}
-        />
-        <Content />
-      </>
-    );
+      // Reports that a sequence has control of the channel.
+      class HeldStates extends aether.Leaf<typeof heldStatesZ> {
+        static readonly TYPE = "ControlStates";
+        override schema = heldStatesZ;
+
+        override afterUpdate(): void {
+          if (this.state.states.length > 0) return;
+          this.setState((prev) => ({
+            ...prev,
+            states: [
+              {
+                subject: { key: "press", name: holder },
+                resource: command.key,
+                authority: 100,
+                subjectColor: [255, 0, 0, 1],
+                mine: false,
+                ownAuthority: 1,
+              },
+            ],
+          }));
+        }
+      }
+
+      const { key, store } = await renderSchematic(Content, {
+        schematic: {
+          nodes: [
+            schematic.nodeZ.parse({
+              key: "a",
+              position: { x: 0, y: 0 },
+              config: createValveNode({
+                states: [
+                  { key: "active", source: { type: "channel", command: command.key } },
+                ],
+              }),
+            }),
+          ],
+        },
+        sessionState: { editable: false },
+        additionalRegistry: {
+          ...STUB_REGISTRY,
+          ...createControlRegistry(command.key),
+          [HeldStates.TYPE]: HeldStates,
+        },
+        visible: true,
+      });
+      const setEditable = (editable: boolean): void =>
+        act(() => {
+          store.dispatch(Session.Schematic.setEditable({ key, editable }));
+        });
+      expect(await screen.findByText(holder)).toBeTruthy();
+      setEditable(true);
+      await waitFor(() => expect(screen.queryByText(holder)).toBeNull());
+      setEditable(false);
+      expect(await screen.findByText(holder)).toBeTruthy();
+    });
+  });
+
+  describe("arrange keys", () => {
+    // The nav bar binds Alt+A to the Arcs toolbar, outside any area.
+    const ARCS: Nav.Toolbar = {
+      key: "arcs",
+      content: <div />,
+      icon: <Icon.Arc />,
+      tooltip: "Arcs",
+      name: "Arcs",
+      keys: ["Alt+A"],
+    };
+    const NAV_BINDINGS = { [Nav.toggleCommand(ARCS)]: ARCS.keys };
 
     const TANK = PSchematic.Node.createConfig({ variant: "tank" });
 
-    const pressR = async (target: Element): Promise<void> =>
+    const press = async (
+      target: Element,
+      init: { key: string; code: string; altKey?: boolean },
+    ): Promise<void> =>
       await act(async () => {
-        fireEvent.keyDown(target, { key: "r", code: "KeyR" });
-        fireEvent.keyUp(target, { key: "r", code: "KeyR" });
+        fireEvent.keyDown(target, init);
+        fireEvent.keyUp(target, init);
       });
 
-    it("should rotate the selection on R while the canvas has the focus", async () => {
+    const pressR = async (target: Element): Promise<void> =>
+      await press(target, { key: "r", code: "KeyR" });
+
+    const pressAltA = async (target: Element): Promise<void> =>
+      await press(target, { key: "a", code: "KeyA", altKey: true });
+
+    const renderTwoTanks = async (editable = true) => {
       const onToggle = vi.fn();
-      const { key } = await renderSchematic(() => <Bench onToggle={onToggle} />, {
+      const Bench = (): ReactElement => (
+        <>
+          <Nav.Menu
+            items={ARCS}
+            onSelect={() => {}}
+            onStartHover={() => {}}
+            onStopHover={() => {}}
+            onToggle={onToggle}
+            onPin={() => {}}
+          />
+          <Content />
+        </>
+      );
+      const { key } = await renderSchematic(Bench, {
         bindings: NAV_BINDINGS,
         schematic: {
           nodes: [
-            {
-              key: "a",
-              position: { x: 0, y: 0 },
-              config: TANK,
-            },
+            { key: "a", position: { x: 0, y: 0 }, config: TANK },
+            { key: "b", position: { x: 200, y: 300 }, config: TANK },
           ],
         },
+        sessionState: { editable, selected: ["a", "b"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("b"));
+      const lefts = async (): Promise<number[]> =>
+        (await client.schematics.retrieve(key)).nodes.map((n) => n.position.x);
+      return { onToggle, lefts };
+    };
+
+    it("should rotate the selection on R while the canvas has the focus", async () => {
+      const { key } = await renderSchematic(Content, {
+        schematic: { nodes: [{ key: "a", position: { x: 0, y: 0 }, config: TANK }] },
         sessionState: { editable: true, selected: ["a"] },
         additionalRegistry: STUB_REGISTRY,
         visible: true,
@@ -1296,59 +1527,30 @@ describe("Schematic tab content", () => {
           orientation: location.rotate(TANK.orientation, "clockwise"),
         }),
       );
+    });
+
+    it("should align left on Alt+A, not open a toolbar, while the canvas has the focus", async () => {
+      const { onToggle, lefts } = await renderTwoTanks();
+      getCanvas().focus();
+      await pressAltA(getCanvas());
+      await waitFor(async () => expect(await lefts()).toEqual([0, 0]));
       expect(onToggle).not.toHaveBeenCalled();
     });
 
-    it("should open the Ranges toolbar on R outside the canvas", async () => {
-      const onToggle = vi.fn();
-      const { key } = await renderSchematic(() => <Bench onToggle={onToggle} />, {
-        bindings: NAV_BINDINGS,
-        schematic: {
-          nodes: [
-            {
-              key: "a",
-              position: { x: 0, y: 0 },
-              config: TANK,
-            },
-          ],
-        },
-        sessionState: { editable: true, selected: ["a"] },
-        additionalRegistry: STUB_REGISTRY,
-        visible: true,
-      });
-      await waitFor(() => getElement("a"));
+    it("should open the toolbar on Alt+A outside the canvas", async () => {
+      const { onToggle, lefts } = await renderTwoTanks();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      await pressR(document.body);
+      await pressAltA(document.body);
       expect(onToggle).toHaveBeenCalledOnce();
-      expect((await retrieveConfigs(key)).a).toMatchObject({
-        orientation: TANK.orientation,
-      });
+      expect(await lefts()).toEqual([0, 200]);
     });
 
-    it("should align the selection left on Alt+A while the canvas has the focus", async () => {
-      const { key } = await renderSchematic(Content, {
-        schematic: {
-          nodes: [
-            { key: "a", position: { x: 0, y: 0 }, config: TANK },
-            { key: "b", position: { x: 200, y: 300 }, config: TANK },
-          ],
-        },
-        sessionState: { editable: true, selected: ["a", "b"] },
-        additionalRegistry: STUB_REGISTRY,
-        visible: true,
-      });
-      await waitFor(() => getElement("b"));
+    it("should open the toolbar on Alt+A on the canvas in view mode", async () => {
+      const { onToggle, lefts } = await renderTwoTanks(false);
       getCanvas().focus();
-      await act(async () => {
-        fireEvent.keyDown(getCanvas(), { key: "Alt", code: "AltLeft", altKey: true });
-        fireEvent.keyDown(getCanvas(), { key: "a", code: "KeyA", altKey: true });
-        fireEvent.keyUp(getCanvas(), { key: "a", code: "KeyA", altKey: true });
-        fireEvent.keyUp(getCanvas(), { key: "Alt", code: "AltLeft" });
-      });
-      await waitFor(async () => {
-        const { nodes } = await client.schematics.retrieve(key);
-        expect(nodes.map((n) => n.position.x)).toEqual([0, 0]);
-      });
+      await pressAltA(getCanvas());
+      expect(onToggle).toHaveBeenCalledOnce();
+      expect(await lefts()).toEqual([0, 200]);
     });
 
     it("should align the selection left from the palette outside the canvas", async () => {
@@ -1977,6 +2179,66 @@ describe("Schematic tab content", () => {
       return { ...rendered, gap, shown: Number(gap.value) };
     };
 
+    // The boxes of the two tanks differ in size, so only one line of the two boxes can
+    // meet at a time.
+    it.each<[name: string, still: string, at: (b: DOMRect) => number]>([
+      ["Align symbols left", "a", (b) => b.left],
+      ["Align symbols top", "a", (b) => b.top],
+      ["Align symbols right", "b", (b) => b.right],
+      ["Align symbols bottom", "b", (b) => b.bottom],
+      ["Align symbols vertically", "a", (b) => (b.top + b.bottom) / 2],
+      ["Align symbols horizontally", "a", (b) => (b.left + b.right) / 2],
+    ])("should align the tanks with %s", async (name, still, at) => {
+      const large = PSchematic.Node.createConfig({
+        variant: "tank",
+        dimensions: { width: 160, height: 200 },
+      });
+      await renderArrange(
+        [
+          ACROSS[0],
+          schematic.nodeZ.parse({
+            key: "b",
+            position: { x: 240, y: 90 },
+            config: large,
+          }),
+        ],
+        "Gap across",
+        false,
+      );
+      await waitForMeasured("a", "b");
+      const line = at(getElement(still).getBoundingClientRect());
+      fireEvent.click(screen.getByRole("button", { name }));
+      await waitFor(() => {
+        expect(at(getElement("a").getBoundingClientRect())).toBeCloseTo(line, 0);
+        expect(at(getElement("b").getBoundingClientRect())).toBeCloseTo(line, 0);
+      });
+    });
+
+    it.each([
+      ["clockwise", { a: { x: 120, y: 120 }, b: { x: -120, y: 120 } }],
+      ["counterclockwise", { a: { x: -120, y: 120 }, b: { x: 120, y: 120 } }],
+    ] as const)(
+      "should turn a column of two %s into a row",
+      async (direction, positions) => {
+        const column = ["a", "b"].map((key, i) =>
+          schematic.nodeZ.parse({
+            key,
+            position: { x: 0, y: i * 240 },
+            config: createValveNode(),
+          }),
+        );
+        const { key } = await renderArrange(column, "Gap down");
+        await waitForMeasured("a", "b");
+        fireEvent.click(
+          screen.getByRole("button", { name: `Rotate selection ${direction}` }),
+        );
+        await waitFor(async () => expect(await positionsOf(key)).toEqual(positions));
+        const { a, b } = await retrieveConfigs(key);
+        const orientation = location.rotate("left", direction);
+        expect([a, b]).toMatchObject([{ orientation }, { orientation }]);
+      },
+    );
+
     it("should show the gap between the tanks", async () => {
       const { shown } = await renderArrange();
       const a = getElement("a").getBoundingClientRect();
@@ -2168,6 +2430,84 @@ describe("Schematic tab content", () => {
         const grid = Diagram.snap.GRID;
         expect(Math.abs(y - Math.round(y / grid) * grid)).toBeLessThan(0.5);
       });
+    });
+  });
+
+  describe("edits of several symbols", () => {
+    const Bench = (): ReactElement => (
+      <>
+        <Content />
+        <TabToolbar />
+      </>
+    );
+
+    const PORTS = {
+      source: { node: "a", param: "2" },
+      target: { node: "b", param: "1" },
+    };
+
+    // Two symbols of different kinds with a line between them, both selected.
+    const renderPair = async (a: string, b: string) => {
+      const rendered = await renderSchematic(Bench, {
+        schematic: {
+          nodes: [a, b].map((name, i) => ({
+            key: "ab"[i],
+            position: { x: i * 240, y: 0 },
+            config: createValveNode({ spec: { type: "builtin", name } }),
+          })),
+          edges: [{ key: "line", ...PORTS, config: { variant: "pipe" } }],
+        },
+        sessionState: {
+          editable: true,
+          selected: ["a", "b"],
+          toolbar: {
+            selectedTab: "properties",
+            selectedSymbolGroup: "general",
+            symbolSet: "full",
+            changing: false,
+          },
+        },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitForMeasured("a", "b");
+      await waitFor(() => getElement("line"));
+      return rendered;
+    };
+
+    it("should take back a change of two symbols in one undo step and keep their line", async () => {
+      const { key } = await renderPair("solenoid_valve", "valve");
+      const specsOf = async () => {
+        const { a, b } = await retrieveConfigs(key);
+        return [a, b].map((config) => ("spec" in config ? config.spec : undefined));
+      };
+      const before = await specsOf();
+      await pickSymbol("Ball");
+      const ball = { type: "builtin", name: "ball_valve" };
+      await waitFor(async () => expect(await specsOf()).toEqual([ball, ball]));
+      expect(getElement("line")).toBeDefined();
+      await act(async () => {
+        await client.schematics.undo(key);
+      });
+      await waitFor(async () => expect(await specsOf()).toEqual(before));
+      expect(getElement("line")).toBeDefined();
+    });
+
+    it("should draw one pick of Color on both symbols", async () => {
+      await renderPair("filter", "strainer");
+      fireEvent.click(await screen.findByRole("tab", { name: "Style" }));
+      const strokeOf = (key: string): string => {
+        const shape = getElement(key).querySelector(
+          ".pluto-symbol__drawing [style*='stroke']",
+        );
+        assertDefined(shape);
+        return getComputedStyle(shape).stroke;
+      };
+      const input = await waitFor(() => getHexInput("Color"));
+      fireEvent.change(input, { target: { value: "ff0000" } });
+      await waitFor(() =>
+        expect(["a", "b"].map(strokeOf)).toEqual(["rgb(255, 0, 0)", "rgb(255, 0, 0)"]),
+      );
     });
   });
 

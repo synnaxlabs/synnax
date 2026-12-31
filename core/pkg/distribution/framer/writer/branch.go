@@ -31,6 +31,12 @@ type branch struct {
 	sync bool
 	// late holds the late samples of the running write. Its response takes them.
 	late []Late
+	// unsaved is true when a write since the last commit found the disk full. The
+	// response to the commit takes it.
+	unsaved bool
+	// writeUnsaved is true when the running write found the disk full. The response to
+	// the write takes it.
+	writeUnsaved bool
 }
 
 // run serves requests until the inlet closes or ctx ends. exec runs a request and
@@ -68,12 +74,18 @@ func (b *branch) respond(
 ) error {
 	late := b.late
 	b.late = nil
+	unsaved := b.writeUnsaved
+	b.writeUnsaved = false
 	if req.Command == CommandWrite && !b.sync && len(late) == 0 &&
 		(err == nil || b.errSent) {
 		return nil
 	}
 	if err != nil {
 		b.errSent = true
+	}
+	if req.Command == CommandCommit {
+		unsaved = b.unsaved
+		b.unsaved = false
 	}
 	return signal.SendUnderContext(ctx, b.Out.Inlet(), Response{
 		Command:    req.Command,
@@ -82,5 +94,6 @@ func (b *branch) respond(
 		Authorized: authorized,
 		Err:        err,
 		Late:       late,
+		Unsaved:    unsaved,
 	})
 }

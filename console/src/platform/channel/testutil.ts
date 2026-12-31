@@ -7,35 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, type Synnax } from "@synnaxlabs/client";
+import type { channel, Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen } from "@testing-library/react";
 
-/** Creates a real timestamp index channel on the connected Core. */
-const createTestIndexChannel = async (client: Synnax): Promise<channel.Channel> =>
-  await client.channels.create({
-    name: uniqueName("idx"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-    leaseholder: 1,
-  });
+import { FOLDERS } from "@/platform/channel/folders";
 
-export interface TestIndexedPair {
-  index: channel.Channel;
-  data: channel.Channel;
-}
-
-/** Creates an index channel and a float64 data channel indexed by it. */
-export const createTestIndexedPair = async (
-  client: Synnax,
-): Promise<TestIndexedPair> => {
-  const index = await createTestIndexChannel(client);
-  const data = await client.channels.create({
-    name: uniqueName("data"),
-    dataType: DataType.FLOAT64,
-    index: index.key,
-    leaseholder: 1,
-  });
-  return { index, data };
+/**
+ * Caches the list of folders that a chooser reads. Nobody watches it, so it misses each
+ * change after it, as the list of a chooser that closed a while ago does.
+ */
+export const cacheFolders = async (client: Synnax): Promise<void> => {
+  await client.groups.watch({ where: FOLDERS }).retrieve();
 };
 
 /** Creates a calculated channel that holds a constant. */
@@ -47,6 +30,18 @@ export const createTestCalculatedChannel = async (
     expression: "return 1",
   });
   return await client.channels.retrieve(output);
+};
+
+/** Searches the open chooser for the text. */
+export const searchChooser = async (term: string): Promise<void> => {
+  const input = await screen.findByPlaceholderText("Search channels...");
+  fireEvent.change(input, { target: { value: term } });
+};
+
+/** Searches the open chooser for the channel with the name, and checks it. */
+export const chooseChannel = async (name: string): Promise<void> => {
+  await searchChooser(name);
+  fireEvent.click(await screen.findByRole("checkbox", { name: `Select ${name}` }));
 };
 
 /**

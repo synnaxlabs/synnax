@@ -8,9 +8,9 @@ description:
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import Details from "@/components/details/Details.astro";
+import Details from "@synnaxlabs/site-common/details/Details.astro";
 import { Field } from "@/components/field";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The `time` module has timers, the clock, and the timestamps of channel samples. Import
@@ -212,17 +212,16 @@ Gives the timestamp of a channel's sample.
 
 <Field.Item name="channel" type="chan" required id="of-channel">
 
-The channel. A local variable or a value gives `expected a channel, got f64`, with the
-type of the value.
+The channel. A local variable or a value gives
+`argument for parameter 'channel' of func 'time.of' must be a channel`.
 
 </Field.Item>
 
 </Field.List>
 
 - Output -> the timestamp, type `i64 ns`. It is the time that the sample was written
-  with, from the index of the channel or from the write itself. A virtual channel gives
-  the stamp of its arrival: the moment the Arc takes the sample in, however much later a
-  function reads it.
+  with. A virtual channel gives the stamp of its arrival: the moment the Arc takes the
+  sample in, however much later a function reads it.
 - Function form -> `time.of(channel)`. It gives the stamp of the sample that a read of
   the channel gives in the same call. It gives 0 when the channel has no sample, or when
   the stamp of the sample has not arrived yet.

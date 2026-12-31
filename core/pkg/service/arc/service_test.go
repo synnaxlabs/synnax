@@ -29,7 +29,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -78,7 +78,7 @@ var _ = Describe("CompileProgram", func() {
 
 		result := MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
 		Expect(result.Key).To(Equal(a.Base().Key))
-		add := MustBeOk(result.Program.Functions.Find("add"))
+		add := MustBeOK(result.Program.Functions.Find("add"))
 		Expect(add.Inputs).To(HaveLen(2))
 	})
 
@@ -448,11 +448,11 @@ var _ = Describe("NewLSP", func() {
 				Name:   "lsp_automation_path",
 				Source: textSource("func f() {}"),
 			})
-			lib := directory.Directory{Name: "lsp_lib"}
+			lib := folder.Folder{Name: "lsp_lib"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.NewWriter(tx)
-				root := rootDirectory(ctx, tx).Key
-				if err := w.CreateDirectory(ctx, &lib, root); err != nil {
+				root := rootFolder(ctx, tx).Key
+				if err := w.CreateFolder(ctx, &lib, root); err != nil {
 					return err
 				}
 				for _, a := range []*arc.Arc{&listed, &hiddenModule, &graph, &automation} {
@@ -474,7 +474,7 @@ var _ = Describe("NewLSP", func() {
 					); err != nil {
 						return err
 					}
-					return w.DeleteDirectory(ctx, lib.Key)
+					return w.DeleteFolder(ctx, lib.Key)
 				})).To(Succeed())
 			})
 			server, _ := open(ctx, hide(hiddenModule.ResourceID()), "import lsp_")

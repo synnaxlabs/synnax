@@ -95,7 +95,7 @@ const Provides = ({ command, handler }: { command: string; handler: () => void }
 };
 
 const ZoomToFit = ({ handler = () => {} }: { handler?: () => void }): ReactElement => (
-  <Shortcut.Area active name="Schematic">
+  <Shortcut.Area active>
     <Provides command={Diagram.ZOOM_COMMANDS.fit} handler={handler} />
   </Shortcut.Area>
 );
@@ -116,17 +116,34 @@ describe("Menu.Bar", () => {
     const { created } = await renderWindow();
     const menu = created().find(({ kind }) => kind === "Menu");
     expect(menu?.items.map((s) => (typeof s === "string" ? s : s.text))).toEqual([
-      "Synnax",
+      "Synnax Console",
       "File",
       "Edit",
       "View",
       "Window",
       "Help",
     ]);
+  });
+
+  it("should fill the Edit menu with the text items that macOS runs", async () => {
+    const { created } = await renderWindow();
     const edit = created().find(
       ({ kind, text }) => kind === "Submenu" && text === "Edit",
     );
-    expect(edit?.items).toContain("Copy");
+    expect(edit?.items).toEqual([
+      "Undo",
+      "Redo",
+      "Separator",
+      "Cut",
+      "Copy",
+      "Paste",
+      "PasteAndMatchStyle",
+      "Delete",
+      "SelectAll",
+      "Separator",
+      "StartDictation",
+      "EmojiAndSymbols",
+    ]);
   });
 
   it("should give macOS the Window and Help menus to fill", async () => {

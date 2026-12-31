@@ -11,6 +11,7 @@ package iterator
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync/atomic"
 
@@ -29,23 +30,23 @@ import (
 
 // groupSizer picks the group size of each channel that an iterator reads raw and
 // reduces in the service layer. A channel's group size is the one storage picks for the
-// busiest index the channel depends on, so reads of a channel reduce the same way with
-// or without calculated channels in the request. The outputs on a clock of a
+// busiest channel it depends on, so reads of a channel reduce the same way with or
+// without calculated channels in the request. The outputs on a clock of a
 // calculation count the samples of several clocks, so their group size is the one for
 // the samples of all of them.
 type groupSizer struct {
 	framer *framer.Service
 	limit  telem.LimitReduction
-	// indexes maps each channel of the read to the index channels its group size
+	// sources maps each channel of the read to the stored channels its group size
 	// follows.
-	indexes map[channel.Key][]channel.Key
+	sources map[channel.Key]channel.Keys
 }
 
 // groupSizes holds the group sizes of a reduced read.
 type groupSizes struct {
 	// channels holds the size of each output channel.
 	channels map[channel.Key]uint32
-	// samples holds the count of samples of each clock, as samples returns it.
+	// samples holds the counts that groupSizer.samples returns.
 	samples map[channel.Key]int64
 }
 
@@ -58,27 +59,29 @@ func (g *groupSizer) resolve(
 	if err != nil {
 		return groupSizes{}, err
 	}
-	sizes := make(map[channel.Key]uint32, len(g.indexes))
-	for key, indexes := range g.indexes {
+	sizes := make(map[channel.Key]uint32, len(g.sources))
+	for key, sources := range g.sources {
 		var most int64
-		for _, idx := range indexes {
-			most = max(most, samples[idx])
+		for _, source := range sources {
+			most = max(most, samples[source])
 		}
 		sizes[key] = telem.GroupSize(most, g.limit.PointLimit, g.limit.Aggregation)
 	}
 	return groupSizes{channels: sizes, samples: samples}, nil
 }
 
-// samples returns the count of samples of each index channel over bounds. For more
-// samples than the point limit, it is the most that storage decimates with the same
-// group size. Every series of the read carries that size as its alignment multiple.
+// samples returns the count of samples of each source, and of each clock that times
+// one, over bounds. For a source on several clocks, it is the count on the busiest one,
+// since storage picks a group size for each clock. For more samples than the point
+// limit, it is the most that storage decimates with the same group size. Every series
+// of the read carries that size as its alignment multiple.
 func (g *groupSizer) samples(
 	ctx context.Context,
 	bounds telem.TimeRange,
 ) (samples map[channel.Key]int64, err error) {
 	keys := make(set.Set[channel.Key])
-	for _, indexes := range g.indexes {
-		keys.Add(indexes...)
+	for _, sources := range g.sources {
+		keys.Add(sources...)
 	}
 	samples = make(map[channel.Key]int64, len(keys))
 	if len(keys) == 0 {
@@ -100,17 +103,30 @@ func (g *groupSizer) samples(
 			samples = nil
 		}
 	}()
+	type part struct {
+		key   channel.Key
+		clock uint32
+	}
+	// whole holds the counts from a multiple, which stands for each sample on the
+	// clock, also those that storage cannot reduce. counts holds the samples of the
+	// others.
+	whole, counts := make(map[part]int64), make(map[part]int64, len(keys))
 	if iter.SeekFirst() && iter.Next(telem.TimeSpanMax) {
 		for key, s := range iter.Value().Entries() {
+			p := part{key: key, clock: s.Clock}
 			if multiple := s.Multiple(); multiple > 1 {
-				samples[key] = int64(multiple) * int64(g.limit.PointLimit)
+				whole[p] = int64(multiple) * int64(g.limit.PointLimit)
 			} else {
-				samples[key] += s.Len()
+				counts[p] += s.Len()
 			}
 		}
 	}
-	if err = iter.Error(); err != nil {
+	if err := iter.Error(); err != nil {
 		return nil, err
+	}
+	maps.Copy(counts, whole)
+	for p, count := range counts {
+		samples[p.key] = max(samples[p.key], count)
 	}
 	return samples, nil
 }
@@ -128,10 +144,10 @@ type reducer struct {
 	confluence.AbstractUnarySource[Response]
 	aggregation telem.Aggregation
 	limit       uint32
-	// indexes is that of the group sizer. Its keys are the channels of the read.
-	indexes map[channel.Key][]channel.Key
-	// timeKeys holds what the alignments on the clocks of calculations count.
-	timeKeys *calculator.TimeKeys
+	// sources is that of the group sizer. Its keys are the channels of the read.
+	sources map[channel.Key]channel.Keys
+	// numbering holds what the alignments on the clocks of calculations count.
+	numbering *calculator.Numbering
 	// groupSizes holds the group sizes. The request path replaces them before it
 	// forwards a request with new bounds, so every response to that request sees the
 	// new sizes.
@@ -274,13 +290,13 @@ func (r *reducer) addLast(out *reducedFrame, key channel.Key, w waitingSeries) {
 func newReducer(
 	sizer *groupSizer,
 	sizes groupSizes,
-	timeKeys *calculator.TimeKeys,
+	numbering *calculator.Numbering,
 ) *reducer {
 	r := &reducer{
 		aggregation: sizer.limit.Aggregation,
 		limit:       sizer.limit.PointLimit,
-		indexes:     sizer.indexes,
-		timeKeys:    timeKeys,
+		sources:     sizer.sources,
+		numbering:   numbering,
 		waiting:     make(map[channel.Key]waitingSeries),
 	}
 	r.groupSizes.Store(&sizes)
@@ -291,7 +307,7 @@ func newReducer(
 // calculation.
 func (r *reducer) sizeAt(clock, domain uint32) uint32 {
 	samples := r.groupSizes.Load().samples
-	total := r.timeKeys.Sum(clock, domain, func(clock uint32) uint64 {
+	total := r.numbering.Sum(clock, domain, func(clock uint32) uint64 {
 		return uint64(samples[channel.Key(clock)])
 	})
 	return telem.GroupSize(int64(total), r.limit, r.aggregation)
@@ -300,21 +316,7 @@ func (r *reducer) sizeAt(clock, domain uint32) uint32 {
 func (r *reducer) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(r.Out)
-	sCtx.Go(func(ctx context.Context) error {
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case res, ok := <-r.In.Outlet():
-				if !ok {
-					return nil
-				}
-				if err := r.process(ctx, res); err != nil {
-					return err
-				}
-			}
-		}
-	}, o.Signal...)
+	signal.GoRange(sCtx, r.In.Outlet(), r.process, o.Signal...)
 }
 
 func (r *reducer) process(ctx context.Context, res paced) error {
@@ -357,7 +359,7 @@ func (r *reducer) reduce(res paced) (framer.Frame, error) {
 		var (
 			in       = samples{key: key, values: fr.RawSeriesAt(i), stamps: times[i]}
 			clock    = channel.Key(in.values.Clock)
-			_, named = r.indexes[clock]
+			_, named = r.sources[clock]
 		)
 		if key == clock && !named {
 			// The stamps go with the values that they time.
@@ -513,7 +515,7 @@ func (r *reducer) wait(
 	if (continues || (sameClock && !w.own)) && prev.timed == w.timed &&
 		prev.values.tail != nil && w.values.head != nil &&
 		prev.values.tail.Start() == w.values.head.Start() &&
-		prev.values.DataType == w.values.DataType {
+		prev.values.DataType == w.values.DataType && prev.values.Unit == w.values.Unit {
 		whole := prev.values.absorb(&w.values)
 		if w.timed {
 			prev.stamps.absorb(&w.stamps)
@@ -580,7 +582,6 @@ func (p *requestPlanner) transform(
 		CommandSeekLast,
 		CommandSeekLE,
 		CommandSeekGE,
-		CommandSeekKeyframe,
 		CommandValid,
 		CommandError:
 		fallthrough

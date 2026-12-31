@@ -17,6 +17,7 @@
 
 #include "driver/can/can.h"
 #include "driver/can/scan_task.h"
+#include "driver/common/status.h"
 
 namespace driver::can {
 namespace {
@@ -50,17 +51,7 @@ ScanTask::ScanTask(
 }
 
 void ScanTask::exec(synnax::task::Command &cmd, x::breaker::Breaker &) {
-    synnax::task::Status status{
-        .name = this->task.name,
-        .variant = synnax::status::VARIANT_ERROR,
-        .details =
-            synnax::task::StatusDetails{
-                .running = true,
-                .cmd = cmd.key,
-                .config_hash = this->task.config_hash,
-            },
-        .owner = synnax::task::resource_id(this->task.key),
-    };
+    auto status = common::command_status(this->task, cmd);
     if (cmd.type != LIST_INTERFACES_CMD_TYPE) {
         status.message = "Failed to execute command";
         status.description = "The task does not accept the '" + cmd.type + "' command.";

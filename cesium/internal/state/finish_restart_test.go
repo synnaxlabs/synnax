@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -38,7 +39,7 @@ var _ = Describe("State.FinishRestart", func() {
 		}
 		s := MustSucceed(state.Open(state.Config{
 			Versions: set.New[uint16](1),
-			Version:  1,
+			Version:  testutil.Version(1),
 			Append:   func(*log.Entry) { Fail("appended a durable entry again") },
 			Executor: func(f func()) { f() },
 			OnHead:   func(uint64, *state.Snapshot) { Fail("advanced the head") },
@@ -61,10 +62,10 @@ var _ = Describe("State.FinishRestart", func() {
 		Expect(s.Load(keys, channels)).To(Equal(before + 2))
 		Expect(replayed.Sequence).To(Equal(uint64(7)))
 		for i, ch := range channels {
-			original := MustBeOk(replayed.Channels[i].At(0))
+			original := MustBeOK(replayed.Channels[i].At(0))
 			Expect(original.Segment.Sealed).To(BeFalse())
 			Expect(original.Pointer).To(Equal(pointer))
-			current := MustBeOk(ch.At(0))
+			current := MustBeOK(ch.At(0))
 			Expect(current.Segment.Sealed).To(BeTrue())
 			Expect(current.Pointer.Samples).To(Equal(uint32(2)))
 			Expect(current.Pointer.Last).To(Equal(telem.TimeStamp(20)))

@@ -26,39 +26,46 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-// noNextLogFS refuses to create the file of log 2, as a disk with no room for it does,
-// and keeps in end the furthest end of a synced write to the file of log 1.
-type noNextLogFS struct {
-	xfs.FS
-	end *atomic.Int64
+var errNoLog2 = errors.New("no room for log 2")
+
+// createsLog2 matches an open that can create log 2.
+func createsLog2(c *fstestutil.Call) bool {
+	return c.Op == fstestutil.OpOpen && c.Path == log.Name(2) && c.Flag&os.O_CREATE != 0
 }
 
-func (f noNextLogFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil || name != "" {
-		return sub, err
-	}
-	return noNextLogFS{FS: sub, end: f.end}, nil
-}
-
-func (f noNextLogFS) Open(name string, flag int) (xfs.File, error) {
-	switch {
-	case name == log.Name(2) && flag&os.O_CREATE != 0:
-		return nil, errors.New("no room for log 2")
-	case name == log.Name(1):
-		file, err := f.FS.Open(name, flag)
-		if err != nil {
-			return nil, err
+// syncedEnd returns the furthest end of a synced write of disk to log 1 from now on. A
+// crash keeps each byte before it.
+func syncedEnd(disk *fstestutil.Interceptor) *atomic.Int64 {
+	GinkgoHelper()
+	var pending, end atomic.Int64
+	raise := func(v *atomic.Int64, n int64) {
+		for last := v.Load(); n > last && !v.CompareAndSwap(last, n); {
+			last = v.Load()
 		}
-		return &liveLogFile{File: file, end: f.end}, nil
 	}
-	return f.FS.Open(name, flag)
+	disk.Add(func(c *fstestutil.Call) bool {
+		return c.Path == log.Name(1) &&
+			(c.Op == fstestutil.OpWriteAt || c.Op == fstestutil.OpSync)
+	}, func(c *fstestutil.Call, next func() error) error {
+		to, written := &pending, c.Offset+int64(len(c.Data))
+		if c.Op == fstestutil.OpSync {
+			// A write that comes in during the sync waits for the next one.
+			to, written = &end, pending.Swap(0)
+		}
+		if err := next(); err != nil {
+			return err
+		}
+		raise(to, written)
+		return nil
+	})
+	return &end
 }
 
 // openClock opens a writer of the index clock. The commit it returns
@@ -153,11 +160,13 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 		) (*fault.FS, *cesium.DB, *atomic.Int64, func() error) {
 			GinkgoHelper()
 			disk := MustSucceed(fault.New(fault.Config{}))
-			end := &atomic.Int64{}
+			full := fstestutil.Intercept(disk)
+			failEach(full, createsLog2, errNoLog2)
+			end := syncedEnd(full)
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(noNextLogFS{FS: disk, end: end}), heldIdentity(disk),
+				cesium.WithFS(full), heldIdentity(disk),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
 			))
@@ -294,12 +303,9 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			// A crash lost the last byte of each data segment.
 			for _, key := range keys[1:] {
-				names := segFiles(image, key)
+				names := segments(image, key)
 				Expect(names).To(HaveLen(1))
-				f := MustSucceed(image.Open(
-					channelKeyToPath(key)+"/"+names[0],
-					os.O_RDWR,
-				))
+				f := MustSucceed(image.Open(names[0], os.O_RDWR))
 				last := MustSucceed(f.Stat()).Size() - 1
 				Expect(f.Truncate(last)).To(Succeed())
 				Expect(f.Sync()).To(Succeed())
@@ -330,7 +336,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				GinkgoHelper()
 				return MustSucceed(cesium.Open(
 					ctx, "",
-					cesium.WithFS(logSpaceFS{FS: fs, full: noSpace}), heldIdentity(fs),
+					cesium.WithFS(noLogSpace(fs, noSpace)), heldIdentity(fs),
 					cesium.WithClock(timer),
 					cesium.WithRandom(rand.NewPCG(1, 2)),
 					cesium.WithLogFileSize(2*size),

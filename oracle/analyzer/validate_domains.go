@@ -41,7 +41,8 @@ var generatedLangs = []string{"go", "ts", "py", "cpp"}
 //     with their own @lang omit or @lang type override escape the check, as do
 //     references to @lang hand types, which exist hand-written. Nor may it
 //     reference a type with no output in that language. A struct may extend a
-//     parent absent from the language; it then declares the inherited fields.
+//     parent absent from the language; it then declares the inherited fields. The
+//     same holds for the type of a constant.
 //  2. A file-level @lang output where every declared type omits the language —
 //     with no hand-written anchors or actions — generates nothing and should
 //     be removed.
@@ -64,12 +65,18 @@ func validateOmitRefs(
 			continue
 		}
 		check := func(ref resolution.TypeRef, context string) {
-			checkOmitRef(table, lang, diag, t, ref, context)
+			checkOmitRef(table, lang, diag, t.Namespace, t.QualifiedName, ref, context)
 		}
 		switch form := t.Form.(type) {
 		case resolution.UnionForm:
 			if form.BorrowsEnum() {
 				check(form.Enum, "its discriminator enum")
+			}
+			// An inline payload is a type of the table, so the loop checks it.
+			for _, v := range form.Variants {
+				if !v.Inline {
+					check(v.Type, "variant "+v.Name)
+				}
 			}
 		case resolution.AliasForm:
 			check(form.Target, "its alias target")
@@ -97,20 +104,28 @@ func validateOmitRefs(
 			}
 		}
 	}
+	for _, k := range table.Constants {
+		if k.OutputPath(lang) != "" {
+			checkOmitRef(
+				table, lang, diag, k.Namespace, k.QualifiedName, k.Type, "its type",
+			)
+		}
+	}
 }
 
 // checkOmitRef reports when ref or one of its type arguments resolves to a type that
-// is omitted in lang or has no output there. context names where t holds ref.
+// is omitted in lang or has no output there. name is the qualified name of the
+// definition of namespace that holds ref, and context names where it does.
 func checkOmitRef(
 	table *resolution.Table,
 	lang string,
 	diag *diagnostics.Files,
-	t resolution.Type,
+	namespace, name string,
 	ref resolution.TypeRef,
 	context string,
 ) {
 	for _, arg := range ref.TypeArgs {
-		checkOmitRef(table, lang, diag, t, arg, context)
+		checkOmitRef(table, lang, diag, namespace, name, arg, context)
 	}
 	resolved, ok := ref.Resolve(table)
 	if !ok {
@@ -120,26 +135,26 @@ func checkOmitRef(
 		d := diagnostics.Errorf(
 			nil,
 			"%s generates for %s but %s references %s, which is omitted in %s",
-			t.QualifiedName,
+			name,
 			lang,
 			context,
 			resolved.QualifiedName,
 			lang,
 		)
-		diag.Report(t.Namespace+".oracle", d)
+		diag.Report(namespace+".oracle", d)
 		return
 	}
 	if !hasOutput(resolved, lang, table) {
 		d := diagnostics.Errorf(
 			nil,
 			"%s generates for %s but %s references %s, which has no %s output",
-			t.QualifiedName,
+			name,
 			lang,
 			context,
 			resolved.QualifiedName,
 			lang,
 		)
-		diag.Report(t.Namespace+".oracle", d)
+		diag.Report(namespace+".oracle", d)
 	}
 }
 
@@ -253,8 +268,80 @@ func validateKeyTypes(c *analysisCtx, types []resolution.Type) {
 	}
 }
 
+// validateSensitive errors on a @sensitive that is not on a field, where no generator
+// reads it, on one with an argument, and on the retired @ts sensitive and its
+// no_sensitive form.
+func validateSensitive(table *resolution.Table, diag *diagnostics.Files) {
+	report := func(t resolution.Type, name, problem string) {
+		diag.Report(
+			t.Namespace+".oracle",
+			diagnostics.Errorf(nil, "%s has %s", name, problem),
+		)
+	}
+	refuseRetired := func(
+		t resolution.Type, name string, domains map[string]resolution.Domain,
+	) {
+		if problem := retiredSensitive(domains["ts"]); problem != "" {
+			report(t, name, problem)
+		}
+	}
+	refuse := func(
+		t resolution.Type, name string, domains map[string]resolution.Domain,
+	) {
+		refuseRetired(t, name, domains)
+		if _, ok := domains["sensitive"]; ok {
+			report(t, name, "@sensitive, which goes on the fields that hold a secret")
+		}
+	}
+	for _, t := range table.Types {
+		refuse(t, t.QualifiedName, t.Domains)
+		switch form := t.Form.(type) {
+		case resolution.UnionForm:
+			for _, v := range form.Variants {
+				refuse(t, t.QualifiedName+"."+v.Name, v.Domains)
+			}
+		case resolution.EnumForm:
+			members := form.Values
+			if len(form.Extends) > 0 || form.Narrows() {
+				members = form.Declared
+			}
+			for _, v := range members {
+				refuse(t, t.QualifiedName+"."+v.Name, v.Domains)
+			}
+		}
+		for _, a := range t.Actions() {
+			refuse(t, t.QualifiedName+"."+a.Name, a.Domains)
+		}
+	}
+	for _, t := range ruleOwners(table) {
+		form, ok := t.Form.(resolution.StructForm)
+		if !ok {
+			continue
+		}
+		for _, f := range form.Fields {
+			name := t.QualifiedName + "." + f.Name
+			refuseRetired(t, name, f.Domains)
+			if len(f.Domains["sensitive"].Expressions) > 0 {
+				report(t, name, "@sensitive, which takes no argument")
+			}
+		}
+	}
+}
+
+// retiredSensitive names the retired mark in the @ts domain ts and the mark that
+// replaces it, or returns "" when ts has none.
+func retiredSensitive(ts resolution.Domain) string {
+	if _, ok := ts.Expressions.Find("sensitive"); ok {
+		return "the retired @ts sensitive; write @sensitive on the field"
+	}
+	if _, ok := ts.Expressions.Find("no_sensitive"); ok {
+		return "the retired @ts no_sensitive; write -@sensitive on the field"
+	}
+	return ""
+}
+
 // validateDeadOutputs errors when a file declares a language output that nothing uses:
-// every type omits the language and none is hand-written.
+// every type omits the language, none is hand-written, and no constant uses it.
 func validateDeadOutputs(c *analysisCtx, types []resolution.Type) {
 	for _, lang := range generatedLangs {
 		dom, ok := c.fileDomains[lang]
@@ -264,7 +351,11 @@ func validateDeadOutputs(c *analysisCtx, types []resolution.Type) {
 		if _, hasOutput := dom.Expressions.Find("output"); !hasOutput {
 			continue
 		}
-		var alive bool
+		alive := slices.ContainsFunc(
+			c.table.Constants, func(k resolution.Constant) bool {
+				return k.FilePath == c.filePath && k.OutputPath(lang) != ""
+			},
+		)
 		for _, t := range types {
 			if omit.IsType(t, lang) {
 				continue
@@ -284,9 +375,10 @@ func validateDeadOutputs(c *analysisCtx, types []resolution.Type) {
 }
 
 // validateFieldOmits errors on an illegal field-level omit. A field may omit any
-// generated language but Go, which has @go marshal omit and @go wire omit instead. A
-// key field may not leave any language or the wire, a field may not omit a language its
-// type does not generate in, and a field must stay in at least one language.
+// generated language but Go, which has an omit for its codec (@go marshal), its wire
+// form (@go wire), and its exported file (@go imex) instead. A key field may not leave
+// any language, the wire, or an exported file, a field may not omit a language its type
+// does not generate in, and a field must stay in at least one language.
 func validateFieldOmits(c *analysisCtx, types []resolution.Type) {
 	for _, t := range types {
 		form, ok := t.Form.(resolution.StructForm)
@@ -318,6 +410,17 @@ func validateFieldOmit(c *analysisCtx, t resolution.Type, f resolution.Field) {
 		c.report(diagnostics.Errorf(nil,
 			"%s is a key and cannot carry @go wire omit", name,
 		))
+	}
+	if expr, ok := f.Domains["go"].Expressions.Find("imex"); ok {
+		if len(expr.Values) != 1 || expr.Values[0].IdentValue != "omit" {
+			c.report(diagnostics.Errorf(nil,
+				"%s has a malformed @go imex; the only value on a field is omit", name,
+			))
+		} else if isKey {
+			c.report(diagnostics.Errorf(nil,
+				"%s is a key and cannot carry @go imex omit", name,
+			))
+		}
 	}
 	var generating, omitted int
 	for _, lang := range fieldOmitLangs {
@@ -1568,9 +1671,21 @@ var integerMax = map[string]uint64{
 	"int32":  math.MaxInt32,
 	"int64":  math.MaxInt64,
 	"uint8":  math.MaxUint8,
+	"uint12": 1<<12 - 1,
 	"uint16": math.MaxUint16,
+	"uint20": 1<<20 - 1,
 	"uint32": math.MaxUint32,
 	"uint64": math.MaxUint64,
+}
+
+// holdsInteger reports whether the integer primitive base can hold v.
+func holdsInteger(base string, v int64) bool {
+	if v < 0 {
+		// The range of a signed integer goes one further below zero than above it.
+		return !strings.HasPrefix(base, "u") &&
+			xmath.MustNarrow[uint64](-(v+1)) <= integerMax[base]
+	}
+	return xmath.MustNarrow[uint64](v) <= integerMax[base]
 }
 
 // validateUnitRules errors on a @validate value written with a unit, such as 1s or 1Hz,
@@ -1650,6 +1765,68 @@ func validateSamplesPerReadRules(table *resolution.Table, diag *diagnostics.File
 			report(t, t.QualifiedName, problem)
 		}
 	}
+}
+
+// validateAtMostRules errors on a malformed lte rule, on one outside a struct field,
+// and
+// on one whose fields are not two required floating-point numbers of the same type with
+// defaults.
+func validateAtMostRules(table *resolution.Table, diag *diagnostics.Files) {
+	for _, t := range table.Types {
+		report := func(name, problem string) {
+			diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+				"%s has an lte rule, but %s", name, problem,
+			))
+		}
+		if _, set := t.Domains["validate"].Expressions.Find(
+			validation.AtMostRule,
+		); set {
+			report(t.QualifiedName, "only a struct field can have one")
+		}
+		form, isStruct := t.Form.(resolution.StructForm)
+		if !isStruct {
+			continue
+		}
+		fields, _ := resolution.RecordFields(t, table)
+		for _, f := range fields {
+			name := t.QualifiedName + "." + f.Name
+			bound, err := validation.ParseAtMost(f.Domains)
+			if err != nil {
+				report(name, err.Error())
+				continue
+			}
+			if bound == "" {
+				continue
+			}
+			if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
+				report(name, t.QualifiedName+" is generic")
+				continue
+			}
+			other, ok := lo.Find(fields, func(o resolution.Field) bool {
+				return o.Name == bound
+			})
+			switch {
+			case bound == f.Name:
+				report(name, "a field cannot bound itself")
+			case !ok:
+				report(name, fmt.Sprintf("%s has no field %s", t.QualifiedName, bound))
+			case !isRequiredNumber(f, table) || !isRequiredNumber(other, table):
+				report(name, "both fields must be required numbers")
+			case typeName(f.Type, table) != typeName(other.Type, table):
+				report(name, "the two fields have different types")
+			case !isFloat(f, table):
+				report(name, "both fields must be floating-point numbers")
+			case f.Default == nil || other.Default == nil:
+				report(name, "both fields must have a default")
+			}
+		}
+	}
+}
+
+// isFloat reports whether the type of f is a floating-point number.
+func isFloat(f resolution.Field, table *resolution.Table) bool {
+	base := resolution.PrimitiveBase(f.Type, table)
+	return base == "float32" || base == "float64"
 }
 
 // samplesPerReadProblem returns why rule cannot apply to the struct t, or "" when it

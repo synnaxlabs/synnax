@@ -20,6 +20,8 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -117,22 +119,27 @@ type (
 )
 
 // Import imports a resource from an envelope. An envelope with no type goes to the
-// importer that claims its body. The import reuses only stored records in retrievable,
-// and resolves each channel path only through the groups and channels in it. A path
-// that matches no such channel fails the import with a validation error that lists
-// every such path, and the import writes nothing.
+// importer that claims its body. The import reuses only stored records that rights can
+// retrieve, and resolves each channel path only through such groups and channels. It
+// fails with a validation error that lists every path that matches no such channel, and
+// then writes nothing.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
-	retrievable bind.Retrievable,
+	rights rbac.Rights,
 	req ImportRequest,
 ) (ImportResponse, error) {
 	opts, err := parseImportOptions(ctx)
 	if err != nil {
 		return ImportResponse{}, err
 	}
-	opts.Retrievable = retrievable
-	imp := session.NewImport(ctx, s.internal, s.channel, tx, retrievable)
+	opts.Retrievable = rights.Allowed(access.ActionRetrieve)
+	opts.Allows = rights.Allows
+	proj, err := session.ProjectOf(s.internal, req, opts)
+	if err != nil {
+		return ImportResponse{}, err
+	}
+	imp := session.NewImport(ctx, s.internal, s.channel, tx, proj, opts.Retrievable)
 	write, err := imp.Decode(req, opts.Filename)
 	if err != nil {
 		return ImportResponse{}, err
@@ -155,6 +162,10 @@ type importParams struct {
 	Parent string `json:"parent"`
 	// Group is the group to put the imported resource in, or nil for none.
 	Group *group.Key `json:"group"`
+	// RenameIfTaken gives the imported resource the first free number, such as
+	// "Overview (1)", when its name is taken. Without it, a taken name fails the
+	// import.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // parseImportOptions decodes the required "params" request param — a JSON object
@@ -183,7 +194,11 @@ func parseImportOptions(ctx context.Context) (imex.ImportOptions, error) {
 			validate.ErrRequired, "filename",
 		)
 	}
-	opts := imex.ImportOptions{Filename: filename, Group: params.Group}
+	opts := imex.ImportOptions{
+		Filename:      filename,
+		Group:         params.Group,
+		RenameIfTaken: params.RenameIfTaken,
+	}
 	if params.Parent == "" {
 		return opts, nil
 	}

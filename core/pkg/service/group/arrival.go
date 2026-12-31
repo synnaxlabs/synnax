@@ -25,31 +25,40 @@ type Arrival struct {
 	Scope resource.Type
 	// Place is where the change puts Record.
 	Place Sibling
+	// OfHandle is true when Place holds the handle of Record in place of its name.
+	OfHandle bool
 }
 
-// ArrivalsOf returns the arrival of each of groups at its name and parent, which hold
-// their values after the change. It leaves out a group whose parent is not a group, as
-// it has no place among siblings.
+// ArrivalsOf returns the arrivals of each of groups at its name and at its handle under
+// its parent, which hold their values after the change. It leaves out a group whose
+// parent is no group, project, or rack, as it has no place among siblings.
 func ArrivalsOf(groups ...Group) []Arrival {
-	arrivals := make([]Arrival, 0, len(groups))
+	arrivals := make([]Arrival, 0, 2*len(groups))
 	for _, g := range groups {
-		if place, ok := siblingOf(g); ok {
-			arrivals = append(arrivals, Arrival{
-				Record: gorp.NewTarget(tableName, g.Key),
-				Scope:  g.Scope,
-				Place:  place,
-			})
+		place, ok := siblingOf(g)
+		if !ok {
+			continue
+		}
+		a := Arrival{
+			Record: gorp.NewTarget(tableName, g.Key),
+			Scope:  g.Scope,
+			Place:  place,
+		}
+		arrivals = append(arrivals, a)
+		if g.Handle != "" {
+			a.Place.Name, a.OfHandle = g.Handle, true
+			arrivals = append(arrivals, a)
 		}
 	}
 	return arrivals
 }
 
 // CheckArrivals returns the gorp.UniqueError that a write of arrivals, in order,
-// returns for the first place that another record or group holds, as seen by snap, or
-// that two of them share. SiblingError makes it a validation error. It passes over the
-// holders in gone, which the change deletes, and those that allowed refuses, so that
-// its answer names no record that the caller cannot see. A nil allowed accepts each
-// record. A scope that is not namespaced holds no places.
+// returns for the first place that another record or group refuses, as seen by snap, or
+// that two of them clash over. SiblingError makes it a validation error. It passes over
+// the holders in gone, which the change deletes, and those that allowed refuses, so
+// that its answer names no record that the caller cannot see. A nil allowed accepts
+// each record. A scope that holds no record type holds no places.
 func (s *Service) CheckArrivals(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -57,40 +66,55 @@ func (s *Service) CheckArrivals(
 	gone set.Set[gorp.Target],
 	allowed func(resource.ID) (bool, error),
 ) error {
+	// arrived holds the arrivals passed so far by scope and place without its project,
+	// so each clash is among the arrivals of one entry.
 	type spot struct {
-		scope resource.Type
-		place Sibling
+		scope    resource.Type
+		place    Sibling
+		ofHandle bool
 	}
-	arrived := make(map[spot]gorp.Target, len(arrivals))
+	arrived := make(map[spot][]Arrival, len(arrivals))
 	for _, a := range arrivals {
-		index, ok := s.siblings[a.Scope]
-		if !ok {
+		index, space := s.siblings[a.Scope], siblingSpace(a.Scope)
+		if a.OfHandle {
+			index, space = s.handles[a.Scope], handleSpacePrefix+handleSpace(a.Scope)
+		}
+		if index == nil {
 			continue
 		}
-		at := spot{scope: a.Scope, place: a.Place}
-		holder, found := arrived[at]
-		if !found {
-			arrived[at] = a.Record
-			var err error
-			if holder, found, err = index.Holder(ctx, snap, a.Place); err != nil {
-				return err
+		unowned, _ := a.Place.Unowned()
+		at := spot{scope: a.Scope, place: unowned, ofHandle: a.OfHandle}
+		var clashes []gorp.UniqueError
+		for _, other := range arrived[at] {
+			if other.Place == a.Place || other.Place == unowned || a.Place == unowned {
+				clashes = append(clashes, gorp.UniqueError{
+					Space:  space,
+					Holder: other.Record,
+					Value:  a.Place,
+					Held:   other.Place,
+				})
 			}
 		}
-		if !found || holder == a.Record || gone.Contains(holder) {
-			continue
+		arrived[at] = append(arrived[at], a)
+		stored, err := index.Clashes(ctx, snap, a.Place)
+		if err != nil {
+			return err
 		}
-		if allowed != nil {
-			id := resource.ID{Type: resource.Type(holder.Table), Key: holder.Key}
-			if ok, err := allowed(id); err != nil {
-				return err
-			} else if !ok {
+		for _, clash := range append(clashes, stored...) {
+			if clash.Holder == a.Record || gone.Contains(clash.Holder) {
 				continue
 			}
-		}
-		return gorp.UniqueError{
-			Space:  SiblingSpace(a.Scope),
-			Holder: holder,
-			Value:  a.Place,
+			if allowed != nil {
+				id := resource.ID{
+					Type: resource.Type(clash.Holder.Table), Key: clash.Holder.Key,
+				}
+				if ok, err := allowed(id); err != nil {
+					return err
+				} else if !ok {
+					continue
+				}
+			}
+			return clash
 		}
 	}
 	return nil

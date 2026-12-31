@@ -12,7 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
-from synnax import group, imex
+from synnax import group, imex, project
 from synnax.exceptions import TooLargeError, _too_large
 from synnax.group import member as group_member
 from synnax.schematic.symbol import actions_gen
@@ -33,6 +33,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     symbols: list[Symbol]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -71,23 +72,41 @@ class Client:
         self._file_transport = file_transport
 
     @overload
-    def create(self, symbols: Symbol) -> Symbol: ...
+    def create(
+        self,
+        symbols: Symbol,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Symbol: ...
 
     @overload
-    def create(self, symbols: list[Symbol]) -> list[Symbol]: ...
+    def create(
+        self,
+        symbols: list[Symbol],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Symbol]: ...
 
-    def create(self, symbols: Symbol | list[Symbol]) -> Symbol | list[Symbol]:
-        """Creates one or more symbols. A symbol's ``group`` places it; a symbol with
-        no group sits in none.
+    def create(
+        self,
+        symbols: Symbol | list[Symbol],
+        *,
+        rename_if_taken: bool = False,
+    ) -> Symbol | list[Symbol]:
+        """Creates one or more symbols. A symbol's ``group`` places it, in the project
+        of that group. A symbol with no group sits in none.
 
         :param symbols: A single symbol or a list of them.
+        :param rename_if_taken: Whether a symbol whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created symbol, or a list of created symbols when ``symbols`` is
             a list.
         """
         is_single = not isinstance(symbols, list)
         res = self._client.send(
             "/schematic/symbol/create",
-            _CreateRequest(symbols=normalize(symbols)),
+            _CreateRequest(symbols=normalize(symbols), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.symbols[0] if is_single else res.symbols
@@ -97,8 +116,10 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         groups: group.Key | list[group.Key] = ...,
         grouped: bool = ...,
+        projects: project.Key | list[project.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -113,8 +134,28 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
         groups: group.Key | list[group.Key] = ...,
         grouped: bool = ...,
+        projects: project.Key | list[project.Key] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_uses: bool = ...,
+        one: bool = ...,
+    ) -> Symbol: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
+        groups: group.Key | list[group.Key] = ...,
+        grouped: bool = ...,
+        projects: project.Key | list[project.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -130,8 +171,10 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         groups: group.Key | list[group.Key] = ...,
         grouped: bool = ...,
+        projects: project.Key | list[project.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -155,12 +198,14 @@ class Client:
         """Retrieves symbols. With no arguments, retrieves every symbol.
 
         Each filter field takes a value, a list of values, or an operator, and a symbol
-        must match every field. A plain ``key`` returns one symbol.
+        must match every field. A plain ``key`` or ``handle`` returns one symbol.
 
         :param key: Keeps symbols with this key.
+        :param handle: Keeps symbols with this handle.
         :param groups: Keeps symbols in any of these groups.
         :param grouped: Keeps only symbols in a group when True, and only symbols in no
             group when False.
+        :param projects: Keeps the symbols of any of these projects.
         :param and_: Keeps symbols that match every filter in the list.
         :param or_: Keeps symbols that match any filter in the list.
         :param not_: Keeps symbols that do not match the filter.
@@ -171,8 +216,8 @@ class Client:
             the schematics that use it and that the caller can read. Symbols come back
             with no uses when false.
         :param one: Returns one symbol for any filter.
-        :returns: One symbol for a plain ``key`` or when ``one`` is set, otherwise a
-            list of symbols. The list leaves out keys that do not exist.
+        :returns: One symbol for a plain ``key`` or ``handle`` or when ``one`` is set,
+            otherwise a list of symbols. The list leaves out keys that do not exist.
         :raises NotFoundError: If one symbol is wanted and none matches.
         :raises MultipleFoundError: If one symbol is wanted and more than one matches.
         :raises ValidationError: If a filter field is None.

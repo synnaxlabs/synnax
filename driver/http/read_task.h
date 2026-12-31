@@ -20,6 +20,7 @@
 #include "client/cpp/http/types.gen.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
 #include "driver/http/device/device.h"
@@ -73,8 +74,8 @@ struct Endpoints {
     std::vector<driver::icd::Reader> readers;
     /// @brief requests holds the request of each endpoint, in endpoint order.
     std::vector<ReadRequest> requests;
-    /// @brief channels holds the channel of each binding, by key.
-    std::map<synnax::channel::Key, synnax::channel::Channel> channels;
+    /// @brief inputs holds the input of each binding, by the key of its channel.
+    std::map<synnax::channel::Key, common::Input> inputs;
 };
 
 /// @brief source that polls HTTP endpoints and writes extracted values to a frame.
@@ -88,8 +89,7 @@ class ReadTaskSource : public common::Source {
     Endpoints endpoints;
     /// @brief payload holds the last body that a read encoded.
     std::vector<std::uint8_t> payload;
-    /// @brief keys holds each channel that the readers write: their series, then the
-    /// index channels of their time groups.
+    /// @brief keys holds each channel that the readers write.
     std::vector<synnax::channel::Key> keys;
     /// @brief time_groups holds the time groups of each reader, in endpoint order.
     std::vector<std::vector<synnax::channel::Key>> time_groups;
@@ -115,8 +115,7 @@ public:
     /// @brief returns the writer configuration for the task.
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const override;
 
-    /// @brief returns the channels used in this task.
-    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
+    [[nodiscard]] std::vector<common::Input> inputs() const override;
 
     /// @brief implements common::Source to build the requests with the credentials that
     /// the server has now.
@@ -136,11 +135,12 @@ public:
 /// @returns the config of each request of endpoints, in order.
 [[nodiscard]] std::vector<RequestConfig> request_configs(const Endpoints &endpoints);
 
-/// @brief retrieves the ICDs, the channels, and the enumerations of endpoints, and
-/// builds each endpoint as build_endpoints with resources does.
-/// @param client the client that retrieves the ICDs and the channels of the endpoints.
+/// @brief retrieves the ICDs, the channels, the enumerations, and the scales of
+/// endpoints, and builds each endpoint as build_endpoints with resources does.
+/// @param client the client that retrieves what the endpoints use.
 /// @param endpoints the endpoints to build.
-/// @returns the error of a failed retrieve as is, or the error of the build.
+/// @returns the error of a failed retrieve as is, the error of the build, or the error
+/// of common::bind_inputs.
 [[nodiscard]] std::pair<Endpoints, x::errors::Error> build_endpoints(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints
@@ -155,9 +155,9 @@ public:
 /// its request message does not exist. Returns the error of read_request. Returns
 /// CONFIGURATION_ERROR that names the endpoint when it reads no messages or when
 /// driver::icd::Reader rejects its messages, and that names both endpoints when two of
-/// them write to one channel (an index channel included).
+/// them write to one channel.
 [[nodiscard]] std::pair<Endpoints, x::errors::Error> build_endpoints(
-    driver::icd::Resources resources,
+    const driver::icd::Resources &resources,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints
 );
 

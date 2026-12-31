@@ -64,6 +64,9 @@ type Channel struct {
 	IndexKey channel.Key
 	// Virtual is true when the Core does not store the channel.
 	Virtual bool
+	// Removed is true for an index channel that the upgrade from v0.62 removed. A
+	// field of it binds no channel.
+	Removed bool
 }
 
 // Channels returns the channels among keys, read through snap. A key with no channel is
@@ -94,7 +97,8 @@ func (c Channels) Of(
 
 // LiftMessage returns a JSON message that holds fields, with no name, and the read of
 // that message. A field takes the kind of its channel in found, and binds no channel
-// when found lacks it. A disabled field gets no binding. The field with key index
+// when found lacks it. A disabled field gets no binding in the read, and LiftMessage
+// returns the binding of each one whose channel found has. The field with key index
 // becomes the index of the read, unless it is disabled, as a read then takes its time
 // on arrival. note receives path.fields.<i> and each change to the field at i, and
 // path.index when no enabled field has key index. A field whose pointer leads to the
@@ -105,10 +109,11 @@ func LiftMessage(
 	found map[channel.Key]Channel,
 	path string,
 	note func(path, change string),
-) (Message, ReadMessage) {
+) (Message, ReadMessage, []ReadBinding) {
 	var (
 		lifted = make([]JSONField, len(fields))
 		read   = ReadMessage{Message: uuid.New(), Bindings: []ReadBinding{}}
+		off    []ReadBinding
 		names  = make(set.Set[string])
 	)
 	for i, old := range fields {
@@ -128,17 +133,8 @@ func LiftMessage(
 		for _, c := range changes {
 			note(at, c)
 		}
-		for _, prior := range lifted[:i] {
-			if reads := overlap(prior.Base().Pointer, old.Pointer); reads != "" {
-				note(at, fmt.Sprintf(
-					"field %q reads %s field %q, so keep one of them before you edit "+
-						"the ICD",
-					field.Base().Name,
-					reads,
-					prior.Base().Name,
-				))
-				break
-			}
+		if change := overlapNote(field, lifted[:i]); change != "" {
+			note(at, change)
 		}
 		lifted[i] = field
 		if old.Disabled {
@@ -146,18 +142,15 @@ func LiftMessage(
 				note(path+".index", "index field "+index+" is disabled and was "+
 					"dropped, so the read takes its time on arrival")
 			}
+			if ch != nil {
+				off = append(off, ReadBinding{Field: key, Channel: old.Channel})
+			}
 			continue
 		}
 		if isIndex {
 			read.Index = &key
 		}
-		b := ReadBinding{Field: key}
-		if ch != nil {
-			b.Channel = old.Channel
-		} else if dataType != "" {
-			b.DataType = dataType
-		}
-		read.Bindings = append(read.Bindings, b)
+		read.Bindings = append(read.Bindings, liftBinding(key, old, ch, dataType))
 	}
 	if index != "" && !lo.ContainsBy(fields, func(f InlineField) bool {
 		return f.Key == index
@@ -167,7 +160,40 @@ func LiftMessage(
 	return Message{
 		Key:     read.Message,
 		Payload: Payload{Variant: JSONPayload{Fields: lifted}},
-	}, read
+	}, read, off
+}
+
+// liftBinding returns the binding of the field with key, lifted from old, to ch, the
+// channel of old. When ch is nil, the binding has no channel, and dataType is the data
+// type of a new channel for it.
+func liftBinding(
+	key FieldKey,
+	old InlineField,
+	ch *Channel,
+	dataType telem.DataType,
+) ReadBinding {
+	if ch == nil {
+		return ReadBinding{Field: key, DataType: dataType}
+	}
+	return ReadBinding{Field: key, Channel: old.Channel}
+}
+
+// overlapNote returns the note of field on the first of prior whose value its pointer
+// reads, or "" when it reads none.
+func overlapNote(field JSONField, prior []JSONField) string {
+	for _, p := range prior {
+		reads := overlap(p.Base().Pointer, field.Base().Pointer)
+		if reads == "" {
+			continue
+		}
+		return fmt.Sprintf(
+			"field %q reads %s field %q, so keep one of them before you edit the ICD",
+			field.Base().Name,
+			reads,
+			p.Base().Name,
+		)
+	}
+	return ""
 }
 
 // overlap returns how the value at pointer b relates to the value at pointer a: "the

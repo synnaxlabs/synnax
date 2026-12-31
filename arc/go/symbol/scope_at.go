@@ -20,11 +20,8 @@ func ScopeAt(root *Symbol, line, col int) *Symbol {
 	if root == nil {
 		return nil
 	}
-	var deepest *Symbol
+	deepest := root
 	scopeAt(root, line, col, &deepest)
-	if deepest == nil {
-		return root
-	}
 	return deepest
 }
 

@@ -40,7 +40,7 @@ describe("app/nav/bar/Left", () => {
   describe("rendering", () => {
     it("should render a nav button for each access-granted toolbar", async () => {
       const { container } = await renderBar(<Bar.Left />, withActiveProject());
-      for (const icon of ["device", "task", "arc", "range", "channel", "project"])
+      for (const icon of ["device", "task", "arc", "range", "channel", "visualization"])
         await findItem(container, icon);
     });
 
@@ -51,7 +51,8 @@ describe("app/nav/bar/Left", () => {
   });
 
   describe("keys", () => {
-    const pressR = () => fireEvent.keyDown(document.body, { key: "r", code: "KeyR" });
+    const pressR = () =>
+      fireEvent.keyDown(document.body, { key: "®", code: "KeyR", altKey: true });
 
     it("should open a toolbar on its key", async () => {
       const { container, store } = await renderBar(<Bar.Left />, withActiveProject());

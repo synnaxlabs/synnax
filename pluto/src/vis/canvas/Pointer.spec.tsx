@@ -20,7 +20,9 @@ const A = ["a"];
 const B = ["b"];
 
 const Target = ({ path, id }: { path: string[]; id: string }): ReactElement => (
-  <div data-testid={id} ref={Canvas.usePointer(path)} />
+  <div data-testid={id} ref={Canvas.usePointer(path)}>
+    <button data-testid={`${id}-child`} />
+  </div>
 );
 
 const at = (x: number, y: number) => ({ clientX: x, clientY: y });
@@ -48,6 +50,7 @@ const mount = () => {
   pointer.onChange((s) => sent.push(s));
   return {
     a: result.getByTestId("a"),
+    aChild: result.getByTestId("a-child"),
     b: result.getByTestId("b"),
     pointer,
     sent,
@@ -118,6 +121,41 @@ describe("Canvas.Pointer", () => {
     await waitFor(() =>
       expect(pointer.value).toEqual({ position: null, target: null }),
     );
+  });
+
+  it("should clear the pointer while it is over a child of its target", async () => {
+    const { a, aChild, pointer } = mount();
+    fireEvent.pointerMove(a, at(130, 90));
+    nextFrame();
+    await waitFor(() => expect(pointer.value.target).toEqual(A));
+    fireEvent.pointerMove(aChild, at(140, 90));
+    await waitFor(() =>
+      expect(pointer.value).toEqual({ position: null, target: null }),
+    );
+    fireEvent.pointerMove(a, at(150, 90));
+    nextFrame();
+    await waitFor(() =>
+      expect(pointer.value).toEqual({ position: { x: 50, y: 40 }, target: A }),
+    );
+  });
+
+  it("should clear the pointer on a raw update over a child of its target", async () => {
+    const { a, aChild, pointer } = mount();
+    fireEvent.pointerMove(a, at(130, 90));
+    nextFrame();
+    await waitFor(() => expect(pointer.value.target).toEqual(A));
+    rawUpdate(aChild, 140, 90);
+    await waitFor(() =>
+      expect(pointer.value).toEqual({ position: null, target: null }),
+    );
+  });
+
+  it("should not send the point of a press on a child of its target", async () => {
+    const { a, aChild, pointer, sent } = mount();
+    fireEvent.pointerDown(aChild, at(140, 90));
+    fireEvent.pointerDown(a, at(130, 90));
+    await waitFor(() => expect(pointer.value.target).toEqual(A));
+    expect(sent).toHaveLength(1);
   });
 
   it("should send the next target when the pointer moves from one to another", async () => {

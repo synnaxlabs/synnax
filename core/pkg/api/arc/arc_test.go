@@ -12,6 +12,7 @@ package arc_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"time"
 	"uuid"
 
@@ -30,7 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -40,13 +41,28 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var errRead = errors.New("the disk is gone")
+
+// failingDB is a database whose reads fail.
+type failingDB struct{ kv.DB }
+
+func (failingDB) Get([]byte, ...any) ([]byte, io.Closer, error) {
+	return nil, nil, errRead
+}
+
+func (failingDB) OpenIterator(kv.IteratorOptions) (kv.Iterator, error) {
+	return nil, errRead
+}
 
 // scopedAction is a short local alias for the Arc action envelope.
 type scopedAction = actions.Scoped[arc.Key, arc.Action]
@@ -340,8 +356,7 @@ var _ = Describe("Service", func() {
 				Expect(res.Arcs).To(HaveLen(1))
 				a, ok := res.Arcs[0].Variant.(arc.AutomationArc)
 				Expect(ok).To(BeTrue())
-				_, found := a.Program.Functions.Find("um_api_m.f")
-				Expect(found).To(BeTrue())
+				MustBeOK(a.Program.Functions.Find("um_api_m.f"))
 				Expect(a.Program.WASM).ToNot(BeEmpty())
 			},
 		)
@@ -638,15 +653,12 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			return createNested(ctx, prefix, "return "+prefix+"_base + 1")
 		}
-		// grantChannels grants the author retrieve on each channel and its index.
+		// grantChannels grants the author retrieve on each channel.
 		grantChannels := func(ctx SpecContext, channels ...channel.Channel) {
 			GinkgoHelper()
-			var ids []resource.ID
-			for _, ch := range channels {
-				ids = append(ids, channel.ResourceID(ch.Key()))
-				if ch.Index() != 0 {
-					ids = append(ids, channel.ResourceID(ch.Index()))
-				}
+			ids := make([]resource.ID, len(channels))
+			for i, ch := range channels {
+				ids[i] = channel.ResourceID(ch.Key())
 			}
 			grantOn(ctx, author.ResourceID(), access.ActionRetrieve, ids...)
 		}
@@ -655,7 +667,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			index := channel.Channel{
-				Name: "calc_clock_time", DataType: telem.TimestampT, IsIndex: true,
+				Name: "calc_clock_time", DataType: telem.TimestampT,
 			}
 			base := channel.Channel{Name: "calc_clock_base", DataType: telem.Int64T}
 			inner := channel.Channel{Name: "calc_clock_inner"}
@@ -665,7 +677,6 @@ var _ = Describe("Service", func() {
 				if err := w.Create(ctx, &index); err != nil {
 					return err
 				}
-				base.LocalIndex = index.LocalKey
 				if err := w.Create(ctx, &base); err != nil {
 					return err
 				}
@@ -721,6 +732,35 @@ var _ = Describe("Service", func() {
 				Expect(res.Omitted).To(BeEmpty())
 			},
 		)
+
+		It("Should give the unit that a calculation takes each channel in", func(
+			ctx SpecContext,
+		) {
+			base, inner, outer := createCalculated(ctx, "calc_units")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channelSvc.NewWriter(tx).Apply(
+					ctx,
+					base.Key(),
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
+				)
+				return err
+			})).To(Succeed())
+			grantChannels(ctx, base, inner, outer)
+			res := MustSucceed(calculations(
+				AuthedCtx(ctx, author),
+				apiarc.CalculationsRequest{Channels: channel.Keys{inner.Key()}},
+			))
+			Expect(res.Calculations).To(HaveLen(1))
+			var stored channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchKeys(base.Key())).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(stored.UnitText()).To(Equal("psi"))
+			Expect(res.Calculations[0].ProgramUnits).To(ContainElement(
+				channel.UnitUse{Channel: base.Key(), Unit: stored.Unit},
+			))
+		})
 
 		It("Should mark a calculation that needs all earlier samples, and each that "+
 			"reads it", func(ctx SpecContext) {
@@ -811,6 +851,22 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It("Should fail when it cannot read the channels", func(ctx SpecContext) {
+			_, _, outer := createCalculated(ctx, "calc_unread")
+			unread := MustSucceed(apiarc.NewService(apiConfig, apiarc.ServiceConfig{
+				DB: gorp.Wrap(failingDB{DB: db.DB}, gorp.WithCodec(db.Codec)),
+			})).Calculations(func(
+				context.Context,
+				apiarc.CalculationsRequest,
+			) (struct{}, error) {
+				return struct{}{}, nil
+			})
+			Expect(unread(
+				ctx,
+				apiarc.CalculationsRequest{Channels: channel.Keys{outer.Key()}},
+			)).Error().To(MatchError(errRead))
+		})
+
 		It(
 			"Should return empty lists for channels that read no calculation",
 			func(ctx SpecContext) {
@@ -882,7 +938,7 @@ var _ = Describe("Service", func() {
 			}}}
 		}
 		// grantCreate grants what a create of a new Arc needs: create on the Arc and
-		// update on the root directory, which the Arc sits in.
+		// update on the root folder, which the Arc sits in.
 		grantCreate := func(ctx SpecContext) {
 			GinkgoHelper()
 			grantOn(
@@ -891,7 +947,7 @@ var _ = Describe("Service", func() {
 				access.ActionCreate,
 				resource.ID{Type: resource.TypeArc},
 			)
-			grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
+			grantUpdateOn(ctx, author.ResourceID(), folder.ResourceID(root))
 		}
 
 		Describe("With an idempotency key", func() {
@@ -992,7 +1048,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should deny a caller without create access", func(ctx SpecContext) {
-			grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
+			grantUpdateOn(ctx, author.ResourceID(), folder.ResourceID(root))
 			a := newArc("create-denied")
 			Expect(create(AuthedCtx(ctx, author), apiarc.CreateRequest{
 				Arcs: []apiarc.Arc{a},
@@ -1003,7 +1059,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It(
-			"Should deny a caller without update access to the root directory",
+			"Should deny a caller without update access to the root folder",
 			func(ctx SpecContext) {
 				grantOn(
 					ctx,
@@ -1015,7 +1071,7 @@ var _ = Describe("Service", func() {
 				Expect(create(AuthedCtx(ctx, author), apiarc.CreateRequest{
 					Arcs: []apiarc.Arc{a},
 				})).Error().To(
-					denied(author, access.ActionUpdate, directory.ResourceID(root)),
+					denied(author, access.ActionUpdate, folder.ResourceID(root)),
 				)
 				Expect(arcSvc.NewRetrieve().
 					Where(arc.MatchKeys(a.Base().Key)).
@@ -1030,7 +1086,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				a := createArc(ctx, "delete-ok")
 				grantOn(ctx, author.ResourceID(), access.ActionDelete, a.ResourceID())
-				grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
+				grantUpdateOn(ctx, author.ResourceID(), folder.ResourceID(root))
 				MustSucceed(del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 					Keys: []arc.Key{a.Base().Key},
 				}))
@@ -1042,7 +1098,7 @@ var _ = Describe("Service", func() {
 
 		It("Should deny a caller without delete access", func(ctx SpecContext) {
 			a := createArc(ctx, "delete-denied")
-			grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
+			grantUpdateOn(ctx, author.ResourceID(), folder.ResourceID(root))
 			Expect(del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 				Keys: []arc.Key{a.Base().Key},
 			})).Error().To(denied(author, access.ActionDelete, a.ResourceID()))
@@ -1052,14 +1108,14 @@ var _ = Describe("Service", func() {
 		})
 
 		It(
-			"Should deny a caller without update access to the directory of the Arc",
+			"Should deny a caller without update access to the folder of the Arc",
 			func(ctx SpecContext) {
 				a := createArc(ctx, "delete-no-root")
 				grantOn(ctx, author.ResourceID(), access.ActionDelete, a.ResourceID())
 				Expect(del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 					Keys: []arc.Key{a.Base().Key},
 				})).Error().To(
-					denied(author, access.ActionUpdate, directory.ResourceID(root)),
+					denied(author, access.ActionUpdate, folder.ResourceID(root)),
 				)
 				Expect(arcSvc.NewRetrieve().
 					Where(arc.MatchKeys(a.Base().Key)).
@@ -1070,7 +1126,7 @@ var _ = Describe("Service", func() {
 		Describe("an Arc with a task", func() {
 			// grantAllButTaskDelete grants what deleting a deployed Arc needs except
 			// delete on its task: delete on the Arc and the task's status, and update
-			// on the directory, the task that holds the status, and the rack.
+			// on the folder, the task that holds the status, and the rack.
 			grantAllButTaskDelete := func(ctx SpecContext, a arc.Arc) {
 				GinkgoHelper()
 				grantOn(
@@ -1083,7 +1139,7 @@ var _ = Describe("Service", func() {
 				grantUpdateOn(
 					ctx,
 					author.ResourceID(),
-					directory.ResourceID(root),
+					folder.ResourceID(root),
 					resource.ID{Type: resource.TypeTask},
 					testRack.ResourceID(),
 				)
@@ -1502,6 +1558,11 @@ var _ = Describe("Service", func() {
 				"unbind with a rack",
 				apiarc.UpdateTaskRequest{Unbind: true, Rack: new(rack.Key(1))},
 				"rack: must be empty when unbinding",
+			),
+			Entry(
+				"unbind with the units of the channels",
+				apiarc.UpdateTaskRequest{Unbind: true, UseUnits: true},
+				"use_units: must be empty when unbinding",
 			),
 		)
 

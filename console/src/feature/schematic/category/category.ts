@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, schematic } from "@synnaxlabs/client";
-import { Schematic } from "@synnaxlabs/pluto";
+import { Schematic, Unit } from "@synnaxlabs/pluto";
 import { type closedBounds, type DataType, primitive } from "@synnaxlabs/x";
 
 import { MultiEdit } from "@/platform/multiedit";
@@ -36,8 +36,8 @@ type Config = Schematic.ElementConfig;
 export const FIELDS = MultiEdit.fieldsByVariant(schematic.ELEMENT_CONFIG_SCHEMAS);
 
 // A symbol label pastes all but its text onto another symbol. A line label and a symbol
-// label share only their size and whether they show, so only those paste between them.
-const LINE_LABEL = ["hidden", "level"];
+// label share only their look and whether they show, so only those paste between them.
+const LINE_LABEL = ["hidden", "textStyle", "textColor"];
 const SYMBOL_LABEL = [...LINE_LABEL, "direction", "maxInlineSize", "align"];
 
 const has = (config: Config, field: string): boolean =>
@@ -111,14 +111,20 @@ export type DataTypeOf = (key: channel.Key) => DataType | undefined;
 /** Reads the records that a config names by key. */
 export interface Lookup {
   dataTypeOf: DataTypeOf;
+  /** Reads the unit of a channel. Returns empty text when it has none. */
+  unitOf: (key: channel.Key) => string;
   specOf: Schematic.Node.SpecOf;
 }
 
-const UNKNOWN: Lookup = { dataTypeOf: () => undefined, specOf: () => undefined };
+const UNKNOWN: Lookup = {
+  dataTypeOf: () => undefined,
+  unitOf: () => "",
+  specOf: () => undefined,
+};
 
 const rateStateOf = (config: Config) => {
   const state = Schematic.Edge.isConfig(config)
-    ? Schematic.Edge.Segmented.states(config.variant).find((s) => s.type === "number")
+    ? Schematic.Edge.VARIANTS[config.variant].states.find((s) => s.type === "number")
     : config.variant === "symbol" && config.spec.type === "builtin"
       ? Schematic.Node.BUILTINS.get(config.spec.name)?.states.find(
           (s) => s.key === "rate",
@@ -149,12 +155,14 @@ export const rateOf = (config: Config, dataTypeOf: DataTypeOf) => {
   const channel = flowChannelOf(config);
   if (channel != null) {
     const dataType = dataTypeOf(channel);
-    if (dataType == null || Schematic.Edge.Segmented.showsState(dataType)) return;
+    if (dataType == null || Schematic.Flow.showsState(dataType)) return;
   }
   const { state, binding, states } = rate;
   return {
     key: state.key,
     name: state.name,
+    channel,
+    units: binding.units,
     bounds: binding.bounds ?? state.bounds,
     withBounds: (bounds: closedBounds.ClosedBounds) =>
       Schematic.Node.Form.upsert(states, { ...binding, bounds }),
@@ -195,7 +203,7 @@ const writes = (
       )
         continue;
       if (f === "scale" && source.variant === "symbol")
-        out.push([f, Schematic.Node.Form.clampScale(target, source.scale)]);
+        out.push([f, Schematic.Node.clampScale(target, source.scale)]);
       else out.push([f, fieldOf(source, f)]);
     }
   // A tank that takes another shape turns or squares its box, as the shape field does.
@@ -216,8 +224,16 @@ const writes = (
   if (category === "telemetry") {
     const src = rateOf(source, lookup.dataTypeOf);
     const dst = rateOf(target, lookup.dataTypeOf);
-    if (src != null && src.key === dst?.key && src.bounds.upper !== dst.bounds.upper)
-      out.push(["states", dst.withBounds(src.bounds)]);
+    if (src != null && src.key === dst?.key) {
+      const recordedOf = ({ channel = 0 }: typeof src) =>
+        primitive.isZero(channel) ? "" : lookup.unitOf(channel);
+      const { bounds } = Unit.carry(src, recordedOf(src), {
+        recorded: recordedOf(dst),
+        units: dst.units,
+      });
+      if (bounds.upper !== dst.bounds.upper)
+        out.push(["states", dst.withBounds(bounds)]);
+    }
   }
   if (category === "label") {
     const from = labelOf(source);
@@ -268,7 +284,7 @@ export const paste = (
     Schematic.Edge.isConfig(source) &&
     Schematic.Edge.isConfig(target)
   )
-    target = Schematic.Edge.Segmented.changeVariant(target, source.variant);
+    target = Schematic.Edge.changeVariant(target, source.variant);
   const next: Record<string, unknown> = { ...target };
   for (const c of categories)
     for (const [field, value] of writes(source, target, c, fitted, lookup))

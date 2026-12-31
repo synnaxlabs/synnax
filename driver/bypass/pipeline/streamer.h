@@ -13,15 +13,12 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <cstdint>
 #include <deque>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -32,6 +29,7 @@
 #include "x/cpp/breaker/breaker.h"
 
 #include "driver/bypass/bypass.h"
+#include "driver/bypass/units.h"
 #include "driver/pipeline/control.h"
 
 namespace driver::bypass::pipeline {
@@ -43,61 +41,19 @@ inline bool reopens(const x::errors::Error &err) {
            kind == synnax::errors::Kind::INTERRUPTED;
 }
 
-/// @brief the stamps of an index that the bus gave. It keeps at least the newest KEPT
-/// and at most twice as many, so it does not grow with the stream. Of the older ones it
-/// keeps only the first and the last, and counts each stamp between them as given: a
-/// stamp of another writer in a gap comes from the Core soon after the gap, while data
-/// on an old stamp of the bus can come at any time.
-class Shown {
-public:
-    static constexpr size_t KEPT = 1 << 14;
-
-private:
-    /// @brief the newest stamps, in order.
-    std::vector<std::int64_t> newest;
-    /// @brief the first and the last of the older stamps.
-    std::int64_t first = std::numeric_limits<std::int64_t>::max();
-    std::int64_t last = std::numeric_limits<std::int64_t>::min();
-
-public:
-    /// @brief adds stamps, which are in order.
-    void add(const std::vector<std::int64_t> &stamps) {
-        const auto size = static_cast<std::ptrdiff_t>(this->newest.size());
-        const bool follows = size == 0 || this->newest.back() <= stamps.front();
-        this->newest.insert(this->newest.end(), stamps.begin(), stamps.end());
-        if (!follows)
-            std::ranges::inplace_merge(this->newest, this->newest.begin() + size);
-        if (this->newest.size() <= 2 * KEPT) return;
-        const auto kept = this->newest.end() - KEPT;
-        this->first = std::min(this->first, this->newest.front());
-        this->last = std::max(this->last, *(kept - 1));
-        this->newest.erase(this->newest.begin(), kept);
-    }
-
-    /// @brief reports whether the bus gave each of stamps, which are in order.
-    [[nodiscard]] bool holds(const std::vector<std::int64_t> &stamps) const {
-        auto at = std::ranges::lower_bound(this->newest, stamps.front());
-        return std::ranges::all_of(stamps, [&](const std::int64_t stamp) {
-            if (this->first <= stamp && stamp <= this->last) return true;
-            at = std::find_if(at, this->newest.end(), [stamp](const std::int64_t s) {
-                return s >= stamp;
-            });
-            return at != this->newest.end() && *at == stamp;
-        });
-    }
-};
-
 /// @brief a pipeline Streamer that merges local bus frames with Core frames. The Core
 /// half reads on a background thread, so bus frames never wait for the Core. No
 /// authority filtering is applied here; the bypass Writer filters unauthorized channels
 /// before it publishes to the bus.
+///
+/// The Core converts its frames into the units that the config names, and the streamer
+/// converts bus frames into the same units, so a sample reads the same on both paths.
 ///
 /// After a Core error for which reopens() holds, the Core half reopens with backoff and
 /// no retry limit, and read() keeps returning bus frames. Any other Core error ends
 /// read() with that error.
 class Streamer final : public ::driver::pipeline::Streamer {
     std::shared_ptr<::driver::pipeline::StreamerFactory> factory;
-    synnax::framer::StreamerConfig config;
     std::shared_ptr<Subscription> subscription;
     x::breaker::Breaker breaker;
     /// @brief ends a reopen of the Core half that waits on the Core.
@@ -109,17 +65,18 @@ class Streamer final : public ::driver::pipeline::Streamer {
     /// @brief the open Core streamer, if any. Guarded by core_mu, and changed only on
     /// core_thread after construction.
     std::unique_ptr<::driver::pipeline::Streamer> core;
-    /// @brief the channels of the next Core open. Guarded by core_mu.
-    std::vector<synnax::channel::Key> channels;
+    /// @brief the config of the next Core open. Guarded by core_mu.
+    synnax::framer::StreamerConfig config;
+
+    std::mutex units_mu;
+    /// @brief converts bus frames. Guarded by units_mu.
+    UnitReader units;
 
     std::mutex server_mu;
     std::deque<::driver::pipeline::Arrival> server_frames;
     bool server_done = false;
     std::atomic<bool> closed{false};
     x::errors::Error server_err{x::errors::NIL};
-
-    /// @brief the stamps of each index that the bus gave. Used only by poll().
-    std::unordered_map<synnax::channel::Key, Shown> shown;
 
     std::mutex notify_mu;
     std::condition_variable notify_cv;
@@ -150,11 +107,11 @@ public:
         const x::breaker::Config &breaker_config
     ):
         factory(std::move(factory)),
-        config(std::move(config)),
         subscription(std::move(subscription)),
         breaker(breaker_config),
         core(std::move(core)),
-        channels(this->config.channels) {
+        config(std::move(config)),
+        units(this->config.units) {
         this->breaker.start();
         this->subscription->set_on_push([this] { this->notify_cv.notify_one(); });
         this->core_thread = std::thread([this, open_err] { this->run_core(open_err); });
@@ -165,21 +122,21 @@ public:
     /// @brief returns the next bus frame, or the next Core frame when no bus frame
     /// waits.
     std::optional<::driver::pipeline::Arrival> poll() override {
-        ::driver::pipeline::Arrival local;
-        while (this->subscription->try_pop(local.frame, local.at)) {
+        Delivery local;
+        while (this->subscription->try_pop(local)) {
             if (local.frame.empty()) continue;
+            if (local.units != nullptr) {
+                std::lock_guard lock(this->units_mu);
+                this->units.convert(local.frame, *local.units);
+            }
             VLOG(1) << "[bus.streamer] delivering local frame with "
                     << local.frame.size() << " channels (bypassed Core)";
-            this->record_shown(local.frame);
-            return local;
+            return ::driver::pipeline::Arrival{std::move(local.frame), local.at};
         }
         std::lock_guard lock(this->server_mu);
-        while (!this->server_frames.empty()) {
+        if (!this->server_frames.empty()) {
             auto core = std::move(this->server_frames.front());
             this->server_frames.pop_front();
-            const bool sent_empty = core.frame.empty();
-            core.frame = this->drop_shown(std::move(core.frame));
-            if (core.frame.empty() && !sent_empty) continue;
             VLOG(1) << "[bus.streamer] delivering Core frame with " << core.frame.size()
                     << " channels";
             return core;
@@ -233,52 +190,32 @@ public:
 
     /// @brief subscribes to the new channels on the bus, then sets them on the Core
     /// half. If the Core half rejects them, the streamer keeps the channels it had.
-    x::errors::Error
-    set_channels(const std::vector<synnax::channel::Key> &channels) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &channels,
+        const synnax::framer::Units &units
+    ) override {
         std::lock_guard lock(this->core_mu);
+        auto next = this->config;
+        next.set_channels(channels, units);
+        // Until the Core answers, bus frames of the old and the new channels can come.
+        auto both = next.units;
+        both.insert(this->config.units.begin(), this->config.units.end());
+        this->set_units(std::move(both));
         this->subscription->set_keys(channels);
-        if (this->core != nullptr)
-            if (const auto err = this->core->set_channels(channels)) {
-                this->subscription->set_keys(this->channels);
-                return err;
-            }
-        this->channels = channels;
-        return x::errors::NIL;
+        x::errors::Error err;
+        if (this->core != nullptr) err = this->core->set_channels(channels, units);
+        if (err)
+            this->subscription->set_keys(this->config.channels);
+        else
+            this->config = std::move(next);
+        this->set_units(this->config.units);
+        return err;
     }
 
 private:
-    /// @brief whether series holds the stamps of the index key.
-    static bool
-    is_index(const synnax::channel::Key key, const x::telem::Series &series) {
-        return key != 0 && series.clock == key && !series.empty();
-    }
-
-    /// @brief records the stamps of each index in a frame of the bus.
-    void record_shown(const x::telem::Frame &frame) {
-        for (const auto &[key, series]: frame) {
-            if (is_index(key, series))
-                this->shown[key].add(series.values<std::int64_t>());
-        }
-    }
-
-    /// @brief removes from the channels of a Core frame each index whose stamps the bus
-    /// already gave, which the Core sends again beside the data of another writer. They
-    /// stay the time of that data.
-    [[nodiscard]] x::telem::Frame drop_shown(x::telem::Frame &&frame) const {
-        if (this->shown.empty()) return std::move(frame);
-        const auto was_shown = [this](const auto key, const auto &series) {
-            if (!is_index(key, series)) return false;
-            const auto it = this->shown.find(key);
-            return it != this->shown.end() &&
-                   it->second.holds(series.template values<std::int64_t>());
-        };
-        std::vector<synnax::channel::Key> repeated;
-        for (const auto &[key, series]: frame)
-            if (was_shown(key, series)) repeated.push_back(key);
-        if (repeated.empty()) return std::move(frame);
-        return std::move(frame).keep([&repeated](const synnax::channel::Key key) {
-            return !std::ranges::contains(repeated, key);
-        });
+    void set_units(synnax::framer::Units next) {
+        std::lock_guard lock(this->units_mu);
+        this->units = UnitReader(std::move(next));
     }
 
     void run_core(x::errors::Error err) {
@@ -302,10 +239,10 @@ private:
 
     /// @returns the error that ended this session with the Core.
     x::errors::Error stream_core() {
-        auto config = this->config;
+        synnax::framer::StreamerConfig config;
         {
             std::lock_guard lock(this->core_mu);
-            config.channels = this->channels;
+            config = this->config;
         }
         auto [opened, open_err] = this->factory->open_streamer(
             config,
@@ -319,8 +256,14 @@ private:
             this->core = std::move(opened);
             if (!this->breaker.running()) this->core->close_send();
             // A set_channels that ran during the open missed this streamer.
-            else if (this->channels != config.channels)
-                set_err = this->core->set_channels(this->channels);
+            else if (
+                this->config.channels != config.channels ||
+                this->config.units != config.units
+            )
+                set_err = this->core->set_channels(
+                    this->config.channels,
+                    this->config.units
+                );
             if (set_err) rejected = std::move(this->core);
         }
         if (set_err) {
@@ -338,7 +281,7 @@ private:
         while (!err) {
             auto [frame, read_err] = this->core->read();
             err = read_err;
-            if (err || frame.empty()) continue;
+            if (err || (frame.empty() && !frame.has_times())) continue;
             {
                 std::lock_guard lock(this->server_mu);
                 this->server_frames.push_back(
@@ -362,7 +305,7 @@ private:
 class StreamerFactory final : public ::driver::pipeline::StreamerFactory {
     std::shared_ptr<::driver::pipeline::StreamerFactory> server;
     std::shared_ptr<Bus> bus;
-    x::control::Subject subject;
+    x::control::WriterSubject subject;
     x::breaker::Config breaker_config;
 
 public:
@@ -370,7 +313,7 @@ public:
     StreamerFactory(
         std::shared_ptr<::driver::pipeline::StreamerFactory> server,
         const std::shared_ptr<Bus> &bus,
-        x::control::Subject subject,
+        x::control::WriterSubject subject,
         x::breaker::Config breaker_config
     ):
         server(std::move(server)),

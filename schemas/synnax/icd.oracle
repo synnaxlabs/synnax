@@ -9,8 +9,11 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/enumeration"
+import "schemas/synnax/project"
 import "schemas/synnax/resource"
+import "schemas/synnax/scale"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/http"
 import "schemas/x/json"
 import "schemas/x/patch"
@@ -546,8 +549,8 @@ HTTPRequest struct {
     idempotent bool = false {
         @doc value """
             is true when the server takes a request sent twice as one, so a task may
-            send it again after the server may have acted on it. A GET, HEAD, PUT, or
-            DELETE request is idempotent whatever this value is.
+            send it again after the server may have acted on it. A request of any method
+            but POST and PATCH is idempotent whatever this value is.
         """
     }
 
@@ -708,13 +711,18 @@ ICD struct {
         @doc value "is the unique identifier for the ICD."
         @key
     }
-    name     string         {
-        @doc value    "is a human-readable name for the ICD."
-        @index sorted
+    handle   handle.Handle = "" {
+        @doc value     """
+            names the ICD in files, links, and scripts. It is unique in its project.
+        """
+        @index sibling project
         @search
     }
-    messages Message[] = [] {
-        @doc value "are the messages the ICD holds."
+    name     string         {
+        @doc value     "is a human-readable name for the ICD."
+        @index sibling project
+        @index sorted
+        @search
     }
     framing  Framing?       {
         @doc value """
@@ -730,6 +738,17 @@ ICD struct {
         @go marshal    omit
         @include
         @validate skip
+    }
+    project  project.Key?   {
+        @cpp omit
+        @doc value     "is the project that holds the ICD. Absent when global."
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
+    }
+    messages Message[] = [] {
+        @doc value "are the messages the ICD holds."
     }
 
     action Create {
@@ -772,13 +791,19 @@ ICD struct {
 
 Where filter ICD {
     key
+    handle
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the ICDs in any of the given projects."
+        @pb omit
+    }
 
     @doc value         "is a filter that selects ICDs."
     @go request_output "core/pkg/api/icd"
 }
 
 ReadBinding struct {
-    field     FieldKey        {
+    field     FieldKey           {
         @doc value "is the key of the message field to read."
     }
     channel   channel.Key = 0 {
@@ -787,13 +812,24 @@ ReadBinding struct {
         @ref kind      use
         @ref on_delete restrict
     }
-    data_type telem.DataType? {
+    data_type telem.DataType?    {
         @doc value """
             is the data type of the channel that a client creates for the field. Absent
             takes the default of the field's kind. The Core ignores it once the channel
             exists.
         """
         @ts type   "string"
+    }
+    scale     scale.Key?         {
+        @doc value     """
+            is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        """
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    raw       scale.RawReadings? {
+        @doc value "says where the task saves the readings, if it does."
     }
 
     @doc value  "writes the value of one message field to a channel."
@@ -802,17 +838,23 @@ ReadBinding struct {
 }
 
 ReadMessage struct {
-    message  MessageKey    {
+    message           MessageKey    {
         @doc value "is the key of the ICD message to read."
     }
-    time     FieldKey?     {
+    time              FieldKey?     {
         @doc value """
             is the key of the field that gives the time of the message. Absent when the
             task stamps samples on arrival, or with the timestamp of the Kafka record.
         """
     }
-    bindings ReadBinding[] = [] {
+    bindings          ReadBinding[] = [] {
         @doc value "are the fields the task reads. A field with no binding is not read."
+    }
+    disabled_bindings ReadBinding[] = [] {
+        @doc value """
+            are the fields that a person switched off. The task does not read them. Each
+            keeps its channel and its other settings for when it is switched on.
+        """
     }
 
     @doc value  "reads one message of an ICD."
@@ -939,13 +981,19 @@ WriteBinding union on type extends WriteBaseBinding {
 }
 
 WriteMessage struct {
-    message  MessageKey     {
+    message           MessageKey     {
         @doc value "is the key of the ICD message to send."
     }
-    bindings WriteBinding[] = [] {
+    bindings          WriteBinding[] = [] {
         @doc value """
             are the fields that command channels or fixed values fill. Each other field
             sends its default.
+        """
+    }
+    disabled_bindings WriteBinding[] = [] {
+        @doc value """
+            are the fields that a person switched off. Each sends its default, and keeps
+            its channel or fixed value for when it is switched on.
         """
     }
 

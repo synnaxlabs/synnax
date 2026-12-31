@@ -25,6 +25,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
@@ -136,7 +138,8 @@ var _ = Describe("ImEx", func() {
 				Where(enumeration.MatchKeys(*sel.Enumeration)).
 				Entry(&states).
 				Exec(ctx, db)).To(Succeed())
-			Expect(states.Name).To(Equal("Select: Mode"))
+			// Other specs import the same file, so the name can hold a number.
+			Expect(states.Name).To(HavePrefix("Select: Mode"))
 			Expect(states.Entries).To(HaveLen(2))
 		})
 
@@ -172,7 +175,7 @@ var _ = Describe("ImEx", func() {
 					Where(enumeration.MatchKeys(*light.States[0].Enumeration)).
 					Entry(&states).
 					Exec(ctx, db)).To(Succeed())
-				Expect(states.Name).To(Equal("Light: Pump"))
+				Expect(states.Name).To(HavePrefix("Light: Pump"))
 				Expect(states.Entries[1].Color).To(Equal(&servicecolor.Ref{
 					Variant: servicecolor.FixedRef{Value: color.Color{B: 255, A: 255}},
 				}))
@@ -321,7 +324,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				key := MustSucceed(uuid.Parse(id.Key))
@@ -331,7 +337,8 @@ var _ = Describe("ImEx", func() {
 					Where(schematic.MatchKeys(key)).
 					Entry(&res).
 					Exec(ctx, db)).To(Succeed())
-				Expect(res.Name).To(Equal("round-trip"))
+				Expect(res.Name).To(Equal("round-trip (1)"))
+				Expect(res.Handle).To(Equal("round_trip_2"))
 				Expect(res.Nodes).To(Equal(original.Nodes))
 				Expect(res.Edges).To(Equal(original.Edges))
 			},
@@ -341,8 +348,9 @@ var _ = Describe("ImEx", func() {
 			"Should keep a node's named color only when the Core holds it",
 			func(ctx SpecContext, held bool) {
 				named := servicecolor.Named{
-					Name:  "Custom",
-					Light: MustSucceed(color.Parse("#123456")),
+					Name:    "Custom",
+					Project: &proj.Key,
+					Light:   MustSucceed(color.Parse("#123456")),
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return colorSvc.NewWriter(tx).Create(ctx, &named)
@@ -372,7 +380,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				var res schematic.Schematic
@@ -391,6 +402,55 @@ var _ = Describe("ImEx", func() {
 			},
 			Entry("held", true),
 			Entry("missing", false),
+		)
+
+		It(
+			"Should give text whose style is missing the default of its place",
+			func(ctx SpecContext) {
+				style := texttestutil.Create(ctx, db, textSvc, text.Style{
+					Name: "Alarm", Size: 20, Weight: 700, Project: &proj.Key,
+				})
+				ref := texttestutil.Ref(style)
+				original := schematic.Schematic{
+					Project: &proj.Key,
+					Name:    "styled",
+					Nodes: []schematic.Node{{
+						Key: "n1",
+						Config: defaults.Fill(schematic.NodeConfig{
+							Variant: schematic.ReadoutNodeConfig{
+								TextStyle: ref,
+								LabeledConfig: schematic.LabeledConfig{
+									Label: schematic.LabelConfig{TextStyle: ref},
+								},
+							},
+						}),
+					}},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &original)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, original.ResourceID()))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return textSvc.NewWriter(tx).Delete(ctx, style.Key)
+				})).To(Succeed())
+				var id resource.ID
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
+					return err
+				})).To(Succeed())
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(MustSucceed(uuid.Parse(id.Key)))).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				readout := as[schematic.ReadoutNodeConfig](res.Nodes[0].Config.Variant)
+				Expect(readout.TextStyle).To(Equal(texttestutil.Builtin("Readout")))
+				Expect(readout.Label.TextStyle).To(Equal(texttestutil.Builtin("Label")))
+			},
 		)
 	})
 })

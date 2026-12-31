@@ -12,13 +12,13 @@ package ingest
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -31,7 +31,7 @@ const maxFills = 1000
 // Fill is a span of stored data that Sift has not confirmed and that no position
 // covers.
 type Fill struct {
-	// Channel is the channel of the data. An index stands for every channel on it.
+	// Channel is the data channel of the fill.
 	Channel channel.Key
 	// TimeRange holds every sample of the fill.
 	TimeRange telem.TimeRange
@@ -44,37 +44,52 @@ type takenFill struct {
 	id uint64
 }
 
-// Fills holds the fills that a stream owes Sift. It outlives an Engine, so that a
-// stream also sends the data that arrived late while it was stopped. Fills is safe for
-// concurrent use, and holds its lock only for work in memory.
+// moveBack is a time that the position of a channel must go back to.
+type moveBack struct {
+	to telem.TimeStamp
+	id uint64
+	// taken is set once a reader moved its position back.
+	taken bool
+}
+
+// Fills holds the fills that a stream owes Sift, and the positions that must go back.
+// It outlives an Engine, so that a stream also sends the data that arrived late while
+// it was stopped. Fills is safe for concurrent use, and holds its lock only for work in
+// memory.
 type Fills struct {
 	mu sync.Mutex
 	// started is false until Start. Data stored before then is no part of the stream.
 	started bool
 	// start is the time before which the stream sends nothing.
 	start telem.TimeStamp
-	// indexes maps each data channel of the stream to its index, or to 0.
-	indexes map[channel.Key]channel.Key
-	// keys holds each key of indexes and each index.
+	// keys holds the data channels of the stream.
 	keys set.Set[channel.Key]
 	// pending holds the fills that no reader took.
 	pending []Fill
 	// taken holds the fills that a reader took and Sift has not confirmed, by id.
-	taken  map[uint64]Fill
+	taken map[uint64]Fill
+	// back holds each move back that Sift has not confirmed.
+	back   map[channel.Key]moveBack
 	nextID uint64
 }
 
 // NewFills returns the Fills of a stream that has not started.
-func NewFills() *Fills { return &Fills{taken: make(map[uint64]Fill)} }
+func NewFills() *Fills {
+	return &Fills{
+		taken: make(map[uint64]Fill),
+		back:  make(map[channel.Key]moveBack),
+	}
+}
 
 // Start sets the time before which the stream sends nothing, and replaces every fill
-// with owed.
+// with owed. It drops each move back.
 func (f *Fills) Start(start telem.TimeStamp, owed ...Fill) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.started, f.start = true, start
 	f.pending = nil
 	clear(f.taken)
+	clear(f.back)
 	for _, o := range owed {
 		f.pending, _ = f.insert(f.pending, o)
 	}
@@ -87,25 +102,82 @@ func (f *Fills) Started() bool {
 	return f.started
 }
 
-// Track sets the data channels of the stream, each with its index, or 0 when it has
-// none. It drops the fills of every other channel.
-func (f *Fills) Track(indexes map[channel.Key]channel.Key) {
+// Track sets the data channels of the stream. It drops the fills and the move back of
+// every other channel.
+func (f *Fills) Track(keys channel.Keys) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.indexes = maps.Clone(indexes)
-	f.keys = make(set.Set[channel.Key], len(indexes))
-	for key, index := range indexes {
-		f.keys.Add(key)
-		if index != 0 {
-			f.keys.Add(index)
-		}
-	}
+	f.keys = set.New(keys...)
 	f.pending = slices.DeleteFunc(f.pending, func(p Fill) bool {
 		return !f.keys.Contains(p.Channel)
 	})
 	maps.DeleteFunc(f.taken, func(_ uint64, t Fill) bool {
 		return !f.keys.Contains(t.Channel)
 	})
+	maps.DeleteFunc(f.back, func(key channel.Key, _ moveBack) bool {
+		return !f.keys.Contains(key)
+	})
+}
+
+// MoveBack makes the stream send again the samples of the channel with key from end on,
+// and none from before its start. Call it when a delete or a loss leaves end as the end
+// of what storage holds: storage does not report a sample from there on as late. It
+// returns false, and does nothing, for a channel that is not tracked and before Start.
+func (f *Fills) MoveBack(key channel.Key, end telem.TimeStamp) (noted bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.started || !f.keys.Contains(key) {
+		return false
+	}
+	to := max(end, f.start)
+	if b, ok := f.back[key]; ok {
+		to = min(to, b.to)
+	}
+	f.nextID++
+	f.back[key] = moveBack{to: to, id: f.nextID}
+	return true
+}
+
+// Lower returns positions with each channel moved back that Sift has not confirmed
+// since. Progress saved without it would skip samples after a restart.
+func (f *Fills) Lower(positions Positions) Positions {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	back := make(Positions, len(f.back))
+	for key, b := range f.back {
+		back[key] = b.to
+	}
+	lowered := maps.Clone(positions)
+	back.lower(lowered)
+	return lowered
+}
+
+// takeBack returns the positions that must go back, which a later takeBack does not
+// return again, and the id of each one.
+func (f *Fills) takeBack() (to Positions, ids map[channel.Key]uint64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	to, ids = make(Positions), make(map[channel.Key]uint64)
+	for key, b := range f.back {
+		if b.taken {
+			continue
+		}
+		to[key], ids[key] = b.to, b.id
+		b.taken = true
+		f.back[key] = b
+	}
+	return to, ids
+}
+
+// confirmBack drops each move back in ids that no later one replaced.
+func (f *Fills) confirmBack(ids map[channel.Key]uint64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for key, id := range ids {
+		if f.back[key].id == id {
+			delete(f.back, key)
+		}
+	}
 }
 
 // Add adds the part of fill from the start of the stream on, and reports whether that
@@ -147,15 +219,15 @@ func (f *Fills) all() []Fill {
 
 // insert returns fills with the part of fill from f.start on, and whether that changed
 // them. It joins the spans of a channel that touch or overlap, and the nearest two
-// above maxFills. It leaves out a data channel where its index has the same span. f.mu
-// must be held.
+// above maxFills. f.mu must be held.
 func (f *Fills) insert(fills []Fill, fill Fill) ([]Fill, bool) {
 	fill.TimeRange.Start = max(fill.TimeRange.Start, f.start)
 	if fill.TimeRange.Start >= fill.TimeRange.End {
 		return fills, false
 	}
 	for _, other := range fills {
-		if f.covers(other, fill) {
+		if other.Channel == fill.Channel &&
+			other.TimeRange.ContainsRange(fill.TimeRange) {
 			return fills, false
 		}
 	}
@@ -167,9 +239,6 @@ func (f *Fills) insert(fills []Fill, fill Fill) ([]Fill, bool) {
 		}
 		fill.TimeRange = fill.TimeRange.Union(other.TimeRange)
 		return true
-	})
-	fills = slices.DeleteFunc(fills, func(other Fill) bool {
-		return f.covers(fill, other)
 	})
 	fills = append(fills, fill)
 	if joined, ok := joinNearest(fills, fill.Channel); ok {
@@ -207,29 +276,23 @@ func joinNearest(fills []Fill, key channel.Key) (Fill, bool) {
 	return Fill{Channel: key, TimeRange: spans[first].Union(spans[first+1])}, true
 }
 
-// covers reports whether a send of outer also sends inner. f.mu must be held.
-func (f *Fills) covers(outer, inner Fill) bool {
-	return (outer.Channel == inner.Channel ||
-		outer.Channel == f.indexes[inner.Channel]) &&
-		outer.TimeRange.Start <= inner.TimeRange.Start &&
-		outer.TimeRange.End >= inner.TimeRange.End
-}
-
-// restart makes every fill that Sift has not confirmed pending again. A confirm of a
-// fill taken before restart does nothing.
+// restart makes every fill and move back that Sift has not confirmed pending again. A
+// confirm of a fill taken before restart does nothing.
 func (f *Fills) restart() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pending = f.all()
 	clear(f.taken)
+	for key, b := range f.back {
+		b.taken = false
+		f.back[key] = b
+	}
 }
 
 // take returns the pending fills, which a later take does not return again. It cuts
-// each one at the time that position returns for it, into the part behind and the part
-// ahead.
-func (f *Fills) take(
-	position func(Fill) telem.TimeStamp,
-) (behind, ahead []takenFill) {
+// each one at the position of its channel, into the part behind and the part ahead. All
+// of the fill of a channel with no position is ahead.
+func (f *Fills) take(positions Positions) (behind, ahead []takenFill) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	add := func(to []takenFill, key channel.Key, start, end telem.TimeStamp) []takenFill {
@@ -242,7 +305,7 @@ func (f *Fills) take(
 		return append(to, takenFill{Fill: fill, id: f.nextID})
 	}
 	for _, p := range f.pending {
-		pos, tr := position(p), p.TimeRange
+		pos, tr := positions[p.Channel], p.TimeRange
 		behind = add(behind, p.Channel, tr.Start, min(tr.End, pos))
 		ahead = add(ahead, p.Channel, max(tr.Start, pos), tr.End)
 	}
@@ -278,10 +341,30 @@ var errFillWindow = errors.New("the time to send fills is over")
 // queuedFill is a fill that a reader still sends.
 type queuedFill struct {
 	takenFill
-	flow     flow
-	channels []channel.Channel
+	flow    flow
+	channel channel.Channel
 	// next is the time before which the reader sent the fill.
 	next telem.TimeStamp
+}
+
+// moveBack moves back the positions that a delete or a loss made wrong, and those of
+// the sender.
+func (r *reader) moveBack(ctx context.Context) error {
+	back, ids := r.engine.cfg.Fills.takeBack()
+	if len(back) == 0 {
+		return nil
+	}
+	back.lower(r.sent)
+	for key := range back {
+		// A sample can be stored before the next live one, which then must not
+		// continue the last one. An unsent end already stops that, and fillGap still
+		// needs it.
+		if !r.ends[key].unsent {
+			delete(r.ends, key)
+		}
+	}
+	maps.Copy(r.back, ids)
+	return r.emit(ctx, batch{back: back})
 }
 
 // takeFills queues the part of each pending fill behind the position of the reader, and
@@ -291,43 +374,29 @@ type queuedFill struct {
 // reports a commit after it shows it, so a read can already have sent a part behind.
 // Sift then gets the same values twice, and keeps one.
 func (r *reader) takeFills() (ahead []takenFill) {
-	behind, ahead := r.engine.cfg.Fills.take(func(f Fill) telem.TimeStamp {
-		flow, channels := r.engine.fillSource(f.Channel)
-		if len(channels) == 0 {
-			// The engine left the channel out, so nothing of the fill is behind.
-			return 0
-		}
-		if flow.timed() {
-			return r.sent[f.Channel]
-		}
-		return r.sent[flow.index.Key()]
-	})
+	behind, ahead := r.engine.cfg.Fills.take(r.sent)
 	for _, t := range behind {
-		f, channels := r.engine.fillSource(t.Channel)
+		f, ch := r.engine.source(t.Channel)
 		r.fills = append(r.fills, queuedFill{
 			takenFill: t,
 			flow:      f,
-			channels:  channels,
+			channel:   ch,
 			next:      t.TimeRange.Start,
 		})
 	}
 	return ahead
 }
 
-// fillSource returns the flow and the channels that a fill of key sends. It returns no
-// channel when the engine left the channel out.
-func (e *Engine) fillSource(key channel.Key) (flow, []channel.Channel) {
+// source returns the channel with key and its flow. The engine must send the channel.
+func (e *Engine) source(key channel.Key) (flow, channel.Channel) {
 	for _, f := range e.flows {
-		if !f.timed() && f.index.Key() == key {
-			return f, f.channels
-		}
-		for i, ch := range f.channels {
+		for _, ch := range f.channels {
 			if ch.Key() == key {
-				return f, f.channels[i : i+1]
+				return f, ch
 			}
 		}
 	}
-	return flow{}, nil
+	panic(fmt.Sprintf("the engine does not send channel %d", key))
 }
 
 // sendFills sends the stored samples of the queued fills for up to one checkpoint
@@ -365,79 +434,39 @@ func (r *reader) sendFills(
 // sendFill sends the stored samples of q from q.next on, and moves q.next past them. It
 // returns errFillWindow after the first read that ends after end.
 func (r *reader) sendFill(ctx context.Context, q *queuedFill, end time.Time) error {
-	tr := telem.TimeRange{Start: q.next, End: q.TimeRange.End}
-	moved := func(next telem.TimeStamp) error {
-		q.next = next
-		if time.Now().After(end) {
-			return errFillWindow
-		}
-		return nil
-	}
-	if q.flow.timed() {
-		from := map[channel.Key]telem.TimeStamp{q.Channel: q.next}
-		return r.engine.readTimed(
-			ctx,
-			q.channels,
-			tr,
-			func(fr keyed, through telem.TimeStamp) error {
-				if err := encodeTimed(
-					r.configID,
-					q.flow,
-					fr.without(q.channels, func(clock channel.Key) bool {
-						return clock == 0
-					}),
-					from,
-					through,
-					func(b batch) error {
-						b.advance(from)
-						return r.emitFill(ctx, b)
-					},
-				); err != nil {
-					return err
-				}
-				return moved(through)
-			},
-		)
-	}
-	index := q.flow.index.Key()
-	return r.engine.read(ctx, q.flow, q.channels, tr, func(fr framer.Frame) error {
-		if err := encode(
-			r.configID,
-			q.flow,
-			newKeyed(fr).without(q.channels, func(clock channel.Key) bool {
-				return clock != 0 && clock != index
-			}),
-			q.next,
-			func(b batch) error { return r.emitFill(ctx, b) },
-		); err != nil {
-			return err
-		}
-		return moved(timeRange(fr.Get(index).Series).End)
-	})
+	from := Positions{q.Channel: q.next}
+	return r.engine.read(
+		ctx,
+		[]channel.Channel{q.channel},
+		telem.TimeRange{Start: q.next, End: q.TimeRange.End},
+		func(fr keyed, through telem.TimeStamp) error {
+			if err := encode(
+				r.configID,
+				q.flow,
+				fr,
+				from,
+				through,
+				func(b batch) error {
+					b.advance(from)
+					return r.emitFill(ctx, b)
+				},
+			); err != nil {
+				return err
+			}
+			q.next = through
+			if time.Now().After(end) {
+				return errFillWindow
+			}
+			return nil
+		},
+	)
 }
 
-// emitFill hands the requests of b to the sender. It moves no position and no time of a
-// last value, because the values of a fill can precede values that are still to send.
+// emitFill hands the requests of b to the sender. It moves no position, because the
+// values of a fill can precede values that are still to send.
 func (r *reader) emitFill(ctx context.Context, b batch) error {
 	if len(b.requests) == 0 {
 		return nil
 	}
 	return r.emit(ctx, batch{requests: b.requests, samples: b.samples})
-}
-
-// without returns k without the series of channels whose clock drop reports. A channel
-// that moved to another clock holds such series from before the move, and a fill on its
-// clock of today does not stand for them.
-func (k keyed) without(
-	channels []channel.Channel,
-	drop func(clock channel.Key) bool,
-) keyed {
-	rest := maps.Clone(k)
-	for _, ch := range channels {
-		rest[ch.Key()] = slices.DeleteFunc(
-			slices.Clone(k[ch.Key()]),
-			func(s telem.Series) bool { return drop(channel.Key(s.Clock)) },
-		)
-	}
-	return rest
 }

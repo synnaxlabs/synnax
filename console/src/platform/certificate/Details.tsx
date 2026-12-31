@@ -11,6 +11,7 @@ import "@/platform/certificate/Details.css";
 
 import type { certificate, rack } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Caret } from "@synnaxlabs/lyra/caret";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -98,7 +99,7 @@ const Download = ({ certificate: c }: DownloadProps): ReactElement => {
       >
         <Icon.Download />
       </Dialog.Trigger>
-      <Menu.Dialog>
+      <Menu.Dialog aria-label="Download certificate">
         <DownloadMenu onDownload={handleDownload} />
       </Menu.Dialog>
     </Dialog.Frame>
@@ -213,10 +214,13 @@ export const Details = ({ certificate: c, now, rack }: DetailsProps): ReactEleme
         <Button.Button
           variant="text"
           size="small"
+          gap="small"
           textColor={9}
+          aria-expanded={visible}
           onClick={() => setVisible(!visible)}
         >
-          {visible ? "Hide details" : "Details"}
+          <Caret.Disclosure open={visible} />
+          Details
         </Button.Button>
       </Picker.Line>
       {visible && <Card certificate={c} now={now} />}

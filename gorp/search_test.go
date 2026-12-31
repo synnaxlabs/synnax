@@ -480,68 +480,34 @@ var _ = Describe("SearchIndex", func() {
 			)
 			DeferClose(openIndexedTable(ctx, failing, categories, failed))
 			Expect(categories.Get(ctx, nil, "x")).Error().
-				To(MatchError(gorp.ErrIndexInvalid))
+				To(matchIndexInvalid())
 		})
 
-		It("Should search by scanning every entry", func(ctx SpecContext) {
+		It("Should fail a search", func(ctx SpecContext) {
 			Expect(
-				MustSucceed(
-					failed.Search(ctx, failing, search.Query[int32]{Term: "analog"}),
-				).Keys,
-			).
-				To(Equal([]int32{3, 1, 4}))
-			Expect(
-				MustSucceed(
-					failed.Search(
-						ctx,
-						failing,
-						search.Query[int32]{Term: "analog", Limit: 2},
-					),
-				).Keys,
-			).
-				To(Equal([]int32{3, 1}))
-			Expect(MustSucceed(failed.Search(ctx, failing, search.Query[int32]{
-				Term:   "pressure digital",
-				Except: func(key int32) bool { return key == 2 },
-			})).Keys).To(Equal([]int32{1}))
+				failed.Search(ctx, failing, search.Query[int32]{Term: "analog"}),
+			).Error().To(matchIndexInvalid())
 		})
 
-		It("Should search by scanning through a snapshot", func(ctx SpecContext) {
-			var res search.Result[int32]
-			Expect(failing.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-				res, err = failed.Search(ctx, snap, search.Query[int32]{Term: "analog"})
-				return err
-			})).To(Succeed())
-			Expect(res.Keys).To(Equal([]int32{3, 1, 4}))
-		})
-
-		It("Should retrieve the matches closest match first", func(ctx SpecContext) {
-			Expect(retrieveIDs(ctx, failing, gorp.NewRetrieve[int32, *indexedEntry]().
-				Where(failed.Filter("analog")))).To(Equal([]int32{3, 1, 4}))
-		})
-
-		It("Should return the error of an entry the scan cannot decode",
-			func(ctx SpecContext) {
-				corrupt[int32, *indexedEntry](ctx, failing, 1)
-				Expect(
-					failed.Search(ctx, failing, search.Query[int32]{Term: "analog"}),
-				).Error().
-					To(MatchError(ContainSubstring("failed to decode")))
-			})
-
-		It("Should compose with a sibling index that falls back to a scan",
-			func(ctx SpecContext) {
-				Expect(
-					retrieveIDs(ctx, failing, gorp.NewRetrieve[int32, *indexedEntry]().
-						Where(gorp.And(failed.Filter("sensor"), categories.Filter("analog"))),
-					),
-				).To(Equal([]int32{1, 4}))
-				Expect(
-					retrieveIDs(ctx, failing, gorp.NewRetrieve[int32, *indexedEntry]().
-						Where(gorp.Or(failed.Filter("valve"), categories.Filter("digital"))),
-					),
-				).To(ConsistOf(int32(2), int32(3)))
-			})
+		DescribeTable(
+			"Should fail a retrieve that filters on the index",
+			func(ctx SpecContext, filter func() gorp.Filter[int32, *indexedEntry]) {
+				var got []*indexedEntry
+				Expect(gorp.NewRetrieve[int32, *indexedEntry]().
+					Where(filter()).
+					Entries(&got).
+					Exec(ctx, failing)).To(matchIndexInvalid())
+			},
+			Entry("alone", func() gorp.Filter[int32, *indexedEntry] {
+				return failed.Filter("analog")
+			}),
+			Entry("under And", func() gorp.Filter[int32, *indexedEntry] {
+				return gorp.And(failed.Filter("sensor"), categories.Filter("analog"))
+			}),
+			Entry("under Or", func() gorp.Filter[int32, *indexedEntry] {
+				return gorp.Or(failed.Filter("valve"), categories.Filter("digital"))
+			}),
+		)
 	})
 })
 
@@ -603,23 +569,6 @@ var _ = Describe("NewWeightedSearchIndex", func() {
 		staged := entries
 		Expect(table.NewCreate().Entries(&staged).Exec(ctx, tx)).To(Succeed())
 		Expect(find(ctx, idx, tx)).To(Equal([]int32{2, 1}))
-	})
-
-	It("Should rank the same way when it searches by scanning", func(ctx SpecContext) {
-		failing := gorp.Wrap(
-			&failOnceDB{DB: DeferClose(memkv.New()), err: errors.New("boom")},
-			gorp.WithCodec(msgpack.Codec),
-		)
-		StartRun(failing.Run)
-		createIndexed(ctx, failing, entries...)
-		idx := weighted()
-		categories := gorp.NewLookupIndex(
-			"category", func(e *indexedEntry) string { return e.Category },
-		)
-		DeferClose(openIndexedTable(ctx, failing, categories, idx))
-		Expect(categories.Get(ctx, nil, "x")).Error().
-			To(MatchError(gorp.ErrIndexInvalid))
-		Expect(find(ctx, idx, failing)).To(Equal([]int32{2, 1}))
 	})
 
 	// For "pressure sensor", 1 matches every word in its name and 2 in its category,

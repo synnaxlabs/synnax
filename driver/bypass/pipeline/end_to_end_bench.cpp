@@ -18,6 +18,7 @@
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/pipeline/writer.h"
 #include "driver/control/state.h"
+#include "driver/control/testutil.h"
 
 namespace {
 x::telem::Frame make_frame(const uint32_t num_channels, const size_t samples) {
@@ -87,13 +88,9 @@ struct EndToEnd {
     std::shared_ptr<driver::bypass::Subscription> sub;
 
     explicit EndToEnd(const FrameWorkload &w): keys(w.channels) {
-        std::vector<synnax::channel::Channel> channels(w.channels);
-        for (uint32_t i = 0; i < w.channels; i++) {
+        for (uint32_t i = 0; i < w.channels; i++)
             this->keys[i] = i + 1;
-            channels[i].key = i + 1;
-        }
         const x::control::Subject subject{.key = "bench-key", .name = "bench"};
-        this->bus->register_channels(channels);
         for (const auto key: this->keys)
             this->states->apply({
                 .transfers = {{
@@ -116,7 +113,7 @@ struct EndToEnd {
             this->states,
             synnax::framer::WriterConfig{
                 .channels = this->keys,
-                .subject = subject,
+                .subject = driver::control::testutil::writer_subject(subject),
                 .time_groups = {this->keys},
             },
             this->states->writer_id(),

@@ -7,9 +7,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An HTTP read task polls a web API at a fixed rate and records values from each response
@@ -40,10 +40,9 @@ field with no channel.
   string field.
 - **Several messages** -> an endpoint can read more than one reply. Each reply has a
   match rule under **Responses** that selects the responses it reads.
-- **Multiplexed fields** -> binary fields with no default whose channels share an index
-  channel must have the same multiplexor values. For a payload whose multiplexor does
-  not select a field, the task writes the default of the field, or nothing when it has
-  none.
+- **Multiplexed fields** -> a message can hold binary fields that different multiplexor
+  values select. For a payload whose multiplexor does not select a field, the task
+  writes the default of the field, or nothing when it has none.
 - **Shared formats** -> an ICD is not part of a task, so more than one task can read it.
   You cannot delete an ICD while a task reads it.
 - **New endpoints** -> the request and the reply of a new endpoint go into the ICD that
@@ -116,7 +115,7 @@ text becomes a text message with a `Content-Type` header parameter whose default
 7. Click <Icon.Play /> (**Deploy and start**).
 
 The Console keeps the request in a message of the ICD, and the value of each header and
-query parameter on the endpoint. It creates a channel for each field that the task
+query parameter on the endpoint. The Core creates a channel for each field that the task
 reads. It names them after the server, the path, and the field. To change the name of a
 new channel, rename its field.
 
@@ -125,18 +124,16 @@ new channel, rename its field.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
 from synnax import http
 
 server = client.http.servers.retrieve(name="Weather station")
-time = client.channels.create(
-    name="weather_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
 temperature = client.channels.create(
-    name="weather_temperature", index=time.key, data_type=sy.DataType.FLOAT64
+    name="weather_temperature", data_type=sy.DataType.FLOAT64
 )
 
 # The request is GET /api/data with no body, and its reply is {"temperature": 23.5}
@@ -183,20 +180,15 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
 
 const server = await client.http.servers.retrieve({ name: "Weather station" });
-const time = await client.channels.create({
-  name: "weather_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const temperature = await client.channels.create({
   name: "weather_temperature",
-  index: time.key,
   dataType: "float64",
 });
 
@@ -249,8 +241,7 @@ await task.start();
 </Client.Tabs>
 
 To take the timestamps from the response in code, add a timestamp field to the reply,
-bind it to the index channel, and set `time` of the read message to the `key` of that
-field.
+and set `time` of the read message to the `key` of that field.
 
 <Divider.Divider x />
 
@@ -300,8 +291,8 @@ The options of a field read values that its type alone cannot:
 - **Default** -> the task writes the default when the response has no value for the
   field. No value means that the pointer finds nothing. Except on a JSON channel, `null`
   is also no value, and so is `""` on a channel that is not a string or bytes channel.
-  With no default, or a now or random default, the task skips the fields of the response
-  on the field's index channel. See [task options](#task-options) for **NaN fill**.
+  With no default, or a now or random default, the task skips the other fields of the
+  message. See [task options](#task-options) for **NaN fill**.
 - **Enumeration** -> links a number or boolean field to an enumeration. The task reads
   each [word](/reference/hardware/icds/reference#words) of the field, such as `ON`, as
   the value of its entry.
@@ -332,6 +323,9 @@ be running.
    fields, select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
 
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
 <Divider.Divider x />
 
 ## Task options
@@ -342,10 +336,11 @@ be running.
 | `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).        |
 | `auto_start`           | `false` | Starts the task each time the Driver starts.                     |
 
-A missing or invalid field skips every field that shares its endpoint and index channel.
-Turn on **NaN fill** (`nan_fill_enabled`) to write `NaN` for a missing or invalid float
-field instead. It still sends a warning. A missing or invalid non-float field always
-skips the group.
+A missing or invalid field skips every stored field of its message. A field on a virtual
+channel skips alone, and fields that different multiplexor values select skip
+separately. Turn on **NaN fill** (`nan_fill_enabled`) to write `NaN` for a missing or
+invalid float field instead. It still sends a warning. NaN fill does not change what a
+missing or invalid non-float field skips.
 
 The task has no [stream rate](/reference/hardware/tasks#read-tasks). Each response goes
 to the Core at once.
@@ -354,12 +349,12 @@ to the Core at once.
 
 ## Endpoint reference
 
-| Field      | Default | Notes                                                                                |
-| ---------- | ------- | ------------------------------------------------------------------------------------ |
-| `disabled` | `false` | Leaves the endpoint out of the task.                                                 |
-| `icd`      |         | The ICD that holds the request and its replies.                                      |
-| `request`  |         | The request message, and a value binding for each parameter that the endpoint fills. |
-| `messages` |         | The replies that the endpoint reads, and the channel of each field.                  |
+| Field      | Default | Notes                                                                                                       |
+| ---------- | ------- | ----------------------------------------------------------------------------------------------------------- |
+| `disabled` | `false` | Leaves the endpoint out of the task.                                                                        |
+| `icd`      |         | The ICD that holds the request and its replies.                                                             |
+| `request`  |         | The request message, and a value binding for each parameter that the endpoint fills.                        |
+| `messages` |         | The replies that the endpoint reads, and the channel and [scale](/reference/hardware/scales) of each field. |
 
 The method, the path, the parameters, and the body sit in the request message. See
 [HTTP requests](/reference/hardware/icds/reference#http-requests). In code, a reply that
@@ -374,15 +369,15 @@ message and a field.
 
 <Problem.List>
 
-<Problem.Item message={"endpoint ... and endpoint ... write to the same channel ..."}>
+<Problem.Item message={["... and ... both use channel ...", "Two entries for ... use channel ..."]}>
 <Problem.Cause>
 
-Two endpoints record into one channel, or into channels that share one index channel.
+Two endpoints record into one channel.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Give each endpoint its own channels and its own index channel.
+Give each endpoint its own channels.
 
 </Problem.Fix>
 </Problem.Item>
@@ -486,8 +481,8 @@ server.
 <Problem.Cause>
 
 The response has no value at the pointer, and the field has no default, or a now or
-random default. The task skips the fields that share its index channel, or records `NaN`
-for a float field when **NaN fill** is on.
+random default. The task skips the fields of the message, or records `NaN` for a float
+field when **NaN fill** is on.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -522,8 +517,25 @@ The requests take longer than one period.
 </Problem.Cause>
 <Problem.Fix>
 
-Lower **Rate**, or increase **Max concurrent requests** on the
+Lower **Rate**, or increase **Max concurrent** on the
 [server](/reference/hardware/http/connect-server#connection-options).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The timestamps of ... have not increased for ... or more"}>
+<Problem.Cause>
+
+For 5 seconds or more, the timestamp **Field** of a message gave a time that is not
+after the last time that the task recorded. With **Payload value** as the **Source**,
+the task drops the samples of each such message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the device updates its clock and sends the correct time. If the clock was
+ahead, correct it, delete the samples with the wrong timestamps, and deploy the task
+again. A stop and a start keep the last time that the task recorded.
 
 </Problem.Fix>
 </Problem.Item>

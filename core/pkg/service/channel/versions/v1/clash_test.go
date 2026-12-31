@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -46,8 +46,8 @@ var _ = Describe("NewClashMigration", func() {
 			Group:       folder,
 		}
 	}
-	folder := func(key uuid.UUID, name string, parent *uuid.UUID) groupv1.Group {
-		f := groupv1.Group{Key: key, Name: name, Scope: resource.TypeChannel}
+	folder := func(key uuid.UUID, name string, parent *uuid.UUID) groupv2.Group {
+		f := groupv2.Group{Key: key, Name: name, Scope: resource.TypeChannel}
 		if parent != nil {
 			f.Parent = &resource.ID{Type: resource.TypeGroup, Key: parent.String()}
 		}
@@ -59,7 +59,7 @@ var _ = Describe("NewClashMigration", func() {
 		ctx context.Context,
 		chain []gorp.Migration,
 		channels []v1.Channel,
-		folders ...groupv1.Group,
+		folders ...groupv2.Group,
 	) (map[v1.LocalKey]string, map[uuid.UUID]string) {
 		GinkgoHelper()
 		Expect(
@@ -69,7 +69,7 @@ var _ = Describe("NewClashMigration", func() {
 		).
 			To(Succeed())
 		Expect(
-			gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+			gorp.WrapWriter[groupv2.Key, *groupv2.Group](
 				db,
 			).Set(ctx, lo.ToSlicePtr(folders)...),
 		).
@@ -88,9 +88,9 @@ var _ = Describe("NewClashMigration", func() {
 		for _, c := range storedChannels {
 			channelNames[c.LocalKey] = c.Name
 		}
-		var storedFolders []groupv1.Group
+		var storedFolders []groupv2.Group
 		Expect(
-			gorp.BindValues(gorp.NewRetrieve[groupv1.Key, *groupv1.Group](), &storedFolders).
+			gorp.BindValues(gorp.NewRetrieve[groupv2.Key, *groupv2.Group](), &storedFolders).
 				Exec(ctx, db),
 		).To(Succeed())
 		folderNames := make(map[uuid.UUID]string, len(storedFolders))
@@ -371,10 +371,9 @@ var _ = Describe("TextRename", func() {
 				db,
 				named(map[v1.Key]string{3: "Metrics_2", 7: "Metrics_3", 9: "pt"}),
 			))
-			to, ok := rename.Rename("Metrics")
-			Expect(ok).To(BeTrue())
+			to := MustBeOK(rename.Rename("Metrics"))
 			Expect(to).To(Equal("Metrics_3"))
-			_, ok = rename.Rename("pt")
+			_, ok := rename.Rename("pt")
 			Expect(ok).To(BeFalse())
 		})
 
@@ -397,11 +396,9 @@ var _ = Describe("TextRename", func() {
 				db,
 				named(map[v1.Key]string{3: "cafe_2", 7: "café"}),
 			))
-			to, ok := rename.Rename("cafe\u0301")
-			Expect(ok).To(BeTrue())
+			to := MustBeOK(rename.Rename("cafe\u0301"))
 			Expect(to).To(Equal("cafe_2"))
-			to, ok = rename.Rename("café")
-			Expect(ok).To(BeTrue())
+			to = MustBeOK(rename.Rename("café"))
 			Expect(to).To(Equal("café"))
 		})
 
@@ -413,10 +410,14 @@ var _ = Describe("TextRename", func() {
 		Expect(v1.TextRename(db, named(map[v1.Key]string{3: "pt"}))).To(BeNil())
 	})
 
-	It("Should find no channel by key", func(ctx SpecContext) {
+	It("Should find a channel by key", func(ctx SpecContext) {
 		stage(ctx, v1.StagedRename{ID: id(3), From: "pt"})
 		rename := MustSucceed(v1.TextRename(db, named(map[v1.Key]string{3: "pt_2"})))
-		Expect(rename.ResolveKey(ctx, 3)).Error().To(MatchError(query.ErrNotFound))
+		Expect(rename.ResolveKey(ctx, 3)).To(And(
+			HaveField("Name", "pt_2"),
+			HaveField("ID", 3),
+		))
+		Expect(rename.ResolveKey(ctx, 4)).Error().To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should return no rename when the upgrade staged none", func() {

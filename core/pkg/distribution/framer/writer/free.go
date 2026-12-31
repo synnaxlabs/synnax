@@ -23,9 +23,8 @@ import (
 	xtime "github.com/synnaxlabs/x/time"
 )
 
-// freeWriteAlignments tracks a monotonically increasing alignment counter for each free
-// index channel and each free channel with no index, shared across every writer opened
-// on the service.
+// freeWriteAlignments tracks a monotonically increasing alignment counter for each
+// channel that Cesium does not store, shared across every writer opened on the service.
 type freeWriteAlignments struct {
 	// clock times the start of each counter.
 	clock    xtime.Clock
@@ -33,57 +32,46 @@ type freeWriteAlignments struct {
 	mu       sync.Mutex
 }
 
-// reserve returns the first alignment of a new domain for the index channel of each key
-// in keys, or for the key itself when indexes holds no index for it.
+// reserve returns the first alignment of a new domain for each key in keys.
 func (f *freeWriteAlignments) reserve(
 	keys []channel.Key,
-	indexes map[channel.Key]channel.Key,
 ) (map[channel.Key]telem.Alignment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	alignments := make(map[channel.Key]telem.Alignment, len(keys))
 	for _, key := range keys {
-		idx, indexed := indexes[key]
-		if !indexed {
-			idx = key
-		}
-		if _, ok := alignments[idx]; ok {
+		if _, ok := alignments[key]; ok {
 			continue
 		}
-		c, ok := f.counters[idx]
+		c, ok := f.counters[key]
 		if !ok {
 			c = telem.NewAlignmentCounter(
 				telem.LeadingDomainAt(telem.NewTimeStamp(f.clock.Now())),
 			)
-			f.counters[idx] = c
+			f.counters[key] = c
 		}
 		a, err := c.Next()
 		if err != nil {
 			return nil, err
 		}
-		alignments[idx] = a
+		alignments[key] = a
 	}
 	return alignments, nil
 }
 
 func (s *Service) newFree(
-	mode Mode,
-	sync bool,
+	cfg Config,
 	a *aligner,
-	group uint32,
 	g *gates,
 	release func(),
 ) StreamWriter {
 	return &freeWriter{
-		sync:         sync,
-		writes:       s.cfg.Writes,
-		relayStopped: s.cfg.RelayStopped,
-		mode:         mode,
-		group:        group,
-		aligner:      a,
-		gates:        g,
-		controls:     s.controls,
-		release:      release,
+		svc:     s,
+		cfg:     cfg,
+		sync:    *cfg.Sync,
+		aligner: a,
+		gates:   g,
+		release: release,
 	}
 }
 
@@ -91,21 +79,16 @@ func (s *Service) newFree(
 // leased virtual channels of a writer with no stored channels.
 type freeWriter struct {
 	branch
+	svc     *Service
+	cfg     Config
 	aligner *aligner
-	// writes is where the writer sends its frames for the relay to stream.
-	writes       confluence.Inlet[relay.Response]
-	relayStopped <-chan struct{}
-	mode         Mode
 	// gates gate the writes of the writer on its control of each leased virtual
 	// channel. Free channels have no control, so gates is nil when the writer holds no
 	// leased virtual channel.
-	gates    *gates
-	controls *controls
+	gates *gates
 	// release releases the writer's hold on its leased virtual channels. It is nil for
 	// a writer that holds none.
 	release func()
-	// group is the writer group identifier, used for server-side deduplication.
-	group uint32
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
@@ -119,7 +102,7 @@ func (w *freeWriter) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	sCtx.Go(func(ctx context.Context) error {
 		if w.release != nil {
 			defer func() {
-				w.controls.notify(w.gates.release())
+				w.svc.controls.notify(w.gates.release())
 				w.release()
 			}()
 		}
@@ -144,18 +127,13 @@ func (w *freeWriter) exec(
 			refused = refused || len(w.gates.dropped) > 0
 		}
 		w.writeRefused = w.writeRefused || refused
-		if w.mode.stream() {
-			if err := sendWrite(
-				ctx,
-				w.writes,
-				w.relayStopped,
-				relay.Response{
-					Frame:   w.aligner.align(fr),
-					Group:   w.group,
-					Repeats: w.aligner.repeats(fr),
-					Aligned: w.aligner.kept,
-				},
-			); err != nil {
+		if w.cfg.Mode.stream() {
+			if err := w.svc.sendWrite(ctx, relay.Response{
+				Frame:   w.aligner.align(fr),
+				Group:   w.cfg.ControlSubject.Group,
+				Repeats: w.aligner.repeats(fr),
+				Aligned: w.aligner.kept,
+			}); err != nil {
 				return 0, false, err
 			}
 		}
@@ -172,7 +150,7 @@ func (w *freeWriter) exec(
 		if err != nil {
 			return 0, false, err
 		}
-		w.controls.notify(transfers)
+		w.svc.controls.notify(transfers)
 	case CommandOpen, CommandEndDomain:
 		fallthrough
 	default:
@@ -181,47 +159,39 @@ func (w *freeWriter) exec(
 	return 0, true, nil
 }
 
-// aligner sets the alignment of each series of a frame of channels that Cesium does not
-// store, and times the series of the channels with no index from the host's clock. It
-// is not safe for concurrent use.
+// aligner sets the alignment and the unit of each series of a frame of channels that
+// Cesium does not store, and times the series from the host's clock. It is not safe for
+// concurrent use.
 type aligner struct {
-	// indexes maps each channel with an index to that index channel's key.
-	indexes map[channel.Key]channel.Key
-	// alignments is the next alignment of each index channel and each channel with no
-	// index.
+	// alignments is the next alignment of each channel.
 	alignments map[channel.Key]telem.Alignment
-	// written holds the samples of each indexed key in the earlier series of the frame
-	// that align is aligning.
-	written map[channel.Key]uint32
-	stamper *unindexedStamper[channel.Key]
-	// kept is true when the aligner keeps the alignment and the time range of each
-	// series.
+	// units holds the unit of each channel that has one.
+	units   map[channel.Key]uint16
+	stamper *virtualStamper[channel.Key]
+	// kept is true when the aligner keeps the alignment, the time range, and the unit
+	// of each series.
 	kept bool
 }
 
-// newAligner returns the aligner of keys. indexes maps each key with an index to that
-// index, and reserved holds the first alignment of each index and each key with no
-// index.
+// newAligner returns the aligner of channels. reserved holds the first alignment of
+// each.
 func newAligner(
-	keys []channel.Key,
-	indexes map[channel.Key]channel.Key,
+	channels []channel.Channel,
 	reserved map[channel.Key]telem.Alignment,
 ) *aligner {
 	a := &aligner{
-		indexes:    indexes,
-		alignments: make(map[channel.Key]telem.Alignment, len(keys)),
-		written:    make(map[channel.Key]uint32, len(keys)),
+		alignments: make(map[channel.Key]telem.Alignment, len(channels)),
+		units:      make(map[channel.Key]uint16),
 	}
-	var unindexed []channel.Key
-	for _, key := range keys {
-		idx, indexed := indexes[key]
-		if !indexed {
-			idx = key
-			unindexed = append(unindexed, key)
+	keys := make([]channel.Key, len(channels))
+	for i, ch := range channels {
+		keys[i] = ch.Key()
+		a.alignments[ch.Key()] = reserved[ch.Key()]
+		if ch.Unit != 0 {
+			a.units[ch.Key()] = ch.Unit
 		}
-		a.alignments[idx] = reserved[idx]
 	}
-	a.stamper = newUnindexedStamper(unindexed)
+	a.stamper = newVirtualStamper(keys)
 	return a
 }
 
@@ -249,25 +219,14 @@ func (a *aligner) align(fr frame.Frame) frame.Frame {
 		return fr
 	}
 	a.stamper.stamp(fr.Frame)
-	clear(a.written)
 	for rawI, s := range fr.RawSeries() {
 		if fr.ShouldExcludeRaw(rawI) {
 			continue
 		}
-		key, n := fr.RawKeyAt(rawI), uint32(s.Len())
-		if idx, ok := a.indexes[key]; ok {
-			s.Alignment = a.alignments[idx].AddSamples(a.written[key])
-			a.written[key] += n
-		} else {
-			s.Alignment = a.alignments[key]
-			a.alignments[key] = s.Alignment.AddSamples(n)
-		}
+		key := fr.RawKeyAt(rawI)
+		s.Alignment, s.Unit = a.alignments[key], a.units[key]
+		a.alignments[key] = s.Alignment.AddSamples(uint32(s.Len()))
 		fr.SetRawSeriesAt(rawI, s)
-	}
-	for key, n := range a.written {
-		if a.indexes[key] == key {
-			a.alignments[key] = a.alignments[key].AddSamples(n)
-		}
 	}
 	return fr
 }

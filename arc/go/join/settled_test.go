@@ -35,15 +35,61 @@ var _ = Describe("Reading a lead beside other inputs", func() {
 		return numbered(2, telem.NewAlignment(9, 0), every(60, 30*ms, 350*ms))
 	}
 
-	DescribeTable("Should give the outputs of the rule in reads of any size",
+	// besideConstant returns the outputs of a history join of inputs and of an
+	// arrival-timed input at place, whose samples it checks and leaves out.
+	besideConstant := func(
+		inputs []leadInput,
+		place, size int,
+		whole bool,
+	) []leadOutput {
+		GinkgoHelper()
+		out := readRuns(inputs, -2000*telem.SecondTS, 0, size, whole, place)
+		if whole {
+			Expect(out.Runs).To(HaveLen(1))
+		}
+		outputs := leadOutputs(out)
+		for k := range outputs {
+			o := &outputs[k]
+			Expect(o.Samples[place]).To(Equal(70), "output %d", k)
+			o.Samples = slices.Delete(o.Samples, place, place+1)
+		}
+		return outputs
+	}
+
+	DescribeTable("Should give the outputs of the rule in reads of any size, and "+
+		"beside an arrival-timed input",
 		func(inputs func() []leadInput) {
 			all := inputs()
 			want := leadReference(all)
 			Expect(len(want)).To(BeNumerically(">", 100))
 			for _, size := range []int{1, 7, 100, 1 << 15} {
-				expectOutputs(readLead(all, 0, 0, size), want)
+				expectOutputs(readLead(all, -2000*telem.SecondTS, 0, size), want)
+				for place := range len(all) + 1 {
+					expectOutputs(besideConstant(all, place, size, false), want)
+					expectOutputs(besideConstant(all, place, size, true), want)
+				}
 			}
 		},
+		Entry("where one input is alone", func() []leadInput {
+			return []leadInput{lead()}
+		}),
+		Entry("where two inputs have the same stamps", func() []leadInput {
+			return []leadInput{lead(), lead()}
+		}),
+		Entry("where two inputs are on one clock at other stamps",
+			func() []leadInput {
+				return []leadInput{
+					lead(),
+					numbered(1, start+500, every(60, 30*ms, 350*ms)),
+				}
+			},
+		),
+		Entry("where the stamps are before 1970", func() []leadInput {
+			return []leadInput{
+				numbered(1, start, every(200, -1000*telem.SecondTS, 100*ms)),
+				numbered(2, start, every(56, -1000*telem.SecondTS+30*ms, 350*ms)),
+			}
+		}),
 		Entry("where a third input on the clock of the lead lacks samples",
 			func() []leadInput {
 				hole := lead()

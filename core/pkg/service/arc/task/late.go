@@ -75,11 +75,7 @@ func newLateCounts(names map[channel.Key]string) *lateCounts {
 
 func (l *lateCounts) add(w framer.WriterLate) {
 	l.mu.Lock()
-	keys := w.Keys
-	if len(keys) == 0 {
-		keys = channel.Keys{w.Clock}
-	}
-	for _, key := range keys {
+	for _, key := range w.Keys {
 		l.samples[key] += w.Samples
 	}
 	l.newest = w
@@ -141,13 +137,12 @@ func (l *lateSamples) describeOld() string {
 	return fmt.Sprintf(
 		"The Core stored old commands to these channels since the start, but did not "+
 			"send them on: %s. Each one was more than 1 s older than a command from "+
-			"another source. The last one has the time %s on the clock `%s`, %s before "+
-			"the other command (%s). If it was not old, that clock is behind: check the "+
+			"another source. The last one has the time %s, %s before the other command "+
+			"(%s). If it was not old, the clock that gave its time is behind: check the "+
 			"clocks of the Driver and its devices. Hardware on the same Driver as the "+
 			"automation can have acted on them already.",
 		counts,
 		newest.Stamp,
-		l.old.names[newest.Clock],
 		telem.TimeSpan(newest.Last-newest.Stamp),
 		newest.Last,
 	)

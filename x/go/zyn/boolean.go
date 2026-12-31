@@ -127,7 +127,7 @@ func (b BoolZ) Parse(data, dest any) error {
 	default:
 		return invalidBooleanTypeError(reflect.ValueOf(v))
 	}
-	destVal.SetBool(boolVal)
+	destVal.Set(reflect.ValueOf(boolVal).Convert(destVal.Type()))
 	return nil
 }
 

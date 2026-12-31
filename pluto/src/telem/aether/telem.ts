@@ -7,20 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status, ValidationError } from "@synnaxlabs/client";
+import type { channel, status } from "@synnaxlabs/client";
 import {
   type Aggregation,
   type bounds,
-  type color,
-  destructor,
+  type destructor,
   type MultiSeries,
   observe,
+  type Series,
   TimeStamp,
+  unit,
   zod,
 } from "@synnaxlabs/x";
 import * as z from "zod";
-
-const transferrable = z.instanceof(ArrayBuffer);
 
 /**
  * Describes a telemetry source or sink on the worker thread. The main thread holds it
@@ -28,20 +27,13 @@ const transferrable = z.instanceof(ArrayBuffer);
  */
 export const specZ = z.object({
   type: z.string(),
-  variant: z.enum(["source", "sink", "source-transformer", "sink-transformer"]),
+  variant: z.enum(["source", "sink"]),
   valueType: z.string(),
   props: z.any(),
-  transfer: z.array(transferrable).optional(),
 });
 
 export const sourceSpecZ = specZ.extend({ variant: z.literal("source") });
 export const sinkSpecZ = specZ.extend({ variant: z.literal("sink") });
-export const sourceTransformerSpecZ = specZ.extend({
-  variant: z.literal("source-transformer"),
-});
-export const sinkTransformerSpecZ = specZ.extend({
-  variant: z.literal("sink-transformer"),
-});
 
 export type Spec = z.infer<typeof specZ>;
 
@@ -105,6 +97,19 @@ export interface Telem {
   update?: (props: unknown) => boolean;
 }
 
+/** The text that each unit of a channel has now, by the key of the unit. */
+export type UnitLabels = NonNullable<channel.Payload["units"]>;
+
+/**
+ * @returns the unit of the samples of series, empty when they have none. A corrected
+ * label changes the text of a unit and never its key, so samples from before it take
+ * the new text.
+ */
+export const unitOf = (series: Series, labels?: UnitLabels): string => {
+  const label = labels?.[series.unitKey] ?? series.unit;
+  return label === series.unit || unit.measures(series.dataType) ? label : "";
+};
+
 /** The data of a source and the facts about it. */
 export interface Result<V> {
   data: V;
@@ -124,6 +129,19 @@ export interface Result<V> {
   edge?: Edge;
   /** The end of the newest sample's span. */
   end?: TimeStamp;
+  /**
+   * The unit that data is in, empty when it has none. Undefined when the source serves
+   * no unit, or before its first sample.
+   */
+  unit?: string;
+  /** True when data was converted from the unit of its samples. */
+  converted?: boolean;
+  /** The units of the channel, for a source that serves samples as recorded. */
+  labels?: UnitLabels;
+  /** True when data is not in the unit that the props ask for, as it cannot convert. */
+  mismatched?: boolean;
+  /** True while the window that the source serves can still take new samples. */
+  streaming?: boolean;
   /**
    * The stretch of each series in data, in its order: the alignment number of its
    * samples on its clock. Undefined when one is unknown.
@@ -186,41 +204,9 @@ export interface Sink<V> extends Telem {
   set: (...values: V[]) => void;
 }
 
-export interface SourceTransformer<I, O> extends Telem, Source<O> {
-  setSources: (sources: Record<string, Source<I>>) => void;
-}
-
-export interface SinkTransformer<I, O> extends Telem, Sink<I> {
-  setSinks: (sinks: Record<string, Sink<O>>) => void;
-}
-
 export type SeriesSource = Source<[bounds.Bounds, MultiSeries]>;
 export const seriesSourceSpecZ = sourceSpecZ.extend({ valueType: z.literal("series") });
 export type SeriesSourceSpec = z.infer<typeof seriesSourceSpecZ>;
-
-export type BooleanSource = Source<boolean>;
-export const booleanSourceSpecZ = sourceSpecZ.extend({
-  valueType: z.literal("boolean"),
-});
-export type BooleanSourceSpec = z.infer<typeof booleanSourceSpecZ>;
-
-export type BooleanSink = Sink<boolean>;
-export const booleanSinkSpecZ = sinkSpecZ.extend({ valueType: z.literal("boolean") });
-export type BooleanSinkSpec = z.infer<typeof booleanSinkSpecZ>;
-
-export type BooleanSinkTransformer = SinkTransformer<boolean, number>;
-export const booleanSinkTransformerSpecZ = sinkTransformerSpecZ.extend({
-  valueType: z.literal("boolean"),
-});
-export type BooleanSinkTransformerSpec = z.infer<typeof booleanSinkTransformerSpecZ>;
-
-export type BooleanSourceTransformer = SourceTransformer<number, boolean>;
-export const booleanSourceTransformerSpecZ = sourceTransformerSpecZ.extend({
-  valueType: z.literal("boolean"),
-});
-export type BooleanSourceTransformerSpec = z.infer<
-  typeof booleanSourceTransformerSpecZ
->;
 
 export type NumberSource = Source<number>;
 export const numberSourceSpecZ = sourceSpecZ.extend({ valueType: z.literal("number") });
@@ -229,16 +215,6 @@ export type NumberSourceSpec = z.infer<typeof numberSourceSpecZ>;
 export type NumberSink = Sink<number>;
 export const numberSinkSpecZ = sinkSpecZ.extend({ valueType: z.literal("number") });
 export type NumberSinkSpec = z.infer<typeof numberSinkSpecZ>;
-
-export type ColorSource = Source<color.Color>;
-export const colorSourceSpecZ = sourceSpecZ.extend({ valueType: z.literal("color") });
-export type ColorSourceSpec = z.infer<typeof colorSourceSpecZ>;
-
-export type StatusSource<Details extends z.ZodType = z.ZodNever> = Source<
-  status.Status<Details>
->;
-export const statusSourceSpecZ = sourceSpecZ.extend({ valueType: z.literal("status") });
-export type StatusSourceSpec = z.infer<typeof statusSourceSpecZ>;
 
 export type StringSource = Source<string>;
 export const stringSourceSpecZ = sourceSpecZ.extend({ valueType: z.literal("string") });
@@ -281,114 +257,3 @@ export abstract class Base<P extends z.ZodType> implements observe.Observable<vo
 export abstract class AbstractSource<P extends z.ZodType> extends Base<P> {}
 
 export abstract class AbstractSink<P extends z.ZodType> extends Base<P> {}
-
-export abstract class UnarySourceTransformer<I, O, P extends z.ZodType>
-  extends AbstractSource<P>
-  implements SourceTransformer<I, O>
-{
-  source_: Source<I> | undefined = undefined;
-
-  private get source(): Source<I> {
-    if (this.source_ == null)
-      throw new ValidationError(
-        `[UnarySourceTransformer] - expected source to exist, but none was found.`,
-      );
-    return this.source_;
-  }
-
-  value(): Result<O> {
-    const result = this.source.value();
-    return { ...result, data: this.transform(result.data) };
-  }
-
-  override onChange(handler: () => void): destructor.Destructor {
-    return this.source.onChange(() => {
-      if (this.shouldNotify(this.source.value())) handler();
-    });
-  }
-
-  setSources(sources: Record<string, Source<I>>): void {
-    this.source_ = Object.values(sources)[0];
-  }
-
-  protected shouldNotify(_: Result<I>): boolean {
-    return true;
-  }
-
-  protected abstract transform(_: I): O;
-}
-
-export abstract class MultiSourceTransformer<I, O, P extends z.ZodType>
-  extends AbstractSource<P>
-  implements SourceTransformer<I, O>
-{
-  sources: Record<string, Source<I>> = {};
-
-  /**
-   * Reports the worst status and the newest end of the sources, and the sum of their
-   * appended counts, or no count when any source has none.
-   */
-  value(): Result<O> {
-    const data: Record<string, I> = {};
-    let worst = SUCCESS_STATUS;
-    let end: TimeStamp | undefined;
-    let appended: number | undefined = 0;
-    for (const [id, source] of Object.entries(this.sources)) {
-      const result = source.value();
-      data[id] = result.data;
-      worst = status.worst(worst, result.status)!;
-      if (result.end != null && (end == null || result.end.after(end)))
-        end = result.end;
-      appended =
-        appended == null || result.appended == null
-          ? undefined
-          : appended + result.appended;
-    }
-    return { data: this.transform(data), status: worst, end, appended };
-  }
-
-  override onChange(handler: () => void): destructor.Destructor {
-    const destructors = Object.values(this.sources).map((source) =>
-      source.onChange(() => {
-        if (this.shouldNotify()) handler();
-      }),
-    );
-    return () => destructor.unwind(...destructors);
-  }
-
-  setSources(sources: Record<string, Source<I>>): void {
-    this.sources = { ...this.sources, ...sources };
-  }
-
-  protected shouldNotify(): boolean {
-    return true;
-  }
-
-  protected abstract transform(_: Record<string, I>): O;
-}
-
-export abstract class UnarySinkTransformer<I, O, P extends z.ZodType>
-  extends Base<P>
-  implements SinkTransformer<I, O>
-{
-  sinks: Record<string, Sink<O>> = {};
-
-  private get sink(): Sink<O> {
-    const [sink] = Object.values(this.sinks);
-    if (sink == null)
-      throw new ValidationError(
-        `[UnarySinkTransformer] - expected sink to exist, but none was found.`,
-      );
-    return sink;
-  }
-
-  set(...values: I[]): void {
-    return this.sink.set(...this.transform(...values));
-  }
-
-  setSinks(sinks: Record<string, Sink<O>>): void {
-    this.sinks = { ...this.sinks, ...sinks };
-  }
-
-  protected abstract transform(..._: I[]): O[];
-}

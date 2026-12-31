@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -37,7 +39,6 @@ const (
 	cleanKey      = "storage_fault/clean"
 	deletesKey    = "storage_fault/deletes"
 	metadataKey   = "storage_fault/metadata"
-	droppedKey    = "storage_fault/samples_dropped"
 	takenBackKey  = "storage_fault/samples_taken_back"
 	logSyncKey    = "storage_fault/log_sync"
 	checkpointKey = "storage_fault/checkpoint"
@@ -59,6 +60,11 @@ const retryInterval = time.Second
 type Config struct {
 	// Instrumentation logs each error.
 	alamos.Instrumentation
+	// OnDiskFull gets true each time that the storage layer reports a full disk, and
+	// false once the disk has room again. It must not block.
+	//
+	// [OPTIONAL] - Defaults to nil, which tells nobody.
+	OnDiskFull func(full bool)
 }
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
@@ -68,7 +74,7 @@ type Config struct {
 // A Reporter logs each error and raises the statuses once Bind gives it the status
 // service. It is safe for concurrent use.
 type Reporter struct {
-	ins  alamos.Instrumentation
+	cfg  Config
 	wake chan struct{}
 	mu   struct {
 		sync.Mutex
@@ -83,7 +89,7 @@ type Reporter struct {
 
 // New returns a Reporter of cfg.
 func New(cfg Config) *Reporter {
-	r := &Reporter{ins: cfg.Instrumentation, wake: make(chan struct{}, 1)}
+	r := &Reporter{cfg: cfg, wake: make(chan struct{}, 1)}
 	r.mu.pending = make(map[string]status.Status[any])
 	r.mu.cleared = make(set.Set[string])
 	return r
@@ -96,10 +102,13 @@ func New(cfg Config) *Reporter {
 // the error handler of the storage layer.
 func (r *Reporter) Handle(err error) {
 	statuses := buildEach(channelMembers(err))
+	if statuses[0].Key == diskFullKey {
+		r.tellDiskFull(true)
+	}
 	if statuses[0].Variant == status.VariantWarning {
-		r.ins.L.Warn("raised a storage warning", zap.Error(err))
+		r.cfg.L.Warn("raised a storage warning", zap.Error(err))
 	} else {
-		r.ins.L.Error("survived a storage fault", zap.Error(err))
+		r.cfg.L.Error("survived a storage fault", zap.Error(err))
 	}
 	r.mu.Lock()
 	for _, st := range statuses {
@@ -152,11 +161,14 @@ func buildEach(members []error) []status.Status[any] {
 func (r *Reporter) Clear(marker error) {
 	key := build(marker).Key
 	if key == otherKey {
-		r.ins.L.DPanic("cleared a storage fault of no known kind", zap.Error(marker))
+		r.cfg.L.DPanic("cleared a storage fault of no known kind", zap.Error(marker))
 		return
 	}
+	if key == diskFullKey {
+		r.tellDiskFull(false)
+	}
 	// The clear at the first checkpoint of a start can come with no fault before it.
-	r.ins.L.Info(
+	r.cfg.L.Info(
 		"clearing the status of a storage fault, if one is raised",
 		zap.String("status", key),
 	)
@@ -165,6 +177,12 @@ func (r *Reporter) Clear(marker error) {
 	r.mu.cleared.Add(key)
 	r.mu.Unlock()
 	r.signal()
+}
+
+func (r *Reporter) tellDiskFull(full bool) {
+	if r.cfg.OnDiskFull != nil {
+		r.cfg.OnDiskFull(full)
+	}
 }
 
 // Bind gives r the status service that it raises statuses through in db. Call it once,
@@ -218,6 +236,11 @@ func (r *Reporter) Run(ctx context.Context) error {
 		}
 		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := statuses.NewWriter(tx)
+			ended := !cleared || gone.Contains(diskFullKey)
+			shown, err := trackDiskFull(ctx, tx, w, pending, ended)
+			if err != nil {
+				return err
+			}
 			if !cleared {
 				if err := clearStale(ctx, tx, w, pending); err != nil {
 					return err
@@ -228,14 +251,12 @@ func (r *Reporter) Run(ctx context.Context) error {
 					return err
 				}
 			}
-			for _, st := range pending {
-				if err := w.Set(ctx, &st); err != nil {
-					return err
-				}
+			if err := keepStarts(ctx, tx, pending); err != nil {
+				return err
 			}
-			return nil
+			return raise(ctx, w, pending, shown)
 		}); err != nil {
-			r.ins.L.Error(
+			r.cfg.L.Error(
 				"failed to raise the statuses of storage faults",
 				zap.Error(err),
 			)
@@ -245,6 +266,56 @@ func (r *Reporter) Run(ctx context.Context) error {
 		}
 		cleared = true
 	}
+}
+
+// keepStarts gives each lasting fault in pending that shows already the time of its
+// stored status, so the time says since when the fault lasts. Storage reports such a
+// fault again and again: at each open, at each log switch, or each time that a low disk
+// has fewer days left.
+func keepStarts(
+	ctx context.Context,
+	tx gorp.Tx,
+	pending map[string]status.Status[any],
+) error {
+	keys := lo.Filter(lo.Keys(pending), func(key string, _ int) bool {
+		// trackDiskFull keeps the start of a full disk, which can also move back.
+		return key != diskFullKey && isLasting(key)
+	})
+	if len(keys) == 0 {
+		return nil
+	}
+	var shown []status.Status[any]
+	if err := gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &shown).
+		Where(gorp.MatchKeys[status.Key, *status.Status[any]](keys...)).
+		SkipMissingKeys().
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for _, was := range shown {
+		st := pending[was.Key]
+		st.Time = was.Time
+		pending[was.Key] = st
+	}
+	return nil
+}
+
+// raise writes the statuses in pending through w. When fullShown is true, a status of
+// the full disk shows already, so raise leaves it out.
+func raise(
+	ctx context.Context,
+	w status.Writer,
+	pending map[string]status.Status[any],
+	fullShown bool,
+) error {
+	for _, st := range pending {
+		if fullShown && st.Key == diskFullKey {
+			continue
+		}
+		if err := w.Set(ctx, &st); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // requeue puts the statuses and the cleared keys of a pass whose write failed back for
@@ -307,6 +378,35 @@ func build(err error) status.Status[any] {
 		st.Description = repairedDescription(repaired.Report)
 		return st
 	}
+	if !describeDisk(&st, err) && !describeUpkeep(&st, err) &&
+		!describeSamples(&st, err) {
+		describeConversion(&st, err)
+	}
+	return st
+}
+
+// describeDisk makes st the status of err when err is about the free space of the disk,
+// and reports whether it is.
+func describeDisk(st *status.Status[any], err error) bool {
+	switch {
+	case errors.Is(err, storage.ErrDiskFull):
+		st.Key, st.Message = diskFullKey, "Data is not being saved"
+		st.Description = diskFullDescription
+		if full, ok := errors.AsType[storage.DiskFullError](err); ok {
+			st.Time = full.Since
+		}
+	case errors.Is(err, storage.ErrDiskLow):
+		st.Key, st.Variant = diskLowKey, status.VariantWarning
+		st.Message, st.Description = "Disk almost full", diskLowDescription(err)
+	default:
+		return false
+	}
+	return true
+}
+
+// describeUpkeep makes st the status of err when err is about a delete, a clean, or a
+// checkpoint of the storage, and reports whether it is.
+func describeUpkeep(st *status.Status[any], err error) bool {
 	switch {
 	case errors.Is(err, cesium.ErrRemoveFailed):
 		st.Key, st.Message = removeKey, "Failed to delete the data of deleted channels"
@@ -317,7 +417,7 @@ func build(err error) status.Status[any] {
 				"data. They can take disk space until a later start, or for old logs "+
 				"a later log switch, cleans them. This status clears at the next "+
 				"start that does not report the fault. %s",
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	case errors.Is(err, cesium.ErrDeletesDamaged):
 		st.Key, st.Message = deletesKey, "Found damaged channel deletes"
@@ -329,8 +429,18 @@ func build(err error) status.Status[any] {
 				"switching, and writes fail when that last log fills. Check the free "+
 				"space and the health of the disk that holds the storage directory. "+
 				"A later checkpoint that succeeds clears this status. %s",
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
+	default:
+		return false
+	}
+	return true
+}
+
+// describeSamples makes st the status of err when err is about samples or channels that
+// the storage lost or cannot read, or writes that it failed, and reports whether it is.
+func describeSamples(st *status.Status[any], err error) bool {
+	switch {
 	case errors.Is(err, cesium.ErrSamplesTakenBack):
 		// A take back after a failed log sync also matches ErrLogSyncFailed, so this
 		// case comes first and the status names each channel.
@@ -343,7 +453,7 @@ func build(err error) status.Status[any] {
 				"them. Check the free space and the health of the disk that holds the "+
 				"storage directory, then delete this status. %s",
 			key,
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	case errors.Is(err, cesium.ErrLogSyncFailed):
 		st.Key, st.Message = logSyncKey, "Failed to sync the storage log"
@@ -351,7 +461,7 @@ func build(err error) status.Status[any] {
 			"Storage failed to sync its log. From then until the next restart of the "+
 				"Core, each write failed. Fix the storage, then restart the Core if it "+
 				"has not restarted since. %s",
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	case errors.Is(err, cesium.ErrPartReadFailed):
 		partErr, _ := errors.AsType[cesium.PartError](err)
@@ -372,7 +482,7 @@ func build(err error) status.Status[any] {
 			id,
 			partErr.TimeRange.Start,
 			partErr.TimeRange.End,
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	case errors.Is(err, cesium.ErrMetaInvalid):
 		// Cesium names the channel of each directory that it skips.
@@ -384,21 +494,18 @@ func build(err error) status.Status[any] {
 				"missing or invalid, or whose index cannot load. Its files stay. A "+
 				"crash during a channel create can leave such a directory. %s",
 			key,
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
-	case errors.Is(err, cesium.ErrSamplesDropped):
-		key := channelKey(err)
-		st.Key = droppedKey + "/" + key
-		st.Message = "Dropped samples that have no timestamps"
-		st.Description = fmt.Sprintf(
-			"A writer committed samples of channel %s that its index channel has no "+
-				"timestamps for, so storage did not keep them. A writer that closes, "+
-				"hands off the channel, or takes the index before the index writes "+
-				"those timestamps drops them. Writes go on. Check the writers of the "+
-				"channel and its index, then delete this status. %s",
-			key,
-			err.Error(),
-		)
+	default:
+		return false
+	}
+	return true
+}
+
+// describeConversion makes st the status of err when err is about the conversion of the
+// telemetry files to a new storage layout.
+func describeConversion(st *status.Status[any], err error) {
+	switch {
 	case errors.Is(err, storage.ErrConverted):
 		st.Key, st.Variant = convertedKey, status.VariantWarning
 		st.Message = "An undo loses the telemetry of the new storage layout"
@@ -414,7 +521,7 @@ func build(err error) status.Status[any] {
 				"samples are not in the new storage layout. Keep the files to read "+
 				"them with the Core version that wrote them, or delete them by hand "+
 				"once you no longer need that telemetry, then delete this status. %s",
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	case errors.Is(err, storage.ErrMovedAside):
 		st.Key, st.Variant = movedAsideKey, status.VariantWarning
@@ -426,10 +533,9 @@ func build(err error) status.Status[any] {
 				"longer need that telemetry, delete them by hand from the Cesium "+
 				"directory and from each channel directory in it. This status clears "+
 				"once they are gone. %s",
-			err.Error(),
+			stringer.Sentence(err.Error()),
 		)
 	}
-	return st
 }
 
 // isCondition reports whether key is the status of a fault that storage reports again
@@ -440,7 +546,17 @@ func isCondition(key string) bool {
 		key == deletesKey ||
 		key == convertedKey ||
 		key == movedAsideKey ||
+		key == diskFullKey ||
+		key == diskLowKey ||
 		strings.HasPrefix(key, metadataKey+"/")
+}
+
+// isLasting reports whether key is the status of a fault that storage reports again
+// while it lasts. Each other status is of one event, such as samples that storage lost.
+func isLasting(key string) bool {
+	return isCondition(key) ||
+		key == checkpointKey ||
+		strings.HasPrefix(key, partKey+"/")
 }
 
 // channelKey returns the key of the channel that Cesium names in err.

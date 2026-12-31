@@ -10,13 +10,13 @@
 // @vitest-environment node
 
 import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { elements, text, withClass } from "@synnaxlabs/site-common/testutil/hast";
+import { experimental_AstroContainer } from "astro/container";
 import type { Element, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Channel } from "@/components/channel";
-import { elements, text, withClass } from "@/testutil/hast";
 
 interface TypeProps {
   name?: string;
@@ -43,10 +43,10 @@ const chips = (root: Root): Element[][] =>
 const icon = (tab: Element): unknown =>
   elements(tab).find((node) => node.tagName === "svg")?.properties.dataType;
 
-let container: AstroContainer;
+let container: experimental_AstroContainer;
 
 beforeAll(async () => {
-  container = await AstroContainer.create();
+  container = await experimental_AstroContainer.create();
   container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
 });
 

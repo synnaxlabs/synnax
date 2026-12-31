@@ -13,7 +13,7 @@ import {
   channel,
   DataType,
   framer,
-  type status as cstatus,
+  type status,
   type Synnax,
   UnsupportedError,
   user,
@@ -22,6 +22,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   newCalculatedChannel,
+  newStoredChannel,
   SyntheticCore,
   type SyntheticCoreProps,
 } from "@synnaxlabs/client/testutil";
@@ -114,7 +115,7 @@ describe("StreamMultiChannelLog", () => {
     return client;
   };
 
-  // Opens a log that stamps the entries of channels with no index on the Core's clock.
+  // Opens a log that stamps the entries of virtual channels on the Core's clock.
   const open = (
     core: SyntheticCore,
     client: telem.Client | null,
@@ -263,7 +264,7 @@ describe("StreamMultiChannelLog", () => {
   it("should drop stored samples that never get a time, and warn once", async () => {
     const core = createCore();
     const [a] = core.data.map((c) => c.key);
-    const statuses: cstatus.Crude[] = [];
+    const statuses: status.Crude[] = [];
     // The reads bring no time, and a read of the clock brings no samples.
     const client = connect(core, {
       readLatest: async (keys, count, tr) =>
@@ -287,8 +288,10 @@ describe("StreamMultiChannelLog", () => {
       variant: "warning",
       name: core.data[0].name,
       message: "Dropped log samples with no time",
+      description:
+        "The times of these samples did not arrive. Check that what writes to this " +
+        "channel also writes their times.",
     });
-    expect(statuses[0].description).not.toContain(String(a));
     expect(entriesOf(log)).toEqual([]);
     expect(log.value().status.variant).toBe("success");
   });
@@ -310,7 +313,7 @@ describe("StreamMultiChannelLog", () => {
     const core = createCore({ start: NOW });
     const [a] = core.data.map((c) => c.key);
     const log = open(core, connect(core), { channels: [a] });
-    const notified: cstatus.Variant[] = [];
+    const notified: status.Variant[] = [];
     log.onChange(() => notified.push(log.value().status.variant));
     expect(log.value().status.variant).toBe("loading");
     await expect.poll(() => notified.at(-1), POLL).toBe("success");
@@ -370,7 +373,7 @@ describe("StreamMultiChannelLog", () => {
         .toMatchObject({
           variant: "error",
           message: "Failed to read channel data",
-          description: "history unavailable",
+          description: "History unavailable",
         });
       await expect.poll(() => core.streams(a), POLL).toBe(true);
       core.advance(TimeSpan.seconds(1));
@@ -1190,7 +1193,7 @@ describe("StreamMultiChannelLog", () => {
     it("should not be exhausted while stored samples wait for their times", async () => {
       const core = createCore();
       const [a] = core.data.map((c) => c.key);
-      const statuses: cstatus.Crude[] = [];
+      const statuses: status.Crude[] = [];
       let calls = 0;
       // The reads bring no time, and a read of the clock brings no samples, so the
       // samples wait for one until the log drops them.
@@ -1590,7 +1593,7 @@ describe("StreamMultiChannelLog", () => {
     it("should report loading while it reads a failed page again", async () => {
       const core = deep();
       const [a] = core.data.map((c) => c.key);
-      const statuses: cstatus.Crude[] = [];
+      const statuses: status.Crude[] = [];
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
           if (keys.includes(a) && tr.end.valueOf() !== TimeStamp.MAX.valueOf())
@@ -1630,7 +1633,7 @@ describe("StreamMultiChannelLog", () => {
           return await core.readLatestTimed(keys, count, tr);
         },
       });
-      const statuses: cstatus.Crude[] = [];
+      const statuses: status.Crude[] = [];
       const log = open(
         core,
         client,
@@ -1644,7 +1647,7 @@ describe("StreamMultiChannelLog", () => {
       await expect.poll(() => statuses.length, POLL).toBe(1);
       expect(statuses[0]).toMatchObject({
         variant: "error",
-        description: "page unavailable",
+        description: "Page unavailable",
       });
       failed = false;
       await page(log, STORED);
@@ -1700,7 +1703,7 @@ describe("StreamMultiChannelLog", () => {
 
   it("should post the error of a channel it cannot retrieve", async () => {
     const core = createCore();
-    const statuses: cstatus.Crude[] = [];
+    const statuses: status.Crude[] = [];
     const client = connect(core);
     vi.spyOn(client.channels, "retrieve").mockRejectedValue(
       new AccessDeniedError("no access to the channel"),
@@ -1716,14 +1719,14 @@ describe("StreamMultiChannelLog", () => {
     expect(statuses[0]).toMatchObject({
       variant: "error",
       message: "Failed to read channel data",
-      description: "You do not have permission to do that. no access to the channel",
+      description: "You do not have permission to do that. No access to the channel",
     });
   });
 
   it("should show the channels beside a deleted one and post nothing", async () => {
     const core = createCore();
     const [a] = core.data.map((c) => c.key);
-    const statuses: cstatus.Crude[] = [];
+    const statuses: status.Crude[] = [];
     const client = connect(core);
     const retrieve = vi.spyOn(client.channels, "retrieve");
     const log = open(
@@ -1742,7 +1745,7 @@ describe("StreamMultiChannelLog", () => {
   it("should drop a channel deleted while it streams and go on with the others", async () => {
     const core = createCore();
     const [a, b] = core.data.map((c) => c.key);
-    const statuses: cstatus.Crude[] = [];
+    const statuses: status.Crude[] = [];
     const log = open(
       core,
       connect(core),
@@ -1795,7 +1798,7 @@ describe("StreamMultiChannelLog", () => {
   });
 
   it("should report a disconnected status once instead of throwing", () => {
-    const statuses: cstatus.Crude[] = [];
+    const statuses: status.Crude[] = [];
     const log = open(
       createCore(),
       null,
@@ -1808,23 +1811,6 @@ describe("StreamMultiChannelLog", () => {
   });
 });
 
-// Returns a new index, and a new data channel on it.
-const createPair = async (
-  client: Synnax,
-): Promise<Record<"index" | "data", channel.Channel>> => {
-  const index = await client.channels.create({
-    name: id.create(),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    name: id.create(),
-    dataType: DataType.FLOAT64,
-    index: index.key,
-  });
-  return { index, data };
-};
-
 describe("StreamMultiChannelLog with a Core", () => {
   const admin = createTestClient();
   const closers: Array<() => Promise<void> | void> = [];
@@ -1836,7 +1822,12 @@ describe("StreamMultiChannelLog with a Core", () => {
     const feed = c.openFeed();
     closers.push(async () => await feed.close());
     const log = new StreamMultiChannelLog(
-      { feed, channels: c.channels, now: () => TimeStamp.now() },
+      {
+        feed,
+        channels: c.channels,
+        timesWithData: async (tr, key) => await c.timesWithData(tr, key),
+        now: () => TimeStamp.now(),
+      },
       { channels: keys },
     );
     closers.push(() => log.cleanup());
@@ -1844,12 +1835,12 @@ describe("StreamMultiChannelLog with a Core", () => {
     return log;
   };
 
-  it("should show the history of a stored channel with no index", async () => {
+  it("should show the history of a stored channel", async () => {
     const data = await admin.channels.create({
       name: id.create(),
       dataType: DataType.FLOAT64,
     });
-    expect([data.index, data.virtual]).toEqual([0, false]);
+    expect(data.virtual).toBe(false);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const time = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
     await admin.write(start, { time, [data.key]: [1, 2, 3] });
@@ -1865,24 +1856,21 @@ describe("StreamMultiChannelLog with a Core", () => {
   });
 
   it("should show each output of a two-clock calculation once as it goes on, with its time", async () => {
-    const [a, b] = await Promise.all([createPair(admin), createPair(admin)]);
-    const output = await newCalculatedChannel(
-      admin,
-      `return ${a.data.name} + ${b.data.name}`,
-    );
+    const [a, b] = await Promise.all([
+      newStoredChannel(admin),
+      newStoredChannel(admin),
+    ]);
+    const output = await newCalculatedChannel(admin, `return ${a.name} + ${b.name}`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(100));
-    const writer = await admin.openWriter(
-      [a, b].flatMap(({ index, data }) => [index.key, data.key]),
-    );
+    const writer = await admin.openWriter([a.key, b.key]);
     closers.push(async () => await writer.close());
     const write = async (from: number, to: number): Promise<void> => {
       const samples = Array.from({ length: to - from }, (_, i) => from + i);
       const stamps = samples.map((i) => start.add(TimeSpan.milliseconds(100 * i)));
       await writer.write({
-        [a.index.key]: stamps,
-        [a.data.key]: samples,
-        [b.index.key]: stamps,
-        [b.data.key]: samples,
+        time: stamps,
+        [a.key]: samples,
+        [b.key]: samples,
       });
     };
     await write(0, 400);
@@ -1908,19 +1896,18 @@ describe("StreamMultiChannelLog with a Core", () => {
   });
 
   it("should show each output of a two-clock calculation once across older pages", async () => {
-    const [a, b] = await Promise.all([createPair(admin), createPair(admin)]);
-    const output = await newCalculatedChannel(
-      admin,
-      `return ${a.data.name} + ${b.data.name}`,
-    );
+    const [a, b] = await Promise.all([
+      newStoredChannel(admin),
+      newStoredChannel(admin),
+    ]);
+    const output = await newCalculatedChannel(admin, `return ${a.name} + ${b.name}`);
     const samples = Array.from({ length: PAGE + 1_500 }, (_, i) => i);
     const start = TimeStamp.now().sub(TimeSpan.seconds(2 * samples.length));
     const stamps = samples.map((i) => start.add(TimeSpan.seconds(i)));
     await admin.write(start, {
-      [a.index.key]: stamps,
-      [a.data.key]: samples,
-      [b.index.key]: stamps,
-      [b.data.key]: samples,
+      time: stamps,
+      [a.key]: samples,
+      [b.key]: samples,
     });
     const log = open(admin, [output.key]);
     const poll = { timeout: 15_000, interval: 20 };
@@ -1938,24 +1925,14 @@ describe("StreamMultiChannelLog with a Core", () => {
   }, 40_000);
 
   it("should show the history of a calculated channel to a reader that cannot read its calculation", async () => {
-    const time = await admin.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await admin.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT64,
-      index: time.key,
-    });
+    const data = await newStoredChannel(admin);
     const output = await newCalculatedChannel(admin, `return ${data.name} * 2`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
-    await admin.write(start, { [time.key]: stamps, [data.key]: [1, 2, 3] });
+    await admin.write(start, { time: stamps, [data.key]: [1, 2, 3] });
     const reader = await createTestClientWithPolicy(admin, {
       name: id.create(),
       objects: [
-        channel.resourceID(time.key),
         channel.resourceID(data.key),
         channel.resourceID(output.key),
         framer.TYPE_RESOURCE_ID,

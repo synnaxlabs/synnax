@@ -6,7 +6,7 @@ description: "Channel properties, data types, name rules, and error messages."
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Field } from "@/components/field";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 This page lists the properties of a [channel](/reference/channels) and of a calculation,
@@ -33,7 +33,8 @@ return.
   Free text that says what the channel holds, at most 1,024 characters. A channel search
   also finds the channel by the words of its description, but a match in the name ranks
   first. You can set the description when you create the channel. To change it later in
-  the Console, right-click the channel and select **Edit channel**.
+  the Console, right-click the channel, select **Open**, and click the text below the
+  name.
 </Field.Item>
 
 <Field.Item
@@ -46,27 +47,31 @@ return.
   The type of each sample. In TypeScript, `Channel.dataType` is a `DataType`. You can
   pass a [type name](#data-types) at creation. When you [change the
   type](/reference/channels#can-i-change-the-data-type-of-a-channel), stored samples
-  keep their type. An index always has type `timestamp`. In Python, `is_index=True` sets
-  it for you. You cannot set the type of a calculated channel directly. Synnax infers it
-  from the expression. A derivative gives `float64`.
+  keep their type. You cannot set the type of a calculated channel directly. Synnax
+  infers it from the expression. A derivative gives `float64`.
+</Field.Item>
+
+<Field.Item label="Unit" field="unit" type="string" default='""' changeable>
+  The unit of new samples, such as `psi`. Empty means no unit. Synnax stores the usual
+  symbol of a unit that it knows, so `degC` becomes `°C`. It keeps other text as you
+  typed it, in one line of at most 128 characters. You can [set or correct
+  it](/reference/channels#can-i-change-the-unit-of-a-channel) later.
+</Field.Item>
+
+<Field.Item label="Units" field="units" type="object" changeable={false}>
+  Each unit that the channel has had, by its key. Key `0` is for the samples from before
+  the channel had a unit. Samples whose unit a repair of the Core's data lost have key
+  `65535`, which is never in this list.
 </Field.Item>
 
 <Field.Item
-  label="Is index"
-  field={{ py: "is_index", ts: "isIndex" }}
-  type="boolean"
-  default="false"
+  label="Unit key"
+  field={{ py: "unit_key", ts: "unitKey" }}
+  type="number"
+  default="0"
   changeable={false}
 >
-  `true` for an [index channel](/reference/channels#index-channels).
-</Field.Item>
-
-<Field.Item label="Index" field="index" type="number" changeable={false}>
-  The key of the index channel that holds the timestamps of this channel. The index must
-  exist before you create the data channel. Leave it unset for a data channel that keeps
-  its own timestamps, and for index and virtual channels. A calculated channel has no
-  index. Its samples have the timestamps of its [primary
-  input](/reference/channels/calculated#primary-input).
+  The key in `units` of the unit of new samples.
 </Field.Item>
 
 <Field.Item
@@ -195,22 +200,23 @@ the values of one calculated channel.
 | `string`    | Variable | `str`    | UTF-8 text.                                                         |
 | `json`      | Variable | `str`    | A JSON value.                                                       |
 | `bytes`     | Variable | None     | Raw bytes. Arc automations and calculated channels cannot use them. |
-| `video`     | Variable | None     | One H.264 or H.265 video frame. Only for virtual channels.          |
+| `video`     | Variable | None     | One H.264 or H.265 video frame.                                     |
 
-All data types can be virtual, and all but `video` can be stored. Only `timestamp` can
-be the data type of an index channel.
+A channel of any data type can store its samples or be virtual.
 
 <Divider.Divider x />
 
 ## Name rules
 
 - A name can hold any visible text, such as `PT-01` or `Tank pressure`.
-- A name cannot hold a `.`, which separates the groups of a channel path.
+- A name cannot hold a `.`, which separates the folders of a channel path.
 - A name cannot hold an invisible character, such as a tab, a line break, or a
   zero-width space.
-- Each name is unique in its group. Two channels in different groups can have the same
+- Each name is unique in its folder. Two channels in different folders can have the same
   name. Names are case-sensitive, so `tank_pressure` and `Tank_pressure` are two
   different names.
+- A name at the top level of a project cannot be at the top level of Global. Two
+  projects can have the same name at their top levels.
 
 The Core stores each name in Unicode Normalization Form C (NFC), so two names that
 differ only in their Unicode form are the same name.
@@ -241,7 +247,24 @@ such as `next`. For example, `'PT-01'`.
     one group.
   </Problem.Cause>
   <Problem.Fix>
-    Select a different name, or put the channel or the group in another group.
+    Select a different name, or put the channel or the folder in another folder.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "a channel named <name> already exists in Global",
+    "a channel named <name> already exists in the project <project>",
+    "a group named <name> already exists in Global",
+    "a group named <name> already exists in the project <project>",
+  ]}
+>
+  <Problem.Cause>
+    A project and Global cannot have the same name at their top levels. The error says
+    which one has the name.
+  </Problem.Cause>
+  <Problem.Fix>
+    Select a different name, or put the channel or the folder in another folder.
   </Problem.Fix>
 </Problem.Item>
 
@@ -249,42 +272,42 @@ such as `next`. For example, `'PT-01'`.
   message={"'<name>' must hold a visible character, and no '.' or invisible character"}
 >
   <Problem.Cause>
-    You created or renamed a channel or a group, and its name does not follow the [name
+    You created or renamed a channel or a folder, and its name does not follow the [name
     rules](#name-rules). The name is only spaces, or holds a `.`, an invisible character
     such as a tab or a zero-width space, or text that is not valid UTF-8.
   </Problem.Cause>
   <Problem.Fix>
-    Give the channel or the group a name without these characters.
+    Give the channel or the folder a name without these characters.
   </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>
 
-### Indexes
+### Units
 
 <Problem.List>
 
-<Problem.Item
-  message={["virtual channel cannot be indexed", "virtual channel cannot be an index"]}
->
+<Problem.Item message={"channel <name> already has the unit <unit>"}>
   <Problem.Cause>
-    You set an index on a virtual channel or marked it as an index.
+    A `set_unit` action gives a first unit to the new samples of a channel. This channel
+    has a unit.
   </Problem.Cause>
   <Problem.Fix>
-    Leave the index unset and clear the index flag. A calculated channel has no index.
+    If the unit is wrong, [correct
+    it](/reference/channels#can-i-change-the-unit-of-a-channel). To write samples in
+    another unit, name it in the [writer](/reference/client/write-data#writer-options).
   </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"index: channel <key> does not exist"}>
-  <Problem.Cause>The index does not exist.</Problem.Cause>
-  <Problem.Fix>Create the index channel first.</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={'index: channel "<name>": not an index'}>
+<Problem.Item message={'cannot change the unit while "<name>" has the channel open'}>
   <Problem.Cause>
-    The index setting points to a channel that is not an index channel.
+    A task or a script writes to the channel. Synnax would store its next samples with
+    no unit.
   </Problem.Cause>
-  <Problem.Fix>Set the index to an index channel.</Problem.Fix>
+  <Problem.Fix>
+    Stop the task or the script, set the unit, and start it again. If the stored samples
+    are in the unit too, label them instead, which works while a task writes.
+  </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>
@@ -298,7 +321,7 @@ such as `next`. For example, `'PT-01'`.
   <Problem.Fix>Correct the name, or create the channel.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<path> does not exist"}>
+<Problem.Item message={"channel <path> does not exist"}>
   <Problem.Cause>An expression uses a channel path that does not exist.</Problem.Cause>
   <Problem.Fix>Correct the path, or create the channel.</Problem.Fix>
 </Problem.Item>
@@ -308,14 +331,6 @@ such as `next`. For example, `'PT-01'`.
 ### Delete
 
 <Problem.List>
-
-<Problem.Item
-  id="index-in-use"
-  message={"cannot delete channel <index> because channel <data> uses it as its index"}
->
-  <Problem.Cause>Data channels use this index.</Problem.Cause>
-  <Problem.Fix>Delete them first, or in the same call.</Problem.Fix>
-</Problem.Item>
 
 <Problem.Item
   id="task-uses-channel"
@@ -328,8 +343,10 @@ such as `next`. For example, `'PT-01'`.
 </Problem.Item>
 
 <Problem.Item message={"there are <n> unclosed writers/iterators accessing it"}>
-  <Problem.Cause>A task or a script has the channel open.</Problem.Cause>
-  <Problem.Fix>Stop the task or the script, then delete the channel.</Problem.Fix>
+  <Problem.Cause>A task or a script writes to the channel.</Problem.Cause>
+  <Problem.Fix>
+    Stop the task or the script that writes to the channel, then delete the channel.
+  </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>

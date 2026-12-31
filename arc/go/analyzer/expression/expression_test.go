@@ -1090,7 +1090,7 @@ var _ = Describe("Expressions", func() {
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
-				Expect(fn.Channels.Read).ToNot(BeEmpty())
+				Expect(fn.Channels.Read).To(ConsistOf("ch"))
 			},
 		)
 
@@ -1629,6 +1629,25 @@ var _ = Describe("Expressions", func() {
 					y := x^0
 				}
 			`),
+			Entry("dimensioned base with variable exponent", `
+				func testFunc() {
+					x f64 m := 5m
+					n i32 := 2
+					y := x^n
+				}
+			`),
+			Entry("dimensioned base with float literal exponent", `
+				func testFunc() {
+					x f64 m := 5m
+					y := x^2.0
+				}
+			`),
+			Entry("dimensioned base with chained power exponent", `
+				func testFunc() {
+					x f64 m := 5m
+					y := x^2^2
+				}
+			`),
 			Entry("dimensionless base with any exponent", `
 				func testFunc() {
 					x f64 := 5.0
@@ -1666,13 +1685,6 @@ var _ = Describe("Expressions", func() {
 			func(ctx SpecContext, code, expectedErrSubstring string) {
 				expectFailure(ctx, code, nil, expectedErrSubstring)
 			},
-			Entry("dimensioned base with variable exponent", `
-				func testFunc() {
-					x f64 m := 5m
-					n i32 := 2
-					y := x^n
-				}
-			`, "literal integer exponent"),
 			Entry("dimensioned exponent", `
 				func testFunc() {
 					x f64 := 5.0
@@ -1680,24 +1692,12 @@ var _ = Describe("Expressions", func() {
 					y := x^n
 				}
 			`, "dimensionless"),
-			Entry("dimensioned base with float literal exponent", `
-				func testFunc() {
-					x f64 m := 5m
-					y := x^2.0
-				}
-			`, "literal integer exponent"),
 			Entry("dimensioned base with unit-suffixed literal exponent", `
 				func testFunc() {
 					x f64 m := 5m
 					y := x^2s
 				}
 			`, "dimensionless"),
-			Entry("dimensioned base with chained power exponent", `
-				func testFunc() {
-					x f64 m := 5m
-					y := x^2^2
-				}
-			`, "literal integer exponent"),
 		)
 	})
 
@@ -2346,26 +2346,6 @@ var _ = Describe("Expressions", func() {
 			},
 		)
 
-		It(
-			"Should reject dimensioned base with variable exponent",
-			func(specCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
-				func testFunc() {
-					x f64 m := 5m
-					n i32 := 2
-					y := x^n
-				}
-			`))
-				ctx := context.NewRoot(specCtx, ast, NewRoot(nil))
-				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-				Expect(*ctx.Diagnostics).To(HaveLen(1))
-				Expect(
-					(*ctx.Diagnostics)[0].Message,
-				).To(ContainSubstring("literal integer exponent"))
-			},
-		)
-
 		It("Should reject dimensioned exponent", func(specCtx SpecContext) {
 			ast := MustSucceed(parser.Parse(`
 				func testFunc() {
@@ -2380,25 +2360,6 @@ var _ = Describe("Expressions", func() {
 			Expect(*ctx.Diagnostics).To(HaveLen(1))
 			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("dimensionless"))
 		})
-
-		It(
-			"Should reject dimensioned base with float literal exponent",
-			func(specCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`
-				func testFunc() {
-					x f64 m := 5m
-					y := x^2.0
-				}
-			`))
-				ctx := context.NewRoot(specCtx, ast, NewRoot(nil))
-				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-				Expect(*ctx.Diagnostics).To(HaveLen(1))
-				Expect(
-					(*ctx.Diagnostics)[0].Message,
-				).To(ContainSubstring("literal integer exponent"))
-			},
-		)
 
 		It(
 			"Should reject dimensioned base with unit-suffixed literal exponent",
@@ -2685,7 +2646,7 @@ var _ = Describe("TruthyCondition", func() {
 	DescribeTable("Should warn with the bool to write as the fix",
 		func(condition string, t types.Type, fix string) {
 			expr := MustSucceed(parser.ParseExpression(condition))
-			d := MustBeOk(expression.TruthyCondition(expr, expr, t))
+			d := MustBeOK(expression.TruthyCondition(expr, expr, t))
 			Expect(d.Code).To(Equal(codes.TruthyCondition.Code))
 			Expect(d.Severity).To(Equal(protocol.DiagnosticSeverityWarning))
 			Expect(d.Message).To(Equal(
@@ -2714,7 +2675,7 @@ var _ = Describe("TruthyCondition", func() {
 
 	It("Should compare a condition that is not an expression with zero", func() {
 		condition := MustSucceed(parser.ParseExpression("gate"))
-		d := MustBeOk(expression.TruthyCondition(condition, nil, types.U8()))
+		d := MustBeOK(expression.TruthyCondition(condition, nil, types.U8()))
 		Expect(d.Fixes).To(HaveLen(1))
 		Expect(d.Fixes[0].Edits[0].NewText).To(Equal("gate != 0"))
 	})

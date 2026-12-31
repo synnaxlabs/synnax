@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/validate"
 	"uuid"
@@ -96,8 +97,10 @@ type Where struct {
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
-	// Directories matches the Arcs in any of the given directories.
-	Directories []uuid.UUID `json:"directories,omitzero" msgpack:"directories,omitempty"`
+	// Folders matches the Arcs in any of the given folders.
+	Folders []uuid.UUID `json:"folders,omitzero" msgpack:"folders,omitempty"`
+	// Projects matches the Arcs in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }
 
 // Calculation is a calculated channel that an automation reads, compiled to a module.
@@ -111,6 +114,9 @@ type Calculation struct {
 	Primary channel.Key `json:"primary" msgpack:"primary"`
 	// Program is the compiled module that computes the channel.
 	Program program.Program `json:"program" msgpack:"program"`
+	// ProgramUnits is the unit that program reads and writes each of its channels in,
+	// as program_units of an automation.
+	ProgramUnits []channel.UnitUse `json:"program_units" msgpack:"program_units"`
 	// Cumulative is true when a value of the channel depends on every sample since the
 	// calculation started, so a read of stored samples cannot give a live value.
 	Cumulative bool `json:"cumulative" msgpack:"cumulative"`

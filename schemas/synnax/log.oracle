@@ -11,7 +11,9 @@ import "schemas/synnax/channel"
 import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
+import "schemas/synnax/text"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/notation"
 import "schemas/x/patch"
 import "schemas/x/telem"
@@ -73,8 +75,16 @@ Log struct {
         @doc value "is the unique identifier for this log."
         @key
     }
+    handle               handle.Handle = "" {
+        @doc value     """
+            names the log in files, links, and scripts. It is unique in its folder.
+        """
+        @index sibling group project
+        @search
+    }
     name                 string         {
         @doc value         "is a human-readable name for the log."
+        @index sibling     group project
         @index sorted
         @search
         @validate required
@@ -82,9 +92,21 @@ Log struct {
     channels             ChannelEntry[] = [] {
         @doc value "are the channels displayed in this log."
     }
-    timestamp_precision  uint8 = 0 {
+    timestamp_precision  uint8 = 3 {
         @doc value    "is the precision of displayed timestamps (0-9)."
         @validate max 9
+    }
+    text_style           text.Ref = {
+        type = "named",
+        key = "53b88f4a-efdf-4134-8473-fe70bbf77182"
+    } {
+        @doc value "is the size and weight of every line of the log."
+    }
+    text_color           color.Ref?     {
+        @doc value """
+            is the color of the text, a named color or a fixed color. Absent uses the
+            color of the text style, or else the text color of the theme.
+        """
     }
     channel_names_hidden bool = false {
         @doc value "is true when channel names are hidden."
@@ -105,6 +127,7 @@ Log struct {
         @doc value     "is the project that holds the log."
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {
@@ -219,6 +242,21 @@ Log struct {
         """
     }
 
+    action SetTextStyle {
+        text_style text.Ref
+
+        @doc value "sets the size and weight of every line of the log."
+    }
+
+    action SetTextColor {
+        text_color color.Ref?
+
+        @doc value """
+            sets the color of the text to a named or a fixed color. Null gives the text
+            the color of its text style, or else the text color of the theme.
+        """
+    }
+
     action SetTimestampPrecision {
         timestamp_precision uint8
 
@@ -276,6 +314,7 @@ Log struct {
 
 Where filter Log {
     key
+    handle
     groups   group.Key[]   {
         @doc value "matches the logs in any of the given groups."
     }

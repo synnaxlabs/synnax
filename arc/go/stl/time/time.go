@@ -13,7 +13,6 @@ package time
 
 import (
 	"context"
-	"strings"
 	stdtime "time"
 
 	acodes "github.com/synnaxlabs/arc/analyzer/codes"
@@ -165,24 +164,8 @@ func OfSymbol() *symbol.Symbol {
 				{Name: ir.DefaultOutputParam, Type: types.TimeStamp()},
 			},
 		}),
-		Trigger:          symbol.TriggerOnly,
-		Doc:              ofDoc,
-		AnalyzeArguments: nameChannelMismatch,
-	}
-}
-
-// nameChannelMismatch rewords the type mismatch of an argument that is not a channel,
-// which names the channel type of any value as "chan unknown", to "a channel".
-func nameChannelMismatch(diags *diagnostics.Diagnostics, args []symbol.Argument) {
-	for _, arg := range args {
-		if arg.AST == nil {
-			continue
-		}
-		for _, i := range diags.AtLocation(diagnostics.TokenStart(arg.AST.GetStart())) {
-			if d := &(*diags)[i]; d.Code == acodes.TypeMismatch.Code {
-				d.Message = strings.Replace(d.Message, "chan unknown", "a channel", 1)
-			}
-		}
+		Trigger: symbol.TriggerOnly,
+		Doc:     ofDoc,
 	}
 }
 
@@ -233,7 +216,7 @@ func rejectNonPositiveSpan(param string) symbol.ArgumentsHook {
 			default:
 				continue
 			}
-			if parser.IsNegatedLiteral(arg.Expr) {
+			if _, negated := parser.SoleOperand(arg.Expr); negated {
 				span = -span
 			}
 			if span <= 0 {
@@ -548,5 +531,3 @@ func (n *now) Next(ctx node.Context) {
 	outputTime.SetValueAt(0, ts)
 	n.Emit(ctx, 0)
 }
-
-func (n *now) Reset(ctx node.Context) { n.State.Reset(ctx) }

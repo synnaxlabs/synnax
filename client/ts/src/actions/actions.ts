@@ -16,11 +16,13 @@ import * as z from "zod";
  * action sequence the undo stack should replay to revert the handler's effect.
  * `targets` is the set of document keys the handler touched, used by consumers
  * to invalidate undoables targeting overlapping resources when a remote
- * session emits a competing action.
+ * session emits a competing action. `touches` names targets that the action
+ * invalidates for other undoables, but that do not invalidate its own undoable.
  */
 export interface HandlerResult<A> {
   inverse: A[];
   targets: readonly string[];
+  touches?: readonly string[];
 }
 
 /**
@@ -32,13 +34,24 @@ export const NO_OP_RESULT: HandlerResult<never> = { inverse: [], targets: [] };
 
 /**
  * Result returned by a reduceAll application: the new state, the inverse
- * sequence that reverts the whole batch, and the union of all targets touched.
+ * sequence that reverts the whole batch, and the unions of all targets and touches.
  */
 export interface ReduceAllResult<S, A> {
   next: S;
   inverse: A[];
   targets: readonly string[];
+  touches: readonly string[];
 }
+
+/** Converts an action into the form that the Core stores, against a doc. */
+export type Encode<S, A> = (state: S, action: A) => A;
+
+/** Applies a batch of actions to a doc. */
+export type ReduceAll<S, A> = (
+  state: S,
+  actions: A[],
+  encode?: Encode<S, A>,
+) => ReduceAllResult<S, A>;
 
 /**
  * Returns a plain-object snapshot of an Immer draft so the result is safe to embed in
@@ -50,13 +63,9 @@ export interface ReduceAllResult<S, A> {
 export const snapshotDraft = <T>(v: T): T => (isDraft(v) ? current(v as Draft<T>) : v);
 
 // The slot that holds one part of a path in a node: a field of an object, or the index
-// of the list entry with that key. A string entry is its own key.
+// of the list entry with that key.
 const slotOf = (node: record.Unknown, part: string): string | number =>
-  Array.isArray(node)
-    ? node.findIndex(
-        (e: unknown) => e === part || (narrow.isObject(e) && e.key === part),
-      )
-    : part;
+  Array.isArray(node) ? record.indexOfKey(node, part) : part;
 
 // Parses value through schema. On a failure, each field of an object or list parses on
 // its own, and a field that fails stays as it is: a form holds an invalid value in the
@@ -208,13 +217,42 @@ export const replace = <S extends record.Keyed<record.Key>>(
 
 const PATH_TYPES: ReadonlySet<string> = new Set(["set", "remove", "insert", "move"]);
 
+/** @returns whether the action sets, removes, inserts, or moves a value at a path. */
+export const isPathAction = (action: unknown): action is patch.Action =>
+  narrow.isObject(action) && PATH_TYPES.has(String(action.type));
+
+/**
+ * Drops each action that the next one on the same part of the doc replaces, so the list
+ * does the same to a doc with fewer actions.
+ * @param partOf - Names the part of the doc that an action changes. An action with no
+ * part stays.
+ * @param replaces - Whether next leaves nothing of what action does to their part.
+ */
+export const compact = <A>(
+  actions: A[],
+  partOf: (action: A) => string | undefined,
+  replaces: (next: A, action: A) => boolean,
+): A[] => {
+  const nextOn = new Map<string, A>();
+  const kept: A[] = [];
+  for (const action of actions.toReversed()) {
+    const part = partOf(action);
+    if (part != null) {
+      const next = nextOn.get(part);
+      if (next != null && replaces(next, action)) continue;
+      nextOn.set(part, action);
+    }
+    kept.push(action);
+  }
+  return kept.reverse();
+};
+
 /**
  * @returns whether the action is a path action that changes one of the top-level
  * fields, named by wire name.
  */
 export const changesField = (action: { type: string }, fields: readonly string[]) =>
-  PATH_TYPES.has(action.type) &&
-  fields.includes(patch.pathOf(action as patch.Action)[0]);
+  isPathAction(action) && fields.includes(patch.pathOf(action)[0]);
 
 /**
  * Lists a set of each field that differs between base and next. Each set holds the
@@ -248,42 +286,84 @@ export const createPathHandlers = <D, A>(
   move: (state: D, move: patch.Move) => apply(state, { type: "move", move }),
 });
 
+/**
+ * createFieldHandlers builds the path handlers of a document whose top-level fields are
+ * each editable. Each action passes through {@link applyField} with the document.
+ */
+export const createFieldHandlers = (document: z.ZodObject) =>
+  createPathHandlers((state: object, action: patch.Action) =>
+    applyField(state, action, document),
+  );
+
 // Returns a copy of the plain objects and arrays in value. Other objects, such as a
 // TimeStamp, are shared.
 const copyPlain = <T>(value: T): T => {
   if (typeof value !== "object" || value === null) return value;
   if (!Array.isArray(value) && !narrow.isPlainObject(value)) return value;
-  const out: T & object = Array.isArray(value)
-    ? Object.assign([], value)
-    : { ...value };
-  for (const [key, child] of Object.entries(value))
-    Reflect.set(out, key, copyPlain(child));
-  return out;
+  if (Array.isArray(value)) return value.map((child) => copyPlain(child)) as T;
+  // The spread makes each field, "__proto__" too, so the writes below only replace.
+  const out: Record<string, unknown> = { ...value };
+  for (const key in out) {
+    const child = out[key];
+    if (typeof child === "object" && child !== null) out[key] = copyPlain(child);
+  }
+  return out as T;
 };
 
 /**
  * createReduceAll lifts a per-variant `reduceOne` switch into a batched
  * reducer. The returned function applies each action against an Immer draft of
  * `state` in order, accumulates the inverses in reverse application order so a
- * single undo replays them correctly, and unions the touched targets. The caller's
- * actions stay unchanged.
+ * single undo replays them correctly, and unions the targets and the touches. The
+ * caller's actions stay unchanged. Given an encode, the reducer applies what it returns
+ * for each action and the doc that the actions before it make.
  */
 export const createReduceAll =
-  <S, A>(reduceOne: (draft: Draft<S>, action: A) => HandlerResult<A>) =>
-  (state: S, actions: A[]): ReduceAllResult<S, A> => {
-    const inverse: A[] = [];
+  <S, A>(
+    reduceOne: (draft: Draft<S>, action: A) => HandlerResult<A>,
+  ): ReduceAll<S, A> =>
+  (state, actions, encode = (_, action) => action) => {
+    const inverses: A[][] = [];
     const targetsSet = new Set<string>();
+    const touchesSet = new Set<string>();
     const next = produce(state, (draft) => {
       for (const action of actions) {
         // Immer does not draft an object that an action puts into the draft, so a later
         // action in the batch edits it in place. The copy keeps that edit off the
         // caller's action, which an earlier reduce can have frozen.
-        const result = reduceOne(draft, copyPlain(action));
-        if (result.inverse.length > 0) inverse.unshift(...result.inverse);
+        const result = reduceOne(draft, copyPlain(encode(draft as S, action)));
+        inverses.push(result.inverse);
         for (const t of result.targets) targetsSet.add(t);
+        for (const t of result.touches ?? []) touchesSet.add(t);
       }
     });
-    return { next, inverse, targets: Array.from(targetsSet) };
+    return {
+      next,
+      inverse: inverses.reverse().flat(),
+      targets: Array.from(targetsSet),
+      touches: Array.from(touchesSet),
+    };
+  };
+
+/**
+ * createEncodeAll lifts the encode of one action into the encode of a batch. A path
+ * action encodes against the doc that the actions before it make. One reduce makes that
+ * doc for the whole batch, so the cost does not grow with the square of its length.
+ */
+export const createEncodeAll =
+  <S, A>(reduceAll: ReduceAll<S, A>, encode: Encode<S, A>) =>
+  (state: S, actions: A[]): A[] => {
+    const encoded: A[] = [];
+    const last = actions.findLastIndex(isPathAction);
+    let doc = state;
+    if (last > 0)
+      doc = reduceAll(state, actions.slice(0, last), (before, action) => {
+        const result = encode(before, action);
+        encoded.push(result);
+        return result;
+      }).next;
+    const rest = actions.slice(encoded.length).map((action) => encode(doc, action));
+    return [...encoded, ...rest];
   };
 
 /**

@@ -1,0 +1,41 @@
+{
+  "auto_start": false,
+  "channels": [
+    {
+      "channel": 1048583,
+      "disabled": false,
+      "enum_values": [],
+      "json_type": "number",
+      "key": "a579afec-7609-471a-9ccb-5e47d5dd675c",
+      "time_format": "unix_ms"
+    },
+    {
+      "channel": 1048586,
+      "disabled": false,
+      "enum_values": [],
+      "json_type": "string",
+      "key": "0ac91288-fd96-47c6-a12a-6c36b3e5e34e",
+      "time_format": "iso8601"
+    },
+    {
+      "channel": 1048584,
+      "disabled": false,
+      "enum_values": [],
+      "json_type": "number",
+      "key": "898df181-681c-45de-9c4c-184c36325431"
+    }
+  ],
+  "device": "uses-kafka",
+  "name": "kafka sends an index",
+  "record": {
+    "channel_pointer": "/name",
+    "fields": [],
+    "time_format": "unix_ms",
+    "timestamp_pointer": "/at",
+    "value_pointer": "/value"
+  },
+  "record_key": "channel_name",
+  "topic": "uses",
+  "type": "kafka_write",
+  "version": 0
+}

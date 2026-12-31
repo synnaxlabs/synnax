@@ -24,7 +24,7 @@ import { Region } from "@/schematic/node/common/region";
 
 const RESOURCE_NAME = "schematic symbol";
 const PLURAL_RESOURCE_NAME = "schematic symbols";
-const GROUP_RESOURCE_NAME = "schematic symbol group";
+const GROUP_RESOURCE_NAME = "schematic symbol folder";
 
 export type RetrieveQuery = schematic.symbol.RetrieveSingleParams;
 
@@ -130,6 +130,7 @@ const named = (symbol: schematic.symbol.Symbol): schematic.symbol.Symbol => ({
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   initialValues: {
+    handle: "",
     name: "",
     data: {
       drawing: { type: "svg", markup: "" },

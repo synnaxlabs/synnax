@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource } from "@synnaxlabs/client";
+import type { project, resource } from "@synnaxlabs/client";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Access, type Flux } from "@synnaxlabs/pluto";
+import { Access, type Flux, Project } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
@@ -19,27 +19,29 @@ import { Export } from "@/platform/export";
 import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
+import { MoveToProject } from "@/platform/vis/MoveToProject";
+import { useMove } from "@/platform/vis/useMove";
 import { Session } from "@/session";
 
-export interface ContextMenuProps<K extends string, R extends record.KeyedNamed<K>> {
+/** A visualization, which belongs to a project. */
+type Visualization<K extends string> = record.KeyedNamed<K> & project.Member;
+
+export interface ContextMenuProps<K extends string, R extends Visualization<K>> {
   /** The keys of the visualizations the menu acts on. */
   keys: K[];
   /** Items the surface puts first, such as the actions of a search result. */
   primaryMenuItems?: ReactNode;
   /** Edits the name of the visualization. Without it, Rename is absent. */
   onRename?: (record: R) => void;
-  /** Items the surface adds after Rename, such as Group selection in a tree. */
+  /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and export items. */
   extraMenuItems?: ReactNode;
 }
 
-export interface CreateContextMenuParams<
-  K extends string,
-  R extends record.KeyedNamed<K>,
-> {
+export interface CreateContextMenuParams<K extends string, R extends Visualization<K>> {
   /** The resource type of the visualization. */
-  type: resource.Type;
+  type: Project.VisualizationType;
   /** What the visualization is called in the delete prompt, such as "Line plot". */
   typeName: string;
   /** The icon of the delete prompt. Defaults to the one named by `typeName`. */
@@ -53,7 +55,7 @@ export interface CreateContextMenuParams<
 }
 
 /** Creates the menu of a visualization type, wherever a visualization of it shows. */
-export const createContextMenu = <K extends string, R extends record.KeyedNamed<K>>({
+export const createContextMenu = <K extends string, R extends Visualization<K>>({
   type,
   typeName,
   icon,
@@ -79,6 +81,7 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
     const dispatch = Session.useDispatch();
     const handleLink = Core.useCopyLinkToClipboard();
     const handleExport = Export.useResource();
+    const move = useMove();
     const confirm = Modals.useConfirmDelete({ type: typeName, icon });
     const { update: handleDelete } = useDelete({
       beforeUpdate: async () => {
@@ -95,6 +98,12 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
         </Base.Menu>
       );
     const single = records.length === 1 ? records[0] : null;
+    const first = records[0].project;
+    const current = records.every((r) => r.project === first) ? first : undefined;
+    const handleMove = (to: project.Key) =>
+      move((client) =>
+        Project.VISUALIZATIONS[type](client).setProjectRequest(keys, to),
+      );
     return (
       <Base.Menu>
         {primaryMenuItems}
@@ -105,6 +114,7 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
               <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
             )}
             {editMenuItems}
+            <MoveToProject current={current} onMove={handleMove} />
           </>
         )}
         <Menu.Divider />

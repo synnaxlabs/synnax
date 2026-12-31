@@ -7,12 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query, type schematic } from "@synnaxlabs/client";
-
 import { Group } from "@/schematic/group";
-import { useSingleDispatch } from "@/schematic/queries";
-import { Scope } from "@/schematic/scope";
-import { Synnax } from "@/synnax";
+import { useEdit } from "@/schematic/queries";
 
 /** Lock sets the locks of the symbols and groups of a schematic, each as one step. */
 export interface Lock {
@@ -29,15 +25,7 @@ export interface Lock {
  * it runs, so the caller does not render again on each change of the schematic.
  */
 export const useLock = (): Lock => {
-  const key = Scope.use();
-  const client = Synnax.use();
-  const dispatch = useSingleDispatch();
-  const edit = (actionsOf: (s: schematic.Schematic) => schematic.Action[]) => {
-    const s = client?.schematics.watch({ key }).getCached();
-    if (!query.isLive(s)) return;
-    const actions = actionsOf(s);
-    if (actions.length > 0) dispatch(actions);
-  };
+  const edit = useEdit();
   return {
     set: (keys, locked) =>
       edit(({ nodes, edges }) =>

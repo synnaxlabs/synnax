@@ -10,7 +10,9 @@
 import base64
 import json
 import pathlib
+import re
 import uuid
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
@@ -19,7 +21,7 @@ import pytest
 from nptdms import TdmsChannel, TdmsFile, TdmsGroup, types
 
 import synnax as sy
-from tests.channel import create_indexed, create_stored
+from tests.channel import create_stored
 from tests.user import create_user_client
 from x.strings import random_name
 from x.telem import CrudeSeries, seconds_linspace
@@ -146,109 +148,77 @@ class TestReader:
         client.read(sy.TimeRange.MAX, [written.key, other.key])
         assert sent_untimed == [[]]
 
-    def test_read_by_key(self, written: sy.Channel, client: sy.Synnax) -> None:
-        """Should key the frame by channel key"""
-        data_ch = written
-        f = client.read(sy.TimeRange.MAX, [data_ch.key])
-        assert f.channels == [data_ch.key]
-        assert np.array_equal(f[data_ch.key], np.arange(10, dtype=np.float64))
-        assert np.array_equal(f.time(data_ch.key), seconds_linspace(1, count=10))
-
-    def test_read_by_key_get_by_name(
-        self, written: sy.Channel, client: sy.Synnax
-    ) -> None:
-        """Should find a channel by name in a frame read by key"""
-        data_ch = written
-        f = client.read(sy.TimeRange.MAX, [data_ch.key])
-        assert data_ch.name in f
-        assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
-
-    @pytest.mark.parametrize("by_name", [True, False])
-    def test_read_to_df(
+    def test_read_channel_object_untimed(
         self,
         written: sy.Channel,
         client: sy.Synnax,
+        sent_untimed: list[list[int]],
+    ) -> None:
+        """Should send the key of a single channel object read as untimed"""
+        client.read(sy.TimeRange.MAX, written)
+        assert sent_untimed == [[written.key]]
+
+    @pytest.mark.parametrize("form", ["key", "name", "channel"])
+    def test_read_one_channel(
+        self, written: sy.Channel, client: sy.Synnax, form: str
+    ) -> None:
+        """Should return a MultiSeries for a single channel, key, or name"""
+        refs: dict[str, sy.channel.Key | str | sy.Channel] = {
+            "key": written.key,
+            "name": written.name,
+            "channel": written,
+        }
+        ref = refs[form]
+        series = client.read(sy.TimeRange.MAX, ref)
+        assert isinstance(series, sy.MultiSeries)
+        assert np.array_equal(series, np.arange(10, dtype=np.float64))
+
+    @pytest.mark.parametrize("form", [list, tuple])
+    @pytest.mark.parametrize("by_name", [False, True])
+    def test_read_channels(
+        self,
+        written: sy.Channel,
+        client: sy.Synnax,
+        form: type[list[Any]] | type[tuple[Any, ...]],
         by_name: bool,
     ) -> None:
-        """Should convert the frame to a DataFrame indexed by time"""
-        data_ch = written
-        fr = client.read(sy.TimeRange.MAX, [data_ch.name if by_name else data_ch.key])
-        df = fr.to_df()
-        assert list(df.columns) == [data_ch.name]
+        """Should return a Frame for a list or a tuple, keyed as the read names the
+        channel, that finds the channel and its time by key and by name"""
+        ref = written.name if by_name else written.key
+        frame = client.read(sy.TimeRange.MAX, form([ref]))
+        assert isinstance(frame, sy.Frame)
+        assert frame.channels == [ref]
+        stamps = seconds_linspace(1, count=10)
+        for lookup in (written.key, written.name):
+            assert lookup in frame
+            assert np.array_equal(frame[lookup], np.arange(10, dtype=np.float64))
+            assert list(frame.time(lookup)) == list(stamps)
+        df = frame.to_df()
+        assert list(df.columns) == [written.name]
         assert df.index.name == "time"
-        assert np.array_equal(df[data_ch.name], np.arange(10, dtype=np.float64))
-        stamps = np.array(seconds_linspace(1, count=10), dtype=np.int64)
-        times = pd.to_datetime(stamps, unit="ns", utc=True)
+        assert np.array_equal(df[written.name], np.arange(10, dtype=np.float64))
+        times = pd.to_datetime(np.array(stamps, dtype=np.int64), unit="ns", utc=True)
         assert list(df.index) == list(times)
 
-    def test_read_by_name(self, written: sy.Channel, client: sy.Synnax) -> None:
-        """Should key the frame by channel name"""
-        data_ch = written
-        f = client.read(sy.TimeRange.MAX, [data_ch.name])
-        assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
-
-    def test_read_keys_and_names(self, written: sy.Channel, client: sy.Synnax) -> None:
-        """Should read a list that mixes keys and names"""
-        data_ch = written
-        other = create_stored(client, sy.DataType.INT64)
-        other.write(1 * sy.TimeSpan.SECOND, [7], time=seconds_linspace(1, count=1))
-        f = client.read(sy.TimeRange.MAX, [other.key, data_ch.name])
-        assert isinstance(f, sy.Frame)
-        assert f.channels == [other.key, data_ch.name]
-        assert list(f[other.key]) == [7]
-        assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
-
-    def test_read_keys_and_names_tuple(
-        self, written: sy.Channel, client: sy.Synnax
+    @pytest.mark.parametrize("form", [list, tuple])
+    def test_read_keys_and_names(
+        self,
+        written: sy.Channel,
+        client: sy.Synnax,
+        form: type[list[Any]] | type[tuple[Any, ...]],
     ) -> None:
-        """Should read a tuple that mixes keys and names"""
-        data_ch = written
+        """Should read a list or a tuple that mixes keys and names"""
         other = create_stored(client, sy.DataType.INT64)
         other.write(1 * sy.TimeSpan.SECOND, [7], time=seconds_linspace(1, count=1))
-        f = client.read(sy.TimeRange.MAX, (other.key, data_ch.name))
+        f = client.read(sy.TimeRange.MAX, form([other.key, written.name]))
         assert isinstance(f, sy.Frame)
-        assert f.channels == [other.key, data_ch.name]
-
-    def test_read_single_key(self, written: sy.Channel, client: sy.Synnax) -> None:
-        """Should return a MultiSeries for a single key"""
-        data_ch = written
-        series = client.read(sy.TimeRange.MAX, data_ch.key)
-        assert isinstance(series, sy.MultiSeries)
-        assert np.array_equal(series, np.arange(10, dtype=np.float64))
-
-    def test_read_single_name(self, written: sy.Channel, client: sy.Synnax) -> None:
-        """Should return a MultiSeries for a single name"""
-        data_ch = written
-        series = client.read(sy.TimeRange.MAX, data_ch.name)
-        assert isinstance(series, sy.MultiSeries)
-        assert np.array_equal(series, np.arange(10, dtype=np.float64))
-
-    def test_read_one_key_list(self, written: sy.Channel, client: sy.Synnax) -> None:
-        """Should return a Frame for a list with one key"""
-        data_ch = written
-        f = client.read(sy.TimeRange.MAX, [data_ch.key])
-        assert isinstance(f, sy.Frame)
-        assert f.channels == [data_ch.key]
-        assert np.array_equal(f[data_ch.key], np.arange(10, dtype=np.float64))
-
-    def test_read_one_name_tuple(self, written: sy.Channel, client: sy.Synnax) -> None:
-        """Should return a Frame for a tuple with one name"""
-        data_ch = written
-        f = client.read(sy.TimeRange.MAX, (data_ch.name,))
-        assert isinstance(f, sy.Frame)
-        assert f.channels == [data_ch.name]
-        assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
-
-    def test_read_time_by_channel(self, written: sy.Channel, client: sy.Synnax) -> None:
-        """Should give the time of a data channel that the read names alone"""
-        data_ch = written
-        fr = client.read(sy.TimeRange.MAX, [data_ch.key])
-        assert list(fr.time(data_ch.key)) == list(seconds_linspace(1, count=10))
-        assert list(fr.time(data_ch.name)) == list(fr.time(data_ch.key))
+        assert f.channels == [other.key, written.name]
+        assert list(f[other.key]) == [7]
+        assert np.array_equal(f[written.name], np.arange(10, dtype=np.float64))
 
     def test_read_by_path_to_df(self, client: sy.Synnax) -> None:
-        """Should index the DataFrame of a read by path by time, and find each channel
-        of the frame by its key.
+        """Should index the DataFrame of a read by path by time, and find the channel
+        and its time by key and by bare name.
         """
         g = client.groups.create(f"test_{random_name()}", scope="channel")
         data_ch = client.channels.create(
@@ -261,27 +231,16 @@ class TestReader:
             w.write({"time": stamps, data_ch.key: [1.0, 2.0, 3.0]})
         path = f"{g.name}.{data_ch.name}"
         fr = client.read(sy.TimeRange.MAX, [path])
-        assert data_ch.key in fr
-        assert list(fr[data_ch.key]) == [1.0, 2.0, 3.0]
-        assert list(fr.time(data_ch.key)) == list(stamps)
+        for lookup in (data_ch.key, data_ch.name):
+            assert lookup in fr
+            assert list(fr[lookup]) == [1.0, 2.0, 3.0]
+            assert list(fr.time(lookup)) == list(stamps)
         df = fr.to_df()
         assert list(df.columns) == [path]
         assert df.index.name == "time"
         assert df[path].tolist() == [1.0, 2.0, 3.0]
         times = pd.to_datetime(np.array(stamps, dtype=np.int64), unit="ns", utc=True)
         assert list(df.index) == list(times)
-
-    def test_read_by_path_finds_a_channel_by_name(self, client: sy.Synnax) -> None:
-        """Should find a channel of a read by path by its bare name."""
-        g = client.groups.create(f"test_{random_name()}", scope="channel")
-        data_ch = client.channels.create(
-            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, group=g.key
-        )
-        _write(client, data_ch, [1.0, 2.0, 3.0])
-        fr = client.read(sy.TimeRange.MAX, [f"{g.name}.{data_ch.name}"])
-        assert data_ch.name in fr
-        assert list(fr[data_ch.name]) == [1.0, 2.0, 3.0]
-        assert list(fr.time(data_ch.name)) == list(fr.time(data_ch.key))
 
     def test_read_by_path_to_df_shared_name(self, client: sy.Synnax) -> None:
         """Should join on time the channels of two groups that share a name."""
@@ -355,34 +314,6 @@ class TestReader:
         df = fr.to_df()
         assert df[text.name].tolist() == [str(i) for i in range(10)]
         assert df.index.astype("int64").tolist() == [int(s) for s in stamps]
-
-    def test_read_limited_text_beside_its_index_to_df(self, client: sy.Synnax) -> None:
-        """Should number the values of a limited read that names an older index channel
-        beside text, because the limit reduces the index and not the text."""
-        idx, text = create_indexed(client, sy.DataType.STRING)
-        stamps = seconds_linspace(1, count=10)
-        text.write(stamps[0], [str(i) for i in range(10)], time=stamps)
-        fr = client.read(
-            sy.TimeRange.MAX,
-            [idx.key, text.key],
-            reduction=sy.LimitReduction(aggregation="decimate", point_limit=5),
-        )
-        df = fr.to_df()
-        assert isinstance(df.index, pd.RangeIndex)
-        assert df[text.name].tolist() == [str(i) for i in range(10)]
-        assert len(df[idx.name].dropna()) == 5
-
-    def test_read_requested_index_once(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should hold the index of an older channel once when the read names it."""
-        idx_ch, data_ch = indexed_pair
-        stamps = seconds_linspace(1, count=2)
-        data_ch.write(stamps[0], [1.0, 2.0], time=stamps)
-        f = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.key])
-        assert f.channels == [idx_ch.key, data_ch.key]
-        assert list(f[idx_ch.key]) == list(f.time(data_ch.key)) == list(stamps)
-        assert client.read(sy.TimeRange.MAX, [data_ch.key]).channels == [data_ch.key]
 
     def test_read_two_clocks_to_df(
         self, written: sy.Channel, client: sy.Synnax
@@ -479,7 +410,7 @@ class TestReader:
         assert lines[1] == "1000000000,0"
         assert len(lines) == 11
 
-    def test_read_time_ranges(self, written: sy.Channel, client: sy.Synnax) -> None:
+    def test_times_with_data(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should read the samples of several time ranges in time order"""
         data_ch = written
         s = client.read(
@@ -562,7 +493,7 @@ class TestReader:
             {"d": None},
         ]
         payloads = [b"", b"\x00", b"\xff\xfe", b"synnax", bytes(range(256))]
-        strings = ["", "a", "héllo wörld", "it's", "x" * 1000]
+        strings = ["", "a", "naïve café", "it's", "x" * 1000]
         text: dict[sy.DataType, tuple[sy.Series, list[str]]] = {
             sy.DataType.STRING: (
                 sy.Series(strings, data_type=sy.DataType.STRING),
@@ -785,51 +716,190 @@ class TestReader:
         assert [len(c) for c in channels] == [0, 0]
 
     def test_read_empty(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
-        """Should return no samples when the channel has no data in the range"""
-        data_ch = stored_channel
-        assert len(client.read(sy.TimeRange.MAX, data_ch.key)) == 0
+        """Should return no samples for a channel with no data in the range"""
+        key = stored_channel.key
+        assert len(client.read(sy.TimeRange.MAX, key)) == 0
+        assert len(client.read(sy.TimeRange.MAX, [key])[key]) == 0
 
-    def test_read_empty_list(
+
+def _write(
+    client: sy.Synnax, ch: sy.Channel, data: Sequence[float], *, first: int = 1
+) -> None:
+    """Writes data to ch, one second apart, from second first."""
+    stamps = seconds_linspace(first, count=len(data))
+    client.write(stamps[0], {"time": stamps, ch.key: list(data)})
+
+
+@pytest.mark.framer
+@pytest.mark.reader
+class TestReadLatest:
+    @pytest.mark.parametrize(
+        ("stored", "n", "want"),
+        [
+            (range(1, 11), 3, [8, 9, 10]),
+            (range(1, 11), 0, []),
+            (range(1, 11), -5, []),
+            (range(1, 6), 1_000_000, [1, 2, 3, 4, 5]),
+            ([42], 1, [42]),
+            ([], 5, []),
+        ],
+    )
+    def test_newest_samples(
+        self,
+        stored: Sequence[float],
+        n: int,
+        want: list[float],
+        stored_channel: sy.Channel,
+        client: sy.Synnax,
+    ) -> None:
+        """Should read at most n samples, up to the newest one, as a MultiSeries for
+        one channel and as a Frame with their time for a list"""
+        ch = stored_channel
+        if len(stored) > 0:
+            _write(client, ch, list(stored))
+        for ref in (ch.key, ch.name):
+            latest = client.read_latest(ref, n=n)
+            assert isinstance(latest, sy.MultiSeries)
+            assert list(latest) == want
+            frame = client.read_latest([ref], n=n)
+            assert isinstance(frame, sy.Frame)
+            assert list(frame[ref]) == want
+            if len(want) > 0:
+                assert frame.channels == [ref]
+                first = len(stored) - len(want) + 1
+                stamps = seconds_linspace(first, count=len(want))
+                assert list(frame.time(ref)) == list(stamps)
+
+    def test_channel_object(
         self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
-        """Should return an empty series for a listed channel with no data"""
-        data_ch = stored_channel
-        f = client.read(sy.TimeRange.MAX, [data_ch.key])
-        assert len(f[data_ch.key]) == 0
+        """Should read a MultiSeries for one channel object, and a Frame for a list of
+        one"""
+        _write(client, stored_channel, [1, 2, 3])
+        latest = client.read_latest(stored_channel, n=2)
+        assert isinstance(latest, sy.MultiSeries)
+        assert list(latest) == [2, 3]
+        frame = client.read_latest([stored_channel], n=2)
+        assert isinstance(frame, sy.Frame)
+        assert list(frame[stored_channel.key]) == [2, 3]
+
+    def test_default_count(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        """Should read one sample when no count is given"""
+        _write(client, stored_channel, [1, 2, 3])
+        assert list(client.read_latest(stored_channel.key)) == [3]
+
+    def test_across_a_gap(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        """Should count back across a gap in the data"""
+        _write(client, stored_channel, [1, 2, 3])
+        _write(client, stored_channel, [10, 11, 12], first=10)
+        assert list(client.read_latest(stored_channel.key, n=4)) == [3, 10, 11, 12]
+
+    def test_channels_of_other_lengths(self, client: sy.Synnax) -> None:
+        """Should read the newest samples of each channel of a list that mixes keys and
+        names, and all of a channel that holds fewer"""
+        long, short = (create_stored(client, sy.DataType.FLOAT32) for _ in range(2))
+        _write(client, long, list(range(1, 21)))
+        _write(client, short, list(range(100, 105)))
+        frame = client.read_latest([long.key, short.name], n=10)
+        assert frame.channels == [long.key, short.name]
+        assert list(frame[long.key]) == list(range(11, 21))
+        assert list(frame[short.name]) == list(range(100, 105))
 
 
-def _write(client: sy.Synnax, ch: sy.Channel, data: list[float]) -> None:
-    client.write(
-        1 * sy.TimeSpan.SECOND,
-        {"time": seconds_linspace(1, count=len(data)), ch.key: data},
+def _held(first: int, last: int) -> sy.TimeRange:
+    """The time range of samples from the second first to the second last."""
+    return sy.TimeRange(
+        sy.Timestamp(first * sy.TimeSpan.SECOND),
+        sy.Timestamp(last * sy.TimeSpan.SECOND) + sy.TimeSpan.NANOSECOND,
     )
+
+
+@pytest.mark.framer
+@pytest.mark.reader
+class TestTimesWithData:
+    def test_each_write(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        """Should give a time range for each write, cut to the time range asked for"""
+        ch = stored_channel
+        for start in (5, 50):
+            _write(client, ch, [0, 1, 2], first=start)
+        assert client.times_with_data(sy.TimeRange.MAX, ch.key) == [
+            _held(5, 7),
+            _held(50, 52),
+        ]
+        cut = sy.TimeRange(6 * sy.TimeSpan.SECOND, 40 * sy.TimeSpan.SECOND)
+        assert client.times_with_data(cut, ch.name) == [_held(6, 7)]
+
+    def test_no_samples(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        """Should give no time ranges for a channel with no stored samples"""
+        assert client.times_with_data(sy.TimeRange.MAX, stored_channel.key) == []
+
+    def test_calculated(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        """Should refuse a calculated channel"""
+        calculated = client.calculations.create(
+            name=f"{stored_channel.name}_doubled",
+            expression=f"return {stored_channel.name} * 2",
+        )
+        with pytest.raises(sy.ValidationError, match="stores no samples"):
+            client.times_with_data(sy.TimeRange.MAX, calculated.output)
+
+    def test_no_channel(self, client: sy.Synnax) -> None:
+        """Should refuse a name that no channel has"""
+        with pytest.raises(sy.NotFoundError):
+            client.times_with_data(sy.TimeRange.MAX, "no_such_channel")
+
+
+@pytest.mark.framer
+class TestLookup:
+    @pytest.mark.parametrize("text", ["{}", "00{}"])
+    def test_text_of_a_key(
+        self,
+        client: sy.Synnax,
+        stored_channel: sy.Channel,
+        virtual_channel: sy.Channel,
+        text: str,
+    ) -> None:
+        """Should refuse the text of a key in each call, alone and beside a channel it
+        finds, since text is only a path, and take the key."""
+        ch = stored_channel
+        start = sy.Timestamp(sy.TimeSpan.SECOND)
+        _write(client, ch, [1])
+        ref = text.format(ch.key)
+        calls: list[Callable[[], object]] = [
+            lambda: client.read(sy.TimeRange.MAX, ref),
+            lambda: client.read(sy.TimeRange.MAX, [ref]),
+            lambda: client.read(sy.TimeRange.MAX, [virtual_channel.key, ref]),
+            lambda: client.read_latest(ref),
+            lambda: client.open_streamer([ref]),
+            lambda: client.open_writer(start, [ref]),
+        ]
+        for call in calls:
+            with pytest.raises(
+                sy.NotFoundError, match=re.escape(f"{ref} does not exist")
+            ):
+                call()
+        assert list(client.read(sy.TimeRange.MAX, [ch.key])[ch.key]) == [1]
+        assert list(client.read_latest(ch.key)) == [1]
 
 
 @pytest.mark.framer
 @pytest.mark.access
 class TestTimeAccess:
-    """Reads by a caller that may read a calculation and its input, but not the index
-    that holds their time."""
+    """Reads by a caller that may read a calculation and its input alone."""
 
     @pytest.fixture
-    def calculated(
-        self, client: sy.Synnax
-    ) -> tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax]:
-        """The index, the input, the calculation, and the client of the caller."""
-        idx, data = create_indexed(client)
+    def calculated(self, client: sy.Synnax) -> tuple[sy.Channel, sy.Channel, sy.Synnax]:
+        """The input, the calculation, and the client of the caller."""
+        data = create_stored(client, sy.DataType.FLOAT64)
         calc = client.channels.retrieve(
             client.calculations.create(
                 name=f"test_{random_name()}", expression=f"return {data.name} * 2"
             ).output
         )
-        client.write(
-            1 * sy.TimeSpan.SECOND,
-            {idx.key: seconds_linspace(1, count=5), data.key: np.arange(5.0)},
-        )
+        _write(client, data, [0, 1, 2, 3, 4])
         role = client.access.roles.create(sy.Role(name=f"time_{random_name()}"))
         client.access.policies.create(
             sy.Policy(
-                name="no time",
+                name=f"calculation {uuid.uuid4()}",
                 objects=[
                     r
                     for ch in (data, calc)
@@ -842,86 +912,30 @@ class TestTimeAccess:
                 role=role.key,
             )
         )
-        return idx, data, calc, create_user_client(client, role.key)[1]
+        return data, calc, create_user_client(client, role.key)[1]
 
-    def _expect_refused(self, fr: sy.Frame, idx: sy.Channel, calc: sy.Channel) -> None:
-        denied = (
-            f"^No access to the time of {calc.name}. "
-            f"Its times are on channel {idx.key}. "
-        )
+    def test_read(self, calculated: tuple[sy.Channel, sy.Channel, sy.Synnax]) -> None:
+        """Should read the samples of a calculation with their time."""
+        _, calc, caller = calculated
+        fr = caller.read(sy.TimeRange.MAX, [calc.key])
         assert list(fr[calc.key]) == [0, 2, 4, 6, 8]
-        with pytest.raises(sy.AccessDenied, match=denied):
-            fr.to_df()
-        with pytest.raises(sy.AccessDenied, match=denied):
-            fr.time(calc.key)
-
-    def test_read(
-        self, calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax]
-    ) -> None:
-        """Should read the samples, and say that their time is refused."""
-        idx, _, calc, caller = calculated
-        self._expect_refused(caller.read(sy.TimeRange.MAX, [calc.key]), idx, calc)
-
-    def test_read_one(
-        self, calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax]
-    ) -> None:
-        """Should read one channel, which needs no time."""
-        _, _, calc, caller = calculated
-        assert list(caller.read(sy.TimeRange.MAX, calc.key)) == [0, 2, 4, 6, 8]
-
-    def test_iterator(
-        self, calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax]
-    ) -> None:
-        """Should say that the time of an iterator's samples is refused."""
-        idx, _, calc, caller = calculated
-        with caller.open_iterator(sy.TimeRange.MAX, [calc.key]) as i:
-            fr = sy.Frame()
-            for value in i:
-                fr.append(value)
-        self._expect_refused(fr, idx, calc)
-
-    @pytest.mark.asyncio
-    async def test_async_iterator(
-        self, calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax]
-    ) -> None:
-        """Should say that the time is refused at the first question."""
-        idx, _, calc, caller = calculated
-        async with await caller.open_async_iterator(sy.TimeRange.MAX, [calc.key]) as i:
-            fr = sy.Frame()
-            async for value in i:
-                fr.append(value)
-        self._expect_refused(fr, idx, calc)
+        assert list(fr.time(calc.key)) == list(seconds_linspace(1, count=5))
+        assert isinstance(fr.to_df().index, pd.DatetimeIndex)
 
     def test_stream(
         self,
-        calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax],
+        calculated: tuple[sy.Channel, sy.Channel, sy.Synnax],
         client: sy.Synnax,
     ) -> None:
-        """Should say that the time of live samples is refused, and only to the caller
-        that may not read it."""
-        idx, data, calc, caller = calculated
+        """Should stream the samples of a calculation with their time."""
+        data, calc, caller = calculated
+        stamp = sy.Timestamp.now()
         with (
-            caller.open_streamer([calc.key]) as refused,
-            client.open_streamer([calc.key]) as allowed,
-            client.open_writer(sy.Timestamp.now(), [idx.key, data.key]) as w,
+            caller.open_streamer([calc.key]) as streamer,
+            client.open_writer(stamp, data.key) as w,
         ):
-            w.write({idx.key: sy.Timestamp.now(), data.key: 3.0})
-            live = refused.read(timeout=20)
-            assert live is not None
-            assert list(live[calc.key]) == [6]
-            with pytest.raises(sy.AccessDenied, match=f"on channel {idx.key}"):
-                live.to_df()
-            timed = allowed.read(timeout=20)
-            assert timed is not None
-            assert len(timed.time(calc.key)) == 1
-
-    def test_with_access(
-        self,
-        calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax],
-        client: sy.Synnax,
-    ) -> None:
-        """Should give the time to a caller that may read the index."""
-        _, _, calc, _ = calculated
-        df = client.read(sy.TimeRange.MAX, [calc.key]).to_df()
-        assert isinstance(df.index, pd.DatetimeIndex)
-        assert len(df) == 5
+            w.write({"time": stamp, data.key: 3.0})
+            live = streamer.read(timeout=20)
+        assert live is not None
+        assert list(live[calc.key]) == [6]
+        assert list(live.time(calc.key)) == [stamp]

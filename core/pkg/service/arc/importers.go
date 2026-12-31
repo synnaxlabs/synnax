@@ -16,13 +16,14 @@ import (
 
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"go.uber.org/zap"
 )
 
-// pathOf returns the import path of a in snap: the names of its directories below Arcs,
+// pathOf returns the import path of a in snap: the names of its folders below Arcs,
 // then its own name.
 func (s *Service) pathOf(
 	ctx context.Context,
@@ -30,7 +31,7 @@ func (s *Service) pathOf(
 	a Arc,
 ) (string, error) {
 	segments := []string{a.Base().Name}
-	parent := a.Base().Directory
+	parent := a.Base().Folder
 	for {
 		if parent == nil {
 			return "", errors.Newf("arc %s is not below Arcs", a.Base().Key)
@@ -38,9 +39,9 @@ func (s *Service) pathOf(
 		if *parent == s.root {
 			break
 		}
-		var d directory.Directory
-		if err := s.directories.NewRetrieve().
-			Where(directory.MatchKeys(*parent)).
+		var d folder.Folder
+		if err := s.folders.NewRetrieve().
+			Where(folder.MatchKeys(*parent)).
 			Entry(&d).
 			Exec(ctx, snap); err != nil {
 			return "", err
@@ -71,12 +72,20 @@ func (s *Service) importsOf(a Arc) []string {
 	return paths
 }
 
-// importersOf returns the key of every Arc in snap that imports the module at path,
-// directly or through another module, each once.
+// modulePath is the import path of a module and the project that holds the module, nil
+// for a Core-wide one. Two projects can each hold a module at one path.
+type modulePath struct {
+	project *project.Key
+	path    string
+}
+
+// importersOf returns the key of every Arc in snap that imports the module at m,
+// directly or through another module, each once. An Arc that does not see the module
+// imports another one, or none, by the same path.
 func (s *Service) importersOf(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	path string,
+	m modulePath,
 ) ([]Key, error) {
 	var arcs []Arc
 	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).
@@ -92,14 +101,14 @@ func (s *Service) importersOf(
 	var (
 		found []Key
 		seen  = set.New[Key]()
-		queue = []string{path}
+		queue = []modulePath{m}
 	)
 	for len(queue) > 0 {
-		p := queue[0]
+		next := queue[0]
 		queue = queue[1:]
-		for _, a := range byPath[p] {
+		for _, a := range byPath[next.path] {
 			key := a.Base().Key
-			if seen.Contains(key) {
+			if seen.Contains(key) || !sees(a.Base().Project, next.project) {
 				continue
 			}
 			seen.Add(key)
@@ -107,11 +116,11 @@ func (s *Service) importersOf(
 			if a.Type() != TypeModule {
 				continue
 			}
-			modulePath, err := s.pathOf(ctx, snap, a)
+			path, err := s.pathOf(ctx, snap, a)
 			if err != nil {
 				return nil, err
 			}
-			queue = append(queue, modulePath)
+			queue = append(queue, modulePath{project: a.Base().Project, path: path})
 		}
 	}
 	return found, nil

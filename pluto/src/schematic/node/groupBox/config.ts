@@ -18,3 +18,20 @@ export const PADDING = 20;
 export const TOP_PADDING = 40;
 
 export type Config = schematic.GroupBoxNodeConfig;
+
+/** isConfig returns whether the config is that of a group box. */
+export const isConfig = (c: schematic.ElementConfig | undefined): c is Config =>
+  c?.variant === VARIANT;
+
+/** isAssembly returns whether the group box holds a tank and its accessories. */
+export const isAssembly = (c: schematic.ElementConfig | undefined): boolean =>
+  isConfig(c) && c.assembly === true;
+
+/** Container is the config of a group box that a wall makes a container. */
+export interface Container extends Config {
+  wall: schematic.Wall;
+}
+
+/** isContainer returns whether a wall makes the config a container. */
+export const isContainer = (c: schematic.ElementConfig | undefined): c is Container =>
+  isConfig(c) && c.wall != null;
