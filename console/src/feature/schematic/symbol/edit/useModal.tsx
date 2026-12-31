@@ -67,6 +67,7 @@ const Editor = ({
 }: Modals.ContentProps<ModalParams, void>): ReactElement => {
   const isCreate = symbolKey == null;
   const initialValues: z.infer<typeof Schematic.Symbol.formSchema> = {
+    handle: "",
     name: "",
     group,
     data: {

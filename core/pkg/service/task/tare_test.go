@@ -189,7 +189,7 @@ var _ = Describe("Tare", func() {
 
 	It("Should create a copy of the task with no tares", func(ctx SpecContext) {
 		copied := retrieve(ctx, alerts.Key)
-		copied.Key, copied.Name = uuid.New(), "Copy"
+		copied.Key, copied.Name, copied.Handle = uuid.New(), "Copy", ""
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &copied)
 		})).To(Succeed())
