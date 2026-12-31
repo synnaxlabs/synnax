@@ -81,7 +81,7 @@ const pickFilesTauri = async ({
   }));
 };
 
-// A browser can collect an input outside the document, and then its events never fire.
+// A browser can collect an input outside the document. Then its events never fire.
 const openInputs = new Set<HTMLInputElement>();
 
 /** Opens the picker of the input. Resolves null if the user cancels or picks nothing. */
