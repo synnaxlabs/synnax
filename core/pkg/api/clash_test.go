@@ -20,7 +20,7 @@ import (
 	apigroup "github.com/synnaxlabs/synnax/pkg/api/group"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -129,48 +129,47 @@ var _ = Describe("Name clash", func() {
 	})
 
 	Describe("Arc", func() {
-		var root directory.Key
-		// makeDirectory creates a directory of the name of held in p as the holder of
-		// token.
-		makeDirectory := func(token string, p *project.Key) error {
+		var root folder.Key
+		// makeFolder creates a folder of the name of held in p as the holder of token.
+		makeFolder := func(token string, p *project.Key) error {
 			GinkgoHelper()
-			return post(token, "/api/v1/arc/directory/create",
-				apiarc.CreateDirectoryRequest{Directories: []directory.Directory{
+			return post(token, "/api/v1/arc/folder/create",
+				apiarc.CreateFolderRequest{Folders: []folder.Folder{
 					{Name: held.Name, Parent: &root, Project: p},
 				}}, nil)
 		}
 		BeforeEach(func(ctx SpecContext) {
-			var r directory.Directory
-			Expect(svc.Arc.NewDirectoryRetrieve().
-				Where(directory.MatchNested(false)).
+			var r folder.Folder
+			Expect(svc.Arc.NewFolderRetrieve().
+				Where(folder.MatchNested(false)).
 				Entry(&r).
 				Exec(ctx, db)).To(Succeed())
 			root = r.Key
-			d := directory.Directory{Name: held.Name, Project: &stand.Key}
+			d := folder.Folder{Name: held.Name, Project: &stand.Key}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Arc.NewWriter(tx).CreateDirectory(ctx, &d, root)
+				return svc.Arc.NewWriter(tx).CreateFolder(ctx, &d, root)
 			})).To(Succeed())
 		})
 
 		It("Should name the project that holds the name", func() {
-			named := "directories.0.name: a folder with this name already exists " +
+			named := "folders.0.name: a folder with this name already exists " +
 				"in the project \"" + stand.Name + "\""
 			Expect(
-				makeDirectory(rootToken, &stand.Key),
+				makeFolder(rootToken, &stand.Key),
 			).To(MatchError(HavePrefix(named)))
-			Expect(makeDirectory(rootToken, nil)).To(MatchError(HavePrefix(named)))
+			Expect(makeFolder(rootToken, nil)).To(MatchError(HavePrefix(named)))
 		})
 
 		It("Should not name a project that the caller cannot retrieve", func(
 			ctx SpecContext,
 		) {
 			token := login(ctx)
-			text := "directories.0.name: a folder with this name already exists in "
-			Expect(makeDirectory(token, &stand.Key)).To(SatisfyAll(
+			text := "folders.0.name: a folder with this name already exists in "
+			Expect(makeFolder(token, &stand.Key)).To(SatisfyAll(
 				MatchError(HavePrefix(text+"this project")),
 				Not(MatchError(ContainSubstring(stand.Name))),
 			))
-			Expect(makeDirectory(token, nil)).To(SatisfyAll(
+			Expect(makeFolder(token, nil)).To(SatisfyAll(
 				MatchError(HavePrefix(text+"a project")),
 				Not(MatchError(ContainSubstring(stand.Name))),
 			))

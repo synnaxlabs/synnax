@@ -21,6 +21,12 @@
   exception: a gray step 6 divider sits above the bar and above the footer, so the side
   list ends on a line. Its hint sits under each pane title, above the values it
   explains, and the footer's leading edge holds only the summary of the picks.
+- A modal is placed once, when it opens, by its full height: the tallest it gets in
+  normal use, with a section or two open. Its top then holds still while it changes
+  size. A modal that expands declares its full height by hand, and any other modal has
+  it when it opens. A full height of 60% of the window or less puts the top 15% down, or
+  10% in a window of 800 px or less. A taller modal sits 8% down, and never lower than
+  centered.
 - Esc closes the modal from any field. Validation never changes the status of the
   primary button; errors show at their fields.
 - Every step of the device connect flow is 930 px (155 rem) wide
@@ -90,6 +96,10 @@ keeps the select.
 - An error message is a sentence about its field ("Name is required"), never a raw
   schema message. One sentence has no period at its end. In a message of two or more
   sentences, each one ends with a period, the last too.
+- A field with an error under it also has a red border, and a warning has an amber one.
+  The value keeps its color, and a control with no border, such as a title, stays as it
+  is. While the field has the focus, it looks like any other focused field. When the
+  focus leaves, the red or amber border comes back.
 - A placeholder shows what an empty field gets: the default of an optional field
   ("9092", "Auto"), or "None" when it has no default. A required field has none, and its
   label has the mark. A placeholder never holds an example value or an instruction. A
@@ -107,10 +117,10 @@ keeps the select.
   short: a number or a duration. Wide later fields squeeze the first control.
 - A number or a duration field is 144 px (24 rem) wide wherever it sits. A form can set
   another width when its values need one.
-- A port field is as wide as its top value, 65535, and the input padding
-  (`Address.PortInput`). It takes whole numbers from 1 to 65535. A port where 0 means
-  any port (`any`), such as the local port of a UDP socket, also takes 0 and shows it
-  empty.
+- A port field is as wide as "Port is required", its message when empty
+  (`Address.PortInput`), so that error moves nothing. A longer message wraps under the
+  input. It takes whole numbers from 1 to 65535. A port where 0 means any port (`any`),
+  such as the local port of a UDP socket, also takes 0 and shows it empty.
 - A row of three fits the dialog with no overflow into its padding, so its labels are
   short ("Channel lifetime", not "Secure channel lifetime").
 - Two text fields on one line, such as a username and a password, are equally wide. The
@@ -128,14 +138,16 @@ keeps the select.
   sits beside that field ("Find endpoints" beside Mode), not on a line of its own.
 - A value in a dialog field, such as a thumbprint, sits on one line with its actions as
   icon buttons at the end. Each icon button has a tooltip that names it.
-- A field in a row, or beside another field, has no help text. Its control shows the
-  error, and the message shows on hover. A control with a border gets a red border, and
-  the value typed in an input with a border keeps its normal color. A control with no
-  border, such as a text select or a button group, gets red text. Grid cells and field
-  rows in dialogs keep the hover. Two rows show the whole message under the field
-  instead, and grow by its lines: a row that creates a record, such as a secret, and the
-  header row of a task form, with its rates and other numbers. A message under one of
-  these numbers leaves out the name that the label shows: "Must be at least 0".
+- A field shows its error as text under it, also in a row or beside another field. An
+  error is never only in a tooltip. The other controls of the row stay on the line of
+  the input, and the text widens no input. Older rows, such as the password form, still
+  show the error on hover. Do not copy them. This rule does not cover grid cells.
+- A control with a border gets a red border on an error, and the value typed in an input
+  with a border keeps its normal color. A control with no border, such as a text select
+  or a button group, gets red text.
+- The header row of a task form, with its rates and other numbers, grows by the lines of
+  a message. A message under one of these numbers leaves out the name that the label
+  shows: "Must be at least 0".
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
   (value − offset) ÷ scale" under the Scale and Offset of a commanded write field. It
   starts at the first control.

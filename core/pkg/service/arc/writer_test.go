@@ -93,7 +93,7 @@ var _ = Describe("Writer", func() {
 			Expect(a.Base().Key).To(Equal(key))
 		})
 
-		It("Should put the Arc in the root directory", func(ctx SpecContext) {
+		It("Should put the Arc in the root folder", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			a := newAutomation(
 				arc.Base{
@@ -102,9 +102,9 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			Expect(svc.NewWriter(tx).Create(ctx, &a)).To(Succeed())
-			root := rootDirectory(ctx, tx)
+			root := rootFolder(ctx, tx)
 			Expect(root.Name).To(Equal("Arcs"))
-			Expect(a.Base().Directory).To(HaveValue(Equal(root.Key)))
+			Expect(a.Base().Folder).To(HaveValue(Equal(root.Key)))
 		})
 
 		It("Should reject an Arc that is neither an automation nor a module", func(

@@ -109,10 +109,6 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to a secure server.
 	Security SecurityConfig
-	// Debug is a flag to enable debugging endpoints and utilities.
-	//
-	// [OPTIONAL] - Defaults to false.
-	Debug *bool
 	// Listeners is the set of addresses the server binds to. Every Listener serves the
 	// full set of Branches.
 	//
@@ -143,7 +139,6 @@ func (c Config) Report() alamos.Report {
 	}
 	base["listen_addresses"] = addrs
 	base["branches"] = branchKeys(c.Branches)
-	base["debug"] = *c.Debug
 	return base
 }
 
@@ -170,7 +165,6 @@ var (
 
 func defaultConfig() Config {
 	return Config{
-		Debug: new(false),
 		Security: SecurityConfig{
 			Insecure: new(false),
 		},
@@ -183,7 +177,6 @@ func (c Config) Override(other Config) Config {
 	c.Listeners = override.Slice(c.Listeners, other.Listeners)
 	c.Security.Insecure = override.Nil(c.Security.Insecure, other.Security.Insecure)
 	c.Branches = override.Slice(c.Branches, other.Branches)
-	c.Debug = override.Nil(c.Debug, other.Debug)
 	c.Listen = override.Nil(c.Listen, other.Listen)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
@@ -536,7 +529,6 @@ func (s *Server) closeOnError(m SettingsMatcher) cmux.MatchWriter {
 func (s *Server) baseBranchContext(l Listener) BranchContext {
 	return BranchContext{
 		Instrumentation: s.Instrumentation,
-		Debug:           *s.Debug,
 		Security:        s.Security,
 		ServerName:      l.Address.Host,
 		TLS:             l.TLS,

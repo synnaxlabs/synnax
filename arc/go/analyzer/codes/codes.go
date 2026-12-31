@@ -17,6 +17,9 @@ import (
 	"go.lsp.dev/protocol"
 )
 
+// ChannelNameNote tells a person how to give a channel where the text has a value.
+const ChannelNameNote = "write the name of the channel"
+
 var (
 	// Syntax is source text that the parser rejects.
 	Syntax = diagnostics.Kind{

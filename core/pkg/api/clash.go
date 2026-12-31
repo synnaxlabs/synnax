@@ -24,9 +24,10 @@ import (
 )
 
 // clashMiddleware puts the name of the project in the error of a write that gives a
-// global record, an Arc, or an Arc directory a name that the project holds, when the
-// caller can retrieve the project. When it cannot read the name, it logs why and leaves
-// the error as it is.
+// global record, an Arc, or an Arc folder a name that the project holds, when the
+// caller
+// can retrieve the project. When it cannot read the name, it logs why and leaves the
+// error as it is.
 func clashMiddleware(
 	db *gorp.DB,
 	res *resource.Service,

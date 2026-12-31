@@ -130,7 +130,7 @@ describe("Input", () => {
       expect(border(marked)).not.toBe(border(plain));
     });
 
-    it("should keep the value and the border while hovered and focused", async () => {
+    it("should show the focus of any input, and its status again after a blur", async () => {
       const { input, box } = await renderInput({ ...VALUE, status });
       const text = resolve("var(--pluto-text-color)");
       await userEvent.hover(box);
@@ -140,6 +140,9 @@ describe("Input", () => {
       );
       await userEvent.click(input);
       expect(computed(input, "color")).toBe(text);
+      expect(computed(box, "border-top-color")).toBe(resolve("var(--pluto-primary-z)"));
+      await userEvent.unhover(box);
+      act(() => (input as HTMLInputElement).blur());
       expect(computed(box, "border-top-color")).toBe(
         resolve(`var(--pluto-${status}-z)`),
       );

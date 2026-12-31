@@ -30,7 +30,7 @@ from tests.hitl.ethercat import (
     prepare_bus,
 )
 
-_DRIVER = re.compile(r"driver-[0-9a-f]{16}(\.exe)?")
+_DRIVER = re.compile(r"synnax-driver-[0-9a-f]{16}(\.exe)?")
 """The name of the embedded Driver process, which the Core writes from its own copy."""
 _SCAN_TYPES = frozenset(
     {
@@ -60,7 +60,7 @@ class _Restart(TasksCase):
 
     def setup(self) -> None:
         super().setup()
-        self.rack = self.client.racks.retrieve_embedded_rack()
+        self.rack = self.client.racks.retrieve_embedded()
         self.slaves = prepare_bus(self)
 
     def _create_task(

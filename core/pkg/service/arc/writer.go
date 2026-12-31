@@ -20,8 +20,8 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
@@ -45,26 +45,26 @@ const TaskType = "arc"
 // Writer is used to create, update, and delete arcs within Synnax. The writer executes
 // all operations within the transaction provided to the Service.NewWriter method.
 type Writer struct {
-	tx          gorp.Tx
-	root        directory.Key
-	directories *directory.Table
-	reserved    set.Set[string]
-	channels    *channel.Service
-	tasks       *task.Service
-	matchTasks  func(arcs ...Key) task.Filter
-	status      *status.Service
-	table       *gorp.Table[Key, *Arc]
-	drifts      *gorp.Table[drift.Key, *drift.Record]
-	dispatcher  actions.Dispatcher[Key, Action]
-	sweeper     textSweeper
-	written     *stamp.Set[Key]
-	resyncs     *gorp.Attachment[Key]
-	deletes     *gorp.Attachment[Key]
-	// directoryDispatcher attaches the actions that change directories.
-	directoryDispatcher actions.Dispatcher[directory.Key, directory.Action]
-	editedModules       *gorp.Attachment[Key]
-	pathChanges         *gorp.Attachment[struct{}]
-	rebuild             func(
+	tx         gorp.Tx
+	root       folder.Key
+	folders    *folder.Table
+	reserved   set.Set[string]
+	channels   *channel.Service
+	tasks      *task.Service
+	matchTasks func(arcs ...Key) task.Filter
+	status     *status.Service
+	table      *gorp.Table[Key, *Arc]
+	drifts     *gorp.Table[drift.Key, *drift.Record]
+	dispatcher actions.Dispatcher[Key, Action]
+	sweeper    textSweeper
+	written    *stamp.Set[Key]
+	resyncs    *gorp.Attachment[Key]
+	deletes    *gorp.Attachment[Key]
+	// folderDispatcher attaches the actions that change folders.
+	folderDispatcher actions.Dispatcher[folder.Key, folder.Action]
+	editedModules    *gorp.Attachment[Key]
+	pathChanges      *gorp.Attachment[struct{}]
+	rebuild          func(
 		context.Context, gorp.Snapshot, *resolver.Lookups, Key,
 	) (Build, error)
 	hashModules func(
@@ -77,11 +77,11 @@ type Writer struct {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
-	w.directoryDispatcher = w.directoryDispatcher.WithDispatchKey(dispatchKey)
+	w.folderDispatcher = w.folderDispatcher.WithDispatchKey(dispatchKey)
 	return w
 }
 
-// Create creates the given Arc in the root directory. If the Arc does not have a key, a
+// Create creates the given Arc in the root folder. If the Arc does not have a key, a
 // new key will be generated. Create returns an error wrapping validate.ErrValidation
 // when an Arc with the key exists.
 func (w Writer) Create(ctx context.Context, a *Arc) error {
@@ -119,7 +119,7 @@ func (w Writer) create(ctx context.Context, a *Arc, quoted bool) error {
 	module := a.Type() == TypeModule
 	if err := w.validateEntry(
 		ctx,
-		placement{directory: w.root, project: b.Project},
+		placement{folder: w.root, project: b.Project},
 		a.ResourceID(),
 		b.Name,
 		module,
@@ -127,7 +127,7 @@ func (w Writer) create(ctx context.Context, a *Arc, quoted bool) error {
 	); err != nil {
 		return err
 	}
-	b.Directory = &w.root
+	b.Folder = &w.root
 	a.SetBase(b)
 	if err := w.table.NewCreate().Exclusive().Entry(a).Exec(ctx, w.tx); err != nil {
 		return err
