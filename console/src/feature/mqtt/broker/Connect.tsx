@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type mqtt, rack, TimeSpan } from "@synnaxlabs/client";
+import { type mqtt, rack, type Synnax, TimeSpan } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -189,11 +189,39 @@ const summarizeSparkplug: Form.OptionalSectionProps["summarize"] = (get) => {
   return `${role}, ${groups.length === 0 ? "all groups" : groups.join(", ")}`;
 };
 
+// The Core gives the dial and the login at most this long each.
+const STAGE_TIMEOUT = TimeSpan.seconds(10);
+const MARGIN = TimeSpan.seconds(2);
+
+const test = async (
+  client: Synnax,
+  { key, handle: _, status: __, ...broker }: FormValues,
+): Promise<void> => {
+  const { rack, auth, transport } = broker;
+  await Device.testConnection(
+    client,
+    { type: SCAN_TYPE, rack },
+    {
+      timeout: STAGE_TIMEOUT.mult(2).add(MARGIN),
+      // The key tells the Core which open connection is of this broker. A second login
+      // with the same client ID would close it.
+      args: { broker: key === "" ? broker : { key, ...broker } },
+      sources: {
+        secrets: [auth.type === "username" ? auth.password : undefined],
+        certificates: [
+          transport.type === "tls" ? transport.clientCertificate : undefined,
+        ],
+      },
+    },
+  );
+};
+
 const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
   name: "MQTT",
   initialValues: ZERO_FORM_VALUES,
+  test,
 });
 
 const Connect = (props: Device.ConnectProps): ReactElement => {
