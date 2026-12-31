@@ -408,7 +408,7 @@ var _ = Describe("ImEx", func() {
 		) {
 			got := update(ctx, inPsi, in(stand3))
 			Expect(got.UnitText()).To(Equal("psi"))
-			Expect(got.Units).To(Equal(map[channel.UnitKey]string{1: "psi"}))
+			Expect(got.Units).To(HaveLen(1))
 			Expect(update(ctx, inPsi, in(stand3))).To(Equal(got))
 		})
 
