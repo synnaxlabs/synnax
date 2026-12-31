@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { table } from "@synnaxlabs/client";
-import { type direction, xy } from "@synnaxlabs/x";
+import { color, type direction, xy } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 
 import type { Borders } from "@/table/borders";
 import { useDrawn, type UseDrawnReturn } from "@/table/drawn";
-import { formatOf } from "@/table/format";
+import { formatOf, type Look } from "@/table/format";
 import { Frozen } from "@/table/frozen";
 import { Merge } from "@/table/merge";
 import type { Move } from "@/table/move";
@@ -21,6 +21,12 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 
 const STREAM_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
+
+/** A look with every field, so a spec that uses it covers a field that a cell gains. */
+export const LOOK: Required<Look> = {
+  fillColor: { type: "fixed", value: color.construct("#ff0000") },
+  align: { x: "right", y: "top" },
+};
 
 /**
  * Serves each channel a value, so a value cell shows text. A cell with no text draws

@@ -27,8 +27,8 @@ export interface CellProblems {
   unmatched?: boolean;
   /** Whether the client could not load the channel. */
   unreadable?: boolean;
-  /** Whether the Core deleted a channel of the cell. */
-  deleted?: boolean;
+  /** The channels of the cell that the Core deleted. */
+  deleted?: channel.Key[];
 }
 
 /** Tells the table what is wrong with the cells, which all have the same problems. */
@@ -40,12 +40,10 @@ export const useProblems = (
     received = true,
     unmatched = false,
     unreadable = false,
-    deleted = false,
+    deleted = NONE,
   }: CellProblems,
 ): void => {
-  // A deleted channel explains the rest, so the cell never gives two causes for it.
-  const read =
-    cells.length === 0 || deleted || primitive.isZero(channel) ? NONE : [channel];
+  const read = cells.length === 0 || primitive.isZero(channel) ? NONE : [channel];
   const missing = Problem.useMissing(received || unreadable ? NONE : read);
   Problem.useSharedReport(cells, {
     name: "",
@@ -74,6 +72,6 @@ export const Problems = ({
   ...problems
 }: ProblemsProps): ReactElement | null => {
   useProblems(watched ? NO_CELLS : [cellKey], problems);
-  const { stale = false, deleted = false } = problems;
-  return stale && !deleted ? <StaleBadge side={side} /> : null;
+  const { stale = false, deleted = NONE } = problems;
+  return stale && deleted.length === 0 ? <StaleBadge side={side} /> : null;
 };

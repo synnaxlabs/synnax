@@ -52,7 +52,7 @@ var _ = Describe("InlineReads", func() {
 			},
 		))
 		decoded = MustSucceed(svc.Decode(
-			ctx, svc.Version(), msgpack.EncodedJSON{"rate": 1.0},
+			ctx, svc.Format().Version, msgpack.EncodedJSON{"rate": 1.0},
 		))
 	})
 	importWith := func(ctx context.Context, move gorp.MoveFunc) error {

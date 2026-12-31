@@ -40,7 +40,7 @@ class TestAuthoritySchematicOverrideTeardown:
             "sim_daq": sim_daq,
             "_arcs": [],
             "_modules": [],
-            "_directories": [],
+            "_folders": [],
             "_cleanup_pages": [],
             "_cleanup_enumerations": [],
             "proxies": [],

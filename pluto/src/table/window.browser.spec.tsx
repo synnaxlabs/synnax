@@ -24,6 +24,7 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -122,6 +123,7 @@ const setup = async ({
     additionalRegistry: {
       ...aetherTable.REGISTRY,
       ...button.REGISTRY,
+      ...setpoint.REGISTRY,
       ...value.REGISTRY,
       ...bandStrip.REGISTRY,
     },
@@ -565,6 +567,19 @@ describe("Table window", () => {
     const { left, top } = cellAt(50, 50)!.getBoundingClientRect();
     const first = cellAt(0, 0)!.getBoundingClientRect();
     expect([left - first.left, top - first.top]).toEqual([50 * WIDTH, 50 * HEIGHT]);
+  });
+
+  it("should keep the height of a row with a large setpoint out of view", async () => {
+    const config = table.cellConfigZ.parse({ variant: "setpoint", level: "h1" });
+    await setup({ configs: { [cellKey(50, 50)]: config } });
+    const cell = cellAt(50, 50)!;
+    expect(cellAt(49, 50)).toBeNull();
+    const { top, bottom, height } = cell.getBoundingClientRect();
+    expect(height).toBe(HEIGHT);
+    expect(cell.closest("tr")!.getBoundingClientRect().height).toBe(HEIGHT);
+    const field = cell.querySelector(".pluto-command-field__control")!;
+    expect(field.getBoundingClientRect().top).toBeGreaterThan(top);
+    expect(field.getBoundingClientRect().bottom).toBeLessThan(bottom);
   });
 
   it.each<[string, boolean, object, boolean]>([

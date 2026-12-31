@@ -65,6 +65,11 @@ type ownView struct {
 
 func (v ownView) GorpKey() string { return v.Key }
 
+// ownLoop has the key of the entry of the table "owned" that owns it.
+type ownLoop struct{ Key, Owned string }
+
+func (l ownLoop) GorpKey() string { return l.Key }
+
 // ownRange holds channels of any owner.
 type ownRange struct{ Key, Channel string }
 
@@ -727,6 +732,22 @@ var _ = Describe("Owner", func() {
 		It("Should refuse an Owner reference to its own table", func(ctx SpecContext) {
 			Expect(open(ctx, ownedBy("parent", "owned", none))).Error().
 				To(MatchError(ContainSubstring("cannot point at its own table")))
+		})
+
+		It("Should refuse an Owner reference that closes a loop of owners", func(
+			ctx SpecContext,
+		) {
+			MustOpen(open(ctx, ownedBy("loop", "loop", none)))
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[string, *ownLoop]{
+				DB:   db,
+				Name: "loop",
+				References: []gorp.Reference[string, *ownLoop]{ownedBy(
+					"owned", "owned", func(l *ownLoop) string { return l.Owned },
+				)},
+			})).Error().To(MatchError(
+				`[gorp] - owner reference owned of table "loop" closes a loop of ` +
+					`owners through table "owned"`,
+			))
 		})
 
 		It("Should refuse a second Owner reference", func(ctx SpecContext) {
