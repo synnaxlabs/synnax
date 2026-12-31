@@ -83,7 +83,7 @@ export const ContextMenu = ({
   const stopped = tasks.filter(({ status }) => status?.details.running === false);
   const running = tasks.filter(({ status }) => status?.details.running === true);
   const ignoring = canUpdate ? arcs.filter(arc.ignoresUnits).map(({ key }) => key) : [];
-  const redeployable = running
+  const outdated = running
     .map((t) => {
       const owner = arc.task.arcKeyOf(t) ?? "";
       const ignoresUnits = ignoring.includes(owner);
@@ -110,11 +110,11 @@ export const ContextMenu = ({
               Stop
             </Menu.Item>
           )}
-          {redeployable.length > 0 && (
+          {outdated.length > 0 && (
             <Menu.Item
               className={CSS.BE("arc", "redeploy-item")}
               itemKey="redeploy"
-              onClick={() => redeploy(redeployable)}
+              onClick={() => redeploy(outdated)}
             >
               <Icon.Refresh />
               Redeploy
