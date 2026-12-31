@@ -215,6 +215,43 @@ describe("Replace a LabJack with another model", () => {
     expect(screen.queryByRole("option", { name: /^AIN5/ })).toBeNull();
   });
 
+  it("should say why the Core refuses a port", async () => {
+    const on = await createRack();
+    const old = await createDevice(on, "t7", "dev1");
+    await createFree(on, "t4");
+    const [high, late] = await createChannels("high", "late");
+    await createRead(on, old, [{ port: "AIN12", channel: high }]);
+    const dialog = await openReplace(old);
+    await openPorts(dialog, high);
+    const port = await findPort("AIN4");
+    // The terminal was free when the dialog opened.
+    const { name } = await createRead(on, old, [
+      { port: "DIO4", channel: late, type: "digital" },
+    ]);
+    fireEvent.click(port);
+    await within(dialog).findByText(
+      `AIN4 is on the terminal of DIO4, which is taken by ${late.name} in ${name}`,
+    );
+    const button = within(dialog).getByRole("button", { name: /^Replace/ });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("should say when the channels that stay use every port", async () => {
+    const on = await createRack();
+    const old = await createDevice(on, "t7", "dev1");
+    await createFree(on, "t4");
+    const names = Array.from({ length: 13 }, (_, i) => `c${i}`);
+    const channels = await createChannels(...names);
+    await createRead(
+      on,
+      old,
+      channels.map((channel, i) => ({ port: `AIN${i}`, channel, range: 1 })),
+    );
+    const dialog = await openReplace(old);
+    await within(dialog).findByText("1 channel does not fit the T4");
+    within(dialog).getByText("No free port");
+  });
+
   it("should offer no port when none fits, and name a task that cannot start", async () => {
     const on = await createRack();
     const old = await createDevice(on, "t7", "dev1");

@@ -44,7 +44,7 @@ export interface Fit {
   lines: UnfitLine[];
   /** What the replace changes while no line has an address. */
   plan: task.Refit;
-  names: Record<channel.Key, string>;
+  names: ReadonlyMap<channel.Key, string>;
   tasks: Record<task.Key, string>;
 }
 
@@ -72,7 +72,7 @@ export const retrieveFit = async (
       .filter((line) => !plan.unfit.some((u) => isAt(line, u)))
       .map((line) => places.find((p) => p.address === line.address)?.terminal),
   );
-  const names = Object.fromEntries(channels.map(({ key, name }) => [key, name]));
+  const names = new Map(channels.map(({ key, name }) => [key, name]));
   const lines = plan.unfit.map((u): UnfitLine => {
     const line = used.find((l) => isAt(l, u));
     const taskType = tasks.find(({ key }) => key === u.task)?.type ?? "";
@@ -80,7 +80,10 @@ export const retrieveFit = async (
     return {
       key: `${u.task}/${u.address}/${u.channels.join()}`,
       channel: u.channels[0],
-      name: line == null ? names[u.channels[0]] : nameOfLine(line),
+      name:
+        line == null
+          ? (names.get(u.channels[0]) ?? "another channel")
+          : nameOfLine(line),
       reason: strings.capitalize(u.reason),
       noAddress: u.noAddress,
       options: u.noAddress
@@ -109,10 +112,7 @@ export const describeRefit = ({
   names,
   tasks,
 }: DescribeRefitArgs): string[] => {
-  const sentences = describeNotes(
-    adjusted,
-    new Map(Object.entries(names).map(([key, name]) => [Number(key), name])),
-  );
+  const sentences = describeNotes(adjusted, names);
   if (off.length === 1)
     sentences.push(`${off[0].name} stays in its task, switched off.`);
   else if (off.length > 1)

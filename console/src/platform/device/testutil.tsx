@@ -151,8 +151,8 @@ export const ADAPTER: Adapter = {
   useFound,
   useReplace: createUseReplace({
     name: "Test device",
-    replace: async (client, { key, replacement }) =>
-      await client.ni.devices.replace(key, replacement),
+    replace: async (client, { key, replacement, ports }) =>
+      await client.ni.devices.replace(key, replacement, { ports }),
     affected: (_, key) => [ni.device.resourceID(key)],
   }),
 };
