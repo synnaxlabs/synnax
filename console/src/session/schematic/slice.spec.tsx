@@ -418,19 +418,19 @@ describe("Schematic Slice", () => {
 
     it("should keep the copied properties for every window and document", () => {
       const config = createValve();
-      const looks = {
+      const inlines = {
         [uuid.create()]: { type: "fixed" as const, size: 31, weight: 650 },
       };
-      store.dispatch(Schematic.copyProperties({ config, looks }));
+      store.dispatch(Schematic.copyProperties({ config, inlines }));
       const { result } = renderHook(Schematic.useSelectCopied, { wrapper });
-      expect(result.current).toEqual({ config, looks });
+      expect(result.current).toEqual({ config, inlines });
       expect(store.getState()[Schematic.SLICE_NAME].windows).toEqual({});
     });
 
     it("should replace the properties copied before", () => {
-      store.dispatch(Schematic.copyProperties({ config: createValve(), looks: {} }));
+      store.dispatch(Schematic.copyProperties({ config: createValve(), inlines: {} }));
       const pipe = schematic.elementConfigZ.parse({ variant: "pipe" });
-      store.dispatch(Schematic.copyProperties({ config: pipe, looks: {} }));
+      store.dispatch(Schematic.copyProperties({ config: pipe, inlines: {} }));
       expect(store.getState()[Schematic.SLICE_NAME].copied?.config.variant).toBe(
         "pipe",
       );
@@ -499,7 +499,7 @@ describe("persistence", () => {
         windows: inWindow(structuredClone(documents)),
         copied: {
           config: schematic.elementConfigZ.parse({ variant: "pipe" }),
-          looks: {},
+          inlines: {},
         },
         recentSymbols: ["tank", "ball_valve"],
       },

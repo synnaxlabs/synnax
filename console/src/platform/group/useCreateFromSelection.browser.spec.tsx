@@ -420,7 +420,7 @@ describe("useCreateFromSelection in the channel tree", () => {
     const dialog = await findModalWithText(
       "Failed to list the records that this move touches",
     );
-    within(dialog).getByText("the plan failed");
+    within(dialog).getByText("The plan failed");
     const created = await findGroup(name);
     fireEvent.click(findLastButton("Cancel"));
     await expectGroupGone(created.key);

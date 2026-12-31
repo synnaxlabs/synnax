@@ -136,6 +136,9 @@ APIKey struct {
     name          string
     created       timestamp
     expires       timestamp    // the maximum for a key that never expires
+    rotated       timestamp    // when the secret was set
+    last_used     timestamp    // absent when the Core recorded no use
+    created_by    resource.ID  // absent when the Core made the key
 }
 
 OIDCLink struct {
@@ -155,9 +158,12 @@ Invite struct {
 ```
 
 A subject holds one password, any number of API keys, and one link per issuer. A hash
-never leaves the Core. `created` is when the secret of a password or an API key was set,
-and it is the version of that credential (§4.4). A link has no lifecycle of its own, so
-it carries no date.
+never leaves the Core. `created` of a password and `rotated` of an API key are when the
+secret was set, and they are the version of that credential (§4.4). `created` of an API
+key stays as it was at its creation. An API key also records `created_by` and
+`last_used`. The Core writes `last_used` in the transaction that stores a login or the
+activity of a session, at most once an hour for each key. A link has no lifecycle of its
+own, so it carries no date.
 
 **Passwords.** The username lives here, so a rename edits one field. New passwords use
 PBKDF2 with HMAC-SHA-512 in both modes, and the secrets key of the Core encrypts each
@@ -317,7 +323,11 @@ A session ends in three ways:
 
 1. **Revocation**: Logout deletes one session, and an administrator can delete any.
    Deleting a credential deletes its sessions. Deleting a subject deletes its
-   credentials. Changing a password ends that password's other sessions.
+   credentials. Changing a password ends that password's other sessions. An
+   administrator can also disable a user, which ends the user's sessions and refuses
+   each login with `sy.auth.user_disabled`. The credentials stay, and work again when
+   the user is enabled. A caller learns that a user is disabled only after a right
+   proof. The root user cannot be disabled.
 2. **Idle timeout**: No activity for 7 days, by default. Any request or open stream
    counts, and a client with nothing to send calls a renew endpoint. A node tracks
    activity in memory and writes `last_active` only when the stored value is older than
@@ -347,15 +357,15 @@ after one idle timeout. A client that was away for longer gets a plain
 Every other end writes no ended session, so the old token gets a plain
 `sy.auth.invalid_token`. These are a logout, the session that a caller replaces when it
 sets its own password, an expired key, a method that `auth-methods` no longer accepts,
-and the delete of a user or a rack. The client asked for the first two, and a new login
-with the same credential fails after the others.
+the disable of a user, and the delete of a user or a rack. The client asked for the
+first two, and a new login with the same credential fails after the others.
 
 A session has no absolute lifetime of its own. So it can live forever, a stolen token
 works while someone uses it, a person disabled at the provider keeps access until their
 session is revoked or goes idle, and the
 [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html) limits of 24 hours at
 AAL2 and 12 at AAL3 are not met. A laptop left open is protected by its operating system
-lock, and offboarding must delete the Synnax user.
+lock, and offboarding must disable or delete the Synnax user.
 
 ### 4.5 Streams
 
@@ -385,7 +395,8 @@ The root user is the one user whose password the Core start settings own.
   Core in memory prints the password to standard error. Later starts keep the stored
   password.
 - When the settings give a password, each start resets the root password to it
-  (`core/pkg/service/user/root.go:33`). The API refuses to change or delete it.
+  (`core/pkg/service/user/root.go:33`). The API refuses to change, disable, or delete
+  it.
 - It exists for first access and recovery: anyone who can restart the Core can get in.
   It keeps the Owner role and cannot be deleted.
 

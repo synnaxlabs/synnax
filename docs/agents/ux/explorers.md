@@ -129,6 +129,9 @@
 - A button beside a field, such as a create button or "Set password", goes under the
   field when the field has less than 30rem.
 - The Profile name field is at most 50rem wide. The license stats stack below 96rem.
+- The items of Keyboard shortcuts have the inset and the height of the other lists in
+  Settings. The fill of the button that holds an item's keys has the same space above,
+  below, and after it.
 
 ### Disk space
 

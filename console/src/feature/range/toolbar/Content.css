@@ -37,7 +37,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    overflow: hidden auto;
+    overflow: hidden var(--pluto-scrollbar-overflow);
     overscroll-behavior: contain;
     container: range-toolbar / inline-size;
 }
@@ -66,7 +66,7 @@
     --icon: 2rem;
     --pluto-header-group-caret-width: var(--caret);
 
-    margin: 0 var(--inset);
+    margin: 0 calc(var(--inset) - var(--pluto-scrollbar-width)) 0 var(--inset);
     padding: 0 0.5rem 0 var(--pad);
 
     /* The heading puts 1rem before and after the icon. */
@@ -90,7 +90,7 @@
     flex-shrink: 0;
     align-items: center;
     height: var(--line-h);
-    margin: 0 var(--inset);
+    margin: 0 calc(var(--inset) - var(--pluto-scrollbar-width)) 0 var(--inset);
     padding: 0 0.5rem 0 var(--pad);
     border-radius: var(--pluto-border-radius-small);
     cursor: pointer;
@@ -226,7 +226,8 @@
 }
 
 .console-range-toolbar__error {
-    padding: 0.75rem 1rem 0.75rem calc(var(--mark-x) - 0.25rem);
+    padding: 0.75rem calc(1rem - var(--pluto-scrollbar-width)) 0.75rem
+        calc(var(--mark-x) - 0.25rem);
 }
 
 .console-range-toolbar__hint {

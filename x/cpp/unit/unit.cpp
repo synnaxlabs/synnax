@@ -58,10 +58,7 @@ std::optional<Conversion> Conversion::between(const Unit &from, const Unit &to) 
 }
 
 bool measures(const telem::DataType &dt) {
-    return dt == telem::FLOAT64_T || dt == telem::FLOAT32_T || dt == telem::INT64_T ||
-           dt == telem::INT32_T || dt == telem::INT16_T || dt == telem::INT8_T ||
-           dt == telem::UINT64_T || dt == telem::UINT32_T || dt == telem::UINT16_T ||
-           dt == telem::UINT8_T;
+    return dt.is_number();
 }
 
 telem::Series Conversion::series(const telem::Series &s) const {

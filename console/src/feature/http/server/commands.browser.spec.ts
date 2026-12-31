@@ -28,7 +28,7 @@ describe("HTTP.Server Commands", () => {
     await openCommandPalette("Connect HTTP");
     await selectCommand("Connect HTTP server");
     expect(await screen.findByLabelText(/^Host/)).toBeTruthy();
-    expect(screen.getByText("Max concurrent requests")).toBeTruthy();
+    expect(screen.getByText("Health check")).toBeTruthy();
   });
 
   it("should offer Connect HTTP server to an engineer", async () => {

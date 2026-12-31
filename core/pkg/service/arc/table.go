@@ -77,6 +77,8 @@ type Table struct {
 	// params returns the channel params of each standard flow function, built at its
 	// first call, since only a graph Arc reads them.
 	params func() channelParams
+	// channelRefs are the references from the Arcs to the channels they use.
+	channelRefs channelReferences
 }
 
 // OpenTable opens the Arc table and migrates the stored Arcs. Close the table after the
@@ -94,6 +96,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 			return newChannelParams(standardSymbols())
 		}),
 	}
+	t.channelRefs = newChannelReferences(t.params)
 	if t.folders, err = folder.OpenTable(ctx, folder.TableConfig{
 		DB:              cfg.DB,
 		Instrumentation: cfg.Instrumentation,
@@ -110,7 +113,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		References: slices.Concat(
 			[]gorp.Reference[Key, *Arc]{newFolderReference()},
 			t.indexes.references(),
-			newChannelReferences(t.params),
+			t.channelRefs.all(),
 		),
 		Migrations:      versions.NewMigrations(t.root),
 		Instrumentation: cfg.Instrumentation,

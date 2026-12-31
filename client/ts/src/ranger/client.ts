@@ -374,8 +374,8 @@ export class Client extends query.Retriever<
       ...listener,
       // onChange below reads the actions of every range.
       skim: undefined,
-      onChange: (frames) => {
-        listener.onChange(frames);
+      onChange: async (frames) => {
+        await listener.onChange(frames);
         let moved = false;
         frames.forEach(({ actions: acts }) =>
           acts.forEach((action) => {
