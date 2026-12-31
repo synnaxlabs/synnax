@@ -14,7 +14,6 @@
 package actions
 
 import (
-	"bytes"
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/domain/doc"
@@ -134,11 +133,7 @@ func (p *Plugin) generateFile(
 		}
 		data.Actions = append(data.Actions, a)
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // templateData's fields are read by fileTemplate, so they must stay exported.

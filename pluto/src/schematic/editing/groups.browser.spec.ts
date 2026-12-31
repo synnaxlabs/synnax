@@ -29,6 +29,7 @@ import {
   type NewNode,
   nodesOf,
   opened,
+  pinchOut,
   pipe,
   pixels,
   pointsOf,
@@ -42,6 +43,7 @@ import {
   tank,
   tap,
   valve,
+  viewOf,
 } from "@/schematic/editing/testutil";
 import { srgb } from "@/schematic/testutil";
 
@@ -911,6 +913,47 @@ describe("Schematic editing", () => {
       for (let i = 0; i < 20; i++) await frame();
       expect(linesOf()).toBeNull();
       expect(await opening(() => (content.style.display = ""))).toEqual(OPENING);
+    });
+
+    // One layer makes WebKit draw the whole view at 100% and stretch it.
+    it("should have no layer above 100%, so the symbols and lines stay sharp", async () => {
+      const container: NewNode = {
+        key: "c",
+        position: { x: 300, y: 60 },
+        zIndex: -1,
+        config: {
+          variant: "group_box",
+          wall: {
+            kind: "sealed",
+            outline: { type: "builtin", name: "outline_can" },
+            dimensions: { width: 300, height: 200 },
+          },
+        },
+      };
+      const select: NewNode = {
+        key: "s",
+        position: { x: 100, y: 300 },
+        config: { variant: "select" },
+      };
+      await renderSchematic([valve("a", { x: 100, y: 100 }), container, select]);
+      await opened();
+      await tap(body("c"));
+      await waitFor(() => expect(selectedKeys()).toEqual(["c"]));
+      const layers = (): Element[] =>
+        [...document.querySelectorAll(".react-flow__viewport *")].filter(
+          (el) => getComputedStyle(el).willChange !== "auto",
+        );
+      const zoomTo = async (reached: (zoom: number) => boolean, deltaY: number) => {
+        for (let i = 0; i < 20 && !reached(new DOMMatrix(viewOf()).a); i++)
+          await pinchOut(body("a"), deltaY);
+        expect(new DOMMatrix(viewOf()).a).toSatisfy(reached);
+      };
+      await zoomTo((zoom) => zoom < 1, 100);
+      await waitFor(() => expect(getComputedStyle(linesOf()!).willChange).toBe(LAYER));
+      await zoomTo((zoom) => zoom > 1, -100);
+      await waitFor(() => expect(layers()).toEqual([]));
+      await zoomTo((zoom) => zoom < 1, 100);
+      await waitFor(() => expect(getComputedStyle(linesOf()!).willChange).toBe(LAYER));
     });
 
     /** fan is a red symbol with a part that turns, or none that moves. */

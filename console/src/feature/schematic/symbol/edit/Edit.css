@@ -420,9 +420,13 @@
         flex: none;
         width: 58rem;
         min-height: 0;
-        overflow-y: auto;
         background: var(--pluto-gray-l1);
         border-left: var(--pluto-border);
+    }
+
+    .console-symbol-inspector {
+        flex: 1 1 auto;
+        min-height: 0;
     }
 
     .console-symbol-inspector__header {
@@ -433,15 +437,23 @@
         border-bottom: var(--pluto-border);
     }
 
+    /* The header holds still, and what is under it scrolls. */
+    .console-symbol-inspector__body,
+    .console-symbol-inspector__actions {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: var(--pluto-scrollbar-overflow);
+    }
+
     .console-symbol-inspector__body {
         --pluto-form-label-column: 12rem;
 
-        padding: 3rem 3rem 6rem;
+        padding: 3rem calc(3rem - var(--pluto-scrollbar-width)) 6rem 3rem;
     }
 
     /* The icons of the actions line up with the name over them. */
     .console-symbol-inspector__actions {
-        padding: 2rem 1rem 0;
+        padding: 2rem calc(1rem - var(--pluto-scrollbar-width)) 0 1rem;
     }
 
     .console-symbol-inspector__detail {

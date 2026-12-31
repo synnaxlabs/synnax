@@ -124,7 +124,7 @@ impl SignatureVerificationAlgorithm for MlDsa {
         message: &[u8],
         signature: &[u8],
     ) -> Result<(), InvalidSignature> {
-        match verify_ml_dsa(self.key, public_key, message, signature) {
+        match verify(self.key, public_key, message, signature) {
             Ok(true) => Ok(()),
             Ok(false) | Err(_) => Err(InvalidSignature),
         }
@@ -139,8 +139,8 @@ impl SignatureVerificationAlgorithm for MlDsa {
 }
 
 /// Returns true when signature is the signature of message with the raw public key of
-/// the ML-DSA key type.
-pub fn verify_ml_dsa(
+/// the key type, which is Ed25519 or ML-DSA.
+pub fn verify(
     key_type: KeyType,
     public_key: &[u8],
     message: &[u8],
