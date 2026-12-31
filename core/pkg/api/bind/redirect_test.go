@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -304,6 +305,36 @@ var _ = Describe("Redirected secrets", func() {
 			}
 		},
 	}
+	makers["link"] = func(ctx context.Context) connector {
+		GinkgoHelper()
+		l := link.Link{
+			Name: name(),
+			Route: link.Route{Variant: link.DialRoute{
+				Address:   address,
+				Transport: tls.Transport{Variant: tls.TLSTransport{TLS: verified}},
+			}},
+			Secret: key,
+		}
+		stage(ctx, func(ctx context.Context, tx gorp.Tx) error {
+			// A Core with no name holds no link.
+			if err := svc.Core.NewWriter(tx).Rename(ctx, "Core B"); err != nil {
+				return err
+			}
+			return svc.Link.NewWriter(tx).Create(ctx, &l)
+		})
+		return connector{
+			id: link.ResourceID(l.Key),
+			set: func(path []string, value any) apply {
+				return func(ctx context.Context, tx gorp.Tx) error {
+					return svc.Link.NewWriter(tx).Apply(
+						ctx, l.Key, link.NewSetAction(link.SetPayload{
+							Path: path, Value: value,
+						}),
+					)
+				}
+			},
+		}
+	}
 	// open makes a connector of a kind that uses key, which u can update.
 	open := func(ctx context.Context, kind string) connector {
 		GinkgoHelper()
@@ -361,6 +392,9 @@ var _ = Describe("Redirected secrets", func() {
 			"websocket", []string{"transport"}, plaintext),
 		Entry("the endpoint of an OPC UA server",
 			"opcua", []string{"connection", "endpoint"}, "opc.tcp://other:4840"),
+		Entry("the address of a link", "link", []string{"route", "address"}, moved),
+		Entry("the certificate checks of a link",
+			"link", []string{"route", "transport"}, unverified),
 	)
 
 	DescribeTable("Should need retrieve on the secret to move its record to a rack",
@@ -407,6 +441,7 @@ var _ = Describe("Redirected secrets", func() {
 		Entry("the name of an OPC UA server", "opcua", []string{"name"}, "PLC"),
 		Entry("the client timeout of an OPC UA server",
 			"opcua", []string{"connection", "client_timeout"}, 6*telem.Second),
+		Entry("the name of a link", "link", []string{"name"}, "Core C"),
 	)
 
 	It("Should need no access to a secret that the change takes out", func(

@@ -519,6 +519,23 @@ describe("Link", () => {
       expect(person.auth.session?.key).toEqual(session);
     });
 
+    it("should go on after the session of a person with an API key is revoked", async () => {
+      const created = await client.auth.apiKeys.create({ name: uniqueName("person") });
+      onTestFinished(async () => await client.auth.apiKeys.delete(created.key.key));
+      const { person, linked } = await open({
+        username: undefined,
+        password: undefined,
+        apiKey: created.token,
+      });
+      await call(linked);
+      const session = person.auth.session?.key;
+      if (session == null) throw new Error("the person has no session");
+      await client.auth.sessions.delete(session);
+      await expect(call(linked)).resolves.toBeDefined();
+      expect(person.auth.session?.key).toBeDefined();
+      expect(person.auth.session?.key).not.toEqual(session);
+    });
+
     it("should keep the person logged in when the key of the link is deleted", async () => {
       const { person, linked } = await open();
       await call(linked);
