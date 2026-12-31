@@ -2378,7 +2378,9 @@ class Forwarder {
         this->note_refused(err, 1);
     }
 
-    /// @returns the config of a writer that only stores spooled frames from start.
+    /// @returns the config of a writer that only stores spooled frames from start. It
+    /// names the unit of each channel of the segments, also no unit, as the channel can
+    /// get another one before the replay.
     [[nodiscard]] synnax::framer::WriterConfig
     backlog_config(const x::telem::Timestamp start) const {
         auto config = this->config;
@@ -2386,6 +2388,12 @@ class Forwarder {
         config.on_late = nullptr;
         config.start = start;
         config.enable_auto_commit = false;
+        if (!this->header) return config;
+        for (const auto &[channel, format]: formats_of(*this->header))
+            config.units.try_emplace(
+                channel,
+                synnax::channel::Unit{.key = format.second}
+            );
         return config;
     }
 

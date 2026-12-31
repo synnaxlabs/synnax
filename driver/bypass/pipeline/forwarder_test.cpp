@@ -12324,6 +12324,43 @@ TEST_F(ForwarderSpoolTest, ClaimsOnlySegmentsInItsUnitsAndTypes) {
     EXPECT_EQ(in_type->header.data_types, other_type.data_types);
 }
 
+/// @brief it should name the unit that each spooled channel was written in for the
+/// writer of the backlog, also no unit, so a unit that the channel gets in the outage
+/// does not change what the spooled samples mean.
+TEST_F(ForwarderSpoolTest, NamesTheUnitsOfItsSegmentsForTheBacklog) {
+    const auto core = std::make_shared<TimedCore>();
+    auto header = grouped_header({{1, 2}, {3}});
+    header.unit_keys = {0, 0, 4};
+    const synnax::channel::Unit psi{.key = 4, .text = "psi"};
+    Forwarder forwarder(
+        core,
+        {.channels = {1, 2, 3},
+         .subject = TASK,
+         .time_groups = {{1, 2}, {3}},
+         .units = {{3, psi}}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = fixed_header(header)}
+    );
+    ASSERT_NIL(forwarder.write(two_groups(1, x::telem::Timestamp(1000))));
+    ASSERT_TRUE(
+        awaited([&] { return marked(*this->spool, 1); }, "marked(*this->spool, 1)")
+    );
+    core->down = false;
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_TRUE(awaited(
+        [&] { return same(core->taken().size(), 2); },
+        "core->taken().size() == 2"
+    ));
+    ASSERT_NIL(forwarder.close());
+    const auto configs = core->configs();
+    const auto backlog = std::ranges::find_if(configs, [](const auto &config) {
+        return config.mode == synnax::framer::PersistOnly;
+    });
+    ASSERT_NE(backlog, configs.end());
+    EXPECT_EQ(backlog->units, (synnax::framer::Units{{1, {}}, {2, {}}, {3, psi}}));
+}
+
 /// @brief it should send a refused replayed frame again one time group at a time, and
 /// read the stored data of a group by a channel of the group.
 TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroup) {
