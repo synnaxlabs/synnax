@@ -850,14 +850,14 @@ x -> split() -> {high: high, low: low, label: label}
 						source("other"),
 						{
 							Key:    "split",
-							Inputs: types.Params{{Name: "x", Type: i64}},
+							Inputs: types.Params{{Name: "v", Type: i64}},
 							Outputs: types.Params{
 								{Name: "high", Type: i64},
 								{Name: "low", Type: i64},
 							},
 							Body: ir.Body{Raw: `{
-								y := 100 / x
-								if x > 5 {
+								y := 100 / v
+								if v > 5 {
 									high = y
 								} else {
 									low = y
@@ -888,7 +888,7 @@ x -> split() -> {high: high, low: low, label: label}
 					Edges: graph.Edges{
 						{
 							Source: ir.Handle{Node: "x", Param: ir.DefaultOutputParam},
-							Target: ir.Handle{Node: "split", Param: "x"},
+							Target: ir.Handle{Node: "split", Param: "v"},
 						},
 						{
 							Source: ir.Handle{Node: "split", Param: "high"},
