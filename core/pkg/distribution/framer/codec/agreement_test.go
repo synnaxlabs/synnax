@@ -152,9 +152,9 @@ var _ = Describe("Agreement", func() {
 
 		It("Should keep adjacent series of two units apart", func(ctx SpecContext) {
 			series := []telem.Series{
-				aligned(telem.NewSeriesV[float32](1), 0),
-				aligned(telem.NewSeriesV[float32](2), 1),
-				aligned(telem.NewSeriesV[float32](3), 2),
+				clocked(aligned(telem.NewSeriesV[float32](1), 0), 5),
+				clocked(aligned(telem.NewSeriesV[float32](2), 1), 5),
+				clocked(aligned(telem.NewSeriesV[float32](3), 2), 5),
 			}
 			series[1].Unit, series[2].Unit = 3, 3
 			decoded := roundTrip(ctx, float32Codec(), float32Codec(), series...)
