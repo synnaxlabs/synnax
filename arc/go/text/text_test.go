@@ -3629,7 +3629,9 @@ var _ = Describe("Text", func() {
 				return a.b
 			}`
 				diagnostics := mustFailAnalyze(ctx, source)
-				Expect(diagnostics.String()).To(ContainSubstring("a.b does not exist"))
+				Expect(
+					diagnostics.String(),
+				).To(ContainSubstring("channel a.b does not exist"))
 			},
 		)
 
@@ -13000,7 +13002,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				}
 				x := hotfire()
 				abort_cmd => bad(x)
-			`, "E4011", "x.nope does not exist", "x)"),
+			`, "E4011", "channel x.nope does not exist", "x)"),
 			Entry("a member inside a stage of the body of a variable", `
 				sequence deep() {
 					stage hold {
@@ -13068,7 +13070,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					}
 				}
 				abort_cmd => main()
-			`, "E4011", "vent.m does not exist", "vent)"),
+			`, "E4011", "channel vent.m does not exist", "vent)"),
 			Entry("a stage that goes to the variable that names it", `
 				x := c()
 				stage wrap(p stage) {

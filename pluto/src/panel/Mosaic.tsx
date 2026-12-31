@@ -404,7 +404,8 @@ interface ContentDropProps {
 
 // The shield stays down for a yielding drag, and content renders through a portal, so
 // its drag events never bubble to the leaf. This target takes the drop that no target
-// in the content took.
+// in the content took. It refuses a drag from its own content, so a row dropped back on
+// its list opens nothing.
 const ContentDrop = ({
   tabKey,
   onCreate,
@@ -419,10 +420,13 @@ const ContentDrop = ({
       event.currentTarget as HTMLElement,
       xy.construct(event.clientX, event.clientY),
     );
+  const draggingRef = Haul.useDraggingRef();
+  const [isSource, setIsSource] = useState(false);
+  Haul.useOnResolve(() => setIsSource(false));
   const dropProps = Haul.useDropTarget({
     type: "Panel.Mosaic.Content",
     key: tabKey,
-    canDrop: ({ items }) => !disabled && filterYielding(items).length > 0,
+    canDrop: ({ items }) => !disabled && !isSource && filterYielding(items).length > 0,
     onDragOver: ({ event }) => {
       claimed.current = true;
       if (event != null) setMask(locationOf(event));
@@ -452,6 +456,8 @@ const ContentDrop = ({
       className={CSS.BE("panel-mosaic", "content-drop")}
       {...dropProps}
       onDragOver={handleDragOver}
+      // A native drag, such as one of selected text, hauls nothing and never resolves.
+      onDragStart={() => setIsSource(draggingRef.current.items.length > 0)}
     >
       {children}
       {dropProps["data-drag-over"] === true && mask != null && (

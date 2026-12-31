@@ -26,7 +26,7 @@ var _ = Describe("ParseKey", func() {
 	It("Should return an error when the key is not a valid integer", func() {
 		Expect(channel.ParseKey("123456a")).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("123456a is not a valid channel key")),
+			MatchError(ContainSubstring("\"123456a\" is not a valid channel key")),
 		))
 	})
 	It("Should parse the largest key", func() {
