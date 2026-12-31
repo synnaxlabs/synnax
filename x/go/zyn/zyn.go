@@ -69,10 +69,7 @@ const (
 )
 
 var (
-	ArrayTypeSchema = Literal(ArrayT)
-	MapTypeSchema   = Literal(MapT)
-	UnionTypeSchema = Literal(UnionT)
-	IntegerTypes    = []DataType{
+	IntegerTypes = []DataType{
 		IntT,
 		Int8T,
 		Int16T,
