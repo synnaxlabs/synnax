@@ -10,15 +10,30 @@
 // @vitest-environment node
 
 import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const sheets = readdirSync(import.meta.dirname).filter((f) => f.endsWith(".css"));
+const WWW = path.resolve(import.meta.dirname, "..");
+const COMMON = path.resolve(WWW, "../../common/src");
+
+/** Lists the files under a folder that can hold CSS. */
+const styled = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(css|astro)$/.test(file))
+    .map((file) => path.join(dir, file));
 
 describe("styles", () => {
   // A smooth jump takes seconds on a long post.
-  it.each(sheets)("should jump to a heading at once in %s", (sheet) => {
-    const css = readFileSync(`${import.meta.dirname}/${sheet}`, "utf8");
-    expect(css).not.toMatch(/scroll-behavior:\s*smooth/);
+  it.each([
+    ["the website", WWW],
+    ["site/common", COMMON],
+  ])("should jump to a heading at once in %s", (_, dir) => {
+    const files = styled(dir);
+    expect(files.length).toBeGreaterThan(0);
+    const smooth = files.filter((file) =>
+      /scroll-behavior:\s*smooth/.test(readFileSync(file, "utf8")),
+    );
+    expect(smooth).toEqual([]);
   });
 });
