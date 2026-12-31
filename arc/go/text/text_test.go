@@ -8799,6 +8799,19 @@ time.wait(duration=500ms) -> output`
 					},
 					"[E5004]: invalid flow connection: function 'sink' has no output to connect in flow chain",
 				),
+				Entry(
+					"a func with no output in a step of a sequence",
+					"func sink() {v f32} {\n}\nsequence main() {\n    input -> sink() -> input\n}",
+					[]symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F32()),
+							ID:   10081,
+						},
+					},
+					"[E5004]: invalid flow connection: function 'sink' has no output to connect in flow chain",
+				),
 			)
 		})
 
