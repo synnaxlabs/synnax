@@ -144,7 +144,7 @@ const TaskSelectList = ({
   const canDropItem = ({ key }: Haul.Item) =>
     dragged?.some((s) => s.key === key && onBus(s)) ?? true;
   const handleDrop: Haul.OnDrop = ({ items }) => {
-    const dropped = Haul.filterByType(TYPE, items).filter(canDropItem);
+    const dropped = Haul.filterByType(TYPE, items);
     handleError(async () => {
       if (client == null) return;
       const slaves = await Promise.all(

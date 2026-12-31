@@ -154,7 +154,8 @@ describe("EtherCAT.Slave.SELECT_SOURCE", async () => {
       const before = (await findDialogTrigger()).textContent;
       await startDrag();
       const trigger = await findDialogTrigger();
-      await waitFor(() => expect(dropHighlight(trigger)).toBe("none"));
+      // The highlight probe changes the DOM, so waitFor would check again without end.
+      await expect.poll(() => dropHighlight(trigger)).toBe("none");
       await act(async () => fireDragEvent(trigger, "drop", CURSOR));
       expect((await findDialogTrigger()).textContent).toBe(before);
     });
