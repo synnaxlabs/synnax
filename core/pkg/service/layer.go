@@ -2801,6 +2801,7 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 // provisionRoot creates or updates the root user with the credentials of cfg and the
 // role owner, and generates its password when it has none. It returns the user, and
 // whether its password changed. It does nothing when cfg has no root credentials.
+// When ctx ends, it returns the error of ctx before the next step.
 func (l *Layer) provisionRoot(
 	ctx context.Context,
 	cfg LayerConfig,
@@ -2811,28 +2812,31 @@ func (l *Layer) provisionRoot(
 	}
 	creds := cfg.RootCredentials
 	if creds.Password == "" {
-		if creds.Password, err = generateRootPassword(
+		creds.Password, err = generateRootPassword(
 			ctx,
 			cfg.Distribution.DB,
 			l.Password,
 			creds.Username,
-		); err != nil {
+		)
+		if err = errors.Combine(err, ctx.Err()); err != nil {
 			return user.User{}, false, err
 		}
 		if creds.Password != "" {
-			if err = publishRootPassword(cfg, creds); err != nil {
+			err = publishRootPassword(cfg, creds)
+			if err = errors.Combine(err, ctx.Err()); err != nil {
 				return user.User{}, false, err
 			}
 			l.RootPasswordGenerated = true
 		}
 	}
-	if root, passwordChanged, err = user.ProvisionRoot(
+	root, passwordChanged, err = user.ProvisionRoot(
 		ctx,
 		l.User,
 		l.Password,
 		creds,
 		owner,
-	); err != nil {
+	)
+	if err = errors.Combine(err, ctx.Err()); err != nil {
 		return user.User{}, false, err
 	}
 	if passwordChanged && cfg.RootCredentials.Password != "" {

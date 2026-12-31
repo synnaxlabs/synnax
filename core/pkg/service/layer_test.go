@@ -1578,6 +1578,22 @@ var _ = Describe("Layer", func() {
 				ReportRootPassword: func(string) error { return errReport },
 			})).Error().To(MatchError(errReport))
 		})
+		It("Should not store the root user when the start stops at the report", func(
+			ctx SpecContext,
+		) {
+			startCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			Expect(svclayer.Open(startCtx, node, service.LayerConfig{
+				RootCredentials: auth.Credentials{Username: "root"},
+				ReportRootPassword: func(string) error {
+					stop()
+					return nil
+				},
+			})).Error().To(MatchError("context canceled"))
+			l := open(ctx)
+			Expect(l.RootPasswordGenerated).To(BeTrue())
+			Expect(l.Close(ctx)).To(Succeed())
+		})
 		It("Should require the file when no password is given", func(
 			ctx SpecContext,
 		) {
