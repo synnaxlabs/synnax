@@ -58,7 +58,7 @@ from x import net
 client = sy.Synnax()
 
 api_key = client.secrets.create(name="Sift API key", value="<your-sift-api-key>")
-rack = client.racks.retrieve(embedded=True, integrations=sy.sift.INTEGRATION)[0]
+rack = client.racks.retrieve_embedded(sy.sift.INTEGRATION)
 sift = client.sift.environments.create(
     sy.sift.environment.Environment(
         rack=rack.key,
@@ -85,7 +85,7 @@ const apiKey = await client.secrets.create({
   source: "stored",
   value: "<your-sift-api-key>",
 });
-const [rack] = await client.racks.retrieve({ embedded: true, integrations: "sift" });
+const rack = await client.racks.retrieveEmbedded("sift");
 const environment = await client.sift.environments.create({
   name: "Sift",
   rack: rack.key,
