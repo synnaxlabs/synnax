@@ -54,8 +54,8 @@ export const useNameRef = (): RefObject<HTMLInputElement | null> =>
   useNameContext("RecordPage.useNameRef");
 
 /** @returns a function that scrolls to the name of the record and selects it. */
-export const useEditName = (): (() => void) => {
-  const ref = useNameContext("RecordPage.useEditName");
+export const useFocusName = (): (() => void) => {
+  const ref = useNameContext("RecordPage.useFocusName");
   return () => {
     ref.current?.focus();
     ref.current?.select();

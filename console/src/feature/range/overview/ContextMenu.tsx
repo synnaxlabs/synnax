@@ -26,13 +26,13 @@ const REPLACED_ITEMS: Range.MenuItemKey[] = ["open", "plot"];
 /** The range menu, for the range of the page or for a parent in its header. */
 export const ContextMenu = ({ keys, pageKey }: ContextMenuProps): ReactElement => {
   const range = Ranger.useResult({ key: keys[0] }).data;
-  const editName = RecordPage.useEditName();
+  const focusName = RecordPage.useFocusName();
   const isPage = keys[0] === pageKey;
   return (
     <Range.ContextMenu
       keys={keys}
       replacedItems={isPage ? REPLACED_ITEMS : undefined}
-      onRename={isPage ? editName : undefined}
+      onRename={isPage ? focusName : undefined}
       extraMenuItems={
         range != null && (
           <Sift.Range.UploadMenuItem rangeKey={range.key} rangeName={range.name} />

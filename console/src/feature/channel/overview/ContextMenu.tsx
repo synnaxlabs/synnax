@@ -25,6 +25,6 @@ export const ContextMenu = ({ keys }: ContextMenuProps): ReactElement => (
   <Base
     keys={keys}
     replacedItems={REPLACED_ITEMS}
-    onRename={RecordPage.useEditName()}
+    onRename={RecordPage.useFocusName()}
   />
 );

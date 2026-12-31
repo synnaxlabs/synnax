@@ -102,8 +102,12 @@ const Single = ({ renderEndContent }: SingleProps): ReactElement => {
   );
 };
 
-const Multiple = (): ReactElement => {
-  const [value, setValue] = useState<string[]>(["1", "2"]);
+interface MultipleProps {
+  initial?: string[];
+}
+
+const Multiple = ({ initial = ["1", "2"] }: MultipleProps): ReactElement => {
+  const [value, setValue] = useState<string[]>(initial);
   return (
     <Select.Multiple<string, TestEntry>
       {...useProps()}
@@ -494,6 +498,32 @@ describe("Select rename", () => {
       await waitFor(() => expect(onRename).toHaveBeenCalledOnce());
       expect(onChange).not.toHaveBeenCalled();
       expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("should lift the tag under edit over the tags that cover it", async () => {
+      await renderThemed(
+        <Shortcut.Provider>
+          <div style={{ display: "flex", width: 200 }}>
+            <Multiple initial={["1", "2", "3"]} />
+          </div>
+        </Shortcut.Provider>,
+      );
+      const second = screen.getByText("Second Item");
+      await waitFor(() => expect(second.closest("[data-stacked]")).not.toBeNull());
+      const { left } = second.getBoundingClientRect();
+      const name = await rename(screen.getByText("First Item"));
+      expect(second.getBoundingClientRect().left).toBeCloseTo(left, 0);
+      await userEvent.keyboard("A longer name");
+      const box = name.getBoundingClientRect();
+      const end = document.elementFromPoint(box.right - 2, box.top + box.height / 2);
+      expect(end).toBe(name);
+      const text = document.createRange();
+      text.selectNodeContents(name);
+      const { left: start, right: stop } = text.getBoundingClientRect();
+      // WebKit scrolls the name by the width of its caret.
+      expect(start).toBeGreaterThan(box.left - 2);
+      expect(stop).toBeLessThan(box.right + 1);
+      await userEvent.keyboard("{Escape}");
     });
 
     it("should keep the edit when the name outgrows a narrow field", async () => {
