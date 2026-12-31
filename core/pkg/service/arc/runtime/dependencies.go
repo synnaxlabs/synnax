@@ -43,6 +43,8 @@ type Dependencies struct {
 	Shared set.Set[channel.Key]
 	// Units holds the key of the unit that the program takes each channel in.
 	Units map[channel.Key]uint16
+	// LaterUnits holds the entries of Units that are not the first unit of the channel.
+	LaterUnits map[channel.Key]uint16
 }
 
 // programChannels returns the channels that the nodes of prog read, and those that its
@@ -65,8 +67,7 @@ func programChannels(prog arc.Program) (reads, writes set.Set[channel.Key]) {
 
 // RetrieveDataTypes returns the data type in snap of each channel that prog reads or
 // writes, by key, in the unit that units names for it. It leaves out a channel that
-// does
-// not exist.
+// does not exist.
 func RetrieveDataTypes(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -114,9 +115,13 @@ func NewDependencies(
 	names := make(map[channel.Key]string, len(channels))
 	shared := make(set.Set[channel.Key])
 	unitKeys := make(map[channel.Key]uint16, len(channels))
+	laterUnits := make(map[channel.Key]uint16)
 	for _, ch := range channels {
 		unit, _ := channel.UnitOf(ch, units)
 		unitKeys[ch.Key()] = uint16(unit)
+		if !channel.IsFirstUnit(ch, unit) {
+			laterUnits[ch.Key()] = uint16(unit)
+		}
 		names[ch.Key()] = ch.Name
 		if ch.Virtual {
 			shared.Add(ch.Key())
@@ -140,5 +145,6 @@ func NewDependencies(
 		Names:          names,
 		Shared:         shared,
 		Units:          unitKeys,
+		LaterUnits:     laterUnits,
 	}, nil
 }
