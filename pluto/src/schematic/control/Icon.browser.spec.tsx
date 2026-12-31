@@ -318,6 +318,7 @@ describe("schematic/control/Icon", () => {
       const animated = withMotion(() =>
         icon()!
           .getAnimations({ subtree: true })
+          .filter((animation) => animation instanceof CSSAnimation)
           .map(({ effect }) =>
             effect instanceof KeyframeEffect
               ? effect.getKeyframes().flatMap((frame) => Object.keys(frame))
