@@ -17,7 +17,7 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
-from synnax import can, labjack, logix, modbus, serial, tcp, udp, websocket
+from synnax import can, http, labjack, logix, modbus, serial, sift, tcp, udp, websocket
 from tests.bus import (
     new_bus,
     new_port,
@@ -25,9 +25,11 @@ from tests.bus import (
     new_socket,
     new_websocket_server,
 )
+from tests.test_http_server_client import new_server as new_http_server
 from tests.test_labjack_device import new_device as new_labjack_device
 from tests.test_logix_controller import new_controller
 from tests.test_modbus_server import new_server as new_modbus_server
+from tests.test_sift_environment_client import new_environment
 from x.strings import random_name
 
 
@@ -81,7 +83,8 @@ BUSES = [
     ),
 ]
 
-RESOURCES = [
+# The resources whose retrieve takes a list of keys and refuses a key of None.
+KEYED = [
     *BUSES,
     pytest.param(
         Resource(
@@ -107,6 +110,26 @@ RESOURCES = [
         ),
         id="logix",
         marks=pytest.mark.logix,
+    ),
+]
+
+RESOURCES = [
+    *KEYED,
+    pytest.param(
+        Resource("server", http.server, new_http_server, lambda c: c.http.servers),
+        id="http",
+        marks=pytest.mark.http,
+    ),
+    pytest.param(
+        Resource(
+            "environment",
+            sift.environment,
+            new_environment,
+            lambda c: c.sift.environments,
+            integrations=["sift"],
+        ),
+        id="sift",
+        marks=pytest.mark.sift,
     ),
 ]
 
@@ -166,11 +189,6 @@ class TestHardwareClient:
         by_name = c.retrieve(name=created.name, search_term=created.name)
         assert by_key.key == by_name.key == created.key
 
-    def test_retrieve_none_key(self, res: Resource, client: sy.Synnax) -> None:
-        """Should reject a key of None, since it would select every resource."""
-        with pytest.raises(sy.ValidationError, match="key is None"):
-            res.client(client).retrieve(key=None)
-
     def test_retrieve_missing(self, res: Resource, client: sy.Synnax) -> None:
         """Should raise a NotFoundError for a key no resource has."""
         with pytest.raises(sy.NotFoundError):
@@ -221,15 +239,6 @@ class TestHardwareClient:
         created = c.create(res.new(rack, name))
         assert c.retrieve(name=name).key == created.key
 
-    def test_retrieve_by_keys(
-        self, res: Resource, client: sy.Synnax, rack: sy.Rack
-    ) -> None:
-        """Should keep the resources with one of the keys."""
-        c = res.client(client)
-        a, b = c.create([res.new(rack, random_name()), res.new(rack, random_name())])
-        found = c.retrieve(keys=[a.key, b.key])
-        assert {x.key for x in found} == {a.key, b.key}
-
     def test_retrieve_or(self, res: Resource, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the resources that match any filter."""
         c = res.client(client)
@@ -271,3 +280,22 @@ class TestHardwareClient:
         with pytest.raises(sy.ValidationError, match="name: required"):
             c.dispatch(created.key, res.rename(""))
         assert c.retrieve(created.key).name == created.name
+
+
+@pytest.mark.parametrize("res", KEYED)
+class TestKeyedClient:
+    """Tests for the retrieve of a list of keys, on the clients that take one."""
+
+    def test_retrieve_none_key(self, res: Resource, client: sy.Synnax) -> None:
+        """Should reject a key of None, since it would select every resource."""
+        with pytest.raises(sy.ValidationError, match="key is None"):
+            res.client(client).retrieve(key=None)
+
+    def test_retrieve_by_keys(
+        self, res: Resource, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should keep the resources with one of the keys."""
+        c = res.client(client)
+        a, b = c.create([res.new(rack, random_name()), res.new(rack, random_name())])
+        found = c.retrieve(keys=[a.key, b.key])
+        assert {x.key for x in found} == {a.key, b.key}
