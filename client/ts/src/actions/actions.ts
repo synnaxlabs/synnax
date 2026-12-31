@@ -290,12 +290,14 @@ export const createFieldHandlers = (document: z.ZodObject) =>
 const copyPlain = <T>(value: T): T => {
   if (typeof value !== "object" || value === null) return value;
   if (!Array.isArray(value) && !narrow.isPlainObject(value)) return value;
-  const out: T & object = Array.isArray(value)
-    ? Object.assign([], value)
-    : { ...value };
-  for (const [key, child] of Object.entries(value))
-    Reflect.set(out, key, copyPlain(child));
-  return out;
+  if (Array.isArray(value)) return value.map((child) => copyPlain(child)) as T;
+  // The spread makes each field, "__proto__" too, so the writes below only replace.
+  const out: Record<string, unknown> = { ...value };
+  for (const key in out) {
+    const child = out[key];
+    if (typeof child === "object" && child !== null) out[key] = copyPlain(child);
+  }
+  return out as T;
 };
 
 /**

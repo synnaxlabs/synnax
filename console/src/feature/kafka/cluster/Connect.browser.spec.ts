@@ -30,6 +30,11 @@ const openEdit = async (key: string) =>
     client,
   });
 
+const middle = (el: HTMLElement): number => {
+  const { top, height } = el.getBoundingClientRect();
+  return top + height / 2;
+};
+
 describe("Kafka.Cluster.useConnectModal", () => {
   it("should populate the form from an existing cluster", async () => {
     const rack = await createRack();
@@ -47,6 +52,23 @@ describe("Kafka.Cluster.useConnectModal", () => {
     await screen.findByRole("dialog");
     pressSubmit();
     expect(await screen.findByText("Host is required")).toBeTruthy();
+  });
+
+  it("should keep Remove broker on the line of the host when it needs a host", async () => {
+    const rack = await createRack();
+    await renderModalOpener(Kafka.Cluster.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByText("Add broker"));
+    const [host] = await screen.findAllByLabelText(/^Host/);
+    const [remove] = screen.getAllByRole("button", { name: "Remove broker" });
+    const offset = (): number => middle(remove) - middle(host);
+    const before = offset();
+    // The small button ends on the bottom edge of the host.
+    expect(Math.abs(before)).toBeLessThanOrEqual(2);
+    pressSubmit();
+    expect(await screen.findAllByText("Host is required")).toHaveLength(2);
+    expect(offset()).toBe(before);
   });
 
   it("should create a cluster with two brokers and report it", async () => {

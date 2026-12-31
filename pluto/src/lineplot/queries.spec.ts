@@ -670,7 +670,7 @@ describe("lineplot queries", () => {
       );
     });
 
-    it("useRangeColors resolves the stored color of each range", async () => {
+    it("useRangeColors resolves the stored and the auto color of each range", async () => {
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({
         colors: LinePlot.useRangeColors({ key: created.key }),
@@ -693,8 +693,37 @@ describe("lineplot queries", () => {
       });
       const series = (await retrieveSeries()).map((c) => c.light);
       // The auto color resolves once the series colors load.
-      await waitFor(() => expect(series).toContainEqual(result.current.colors[1]));
-      expect(result.current.colors[0]).toEqual(red);
+      await waitFor(() =>
+        expect(series).toContainEqual(result.current.colors[1].color),
+      );
+      expect(result.current.colors[0]).toMatchObject({
+        color: red,
+        pickedColor: { type: "fixed", value: red },
+      });
+    });
+
+    it("useRangeColors gives the reference to a library color once the color loads", async () => {
+      const created = await createPlot();
+      const { key } = await client.colors.create({
+        name: `lp_${uuid.create()}`,
+        light: "#112233",
+      });
+      const stored = { type: "named" as const, key };
+      const range = { variant: "key" as const, key: uuid.create(), color: stored };
+      await client.linePlots.dispatch(created.key, [lineplot.addRange({ range })]);
+      const cold = await createColdWrapper();
+      const { result: plot } = await renderHookSuspended(
+        () => LinePlot.use({ key: created.key }),
+        { wrapper: cold },
+      );
+      await waitFor(() => expect(plot.current?.ranges).toHaveLength(1));
+      const renders: LinePlot.ResolvedColor[] = [];
+      renderHook(() => renders.push(...LinePlot.useRangeColors({ key: created.key })), {
+        wrapper: cold,
+      });
+      await waitFor(() => expect(renders.at(-1)?.pickedColor).toEqual(stored));
+      expect(renders.at(-1)?.color).toEqual(color.construct("#112233"));
+      expect(renders[0].pickedColor).toBeUndefined();
     });
 
     it("useYAxisChannels returns one axis's channels and updates after setChannels", async () => {
@@ -1796,7 +1825,7 @@ describe("lineplot queries", () => {
       entry(
         "useRangeColors",
         (key) => LinePlot.useRangeColors({ key }),
-        (c) => c[0],
+        (c) => c[0]?.color,
       ),
     ];
 

@@ -257,7 +257,7 @@ describe("Range.ContextMenu", () => {
       ];
       await renderMenu(ranges);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", target.name);
+      searchIn(parent, "Set parent...", target.name);
       fireEvent.click(await within(parent).findByText(target.name));
       await waitFor(async () => {
         for (const r of ranges) expect(await parentOf(r)).toBe(target.key);
@@ -289,7 +289,7 @@ describe("Range.ContextMenu", () => {
       });
       await renderMenu([self]);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", token);
+      searchIn(parent, "Set parent...", token);
       await within(parent).findByText(sibling.name);
       expect(within(parent).queryByText(child.name)).toBeNull();
       expect(within(parent).queryByText(grandchild.name)).toBeNull();
@@ -332,7 +332,7 @@ describe("Range.ContextMenu", () => {
       });
       await renderMenu([child]);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", token);
+      searchIn(parent, "Set parent...", token);
       await within(parent).findByText(other.name);
       expect(within(parent).getAllByText(top.name)).toHaveLength(1);
     });
@@ -343,7 +343,7 @@ describe("Range.ContextMenu", () => {
       const self = await createTestRange(client, { name: `${token} self` });
       await renderMenu([self]);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", token);
+      searchIn(parent, "Set parent...", token);
       await within(parent).findByText(sibling.name);
       expect(within(parent).queryByText(self.name)).toBeNull();
     });
@@ -358,7 +358,7 @@ describe("Range.ContextMenu", () => {
       });
       await renderMenu([child]);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", token);
+      searchIn(parent, "Set parent...", token);
       await within(parent).findByText(sibling.name);
       expect(within(parent).getAllByText(top.name)).toHaveLength(1);
     });
@@ -371,7 +371,7 @@ describe("Range.ContextMenu", () => {
       });
       await renderMenu([child]);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", top.name);
+      searchIn(parent, "Set parent...", top.name);
       expect(within(parent).getByText(top.name)).toBeTruthy();
       expect(within(parent).queryByText(/^Create range/)).toBeNull();
     });
@@ -390,7 +390,7 @@ describe("Range.ContextMenu", () => {
       await renderMenu(ranges);
       const parent = await openSubmenu("Parent");
       const name = createTestRangeName(client, "group");
-      searchIn(parent, "Search ranges...", name);
+      searchIn(parent, "Set parent...", name);
       fireEvent.click(await within(parent).findByText(`Create range "${name}"`));
       const created = await findCreated(name);
       await waitFor(async () => {
@@ -408,7 +408,7 @@ describe("Range.ContextMenu", () => {
       await renderMenu([started, planned]);
       const parent = await openSubmenu("Parent");
       const name = createTestRangeName(client, "group");
-      searchIn(parent, "Search ranges...", name);
+      searchIn(parent, "Set parent...", name);
       fireEvent.click(await within(parent).findByText(`Create range "${name}"`));
       const created = await findCreated(name);
       expect(created.timeRange.equals(started.timeRange)).toBe(true);
@@ -422,7 +422,7 @@ describe("Range.ContextMenu", () => {
       await renderMenu([nested, loose]);
       const parent = await openSubmenu("Parent");
       const name = createTestRangeName(client, "group");
-      searchIn(parent, "Search ranges...", name);
+      searchIn(parent, "Set parent...", name);
       fireEvent.click(await within(parent).findByText(`Create range "${name}"`));
       const created = await findCreated(name);
       await waitFor(async () => {
@@ -438,7 +438,7 @@ describe("Range.ContextMenu", () => {
       });
       const parent = await openSubmenu("Parent");
       const name = createTestRangeName(client, "group");
-      searchIn(parent, "Search ranges...", name);
+      searchIn(parent, "Set parent...", name);
       fireEvent.click(await within(parent).findByText(`Create range "${name}"`));
       await waitFor(() =>
         expect(analytics.capture).toHaveBeenCalledWith("range_created", {}),
@@ -449,7 +449,7 @@ describe("Range.ContextMenu", () => {
       const target = await createTestRange(client, { name: uniqueName("named") });
       await renderMenu([await createTestRange(client, { name: uniqueName("moved") })]);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", target.name.toUpperCase());
+      searchIn(parent, "Set parent...", target.name.toUpperCase());
       await within(parent).findByText(target.name);
       expect(within(parent).queryByText(/^Create range/)).toBeNull();
     });

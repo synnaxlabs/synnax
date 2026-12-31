@@ -49,7 +49,7 @@ export const formSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["localPort"],
-        message: "Port is required when the device only receives",
+        message: Address.PORT_REQUIRED_MESSAGE,
       });
   });
 

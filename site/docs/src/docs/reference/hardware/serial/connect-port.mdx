@@ -66,7 +66,7 @@ when a task on the device starts, and closes it when the last task stops.
 ```python
 from synnax import serial
 
-rack = client.racks.retrieve_embedded_rack("serial")
+rack = client.racks.retrieve_embedded("serial")
 port = client.serial.ports.create(
     serial.port.Port(
         name="Scale",
@@ -83,7 +83,7 @@ The client does not open the port. The Driver opens it when a task starts.
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("serial");
 const port = await client.serial.ports.create({
   name: "Scale",
   rack: rack.key,
