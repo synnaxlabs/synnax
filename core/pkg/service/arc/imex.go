@@ -47,7 +47,8 @@ func (*Service) RequiresLinks() bool { return false }
 
 // Export retrieves the Arc identified by id from snap and serializes it, stamping
 // versions.Latest. Each channel input of a graph node that holds a channel key holds it
-// as a channel.Key, so the channel link options of an export write its path. It returns
+// as a channel.Key, so the channel link options of an export write its path. The file
+// names the unit that the Arc reads each of its channels in. It returns
 // query.ErrNotFound if no Arc has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
@@ -94,7 +95,9 @@ type RetiredIndexes struct {
 // Decode decodes env into an Arc that its Write persists. The key on the wire is
 // discarded so every import mints a new resource. Each channel input of a graph node
 // decodes with the envelope's decode options, so a path in the file reads as the key
-// of its channel. An unknown envelope version is a path-scoped validation error.
+// of its channel. A channel whose unit the file does not name is read in its first
+// unit.
+// An unknown envelope version is a path-scoped validation error.
 //
 // The Write ignores the place in opts: the writer puts every new Arc in the root
 // folder, and an import is Core-wide.

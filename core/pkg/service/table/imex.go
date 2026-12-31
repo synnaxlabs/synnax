@@ -44,8 +44,8 @@ func (*Service) RequiresLinks() bool { return false }
 // so every import mints a new resource. The table clears each channel key the Core
 // never issued, and drops each named color and enumeration the Core does not hold. A
 // unit of a file older than v7 is only text, so a number keeps its value: it takes the
-// unit of its channel when it would convert. An unknown envelope version is a
-// path-scoped validation error.
+// unit of its channel when it would convert. A cell that names no unit is in the first
+// unit of its channel. An unknown envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	t, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
