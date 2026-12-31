@@ -294,19 +294,17 @@ def choose(
 def failed_jobs(jobs: list[Job]) -> list[str]:
     """Returns the jobs that failed the run: each failed or timed out job. A job at its
     timeout can end as cancelled, and the runner fleet controller then cancels the other
-    jobs, so a run with no failed job returns the cancelled job with a runner that ended
-    first."""
+    jobs, so a run with no failed job returns the cancelled job that ended first. When
+    that job had no runner, no job failed."""
     jobs = [j for j in jobs if j["name"] not in NOT_CHECKS]
     failed = [j["name"] for j in jobs if j["conclusion"] in FAILED]
     cancelled = [
-        j
-        for j in jobs
-        if j["conclusion"] == "cancelled" and j["runner_id"] and j["completed_at"]
+        j for j in jobs if j["conclusion"] == "cancelled" and j["completed_at"]
     ]
     if failed or not cancelled:
         return failed
     first = min(cancelled, key=lambda j: datetime.fromisoformat(j["completed_at"]))
-    return [first["name"]]
+    return [first["name"]] if first["runner_id"] else []
 
 
 def infra_only(failed: list[str]) -> bool:

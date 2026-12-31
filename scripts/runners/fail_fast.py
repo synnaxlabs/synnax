@@ -12,16 +12,15 @@ that the other jobs hold."""
 
 import synnax as sy
 
-from github import GitHub
+from github import GitHub, refused
 from jobs import ref
 from log import Log
-from reruns import refused
 
 WORKFLOW = "CI"
 QUEUE = "gh-readonly-queue/"
 # A job at its timeout, or that no runner takes, ends as cancelled.
 FAILED = ("failure", "timed_out", "cancelled")
-# The job that ends after every check of the run.
+# The job that passes once every check of the run passed, and fails when one failed.
 GATE = "OK"
 RERUN = "merge.rerun.yaml"
 # A run waits this long after a call that failed, to spare the API.
@@ -57,11 +56,11 @@ class FailFast:
             attempt = (job["run_id"], job["run_attempt"])
             if attempt in self.seen:
                 continue
-            if job["name"] == GATE:
-                self.seen.add(attempt)
-            elif job["conclusion"] in FAILED:
-                self.seen.add(attempt)
+            failed = job["conclusion"] in FAILED
+            if failed:
                 self.waiting[attempt] = (job, now)
+            if failed or job["name"] == GATE:
+                self.seen.add(attempt)
         for attempt, (job, at) in list(self.waiting.items()):
             if now < at:
                 continue

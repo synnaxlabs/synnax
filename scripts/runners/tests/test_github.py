@@ -13,6 +13,7 @@ import threading
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -20,7 +21,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from conftest import APP_ID, HOUR, NOW, Clock, Server, github as connect, key
-from github import API, REPO, GitHub, send
+from github import API, REPO, GitHub, refused, send
 
 RUNNERS = f"{API}/repos/{REPO}/actions/runners"
 RUNNER = "ubuntu-build-bot-i-0aaa"
@@ -208,6 +209,34 @@ class TestRuns:
         server.heads["queue/pr-1"] = "abc"
         assert github.head("queue/pr-1") == "abc"
         assert github.head("queue/pr-2") is None
+
+
+class TestRefused:
+    """Tests for telling a lasting refusal from one that a later try gets past."""
+
+    @staticmethod
+    def error(code: int, **headers: str) -> urllib.error.HTTPError:
+        message = Message()
+        for name, value in headers.items():
+            message[name.replace("_", "-")] = value
+        return urllib.error.HTTPError(API, code, "refused", message, None)
+
+    @pytest.mark.parametrize("code", [403, 404, 422])
+    def test_should_hold_for_a_client_error(self, code: int) -> None:
+        assert refused(self.error(code, x_ratelimit_remaining="4999"))
+
+    @pytest.mark.parametrize("code", [401, 429, 502])
+    def test_should_pass_a_transient_error(self, code: int) -> None:
+        assert not refused(self.error(code))
+
+    @pytest.mark.parametrize(
+        "headers", [{"x_ratelimit_remaining": "0"}, {"retry_after": "60"}]
+    )
+    def test_should_pass_a_rate_limit(self, headers: dict[str, str]) -> None:
+        assert not refused(self.error(403, **headers))
+
+    def test_should_pass_an_error_without_a_response(self) -> None:
+        assert not refused(TimeoutError())
 
 
 class Handler(BaseHTTPRequestHandler):

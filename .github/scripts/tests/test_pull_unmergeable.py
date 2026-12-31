@@ -297,9 +297,11 @@ class TestFailedJobs:
         timeout = job("Integration / driver", "cancelled", "2026-12-07T06:19:00Z")
         assert failed_jobs([*JOBS[1:], timeout]) == ["Integration / driver"]
 
-    def test_should_ignore_a_cancelled_job_without_a_runner(self) -> None:
+    def test_should_name_no_job_when_the_first_cancelled_one_had_no_runner(
+        self,
+    ) -> None:
         queued = job("Driver / Test", "cancelled", "2026-12-07T06:19:00Z", None)
-        assert failed_jobs([queued]) == []
+        assert failed_jobs([*JOBS[1:], queued]) == []
 
 
 class TestInfraOnly:

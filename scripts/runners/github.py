@@ -31,6 +31,8 @@ REPO = "synnaxlabs/synnax"
 SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
 # Mints a new installation token this many seconds before the current one expires.
 REFRESH_MARGIN = 5 * 60
+# Refusals that a later try can get past.
+TRANSIENT = (401, 429)
 
 Send = Callable[[urllib.request.Request], dict]
 
@@ -41,6 +43,18 @@ def send(req: urllib.request.Request) -> dict:
     with urllib.request.urlopen(req, timeout=10, context=SSL_CONTEXT) as resp:
         body = resp.read()
     return json.loads(body) if body else {}
+
+
+def refused(e: Exception) -> bool:
+    """Whether GitHub would refuse the call the same way again, such as without the
+    permission. A revoked token (401) and a rate limit (403 or 429) pass."""
+    return (
+        isinstance(e, urllib.error.HTTPError)
+        and 400 <= e.code < 500
+        and e.code not in TRANSIENT
+        and e.headers.get("x-ratelimit-remaining") != "0"
+        and "retry-after" not in e.headers
+    )
 
 
 def _b64url(data: bytes) -> str:
@@ -228,7 +242,8 @@ class GitHub:
         )
 
     def head(self, branch: str) -> str | None:
-        """The commit the branch points at, None when the branch does not exist."""
+        """The commit the branch points at, None when the branch does not exist. Needs
+        no permission, because the repository is public."""
         try:
             return self.call(f"/git/ref/heads/{branch}")["object"]["sha"]
         except urllib.error.HTTPError as e:

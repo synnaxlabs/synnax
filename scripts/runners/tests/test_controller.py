@@ -291,20 +291,13 @@ class TestCycle:
             assert stored[time].is_index
             assert stored[name].index == stored[time].key
 
-    @pytest.mark.parametrize("delivered", [True, False], ids=["webhook", "queue-read"])
-    def test_should_cancel_a_merge_group_run_that_failed(
-        self,
-        client: Client,
-        controller: Controller,
-        webhook: Webhook,
-        gh: Responses,
-        delivered: bool,
-    ) -> None:
-        branch = "gh-readonly-queue/main/pr-42-39bcfc9"
-        failed = delivery("completed", id=1)["workflow_job"] | {
+    @pytest.fixture
+    def failed(self) -> dict:
+        """The failed job of a merge group's CI run."""
+        return delivery("completed", id=1)["workflow_job"] | {
             "status": "completed",
             "conclusion": "failure",
-            "head_branch": branch,
+            "head_branch": "gh-readonly-queue/main/pr-42-39bcfc9",
             "head_sha": "39bcfc9",
             "run_attempt": 1,
             "labels": ["ubuntu-latest"],
@@ -312,22 +305,41 @@ class TestCycle:
             "started_at": "2026-11-11T00:01:00Z",
             "completed_at": "2026-11-11T00:02:00Z",
         }
-        if delivered:
-            payload = {"action": "completed", "workflow_job": failed}
-            webhook.enqueue(json.dumps(payload).encode())
-        else:
-            gh.responses["/actions/runs?status=in_progress&per_page=100&page=1"] = runs(
-                7
-            )
-            gh.responses["/actions/runs/7/jobs?per_page=100&page=1"] = {
-                "jobs": [failed]
-            }
-        server = Server(Clock())
-        server.heads[branch] = "39bcfc9"
-        server.runs[7] = {"status": "in_progress", "run_attempt": 1}
-        controller.fail_fast = FailFast(github=github(server), log=disabled_log(client))
+
+    @pytest.fixture
+    def actions(self, client: Client, controller: Controller, failed: dict) -> Server:
+        """GitHub as the controller's fail fast sees it, with the run in progress."""
+        s = Server(Clock())
+        s.heads[failed["head_branch"]] = failed["head_sha"]
+        s.runs[7] = {"status": "in_progress", "run_attempt": 1}
+        controller.fail_fast = FailFast(github=github(s), log=disabled_log(client))
+        return s
+
+    def test_should_cancel_a_merge_group_run_whose_failure_a_queue_read_found(
+        self, controller: Controller, gh: Responses, failed: dict, actions: Server
+    ) -> None:
+        gh.responses["/actions/runs?status=in_progress&per_page=100&page=1"] = runs(7)
+        gh.responses["/actions/runs/7/jobs?per_page=100&page=1"] = {"jobs": [failed]}
         controller.cycle(sy.Timer())
-        assert server.cancels == [7]
+        assert actions.cancels == [7]
+
+    def test_should_cancel_a_failed_merge_group_run_in_a_cycle_that_fails(
+        self,
+        controller: Controller,
+        webhook: Webhook,
+        failed: dict,
+        actions: Server,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def step(**_: object) -> None:
+            raise TimeoutError
+
+        monkeypatch.setattr(controller.scaler, "step", step)
+        payload = {"action": "completed", "workflow_job": failed}
+        webhook.enqueue(json.dumps(payload).encode())
+        with pytest.raises(TimeoutError):
+            controller.cycle(sy.Timer())
+        assert actions.cancels == [7]
 
     def test_should_write_the_state_of_each_runner_with_its_time(
         self, client: Client, controller: Controller

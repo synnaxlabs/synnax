@@ -127,11 +127,18 @@ class TestFailFast:
         assert server.cancels == []
         assert server.dispatches == [RERUN]
 
-    def test_should_ignore_the_gate_and_a_job_after_it(
+    def test_should_ignore_a_job_that_failed_after_ok_passed(
         self, fail_fast: FailFast, server: Server
     ) -> None:
-        fail_fast.step([job("OK"), job("Coverage")], now=NOW)
+        fail_fast.step([job("OK", "success"), job("Coverage")], now=NOW)
         assert server.requests == []
+
+    def test_should_start_the_rerun_when_only_the_failure_of_ok_arrived(
+        self, fail_fast: FailFast, server: Server
+    ) -> None:
+        fail_fast.step([job("OK"), job()], now=NOW)
+        assert server.cancels == [RUN]
+        assert server.dispatches == [RERUN]
 
     def test_should_retry_a_cancel_that_github_failed(
         self, fail_fast: FailFast, server: Server

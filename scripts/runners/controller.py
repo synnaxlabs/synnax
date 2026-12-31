@@ -335,6 +335,19 @@ class Controller:
         deliveries = self.webhook.drain()
         events = self.jobs.apply(deliveries)
         self.jobs.resync(sy.TimeStamp.now())
+        # Ahead of the steps that can raise, because the next cycle does not get these
+        # jobs again.
+        self.fail_fast.step(
+            [
+                *(
+                    d["workflow_job"]
+                    for d in deliveries
+                    if d.get("action") == "completed"
+                ),
+                *self.jobs.drain_unsuccessful(),
+            ],
+            now=sy.TimeStamp.now(),
+        )
         for runner, lines in self.jobs.poll().items():
             events.setdefault(runner, []).extend(lines)
         events = {r: lines for r, lines in events.items() if r in self.known}
@@ -385,17 +398,6 @@ class Controller:
             states=scaled_states(self.known, labels=labels, found=found),
             found_at=found_at,
             commanded=self.scaler.commander.commanded,
-            now=now,
-        )
-        self.fail_fast.step(
-            [
-                *(
-                    d["workflow_job"]
-                    for d in deliveries
-                    if d.get("action") == "completed"
-                ),
-                *self.jobs.drain_unsuccessful(),
-            ],
             now=now,
         )
         self.pool_report.step(
