@@ -474,7 +474,11 @@ export default class Synnax extends framer.Client {
   readonly groups: group.Client;
   readonly batch: batch.Client;
   readonly imex: imex.Client;
-  /** Carries named colors and text styles from one document to another. */
+  /**
+   * Carries named colors and text styles from one document to another. It knows only
+   * the colors and the styles that this client holds, so load them before a call.
+   * @internal
+   */
   readonly references: query.References;
   private readonly cache: query.Cache;
   private readonly transport: Transport;

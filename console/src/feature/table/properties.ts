@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query } from "@synnaxlabs/client";
-import { Synnax, Table, Text } from "@synnaxlabs/pluto";
+import { Synnax, Table } from "@synnaxlabs/pluto";
 
 import { Category } from "@/feature/table/category";
 import { Session } from "@/session";
@@ -110,18 +109,15 @@ export const useClipboard = (): Clipboard => {
           borders: borders.get(cell.key) ?? {},
         })),
       );
-      const looks = Text.looksIn(client, cells);
-      sessionDispatch(Session.Table.copyProperties({ cells, looks }));
+      const inlines = client.references.inlinesIn(cells);
+      sessionDispatch(Session.Table.copyProperties({ cells, inlines }));
     },
     paste: (cellKeys, categories) => {
       const copied = getCopied();
       const current = getCurrent();
       if (client == null || copied == null || current == null) return;
       const { rows, project } = current;
-      const block = query.mapNamed(
-        copied.cells,
-        (ref) => Text.pasteRef(client, ref, project, copied.looks) ?? ref,
-      );
+      const block = client.references.fit(copied.cells, project, copied.inlines);
       const sources = assign(block, Table.layoutOf(current), cellKeys);
       const shown = new Map(sources);
       const merges = Table.Merge.mergesOf(current);

@@ -9,9 +9,9 @@
 
 import {
   type project,
-  query,
+  type query,
   type Synnax as Client,
-  type table,
+  table,
 } from "@synnaxlabs/client";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
@@ -33,7 +33,6 @@ import { Paste } from "@/table/paste";
 import { type Copy, place } from "@/table/place";
 import { useRead } from "@/table/queries";
 import { Scope } from "@/table/scope";
-import { Text } from "@/text";
 
 const MIME = `${Clipboard.MIME_PREFIX}table+json`;
 const VERSION = 3;
@@ -44,18 +43,21 @@ interface CellPayload extends Omit<table.Cell, "key">, Paste.BlockCell {}
 interface Payload {
   version: number;
   cells: CellPayload[];
-  /** What a paste draws for a text style that it cannot use. */
-  looks: Text.Looks;
+  /** What replaces a reference that a paste cannot use. */
+  inlines: query.Inlines;
 }
 
-// fit returns the cells as a table of the project can hold them: a text style that it
-// cannot use becomes its size and weight.
+// fit returns the cells as a table of the project can hold them. Throws a ZodError if
+// the config of a cell is not valid.
 const fit = (
   client: Client,
-  { cells, looks }: Payload,
+  { cells, inlines }: Payload,
   project?: project.Key,
 ): CellPayload[] =>
-  query.mapNamed(cells, (ref) => Text.pasteRef(client, ref, project, looks) ?? ref);
+  client.references.fit(cells, project, inlines).map((c) => ({
+    ...c,
+    config: table.cellConfigZ.parse(c.config),
+  }));
 
 export interface UseClipboardParams extends Paste.UseTextParams {
   selected: string[];
@@ -125,6 +127,7 @@ const useClipboardBase = ({
   const getTable = useRead({ key });
   const pasteText = Paste.useText({ key, confirmLosses, chooseList, onPaste });
   const addStatus = Status.useAdder();
+  const handleError = Status.useErrorHandler();
   const { copy, cut, paste, remember, isCutting } = clipboard.useTriggers({
     mime: MIME,
     container,
@@ -176,8 +179,8 @@ const useClipboardBase = ({
       row: c.row - minRow,
       col: c.col - minCol,
     }));
-    const looks = Text.looksIn(client, cells);
-    const payload: Payload = { version: VERSION, cells, looks };
+    const inlines = client.references.inlinesIn(cells);
+    const payload: Payload = { version: VERSION, cells, inlines };
     const json = JSON.stringify(payload);
     const texts = cells.map(
       ({ config }, i) => Cell.textOf(config) ?? (textOf == null ? "" : textOf(keys[i])),
@@ -230,7 +233,14 @@ const useClipboardBase = ({
     if (payload.version !== VERSION || payload.cells.length === 0) return;
     const t = getTable();
     if (client == null || t == null) return;
-    const cells = fit(client, payload, t.project);
+    let cells: CellPayload[];
+    try {
+      cells = fit(client, payload, t.project);
+    } catch (error) {
+      e.preventDefault();
+      handleError(error, "Failed to paste cells");
+      return;
+    }
     const at = Paste.targetsOf(t, cells, selectedRef.current);
     if (at.length === 0) return;
     e.preventDefault();

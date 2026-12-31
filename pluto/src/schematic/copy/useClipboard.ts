@@ -10,7 +10,7 @@
 import {
   DisconnectedError,
   type project,
-  query,
+  type query,
   schematic,
   type Synnax as Client,
 } from "@synnaxlabs/client";
@@ -30,7 +30,6 @@ import {
 import { Group } from "@/schematic/group";
 import { useEdit, useRead, useSingleDispatch } from "@/schematic/queries";
 import { Synnax } from "@/synnax";
-import { Text } from "@/text";
 import type { Diagram } from "@/vis/diagram";
 
 const MIME = `${Clipboard.MIME_PREFIX}schematic+json`;
@@ -42,18 +41,18 @@ interface Payload extends Items {
   anchor: xy.XY;
   /** configs is always empty, but a v0.62 Console cannot paste without it. */
   configs: Record<string, never>;
-  /** looks holds what a paste draws for a text style that it cannot use. */
-  looks?: Text.Looks;
+  /** inlines holds what replaces a reference that a paste cannot use. */
+  inlines?: query.Inlines;
 }
 
-const createPayload = (items: Items, looks: Text.Looks): Payload => {
+const createPayload = (items: Items, inlines: query.Inlines): Payload => {
   const { nodes } = items;
   const sum = nodes.reduce((at, n) => xy.translate(at, n.position), xy.ZERO);
   return {
     version: VERSION,
     ...items,
     configs: {},
-    looks,
+    inlines,
     anchor: xy.scale(sum, 1 / Math.max(nodes.length, 1)),
   };
 };
@@ -69,35 +68,16 @@ const parsePayload = (raw: string): Payload | null => {
 };
 
 /**
- * @returns the items of the payload as the project can hold them. A text style that it
- * cannot use becomes its size and weight. A named color or a text style that nothing
- * knows, as in a copy from another Core, goes, and the item takes its default.
+ * @returns the items of the payload as a schematic of the project can hold them. See
+ * {@link query.References.fit}.
  * @throws {ZodError} if the config of an item is not valid.
  */
-const fit = async (
+const fit = (
   client: Client,
-  { nodes, edges, looks }: Payload,
+  { nodes, edges, inlines }: Payload,
   project?: project.Key,
-): Promise<Items> => {
-  const pasteText = (ref: query.NamedRef) => Text.pasteRef(client, ref, project, looks);
-  const keys = new Set<string>();
-  query.mapNamed([nodes, edges], (ref) => {
-    if (pasteText(ref) == null) keys.add(ref.key);
-    return ref;
-  });
-  const held = new Set<string>();
-  if (keys.size > 0) {
-    const where = { key: { in: [...keys] } };
-    const records = await Promise.all([
-      client.colors.retrieve({ where }),
-      client.textStyles.retrieve({ where }),
-    ]);
-    records.flat().forEach(({ key }) => held.add(key));
-  }
-  const fitted = query.mapNamed(
-    { nodes, edges },
-    (ref) => pasteText(ref) ?? (held.has(ref.key) ? ref : undefined),
-  );
+): Items => {
+  const fitted = client.references.fit({ nodes, edges }, project, inlines);
   return {
     nodes: fitted.nodes.map((n) => ({
       ...n,
@@ -154,7 +134,9 @@ export const useClipboard = ({
     const { nodes, edges } = items;
     if (nodes.length === 0 && edges.length === 0) return null;
     e.preventDefault();
-    const json = JSON.stringify(createPayload(items, Text.looksIn(client, items)));
+    const json = JSON.stringify(
+      createPayload(items, client.references.inlinesIn(items)),
+    );
     const text = `${strings.count(nodes.length, "node")}, ${strings.count(edges.length, "edge")}`;
     e.clipboardData.setData(MIME, json);
     e.clipboardData.setData("text/plain", text);
@@ -180,10 +162,10 @@ export const useClipboard = ({
     const payload = parsePayload(e.clipboardData.getData(MIME));
     if (payload == null) return;
     e.preventDefault();
-    handleError(async () => {
+    handleError(() => {
       if (client == null)
         throw new DisconnectedError("Cannot paste: no Core connected.");
-      const items = await fit(client, payload, read()?.project);
+      const items = fit(client, payload, read()?.project);
       const { actions, keys } = place({
         items,
         offset: xy.sub(cursor, payload.anchor),
