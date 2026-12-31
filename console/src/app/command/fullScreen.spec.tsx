@@ -58,8 +58,8 @@ const renderHandlers = async (): Promise<{ store: TestStore; messages: string[] 
   return { store, messages };
 };
 
-// jsdom has no Fullscreen API and no matchMedia, so this installs both, as the browser
-// behaves: each change of the element raises an event.
+// jsdom has no Fullscreen API, so this installs one that behaves as the browser does:
+// each change of the element raises an event.
 const installFullScreen = ({ enabled = true, byBrowser = false } = {}) => {
   let element: Element | null = null;
   const set = (next: Element | null): void => {
@@ -79,6 +79,7 @@ const installFullScreen = ({ enabled = true, byBrowser = false } = {}) => {
   const query = Object.assign(new EventTarget(), { matches: byBrowser });
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
+    writable: true,
     value: () => query,
   });
   return {
@@ -93,6 +94,8 @@ const installFullScreen = ({ enabled = true, byBrowser = false } = {}) => {
 };
 
 describe("app/command full screen", () => {
+  const suiteMatchMedia = window.matchMedia;
+
   beforeEach(() => {
     mocks.ref.engine = "web";
   });
@@ -101,7 +104,7 @@ describe("app/command full screen", () => {
     for (const name of ["fullscreenEnabled", "fullscreenElement", "exitFullscreen"])
       Reflect.deleteProperty(document, name);
     Reflect.deleteProperty(document.documentElement, "requestFullscreen");
-    Reflect.deleteProperty(window, "matchMedia");
+    window.matchMedia = suiteMatchMedia;
   });
 
   describe("keys", () => {
