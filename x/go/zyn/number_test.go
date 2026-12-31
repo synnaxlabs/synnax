@@ -297,59 +297,59 @@ var _ = Describe("Number", func() {
 			})
 		})
 
-		Describe("Uint16", func() {
-			Specify("valid uint16", func() {
-				var dest uint16
-				Expect(zyn.Number().Uint16().Parse(uint16(12), &dest)).To(Succeed())
-				Expect(dest).To(Equal(uint16(12)))
+		Describe("Uint8", func() {
+			Specify("valid uint8", func() {
+				var dest uint8
+				Expect(zyn.Number().Uint8().Parse(uint8(12), &dest)).To(Succeed())
+				Expect(dest).To(Equal(uint8(12)))
 			})
 
 			Specify("invalid type", func() {
-				var dest uint16
+				var dest uint8
 				Expect(
-					zyn.Number().Uint16().Parse(12, &dest),
-				).To(MatchError(ContainSubstring("expected uint16")))
+					zyn.Number().Uint8().Parse(12, &dest),
+				).To(MatchError(ContainSubstring("expected uint8")))
 			})
 
 			Specify("custom type", func() {
-				type MyUint uint16
-				var dest uint16
+				type MyUint uint8
+				var dest uint8
 				Expect(
-					zyn.Number().Uint16().Parse(MyUint(12), &dest),
-				).To(MatchError(ContainSubstring("expected uint16")))
+					zyn.Number().Uint8().Parse(MyUint(12), &dest),
+				).To(MatchError(ContainSubstring("expected uint8")))
 			})
 
-			Specify("coerce uint32 to uint16", func() {
-				var dest uint16
+			Specify("coerce uint32 to uint8", func() {
+				var dest uint8
 				Expect(
-					zyn.Number().Uint16().Coerce().Parse(uint32(12), &dest),
+					zyn.Number().Uint8().Coerce().Parse(uint32(12), &dest),
 				).To(Succeed())
-				Expect(dest).To(Equal(uint16(12)))
+				Expect(dest).To(Equal(uint8(12)))
 			})
 
-			Specify("coerce int to uint16", func() {
-				var dest uint16
-				Expect(zyn.Number().Uint16().Coerce().Parse(12, &dest)).To(Succeed())
-				Expect(dest).To(Equal(uint16(12)))
+			Specify("coerce int to uint8", func() {
+				var dest uint8
+				Expect(zyn.Number().Uint8().Coerce().Parse(12, &dest)).To(Succeed())
+				Expect(dest).To(Equal(uint8(12)))
 			})
 
-			Specify("coerce float to uint16", func() {
-				var dest uint16
-				Expect(zyn.Number().Uint16().Coerce().Parse(12.0, &dest)).To(Succeed())
-				Expect(dest).To(Equal(uint16(12)))
+			Specify("coerce float to uint8", func() {
+				var dest uint8
+				Expect(zyn.Number().Uint8().Coerce().Parse(12.0, &dest)).To(Succeed())
+				Expect(dest).To(Equal(uint8(12)))
 			})
 
-			Specify("coerce negative int to uint16 fails", func() {
-				var dest uint16
+			Specify("coerce negative int to uint8 fails", func() {
+				var dest uint8
 				Expect(
-					zyn.Number().Uint16().Coerce().Parse(-12, &dest),
+					zyn.Number().Uint8().Coerce().Parse(-12, &dest),
 				).To(MatchError(ContainSubstring("cannot convert negative value")))
 			})
 
-			Specify("coerce large uint32 to uint16 fails", func() {
-				var dest uint16
+			Specify("coerce large uint32 to uint8 fails", func() {
+				var dest uint8
 				Expect(
-					zyn.Number().Uint16().Coerce().Parse(uint32(1<<32-1), &dest),
+					zyn.Number().Uint8().Coerce().Parse(uint32(1<<32-1), &dest),
 				).To(MatchError(ContainSubstring("out of range")))
 			})
 		})
@@ -603,10 +603,6 @@ var _ = Describe("Number", func() {
 				result := MustSucceed(zyn.Number().Uint64().Dump(uint64(12)))
 				Expect(result).To(Equal(uint64(12)))
 			})
-			Specify("valid uint16 strict", func() {
-				result := MustSucceed(zyn.Number().Uint16().Dump(uint16(12)))
-				Expect(result).To(Equal(uint64(12)))
-			})
 			Specify("Number dumpFast int32", func() {
 				result := MustSucceed(zyn.Number().Dump(int32(12)))
 				Expect(result).To(Equal(int64(12)))
@@ -711,9 +707,9 @@ var _ = Describe("Number", func() {
 			Expect(result).To(Equal(int64(12)))
 		})
 
-		Specify("coerce float64 to uint16", func() {
-			result := MustSucceed(zyn.Number().Uint16().Coerce().Dump(12.0))
-			Expect(result).To(Equal(uint16(12)))
+		Specify("coerce float64 to uint8", func() {
+			result := MustSucceed(zyn.Number().Uint8().Coerce().Dump(12.0))
+			Expect(result).To(Equal(uint8(12)))
 		})
 
 		Specify("coerce custom type to float64", func() {
@@ -769,11 +765,11 @@ var _ = Describe("Number", func() {
 				To(MatchError(ContainSubstring("cannot convert negative value")))
 		})
 
-		Specify("coerce large uint64 to uint16 fails", func() {
+		Specify("coerce large uint64 to uint8 fails", func() {
 			Expect(
-				zyn.Number().Uint16().Coerce().Dump(uint64(1<<64 - 1)),
+				zyn.Number().Uint8().Coerce().Dump(uint64(1<<64 - 1)),
 			).Error().
-				To(MatchError(ContainSubstring("out of range for destination type uint16")))
+				To(MatchError(ContainSubstring("out of range for destination type uint8")))
 		})
 
 		Specify("coerce uint to float64", func() {

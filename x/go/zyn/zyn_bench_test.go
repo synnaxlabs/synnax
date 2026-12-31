@@ -20,7 +20,7 @@ import (
 var channelSchema = zyn.Object(map[string]zyn.Schema{
 	"key":         zyn.Uint32().Coerce(),
 	"name":        zyn.String(),
-	"leaseholder": zyn.Uint16().Coerce(),
+	"leaseholder": zyn.Uint32().Coerce(),
 	"is_index":    zyn.Bool(),
 	"index":       zyn.Uint32().Coerce(),
 	"data_type":   zyn.String(),

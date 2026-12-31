@@ -83,13 +83,6 @@ func (n NumberZ) Uint8() NumberZ {
 	return n
 }
 
-// Uint16 marks the number field as a uint16.
-func (n NumberZ) Uint16() NumberZ {
-	n.expectedType = reflect.TypeFor[uint16]()
-	n.dataType = Uint16T
-	return n
-}
-
 // Uint32 marks the number field as a uint32.
 func (n NumberZ) Uint32() NumberZ {
 	n.expectedType = reflect.TypeFor[uint32]()
@@ -168,11 +161,7 @@ func (n NumberZ) dumpFast(data any) (any, bool) {
 		if v, ok := data.(uint64); ok {
 			return v, true
 		}
-	case Uint16T:
-		if v, ok := data.(uint16); ok {
-			return uint64(v), true
-		}
-	case NumberT, Int8T, Int16T, UintT, Uint8T:
+	case NumberT, Int8T, Int16T, UintT, Uint8T, Uint16T:
 		// Reflection converts these.
 	case EnumT, StringT, BoolT, ObjectT, UUIDT, ArrayT, MapT, UnionT,
 		DiscriminatedUnionT:
@@ -525,9 +514,6 @@ func Uint32() NumberZ { return Number().Uint32() }
 
 // Int64 is a schema that validates int64 numbers.
 func Int64() NumberZ { return Number().Int64() }
-
-// Uint16 is a schema that validates uint16 numbers.
-func Uint16() NumberZ { return Number().Uint16() }
 
 // floatToInt64 converts f to int64. It returns validate.ErrConversion if f has a
 // fractional part or is out of the int64 range.
