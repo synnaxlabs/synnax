@@ -416,7 +416,10 @@ var _ = Describe("Writer", func() {
 			Expect(retrieve(ctx, r.Key).Except).To(BeEmpty())
 		})
 	})
+})
 
+// The specs of Writer hold a transaction, and these commit their own.
+var _ = Describe("Actions", func() {
 	It("Should broadcast a create and an edit with the dispatch key", func(
 		ctx SpecContext,
 	) {
