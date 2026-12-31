@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/encoding"
+	xpem "github.com/synnaxlabs/x/encoding/pem"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -97,7 +98,7 @@ func (s *Service) reveal(c Certificate, values map[secret.Key][]byte) (PEM, erro
 				"the Core cannot read a certificate from `%s`. Make sure that the file "+
 					"exists, that the user who runs the Core can read it, and that it "+
 					"is a PEM or DER certificate of at most 1 MiB. The log of the Core "+
-					"gives the cause",
+					"gives the cause.",
 				v.Path,
 			)
 		}
@@ -111,7 +112,7 @@ func (s *Service) reveal(c Certificate, values map[secret.Key][]byte) (PEM, erro
 					"the Core cannot read the private key file `%s`. Make sure that "+
 						"the Core has a secrets folder, that the folder holds the "+
 						"file, and that the user who runs the Core can read it. The "+
-						"log of the Core gives the cause",
+						"log of the Core gives the cause.",
 					*v.PrivateKeyFile,
 				)
 			}
@@ -142,8 +143,9 @@ func (s *Service) logReadFailure(c FileCertificate, file string, err error) {
 const maxChainFileSize = 1 << 20
 
 // readChainFile returns the certificates of the file at path as a PEM chain. A DER file
-// holds one certificate. It returns a validation error when the file is not a regular
-// file, is larger than maxChainFileSize, or holds no certificate.
+// holds one certificate. A broken block is left out, so a connection that works with
+// the other certificates keeps working. It returns a validation error when the file is
+// not a regular file, is larger than maxChainFileSize, or holds no whole certificate.
 func readChainFile(path string) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -152,7 +154,7 @@ func readChainFile(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
-			"%s is not a regular file",
+			`"%s" is not a regular file`,
 			path,
 		)
 	}
@@ -167,23 +169,17 @@ func readChainFile(path string) ([]byte, error) {
 	if len(data) > maxChainFileSize {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
-			"%s is larger than %d bytes",
+			`"%s" is larger than %d bytes`,
 			path,
 			maxChainFileSize,
 		)
 	}
 	if isDER(data) {
-		return derChain(data)
+		return derChain(path, data)
 	}
-	var (
-		chain []byte
-		block *pem.Block
-		rest  = encoding.TrimBOM(data)
-	)
-	for {
-		if block, rest = pem.Decode(rest); block == nil {
-			break
-		}
+	var chain []byte
+	blocks, whole := xpem.DecodeAll(encoding.RemoveBOMs(data))
+	for _, block := range blocks {
 		if block.Type == "CERTIFICATE" {
 			chain = append(chain, pem.EncodeToMemory(
 				&pem.Block{Type: "CERTIFICATE", Bytes: block.Bytes},
@@ -193,17 +189,23 @@ func readChainFile(path string) ([]byte, error) {
 	if chain != nil {
 		return chain, nil
 	}
-	return derChain(data)
+	if !whole {
+		return nil, validate.Errorf("%s %s", path, damagedCertificate)
+	}
+	return derChain(path, data)
 }
 
-// derChain returns the DER certificate der as a PEM chain, or a validation error when
-// der is not a certificate.
-func derChain(der []byte) ([]byte, error) {
+// derChain returns the DER certificate der of the file at path as a PEM chain, or a
+// validation error when der is not a certificate.
+func derChain(path string, der []byte) ([]byte, error) {
 	if _, err := parseCertificate(der); err != nil {
-		return nil, errors.Wrapf(
-			validate.ErrValidation,
-			"holds no certificate: %s",
+		if isDER(der) {
+			return nil, validate.WithCause(err, "%s %s", path, damagedCertificate)
+		}
+		return nil, validate.WithCause(
 			err,
+			"%s must be a certificate in PEM or DER format",
+			path,
 		)
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nil

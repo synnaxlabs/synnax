@@ -483,7 +483,7 @@ describe("Enumeration.Settings", () => {
         expect.objectContaining({
           message: "Failed to delete enumeration",
           description:
-            `cannot delete enumeration ${e.name} because the schematic that uses it ` +
+            `Cannot delete enumeration ${e.name} because the schematic that uses it ` +
             "as its nodes.config.enumeration is not visible to you; ask someone who " +
             "can see it to remove the use",
         }),

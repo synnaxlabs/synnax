@@ -35,7 +35,7 @@ inline Base Base::parse(x::json::Parser parser) {
         .name = parser.required_field<std::string>("name"),
         .source = parser.has("source") ? parse_source(parser.child("source"))
                                        : Source{std::in_place_type<TextSource>},
-        .directory = parser.field<std::optional<x::uuid::UUID>>("directory"),
+        .folder = parser.field<std::optional<x::uuid::UUID>>("folder"),
         .reads = parser.field<std::vector<::synnax::channel::Key>>(
             "reads",
             std::vector<::synnax::channel::Key>{}
@@ -52,7 +52,7 @@ inline x::json::json Base::to_json() const {
     j["key"] = this->key.to_json();
     j["name"] = this->name;
     j["source"] = ::synnax::arc::to_json(this->source);
-    if (this->directory.has_value()) j["directory"] = this->directory->to_json();
+    if (this->folder.has_value()) j["folder"] = this->folder->to_json();
     j["reads"] = this->reads;
     j["writes"] = this->writes;
     return j;
@@ -81,9 +81,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
-        .directories = parser.field<std::optional<std::vector<x::uuid::UUID>>>(
-            "directories"
-        ),
+        .folders = parser.field<std::optional<std::vector<x::uuid::UUID>>>("folders"),
     };
 }
 
@@ -94,11 +92,11 @@ inline x::json::json Where::to_json() const {
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
-    if (this->directories.has_value()) {
+    if (this->folders.has_value()) {
         auto arr = x::json::json::array();
-        for (const auto &item: *this->directories)
+        for (const auto &item: *this->folders)
             arr.push_back(item.to_json());
-        j["directories"] = arr;
+        j["folders"] = arr;
     }
     return j;
 }

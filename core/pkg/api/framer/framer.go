@@ -316,16 +316,8 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 	if err != nil {
 		return ReadResponse{}, err
 	}
-	var channels []channel.Channel
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		if err := s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
-			return err
-		}
-		return s.cfg.Channel.NewRetrieve().
-			Entries(&channels).
-			Where(channel.MatchKeys(req.Keys...)).
-			Exec(ctx, snap)
-	}); err != nil {
+	channels, err := s.readableChannels(ctx, subject, req.Keys)
+	if err != nil {
 		return ReadResponse{}, err
 	}
 	// The read opens many iterators, and a channel can get another unit between two.
@@ -379,6 +371,28 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			return s.cfg.Namer.Name(ctx, subject, err)
 		},
 	}, nil
+}
+
+// readableChannels returns the channels of keys. It returns an error wrapping
+// access.ErrDenied when subject may not retrieve all of them.
+func (s *Service) readableChannels(
+	ctx context.Context,
+	subject access.Subject,
+	keys channel.Keys,
+) ([]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		if err := s.enforceRetrieve(ctx, snap, subject, keys); err != nil {
+			return err
+		}
+		return s.cfg.Channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(keys...)).
+			Exec(ctx, snap)
+	}); err != nil {
+		return nil, err
+	}
+	return channels, nil
 }
 
 // untimedIn returns the distinct keys of untimed that keys holds.
@@ -778,7 +792,8 @@ type WriterConfig struct {
 	// that holds time.
 	ArrivalTimed bool `json:"arrival_timed"`
 	// DataTypes names the data type that the writer writes for a channel of Keys, by
-	// key. A channel with no entry takes its data type at the open.
+	// key. A channel with no entry takes its data type at the open. A built-in channel
+	// takes only its own data type.
 	DataTypes map[channel.Key]telem.DataType `json:"data_types"`
 	// Units names the unit of the samples that the writer writes to a channel of Keys,
 	// by key. A channel with no entry takes the unit that it has at the open. The units
@@ -786,7 +801,8 @@ type WriterConfig struct {
 	Units map[channel.Key]string `json:"units"`
 	// UnitKeys names the unit as Units does, by its key in the units of the channel. A
 	// label that is corrected keeps its key, so a writer that opens again with a key
-	// writes the unit that it wrote before.
+	// writes the unit that it wrote before. A copy of a channel of another Core also
+	// takes telem.UnknownUnit, for samples whose unit is lost.
 	UnitKeys map[channel.Key]uint16 `json:"unit_keys"`
 	// SkipsLate keeps the writer open when the time of a write does not fit. The write
 	// then leaves out the samples that do not fit, and stores and streams the rest. It
@@ -978,6 +994,9 @@ func (s *Service) openWriter(
 	if err != nil {
 		return nil, nil, err
 	}
+	if err = validateUnitKeys(req.Config.UnitKeys, channels); err != nil {
+		return nil, nil, err
+	}
 	controller, err := s.controlSubject(ctx, session, req.Config.ControlSubject)
 	if err != nil {
 		return nil, nil, err
@@ -1101,6 +1120,25 @@ func validateSource(src *control.Reference) error {
 	v.Exec(resource.ID{Type: resource.Type(src.Type), Key: src.Key}.Validate)
 	v.NotEmptyString("key", src.Key)
 	return v.Error()
+}
+
+// validateUnitKeys returns an error wrapping validate.ErrValidation when keys gives
+// telem.UnknownUnit to one of channels that is no copy. Only a copy gets samples whose
+// unit a repair of another Core lost.
+func validateUnitKeys(
+	keys map[channel.Key]uint16,
+	channels []channel.Channel,
+) error {
+	for _, ch := range channels {
+		if keys[ch.Key()] == telem.UnknownUnit && ch.Origin == nil {
+			return validate.PathedError(validate.Errorf(
+				"channel %q is not a copy, so its samples cannot have the lost unit %d",
+				ch.Name,
+				telem.UnknownUnit,
+			), "unit_keys")
+		}
+	}
+	return nil
 }
 
 // controlSubject returns the control subject of a writer that session opens and that

@@ -298,7 +298,7 @@ func (c *coalescer) addCalculations(_ context.Context, commit gorp.Commit) {
 func (c *coalescer) addUnits(ctx context.Context, commit gorp.Commit) {
 	for _, batch := range c.cfg.Channel.Actions().Of(commit) {
 		if slices.ContainsFunc(batch.Actions, func(a channel.Action) bool {
-			return a.SetUnit != nil || a.LabelUnit != nil
+			return a.SetUnit != nil || a.LabelUnit != nil || a.MirrorUnits != nil
 		}) {
 			c.add(ctx, framer.HistoryChange{
 				Key:         batch.Key,

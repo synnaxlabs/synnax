@@ -1977,7 +1977,9 @@ var _ = Describe("Construction validation", func() {
 				Value: "a",
 			}
 			Expect(createWith(ctx, nodeType, input)).Error().
-				To(MatchError(nodeType + " does not support data type string"))
+				To(MatchError(
+					"the function " + nodeType + " does not support data type string",
+				))
 		},
 		Entry("avg", "avg"),
 		Entry("min", "min"),

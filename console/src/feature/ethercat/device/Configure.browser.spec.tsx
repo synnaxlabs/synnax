@@ -1362,7 +1362,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         "Waiting for a power restart",
         "Set `0x8020:09` to 3 in Configure.",
       );
-      expect((await screen.findByText("0x8020:09")).tagName).toBe("CODE");
+      expect((await screen.findByRole("code")).textContent).toBe("0x8020:09");
     });
 
     it("should not offer the switch for a disconnected card that left Synnax mode", async () => {

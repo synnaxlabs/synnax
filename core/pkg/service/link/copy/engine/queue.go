@@ -165,6 +165,7 @@ func (e *Engine) openStreamer(
 		ctx,
 		framer.StreamerConfig{
 			Keys: keys, SendOpenAck: true, CommittedOnly: true, Backlog: backlog,
+			Units: framer.UnitSelection{Stored: true},
 		},
 	)
 	if err != nil {

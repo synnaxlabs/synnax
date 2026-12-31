@@ -35,7 +35,7 @@ interface Proposal {
 
 /** @returns what a new unit of the channel changes, and the ways to save it. */
 const propose = (ch: channel.Channel, next: string): Proposal => {
-  const { unit: now, units = {}, virtual } = ch;
+  const { unit: now, units = {}, virtual, origin } = ch;
   const unitLabels = channel.findUnits(units, now).map((key) => ({ key, unit: next }));
   if (next === "")
     return {
@@ -47,7 +47,8 @@ const propose = (ch: channel.Channel, next: string): Proposal => {
       note: `This corrects a wrong unit. Samples in ${now} become ${next}, and their numbers stay the same.`,
       choices: [{ label: "Correct unit", edit: { unitLabels } }],
     };
-  if (virtual)
+  // The new samples of a copy have the unit of its origin on another Core.
+  if (virtual || origin != null)
     return {
       note: "The numbers stay the same.",
       choices: [{ label: "Set unit", edit: { unitLabels } }],
@@ -70,8 +71,14 @@ const spell = ({ symbol, name }: unit.Unit): string =>
 /** The unit of the numbers in the channel, which a person sets or corrects. */
 export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
   const [draft, setDraft] = useState<string | null>(null);
-  // A failed change keeps the text, so the user can try again.
-  const { update, variant } = Channel.useEdit({ afterSuccess: () => setDraft(null) });
+  // A failed change keeps the text, so the user can try again. Text typed while the
+  // last change saves stays too.
+  const { update, variant } = Channel.useEdit({
+    afterSuccess: ({ data }) => {
+      const saved = data.unit ?? data.unitLabels?.[0]?.unit;
+      setDraft((prev) => (prev === saved ? null : prev));
+    },
+  });
   if (!unit.measures(ch.dataType) || (!canEdit && ch.unit === "")) return null;
   const handleChange = (text: string): void => {
     const typed = unit.normalize(text);

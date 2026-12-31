@@ -841,7 +841,7 @@ describe("Arc queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.arc.name).toEqual(isolated.name));
-      // Names are unique in a directory, and the Core outlives one run of the spec.
+      // Names are unique in a folder, and the Core outlives one run of the spec.
       const name = `renamed_${id.create()}`;
       await act(async () => {
         await result.current.rename.updateAsync({ key: isolated.key, name });

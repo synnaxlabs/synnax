@@ -43,6 +43,13 @@ type Copy struct {
 	Key channel.Key
 	// DataType is the data type of the samples of the channel here.
 	DataType telem.DataType
+	// Unit is the key of the unit of the samples of the channel here, or
+	// telem.UnknownUnit.
+	Unit uint16
+	// LostUnit gives the samples here with the key channel.UnlabeledUnit the unknown
+	// unit on the other Core, where that key can have a unit that is not theirs. Unit
+	// must then be telem.UnknownUnit.
+	LostUnit bool
 	// Every keeps the samples whose alignment here is a multiple of it. It must be
 	// above zero.
 	Every uint32
@@ -67,6 +74,13 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Groups []channel.Keys
+	// GiveUnits gives the copy of each channel here the unit with the key that it gets,
+	// as far as the copy lacks it. The Writer calls it each time before it opens a
+	// writer on the other Core, which refuses a unit that a copy lacks. GiveUnits must
+	// not keep the map.
+	//
+	// [REQUIRED]
+	GiveUnits func(context.Context, map[channel.Key]uint16) error
 	// Name is the name that the other Core shows for the writer.
 	//
 	// [REQUIRED]
@@ -119,8 +133,10 @@ type Writer struct {
 	from map[channel.Key]telem.TimeStamp
 	// next holds, for each clock here, the alignment that goes on with what the Writer
 	// wrote.
-	next   map[uint32]telem.Alignment
+	next map[uint32]telem.Alignment
+	// types and units hold what the open writer stores for each channel here.
 	types  map[channel.Key]telem.DataType
+	units  map[channel.Key]uint16
 	groups []group
 	stream freighter.ClientStream[Request, Response]
 	// answers closes after the last answer. failed then holds what ended the stream.
@@ -168,10 +184,11 @@ func Open(
 		from:    maps.Clone(from),
 		next:    make(map[uint32]telem.Alignment),
 		types:   make(map[channel.Key]telem.DataType, len(cfg.Copies)),
+		units:   make(map[channel.Key]uint16, len(cfg.Copies)),
 		written: make(map[channel.Key]telem.TimeRange),
 	}
 	for key, c := range cfg.Copies {
-		w.types[key] = c.DataType
+		w.types[key], w.units[key] = c.DataType, c.Unit
 	}
 	if err := w.reopen(ctx, w.splitByEvery(cfg.Groups)); err != nil {
 		return nil, err
@@ -196,6 +213,7 @@ func (w *Writer) reopen(ctx context.Context, groups []channel.Keys) error {
 		ControlSubject: control.WriterSubject{Name: w.cfg.Name},
 		TimeGroups:     make([]channel.Keys, len(groups)),
 		DataTypes:      make(map[channel.Key]telem.DataType, len(w.cfg.Copies)),
+		UnitKeys:       make(map[channel.Key]uint16, len(w.cfg.Copies)),
 		Mode:           w.cfg.Mode,
 	}
 	var types []telem.DataType
@@ -203,10 +221,13 @@ func (w *Writer) reopen(ctx context.Context, groups []channel.Keys) error {
 		for _, key := range keys {
 			copied := w.cfg.Copies[key].Key
 			cfg.TimeGroups[i] = append(cfg.TimeGroups[i], copied)
-			cfg.DataTypes[copied] = w.types[key]
+			cfg.DataTypes[copied], cfg.UnitKeys[copied] = w.types[key], w.units[key]
 			types = append(types, w.types[key])
 		}
 		cfg.Keys = append(cfg.Keys, cfg.TimeGroups[i]...)
+	}
+	if err := w.cfg.GiveUnits(ctx, w.units); err != nil {
+		return err
 	}
 	stream, err := w.cfg.Stream(ctx, path, newCodec(cfg.Keys, types))
 	if err != nil {
@@ -273,8 +294,12 @@ func (w *Writer) pieces(fr framer.Frame) ([]*piece, error) {
 	)
 	for i, key := range fr.RawKeys() {
 		s := fr.RawSeriesAt(i)
-		if _, copied := w.cfg.Copies[key]; !copied || s.Len() == 0 {
+		c, copied := w.cfg.Copies[key]
+		if !copied || s.Len() == 0 {
 			continue
+		}
+		if c.LostUnit && s.Unit == uint16(channel.UnlabeledUnit) {
+			s.Unit = telem.UnknownUnit
 		}
 		at := place{clock: s.Clock, bounds: s.AlignmentBounds()}
 		p, ok := placed[at]
@@ -315,7 +340,7 @@ func (w *Writer) Write(ctx context.Context, fr framer.Frame) error {
 	if err != nil {
 		return err
 	}
-	for _, p := range pieces {
+	for i, p := range pieces {
 		var skipped []late.Fill
 		tr := p.timeRange()
 		older := lo.SomeBy(lo.Keys(p.series), func(key channel.Key) bool {
@@ -337,7 +362,7 @@ func (w *Writer) Write(ctx context.Context, fr framer.Frame) error {
 			continue
 		}
 		// The positions must not pass p when this fails.
-		if err = w.fit(ctx, p); err != nil {
+		if err = w.fit(ctx, pieces[i:]); err != nil {
 			return err
 		}
 		breaks := w.next[p.clock] != p.bounds.Lower
@@ -425,15 +450,18 @@ func (w *Writer) writePiece(p *piece, breaks bool) error {
 	return w.stream.Send(Request{Command: framer.WriterCommandWrite, frame: fr})
 }
 
-// fit opens the writer of w again when it cannot take p: when p holds some of the
-// channels of a time group, which it then splits, or a series of another data type.
-func (w *Writer) fit(ctx context.Context, p *piece) error {
-	fits := true
-	for key, s := range p.series {
-		if w.types[key] != s.DataType {
-			w.types[key], fits = s.DataType, false
-		}
-	}
+// fit opens the writer of w again when it cannot take the first of pieces: when that
+// holds some of the channels of a time group, which it then splits, or a series of
+// another data type or unit.
+func (w *Writer) fit(ctx context.Context, pieces []*piece) error {
+	var (
+		p    = pieces[0]
+		fits = lo.EveryBy(lo.Entries(p.series), func(
+			e lo.Entry[channel.Key, telem.Series],
+		) bool {
+			return w.types[e.Key] == e.Value.DataType && w.units[e.Key] == e.Value.Unit
+		})
+	)
 	groups := make([]channel.Keys, 0, len(w.groups))
 	for _, g := range w.groups {
 		held, rest := lo.FilterReject(g.keys, func(key channel.Key, _ int) bool {
@@ -451,6 +479,13 @@ func (w *Writer) fit(ctx context.Context, p *piece) error {
 	}
 	if err := w.Close(); err != nil {
 		return err
+	}
+	// An open takes round trips, so this one also fits the first series that each other
+	// channel has in pieces.
+	for _, later := range slices.Backward(pieces) {
+		for key, s := range later.series {
+			w.types[key], w.units[key] = s.DataType, s.Unit
+		}
 	}
 	return w.reopen(ctx, groups)
 }

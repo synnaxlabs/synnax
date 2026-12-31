@@ -24,6 +24,7 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
+import * as z from "zod";
 
 import { preloadOverview, renderOverview } from "@/feature/channel/overview/testutil";
 import { createReadTask, createVirtualChannel } from "@/feature/channel/testutil";
@@ -34,6 +35,7 @@ import { Tree } from "@/platform/tree";
 import {
   awaitTextEditingElement,
   MONACO_TIMEOUT,
+  pickOption,
   queryIcon,
   resolveFocusedTab,
   uniqueToken,
@@ -154,8 +156,48 @@ const pickType = async (from: string, to: string): Promise<void> => {
   fireEvent.click(await screen.findByText(to));
 };
 
+/** @returns a function that lets the next change of the client get its answer. */
+const holdAnswer = (as: Synnax): (() => void) => {
+  const send = as.channels.dispatch.bind(as.channels);
+  const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+  vi.spyOn(as.channels, "dispatch").mockImplementationOnce(async (...args) => {
+    await send(...args);
+    await held;
+  });
+  return answer;
+};
+
 const RUNNING_NOTE =
   "A running task writes the new type after its next deploy. A running automation reads and writes the old type until its next deploy.";
+
+/**
+ * Creates a copy of a channel of another Core. Only a linked Core makes copies, so the
+ * client has no call for it.
+ */
+const createCopy = async (
+  client: Synnax,
+  field: "transport" = "transport",
+): Promise<channel.Key> => {
+  const { channels } = await client[field].unary.send(
+    "/channel/create",
+    {
+      channels: [
+        {
+          name: uniqueName("copy"),
+          dataType: DataType.FLOAT32,
+          origin: { core: crypto.randomUUID(), channel: 7 },
+        },
+      ],
+      retrieveIfNameExists: false,
+    },
+    z.object({
+      channels: z.record(z.string(), z.unknown()).array(),
+      retrieveIfNameExists: z.boolean(),
+    }),
+    z.object({ channels: z.object({ key: channel.keyZ }).array() }),
+  );
+  return channels[0].key;
+};
 
 describe("Channel.Overview", () => {
   describe("sources", () => {
@@ -600,6 +642,29 @@ describe("Channel.Overview", () => {
       expect((await read(ch.key)).dataType.equals(DataType.FLOAT32)).toBe(true);
     });
 
+    it("should keep a type picked while the last change saves", async () => {
+      const ch = await createChannel();
+      const as = createTestClient();
+      const answer = holdAnswer(as);
+      await renderOverview(ch.key, { as });
+      await findSection("Details");
+      await pickType("float32", "float64");
+      fireEvent.click(await screen.findByRole("button", { name: "Change data type" }));
+      await waitFor(() => expect(typeTrigger("float64")).toBeVisible());
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Change data type" })).toBeNull(),
+      );
+      await pickType("float64", "String");
+      const button = await screen.findByRole("button", { name: "Change data type" });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      answer();
+      await waitFor(() => expect(button).toBeEnabled());
+      fireEvent.click(button);
+      await waitFor(async () =>
+        expect((await read(ch.key)).dataType.equals(DataType.STRING)).toBe(true),
+      );
+    });
+
     it("should keep the picked type when the change fails", async () => {
       const ch = await createChannel();
       const as = createTestClient();
@@ -749,6 +814,18 @@ describe("Channel.Overview", () => {
       );
     });
 
+    it("should only label the samples of a copy, whose origin sets its unit", async () => {
+      const key = await createCopy(client);
+      await renderOverview(key);
+      await fill(await findUnit(), "psi");
+      await screen.findByText(
+        "psi: Pounds per square inch. The numbers stay the same.",
+      );
+      expect(screen.queryByRole("button", { name: "Only new samples" })).toBeNull();
+      await choose("Set unit");
+      await waitFor(async () => expect((await read(key)).units).toEqual({ 0: "psi" }));
+    });
+
     it("should take a unit that Synnax does not know, and say so", async () => {
       const ch = await createWithUnit();
       await renderOverview(ch.key);
@@ -786,12 +863,7 @@ describe("Channel.Overview", () => {
     it("should ask nothing more once the channel has the unit", async () => {
       const ch = await createWithUnit();
       const as = createTestClient();
-      const send = as.channels.dispatch.bind(as.channels);
-      const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
-      vi.spyOn(as.channels, "dispatch").mockImplementationOnce(async (...args) => {
-        await send(...args);
-        await answered;
-      });
+      const answer = holdAnswer(as);
       await renderOverview(ch.key, { as });
       await fill(await findUnit(), "psi");
       await choose("Set unit");
@@ -800,6 +872,25 @@ describe("Channel.Overview", () => {
       );
       expect(await findUnit()).toHaveValue("psi");
       answer();
+    });
+
+    it("should keep a unit typed while the last change saves", async () => {
+      const ch = await createWithUnit();
+      const as = createTestClient();
+      const answer = holdAnswer(as);
+      await renderOverview(ch.key, { as });
+      await fill(await findUnit(), "psi");
+      await choose("Set unit");
+      await waitFor(() =>
+        expect(screen.queryByText(/numbers stay the same/)).toBeNull(),
+      );
+      await fill(await findUnit(), "bar");
+      const button = await screen.findByRole("button", { name: "Correct unit" });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      answer();
+      await waitFor(() => expect(button).toBeEnabled());
+      await choose("Correct unit");
+      await waitFor(async () => expect((await read(ch.key)).unit).toEqual("bar"));
     });
 
     it("should keep the typed unit when the change fails", async () => {
@@ -883,12 +974,7 @@ describe("Channel.Overview", () => {
       const ch = await createChannel();
       await renderOverview(ch.key);
       fireEvent.click(await screen.findByRole("button", { name: /^Folder/ }));
-      // The list draws only the folders in view, and the Core can hold many.
-      await userEvent.fill(
-        await screen.findByPlaceholderText("Search folders..."),
-        folder.name,
-      );
-      fireEvent.click(await screen.findByText(folder.name));
+      await pickOption(folder.name, "Search folders...");
       await waitFor(async () => expect((await read(ch.key)).group).toBe(folder.key));
       await waitFor(() =>
         expect(screen.getByRole("button", { name: /^Folder/ })).toHaveTextContent(
@@ -972,6 +1058,39 @@ describe("Channel.Overview", () => {
     const menu = await screen.findByRole("dialog", { name: "Channel actions" });
     await within(menu).findByText("Copy");
     expect(screen.queryByText("Open")).toBeNull();
+  });
+
+  it("should open the channel menu on a right click on the page", async () => {
+    const ch = await createChannel();
+    await renderOverview(ch.key);
+    fireEvent.contextMenu(await findSection("Details"));
+    await screen.findByRole("menuitem", { name: "Copy" });
+    expect(screen.queryByRole("menuitem", { name: "Open" })).toBeNull();
+  });
+
+  it("should not act on the channel from a right click on another record", async () => {
+    const [ch, output] = await Promise.all([createChannel(), createChannel()]);
+    const { tsk } = await createLabJackRead(ch);
+    const program = await client.arcs.create({
+      name: uniqueName("program"),
+      type: "automation",
+      source: { mode: "text", text: { raw: `${ch.name} * 2.0 -> ${output.name}` } },
+    });
+    await renderOverview(ch.key, { items: ITEMS });
+    const entry = await findEntry("Source", tsk.name);
+    const use = await within(await findSection("Used by")).findByText(program.name);
+    const details = await findSection("Details");
+    for (const record of [entry, use]) {
+      // The menu of the channel shows first, so the next one does not wait for a read.
+      fireEvent.contextMenu(details);
+      await screen.findByRole("menuitem", { name: "Copy" });
+      fireEvent.contextMenu(record);
+      await waitFor(() =>
+        expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
+          "Reload Console",
+        ]),
+      );
+    }
   });
 
   it("should show the new channel when the tab changes to it", async () => {

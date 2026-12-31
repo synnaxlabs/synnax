@@ -89,6 +89,7 @@ func (s *groupSender) findSome(
 		Bounds:    tr,
 		ChunkSize: 2 * int64(s.size),
 		Reduction: telem.Reduction{Variant: telem.StrideReduction{Factor: s.size}},
+		Units:     framer.UnitSelection{Stored: true},
 	})
 	if err != nil {
 		return false, err
@@ -169,6 +170,7 @@ func (s *groupSender) someParts(
 ) (known channel.Keys, err error) {
 	it, err := s.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
 		Keys: keys, Bounds: telem.TimeRange{End: end}, ChunkSize: int64(s.size),
+		Units: framer.UnitSelection{Stored: true},
 	})
 	if err != nil {
 		return nil, err

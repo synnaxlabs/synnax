@@ -9,8 +9,7 @@
 
 // Package builtin defines the built-in roles of the Core and their policies: Owner,
 // Engineer, Managing Core, Operator, Driver, and Viewer. The Core creates each one that
-// is missing on
-// start, and never changes one that exists.
+// is missing on start, and never changes one that exists.
 package builtin
 
 import (
@@ -90,7 +89,7 @@ var allObjects = []resource.ID{
 	{Type: resource.TypeTask},
 	{Type: resource.TypeTable},
 	{Type: resource.TypeArc},
-	{Type: resource.TypeArcDirectory},
+	{Type: resource.TypeArcFolder},
 	{Type: resource.TypeSchematicSymbol},
 	{Type: resource.TypeStatus},
 	{Type: resource.TypeRole},
@@ -179,7 +178,7 @@ var engineerObjects = []resource.ID{
 	{Type: resource.TypeTask},
 	{Type: resource.TypeTable},
 	{Type: resource.TypeArc},
-	{Type: resource.TypeArcDirectory},
+	{Type: resource.TypeArcFolder},
 	{Type: resource.TypeSchematicSymbol},
 	{Type: resource.TypeStatus},
 	{Type: resource.TypeView},

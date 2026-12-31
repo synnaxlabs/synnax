@@ -13,6 +13,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
@@ -150,6 +152,23 @@ func (t *copyTask) nameErr(ctx context.Context, err error) string {
 	return t.factoryCfg.Channel.NameErrors(ctx, err, nil).Error()
 }
 
+// takeUnits gives each channel of keys the entries of its units with those keys that
+// its copy in held has and that it lacks.
+func (t *copyTask) takeUnits(
+	ctx context.Context,
+	held map[channel.Key]thereChannel,
+	keys map[channel.Key][]channel.UnitKey,
+) error {
+	units := lo.MapValues(keys, func(
+		keys []channel.UnitKey, ch channel.Key,
+	) map[channel.UnitKey]string {
+		return lo.PickByKeys(held[ch].Units, keys)
+	})
+	return t.factoryCfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return t.factoryCfg.Channel.NewWriter(tx).RestoreUnits(ctx, units)
+	})
+}
+
 // tryReadBack brings back the samples in tr, until an error. reduced is how many copies
 // it leaves out, since they hold other values than samples.
 func (t *copyTask) tryReadBack(
@@ -169,7 +188,9 @@ func (t *copyTask) tryReadBack(
 		case there.Reduced:
 			reduced++
 		default:
-			copies[c.Key()] = readback.Copy{Key: there.Key, DataType: there.DataType}
+			copies[c.Key()] = readback.Copy{
+				Key: there.Key, DataType: there.DataType, Unit: uint16(c.Unit),
+			}
 		}
 	}
 	refused, err = readback.Run(ctx, readback.Config{
@@ -177,9 +198,14 @@ func (t *copyTask) tryReadBack(
 		CheckRemote: func(ctx context.Context) error {
 			return to.check(ctx, there)
 		},
-		Framer:    t.factoryCfg.Framer,
-		Channel:   t.factoryCfg.Channel,
-		Copies:    copies,
+		Framer:  t.factoryCfg.Framer,
+		Channel: t.factoryCfg.Channel,
+		Copies:  copies,
+		TakeUnits: func(
+			ctx context.Context, keys map[channel.Key][]channel.UnitKey,
+		) error {
+			return t.takeUnits(ctx, held, keys)
+		},
 		Deletes:   to.progress.backDeletes(),
 		Name:      t.task.Name,
 		TimeRange: tr,

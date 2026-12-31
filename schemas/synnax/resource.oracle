@@ -90,7 +90,6 @@ Type enum {
     ni_chassis       = "ni_chassis"
     ni_device        = "ni_device"
     opcua_server     = "opcua_server"
-    arc_directory    = "arc_directory"
     secret           = "secret" {
         @doc value "identifies a secret."
     }
@@ -154,17 +153,21 @@ Type enum {
     retention_rule   = "retention_rule" {
         @doc value "identifies a retention rule."
     }
-    core_link        = "core_link" {
-        @doc value "identifies a link to another Core."
-    }
     text_style       = "text_style" {
         @doc value "identifies a text style."
     }
+    arc_folder       = "arc_folder" {
+        @doc value "identifies a folder of Arcs."
+    }
+    core_link        = "core_link" {
+        @doc value "identifies a link to another Core."
+    }
 
-    @doc value           "is the type of the resource."
+    @doc value             "is the type of the resource."
     @pb legacy_numbers
-    @pb reserved         15
-    @removed range_alias "v63_drop_range_alias_statuses" "v63_drop_range_alias_policy_objects" "v63_strip_range_alias_tabs" "v63_drop_range_alias_view_owners"
+    @pb reserved           15 32
+    @removed arc_directory "v63_rename_arc_directory_statuses" "v63_rename_arc_directory_policy_objects" "v63_rename_arc_directory_tabs" "v63_rename_arc_directory_view_owners"
+    @removed range_alias   "v63_drop_range_alias_statuses" "v63_drop_range_alias_policy_objects" "v63_strip_range_alias_tabs" "v63_drop_range_alias_view_owners"
 }
 
 ID struct {
