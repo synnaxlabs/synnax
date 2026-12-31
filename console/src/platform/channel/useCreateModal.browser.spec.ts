@@ -11,7 +11,6 @@ import {
   channel,
   DataType,
   group,
-  NotFoundError,
   type project,
   type Synnax,
 } from "@synnaxlabs/client";
@@ -34,12 +33,7 @@ import {
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import { createActiveState } from "@/platform/project/testutil";
-import {
-  CaptureStatuses,
-  createTestClientWithGrants,
-  pickOption,
-  resizePage,
-} from "@/testutil";
+import { CaptureStatuses, createTestClientWithGrants, pickOption } from "@/testutil";
 
 const client = createTestClient();
 

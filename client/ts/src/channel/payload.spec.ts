@@ -32,7 +32,7 @@ describe("handleZ", () => {
     ["a dash first", "-sensor"],
     ["a space", "inlet pressure"],
     ["a dot", "stand.pt"],
-    ["a letter that is not ASCII", "drück"],
+    ["a letter that is not ASCII", "café"],
     ["129 characters", "a".repeat(129)],
   ])("should refuse %s", (_, handle) => {
     expect(channel.handleZ.safeParse(handle).success).toBe(false);

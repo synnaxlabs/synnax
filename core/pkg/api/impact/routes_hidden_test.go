@@ -356,7 +356,7 @@ var _ = Describe(
 				planned := MustSucceed(layer.Tree.Plan(
 					ctx,
 					db,
-					layer.Tree.Rename(live.Key(), name),
+					layer.Tree.ChangeHandle(live.Key(), name),
 					nil,
 					impact.PlanOptions{},
 				))

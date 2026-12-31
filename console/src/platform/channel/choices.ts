@@ -187,7 +187,10 @@ export const compact = (branch: Branch, leaves: boolean): Branch => {
   return next;
 };
 
-/** @returns whether one of the paths of a leaf holds every word, where "*" stands for any text. */
+/**
+ * @returns whether one of the paths of a leaf holds every word, where "*" stands for
+ * any text.
+ */
 const createHolds = (term: string): ((paths: string[]) => boolean) => {
   const tests = term.split(/\s+/).map((word) => {
     if (!word.includes("*")) return (path: string) => path.includes(word);
@@ -219,9 +222,9 @@ export interface Found {
 }
 
 /**
- * Finds the leaves of a search, by their names or by their handles. The words of a term can be in any order. A term of a
- * list first takes the names that it spells whole, and never a name with a typo, so a
- * wrong name in it shows as missing.
+ * Finds the leaves of a search, by their names or by their handles. The words of a term
+ * can be in any order. A term of a list first takes the names that it spells whole, and
+ * never a name with a typo, so a wrong name in it shows as missing.
  */
 export const searchIn = (root: Branch, term: string): Found => {
   const terms = termsOf(term);

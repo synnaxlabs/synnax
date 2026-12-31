@@ -212,17 +212,17 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "calc5",
+					Handle:     "calc5",
 					DataType:   telem.Int64T,
 					Expression: "return base4 + 1",
 				},
 				{
-					Name:       "calc6",
+					Handle:     "calc6",
 					DataType:   telem.Int64T,
 					Expression: "return base4 * 2",
 				},
 				{
-					Name:       "calc7",
+					Handle:     "calc7",
 					DataType:   telem.Int64T,
 					Expression: "return base5 - 1",
 				},
@@ -238,28 +238,28 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			bases := []channel.Channel{
-				{Handle: "splita1", DataType: telem.Int64T, Virtual: true},
-				{Handle: "splita2", DataType: telem.Int64T, Virtual: true},
-				{Handle: "splitb1", DataType: telem.Int64T, Virtual: true},
-				{Handle: "splitb2", DataType: telem.Int64T, Virtual: true},
-				{Handle: "splitb3", DataType: telem.Int64T, Virtual: true},
+				{Handle: "split_a1", DataType: telem.Int64T, Virtual: true},
+				{Handle: "split_a2", DataType: telem.Int64T, Virtual: true},
+				{Handle: "split_b1", DataType: telem.Int64T, Virtual: true},
+				{Handle: "split_b2", DataType: telem.Int64T, Virtual: true},
+				{Handle: "split_b3", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "splitsuma",
+					Handle:     "splitsuma",
 					DataType:   telem.Int64T,
-					Expression: "return splita1 + splita2",
+					Expression: "return split_a1 + split_a2",
 				},
 				{
-					Name:       "splitsumb",
+					Handle:     "splitsumb",
 					DataType:   telem.Int64T,
-					Expression: "return splitb1 + splitb2 + splitb3",
+					Expression: "return split_b1 + split_b2 + split_b3",
 				},
 				{
-					Name:       "splitest",
+					Handle:     "splitest",
 					DataType:   telem.Int64T,
 					Expression: "return splitsuma + splitsumb",
 				},
@@ -286,12 +286,12 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "calc8",
+					Handle:     "calc8",
 					DataType:   telem.Int64T,
 					Expression: "return base6",
 				},
 				{
-					Name:       "calc9",
+					Handle:     "calc9",
 					DataType:   telem.Int64T,
 					Expression: "return base6 + base7",
 				},
@@ -348,17 +348,17 @@ var _ = Describe("Graph", func() {
 				channeltestutil.Create(ctx, db, channelSvc, &base)
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 					{
-						Name:       "calc_nested_order_a",
+						Handle:     "calc_nested_order_a",
 						DataType:   telem.Int64T,
 						Expression: "return base_nested_order",
 					},
 					{
-						Name:       "calc_nested_order_b",
+						Handle:     "calc_nested_order_b",
 						DataType:   telem.Int64T,
 						Expression: "return base_nested_order + 1",
 					},
 					{
-						Name:       "calc_nested_order_c",
+						Handle:     "calc_nested_order_c",
 						DataType:   telem.Int64T,
 						Expression: "return base_nested_order + 2",
 					},
@@ -409,8 +409,8 @@ var _ = Describe("Graph", func() {
 			}
 			channeltestutil.Create(ctx, db, channelSvc, &base)
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
-				{Name: name + "_inner", Expression: "return " + name + "_base + 1"},
-				{Name: name + "_outer", Expression: "return " + name + "_inner * 2"},
+				{Handle: name + "_inner", Expression: "return " + name + "_base + 1"},
+				{Handle: name + "_outer", Expression: "return " + name + "_inner * 2"},
 			}))
 			return base, calcs[0], calcs[1]
 		}
@@ -484,8 +484,8 @@ var _ = Describe("Graph", func() {
 				}
 				channeltestutil.Create(ctx, db, channelSvc, &base)
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
-					{Name: "exam_cycle_1", Expression: "return exam_cycle_base"},
-					{Name: "exam_cycle_2", Expression: "return exam_cycle_1"},
+					{Handle: "exam_cycle_1", Expression: "return exam_cycle_base"},
+					{Handle: "exam_cycle_2", Expression: "return exam_cycle_1"},
 				}))
 				first, second := calcs[0], calcs[1]
 				// A save refuses a cycle, but renames can still close one.
@@ -527,24 +527,24 @@ var _ = Describe("Graph", func() {
 	Describe("CalculateFlat", func() {
 		It("Should return all modules in topological order", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Handle: "flatbase1", DataType: telem.Int64T, Virtual: true},
+				{Handle: "flat_base1", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "flat1",
+					Handle:     "flat1",
 					DataType:   telem.Int64T,
-					Expression: "return flatbase1",
+					Expression: "return flat_base1",
 				},
 				{
-					Name:       "flat2",
+					Handle:     "flat2",
 					DataType:   telem.Int64T,
 					Expression: "return flat1 * 2",
 				},
 				{
-					Name:       "flat3",
+					Handle:     "flat3",
 					DataType:   telem.Int64T,
 					Expression: "return flat2 + 1",
 				},
@@ -559,7 +559,7 @@ var _ = Describe("Graph", func() {
 
 		It("Should return independent modules in key order", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Handle: "orderbase", DataType: telem.Int64T, Virtual: true},
+				{Handle: "order_base", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -569,7 +569,7 @@ var _ = Describe("Graph", func() {
 				calculations[i] = calctestutil.Calculation{
 					Handle:     fmt.Sprintf("order%d", i),
 					DataType:   telem.Int64T,
-					Expression: "return orderbase",
+					Expression: "return order_base",
 				}
 			}
 			calcs := MustSucceed(creator.CreateMany(ctx, calculations))
@@ -623,12 +623,12 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "calc11",
+					Handle:     "calc11",
 					DataType:   telem.Int64T,
 					Expression: "return base9",
 				},
 				{
-					Name:       "calc12",
+					Handle:     "calc12",
 					DataType:   telem.Int64T,
 					Expression: "return base9 * 2",
 				},
@@ -681,12 +681,12 @@ var _ = Describe("Graph", func() {
 				})).To(Succeed())
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 					{
-						Name:       "calc17",
+						Handle:     "calc17",
 						DataType:   telem.Int64T,
 						Expression: "return base13",
 					},
 					{
-						Name:       "calc18",
+						Handle:     "calc18",
 						DataType:   telem.Int64T,
 						Expression: "return calc17 * 2",
 					},
@@ -710,17 +710,17 @@ var _ = Describe("Graph", func() {
 				})).To(Succeed())
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 					{
-						Name:       "calc19",
+						Handle:     "calc19",
 						DataType:   telem.Int64T,
 						Expression: "return base14",
 					},
 					{
-						Name:       "calc20",
+						Handle:     "calc20",
 						DataType:   telem.Int64T,
 						Expression: "return calc19 + 1",
 					},
 					{
-						Name:       "calc21",
+						Handle:     "calc21",
 						DataType:   telem.Int64T,
 						Expression: "return calc19 * 2",
 					},
@@ -746,12 +746,12 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "calc22",
+					Handle:     "calc22",
 					DataType:   telem.Int64T,
 					Expression: "return base15",
 				},
 				{
-					Name:       "calc23",
+					Handle:     "calc23",
 					DataType:   telem.Int64T,
 					Expression: "return calc22 + 1",
 				},
@@ -777,12 +777,12 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "calc24",
+					Handle:     "calc24",
 					DataType:   telem.Int64T,
 					Expression: "return base16",
 				},
 				{
-					Name:       "calc25",
+					Handle:     "calc25",
 					DataType:   telem.Int64T,
 					Expression: "return calc24 * 2",
 				},
@@ -837,12 +837,12 @@ var _ = Describe("Graph", func() {
 			channeltestutil.Create(ctx, db, channelSvc, &base)
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "contains_calc_a",
+					Handle:     "contains_calc_a",
 					DataType:   telem.Int64T,
 					Expression: "return contains_base",
 				},
 				{
-					Name:       "contains_calc_b",
+					Handle:     "contains_calc_b",
 					DataType:   telem.Int64T,
 					Expression: "return contains_calc_a * 2",
 				},
@@ -876,22 +876,22 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			bases := []channel.Channel{
-				{Handle: "basekeys_a", DataType: telem.Int64T, Virtual: true},
-				{Handle: "basekeys_b", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base_keys_a", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base_keys_b", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "basekeys_calc_a",
+					Handle:     "base_keys_calc_a",
 					DataType:   telem.Int64T,
-					Expression: "return basekeys_a",
+					Expression: "return base_keys_a",
 				},
 				{
-					Name:       "basekeys_calc_b",
+					Handle:     "base_keys_calc_b",
 					DataType:   telem.Int64T,
-					Expression: "return basekeys_b",
+					Expression: "return base_keys_b",
 				},
 			}))
 			Expect(add(ctx, g, calcs[0])).To(Succeed())
@@ -906,20 +906,20 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			bases := []channel.Channel{
-				{Handle: "basekeys_nested", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base_keys_nested", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Handle:     "basekeys_inner",
+				Handle:     "base_keys_inner",
 				DataType:   telem.Int64T,
-				Expression: "return basekeys_nested",
+				Expression: "return base_keys_nested",
 			}))
 			outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Handle:     "basekeys_outer",
+				Handle:     "base_keys_outer",
 				DataType:   telem.Int64T,
-				Expression: "return basekeys_inner * 2",
+				Expression: "return base_keys_inner * 2",
 			}))
 			Expect(add(ctx, g, outer)).To(Succeed())
 			Expect(MustSucceed(g.BaseKeys(outer.Key())).Slice()).
@@ -928,19 +928,19 @@ var _ = Describe("Graph", func() {
 
 		It("Should follow an update to the expression", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Handle: "basekeys_old", DataType: telem.Int64T, Virtual: true},
-				{Handle: "basekeys_new", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base_keys_old", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base_keys_new", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Handle:     "basekeys_updated",
+				Handle:     "base_keys_updated",
 				DataType:   telem.Int64T,
-				Expression: "return basekeys_old",
+				Expression: "return base_keys_old",
 			}))
 			Expect(add(ctx, g, calc)).To(Succeed())
-			setExpression(ctx, &calc, "return basekeys_new")
+			setExpression(ctx, &calc, "return base_keys_new")
 			Expect(update(ctx, g, calc)).To(Succeed())
 			Expect(MustSucceed(g.BaseKeys(calc.Key())).Slice()).
 				To(ConsistOf(bases[1].Key()))
@@ -963,12 +963,12 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "calc27",
+					Handle:     "calc27",
 					DataType:   telem.Int64T,
 					Expression: "return base18",
 				},
 				{
-					Name:       "calc28",
+					Handle:     "calc28",
 					DataType:   telem.Int64T,
 					Expression: "return base18 + base19",
 				},
@@ -993,12 +993,12 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "calc29",
+					Handle:     "calc29",
 					DataType:   telem.Int64T,
 					Expression: "return base20",
 				},
 				{
-					Name:       "calc30",
+					Handle:     "calc30",
 					DataType:   telem.Int64T,
 					Expression: "return calc29 * 2",
 				},
@@ -1026,12 +1026,12 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "calc31",
+					Handle:     "calc31",
 					DataType:   telem.Int64T,
 					Expression: "return base21",
 				},
 				{
-					Name:       "calc32",
+					Handle:     "calc32",
 					DataType:   telem.Int64T,
 					Expression: "return base22",
 				},
@@ -1059,22 +1059,22 @@ var _ = Describe("Graph", func() {
 				channeltestutil.Create(ctx, db, channelSvc, &base)
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 					{
-						Name:       "read_root",
+						Handle:     "read_root",
 						DataType:   telem.Int64T,
 						Expression: "return read_base",
 					},
 					{
-						Name:       "read_direct",
+						Handle:     "read_direct",
 						DataType:   telem.Int64T,
 						Expression: "return read_root * 2",
 					},
 					{
-						Name:       "read_through",
+						Handle:     "read_through",
 						DataType:   telem.Int64T,
 						Expression: "return read_direct * 2",
 					},
 					{
-						Name:       "read_other",
+						Handle:     "read_other",
 						DataType:   telem.Int64T,
 						Expression: "return read_base * 2",
 					},
@@ -1095,19 +1095,19 @@ var _ = Describe("Graph", func() {
 			"Should update channel expression without changing dependencies",
 			func(ctx SpecContext) {
 				bases := []channel.Channel{
-					{Handle: "upbase1", DataType: telem.Int64T, Virtual: true},
+					{Handle: "up_base1", DataType: telem.Int64T, Virtual: true},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 				})).To(Succeed())
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Handle:     "upcalc1",
+					Handle:     "up_calc1",
 					DataType:   telem.Int64T,
-					Expression: "return upbase1 * 2",
+					Expression: "return up_base1 * 2",
 				}))
 				Expect(add(ctx, g, calc)).To(Succeed())
 
-				setExpression(ctx, &calc, "return upbase1 * 4")
+				setExpression(ctx, &calc, "return up_base1 * 4")
 				Expect(update(ctx, g, calc)).To(Succeed())
 				grouped := g.CalculateGrouped()
 				Expect(grouped).To(HaveLen(1))
@@ -1119,20 +1119,20 @@ var _ = Describe("Graph", func() {
 
 		It("Should add new dependencies when updating", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Handle: "upbase2", DataType: telem.Int64T, Virtual: true},
-				{Handle: "upbase3", DataType: telem.Int64T, Virtual: true},
+				{Handle: "up_base2", DataType: telem.Int64T, Virtual: true},
+				{Handle: "up_base3", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Handle:     "upcalc2",
+				Handle:     "up_calc2",
 				DataType:   telem.Int64T,
-				Expression: "return upbase2",
+				Expression: "return up_base2",
 			}))
 			Expect(add(ctx, g, calc)).To(Succeed())
 
-			setExpression(ctx, &calc, "return upbase2 + upbase3")
+			setExpression(ctx, &calc, "return up_base2 + up_base3")
 			Expect(update(ctx, g, calc)).To(Succeed())
 			baseKeys := g.ConcreteBaseKeys()
 			Expect(baseKeys).To(HaveLen(2))
@@ -1142,20 +1142,20 @@ var _ = Describe("Graph", func() {
 
 		It("Should remove old dependencies when updating", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Handle: "upbase4", DataType: telem.Int64T, Virtual: true},
-				{Handle: "upbase5", DataType: telem.Int64T, Virtual: true},
+				{Handle: "up_base4", DataType: telem.Int64T, Virtual: true},
+				{Handle: "up_base5", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Handle:     "upcalc3",
+				Handle:     "up_calc3",
 				DataType:   telem.Int64T,
-				Expression: "return upbase4 + upbase5",
+				Expression: "return up_base4 + up_base5",
 			}))
 			Expect(add(ctx, g, calc)).To(Succeed())
 
-			setExpression(ctx, &calc, "return upbase4")
+			setExpression(ctx, &calc, "return up_base4")
 			Expect(update(ctx, g, calc)).To(Succeed())
 			baseKeys := g.ConcreteBaseKeys()
 			Expect(baseKeys).To(HaveLen(1))
@@ -1165,22 +1165,22 @@ var _ = Describe("Graph", func() {
 
 		It("Should change group when base dependencies change", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Handle: "upbase6", DataType: telem.Int64T, Virtual: true},
-				{Handle: "upbase7", DataType: telem.Int64T, Virtual: true},
+				{Handle: "up_base6", DataType: telem.Int64T, Virtual: true},
+				{Handle: "up_base7", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "upcalc4",
+					Handle:     "up_calc4",
 					DataType:   telem.Int64T,
-					Expression: "return upbase6",
+					Expression: "return up_base6",
 				},
 				{
-					Name:       "upcalc5",
+					Handle:     "up_calc5",
 					DataType:   telem.Int64T,
-					Expression: "return upbase7",
+					Expression: "return up_base7",
 				},
 			}))
 			Expect(add(ctx, g, calcs[0])).To(Succeed())
@@ -1189,7 +1189,7 @@ var _ = Describe("Graph", func() {
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(2))
 
-			setExpression(ctx, &calcs[0], "return upbase7")
+			setExpression(ctx, &calcs[0], "return up_base7")
 			Expect(update(ctx, g, calcs[0])).To(Succeed())
 			grouped = g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
@@ -1199,17 +1199,17 @@ var _ = Describe("Graph", func() {
 			"Should keep a calculation in its group when an update changes no read",
 			func(ctx SpecContext) {
 				bases := []channel.Channel{
-					{Handle: "fitbase1", DataType: telem.Int64T, Virtual: true},
-					{Handle: "fitbase2", DataType: telem.Int64T, Virtual: true},
-					{Handle: "fitbase3", DataType: telem.Int64T, Virtual: true},
+					{Handle: "fit_base1", DataType: telem.Int64T, Virtual: true},
+					{Handle: "fit_base2", DataType: telem.Int64T, Virtual: true},
+					{Handle: "fit_base3", DataType: telem.Int64T, Virtual: true},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 				})).To(Succeed())
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
-					{Name: "fitcalc1", Expression: "return fitbase1 + fitbase2"},
-					{Name: "fitcalc2", Expression: "return fitbase1 + fitbase3"},
-					{Name: "fitcalc3", Expression: "return fitbase1"},
+					{Handle: "fitcalc1", Expression: "return fit_base1 + fit_base2"},
+					{Handle: "fitcalc2", Expression: "return fit_base1 + fit_base3"},
+					{Handle: "fitcalc3", Expression: "return fit_base1"},
 				}))
 				for _, calc := range calcs {
 					Expect(add(ctx, g, calc)).To(Succeed())
@@ -1230,33 +1230,33 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			bases := []channel.Channel{
-				{Handle: "dragbase1", DataType: telem.Int64T, Virtual: true},
-				{Handle: "dragbase2", DataType: telem.Int64T, Virtual: true},
+				{Handle: "drag_base1", DataType: telem.Int64T, Virtual: true},
+				{Handle: "drag_base2", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "dragsource",
+					Handle:     "dragsource",
 					DataType:   telem.Int64T,
-					Expression: "return dragbase1",
+					Expression: "return drag_base1",
 				},
 				{
-					Name:       "dragdependent",
+					Handle:     "dragdependent",
 					DataType:   telem.Int64T,
 					Expression: "return dragsource * 2",
 				},
 				{
-					Name:       "dragother",
+					Handle:     "dragother",
 					DataType:   telem.Int64T,
-					Expression: "return dragbase2",
+					Expression: "return drag_base2",
 				},
 			}))
 			Expect(add(ctx, g, calcs[1])).To(Succeed())
 			Expect(add(ctx, g, calcs[2])).To(Succeed())
 			Expect(g.CalculateGrouped()).To(HaveLen(2))
-			setExpression(ctx, &calcs[0], "return dragbase2")
+			setExpression(ctx, &calcs[0], "return drag_base2")
 			Expect(update(ctx, g, calcs[0])).To(Succeed())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
@@ -1267,20 +1267,20 @@ var _ = Describe("Graph", func() {
 
 		It("Should preserve reference counts after update", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Handle: "upbase8", DataType: telem.Int64T, Virtual: true},
+				{Handle: "up_base8", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Handle:     "upcalc6",
+				Handle:     "up_calc6",
 				DataType:   telem.Int64T,
-				Expression: "return upbase8",
+				Expression: "return up_base8",
 			}))
 			Expect(add(ctx, g, calc)).To(Succeed())
 			Expect(add(ctx, g, calc)).To(Succeed())
 
-			setExpression(ctx, &calc, "return upbase8 * 3")
+			setExpression(ctx, &calc, "return up_base8 * 3")
 			Expect(update(ctx, g, calc)).To(Succeed())
 			Expect(g.Remove(calc.Key())).To(BeTrue())
 			grouped := g.CalculateGrouped()
@@ -1294,51 +1294,51 @@ var _ = Describe("Graph", func() {
 			"Should handle updating with calculated dependencies",
 			func(ctx SpecContext) {
 				bases := []channel.Channel{
-					{Handle: "upbase9", DataType: telem.Int64T, Virtual: true},
+					{Handle: "up_base9", DataType: telem.Int64T, Virtual: true},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 				})).To(Succeed())
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 					{
-						Name:       "upcalc7",
+						Handle:     "up_calc7",
 						DataType:   telem.Int64T,
-						Expression: "return upbase9 * 2",
+						Expression: "return up_base9 * 2",
 					},
 					{
-						Name:       "upcalc8",
+						Handle:     "up_calc8",
 						DataType:   telem.Int64T,
-						Expression: "return upbase9",
+						Expression: "return up_base9",
 					},
 				}))
 				Expect(add(ctx, g, calcs[1])).To(Succeed())
 
-				setExpression(ctx, &calcs[1], "return upcalc7 + 1")
+				setExpression(ctx, &calcs[1], "return up_calc7 + 1")
 				Expect(update(ctx, g, calcs[1])).To(Succeed())
 				flat := g.CalculateFlat()
 				Expect(flat).To(HaveLen(2))
-				Expect(flat[0].Channel.Handle).To(Equal("upcalc7"))
-				Expect(flat[1].Channel.Handle).To(Equal("upcalc8"))
+				Expect(flat[0].Channel.Handle).To(Equal("up_calc7"))
+				Expect(flat[1].Channel.Handle).To(Equal("up_calc8"))
 			},
 		)
 
 		It("Should clean up orphaned calculated dependencies", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Handle: "upbase10", DataType: telem.Int64T, Virtual: true},
+				{Handle: "up_base10", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "upcalc9",
+					Handle:     "up_calc9",
 					DataType:   telem.Int64T,
-					Expression: "return upbase10 * 2",
+					Expression: "return up_base10 * 2",
 				},
 				{
-					Name:       "upcalc10",
+					Handle:     "up_calc10",
 					DataType:   telem.Int64T,
-					Expression: "return upcalc9 + 1",
+					Expression: "return up_calc9 + 1",
 				},
 			}))
 			Expect(add(ctx, g, calcs[1])).To(Succeed())
@@ -1346,7 +1346,7 @@ var _ = Describe("Graph", func() {
 			calcKeys := g.CalculatedKeys()
 			Expect(calcKeys).To(HaveLen(2))
 
-			setExpression(ctx, &calcs[1], "return upbase10")
+			setExpression(ctx, &calcs[1], "return up_base10")
 			Expect(update(ctx, g, calcs[1])).To(Succeed())
 			calcKeys = g.CalculatedKeys()
 			Expect(calcKeys).To(HaveLen(1))
@@ -1365,19 +1365,19 @@ var _ = Describe("Graph", func() {
 
 		It("Should detect circular dependency during update", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Handle: "upbase12", DataType: telem.Int64T, Virtual: true},
+				{Handle: "up_base12", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "upcirc1",
+					Handle:     "upcirc1",
 					DataType:   telem.Int64T,
-					Expression: "return upbase12",
+					Expression: "return up_base12",
 				},
 				{
-					Name:       "upcirc2",
+					Handle:     "upcirc2",
 					DataType:   telem.Int64T,
 					Expression: "return upcirc1",
 				},
@@ -1385,8 +1385,8 @@ var _ = Describe("Graph", func() {
 			Expect(add(ctx, g, calcs[0])).To(Succeed())
 			Expect(add(ctx, g, calcs[1])).To(Succeed())
 
-			rename(ctx, bases[0].Key(), "upbase12_old")
-			rename(ctx, calcs[1].Key(), "upbase12")
+			rename(ctx, bases[0].Key(), "up_base12_old")
+			rename(ctx, calcs[1].Key(), "up_base12")
 			Expect(update(ctx, g, calcs[0])).To(MatchError(graph.ErrCycle))
 		})
 
@@ -1465,8 +1465,8 @@ var _ = Describe("Graph", func() {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
-				{Name: "gone_both", Expression: "return gone_a + gone_x"},
-				{Name: "gone_one", Expression: "return gone_a"},
+				{Handle: "gone_both", Expression: "return gone_a + gone_x"},
+				{Handle: "gone_one", Expression: "return gone_a"},
 			}))
 			Expect(add(ctx, g, calcs[0])).To(Succeed())
 			Expect(add(ctx, g, calcs[1])).To(Succeed())
@@ -1481,26 +1481,26 @@ var _ = Describe("Graph", func() {
 
 		It("Should not remove shared calculated dependencies", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Handle: "upbase13", DataType: telem.Int64T, Virtual: true},
+				{Handle: "up_base13", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Name:       "upcalc11",
+					Handle:     "up_calc11",
 					DataType:   telem.Int64T,
-					Expression: "return upbase13 * 2",
+					Expression: "return up_base13 * 2",
 				},
 				{
-					Name:       "upcalc12",
+					Handle:     "up_calc12",
 					DataType:   telem.Int64T,
-					Expression: "return upcalc11 + 1",
+					Expression: "return up_calc11 + 1",
 				},
 				{
-					Name:       "upcalc13",
+					Handle:     "up_calc13",
 					DataType:   telem.Int64T,
-					Expression: "return upcalc11 * 3",
+					Expression: "return up_calc11 * 3",
 				},
 			}))
 			Expect(add(ctx, g, calcs[1])).To(Succeed())
@@ -1509,7 +1509,7 @@ var _ = Describe("Graph", func() {
 			calcKeys := g.CalculatedKeys()
 			Expect(calcKeys).To(HaveLen(3))
 
-			setExpression(ctx, &calcs[1], "return upbase13")
+			setExpression(ctx, &calcs[1], "return up_base13")
 			Expect(update(ctx, g, calcs[1])).To(Succeed())
 			calcKeys = g.CalculatedKeys()
 			Expect(calcKeys).To(HaveLen(3))
@@ -1821,12 +1821,12 @@ var _ = Describe("Graph", func() {
 				deps := make([]channel.Channel, 2)
 				for i, calc := range []calctestutil.Calculation{
 					{
-						Name:       "atomic_a",
+						Handle:     "atomic_a",
 						DataType:   telem.Float64T,
 						Expression: "return atomic_raw * 2.0",
 					},
 					{
-						Name:       "atomic_b",
+						Handle:     "atomic_b",
 						DataType:   telem.Float64T,
 						Expression: "return atomic_raw * 3.0",
 					},
@@ -1853,22 +1853,22 @@ var _ = Describe("Graph", func() {
 		)
 		It("Should not cascade when DataType stays the same", func(ctx SpecContext) {
 			raw := channel.Channel{
-				Handle:   "nocascade_raw",
+				Handle:   "no_cascade_raw",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
 			channeltestutil.Create(ctx, db, channelSvc, &raw)
 
 			calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Handle:     "nocascade_c1",
+				Handle:     "no_cascade_c1",
 				DataType:   telem.Float64T,
-				Expression: "return nocascade_raw + 1.0",
+				Expression: "return no_cascade_raw + 1.0",
 			}))
 
 			calc2 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Handle:     "nocascade_c2",
+				Handle:     "no_cascade_c2",
 				DataType:   telem.Float64T,
-				Expression: "return nocascade_c1 + 2.0",
+				Expression: "return no_cascade_c1 + 2.0",
 			}))
 
 			Expect(add(ctx, g, calc2)).To(Succeed())
@@ -1876,7 +1876,7 @@ var _ = Describe("Graph", func() {
 
 			// Change calc1's expression but keep the same DataType.
 			// This should NOT trigger cascade recompilation.
-			setExpression(ctx, &calc1, "return nocascade_raw + 99.0")
+			setExpression(ctx, &calc1, "return no_cascade_raw + 99.0")
 			Expect(update(ctx, g, calc1)).To(Succeed())
 			Expect(g.CalculateFlat()).To(HaveLen(2))
 		})
@@ -1968,8 +1968,8 @@ var _ = Describe("Graph", func() {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
-				{Name: "later_both", Expression: "return later_a + later_x"},
-				{Name: "later_one", Expression: "return later_a"},
+				{Handle: "later_both", Expression: "return later_a + later_x"},
+				{Handle: "later_one", Expression: "return later_a"},
 			}))
 			Expect(add(ctx, g, calcs[0])).To(Succeed())
 			Expect(add(ctx, g, calcs[1])).To(Succeed())

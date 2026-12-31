@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore quokkx wombax
+
 package channel_test
 
 import (
@@ -85,8 +87,7 @@ var _ = Describe("Resources", func() {
 			"channels that match only some words",
 		func(ctx SpecContext) {
 			// The handle of the built-in matches both words within one edit, so it
-			// ranks
-			// below the channel whose name matches both words exactly.
+			// ranks below the channel whose name matches both words exactly.
 			create(ctx, "quokkx_wombax", true)
 			createChannel(
 				ctx,

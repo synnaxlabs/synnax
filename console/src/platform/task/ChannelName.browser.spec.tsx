@@ -16,15 +16,12 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Modals } from "@/platform/modals";
-import { findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import {
   planChannelNames,
   renderInTaskForm,
   renderInTaskFormWithClient,
 } from "@/platform/task/testutil";
-import { Tree } from "@/platform/tree";
 import { awaitTextEditing, commitTextEdit } from "@/testutil";
 
 const path = deep.path<{

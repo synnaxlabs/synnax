@@ -147,7 +147,7 @@ var _ = Describe("FromDashed", func() {
 		Entry("with a stretch of dashes", "a--b c", handle.Handle("a-b_c")),
 		Entry("with symbols at its ends", "-Tank (psi)-", handle.Handle("Tank_psi")),
 		Entry("that starts with a digit", "1-PT", handle.Handle("_1-PT")),
-		Entry("with an accent", "Débit", handle.Handle("Debit")),
+		Entry("with an accent", "Café", handle.Handle("Cafe")),
 		Entry("that names no file", "COM1", handle.Handle("COM1")),
 		Entry("in another script", "压力", handle.Handle("channel")),
 		Entry(

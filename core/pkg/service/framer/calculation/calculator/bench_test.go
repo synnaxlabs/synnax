@@ -412,7 +412,7 @@ func BenchmarkCalculator_GroupScaling(b *testing.B) {
 				}
 				c := env.openCalculator(b, bases, calcCh)
 				group = append(group, &calculator.Member{Calculator: c})
-				prevName = calcCh.Name
+				prevName = calcCh.Handle
 			}
 			defer closeBench(b, group)
 

@@ -2922,10 +2922,10 @@ var _ = Describe("Pacer", Ordered, func() {
 				telem.NewSeriesV(true, true),
 			)
 			for _, c := range []calctestutil.Calculation{
-				{Name: "constant_five", Expression: "return f32(5.0)"},
-				{Name: "constant_ten", Expression: "return constant_five * 2"},
+				{Handle: "constant_five", Expression: "return f32(5.0)"},
+				{Handle: "constant_ten", Expression: "return constant_five * 2"},
 				{
-					Name:       "constant_kept",
+					Handle:     "constant_kept",
 					Expression: "return f32(5.0)",
 					Operations: []calculation.Operation{{
 						Variant: calculation.MaxOperation{

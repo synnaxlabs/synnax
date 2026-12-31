@@ -474,14 +474,14 @@ var _ = Describe("Graph", func() {
 				"Should not repair when DataType already matches",
 				func(ctx SpecContext) {
 					base := channel.Channel{
-						Handle:   "hy_norep_base",
+						Handle:   "hy_no_rep_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
 					channeltestutil.Create(ctx, db, channelSvc, &base)
 					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Handle: "hy_norep_calc", DataType: telem.Int64T,
-						Expression: "return hy_norep_base + 1",
+						Handle: "hy_no_rep_calc", DataType: telem.Int64T,
+						Expression: "return hy_no_rep_base + 1",
 					}))
 					openGraph(ctx)
 					Expect(
@@ -822,17 +822,17 @@ var _ = Describe("Graph", func() {
 					calcs := MustSucceed(
 						creator.CreateMany(ctx, []calctestutil.Calculation{
 							{
-								Name:       "rc_batch_c1",
+								Handle:     "rc_batch_c1",
 								DataType:   telem.Int64T,
 								Expression: "return rc_batch_base + 1",
 							},
 							{
-								Name:       "rc_batch_c2",
+								Handle:     "rc_batch_c2",
 								DataType:   telem.Int64T,
 								Expression: "return rc_batch_base * 2",
 							},
 							{
-								Name:       "rc_batch_c3",
+								Handle:     "rc_batch_c3",
 								DataType:   telem.Int64T,
 								Expression: "return rc_batch_base - 1",
 							},
@@ -1207,24 +1207,24 @@ var _ = Describe("Graph", func() {
 
 					By("Building a chain: base -> calc1 -> calc2")
 					base := channel.Channel{
-						Handle:   "rc_dtpc_base",
+						Handle:   "rc_dt_pc_base",
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}
 					channeltestutil.Create(ctx, db, channelSvc, &base)
 					calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Handle: "rc_dtpc_c1", DataType: telem.Float32T,
-						Expression: "return rc_dtpc_base * 2",
+						Handle: "rc_dt_pc_c1", DataType: telem.Float32T,
+						Expression: "return rc_dt_pc_base * 2",
 					}))
 					calc2 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Handle: "rc_dtpc_c2", DataType: telem.Float32T,
-						Expression: "return rc_dtpc_c1 + 1",
+						Handle: "rc_dt_pc_c2", DataType: telem.Float32T,
+						Expression: "return rc_dt_pc_c1 + 1",
 					}))
 
 					By(
 						"Updating calc1 to return a different type, which should cascade to calc2",
 					)
-					setExpression(ctx, calc1.Key(), "return i64(rc_dtpc_base)")
+					setExpression(ctx, calc1.Key(), "return i64(rc_dt_pc_base)")
 
 					By("Verifying calc1 DataType was persisted")
 					Eventually(func() telem.DataType {
@@ -1244,11 +1244,11 @@ var _ = Describe("Graph", func() {
 				"Should auto-fix a broken calc when its deleted dependency is recreated",
 				func(ctx SpecContext) {
 					openGraph(ctx)
-					calc := createBrokenCalc(ctx, "rc_unres_calc", "rc_unres_missing")
+					calc := createBrokenCalc(ctx, "rc_un_res_calc", "rc_un_res_missing")
 					expectStatus(ctx, calc.Key())
 
 					By("Recreating the previously deleted dependency")
-					createDep(ctx, "rc_unres_missing")
+					createDep(ctx, "rc_un_res_missing")
 
 					By("Verifying calc is auto-fixed")
 					eventuallyExpectNoStatus(ctx, calc.Key())
@@ -1259,25 +1259,25 @@ var _ = Describe("Graph", func() {
 				"Should auto-fix multiple calcs waiting on the same restored name",
 				func(ctx SpecContext) {
 					openGraph(ctx)
-					createDep(ctx, "rc_unres_shared_dep")
+					createDep(ctx, "rc_un_res_shared_dep")
 					calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Handle:     "rc_unres_multi_c1",
+						Handle:     "rc_un_res_multi_c1",
 						DataType:   telem.Int64T,
-						Expression: "return rc_unres_shared_dep + 1",
+						Expression: "return rc_un_res_shared_dep + 1",
 					}))
 					calc2 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Handle:     "rc_unres_multi_c2",
+						Handle:     "rc_un_res_multi_c2",
 						DataType:   telem.Int64T,
-						Expression: "return rc_unres_shared_dep * 2",
+						Expression: "return rc_un_res_shared_dep * 2",
 					}))
 
 					By("Deleting the shared dependency so both calcs break")
-					deleteDep(ctx, "rc_unres_shared_dep")
+					deleteDep(ctx, "rc_un_res_shared_dep")
 					expectStatus(ctx, calc1.Key())
 					expectStatus(ctx, calc2.Key())
 
 					By("Recreating the shared dependency")
-					createDep(ctx, "rc_unres_shared_dep")
+					createDep(ctx, "rc_un_res_shared_dep")
 
 					By("Both calcs should auto-heal")
 					eventuallyExpectNoStatus(ctx, calc1.Key())
@@ -1289,24 +1289,24 @@ var _ = Describe("Graph", func() {
 				"Should auto-fix a calc when a deleted calculated dependency is recreated",
 				func(ctx SpecContext) {
 					openGraph(ctx)
-					createDep(ctx, "rc_unres_calc_dep_base")
+					createDep(ctx, "rc_un_res_calc_dep_base")
 					MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Handle:     "rc_unres_calc_dep",
-						Expression: "return rc_unres_calc_dep_base * 2",
+						Handle:     "rc_un_res_calc_dep",
+						Expression: "return rc_un_res_calc_dep_base * 2",
 					}))
 					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Handle:     "rc_unres_calc_dep_top",
-						Expression: "return rc_unres_calc_dep + 1",
+						Handle:     "rc_un_res_calc_dep_top",
+						Expression: "return rc_un_res_calc_dep + 1",
 					}))
 
 					By("Deleting the calculated dependency")
-					deleteDep(ctx, "rc_unres_calc_dep")
+					deleteDep(ctx, "rc_un_res_calc_dep")
 					expectStatus(ctx, calc.Key())
 
 					By("Recreating the calculated dependency")
 					MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Handle:     "rc_unres_calc_dep",
-						Expression: "return rc_unres_calc_dep_base * 2",
+						Handle:     "rc_un_res_calc_dep",
+						Expression: "return rc_un_res_calc_dep_base * 2",
 					}))
 					eventuallyExpectNoStatus(ctx, calc.Key())
 				},
@@ -1318,19 +1318,19 @@ var _ = Describe("Graph", func() {
 					g := openGraph(ctx)
 					calc1 := createBrokenCalc(
 						ctx,
-						"rc_unres_chain_c1",
-						"rc_unres_chain_base",
+						"rc_un_res_chain_c1",
+						"rc_un_res_chain_base",
 					)
 					expectStatus(ctx, calc1.Key())
 					MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-						Handle: "rc_unres_chain_c2", DataType: telem.Int64T,
-						Expression: "return rc_unres_chain_c1 * 2",
+						Handle: "rc_un_res_chain_c2", DataType: telem.Int64T,
+						Expression: "return rc_un_res_chain_c1 * 2",
 					}))
-					settle(ctx, "rc_unres_chain_settle")
+					settle(ctx, "rc_un_res_chain_settle")
 					told := make(chan struct{}, 1)
 					defer g.Observe().
 						OnChange(func(_ context.Context, r graph.Changes) {
-							if batchWrites(r, "rc_unres_chain_c2") {
+							if batchWrites(r, "rc_un_res_chain_c2") {
 								select {
 								case told <- struct{}{}:
 								default:
@@ -1339,7 +1339,7 @@ var _ = Describe("Graph", func() {
 						})()
 
 					By("Recreating the deleted base")
-					createDep(ctx, "rc_unres_chain_base")
+					createDep(ctx, "rc_un_res_chain_base")
 
 					By("calc1 should auto-heal, and the graph names its reader")
 					eventuallyExpectNoStatus(ctx, calc1.Key())

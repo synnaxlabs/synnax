@@ -76,7 +76,7 @@ var _ = Describe("HandleMigration", func() {
 		Entry("with a dot", "stand.pt", "stand_pt"),
 		Entry("with a space after a dash", "Stand A-01", "Stand_A-01"),
 		Entry("with a unit in parentheses", "Tank Pressure (psi)", "Tank_Pressure_psi"),
-		Entry("with an accent", "Débit", "Debit"),
+		Entry("with an accent", "Café", "Cafe"),
 		Entry("with an accent not in NFC", "De\u0301bit", "Debit"),
 		Entry("that starts with a digit", "1_pt", "_1_pt"),
 		Entry("with invalid bytes", "pt\xff\xfe", "pt"),

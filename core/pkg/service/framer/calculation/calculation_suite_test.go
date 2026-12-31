@@ -212,13 +212,13 @@ func calculate(
 	)
 }
 
-// calculateWith creates calc under a new name and returns its output.
+// calculateWith creates calc under a new handle and returns its output.
 func calculateWith(
 	ctx context.Context,
 	calc calctestutil.Calculation,
 ) channel.Channel {
 	GinkgoHelper()
-	calc.Name = UniqueChannelName()
+	calc.Handle = UniqueChannelName()
 	return MustSucceed(creator.Create(ctx, calc))
 }
 

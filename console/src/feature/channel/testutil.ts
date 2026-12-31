@@ -29,7 +29,6 @@ import { Channel } from "@/feature/channel";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { CSS } from "@/platform/css";
 import { findLastButton, isModalDrawn } from "@/platform/modals/testutil";
-import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,

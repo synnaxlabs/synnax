@@ -7,18 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  DataType,
-  PathError,
-  type rack,
-  type Synnax,
-  task,
-} from "@synnaxlabs/client";
+import { channel, DataType, type rack, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
-  newCalculatedChannel,
 } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -28,7 +20,7 @@ import { userEvent } from "vitest/browser";
 import { preloadOverview, renderOverview } from "@/feature/channel/overview/testutil";
 import { createReadTask, createVirtualChannel } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
-import { findButton, isModalDrawn } from "@/platform/modals/testutil";
+import { isModalDrawn } from "@/platform/modals/testutil";
 import { createTaskStatus } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import {
@@ -133,14 +125,8 @@ const findEntry = async (section: string, name: string): Promise<HTMLElement> =>
 const findName = async (): Promise<HTMLInputElement> =>
   await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
 
-const findDescription = async (): Promise<HTMLTextAreaElement> =>
-  await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Description" });
-
 /** Types the text over the text of the field, then leaves the field. */
-const fill = async (
-  input: HTMLInputElement | HTMLTextAreaElement,
-  text: string,
-): Promise<void> => {
+const fill = async (input: HTMLInputElement, text: string): Promise<void> => {
   await userEvent.fill(input, text);
   await userEvent.keyboard("{Tab}");
 };

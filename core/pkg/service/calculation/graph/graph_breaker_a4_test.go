@@ -164,34 +164,34 @@ var _ = Describe("Runtime status breaker a4", func() {
 	It("Should clear a status of a tracked node after an edit and its revert",
 		func(ctx SpecContext) {
 			g := openGraph(ctx)
-			createDep(ctx, "rt_a4_taba_dep")
-			tracked := waitForBatch(g, "rt_a4_taba")
+			createDep(ctx, "rt_a4_tab_a_dep")
+			tracked := waitForBatch(g, "rt_a4_tab_a")
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Handle: "rt_a4_taba", DataType: telem.Int64T,
-				Expression: "return rt_a4_taba_dep + 1",
+				Handle: "rt_a4_tab_a", DataType: telem.Int64T,
+				Expression: "return rt_a4_tab_a_dep + 1",
 			}))
 			Eventually(tracked, 2*time.Second).Should(BeClosed())
 			Expect(
 				g.SetRuntimeStatus(
 					ctx,
 					calc.Key(),
-					"return rt_a4_taba_dep + 1",
-					report("rt_a4_taba"),
+					"return rt_a4_tab_a_dep + 1",
+					report("rt_a4_tab_a"),
 				),
 			).
 				To(Succeed())
-			setExpression(ctx, calc.Key(), "return rt_a4_taba_dep + 2")
+			setExpression(ctx, calc.Key(), "return rt_a4_tab_a_dep + 2")
 			eventuallyExpectNoStatus(ctx, calc.Key())
 			Expect(
 				g.SetRuntimeStatus(
 					ctx,
 					calc.Key(),
-					"return rt_a4_taba_dep + 2",
-					report("rt_a4_taba"),
+					"return rt_a4_tab_a_dep + 2",
+					report("rt_a4_tab_a"),
 				),
 			).
 				To(Succeed())
-			setExpression(ctx, calc.Key(), "return rt_a4_taba_dep + 1")
+			setExpression(ctx, calc.Key(), "return rt_a4_tab_a_dep + 1")
 			eventuallyExpectNoStatus(ctx, calc.Key())
 		},
 	)

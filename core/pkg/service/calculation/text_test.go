@@ -219,14 +219,14 @@ var _ = Describe("Text holder", func() {
 			Expect(written(ctx, since)).To(Equal([]calculation.Key{c.Key}))
 		})
 
-		It("Should list nothing after a rename of its output or a create of a "+
+		It("Should list nothing after a new handle of its output or a create of a "+
 			"channel", func(ctx SpecContext) {
 			data := createData(ctx)
 			c := create(ctx, "return "+data.Handle)
 			since := stamp(ctx)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).
-					Rename(ctx, c.Output, UniqueChannelName(), false)
+					ChangeHandle(ctx, c.Output, UniqueChannelName(), false)
 			})).To(Succeed())
 			createData(ctx)
 			Expect(written(ctx, since)).To(BeEmpty())

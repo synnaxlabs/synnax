@@ -173,7 +173,7 @@ var _ = Describe("Migrations", func() {
 			ctx SpecContext,
 			from string,
 			reason v1.Reason,
-		) (ch v3.Channel) {
+		) v3.Channel {
 			GinkgoHelper()
 			store(ctx, v2.Channel{
 				Name: "tank", LocalKey: 1, Leaseholder: 1, DataType: telem.Float32T,
@@ -184,10 +184,11 @@ var _ = Describe("Migrations", func() {
 				from, reason,
 			)).To(Succeed())
 			migrate(ctx)
+			ch := &v3.Channel{}
 			Expect(gorp.NewRetrieve[v3.Key, *v3.Channel]().
 				Where(gorp.MatchKeys[v3.Key, *v3.Channel](key)).
-				Entry(&ch).Exec(ctx, db)).To(Succeed())
-			return ch
+				Entry(ch).Exec(ctx, db)).To(Succeed())
+			return *ch
 		}
 
 		DescribeTable("Should keep an old name that was no handle",

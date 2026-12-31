@@ -3650,7 +3650,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				compiler.NewAnalyzer(resolver.ByReader(channelSvc, db), db).
 					AnalyzeExpression(
 						ctx,
-						channel.Channel{Handle: calc.Name, Virtual: true},
+						channel.Channel{Handle: calc.Handle, Virtual: true},
 						calc.Expression,
 						false,
 					),

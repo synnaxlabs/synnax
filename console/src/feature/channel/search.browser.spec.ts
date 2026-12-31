@@ -36,7 +36,6 @@ import { userEvent } from "vitest/browser";
 import { Channel } from "@/feature/channel";
 import { createProgram } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
-import { findLastButton } from "@/platform/modals/testutil";
 import { focusResource } from "@/platform/panel/testutil";
 import { renderPane, renderPanes, renderRows } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";

@@ -122,7 +122,7 @@ var _ = Describe("Graph breaker", func() {
 			openGraph(ctx)
 			createDep(ctx, "brk_repl_base")
 			floatBase := channel.Channel{
-				Handle:   "brk_repl_fbase",
+				Handle:   "brk_repl_f_base",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -144,7 +144,7 @@ var _ = Describe("Graph breaker", func() {
 				}
 				return w.Create(ctx, &calculation.Calculation{
 					Output:     inner.Key(),
-					Expression: "return brk_repl_fbase * 2",
+					Expression: "return brk_repl_f_base * 2",
 				})
 			})).To(Succeed())
 			Expect(retrieveChannelDataType(ctx, inner.Key())).To(Equal(telem.Float64T))

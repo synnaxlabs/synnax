@@ -79,7 +79,7 @@ var _ = Describe("ImportFactsOf", func() {
 		})).To(Equal(map[channel.Key]channel.IndexFact{
 			stays.Key(): {
 				Key:     stays.Key(),
-				Name:    "lab_time_2",
+				Handle:  "lab_time_2",
 				Index:   stays.Key(),
 				IsIndex: true,
 				Virtual: true,

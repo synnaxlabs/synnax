@@ -25,7 +25,6 @@ import { LinePlot } from "@/feature/lineplot";
 import { Panel } from "@/feature/panel";
 import { Project } from "@/feature/project";
 import { Panel as PlatformPanel } from "@/platform/panel";
-import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   findTreeRow,

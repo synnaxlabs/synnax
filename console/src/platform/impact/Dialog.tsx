@@ -161,8 +161,8 @@ interface ChangeSpec {
   /** destructive is true when the apply button warns. */
   destructive: boolean;
   /**
-   * message is the title. to is the new handle of an edit, or the group, the project, or
-   * Global of a move.
+   * message is the title. to is the new handle of an edit, or the group, the project,
+   * or Global of a move.
    */
   message: (names: string[], to?: string) => string;
   /**
@@ -404,8 +404,8 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
             ? "Older deleted channel that cannot move"
             : "Older deleted channels that cannot move",
           note: oneDrop
-            ? `The parent already holds its name, so the move deletes it. ${NO_RECONNECT_ONE}`
-            : `The parent already holds each name, so the move deletes them. ${NO_RECONNECT}`,
+            ? `The parent already holds its handle, so the move deletes it. ${NO_RECONNECT_ONE}`
+            : `The parent already holds each handle, so the move deletes them. ${NO_RECONNECT}`,
         },
         {
           effect: "retarget",
@@ -616,8 +616,8 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
 };
 
 /**
- * Returns the new handle of an edit, or the path of the group that a move goes to, which
- * the caller gives.
+ * Returns the new handle of an edit, or the path of the group that a move goes to,
+ * which the caller gives.
  */
 const toOf = (change: Change, to: string | undefined): string | undefined =>
   "handle" in change ? change.handle : to;
@@ -1044,7 +1044,7 @@ const noteTextOf = (note: impact.Note, noun: string): string => {
     case "bare_rebind":
       return (
         "The text names a channel without its folder, so its next compile can bind " +
-        "another channel with that name."
+        "another channel with that handle."
       );
     case "unparsed":
       return `The text does not parse, so the ${noun} edits it word by word. Check it after the ${noun}.`;

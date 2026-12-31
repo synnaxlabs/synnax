@@ -107,29 +107,29 @@ var _ = Describe("Calculations while others change", func() {
 			}
 			average := []calculation.Operation{{Variant: calculation.AvgOperation{}}}
 			for _, c := range []calctestutil.Calculation{
-				{Name: "one_double", Expression: "one * 2"},
-				{Name: "one_mean", Expression: "one * 1", Operations: average},
+				{Handle: "one_double", Expression: "one * 2"},
+				{Handle: "one_mean", Expression: "one * 1", Operations: average},
 				{
-					Name: "one_rate", Expression: "one * 1",
+					Handle: "one_rate", Expression: "one * 1",
 					Operations: []calculation.Operation{
 						{Variant: calculation.DerivativeOperation{}},
 					},
 				},
-				{Name: "one_nested", Expression: "one_double + 1"},
-				{Name: "two_double", Expression: "two * 2"},
-				{Name: "two_mean", Expression: "two * 1", Operations: average},
-				{Name: "two_nested", Expression: "two_double + 1"},
-				{Name: "one_other", Expression: "one + 7"},
-				{Name: "one_third", Expression: "one + 9"},
-				{Name: "two_other", Expression: "two + 7"},
-				{Name: "two_third", Expression: "two + 9"},
-				{Name: "both", Expression: "f64(one_double) + two_double"},
-				{Name: "slow_other", Expression: "slow * 3"},
-				{Name: "one_slow_other", Expression: "one_double + slow_other"},
+				{Handle: "one_nested", Expression: "one_double + 1"},
+				{Handle: "two_double", Expression: "two * 2"},
+				{Handle: "two_mean", Expression: "two * 1", Operations: average},
+				{Handle: "two_nested", Expression: "two_double + 1"},
+				{Handle: "one_other", Expression: "one + 7"},
+				{Handle: "one_third", Expression: "one + 9"},
+				{Handle: "two_other", Expression: "two + 7"},
+				{Handle: "two_third", Expression: "two + 9"},
+				{Handle: "both", Expression: "f64(one_double) + two_double"},
+				{Handle: "slow_other", Expression: "slow * 3"},
+				{Handle: "one_slow_other", Expression: "one_double + slow_other"},
 				// Each of these reads one and one more channel, so the group of each
 				// also fits the calculations of one alone.
-				{Name: "one_slow", Expression: "one + slow"},
-				{Name: "one_idle", Expression: "one + idle"},
+				{Handle: "one_slow", Expression: "one + slow"},
+				{Handle: "one_idle", Expression: "one + idle"},
 			} {
 				c.Expression = "return " + c.Expression
 				e.calculations[c.Name] = MustSucceed(e.creator.Create(ctx, c))

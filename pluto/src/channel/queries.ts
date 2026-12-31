@@ -240,7 +240,7 @@ const createNamed = async <T>(fn: () => Promise<T>): Promise<T> => {
   } catch (e) {
     if (PathError.matchExact(e) && e.path.at(-1) === "handle")
       throw new PathError("name", e.error);
-    throw e;
+    throw errors.fromUnknown(e);
   }
 };
 
