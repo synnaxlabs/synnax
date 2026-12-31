@@ -127,11 +127,7 @@ const describeChoices = (
 };
 
 /** Asks which samples of the channels are in the units that a deploy gives them. */
-const ConfirmUnits = ({
-  close,
-  corrected,
-  ...changed
-}: ConfirmProps): ReactElement => {
+const ConfirmUnits = ({ close, corrected, ...changed }: ConfirmProps): ReactElement => {
   const [picked, setPicked] = useState<Channel.UnitChoice>("new");
   const { unitMoves } = changed;
   const choices = describeChoices(unitMoves);
@@ -154,12 +150,8 @@ const ConfirmUnits = ({
         onChange={setPicked}
         aria-label="Samples in the unit"
       >
-        <Select.Item<Channel.UnitChoice> itemKey="new">
-          {choices.new.label}
-        </Select.Item>
-        <Select.Item<Channel.UnitChoice> itemKey="all">
-          {choices.all.label}
-        </Select.Item>
+        <Select.Item<Channel.UnitChoice> itemKey="new">{choices.new.label}</Select.Item>
+        <Select.Item<Channel.UnitChoice> itemKey="all">{choices.all.label}</Select.Item>
       </Select.Buttons>
       <Text.Text level="small" color={9}>
         {choices[picked].note}

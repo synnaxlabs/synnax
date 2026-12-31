@@ -22,7 +22,6 @@ import { RecordPage } from "@/platform/record-page";
 
 const UNKNOWN_NOTE = " Synnax does not know this unit, so it never converts it.";
 
-
 /** One way to save a unit that the user typed. */
 interface Choice {
   key: PlatformChannel.UnitChoice;

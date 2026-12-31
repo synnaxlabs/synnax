@@ -881,7 +881,9 @@ describe("Channel.Overview", () => {
       const a = await createReader(ch);
       await renderOverview(ch.key);
       await fill(await findUnit(), "V");
-      await screen.findByText(/These automations, calculations, and tasks need attention:$/);
+      await screen.findByText(
+        /These automations, calculations, and tasks need attention:$/,
+      );
       await findInDetails(a.name);
       await screen.findByText("skips each new sample, since V does not convert to psi");
     });
@@ -936,7 +938,9 @@ describe("Channel.Overview", () => {
       );
       await renderOverview(ch.key, { as });
       await fill(await findUnit(), "bar");
-      await screen.findByText(/could not find the automations, calculations, and tasks/);
+      await screen.findByText(
+        /could not find the automations, calculations, and tasks/,
+      );
       await choose("Change unit");
       await waitFor(async () => expect((await read(ch.key)).unit).toEqual("bar"));
     });
