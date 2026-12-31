@@ -534,8 +534,9 @@ export const Paths = ({
     for (const name of covered) rest[name] = [];
     const layers = [...covered.map((name) => top[name]), render(rest)];
     // Each stroke of a tube covers the middle of the one below it, so its patch reaches
-    // 1 px further. An edge of equal patches would show the stroke below. The lowest
-    // fits the cut, as its soft edges would darken where it draws twice.
+    // 1 unit further. An edge of equal patches would show the stroke below, as it still
+    // does faintly when a unit is less than a screen pixel. The lowest fits the cut, as
+    // its soft edges would darken where it draws twice.
     const clipID = (i: number): string => `${id}-clip-${ln.key}-${i}`;
     drawn.clips = layers.map((_, i) => (
       <clipPath key={clipID(i)} id={clipID(i)} clipPathUnits="userSpaceOnUse">
