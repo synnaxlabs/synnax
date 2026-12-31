@@ -34,7 +34,9 @@ describe("Input.ErrorLine", () => {
   });
 
   it("should keep an empty line in place while nothing is wrong", () => {
-    const { container } = render(<Input.ErrorLine statuses={[status("a", "success")]} />);
+    const { container } = render(
+      <Input.ErrorLine statuses={[status("a", "success")]} />,
+    );
     expect(container.querySelector("[aria-live]")?.childElementCount).toBe(0);
   });
 });

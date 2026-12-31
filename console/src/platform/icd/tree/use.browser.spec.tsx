@@ -154,7 +154,8 @@ describe("ICD.Tree.use", () => {
       fields: string[];
     }
 
-    const renderSources = async (sources: Source[]) => {
+    // Each source reads its own message, or those of all sources when readAll is true.
+    const renderSources = async (sources: Source[], readAll = false) => {
       const messages = sources.map(({ topic, fields }) => ({
         key: uuid.create(),
         name: topic,
@@ -172,15 +173,15 @@ describe("ICD.Tree.use", () => {
           key: `s${i}`,
           topic,
           icd: ic.key,
-          messages: [
+          messages: (readAll ? messages : [messages[i]]).map(({ key, payload }) =>
             icd.readMessageZ.parse({
-              message: messages[i].key,
-              bindings: messages[i].payload.fields.map(({ key }) => ({
-                field: key,
+              message: key,
+              bindings: payload.fields.map((field) => ({
+                field: field.key,
                 channel: 0,
               })),
             }),
-          ],
+          ),
         }),
       );
       const tsk = await client.tasks.create(
@@ -202,6 +203,18 @@ describe("ICD.Tree.use", () => {
         { topic: "valve", fields: [] },
       ]);
       await screen.findByText("pump: Message has no fields");
+      screen.getByText("(1 more error)");
+    });
+
+    it("should name the source and the message when a source reads several", async () => {
+      await renderSources(
+        [
+          { topic: "oven", fields: ["temperature"] },
+          { topic: "pump", fields: [] },
+        ],
+        true,
+      );
+      await screen.findByText("oven pump: Message has no fields");
       screen.getByText("(1 more error)");
     });
 

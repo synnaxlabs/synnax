@@ -192,7 +192,8 @@ const useProblems = <S extends Source>(
           if (problem == null) return [];
           return {
             key: messageKey(s.key, key),
-            name: (several && message?.name) || sourceName,
+            name:
+              several && message != null ? `${sourceName} ${message.name}` : sourceName,
             message: problem.message,
           };
         });
