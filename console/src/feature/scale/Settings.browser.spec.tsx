@@ -197,6 +197,15 @@ describe("Scale.Settings", () => {
     );
   });
 
+  it("should leave out a unit that holds only spaces", async () => {
+    const s = await createScale({ rawUnit: " ", scaledUnit: "psi" });
+    await renderScales();
+    await search(s.name);
+    const cells = within(line(s.name));
+    expect(cells.getByText("psi").textContent).toBe("psi");
+    expect(cells.queryByTitle("No units")).toBeNull();
+  });
+
   it("should find a scale by its serial number", async () => {
     const s = await createScale({ serialNumber: uniqueName("sn") });
     await renderScales();
