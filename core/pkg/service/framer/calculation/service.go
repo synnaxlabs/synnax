@@ -592,9 +592,9 @@ func groupEquals(mods []compiler.Module, g *group) bool {
 }
 
 // sameModule reports whether a and b run the same calculation on channels of the same
-// types and clocks, into the same unit. The names of the channels can differ.
+// types and clocks, into the same unit. The handles of the channels can differ.
 func sameModule(a, b compiler.Module) bool {
-	return a.Channel.Equals(b.Channel, "Name") &&
+	return a.Channel.Equals(b.Channel, "Handle") &&
 		a.Channel.Unit == b.Channel.Unit &&
 		a.Calculation.Key == b.Calculation.Key &&
 		a.Calculation.Expression == b.Calculation.Expression &&
@@ -610,7 +610,7 @@ func sameModule(a, b compiler.Module) bool {
 		digests(a).Equal(digests(b))
 }
 
-// digests returns the digest of each channel that m touches, without its name.
+// digests returns the digest of each channel that m touches, without its handle.
 func digests(m compiler.Module) set.Set[channels.Digest] {
 	ds := make(set.Set[channels.Digest], len(m.Dependencies.ChannelDigests))
 	for _, d := range m.Dependencies.ChannelDigests {

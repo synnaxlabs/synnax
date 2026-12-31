@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { impact, resource } from "@synnaxlabs/client";
+import { type impact, PathError, type resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -51,6 +51,8 @@ export const ChangeMenuItem = ({ id, changeOf }: ChangeMenuItemProps): ReactElem
           change: changeOf(handle),
           names: [current],
           onRefused: (error) => {
+            if (!PathError.matchExact(error) || error.path.at(-1) !== "handle")
+              return false;
             refusal = Resource.handleRefusal(error);
             return true;
           },

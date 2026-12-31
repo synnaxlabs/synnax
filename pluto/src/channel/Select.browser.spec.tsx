@@ -155,7 +155,7 @@ describe("Channel select", () => {
       await clickInPage(c.getByRole("button"));
       await expect.element(page.getByText(top.name, { exact: true })).toBeVisible();
       await expectFolder(`${outer.handle}.${inner.handle}`);
-      await expectFolder(other.name);
+      await expectFolder(other.handle);
       expect(document.querySelectorAll(`.${FOLDER_CLASS}`)).toHaveLength(2);
     });
 

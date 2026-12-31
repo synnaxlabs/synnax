@@ -260,7 +260,7 @@ public:
         const x::telem::Series &series
     ) override {
         std::lock_guard lock(this->mu);
-        this->received.emplace_back(ch.name, series.strings());
+        this->received.emplace_back(ch.handle, series.strings());
     }
 };
 

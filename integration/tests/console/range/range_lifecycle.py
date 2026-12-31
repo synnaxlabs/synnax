@@ -517,7 +517,7 @@ class RangeLifecycle(ConsoleCase):
 
         assert csv_content, "CSV content should not be empty"
         lines = csv_content.strip().split("\n")
-        assert lines[0] == f"time,{channel}", (
+        assert lines[0] == f"time,metrics.{channel}", (
             f"CSV should hold the time and the channel: {lines[0]}"
         )
         assert len(lines) > 1, "CSV should have header and data rows"

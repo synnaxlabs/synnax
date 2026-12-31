@@ -55,7 +55,7 @@ var _ = Describe("Names", func() {
 		) {
 			name := UniqueChannelName()
 			createChannelGroup(ctx, name)
-			g := group.Group{Name: name, Scope: resource.TypeChannel}
+			g := group.Group{Name: name, Handle: name, Scope: resource.TypeChannel}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Create(ctx, &g)
 			})).To(WithTransform(wire, Equal(wire(validate.PathedError(

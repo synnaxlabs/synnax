@@ -264,7 +264,7 @@ var _ = Describe("Calculation announcements", func() {
 			}))
 			Expect(received).To(ContainElement(SatisfyAll(
 				HaveField("Key", open2.Key()),
-				HaveField("Actions", ContainElement(HaveField("Rename", Not(BeNil())))),
+				HaveField("Actions", ContainElement(Satisfy(changesHandle))),
 			)))
 		},
 		SpecTimeout(60*time.Second),

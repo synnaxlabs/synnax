@@ -190,7 +190,7 @@ describe.each(MAKES)("$name read task form", ({ task, createDevice }) => {
     const deployed = await deployAndAwaitTask(client, container, key, READ_SCHEMAS);
     expect(deployed.rack).toBe(dev.rack);
     const [binding] = deployed.config.entries[0].messages[0].bindings;
-    expect((await client.channels.retrieve(binding.channel)).name).toBe(
+    expect((await client.channels.retrieve(binding.channel)).handle).toBe(
       `${dev.name}_1_temperature`,
     );
   });
@@ -206,7 +206,7 @@ describe.each(MAKES)("$name read task form", ({ task, createDevice }) => {
     await screen.findByDisplayValue(`${name}_2`);
     const { config } = await deployAndAwaitTask(client, container, key, READ_SCHEMAS);
     const [{ channel }] = config.entries[0].messages[0].bindings;
-    expect((await client.channels.retrieve(channel)).name).toBe(`${name}_2`);
+    expect((await client.channels.retrieve(channel)).handle).toBe(`${name}_2`);
   });
 });
 
@@ -334,7 +334,7 @@ describe.each(MAKES)("$name write task form", ({ task: t, createDevice }) => {
     const [deployed] = await deployWrite(container, key);
     const [binding] = deployed.message.bindings;
     if (binding.type !== "channel") throw new Error("expected a channel binding");
-    expect((await client.channels.retrieve(binding.channel)).name).toMatch(
+    expect((await client.channels.retrieve(binding.channel)).handle).toMatch(
       new RegExp(`^${dev.name}_1_\\w+_cmd$`),
     );
   });

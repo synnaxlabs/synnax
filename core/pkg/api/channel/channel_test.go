@@ -1362,7 +1362,7 @@ var _ = Describe("Service", func() {
 			)).Error().To(SatisfyAll(
 				BeAssignableToTypeOf(validate.PathError{}),
 				MatchError(
-					"where.name.regex: error parsing regexp: missing closing ): `(a`: validation error",
+					"where.handle.regex: error parsing regexp: missing closing ): `(a`: validation error",
 				),
 			))
 		})

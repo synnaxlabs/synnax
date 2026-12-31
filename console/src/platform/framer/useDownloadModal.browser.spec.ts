@@ -616,7 +616,7 @@ describe("useDownloadModal", () => {
       expect(match.checked).toBe(false);
       expect(screen.getByText("1 selected")).toBeTruthy();
       const [header, ...lines] = await downloadLines();
-      expect(header).toEqual(`time,${kept.ch.name}`);
+      expect(header).toEqual(`time,${folder.handle}.${kept.ch.handle}`);
       expect(lines).toHaveLength(10);
     });
 

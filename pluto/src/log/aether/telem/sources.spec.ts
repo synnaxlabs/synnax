@@ -286,7 +286,7 @@ describe("StreamMultiChannelLog", () => {
     await expect.poll(() => statuses.length, POLL).toBe(1);
     expect(statuses[0]).toMatchObject({
       variant: "warning",
-      name: core.data[0].name,
+      name: core.data[0].handle,
       message: "Dropped log samples with no time",
       description:
         "The times of these samples did not arrive. Check that what writes to this " +

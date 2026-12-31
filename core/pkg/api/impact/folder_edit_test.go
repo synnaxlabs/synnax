@@ -55,7 +55,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 		return got
 	}
 	createUser := r.createUserWith
-	changeHandle := func(g group.Group, to group.Handle) apiimpact.Change {
+	changeHandle := func(g group.Group, to string) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.EditGroupChange{
 			Group:  g.Key,
 			Handle: to,

@@ -194,6 +194,10 @@ describe("queries", () => {
     it("should show at the name that the handle it gives is taken", async () => {
       const { handle } = await newVirtualChannel(client);
       const { result } = renderForm();
+      // The field that shows the name.
+      act(() => {
+        result.current.form.addFocusHandler(path.name, () => {});
+      });
       act(() => {
         result.current.form.set(path.name, handle);
         result.current.form.set(path.virtual, true);
@@ -222,7 +226,7 @@ describe("queries", () => {
       expect(stored.handle).toEqual(handle);
     });
 
-    it("should retrieve an existing channel and leave its name on save", async () => {
+    it("should retrieve an existing channel and keep its handle when its name changes", async () => {
       const ch = await newVirtualChannel(client);
       const { result } = renderForm(ch.key);
       await waitFor(() => expect(result.current.variant).toEqual("success"));
@@ -231,11 +235,12 @@ describe("queries", () => {
         dataType: DataType.FLOAT64.toString(),
         virtual: true,
       });
-      act(() => result.current.form.set(path.name, id.create()));
+      const name = id.create();
+      act(() => result.current.form.set(path.name, name));
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
       expect(result.current.variant).toEqual("success");
-      // The caller renames the channel apart, through a plan of what it changes.
-      expect((await client.channels.retrieve(ch.key)).name).toEqual(ch.name);
+      const { handle } = ch;
+      expect(await client.channels.retrieve(ch.key)).toMatchObject({ name, handle });
     });
 
     it("should update form when channel is updated externally", async () => {
@@ -631,19 +636,20 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).expression).toEqual(edited);
     });
 
-    it("should save new operations of a calculated channel and leave its name", async () => {
+    it("should save new operations and a new name of a calculated channel and keep its handle", async () => {
       const reset = await newVirtualBoolChannel(client);
       const { source, calc, result } = await openCalculation();
-      const { name } = result.current.form.value();
+      const { handle } = await client.channels.retrieve(calc.output);
+      const name = id.create();
       const window = { type: "avg", duration: TimeSpan.seconds(5) } as const;
       act(() => {
-        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.name, name);
         result.current.form.set(cpath.operations, [{ ...window, reset: reset.key }]);
       });
       expect(await save(result)).toBe(true);
       expect(result.current.variant).toEqual("success");
-      // The caller renames the channel apart, through a plan of what it changes.
-      expect((await client.channels.retrieve(calc.output)).name).toEqual(name);
+      const output = await client.channels.retrieve(calc.output);
+      expect(output).toMatchObject({ name, handle });
       const stored = await storedOf(calc.key);
       expect(stored.expression).toEqual(`return ${source.name}`);
       expect(stored.operations).toEqual([{ ...window, reset: reset.key }]);

@@ -299,7 +299,7 @@ describe("a paste of text on a table", () => {
 
     it("should make two readouts of a command and its state", () => {
       const state = channelOf(6, "valve_state", { dataType: DataType.UINT8 });
-      const named = new Map([...NAMED, [state.name, [state]]]);
+      const named = new Map([...NAMED, [state.handle, [state]]]);
       const plan = list(EMPTY, "valve_cmd\nvalve_state", ["b1"], named);
       if (plan == null) throw new Error("the paste has no plan");
       expect(shown(EMPTY, plan).map((cells) => cells[1])).toEqual([

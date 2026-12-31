@@ -30,7 +30,7 @@ export interface PartProps {
   canEdit: boolean;
 }
 
-const nameZ = channel.payloadZ.shape.name;
+const nameZ = PChannel.formSchema.shape.name;
 
 const Name = ({ ch, canEdit }: PartProps): ReactElement => {
   const shown = channel.displayName(ch);
@@ -39,10 +39,14 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
     null,
   );
   const { update } = PChannel.useRename();
-  const handleChange = (name: string): void => {
-    const message = nameZ.safeParse(name).error?.issues[0]?.message;
-    setRefused(message == null ? null : { name, message });
-    if (message == null && name !== shown) update({ key: ch.key, name });
+  const handleChange = (text: string): void => {
+    const { data: name, error } = nameZ.safeParse(text);
+    if (error != null) {
+      setRefused({ name: text, message: error.issues[0].message });
+      return;
+    }
+    setRefused(null);
+    if (name !== shown) update({ key: ch.key, name });
   };
   return (
     <Input.Item

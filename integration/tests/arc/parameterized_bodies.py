@@ -923,8 +923,8 @@ class ParameterizedBodies(ArcCase):
         self.arc_name = self.load_arc(
             AUTOMATION_SOURCE.substitute(
                 library=library,
-                seq_folder=self.folders["seq"].name,
-                stage_folder=self.folders["stage"].name,
+                seq_folder=self.folders["seq"].handle,
+                stage_folder=self.folders["stage"].handle,
             ),
             name_prefix=self.arc_name_prefix,
             trigger=self.start_cmd_channel,

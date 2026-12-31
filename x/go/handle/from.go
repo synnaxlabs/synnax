@@ -93,9 +93,8 @@ func FromCased(name string, fallback Handle) Handle {
 
 // FromDashed returns the handle of a record whose type keeps capitals and dashes, such
 // as PT-FU_01 for "PT-FU 01". It returns a name that is a handle as it is, and makes
-// any
-// other as From does, except that a dash between two letters or digits stays. Such a
-// type has no file of its own, so FromDashed can return a word that Check refuses.
+// any other as From does, except that a dash between two letters or digits stays. Such
+// a type has no file of its own, so FromDashed can return a word that Check refuses.
 func FromDashed(name string, fallback Handle) Handle {
 	if FitsDashed(name) {
 		return name
@@ -110,8 +109,8 @@ func FitsDashed(name string) bool {
 		validate.IsIdentifier(strings.ReplaceAll(name, "-", "_"))
 }
 
-// CheckDashed returns an error wrapping validate.ErrValidation when the schema of a type
-// that keeps capitals and dashes refuses h as a handle.
+// CheckDashed returns an error wrapping validate.ErrValidation when the schema of a
+// type that keeps capitals and dashes refuses h as a handle.
 func CheckDashed(h Handle) error {
 	switch {
 	case h == "":

@@ -116,7 +116,7 @@ var _ = Describe("View", func() {
 						Layout: view.RangeLayoutTree,
 					}}
 					Expect(w.Create(ctx, &s)).To(MatchError(ContainSubstring(
-						"where.handle.regex: error parsing regexp: missing closing )",
+						"where.name.regex: error parsing regexp: missing closing )",
 					)))
 				},
 			)

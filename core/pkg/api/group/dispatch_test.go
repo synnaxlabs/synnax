@@ -37,7 +37,7 @@ var _ = Describe("Dispatch", func() {
 	setName := func(name string) group.Action {
 		return group.NewSetAction(group.SetPayload{Path: []string{"name"}, Value: name})
 	}
-	setHandle := func(h group.Handle) group.Action {
+	setHandle := func(h string) group.Action {
 		return group.NewSetAction(group.SetPayload{Path: []string{"handle"}, Value: h})
 	}
 	setParent := func(parent group.Group) group.Action {
