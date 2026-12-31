@@ -84,7 +84,7 @@ answer_of(const Request &req, const Response &resp, const x::errors::Error &req_
 
 /// @returns the sentences that are not empty, joined into one text.
 std::string join_sentences(std::vector<std::string> &sentences) {
-    std::erase_if(sentences, &std::string::empty);
+    std::erase_if(sentences, [](const auto &sentence) { return sentence.empty(); });
     return x::strings::join(sentences, " ");
 }
 
