@@ -99,6 +99,20 @@ export const ENTERPRISE_NAV: Nav.PageNavNode = {
       ],
     },
     {
+      key: "linked-cores",
+      name: "Linked Cores",
+      children: [
+        {
+          href: "/reference/enterprise/linked-cores",
+          name: "Overview",
+        },
+        {
+          href: "/reference/enterprise/linked-cores/connect",
+          name: "Link a Core",
+        },
+      ],
+    },
+    {
       href: "/reference/enterprise/cli-reference",
       name: "CLI reference",
     },
