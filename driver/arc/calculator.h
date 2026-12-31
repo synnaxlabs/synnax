@@ -288,8 +288,8 @@ private:
                     s.parts.clear();
                     s.err = x::errors::Error(
                         x::errors::VALIDATION,
-                        "The Core sent stored samples of " + ch.name +
-                            " without their time."
+                        "The Core sent stored samples of " +
+                            synnax::channel::display_name(ch) + " without their time."
                     );
                     break;
                 }

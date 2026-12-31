@@ -81,7 +81,7 @@ protected:
         if (err.matches(device::UNREACHABLE)) return err;
         std::vector<std::string> names;
         for (std::size_t i = b.first; i < b.last; i++)
-            names.push_back(this->channels[i].input.ch.name);
+            names.push_back(synnax::channel::display_name(this->channels[i].input.ch));
         return block::wrap(err, table, b, names);
     }
 };

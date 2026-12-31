@@ -40,7 +40,8 @@ import {
 } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { ContextMenu } from "@/platform/context-menu";
-import { findLastButton } from "@/platform/modals/testutil";
+import { changeRowHandle, findHandleField } from "@/platform/handle/testutil";
+import { findLastButton, findLastEnabledButton } from "@/platform/modals/testutil";
 import {
   createResource,
   findTreeRow,
@@ -181,80 +182,93 @@ describe("channel/tree", () => {
       );
     });
 
-    it("says why when another channel holds the new name", async () => {
+    it("renames a channel to the name of another and keeps its handle", async () => {
+      const other = await createVirtualChannel(client);
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(client, ch.handle);
+      await renderChannelTree(hostChannels(ch));
+      await renameRow(ch.name, other.name);
+      await waitFor(async () => {
+        const stored = await client.channels.retrieve(ch.key);
+        expect(stored.name).toBe(other.name);
+        expect(stored.handle).toBe(ch.handle);
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(await readProgram(client, program)).toBe(programText(ch.handle));
+    });
+
+    it("says why in the prompt when another channel holds the new handle", async () => {
       const taken = await createVirtualChannel(client);
       const ch = await createVirtualChannel(client);
       await renderChannelTree(hostChannels(ch));
-      await renameRow(ch.name, taken.name);
-      await screen.findByText(`A channel named ${taken.name} already exists`);
-      expect(screen.queryByText(/^0\.name/)).toBeNull();
-      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+      await changeRowHandle(ch.name, taken.handle);
+      await screen.findByText(
+        new RegExp(`^A channel with the handle ${taken.handle} already exists`),
+      );
+      expect((await findHandleField()).value).toBe(taken.handle);
+      expect((await client.channels.retrieve(ch.key)).handle).toBe(ch.handle);
     });
 
-    it("asks before a rename edits a program that names the channel", async () => {
+    it("asks before a new handle edits a program that names the channel", async () => {
       const ch = await createVirtualChannel(client);
-      const program = await createProgram(client, ch.name);
+      const program = await createProgram(client, ch.handle);
       await renderChannelTree(hostChannels(ch));
-      const renamed = await renameRow(ch.name);
-      const dialog = await screen.findByRole("dialog");
-      await within(dialog).findByText(`Rename channel ${ch.name} to ${renamed}`);
+      const handle = uniqueName("changed");
+      await changeRowHandle(ch.name, handle);
+      await screen.findByRole("dialog", {
+        name: `Change handle of channel ${ch.handle} to ${handle}`,
+      });
       const edited = await screen.findByRole("region", {
-        name: "Text edited to the new name",
+        name: "Text edited to the new handle",
       });
       await within(edited).findByText(program.name);
-      await waitFor(() =>
-        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
-      );
-      fireEvent.click(findLastButton("Rename"));
+      fireEvent.click(await findLastEnabledButton("Change"));
       await waitFor(async () => {
-        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed);
-        expect(await readProgram(client, program)).toBe(programText(renamed));
+        const stored = await client.channels.retrieve(ch.key);
+        expect(stored.handle).toBe(handle);
+        expect(stored.name).toBe(ch.name);
+        expect(await readProgram(client, program)).toBe(programText(handle));
       });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
-    it("notes a rename by another viewer while the dialog asks", async () => {
+    it("notes a new handle from another viewer while the dialog asks", async () => {
       const ch = await createVirtualChannel(client);
-      const program = await createProgram(client, ch.name);
+      const program = await createProgram(client, ch.handle);
       await renderChannelTree(hostChannels(ch));
-      const renamed = await renameRow(ch.name);
-      await screen.findByRole("region", { name: "Text edited to the new name" });
-      await waitFor(() =>
-        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
-      );
+      const handle = uniqueName("changed");
+      await changeRowHandle(ch.name, handle);
+      await screen.findByRole("region", { name: "Text edited to the new handle" });
+      await findLastEnabledButton("Change");
       const other = uniqueName("other");
-      const change = impact.renameChannel(ch.key, other);
+      const change = impact.editChannel(ch.key, other);
       const { token } = await client.impact.plan(change);
       await client.impact.apply(change, { token });
-      fireEvent.click(findLastButton("Rename"));
+      fireEvent.click(findLastButton("Change"));
       await screen.findByText("These records changed. Check them again.");
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(ch.key)).name).toBe(other),
-      );
-      await within(screen.getByRole("dialog")).findByText(
-        `Rename channel ${other} to ${renamed}`,
-      );
-      await waitFor(() =>
-        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
-      );
-      fireEvent.click(findLastButton("Rename"));
+      expect((await client.channels.retrieve(ch.key)).handle).toBe(other);
+      await screen.findByRole("dialog", {
+        name: `Change handle of channel ${other} to ${handle}`,
+      });
+      fireEvent.click(await findLastEnabledButton("Change"));
       await waitFor(async () => {
-        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed);
-        expect(await readProgram(client, program)).toBe(programText(renamed));
+        expect((await client.channels.retrieve(ch.key)).handle).toBe(handle);
+        expect(await readProgram(client, program)).toBe(programText(handle));
       });
     });
 
-    it("shows the old name again when the user cancels the rename", async () => {
+    it("keeps the handle when the user cancels the change", async () => {
       const ch = await createVirtualChannel(client);
-      const program = await createProgram(client, ch.name);
+      const program = await createProgram(client, ch.handle);
       await renderChannelTree(hostChannels(ch));
-      const renamed = await renameRow(ch.name);
-      await screen.findByRole("region", { name: "Text edited to the new name" });
-      expect(await findTreeRow(renamed)).toBeTruthy();
+      const handle = uniqueName("changed");
+      await changeRowHandle(ch.name, handle);
+      await screen.findByRole("region", { name: "Text edited to the new handle" });
       fireEvent.click(findLastButton("Cancel"));
-      expect(await findTreeRow(ch.name)).toBeTruthy();
-      expect(screen.queryByText(renamed)).toBeNull();
-      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
-      expect(await readProgram(client, program)).toBe(programText(ch.name));
+      await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
+      expect((await findHandleField()).value).toBe(handle);
+      expect((await client.channels.retrieve(ch.key)).handle).toBe(ch.handle);
+      expect(await readProgram(client, program)).toBe(programText(ch.handle));
     });
 
     it("shows the rename key on Rename in the menu the tree opens", async () => {

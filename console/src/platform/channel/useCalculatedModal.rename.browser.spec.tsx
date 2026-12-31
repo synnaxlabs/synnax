@@ -64,7 +64,7 @@ const pointAt = (element: HTMLElement, match: string): { x: number; y: number } 
 
 describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
   describe("edit mode", () => {
-    it("should keep a rename from its own editor and a later edit on save", async () => {
+    it("should keep a new handle from a rename in its own editor and a later edit on save", async () => {
       const input = await client.channels.create({
         name: uniqueName("calc_in"),
         dataType: DataType.FLOAT32,
@@ -114,7 +114,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await userEvent.keyboard("{Enter}");
       await waitFor(() => expect(text()).toBe(`return ${renamed} * 2`));
       await waitFor(async () =>
-        expect((await client.channels.retrieve(input.key)).name).toBe(renamed),
+        expect((await client.channels.retrieve(input.key)).handle).toBe(renamed),
       );
       await userEvent.click(editor);
       await userEvent.keyboard("{End} + 1");

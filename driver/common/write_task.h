@@ -251,7 +251,8 @@ public:
         for (const auto &ch: channels) {
             this->cmd_channels.push_back(ch.key);
             this->units.emplace(ch.key, unit_of(ch));
-            if (!ch.name.empty()) this->names.emplace(ch.key, ch.name);
+            if (const auto &name = synnax::channel::display_name(ch); !name.empty())
+                this->names.emplace(ch.key, name);
         }
     }
 

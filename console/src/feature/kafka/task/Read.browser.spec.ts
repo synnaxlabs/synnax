@@ -5398,7 +5398,7 @@ describe("Kafka read form", () => {
       expect(read.bindings.map(({ field }) => field)).toEqual([temperature.key]);
       expect(read.bindings[0].channel).not.toBe(0);
       const name = [`${dev.name}_oven_pump_time`];
-      expect(await client.channels.retrieve({ name })).toEqual([]);
+      expect(await client.channels.retrieve({ handle: name })).toEqual([]);
       expect(read.time).toBe(time.key);
     });
 

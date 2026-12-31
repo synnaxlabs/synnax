@@ -30,7 +30,7 @@ export interface Place {
 export interface Line {
   key: channel.Key | string;
   channel: channel.Channel;
-  /** The names of the folders that hold the channel, joined by dots. */
+  /** The handles of the folders that hold the channel, joined by dots. */
   folder?: string;
   /** The name of the project that holds the channel. Absent when global. */
   project?: string;

@@ -58,43 +58,22 @@ const shownDescription = async (
   return document.querySelector(".console-palette__description")?.textContent ?? null;
 };
 
-describe("Check: a search result that matches its description", () => {
+describe("Check: a search result that matches the handle", () => {
   it.each([
-    [
-      "a word of the description",
-      "Measures the inlet pressure upstream of the valve",
-      "inlet",
-      "inlet",
-    ],
-    [
-      "a word after a slash",
-      "Reads the valve open/close state from the limit switch",
-      "close",
-      "close",
-    ],
-    [
-      "a word with one typo",
-      "Measures the inlet pressure upstream of the valve",
-      "presure",
-      "pressure",
-    ],
-    ["a word after a dash", "Reads the ox-press line pressure", "press", "press"],
-    [
-      "a word with one letter added",
-      "Measures the inlet pressure upstream of the valve",
-      "pressuure",
-      "pressure",
-    ],
-  ])("should show why it matched for %s", async (_, description, term, word) => {
+    ["a word of the handle", "inlet_pressure_upstream", "inlet", "inlet"],
+    ["a word after a dash", "ox-press-line", "press", "press"],
+    ["a word with one typo", "inlet_pressure_upstream", "presure", "pressure"],
+    ["a word with one letter added", "inlet_pressure_line", "pressuure", "pressure"],
+  ])("should show why it matched for %s", async (_, prefix, term, word) => {
     const ch = await client.channels.create({
-      name: `check_${id.create()}`,
+      name: `Check ${id.create()}`,
+      handle: `${prefix}_${id.create()}`,
       dataType: DataType.FLOAT32,
       virtual: true,
-      description,
     });
     const found = await client.channels.retrieve({ searchTerm: term });
     expect(found.map((c) => c.key)).toContain(ch.key);
-    const shown = await shownDescription(ch.name, ch.description, term);
+    const shown = await shownDescription(ch.name, ch.handle, term);
     expect(shown).toContain(word);
   });
 });

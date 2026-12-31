@@ -1194,7 +1194,7 @@ describe("Read channel field", () => {
     expect((await readConfig(draft.key)).channels.map((c) => c.channel)).toEqual([
       0, 0,
     ]);
-    expect(await client.channels.retrieve({ where: { name: { eq: good } } })).toEqual(
+    expect(await client.channels.retrieve({ where: { handle: { eq: good } } })).toEqual(
       [],
     );
   });

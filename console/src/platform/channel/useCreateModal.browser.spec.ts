@@ -82,12 +82,6 @@ const setName = (name: string): void => {
   });
 };
 
-const setDescription = (description: string): void => {
-  fireEvent.change(screen.getByRole("textbox", { name: "Description" }), {
-    target: { value: description },
-  });
-};
-
 const getKind = (name: string): HTMLElement => screen.getByRole("button", { name });
 
 const selectKind = (name: string): void => {
@@ -171,28 +165,16 @@ describe("useCreateModal", () => {
       );
     });
 
-    it("should store the description without its outer white space", async () => {
+    it("should make the handle from a name with a space", async () => {
       await openModal();
-      const name = uniqueName("virt");
+      const handle = uniqueName("Tank_pressure");
+      const name = handle.replace("_", " ");
       setName(name);
       selectKind("Virtual");
-      setDescription("  Pressure at the inlet\n");
       await clickCreate();
-      await waitFor(async () => {
-        const created = await client.channels.retrieve(name);
-        expect(created.description).toBe("Pressure at the inlet");
-      });
-    });
-
-    it("should wrap a long description and keep the width of the dialog", async () => {
-      await resizePage(1440, 900);
-      await openModal();
-      const input = screen.getByRole("textbox", { name: "Description" });
-      const width = input.getBoundingClientRect().width;
-      setDescription("a".repeat(1000));
-      await waitFor(() => expect(input).toHaveValue("a".repeat(1000)));
-      expect(input.getBoundingClientRect().width).toBe(width);
-      expect(input.scrollWidth).toBe(input.clientWidth);
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(handle)).name).toBe(name),
+      );
     });
 
     it("should report the channel it created", async () => {
@@ -253,7 +235,7 @@ describe("useCreateModal", () => {
       await client.projects.create({ name: uniqueName("open") });
 
     const retrieve = async (name: string) =>
-      await client.channels.retrieve({ where: { name: { eq: name } } });
+      await client.channels.retrieve({ where: { handle: { eq: name } } });
 
     it("should create each channel at the top of the open project when create more is enabled", async () => {
       const open = await createOpen();
@@ -324,7 +306,7 @@ describe("useCreateModal", () => {
 
     /** @returns the folder of the channel of the name, wherever the channel is. */
     const folderOf = async (name: string): Promise<group.Key | undefined> => {
-      const [ch] = await client.channels.retrieve({ where: { name: { eq: name } } });
+      const [ch] = await client.channels.retrieve({ where: { handle: { eq: name } } });
       return ch.group;
     };
 
@@ -391,7 +373,7 @@ describe("useCreateModal", () => {
         const name = uniqueName("taken");
         await hold(name, folder);
         const named = async () =>
-          await client.channels.retrieve({ where: { name: { eq: name } } });
+          await client.channels.retrieve({ where: { handle: { eq: name } } });
         const before = (await named()).map(({ key }) => key);
         let statuses: Status.NotificationSpec[] = [];
         await openModal({
@@ -532,23 +514,16 @@ describe("useCreateModal", () => {
       expect(screen.getByPlaceholderText("Channel name")).toBeTruthy();
     });
 
-    it("should refuse a description past the cap at its field and create nothing", async () => {
+    it("should show at the name that its handle is taken and create nothing", async () => {
+      const name = uniqueName("taken");
+      await client.channels.create({ name, dataType: DataType.FLOAT32, virtual: true });
       await openModal();
-      const name = uniqueName("long");
       setName(name);
       selectKind("Virtual");
-      setDescription("a".repeat(1025));
       await clickCreate();
-      await waitFor(() =>
-        expect(
-          screen.getByText("Description must be at most 1024 characters long"),
-        ).toBeTruthy(),
-      );
-      const err = await client.channels.retrieve(name).then(
-        () => null,
-        (e: unknown) => e,
-      );
-      expect(NotFoundError.matches(err)).toBe(true);
+      await screen.findByText(new RegExp(`the handle ${name} already exists`));
+      expect(screen.getByPlaceholderText("Channel name")).toBeTruthy();
+      expect(await client.channels.retrieve({ handle: [name] })).toHaveLength(1);
     });
   });
 });

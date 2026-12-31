@@ -27,5 +27,12 @@ export const HaulPreview = ({ channel: ch, count }: HaulPreviewProps): ReactElem
   const kind = resolveKindName(ch);
   const facts: ReactNode[] = [Telem.resolveDataTypeName(ch.dataType)];
   if (kind != null) facts.push(kind);
-  return <Haul.Preview icon={<Icon />} name={channel.displayName(ch)} facts={facts} count={count} />;
+  return (
+    <Haul.Preview
+      icon={<Icon />}
+      name={channel.displayName(ch)}
+      facts={facts}
+      count={count}
+    />
+  );
 };

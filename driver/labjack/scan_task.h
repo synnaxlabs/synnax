@@ -191,7 +191,7 @@ class Scanner final : public common::Scanner {
         const synnax::channel::Channel &ch,
         const x::telem::Series &series
     ) override {
-        if (ch.name == synnax::labjack::device::SET_CHANNEL)
+        if (ch.handle == synnax::labjack::device::SET_CHANNEL)
             for (const auto &sample: series.strings()) {
                 x::json::Parser parser(sample);
                 const auto dev = Device::parse(parser);
@@ -202,11 +202,11 @@ class Scanner final : public common::Scanner {
                 }
                 this->devices.on_set(dev);
             }
-        else if (ch.name == synnax::labjack::device::DELETE_CHANNEL)
+        else if (ch.handle == synnax::labjack::device::DELETE_CHANNEL)
             for (const auto &key: series.uuids())
                 this->devices.on_delete(key);
         else
-            throw std::invalid_argument("unknown LabJack signal channel " + ch.name);
+            throw std::invalid_argument("unknown LabJack signal channel " + ch.handle);
     }
 
 public:

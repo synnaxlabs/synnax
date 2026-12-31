@@ -41,8 +41,8 @@ const collapsedRange = ({ lineNumber, column }: Monaco.IPosition): Monaco.IRange
   endColumn: column,
 });
 
-// Inserts the handles of the channels at the point, which moves with the edits that land
-// while the handles load.
+// Inserts the handles of the channels at the point, which moves with the edits that
+// land while the handles load.
 const insertHandles = async (
   client: Client | null,
   keys: channel.Key[],
@@ -72,8 +72,8 @@ const insertHandles = async (
 
 /**
  * @returns props that make an element a drop target for channels. A drop inserts the
- * handles of the channels at the editor position under the pointer, as one undo step. It
- * copies the channels, so the drag source keeps them.
+ * handles of the channels at the editor position under the pointer, as one undo step.
+ * It copies the channels, so the drag source keeps them.
  */
 export const useDropChannels = (
   editorRef: RefObject<Monaco.editor.IStandaloneCodeEditor | null>,

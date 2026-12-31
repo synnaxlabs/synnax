@@ -174,6 +174,27 @@ var _ = Describe("FitsDashed", func() {
 	)
 })
 
+var _ = Describe("CheckDashed", func() {
+	DescribeTable("Should accept a handle",
+		func(h handle.Handle) { Expect(handle.CheckDashed(h)).To(Succeed()) },
+		Entry("with a dash and capitals", "PT-FU-01"),
+		Entry("of the longest length", strings.Repeat("a", 128)),
+	)
+	DescribeTable("Should refuse a handle",
+		func(h handle.Handle, text string) {
+			Expect(handle.CheckDashed(h)).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(text)),
+			))
+		},
+		Entry("that is empty", "", "required"),
+		Entry("that is too long", strings.Repeat("a", 129), "at most 128 characters"),
+		Entry("with a dot", "a.b", `"a.b" must hold only letters`),
+		Entry("that starts with a digit", "1a", `"1a" must hold only letters`),
+		Entry("that starts with a dash", "-a", `"-a" must hold only letters`),
+	)
+})
+
 var _ = Describe("CheckChange", func() {
 	DescribeTable("Should accept a change",
 		func(prev, next handle.Handle) {

@@ -225,7 +225,10 @@ export const resolve = (
       if (input == null) continue;
       const found = failureOf(input) ?? calculationFailureOf(input);
       if (found != null)
-        return { ...found, via: `${channel.displayName(ch)} is calculated from ${channel.displayName(input)}.` };
+        return {
+          ...found,
+          via: `${channel.displayName(ch)} is calculated from ${channel.displayName(input)}.`,
+        };
     }
     return null;
   };

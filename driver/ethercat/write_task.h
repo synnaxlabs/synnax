@@ -86,7 +86,7 @@ struct WriteTaskConfig : ::synnax::ethercat::WriteConfig {
             by_key.emplace(ch.key, std::move(ch));
         for (const auto &out: this->outputs) {
             const auto &command = by_key.at(out->command_key);
-            out->command_name = command.name;
+            out->command_name = synnax::channel::display_name(command);
             out->command_unit = common::unit_of(command);
             if (out->state_key != 0) out->state = by_key.at(out->state_key);
         }

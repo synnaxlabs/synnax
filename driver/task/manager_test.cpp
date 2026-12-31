@@ -2629,7 +2629,7 @@ TEST_F(TaskManagerTest, Command) {
 /// @brief it should hold the data type of its channel only when the types are equal.
 TEST(HoldsTypeOf, ComparesTheDataTypes) {
     const synnax::channel::Channel ch{
-        .name = synnax::task::CMD_CHANNEL,
+        .handle = synnax::task::CMD_CHANNEL,
         .data_type = x::telem::JSON_T,
     };
     EXPECT_TRUE(holds_type_of(ch, x::telem::Series(x::json::json{{"key", "a"}})));

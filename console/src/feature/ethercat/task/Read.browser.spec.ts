@@ -1766,7 +1766,7 @@ describe("Read channel usage", () => {
     const counted = Number(creates.exec(footer.textContent ?? "")?.[1]);
     await deployAndAwaitTask(client, container, draft.key, EtherCAT.Task.READ_SCHEMAS);
     const created = await client.channels.retrieve({
-      where: { name: { startsWith: slave.identifier } },
+      where: { handle: { startsWith: slave.identifier } },
     });
     expect(created).toHaveLength(counted);
   });

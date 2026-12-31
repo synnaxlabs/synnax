@@ -321,7 +321,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
         std::vector<synnax::channel::Key> keys;
         for (const auto &name: names)
             if (std::ranges::none_of(channels, [&](const auto &ch) {
-                    return ch.name == name;
+                    return ch.handle == name;
                 }))
                 LOG(WARNING) << this->log_prefix << "signal channel " << name
                              << " does not exist";

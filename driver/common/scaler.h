@@ -43,7 +43,7 @@ class Scaler {
 
     /// @brief returns the name of ch and its data type.
     static std::string label(const synnax::channel::Channel &ch) {
-        return ch.name + " (" + ch.data_type.name() + ")";
+        return synnax::channel::display_name(ch) + " (" + ch.data_type.name() + ")";
     }
 
 public:

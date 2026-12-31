@@ -733,7 +733,7 @@ struct SignalScan {
 
 const synnax::channel::Channel THING_SET{
     .key = 100,
-    .name = "sy_thing_set",
+    .handle = "sy_thing_set",
     .data_type = x::telem::STRING_T
 };
 
@@ -781,7 +781,7 @@ TEST(TestScanTask, OpensNoStreamWithoutSignals) {
 TEST(TestScanTask, RoutesEachSignalByChannel) {
     const synnax::channel::Channel thing_delete{
         .key = 101,
-        .name = "sy_thing_delete",
+        .handle = "sy_thing_delete",
         .data_type = x::telem::STRING_T
     };
     SignalScan scan({THING_SET, thing_delete});

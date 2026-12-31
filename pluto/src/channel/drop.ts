@@ -50,7 +50,11 @@ type Pair = Required<Pick<DropEntry, "name" | "state" | "command">>;
 const pairOf = (ch: Dropped, byHandle: Map<string, Dropped[]>): Pair | null => {
   const find = (handle: string): Dropped | undefined =>
     byHandle.get(handle)?.find(({ dataType }) => dataType.equals(ch.dataType));
-  for (const name of [baseOf(ch.handle, COMMAND), baseOf(ch.handle, STATE), ch.handle]) {
+  for (const name of [
+    baseOf(ch.handle, COMMAND),
+    baseOf(ch.handle, STATE),
+    ch.handle,
+  ]) {
     if (name == null) continue;
     const command = find(`${name}${COMMAND}`);
     const state = find(`${name}${STATE}`) ?? find(name);

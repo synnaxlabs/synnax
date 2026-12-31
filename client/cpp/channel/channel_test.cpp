@@ -301,7 +301,7 @@ TEST(TestChannel, testRetrieveWhere) {
     const auto b = create_virtual_channel(client, x::telem::FLOAT64_T);
     const auto c = create_virtual_channel(client, x::telem::UINT8_T);
     const auto channels = ASSERT_NIL_P(client.channels.retrieve(
-        (Where{.key = a.key} || Where{.name = c.name}) &&
+        (Where{.key = a.key} || Where{.handle = c.name}) &&
         Where{.data_type = x::telem::FLOAT64_T}
     ));
     ASSERT_EQ(keys_from_channels(channels), std::vector<Key>({a.key}));
@@ -332,7 +332,7 @@ TEST(TestChannel, testRetrieveOneWhere) {
     const auto client = new_test_client();
     const auto a = create_virtual_channel(client);
     const auto got = ASSERT_NIL_P(
-        client.channels.retrieve({.name = a.name}, x::filter::one)
+        client.channels.retrieve({.handle = a.name}, x::filter::one)
     );
     ASSERT_EQ(got.key, a.key);
 }
@@ -341,9 +341,9 @@ TEST(TestChannel, testRetrieveOneWhere) {
 TEST(TestChannel, testRetrieveOneWhereNotFound) {
     const auto client = new_test_client();
     const auto name = make_unique_channel_name("one_none");
-    const auto [_, err] = client.channels.retrieve({.name = name}, x::filter::one);
+    const auto [_, err] = client.channels.retrieve({.handle = name}, x::filter::one);
     ASSERT_MATCHES(err, x::errors::NOT_FOUND);
-    ASSERT_EQ(err.data(), "Found no channel where name = \"" + name + "\"");
+    ASSERT_EQ(err.data(), "Found no channel where handle = \"" + name + "\"");
 }
 
 /// @brief it should return an error when more than one channel matches a filter.
@@ -352,7 +352,7 @@ TEST(TestChannel, testRetrieveOneWhereMultipleFound) {
     const auto a = create_virtual_channel(client);
     const auto b = create_virtual_channel(client);
     ASSERT_OCCURRED_AS_P(
-        client.channels.retrieve({.name = {a.name, b.name}}, x::filter::one),
+        client.channels.retrieve({.handle = {a.name, b.name}}, x::filter::one),
         x::errors::MULTIPLE_RESULTS
     );
 }
@@ -427,7 +427,7 @@ TEST(TestChannel, testRetrieveRejectsPage) {
          {RetrieveOptions{.limit = 1}, RetrieveOptions{.after = Cursor{}}})
         for (const auto &err:
              {client.channels.retrieve(Key(1), options).second,
-              client.channels.retrieve({.name = "channel"}, x::filter::one, options)
+              client.channels.retrieve({.handle = "channel"}, x::filter::one, options)
                   .second}) {
             ASSERT_MATCHES(err, x::errors::VALIDATION);
             ASSERT_EQ(
@@ -436,6 +436,25 @@ TEST(TestChannel, testRetrieveRejectsPage) {
                 "hide a second match"
             );
         }
+}
+
+/// @brief it should make the handle of a channel from its name.
+TEST(TestChannel, testCreateMakesHandle) {
+    const auto client = new_test_client();
+    const auto handle = make_unique_channel_name("tank_pressure");
+    const auto created = ASSERT_NIL_P(
+        client.channels.create("(" + handle + ")", x::telem::FLOAT64_T, true)
+    );
+    ASSERT_EQ(created.name, "(" + handle + ")");
+    ASSERT_EQ(created.handle, handle);
+    const auto got = ASSERT_NIL_P(client.channels.retrieve(handle));
+    ASSERT_EQ(got.key, created.key);
+}
+
+/// @brief it should show a channel by its name, or by its handle when it has none.
+TEST(TestChannel, testDisplayName) {
+    EXPECT_EQ(display_name({.handle = "pt_01", .name = "Tank (psi)"}), "Tank (psi)");
+    EXPECT_EQ(display_name({.handle = "pt_01"}), "pt_01");
 }
 
 /// @brief it should convert a channel key to a resource ID

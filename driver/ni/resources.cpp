@@ -148,21 +148,21 @@ void Resources::on_signal(
     const synnax::channel::Channel &ch,
     const x::telem::Series &series
 ) {
-    if (ch.name == synnax::ni::chassis::SET_CHANNEL)
+    if (ch.handle == synnax::ni::chassis::SET_CHANNEL)
         each_set<synnax::ni::chassis::Chassis>(series, [this](const auto &c) {
             this->chassis.on_set(c);
         });
-    else if (ch.name == synnax::ni::device::SET_CHANNEL)
+    else if (ch.handle == synnax::ni::device::SET_CHANNEL)
         each_set<synnax::ni::device::Device>(series, [this](const auto &d) {
             this->devices.on_set(d);
         });
-    else if (ch.name == synnax::ni::chassis::DELETE_CHANNEL)
+    else if (ch.handle == synnax::ni::chassis::DELETE_CHANNEL)
         for (const auto &key: series.uuids())
             this->chassis.on_delete(key);
-    else if (ch.name == synnax::ni::device::DELETE_CHANNEL)
+    else if (ch.handle == synnax::ni::device::DELETE_CHANNEL)
         for (const auto &key: series.uuids())
             this->devices.on_delete(key);
     else
-        throw std::invalid_argument("unknown NI signal channel " + ch.name);
+        throw std::invalid_argument("unknown NI signal channel " + ch.handle);
 }
 }

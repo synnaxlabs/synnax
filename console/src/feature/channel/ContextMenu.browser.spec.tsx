@@ -457,7 +457,7 @@ describe("Channel.ContextMenu", () => {
       await client.channels.setGroup(keys, folder.key);
       // The Core answers in the order of the keys as numbers.
       channels.sort((a, b) => b.key - a.key);
-      const [a, b] = channels.map(({ name }) => `${folder.name}.${name}`);
+      const [a, b] = channels.map(({ handle }) => `${folder.handle}.${handle}`);
       const shown = channels.map(({ key }) => key);
       await renderResourceMenu(<Channel.ContextMenu keys={shown} />, { client });
       await screen.findByText("Copy");

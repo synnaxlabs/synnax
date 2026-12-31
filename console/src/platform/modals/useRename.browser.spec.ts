@@ -83,7 +83,8 @@ describe("Rename", () => {
   it("should close only after the save ends", async () => {
     let finish = () => {};
     const save = vi.fn(
-      async () => await new Promise<void>((resolve) => (finish = resolve)),
+      async () =>
+        await new Promise<boolean>((resolve) => (finish = () => resolve(true))),
     );
     const handle = await openRename({ initialValue: "tank", save });
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
@@ -99,9 +100,9 @@ describe("Rename", () => {
 
   it("should show why a save failed and stay open until one succeeds", async () => {
     const save = vi
-      .fn<(name: string) => Promise<void>>()
+      .fn<(name: string) => Promise<boolean>>()
       .mockRejectedValueOnce(new Error("Name is taken"))
-      .mockResolvedValueOnce();
+      .mockResolvedValueOnce(true);
     const handle = await openRename({ initialValue: "tank", save });
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     await screen.findByText("Name is taken");
@@ -109,6 +110,19 @@ describe("Rename", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     await expect(handle.result()).resolves.toEqual("tank_2");
+  });
+
+  it("should stay open with no error when a save resolves false", async () => {
+    const save = vi
+      .fn<(name: string) => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const handle = await openRename({ initialValue: "tank", save });
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(getInput().value).toEqual("tank");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await expect(handle.result()).resolves.toEqual("tank");
   });
 
   it("should show why a name is invalid and stay open until it is valid", async () => {

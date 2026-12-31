@@ -103,7 +103,7 @@ Tare::Tare(
             this->channels.emplace(
                 in.ch.key,
                 Tareable{
-                    .name = in.ch.name,
+                    .name = synnax::channel::display_name(in.ch),
                     .input = hash(in),
                     .is_float = is_float(in.ch.data_type),
                 }

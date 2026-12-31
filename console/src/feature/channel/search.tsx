@@ -95,6 +95,7 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
     <Search.Row
       {...rest}
       name={item.name}
+      description={ch?.handle}
       icon={ICON}
       folder={ch == null ? null : <PChannel.Folder channel={ch} />}
     >

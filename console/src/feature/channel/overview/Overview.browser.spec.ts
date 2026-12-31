@@ -47,12 +47,11 @@ const ITEMS: Tree.Items = {
   task: Tree.createItem({ typeName: "Task", useOnSelect: () => () => {} }),
 };
 
-const createChannel = async (description = ""): Promise<channel.Channel> =>
+const createChannel = async (): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("ch"),
     dataType: DataType.FLOAT32,
     virtual: true,
-    description,
   });
 
 const createLabJack = async (rackKey: rack.Key) =>
@@ -316,16 +315,57 @@ describe("Channel.Overview", () => {
   });
 
   describe("name", () => {
-    it("should rename the channel when the name loses focus", async () => {
-      const ch = await createChannel("Kept");
+    it("should rename the channel and keep its handle when the name loses focus", async () => {
+      const ch = await createChannel();
       await renderOverview(ch.key);
       const input = await findName();
       expect(input.value).toBe(ch.name);
       const name = uniqueName("renamed");
       await fill(input, name);
       await waitFor(async () => expect((await read(ch.key)).name).toBe(name));
-      expect((await read(ch.key)).description).toBe("Kept");
+      expect((await read(ch.key)).handle).toBe(ch.handle);
       expect(input.value).toBe(name);
+    });
+
+    it("should show the handle of a channel with no name", async () => {
+      const handle = uniqueName("ch");
+      const ch = await client.channels.create({
+        handle,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      await renderOverview(ch.key);
+      const input = await findName();
+      expect(input.value).toBe(handle);
+      await act(async () => fireEvent.focus(input));
+      await act(async () => fireEvent.blur(input));
+      expect((await read(ch.key)).name).toBe("");
+    });
+
+    it("should rename the channel from its tab", async () => {
+      const ch = await createChannel();
+      await renderOverview(ch.key);
+      await findName();
+      const text = screen.getByRole("tab").querySelector("[id]");
+      assertDefined(text);
+      const name = uniqueName("renamed");
+      await userEvent.dblClick(text);
+      await userEvent.fill(await awaitTextEditingElement(), name);
+      await userEvent.keyboard("{Enter}");
+      await waitFor(async () => expect((await read(ch.key)).name).toBe(name));
+      expect((await read(ch.key)).handle).toBe(ch.handle);
+      await waitFor(() => expect(screen.getByRole("tab")).toHaveTextContent(name));
+    });
+
+    it("should refuse a name past the cap at its field", async () => {
+      const ch = await createChannel();
+      await renderOverview(ch.key);
+      const input = await findName();
+      const long = "a".repeat(1025);
+      await fill(input, long);
+      await screen.findByText(/at most 1024 characters/);
+      expect(input.value).toBe(long);
+      expect((await read(ch.key)).name).toBe(ch.name);
     });
 
     it("should keep the name when the field is cleared", async () => {
@@ -337,222 +377,20 @@ describe("Channel.Overview", () => {
       expect((await read(ch.key)).name).toBe(ch.name);
     });
 
-    it("should save a name that Arc writes in quotes", async () => {
+    it("should save the name of another channel, with a space and a dot", async () => {
+      const name = `${uniqueName("Tank")} pressure 0.1`;
+      await client.channels.create({
+        name,
+        handle: uniqueName("ch"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
       const ch = await createChannel();
       await renderOverview(ch.key);
-      const name = `${uniqueName("tank")} pressure-01`;
       await fill(await findName(), name);
       await waitFor(async () => expect((await read(ch.key)).name).toBe(name));
     });
 
-    it("should refuse a name with a dot at its field until the stored name is typed again", async () => {
-      const ch = await createChannel();
-      await renderOverview(ch.key);
-      const input = await findName();
-      await fill(input, "tank.pressure");
-      const shown =
-        "Name 'tank.pressure' must hold a visible character, and no '.' or " +
-        "invisible character";
-      const message = await screen.findByText(shown);
-      expect(input.value).toBe("tank.pressure");
-      expect((await read(ch.key)).name).toBe(ch.name);
-      await fill(input, ch.name);
-      await waitFor(() => expect(message).not.toBeInTheDocument());
-      expect(input.value).toBe(ch.name);
-    });
-
-    it("should show a taken name at its field with no plan, in the words of a new channel", async () => {
-      const taken = await createChannel();
-      const ch = await createChannel();
-      // A plan of the rename would list this calculation, since it reads the channel.
-      const calc = uniqueName("calc");
-      await newCalculatedChannel(client, `return ${ch.name} * 2`, calc);
-      const refused: unknown = await client.channels
-        .create({ name: taken.name, dataType: DataType.FLOAT32, virtual: true })
-        .catch((e: unknown) => e);
-      if (!PathError.matchExact(refused)) throw new Error("the create passed");
-      const { statuses } = await renderOverview(ch.key);
-      const input = await findName();
-      await fill(input, taken.name);
-      const shown = `A channel named ${taken.name} already exists`;
-      expect(shown.toLowerCase()).toBe(refused.error.message.toLowerCase());
-      await screen.findByText(shown);
-      expect(input.value).toBe(taken.name);
-      expect(
-        screen.queryByText(`Rename channel ${ch.name} to ${taken.name}`),
-      ).toBeNull();
-      expect(statuses()).toEqual([]);
-      expect((await read(ch.key)).name).toBe(ch.name);
-    });
-
-    describe("a rename that touches a calculation", () => {
-      const openPlan = async (rename: (name: string) => Promise<void>) => {
-        const ch = await createChannel();
-        const calc = await newCalculatedChannel(
-          client,
-          `return ${ch.name} * 2`,
-          uniqueName("calc"),
-        );
-        await renderOverview(ch.key);
-        const name = uniqueName("renamed");
-        await rename(name);
-        const title = `Rename channel ${ch.name} to ${name}`;
-        const plan = (await screen.findByText(title)).closest("dialog");
-        assertDefined(plan);
-        await within(plan).findByText(calc.name);
-        const press = async (button: string): Promise<void> => {
-          await waitFor(() => expect(isModalDrawn()).toBe(true));
-          await act(async () => fireEvent.click(findButton(button)));
-          await waitFor(() => expect(screen.queryByText(title)).toBeNull());
-        };
-        return { ch, name, press };
-      };
-
-      const fromPage = async (name: string): Promise<void> =>
-        await fill(await findName(), name);
-
-      const fromTab = async (name: string): Promise<void> => {
-        const tab = screen.getByRole("tab");
-        const text = tab.querySelector("[id]");
-        assertDefined(text);
-        await userEvent.dblClick(text);
-        await userEvent.fill(await awaitTextEditingElement(), name);
-        await userEvent.keyboard("{Enter}");
-      };
-
-      it.each([
-        ["page", fromPage],
-        ["tab", fromTab],
-      ])(
-        "should change nothing when a rename from the %s is cancelled",
-        async (_, rename) => {
-          const { ch, press } = await openPlan(rename);
-          await press("Cancel");
-          expect((await findName()).value).toBe(ch.name);
-          await waitFor(() =>
-            expect(screen.getByRole("tab")).toHaveTextContent(ch.name),
-          );
-          expect((await read(ch.key)).name).toBe(ch.name);
-        },
-      );
-
-      it.each([
-        ["page", fromPage],
-        ["tab", fromTab],
-      ])("should rename from the %s once confirmed", async (_, rename) => {
-        const { ch, name, press } = await openPlan(rename);
-        await press("Rename");
-        await waitFor(async () => expect((await read(ch.key)).name).toBe(name));
-        await waitFor(() => expect(screen.getByRole("tab")).toHaveTextContent(name));
-        expect((await findName()).value).toBe(name);
-      });
-    });
-  });
-
-  describe("description", () => {
-    it("should show the stored description and save an edit without its outer white space", async () => {
-      const ch = await createChannel("Old text");
-      await renderOverview(ch.key);
-      const input = await findDescription();
-      expect(input.value).toBe("Old text");
-      await fill(input, "  Pressure at the inlet\n");
-      await waitFor(async () =>
-        expect((await read(ch.key)).description).toBe("Pressure at the inlet"),
-      );
-      await waitFor(() => expect(input.value).toBe("Pressure at the inlet"));
-    });
-
-    it("should add a line on Enter and save on Mod+Enter", async () => {
-      const ch = await createChannel();
-      await renderOverview(ch.key);
-      const input = await findDescription();
-      await userEvent.click(input);
-      await userEvent.keyboard("one{Enter}two");
-      expect(input.value).toBe("one\ntwo");
-      expect((await read(ch.key)).description).toBe("");
-      await userEvent.keyboard("{Control>}{Enter}{/Control}");
-      await waitFor(async () =>
-        expect((await read(ch.key)).description).toBe("one\ntwo"),
-      );
-    });
-
-    it("should remove the description when the field is cleared", async () => {
-      const ch = await createChannel("Old text");
-      await renderOverview(ch.key);
-      await fill(await findDescription(), "   ");
-      await waitFor(async () => expect((await read(ch.key)).description).toBe(""));
-    });
-
-    it("should discard the typed text on Escape", async () => {
-      const ch = await createChannel("Kept");
-      await renderOverview(ch.key);
-      const input = await findDescription();
-      await userEvent.fill(input, "Discarded");
-      await userEvent.keyboard("{Escape}");
-      expect(input.value).toBe("Kept");
-      expect(input).not.toHaveFocus();
-      expect((await read(ch.key)).description).toBe("Kept");
-    });
-
-    it("should refuse a description past the cap at its field", async () => {
-      const ch = await createChannel("Kept");
-      await renderOverview(ch.key);
-      const input = await findDescription();
-      const long = "a".repeat(1025);
-      await fill(input, long);
-      await screen.findByText("Description must be at most 1024 characters long");
-      expect(input.value).toBe(long);
-      expect((await read(ch.key)).description).toBe("Kept");
-    });
-
-    it("should keep the typed description when the save fails", async () => {
-      const ch = await createChannel("Kept");
-      const as = createTestClient();
-      vi.spyOn(as.channels, "dispatch").mockRejectedValueOnce(new Error("no answer"));
-      await renderOverview(ch.key, { as });
-      const input = await findDescription();
-      await fill(input, "Tank outlet");
-      const note = "Not saved. Edit the description to try again.";
-      await screen.findByText(note);
-      expect(input.value).toBe("Tank outlet");
-      expect((await read(ch.key)).description).toBe("Kept");
-      await fill(input, "Tank outlet, 200 bar");
-      await waitFor(async () =>
-        expect((await read(ch.key)).description).toBe("Tank outlet, 200 bar"),
-      );
-      await waitFor(() => expect(screen.queryByText(note)).toBeNull());
-      expect(input.value).toBe("Tank outlet, 200 bar");
-    });
-
-    it("should save a description at the cap with white space around it", async () => {
-      const ch = await createChannel();
-      await renderOverview(ch.key);
-      await fill(await findDescription(), ` ${"a".repeat(1024)}\n`);
-      await waitFor(async () =>
-        expect((await read(ch.key)).description).toBe("a".repeat(1024)),
-      );
-    });
-
-    it("should wrap and grow with its text, then scroll past the cap", async () => {
-      await renderOverview((await createChannel()).key);
-      const input = await findDescription();
-      const box = () => input.getBoundingClientRect();
-      const lines = (count: number): string =>
-        Array.from({ length: count }, (_, i) => `Line ${i}`).join("\n");
-      const { height, width } = box();
-      await userEvent.fill(input, "a".repeat(1000));
-      expect(box().width).toBe(width);
-      expect(input.scrollWidth).toBe(input.clientWidth);
-      await userEvent.fill(input, lines(12));
-      await waitFor(() => expect(box().height).toBeGreaterThan(height));
-      await userEvent.fill(input, lines(100));
-      await waitFor(() =>
-        expect(input.scrollHeight).toBeGreaterThan(input.clientHeight),
-      );
-      const capped = box().height;
-      await userEvent.fill(input, lines(200));
-      expect(box().height).toBe(capped);
-    });
   });
 
   describe("data type", () => {
@@ -572,7 +410,6 @@ describe("Channel.Overview", () => {
           name: uniqueName("ch"),
           dataType: DataType.FLOAT32,
           virtual,
-          description: "Kept",
         });
         await renderOverview(ch.key);
         await findSection("Details");
@@ -583,7 +420,7 @@ describe("Channel.Overview", () => {
         await waitFor(async () => {
           const stored = await read(ch.key);
           expect(stored.dataType.equals(type)).toBe(true);
-          expect(stored.description).toBe("Kept");
+          expect(stored.name).toBe(ch.name);
         });
         await waitFor(() => expect(typeTrigger(label)).toBeVisible());
         expect(screen.queryByText(note)).toBeNull();
@@ -918,11 +755,10 @@ describe("Channel.Overview", () => {
     });
 
     it("should be read only for a user who may not update channels", async () => {
-      const ch = await createChannel("Inlet pressure");
+      const ch = await createChannel();
       const as = await createChannelUser("retrieve");
       await renderOverview(ch.key, { as });
       await expectReadOnly(ch);
-      expect(screen.getByText("Inlet pressure")).toBeVisible();
     });
   });
 

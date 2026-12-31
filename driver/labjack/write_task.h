@@ -169,7 +169,7 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
                 this->outputs[it->second]->bind_remote_info(c);
             const auto it = this->outputs.find(c.key);
             if (it == this->outputs.end()) continue;
-            it->second->cmd_ch_name = c.name;
+            it->second->cmd_ch_name = synnax::channel::display_name(c);
             it->second->cmd_ch_unit = common::unit_of(c);
             if (const auto &scale = it->second->scale; scale.has_value())
                 scaled.push_back({c, *scale, output_range(dev.model)});

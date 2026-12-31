@@ -209,7 +209,7 @@ describe("MQTT Edge form", () => {
         { command: { type: "create", name: cmdName } },
       ]),
     );
-    expect(await client.channels.retrieve({ name: [cmdName] })).toEqual([]);
+    expect(await client.channels.retrieve({ handle: [cmdName] })).toEqual([]);
   });
 
   it("should take the commands of a tag from the channel that the user picks", async () => {
@@ -464,7 +464,7 @@ describe("MQTT Edge form", () => {
         type: "create",
         name: disabledName,
       });
-      expect(await client.channels.retrieve({ name: [disabledName] })).toEqual([]);
+      expect(await client.channels.retrieve({ handle: [disabledName] })).toEqual([]);
     });
 
     it("should reuse the command channel of a failed deploy after the form reopens", async () => {
@@ -512,7 +512,7 @@ describe("MQTT Edge form", () => {
         first.draft.key,
         MQTT.Task.EDGE_SCHEMAS,
       );
-      const named = await client.channels.retrieve({ name: [cmdName] });
+      const named = await client.channels.retrieve({ handle: [cmdName] });
       expect(named.map(({ key }) => key)).toEqual([
         commandChannelOf(created.config.tags[0]),
       ]);

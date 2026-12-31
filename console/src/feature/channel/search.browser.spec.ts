@@ -147,16 +147,6 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     expect(screen.queryByText("Add to plot")).toBeNull();
   });
 
-  it("should show the description of the channel", async () => {
-    const ch = await client.channels.create({
-      name: uniqueName("ch"),
-      dataType: DataType.FLOAT32,
-      description: "Pressure at the inlet",
-    });
-    await renderChannelPane(ch);
-    await screen.findByText("Pressure at the inlet");
-  });
-
   it("should add a plottable channel to the focused log", async () => {
     const ch = await newStoredChannel(client);
     const doc = await client.logs.create({
@@ -311,7 +301,7 @@ describe("channel/search facts", () => {
   it("should name the folder of the channel", async () => {
     const folder = await createChannelGroup(client);
     await renderChannelPane(await newVirtualChannel(client, folder));
-    expect(await findFact("Folder")).toBe(folder.name);
+    expect(await findFact("Folder")).toBe(folder.handle);
   });
 
   it("should name what reads the channel", async () => {
@@ -345,22 +335,20 @@ describe("channel/search facts", () => {
 });
 
 describe("channel/search rename", () => {
-  it("should ask before a rename edits a program that names the channel", async () => {
+  it("should rename the channel with no dialog and keep its handle", async () => {
     const ch = await newVirtualChannel(client);
-    await createProgram(client, ch.name);
+    await createProgram(client, ch.handle);
     await renderChannelPane(ch);
     fireEvent.click(await screen.findByText("Rename"));
-    const name = `renamed_${id.create()}`;
+    const name = `Renamed ${id.create()}`;
     fireEvent.change(await screen.findByRole("textbox"), { target: { value: name } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await screen.findByText(`Rename channel ${ch.name} to ${name}`);
-    await waitFor(() =>
-      expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
-    );
-    fireEvent.click(findLastButton("Rename"));
-    await waitFor(async () =>
-      expect((await client.channels.retrieve(ch.key)).name).toBe(name),
-    );
+    await waitFor(async () => {
+      const stored = await client.channels.retrieve(ch.key);
+      expect(stored.name).toBe(name);
+      expect(stored.handle).toBe(ch.handle);
+    });
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   });
 });
 
@@ -395,7 +383,7 @@ describe("channel/search layout", () => {
   it("should emphasize the folder and keep the channel facts muted on hover", async () => {
     const folder = await createChannelGroup(client);
     const ch = await newVirtualChannel(client, folder);
-    const { item, folder: shown } = await renderRow(ch, folder.name, 600);
+    const { item, folder: shown } = await renderRow(ch, folder.handle, 600);
     const idle = resolve("var(--pluto-gray-l9)");
     expect(computed(shown, "color")).toBe(idle);
     await userEvent.hover(item);
@@ -407,7 +395,7 @@ describe("channel/search layout", () => {
   it("should show the folder right after the name in a wide list", async () => {
     const folder = await createChannelGroup(client);
     const ch = await newVirtualChannel(client, folder);
-    const { item, name, folder: shown } = await renderRow(ch, folder.name, 600);
+    const { item, name, folder: shown } = await renderRow(ch, folder.handle, 600);
     const gap = shown.getBoundingClientRect().left - name.getBoundingClientRect().right;
     const room =
       item.getBoundingClientRect().right - shown.getBoundingClientRect().right;
@@ -419,7 +407,7 @@ describe("channel/search layout", () => {
     const path: string[] = [];
     for (let i = 0; i < 4; i++) {
       folder = await createChannelGroup(client, folder);
-      path.push(folder.name);
+      path.push(folder.handle);
     }
     const ch = await newVirtualChannel(client, folder);
     const { item, name, folder: shown } = await renderRow(ch, path.join("."), 340);
@@ -442,7 +430,7 @@ describe("channel/search layout", () => {
       virtual: true,
       group: folder.key,
     });
-    const { item, name } = await renderRow(ch, folder.name, 300);
+    const { item, name } = await renderRow(ch, folder.handle, 300);
     expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(
       item.getBoundingClientRect().right,

@@ -51,7 +51,7 @@ public:
                 "{} use {}. Give each its own channel, or switch one off, then deploy "
                 "the task.",
                 entries,
-                err ? "one channel" : "channel " + ch.name
+                err ? "one channel" : "channel " + synnax::channel::display_name(ch)
             )
         );
         return false;

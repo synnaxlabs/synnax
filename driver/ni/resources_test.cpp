@@ -220,7 +220,7 @@ TEST(Resources, TracksSetSignal) {
     ));
     stored.hardware = synnax::ni::device::Hardware{.terminals = {"PFI1"}};
     synnax::channel::Channel set_ch;
-    set_ch.name = synnax::ni::device::SET_CHANNEL;
+    set_ch.handle = synnax::ni::device::SET_CHANNEL;
     resources->on_signal(set_ch, x::telem::Series(stored.to_json().dump()));
     ASSERT_EQ(resources->stored_hardware(dev).value().terminals.at(0), "PFI1");
 }
@@ -230,7 +230,7 @@ TEST(Resources, RefusesUnknownSignal) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto resources = create_resources(client, 1);
     synnax::channel::Channel ch;
-    ch.name = "sy_device_set";
+    ch.handle = "sy_device_set";
     ASSERT_THROW(
         resources->on_signal(ch, x::telem::Series(std::string("{}"))),
         std::invalid_argument
@@ -285,7 +285,7 @@ TEST(Resources, DropsDeletedDevice) {
         x::filter::one
     ));
     synnax::channel::Channel delete_ch;
-    delete_ch.name = synnax::ni::device::DELETE_CHANNEL;
+    delete_ch.handle = synnax::ni::device::DELETE_CHANNEL;
     resources->on_signal(delete_ch, uuid_series({stored.key}));
     ASSERT_FALSE(resources->stored_hardware(dev).has_value());
 }

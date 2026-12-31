@@ -191,17 +191,6 @@ describe("ChannelName", () => {
         virtual: true,
       });
 
-    /** Creates a program that names the channel, so its rename opens the dialog. */
-    const createProgram = async (name: string) =>
-      await client.arcs.create({
-        name: uniqueName("program"),
-        type: "automation",
-        source: {
-          mode: "text",
-          text: { raw: `func a() f64 {\n    return ${name}\n}` },
-        },
-      });
-
     it("should show the planned name while the form has none", async () => {
       const key = planChannelNames(client, [[path.config.channel, "tank_2"]]);
       const { form } = await renderInTaskFormWithClient(
@@ -260,15 +249,12 @@ describe("ChannelName", () => {
       const ch = await createChannel();
       const editID = Task.getChannelNameID("live_ch");
       await renderInTaskFormWithClient(
-        <>
-          <Task.ChannelName
-            channel={ch.key}
-            path={path.channel}
-            namePath={path.name}
-            id={editID}
-          />
-          <Modals.Stack />
-        </>,
+        <Task.ChannelName
+          channel={ch.key}
+          path={path.channel}
+          namePath={path.name}
+          id={editID}
+        />,
         { client, values: { name: "" } },
       );
       await waitFor(() => expect(screen.getByText(ch.name)).toBeTruthy());
@@ -279,36 +265,8 @@ describe("ChannelName", () => {
       await waitFor(async () => {
         const renamed = await client.channels.retrieve(ch.key);
         expect(renamed.name).toBe(newName);
+        expect(renamed.handle).toBe(ch.handle);
       });
-    });
-
-    it("should show the old name when the user cancels the rename", async () => {
-      const ch = await createChannel();
-      const program = await createProgram(ch.name);
-      const editID = Task.getChannelNameID("live_ch");
-      await renderInTaskFormWithClient(
-        <Tree.Provider items={{}}>
-          <Task.ChannelName
-            channel={ch.key}
-            path={path.channel}
-            namePath={path.name}
-            id={editID}
-          />
-          <Modals.Stack />
-        </Tree.Provider>,
-        { client, values: { name: "" } },
-      );
-      await waitFor(() => expect(screen.getByText(ch.name)).toBeTruthy());
-      Text.edit(editID);
-      const el = await awaitTextEditing(editID);
-      const newName = uniqueName("renamed");
-      act(() => commitTextEdit(el, newName));
-      await screen.findByText(`Rename channel ${ch.name} to ${newName}`);
-      await screen.findByText(program.name);
-      expect(el.textContent).toBe(newName);
-      fireEvent.click(findLastButton("Cancel"));
-      await waitFor(() => expect(el.textContent).toBe(ch.name));
-      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
     });
 
     const createDeleted = async () => {

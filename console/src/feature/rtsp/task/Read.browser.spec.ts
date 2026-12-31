@@ -165,7 +165,7 @@ describe("RTSP read form", async () => {
     await clickDeploy(container);
     expect(await screen.findByText("Path is required")).toBeTruthy();
     await expect(
-      client.channels.retrieve({ name: [`${camera.name}_video`] }),
+      client.channels.retrieve({ handle: [`${camera.name}_video`] }),
     ).resolves.toEqual([]);
   });
 

@@ -238,8 +238,9 @@ const createNamed = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (e) {
-    if (!PathError.matchExact(e) || e.path.at(-1) !== "handle") throw e;
-    throw new PathError("name", e.error);
+    if (PathError.matchExact(e) && e.path.at(-1) === "handle")
+      throw new PathError("name", e.error);
+    throw e;
   }
 };
 
@@ -268,7 +269,7 @@ const updateForm = async ({
 
 export type FormQuery = RetrieveQuery;
 
-/** A form that creates a channel or edits one. No save of an edit changes the handle. */
+/** A form that creates or edits a channel. A save of an edit keeps the handle. */
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   schema: formSchema,

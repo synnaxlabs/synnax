@@ -173,12 +173,12 @@ describe("Channel select", () => {
           { wrapper: Wrapper },
         );
         await clickInPage(c.getByRole("button"));
-        const options = page.getByRole("option").filter({ hasText: folder.name });
+        const options = page.getByRole("option").filter({ hasText: folder.handle });
         const first = options.nth(0);
         const second = options.nth(1);
         await expect.element(second).toBeVisible();
         const pathColor = (option: Locator) =>
-          computed(option.getByText(folder.name).element(), "color");
+          computed(option.getByText(folder.handle).element(), "color");
         const expectHighlight = async (active: Locator, idle: Locator) => {
           const background = () => computed(active.element(), "background-color");
           await expect.poll(background).toBe(resolve("var(--pluto-fill-hover)"));
@@ -207,7 +207,7 @@ describe("Channel select", () => {
       await clickInPage(c.getByRole("button"));
       const active = resolve("var(--pluto-gray-l10)");
       const selected = page.getByRole("option", { selected: true });
-      const path = selected.getByText(folder.name);
+      const path = selected.getByText(folder.handle);
       await expect.element(path).toHaveStyle({ color: active });
       await userEvent.hover(selected);
       await expect.element(path).toHaveStyle({ color: active });
@@ -228,7 +228,7 @@ describe("Channel select", () => {
           </Wrapper>,
         );
         const trigger = c.getByRole("button");
-        const path = trigger.getByText(folder.name);
+        const path = trigger.getByText(folder.handle);
         await expect.element(path).toBeVisible();
         const idle = resolve("var(--pluto-gray-l9)");
         expect(computed(path.element(), "color")).toBe(idle);
@@ -272,7 +272,7 @@ describe("Channel select", () => {
       await clickInPage(trigger);
       await expect.element(page.getByText(other.name, { exact: true })).toBeVisible();
       const row = page.getByRole("option", { name: new RegExp(ch.name) });
-      await expect.element(row.getByText(folder.name, { exact: true })).toBeVisible();
+      await expect.element(row.getByText(folder.handle, { exact: true })).toBeVisible();
     });
 
     it("should fade the folders before the name in a narrow trigger", async () => {
@@ -562,7 +562,7 @@ describe("Channel select", () => {
         <Channel.SelectMultiple
           value={[]}
           onChange={onChange}
-          query={{ where: { name: { regex: "^no_channel$" } } }}
+          query={{ where: { handle: { regex: "^no_channel$" } } }}
           triggerProps={{ "aria-label": TARGET }}
         />,
       );

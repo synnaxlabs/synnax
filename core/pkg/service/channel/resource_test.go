@@ -60,7 +60,7 @@ var _ = Describe("Resources", func() {
 		)).Keys).To(Equal([]resource.ID{tank.ResourceID()}))
 	})
 
-	It("Should leave out a built-in channel whose description matches every word, "+
+	It("Should leave out a built-in channel whose name matches every word, "+
 		"beside a full match of another type", func(ctx SpecContext) {
 		createChannel(
 			ctx,
@@ -80,10 +80,10 @@ var _ = Describe("Resources", func() {
 		).To(Equal([]resource.ID{named}))
 	})
 
-	It("Should not let a built-in channel whose name matches every word leave out the "+
+	It("Should not let a built-in channel whose handle matches every word leave out the "+
 		"channels that match only some words", func(ctx SpecContext) {
-		// The name of the built-in matches both words within one edit, so it ranks
-		// below the channel whose description matches both words exactly.
+		// The handle of the built-in matches both words within one edit, so it ranks
+		// below the channel whose name matches both words exactly.
 		create(ctx, "quokkx_wombax", true)
 		createChannel(
 			ctx,
@@ -110,6 +110,32 @@ var _ = Describe("Resources", func() {
 			Expect(listed).ToNot(ContainElement(HaveField("ID", hidden.ResourceID())))
 		},
 	)
+
+	It("Should list a channel by its name when it has one", func(ctx SpecContext) {
+		tank := createChannel(
+			ctx,
+			channel.Channel{Handle: "hydrazine_tank", Name: "Hydrazine tank (psi)"},
+			false,
+		)
+		Expect(svc.Resources().List(ctx, db, 10000, nil)).To(ContainElement(
+			resource.Resource{ID: tank.ResourceID(), Name: "Hydrazine tank (psi)"},
+		))
+	})
+
+	It("Should find a channel by its name and by its handle", func(ctx SpecContext) {
+		tank := createChannel(
+			ctx,
+			channel.Channel{Handle: "numbat_pt", Name: "Wallaby tank"},
+			false,
+		)
+		for _, term := range []string{"numbat_pt", "wallaby"} {
+			Expect(MustSucceed(svc.Resources().Search(
+				ctx,
+				db,
+				search.Query[resource.ID]{Term: term, Limit: 1},
+			)).Keys).To(Equal([]resource.ID{tank.ResourceID()}))
+		}
+	})
 
 	It("Should return a validation error for a malformed key", func(ctx SpecContext) {
 		Expect(svc.Resources().Retrieve(

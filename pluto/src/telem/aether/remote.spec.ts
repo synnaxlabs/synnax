@@ -546,7 +546,7 @@ describe("remote", () => {
       });
       const flaky: telem.Client = {
         ...client,
-        channels: { ...client.channels, retrieve } as telem.Client["channels"],
+        channels: { ...client.channels, retrieve },
       };
       const statuses: cstatus.Crude[] = [];
       // A wait this long ends only when cleanup wakes it.

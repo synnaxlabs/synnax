@@ -5309,7 +5309,7 @@ describe("MQTT read form", () => {
       });
       const created = await deploy(container, draft.key);
       const name = [`${dev.name}_plant_oven_time`];
-      expect(await client.channels.retrieve({ name })).toEqual([]);
+      expect(await client.channels.retrieve({ handle: name })).toEqual([]);
       const dataCh = await retrieveChannel(draft.key, temperature);
       expect(dataCh.dataType.equals(DataType.FLOAT64)).toBe(true);
       expect(dataCh.name).toBe(`${dev.name}_plant_oven_temperature`);
@@ -5620,7 +5620,7 @@ describe("MQTT read form", () => {
       const flowCh = await client.channels.retrieve(nodeTag.channel);
       const name = `${dev.name}_plant_line1_ovenA_zone_1_temperature`;
       expect(dataCh.name).toBe(name);
-      expect(await client.channels.retrieve({ name: [`${name}_time`] })).toEqual([]);
+      expect(await client.channels.retrieve({ handle: [`${name}_time`] })).toEqual([]);
       expect(flowCh.name).toBe(`${dev.name}_plant_line1_flow`);
       expect(flowCh.dataType.toString()).toBe("float32");
     });

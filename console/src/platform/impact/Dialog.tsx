@@ -697,7 +697,7 @@ const retrieveNames = async (
 };
 
 /**
- * Returns the handles of the group with key and of each group above it, from the top, or
+ * Returns the names of the group with key and of each group above it, from the top, or
  * undefined when a group on the path is gone. Each group on the path is read once from
  * the Core, and a group that a read places on the path is read next.
  */
@@ -712,7 +712,13 @@ const retrievePath = async (
     const last = groups.at(-1);
     if (!complete) keys.push(last?.parent?.key ?? key);
     const unread = keys.filter((k) => !read.has(k));
-    if (unread.length === 0) return client.groups.getCachedPath(key)?.join(".");
+    if (unread.length === 0) {
+      if (!complete) return undefined;
+      return groups
+        .map(({ name }) => name)
+        .reverse()
+        .join(".");
+    }
     await client.groups.store.retrieve(unread, { refresh: true });
     for (const k of unread) read.add(k);
   }

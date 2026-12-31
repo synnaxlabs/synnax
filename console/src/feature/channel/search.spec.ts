@@ -83,8 +83,8 @@ describe("channel/search", () => {
     });
     await waitFor(() =>
       expect(rowTexts()).toEqual([
-        rowText(name, `${outer.name}.${inner.name}`, nested),
-        rowText(name, other.name, sibling),
+        rowText(name, `${outer.handle}.${inner.handle}`, nested),
+        rowText(name, other.handle, sibling),
         rowText(name, "", top),
       ]),
     );
