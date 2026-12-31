@@ -43,6 +43,8 @@ import { MAIN_WINDOW, type WindowProps } from "@/window";
 const actionEvent = "drift://action";
 const tauriError = "tauri://error";
 const tauriCreated = "tauri://created";
+const destroyedKey = (label: string): string =>
+  `${TauriEventKey.WINDOW_DESTROYED}/${label}`;
 const notFound = (key: string): Error => new Error(`Window not found: ${key}`);
 
 // Prevent the user or a programming error from creating a tiny window.
@@ -116,6 +118,7 @@ export class TauriRuntime<
   private readonly beforeClose?: (label: string) => Promise<void>;
   private unsubscribe: Record<string, UnlistenFn>;
   private monitorChangePoll: NodeJS.Timeout | null = null;
+  private handleDestroyed?: (label: string) => void;
 
   constructor({
     window,
@@ -231,6 +234,31 @@ export class TauriRuntime<
       );
   }
 
+  async onWindowDestroyed(cb: (label: string) => void): Promise<void> {
+    this.handleDestroyed = cb;
+    for (const win of await getAllWebviewWindows())
+      if (win.label !== this.label()) await this.listenDestroyed(win);
+  }
+
+  private async listenDestroyed(win: WebviewWindow): Promise<void> {
+    const { handleDestroyed } = this;
+    if (handleDestroyed == null) return;
+    // The event carries no label, so each window needs its own listener.
+    this.unsubscribe[destroyedKey(win.label)] = await win.once(
+      TauriEventKey.WINDOW_DESTROYED,
+      () => {
+        delete this.unsubscribe[destroyedKey(win.label)];
+        handleDestroyed(win.label);
+      },
+    );
+  }
+
+  private unlistenDestroyed(label: string): void {
+    const key = destroyedKey(label);
+    this.unsubscribe[key]?.();
+    delete this.unsubscribe[key];
+  }
+
   async create(label: string, props: Omit<WindowProps, "key">): Promise<void> {
     props = deep.copy(props);
     const { size, minSize, maxSize, position, ...rest } = capWindowDimensions(props);
@@ -257,30 +285,27 @@ export class TauriRuntime<
       dragDropEnabled: false,
       ...rest,
     });
-    return await new Promise<void>((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       w.once(tauriError, (e) => reject(new Error(JSON.stringify(e.payload)))).catch(
         reject,
       );
       w.once(tauriCreated, () => resolve()).catch(reject);
     });
+    await this.listenDestroyed(w);
   }
 
   async close(label: string): Promise<void> {
     await this.beforeClose?.(label);
+    // The state can keep a window that Drift closes, such as when the main window
+    // closes, so only a window that something else destroyed is reported.
+    this.unlistenDestroyed(label);
     const win = await WebviewWindow.getByLabel(label);
-    if (win != null)
-      try {
-        await win.destroy();
-      } catch (e) {
-        console.error(e, label);
-      }
-    else {
-      const wins = await getAllWebviewWindows();
-      console.error(
-        "Window not found",
-        label,
-        wins.map((w) => w.label),
-      );
+    // A window that something else destroyed is already gone.
+    if (win == null) return;
+    try {
+      await win.destroy();
+    } catch (e) {
+      console.error(e, label);
     }
   }
 

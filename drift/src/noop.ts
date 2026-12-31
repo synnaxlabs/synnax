@@ -42,6 +42,8 @@ export class NoopRuntime<
 
   onCloseRequested(): void {}
 
+  async onWindowDestroyed(): Promise<void> {}
+
   async listLabels(): Promise<string[]> {
     return [];
   }
