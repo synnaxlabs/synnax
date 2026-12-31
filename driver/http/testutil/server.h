@@ -124,11 +124,25 @@ enum class Hangup {
     RESET,
 };
 
-/// @brief a TCP server that reads each request and then ends the connection with no
+/// @brief a keep-alive response with no body, for HangupConfig::answers.
+inline const std::string OK_ANSWER = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+
+/// @brief what a HangupServer does before it hangs up, and its TLS settings.
+struct HangupConfig {
+    /// @brief the raw responses to the first requests. The connection stays open after
+    /// each one, so stop the client before the server.
+    std::vector<std::string> answers;
+    /// @brief path to the TLS certificate. Empty serves plain HTTP.
+    std::string cert_path;
+    /// @brief path to the TLS private key.
+    std::string key_path;
+};
+
+/// @brief a server that reads each request and then ends the connection with no
 /// response, like a device that reboots.
 class HangupServer {
 public:
-    explicit HangupServer(Hangup hangup);
+    explicit HangupServer(Hangup hangup, HangupConfig config = {});
     ~HangupServer();
 
     HangupServer(const HangupServer &) = delete;

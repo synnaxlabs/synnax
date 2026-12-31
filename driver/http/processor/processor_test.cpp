@@ -242,6 +242,118 @@ TEST(ProcessorTest, ConnectionResetDoesNotSkipQueue) {
     EXPECT_EQ(server.requests(), 2);
 }
 
+struct ReusedHangupCase {
+    testutil::Hangup hangup;
+    bool secure;
+
+    friend std::ostream &operator<<(std::ostream &os, const ReusedHangupCase &c) {
+        return os << (c.secure ? "HTTPS " : "HTTP ")
+                  << (c.hangup == testutil::Hangup::CLOSE ? "close" : "reset");
+    }
+};
+
+/// @brief requests on a connection that the server keeps open for the first ones, and
+/// then ends with no response.
+class ReusedHangupTest : public ::testing::TestWithParam<ReusedHangupCase> {
+protected:
+    /// @returns a started server that gives answers and then hangs up.
+    static std::unique_ptr<testutil::HangupServer>
+    serve(std::vector<std::string> answers) {
+        const auto [hangup, secure] = GetParam();
+        auto server = std::make_unique<testutil::HangupServer>(
+            hangup,
+            testutil::HangupConfig{
+                .answers = std::move(answers),
+                .cert_path = secure ? CERT_PATH : "",
+                .key_path = secure ? KEY_PATH : "",
+            }
+        );
+        EXPECT_NIL(server->start());
+        return server;
+    }
+
+    /// @returns the error of a new connection that ends with no response. A reset of a
+    /// new TLS connection can mean a refused client certificate, so it is critical.
+    static x::errors::Error new_connection_error() {
+        return GetParam().secure ? errors::CRITICAL_ERROR : errors::TEMPORARY_ERROR;
+    }
+
+    static Request request(const testutil::HangupServer &server, const Method method) {
+        auto req = make_request(server.base_url(), "/r", method);
+        req.tls.verification_disabled = true;
+        return req;
+    }
+};
+
+/// @brief it should send a request that is not idempotent once when the connection
+/// that it reuses ends with no response, since the server may have acted on it.
+TEST_P(ReusedHangupTest, SendsRequestThatIsNotIdempotentOnce) {
+    const auto server = serve({testutil::OK_ANSWER});
+    Processor proc;
+    const auto req = request(*server, Method::POST);
+    ASSERT_NIL_P(proc.execute(req));
+    const auto resp = ASSERT_OCCURRED_AS_P(proc.execute(req), errors::TEMPORARY_ERROR);
+    EXPECT_TRUE(resp.sent);
+    EXPECT_EQ(server->requests(), 2);
+}
+
+/// @brief it should send an idempotent request again on a new connection when the
+/// connection that it reuses ends with no response.
+TEST_P(ReusedHangupTest, ResendsIdempotentRequest) {
+    const auto server = serve({testutil::OK_ANSWER});
+    Processor proc;
+    auto req = request(*server, Method::POST);
+    req.idempotent = true;
+    ASSERT_NIL_P(proc.execute(req));
+    ASSERT_OCCURRED_AS_P(proc.execute(req), new_connection_error());
+    EXPECT_EQ(server->requests(), 3);
+}
+
+/// @brief it should send a request that is not idempotent to the target of a 307 once
+/// when the connection of the redirect ends with no response.
+TEST_P(ReusedHangupTest, SendsRedirectedRequestThatIsNotIdempotentOnce) {
+    const auto server = serve({
+        "HTTP/1.1 307 Temporary Redirect\r\nLocation: /moved\r\n"
+        "Content-Length: 0\r\n\r\n",
+    });
+    Processor proc;
+    const auto resp = ASSERT_OCCURRED_AS_P(
+        proc.execute(request(*server, Method::POST)),
+        errors::TEMPORARY_ERROR
+    );
+    EXPECT_TRUE(resp.sent);
+    EXPECT_EQ(server->requests(), 2);
+}
+
+/// @brief it should send the GET that follows a 303 again, since the command itself
+/// got its response.
+TEST_P(ReusedHangupTest, ResendsGETAfterSeeOther) {
+    const auto server = serve({
+        "HTTP/1.1 303 See Other\r\nLocation: /status\r\nContent-Length: 0\r\n\r\n",
+    });
+    Processor proc;
+    ASSERT_OCCURRED_AS_P(
+        proc.execute(request(*server, Method::POST)),
+        new_connection_error()
+    );
+    EXPECT_EQ(server->requests(), 3);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ProcessorTest,
+    ReusedHangupTest,
+    ::testing::Values(
+        ReusedHangupCase{testutil::Hangup::CLOSE, false},
+        ReusedHangupCase{testutil::Hangup::RESET, false},
+        ReusedHangupCase{testutil::Hangup::CLOSE, true},
+        ReusedHangupCase{testutil::Hangup::RESET, true}
+    ),
+    [](const ::testing::TestParamInfo<ReusedHangupCase> &info) {
+        return std::string(info.param.secure ? "HTTPS" : "HTTP") +
+               (info.param.hangup == testutil::Hangup::CLOSE ? "Close" : "Reset");
+    }
+);
+
 /// @brief it should mark a request that times out after it reached the server as sent.
 TEST(ProcessorTest, TimeoutAfterSendIsSent) {
     const auto server = serve({route("/slow", 2 * x::telem::SECOND)});

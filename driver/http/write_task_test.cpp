@@ -2134,6 +2134,25 @@ TEST(HTTPWriteTask, POSTResetAfterSendIsNotResent) {
     EXPECT_EQ(server.requests(), 1);
 }
 
+/// @brief it should send a POST command once and drop it when the connection of an
+/// earlier command closes with no response, since the device may have run it.
+TEST(HTTPWriteTask, POSTOnReusedConnectionThatClosesIsNotResent) {
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {.answers = {testutil::OK_ANSWER}}
+    );
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
+
+    send(*sink, 1, 1.0);
+    ASSERT_EQ(sink->held_warning().message, "");
+    send(*sink, 1, 2.0);
+    const auto held = sink->held_warning();
+    EXPECT_EQ(held.message, "Dropped command");
+    EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
+    EXPECT_EQ(server.requests(), 2);
+}
+
 /// @brief it should hold a PUT command that gets an empty reply for a retry, since PUT
 /// is idempotent.
 TEST(HTTPWriteTask, PUTEmptyReplyIsResent) {
