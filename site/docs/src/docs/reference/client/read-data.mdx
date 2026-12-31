@@ -98,8 +98,8 @@ const frame = await client.read(tr, [channel]);
 const samples = frame.get(channel);
 ```
 
-A frame that you read by name finds a `Channel` by its path, which `retrieve` sets only
-with `includePath`. Without a path, the lookup throws a `ValidationError`.
+A frame that you read by name finds a `Channel` by its path. When the channel is in a
+folder, retrieve it with `includePath`, or the lookup throws a `ValidationError`.
 
   </Fragment>
 

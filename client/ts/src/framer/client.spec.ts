@@ -115,6 +115,8 @@ describe("Client", () => {
       ]);
       expect(Array.from(frame.get(path))).toEqual([1]);
       expect(Array.from(frame.get(top.name))).toEqual([2]);
+      expect(Array.from(frame.get(top))).toEqual([2]);
+      expect(() => frame.get(data)).toThrow(ValidationError);
       const placed = await client.channels.retrieve({
         key: data.key,
         includePath: true,

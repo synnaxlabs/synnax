@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, type MultiSeries, Series, TimeRange } from "@synnaxlabs/x";
+import { DataType, type MultiSeries, Series, TimeRange, uuid } from "@synnaxlabs/x";
 import { describe, expect, expectTypeOf, it, test } from "vitest";
 
 import { channel } from "@/channel";
@@ -160,18 +160,18 @@ describe("framer.Frame", () => {
   });
 
   describe("channel objects", () => {
-    // The channel is in a folder, so its name is not its path.
+    // DATA is in a folder, so its name is not its path. OTHER is in no folder.
     const DATA = channel.payloadZ.parse({
       key: 12,
       name: "data",
       dataType: DataType.FLOAT32,
+      group: uuid.create(),
       path: "folder.data",
     });
     const OTHER = channel.payloadZ.parse({
       key: 13,
       name: "other",
       dataType: DataType.FLOAT32,
-      path: "other",
     });
     const PATHLESS = { ...DATA, path: undefined };
     const UNKEYED = { ...DATA, key: 0 };
@@ -225,6 +225,11 @@ describe("framer.Frame", () => {
       expect(byName().get([DATA, "other"]).columns).toEqual(["folder.data", "other"]);
     });
 
+    it("should find a channel in no folder by its name in a frame keyed by name", () => {
+      expect(OTHER.path).toBeUndefined();
+      expect(Array.from(byName().get(OTHER))).toEqual([4, 5, 6]);
+    });
+
     it("should key an empty frame by key", () => {
       const frame = new framer.Frame();
       frame.push(PATHLESS, seriesOf([1], [0, 1]));
@@ -245,9 +250,15 @@ describe("framer.Frame", () => {
     });
 
     it.each(LOOKUPS)(
-      "should refuse a channel with no path in %s of a frame keyed by name",
+      "should refuse a channel in a folder with no path in %s of a frame keyed by name",
       (_, call) => {
-        expect(() => call(byName(), PATHLESS)).toThrow('Channel "data" holds no path');
+        expect(() => call(byName(), PATHLESS)).toThrow(
+          new ValidationError(
+            'Channel "data" is in a folder and holds no path, and the frame names its ' +
+              "columns by path. Retrieve the channel with includePath, use the name " +
+              "that the read used, or read by key.",
+          ),
+        );
       },
     );
   });
