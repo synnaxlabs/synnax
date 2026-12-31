@@ -8,8 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, schematic } from "@synnaxlabs/client";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { TimeSpan } from "@synnaxlabs/x";
-import { act, type RenderResult } from "@testing-library/react";
+import { act, fireEvent, type RenderResult } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -45,10 +47,14 @@ const renderButton = async (
   });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Synnax>
-      <TestProvider editable={editable}>
-        <div style={{ padding: 200 }}>{children}</div>
-        <span>Elsewhere</span>
-      </TestProvider>
+      <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
+        <Shortcut.Provider>
+          <TestProvider editable={editable}>
+            <div style={{ padding: 200 }}>{children}</div>
+            <span>Elsewhere</span>
+          </TestProvider>
+        </Shortcut.Provider>
+      </Theming.Provider>
     </Synnax>
   );
   const nodeOf = (c: Partial<schematic.ButtonNodeConfig>): ReactElement => (
@@ -71,7 +77,11 @@ const renderButton = async (
   const press = async (name: string): Promise<void> =>
     await act(async () => await userEvent.click(result.getByRole("button", { name })));
   const dialog = (): HTMLElement | null => result.queryByRole("dialog");
-  return { ...result, sent, press, dialog };
+  // The dialog places itself in a later render, which act would hold back while a press
+  // in it waits for that place.
+  const expectAsked = async (): Promise<void> =>
+    await expect.poll(() => dialog()?.classList.contains("lyra--visible")).toBe(true);
+  return { ...result, sent, press, dialog, expectAsked };
 };
 
 describe("Button.Symbol confirm", () => {
@@ -86,8 +96,12 @@ describe("Button.Symbol confirm", () => {
     ["fire", [1]],
     ["pulse", [1, 0]],
   ])("should write in %s mode only after the confirm", async (mode, values) => {
-    const { sent, press, dialog } = await renderButton({ mode, confirmRequired: true });
+    const { sent, press, dialog, expectAsked } = await renderButton({
+      mode,
+      confirmRequired: true,
+    });
     await press("Start");
+    await expectAsked();
     expect(dialog()?.getAttribute("aria-label")).toBe('Send "Start"?');
     expect(sent()).toEqual([]);
     await press("Send");
@@ -113,37 +127,40 @@ describe("Button.Symbol confirm", () => {
     ])("should write nothing after %s", async (_, dismiss) => {
       const s = await renderButton({ mode, confirmRequired: true });
       await s.press("Start");
-      expect(s.dialog()).not.toBeNull();
+      await s.expectAsked();
       await act(async () => await dismiss(s));
       await expect.poll(s.dialog).toBeNull();
       // The next command is the first one to arrive, so the dismissed one never went.
       await s.press("Start");
+      await s.expectAsked();
       await s.press("Send");
       await expect.poll(s.sent).toEqual(mode === "fire" ? [1] : [1, 0]);
     });
   });
 
   it("should write nothing on a double click or a repeated Enter", async () => {
-    const { sent, dialog, getByRole } = await renderButton({ confirmRequired: true });
+    const { sent, expectAsked, getByRole } = await renderButton({
+      confirmRequired: true,
+    });
     await act(
       async () => await userEvent.dblClick(getByRole("button", { name: "Start" })),
     );
-    expect(dialog()).not.toBeNull();
+    await expectAsked();
     await act(async () => await userEvent.keyboard("{Enter}{Enter}"));
-    expect(dialog()).not.toBeNull();
+    await expectAsked();
     expect(sent()).toEqual([]);
   });
 
   it("should ask only after the hold when the button has a delay", async () => {
-    const { sent, press, dialog, getByRole } = await renderButton({
+    const { sent, press, dialog, expectAsked, getByRole } = await renderButton({
       confirmRequired: true,
       onClickDelay: TimeSpan.milliseconds(200).nanoseconds,
     });
-    await press("Start");
-    expect(dialog()).toBeNull();
     const el = getByRole("button", { name: "Start" });
+    await act(async () => void fireEvent.click(el));
+    expect(dialog()).toBeNull();
     await act(async () => await userEvent.click(el, { delay: 400 }));
-    expect(dialog()).not.toBeNull();
+    await expectAsked();
     expect(sent()).toEqual([]);
     await press("Send");
     await expect.poll(sent).toEqual([1]);

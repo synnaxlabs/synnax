@@ -19,11 +19,11 @@ export interface ConfirmProps extends Required<
 > {
   /** name is the name of the control that the person pressed. */
   name: string;
-  /** onConfirm sends the command. A cancel, Escape, or a press outside sends nothing. */
+  /** onConfirm sends the command. A cancel, Escape, or a press outside does not. */
   onConfirm: Button.ButtonProps["onClick"];
 }
 
-/** Confirm asks, beside the control that a person pressed, before a command goes out. */
+/** Confirm asks, beside the control that a person pressed, before a command is sent. */
 export const Confirm = ({
   name,
   visible,
@@ -34,7 +34,7 @@ export const Confirm = ({
   const message = name === "" ? "Send the command?" : `Send "${name}"?`;
   return (
     <Dialog.Frame visible={visible} onVisibleChange={onVisibleChange} anchor={anchor}>
-      {/* The dialog takes the focus, not a button in it, so a held Enter sends nothing. */}
+      {/* The dialog takes the focus, not a button, so a held Enter sends nothing. */}
       <Menu.Dialog itemless aria-label={message}>
         <Flex.Box y gap="medium">
           <Text.Text weight={450}>{message}</Text.Text>
