@@ -104,7 +104,7 @@ if ((Test-Path $log) -and ((Get-Item $log).Length -gt 5MB)) { Clear-Content $log
 
 Stop-ScheduledTask -TaskName $Task -ErrorAction Ignore
 # Does not match a CI job that runs a file such as test_agent.py.
-$agent = 'runner-telemetry\\agent\.py|[ "]agent(_boot)?\.py'
+$agent = 'runner-telemetry\\(agent\.py|uv\.exe sync)|[ "]agent(_boot)?\.py'
 Get-CimInstance Win32_Process |
     Where-Object { $_.Name -match 'python|uv|cmd' -and $_.CommandLine -match $agent } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }

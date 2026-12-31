@@ -20,6 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 import launch
+from agent_deploy import STOP_WINDOWS
 from launch import COMPLETE, KEPT, environment
 
 FOLDER = Path(__file__).resolve().parents[1]
@@ -62,8 +63,14 @@ class Install:
             (home / script).write_text(
                 "import sys\nimport demo\nprint(demo.VERSION, *sys.argv[1:])\n"
             )
+        # CI sets UV_LOCKED, which refuses a new lock file.
         self.env = {
-            **{k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"},
+            **{
+                k: v
+                for k, v in os.environ.items()
+                if k != "VIRTUAL_ENV"
+                and (not k.startswith("UV_") or k.startswith("UV_PYTHON"))
+            },
             "UV_CACHE_DIR": str(home / "uv-cache"),
             "UV_OFFLINE": "1",
         }
@@ -190,6 +197,33 @@ def count(event, args):
 sys.addaudithook(count)
 launch.environment(home)
 """
+
+
+class TestStop:
+    """Tests for the pattern that finds the processes of the agent on Windows."""
+
+    @pytest.mark.parametrize("source", ["agent_install.ps1", "agent_deploy.py"])
+    @pytest.mark.parametrize(
+        ("command", "stopped"),
+        [
+            (r"C:\runner-telemetry\uv.exe sync --project C:\runner-telemetry", True),
+            (r"uv.exe run --no-project --isolated launch.py agent_boot.py", True),
+            (r"python.exe C:\runner-telemetry\agent.py --secure", True),
+            (r"uv.exe sync --project C:\actions-runner\_work\synnax", False),
+            (r"python.exe -m pytest test_agent.py", False),
+        ],
+    )
+    def test_should_find_the_agent_and_its_install_only(
+        self, source: str, command: str, stopped: bool
+    ) -> None:
+        text = (
+            "\n".join(STOP_WINDOWS)
+            if source == "agent_deploy.py"
+            else (FOLDER / source).read_text()
+        )
+        found = re.search(r"^\$agent = '(.*)'$", text, re.MULTILINE)
+        assert found is not None
+        assert bool(re.search(found[1], command)) is stopped
 
 
 class Uv:
