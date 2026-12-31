@@ -31,6 +31,7 @@ import {
   SELECT_ALL_COMMAND,
   SELECT_VARIANT_COMMAND,
 } from "@/table/commands";
+import { useRedo, useUndo } from "@/table/dispatch";
 import { SCROLL_CLASS } from "@/table/drag";
 import { useDrawn } from "@/table/drawn";
 import { Drop } from "@/table/drop";
@@ -49,16 +50,14 @@ import {
   useFormats,
   useGridlines,
   useRead,
-  useRedo,
   useRows,
-  useUndo,
 } from "@/table/queries";
 import { useResize } from "@/table/resize";
 import { Row } from "@/table/Row";
 import { useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
 import { type Sized, type Sizes, totalOf } from "@/table/sizing";
-import { useShown, useSurface, type UseSurfaceProps } from "@/table/surface";
+import { useSurface, type UseSurfaceProps, useSyncShown } from "@/table/surface";
 import { useTexts } from "@/table/texts";
 
 // These are hooks because the compiler caches a hook's result. Each axis keeps its own,
@@ -291,7 +290,7 @@ export const Table = ({
   // The canvas does not slide, so what the cells that a move displaces draw on it hides
   // until the move ends.
   const hidden = Move.displaced(rows, merges, movedRows?.shifts, movedColumns?.shifts);
-  useShown({ send, hidden, frozen: drawn.frozen.size });
+  useSyncShown({ send, hidden, frozen: drawn.frozen.size });
   const previewAt = { offset, inset, frozen, scroll };
   // Not a transform, which a sticky element does not count.
   const frameStyle = { marginLeft: offset.x, marginTop: offset.y };
