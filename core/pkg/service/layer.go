@@ -82,6 +82,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/service/link/backup"
 	linkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
@@ -375,6 +376,9 @@ type Layer struct {
 	LinkCopy *linkcopy.Service
 	// LinkCopyFactory runs and plans those copies. Their progress outlives their tasks.
 	LinkCopyFactory *linkcopy.Factory
+	// Replication is for working with the rules that say what the linked Cores get a
+	// copy of.
+	Replication *replication.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
 	// RangeConfiguration attaches the configuration of the Core to ranges.
@@ -739,8 +743,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		NameRules: map[resource.Type]group.NameRule{
 			resource.TypeChannel: channel.CheckFolderName,
 		},
-		// The channel and retention services open after the group service, so the hook
-		// reads them when it runs.
+		// The channel, retention, and replication services open after the group
+		// service,
+		// so the hook reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
@@ -748,6 +753,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				groups []group.Key,
 			) error {
 				if err := l.Retention.NewWriter(tx).
+					DeleteGroups(ctx, groups...); err != nil {
+					return err
+				}
+				if err := l.Replication.NewWriter(tx).
 					DeleteGroups(ctx, groups...); err != nil {
 					return err
 				}
@@ -1477,6 +1486,45 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
+	if l.Replication, err = replication.OpenService(ctx, replication.ServiceConfig{
+		Instrumentation: cfg.Child("replication"),
+		DB:              cfg.Distribution.DB,
+		Channel:         l.Channel,
+		ClusterKey:      cfg.Distribution.Identity.Key,
+		// Metrics opens later, and before the first save of a rule.
+		MetricsFolder: func() group.Key { return l.Metrics.Folder() },
+		IsMetric:      func(ch channel.Channel) bool { return l.Metrics.IsMetric(ch) },
+	}); !ok(err, l.Replication) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[replication.Key, *replication.Rule]{
+			Changes:  l.Replication.Changes,
+			Resource: replication.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[link.Key, *replication.Destination]{
+			Changes:  l.Replication.DestinationChanges,
+			Resource: replication.DestinationID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[replication.Key, replication.Action]{
+			Name:     "sy_replication_rule_action_set",
+			Actions:  l.Replication.Actions(),
+			Resource: replication.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
 	imports := indexImport{
 		ins:          cfg.Child("import"),
 		framer:       cfg.Distribution.Framer,
@@ -2031,6 +2079,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
 			resource.TypeRetentionRule:   l.Retention.Resources(),
+			resource.TypeReplicationRule: l.Replication.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
 			resource.TypeCommit:          l.Commit.Resources(),
 			resource.TypeCoreLink:        l.Link.Resources(),
@@ -2440,11 +2489,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// Composition migrations rewrite text with no stamp, so the tree opens after them.
 	if l.Tree, err = tree.OpenService(ctx, tree.ServiceConfig{
-		Channel:   l.Channel,
-		Group:     l.Group,
-		Retention: l.Retention,
-		RecordOf:  l.TaskHolders.RecordOf,
-		DB:        cfg.Distribution.DB,
+		Channel:     l.Channel,
+		Group:       l.Group,
+		Retention:   l.Retention,
+		Replication: l.Replication,
+		RecordOf:    l.TaskHolders.RecordOf,
+		DB:          cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
 			resource.TypeArc:         arcText(l.Arc),
 			resource.TypeCalculation: calculationText(l.Calculation),
@@ -2586,6 +2636,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "status", Name: "owner"}:                                 keep,
 			{Table: "task", Name: "tares.channel"}:                           keep,
 			{Table: "retention_rule", Name: "target"}:                        keep,
+			{Table: "replication_rule", Name: "target"}:                      keep,
+			{Table: "replication_rule", Name: "except"}:                      keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
 			{Table: "calculation", Name: "primary"}:                          retarget,

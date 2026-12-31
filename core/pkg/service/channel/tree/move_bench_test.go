@@ -96,10 +96,16 @@ func openMoveBench(b *testing.B) moveBench {
 		b.Fatalf("failed to open the retention rules: %v", err)
 	}
 	services = append(services, rules)
+	copies, err := openReplication(ctx, db, m.channels)
+	if err != nil {
+		b.Fatalf("failed to open the replication rules: %v", err)
+	}
+	services = append(services, copies)
 	if m.svc, err = tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:     m.channels,
 		Group:       m.groups,
 		Retention:   rules,
+		Replication: copies,
 		RecordOf:    recordOf,
 		DB:          m.db,
 		TextHolders: map[resource.Type]tree.TextHolder{},

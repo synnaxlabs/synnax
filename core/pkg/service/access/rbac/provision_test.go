@@ -130,6 +130,8 @@ var _ = Describe("Provision", func() {
 			Entry("policy", resource.TypePolicy),
 			Entry("builtin", resource.TypeBuiltin),
 			Entry("link", resource.TypeCoreLink),
+			Entry("replication rule", resource.TypeReplicationRule),
+			Entry("replication destination", resource.TypeReplicationDestination),
 		)
 
 		DescribeTable("grants retrieve and update on racks, but not create or delete",

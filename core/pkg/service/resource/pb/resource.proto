@@ -73,6 +73,8 @@ enum Type {
   TYPE_RETENTION_RULE = 53;
   TYPE_CORE_LINK = 54;
   TYPE_TEXT_STYLE = 55;
+  TYPE_REPLICATION_RULE = 56;
+  TYPE_REPLICATION_DESTINATION = 57;
 }
 
 // ID is a unique identifier for a Resource. An example:

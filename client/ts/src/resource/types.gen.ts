@@ -67,6 +67,8 @@ export const TYPES = [
   "retention_rule",
   "core_link",
   "text_style",
+  "replication_rule",
+  "replication_destination",
 ] as const;
 const typeZSchema = z.enum(TYPES);
 type TypeZSchema = typeof typeZSchema;

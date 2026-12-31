@@ -112,6 +112,7 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
 		resource.TypeCommit, resource.TypeCoreLink, resource.TypeSiftEnvironment,
 		resource.TypeGitRemote, resource.TypeRetentionRule,
+		resource.TypeReplicationRule, resource.TypeReplicationDestination,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeScale,
 		resource.TypeTextStyle,

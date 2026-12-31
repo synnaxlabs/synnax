@@ -368,6 +368,7 @@ func (m *monitor) handleChange(
 			resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
 			resource.TypeCommit, resource.TypeCoreLink, resource.TypeSiftEnvironment,
 			resource.TypeGitRemote, resource.TypeRetentionRule,
+			resource.TypeReplicationRule, resource.TypeReplicationDestination,
 			resource.TypeEnumeration,
 			resource.TypeScale,
 			resource.TypeTextStyle,
