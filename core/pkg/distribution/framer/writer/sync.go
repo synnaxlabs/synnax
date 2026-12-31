@@ -135,9 +135,10 @@ func (s *session) maybeSync(ctx context.Context) error {
 }
 
 // syncCommit syncs an explicit commit as maybeSync does. When the commit must wait for
-// the sync, the sync runs beside the next requests, and synced receives its error.
+// the sync, the sync runs beside the next requests, and synced receives its error. A
+// writer that is sync gets each response in order, so its next requests wait.
 func (s *session) syncCommit(ctx context.Context) error {
-	if s.syncsLater() {
+	if s.sync || s.syncsLater() {
 		return s.maybeSync(ctx)
 	}
 	if err := s.syncer.takeErr(); err != nil {

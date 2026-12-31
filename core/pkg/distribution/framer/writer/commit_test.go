@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -152,8 +153,10 @@ var _ = Describe("Commit that waits for its sync", func() {
 			errSync := errors.New("the sync failed")
 			held, free := make(chan struct{}), make(chan struct{})
 			write(ctx, 10)
+			// The clock and the data each have a segment to sync.
+			enter := sync.OnceFunc(func() { close(held) })
 			disk.Add(segmentSync, func(*Call, func() error) error {
-				close(held)
+				enter()
 				<-free
 				return errSync
 			})
