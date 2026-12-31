@@ -759,6 +759,8 @@ integration:
   - .github/workflows/test.integration.worker.yaml
   - .github/workflows/test.integration.yaml
   - integration/**
+  # The Arc filter case reads the vectors of the Go and C++ specs.
+  - x/testdata/filter/**
 
 cpp_bench:
   - *driver
