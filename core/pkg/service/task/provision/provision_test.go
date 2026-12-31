@@ -250,6 +250,15 @@ func setDataType(ctx SpecContext, key channel.Key, dt telem.DataType) {
 	})).To(Succeed())
 }
 
+// hashOf returns the stored config hash of the task with the given key.
+func hashOf(ctx SpecContext, key task.Key) string {
+	GinkgoHelper()
+	var t task.Task
+	Expect(tasks.NewRetrieve().Where(task.MatchKeys(key)).Entry(&t).
+		Exec(ctx, db)).To(Succeed())
+	return t.ConfigHash
+}
+
 // keyAt returns the channel key at path of the config of t, with entries by key.
 func keyAt(t task.Task, entryKey string, path ...string) channel.Key {
 	GinkgoHelper()
@@ -563,10 +572,7 @@ var _ = Describe("Service", func() {
 			)))
 			Expect(keyAt(after, "a", "channel")).To(Equal(key))
 			Expect(retrieveChannel(ctx, key).DataType).To(Equal(telem.Float32T))
-			var stored task.Task
-			Expect(tasks.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&stored).
-				Exec(ctx, db)).To(Succeed())
-			Expect(after.ConfigHash).To(Equal(stored.ConfigHash))
+			Expect(after.ConfigHash).To(Equal(hashOf(ctx, t.Key)))
 		})
 
 		It("Should keep the data type of the channel of a digital input", func(
@@ -678,14 +684,6 @@ var _ = Describe("Service", func() {
 		})
 
 		Describe("A channel that changes after the deploy", func() {
-			hashOf := func(ctx SpecContext, key task.Key) string {
-				GinkgoHelper()
-				var t task.Task
-				Expect(tasks.NewRetrieve().Where(task.MatchKeys(key)).Entry(&t).
-					Exec(ctx, db)).To(Succeed())
-				return t.ConfigHash
-			}
-
 			DescribeTable(
 				"Should give the task another config hash for another data type",
 				func(ctx SpecContext, makeTask func(SpecContext, channel.Key) task.Task) {

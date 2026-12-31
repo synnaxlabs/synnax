@@ -15,6 +15,7 @@ import (
 	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -618,19 +619,16 @@ func (w Writer) hashConfig(
 	if err != nil || w.channels == nil {
 		return base, err
 	}
-	links, err := gorp.LinksOf(ctx, w.tx, gorp.Target{
-		Table: config.TableName(t.Type),
-		Key:   gorp.FormatKey(t.Key),
-	})
+	targets, err := w.usedBy(ctx, t)
 	if err != nil {
 		return "", err
 	}
 	used := make(set.Set[channel.Key])
-	for _, l := range links {
-		if l.Kind != gorp.Use || l.Target.Table != string(resource.TypeChannel) {
+	for _, target := range targets {
+		if target.Table != string(resource.TypeChannel) {
 			continue
 		}
-		key, err := channel.ParseKey(l.Target.Key)
+		key, err := channel.ParseKey(target.Key)
 		if err != nil {
 			return "", err
 		}
@@ -651,6 +649,20 @@ func (w Writer) hashConfig(
 	return h.Sum(), nil
 }
 
+// usedBy returns the records that the stored config of t uses.
+func (w Writer) usedBy(ctx context.Context, t Task) ([]gorp.Target, error) {
+	links, err := gorp.LinksOf(ctx, w.tx, gorp.Target{
+		Table: config.TableName(t.Type),
+		Key:   gorp.FormatKey(t.Key),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return lo.FilterMap(links, func(l gorp.Link, _ int) (gorp.Target, bool) {
+		return l.Target, l.Kind == gorp.Use
+	}), nil
+}
+
 func (w Writer) writeRow(ctx context.Context, row Task) error {
 	row.Config, row.Status = nil, nil
 	return w.table.NewCreate().Entry(&row).Exec(ctx, w.tx)
@@ -662,19 +674,13 @@ func (w Writer) place(ctx context.Context, t *Task) error {
 	if w.rackOf == nil {
 		return nil
 	}
-	links, err := gorp.LinksOf(ctx, w.tx, gorp.Target{
-		Table: config.TableName(t.Type),
-		Key:   gorp.FormatKey(t.Key),
-	})
+	targets, err := w.usedBy(ctx, *t)
 	if err != nil {
 		return err
 	}
 	racks := make(set.Set[rack.Key])
-	for _, l := range links {
-		if l.Kind != gorp.Use {
-			continue
-		}
-		r, ok, err := w.rackOf(ctx, w.tx, l.Target)
+	for _, target := range targets {
+		r, ok, err := w.rackOf(ctx, w.tx, target)
 		if err != nil {
 			return err
 		}
