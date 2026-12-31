@@ -33,16 +33,34 @@
 
 ## Tab widths
 
-- Panel tabs and component tabs share one rule, the `fixed` sizing of `Tabs.Selector`.
-  Each tab is 150 px wide, whatever its name, and a few tabs leave the strip partly
-  empty.
-- The tabs of a full strip shrink together to 120 px, then the strip scrolls. At 120 px,
-  a tab still shows its icon and the start of its name, also beside a "Draft" badge.
-- A click changes no width: not of a tab, and not of a name. So the selected tab has the
-  floor and the text weight of the others, and the close button lies over the icon.
-  Rejected: a wider floor or a bolder name for the selected tab.
-- Rejected: component tabs that fit their names. A long name in the selected tab pushed
-  the other tabs out of view.
+- Panel tabs and component tabs have different rules. A panel tab is a filled box in the
+  one strip of the window, so equal widths look tidy. A component tab has no box until
+  it is selected, and each pane has its own strip, so equal widths leave gaps beside
+  short names and cut long ones.
+- Each panel tab is 180 px wide, whatever its name. The tabs of a full strip shrink
+  together to 120 px, then the strip scrolls. At 120 px, a tab still shows its icon and
+  the start of its name.
+- A dashed border marks the tab of a draft panel at every width, selected or not. It
+  takes no room and keeps the panel's own icon. The dashes are gray step 9, because a
+  lighter gray has a contrast under 3:1 with the tab.
+- The "Draft" badge shows beside the name and says what the dashes mean. When a full
+  strip makes the tab narrower than about 146 px, the badge goes and the name takes its
+  room. A screen reader always gets "Draft" after the name.
+- The tooltip of a draft tab shows only what the tab hides. While the badge is hidden,
+  it shows "Draft", with the full name above it when the name is cut. While the badge
+  shows, it shows a cut name only, as on every other tab.
+- Rejected marks for a draft: a badge that stays, because at 120 px it cuts a name as
+  short as "Settings"; a tooltip alone, because nobody sees it at a glance; a pencil in
+  the place of the icon, because it hides the icon a person picked; an italic name,
+  because it is easy to miss; and a dot or a pencil after the name, because it cuts long
+  names, and a dot means a status.
+- Each component tab fits its name, from 100 to 200 px. A full strip cuts the longest
+  names first, down to 100 px, then the strip scrolls. Rejected: one width for every
+  component tab, and tabs that all shrink in proportion, which cuts short names too.
+- A click changes no width: not of a tab, and not of a name. The start of a rename
+  changes none either. So the selected tab has the limits and the text weight of the
+  others, and the close button lies over the icon. Rejected: a wider floor or a bolder
+  name for the selected tab.
 
 ## Window controls
 
@@ -80,9 +98,9 @@
 - The toolbar is one list in three groups: Running, Favorites, and Recent. Never call
   the middle group "Pinned". Each heading has an icon: the in-progress stage icon in
   amber, a filled star in goldenrod, and the completed stage icon in blue.
-- The heading icon sits over the item carets, and the title over the color marks.
-  Collapsed headings are 3 px apart, and the first is 6 px below the header. A collapsed
-  group stays collapsed across sessions.
+- The heading caret sits over the item carets, the icon over the color marks, and the
+  title over the names. Collapsed headings are 3 px apart, and the first is 6 px below
+  the header. A collapsed group stays collapsed across sessions.
 - A line is the caret, the color mark, the name, the muted parent, the time, then Stop
   or the star. The time is the elapsed time in Running, the start in Favorites, and
   "ago" in Recent. The caret's hover box never touches the color mark.
@@ -127,6 +145,28 @@
   this toolbar.
 - "By kind" sections (schematics, plots, logs) were rejected: the user's folders order
   the list.
+
+## Channels toolbar
+
+- The open project's channel folders and channels fill the toolbar, with no heading. One
+  section, "Global", is docked at the bottom and holds the channels in no project. No
+  other project's channels show.
+- "Global" starts closed. The Console remembers whether it is open. Open, it takes 40%
+  of the toolbar's height, and each part scrolls on its own. No divider goes above it.
+- A drag of a top-level channel or folder from one part to the other moves it between
+  the project and Global. A closed "Global" opens after the drag rests on it for 0.5 s.
+- The menu has the same moves: "Move to Global", and "Move to <project>" for the open
+  project. The items show only when each selected item sits at the top level, or in a
+  selected folder that takes it along.
+- A move goes through the change dialog (`confirms.md`). One that breaks a link does not
+  happen, and the dialog says "A global record can use only global records." or "A
+  project cannot use another project's records."
+- A channel or folder that a user creates with no folder picked goes at the top of the
+  open project. One created in a folder goes in the folder's tier. A task's channels
+  stay global.
+- The search covers the open project and Global. While it is open, the results fill the
+  toolbar and the section hides.
+- One tree with a project folder and a Global folder at its top was rejected.
 
 ## Search palette
 
@@ -184,3 +224,28 @@
   palette narrower than 140rem puts the pane under the list, 265 px tall, with the
   reading of a channel on its left half and the facts on its right. A short window takes
   results away, never the actions.
+
+## Shortcuts dialog
+
+- The dialog lists the keys that work now, in columns, grouped by what the commands are
+  for. What a person does in this view comes first (Arrange, Order, Selection, Edit,
+  View, Mouse), then what works in every view (Tabs, General, Toolbars). In this order
+  the columns end near the same line. A command names its group (`job`). Rejected:
+  groups by view, a card for each group, and a panel at the side.
+- Each key shows in the chip of a tooltip or a button (`buttons.md`).
+- It has one column for few keys and up to three for many, and it is as wide as its
+  columns.
+- The search field and "Edit shortcuts" share a line of their own under the title, since
+  the dialog can be too narrow for one line with the title. The field is the standard
+  outlined one, in Settings too.
+- A search fades what does not match and moves nothing, so a person learns where each
+  key is. In a short window, it scrolls to the first match. It matches the start of each
+  word, so "cut" finds Cut and not every name with "shortcuts".
+- A search that finds no key that works now lists the matches that work elsewhere, each
+  under what to do to use it: "Edit a schematic and click its canvas to use:". Each
+  command holds that text (`requires`), so change it when the condition of the keys
+  changes. The text names a click ("Click a log", never "Open a log"), since only the
+  focused tab takes keys and an open log can sit beside it. A key that works in every
+  view has no such text, so when another command has it here, the heading names that
+  command: "Align left uses these keys here:". Rejected: a heading or a note that says
+  "not available", since it gives no reason, and a link to Settings.

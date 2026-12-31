@@ -157,7 +157,7 @@ const Frame = ({
         received={received}
         unmatched={unmatched}
         unreadable={unreadable}
-        deleted={deleted}
+        deleted={deleted ? [channel] : []}
         side={isCovered ? "right" : "left"}
       />
       {children}

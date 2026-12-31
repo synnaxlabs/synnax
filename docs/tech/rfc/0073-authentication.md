@@ -174,6 +174,19 @@ the Core holds. There are no rules for its characters and no forced change, as
 [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html) says. An older
 password that breaks these rules still logs in.
 
+**Failed logins.** The Core checks every password proof and slows down the answer to a
+wrong one. It counts failures by username, and by address (an IPv4 address or an IPv6
+`/64` network). After 3 failures of a username or 20 of an address, the next answers
+wait 1, 2, and then 4 seconds. A correct password clears the count of its username. The
+count is the same for a username that does not exist.
+
+Each check first takes a place: one of 4 for its username and address, and one of 16 for
+its address. A wrong password keeps its places until its delay ends, also when the
+client drops the request, so a client gains nothing when it does not wait. A correct one
+frees them at once. A check that finds no free place waits up to 1.5 seconds, and then
+runs without one, so nobody can lock a person out. API keys, session tokens, and
+provider logins use no places and have no delay.
+
 **API keys.** A key is `syk_`, the record key, and 32 random bytes. The Core finds the
 record by its key and compares the hash. The key is shown once and acts as its subject
 with no permissions of its own. A subject creates its own keys. A key for a rack takes
@@ -220,16 +233,17 @@ reassigned, and `name` fills a new user's `name`. After the login, the Core also
 the account's picture (RFC 0136 §3.4). It holds the access token in memory for that
 copy, and stores no provider token.
 
-1. The first login creates a user with the built-in Viewer role, so everyone in the
-   provider's directory can read the Core's data. A provider setting turns this off.
+1. The first login of an account creates no user. A provider setting turns user creation
+   on, with the built-in Viewer role, so everyone in the provider's directory can then
+   read the Core's data.
 2. The Core never links a provider account to an existing user because an email or name
    matches. Grafana
    [warns against it](https://grafana.com/docs/grafana/latest/setup-grafana/configure-security/configure-authentication/),
    and it caused an
    [account takeover](https://grafana.com/blog/2023/06/22/grafana-security-release-for-cve-2023-3128/)
    there.
-3. A logged-in user links their own provider account. With rule 1 off, this is the only
-   way in.
+3. A logged-in user links their own provider account. With user creation off, only this
+   or an invite lets an account in.
 
 ### 4.3 The interface
 
@@ -315,6 +329,26 @@ The timeout measures the client, not the person. An open Console holds streams, 
 never times out. When a client is gone and comes back, a Driver or script logs in again
 with its key, and a Console user logs in by hand. Revocations and new sessions reach
 other nodes when Aspen replicates them.
+
+The Core tells a client when a person ended its session, because that end needs a
+different answer. A client logs in again after an idle timeout. After a revocation, only
+a person can log in again with a password, or the revocation would undo itself. An API
+key logs in again after both, because it works until someone deletes it: to stop a rack
+or a script, delete its key.
+
+A revocation deletes the session and writes an ended session: its key, the hash of its
+token, the reason (`revoked` or `password_changed`), and the time. A request with the
+old token gets `sy.auth.invalid_token.session_revoked` or
+`sy.auth.invalid_token.password_changed`. An older client reads both as
+`sy.auth.invalid_token`, and logs in again as before. The sweep deletes an ended session
+after one idle timeout. A client that was away for longer gets a plain
+`sy.auth.invalid_token`, and logs in again if its credentials still work.
+
+Every other end writes no ended session, so the old token gets a plain
+`sy.auth.invalid_token`. These are a logout, the session that a caller replaces when it
+sets its own password, an expired key, a method that `auth-methods` no longer accepts,
+and the delete of a user or a rack. The client asked for the first two, and a new login
+with the same credential fails after the others.
 
 A session has no absolute lifetime of its own. So it can live forever, a stolen token
 works while someone uses it, a person disabled at the provider keeps access until their
@@ -450,8 +484,8 @@ Both make the same login call on the first request:
 The response holds the token and the subject. A client exposes the subject, and a user
 record only when the subject is a user.
 
-- **Client libraries** hold the proof in memory, log in again when a session ends, and
-  delete their session when the client closes.
+- **Client libraries** hold the proof in memory, log in again when a session ends as
+  §4.4 allows, and delete their session when the client closes.
 - **The desktop Console** keeps the token in the keychain and sends it in the
   `Authorization` header.
 - **The browser Console** never sees the token. The Core sets it in a cookie that
@@ -546,8 +580,10 @@ The config file the Core writes for the embedded Driver changes the same way.
 - The audit log.
 - Authentication between Core nodes.
 - Smart cards without a provider, SAML, and LDAP.
-- Second factors.
-- A limit on failed logins.
+- Second factors. One-time codes can be phished, and passkeys do not work on a Core
+  reached by IP address or with an untrusted certificate. A site with strict rules
+  requires the factor at its OpenID Connect provider and leaves `password` out of
+  `auth-methods` (§4.6). API keys, those of users included, have no second factor.
 - A Console screen lock after a person is inactive.
 - FIPS mode beyond password hashing, which RFC 0133 covers.
 

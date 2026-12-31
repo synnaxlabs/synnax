@@ -60,6 +60,7 @@ var _ = Describe("Provider pictures", func() {
 			NewUserRole: viewer.Key,
 			Providers: []oidc.Provider{{
 				Name: "idp", Issuer: idp.Issuer(), ClientID: testutil.ClientID,
+				UserCreationEnabled: true,
 			}},
 			CopyPicture: svc.CopyPicture,
 		}))

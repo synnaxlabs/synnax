@@ -12,6 +12,7 @@ import {
   type channel,
   DataType,
   type group,
+  type project,
   query,
   type Synnax,
 } from "@synnaxlabs/client";
@@ -38,7 +39,14 @@ import {
   pressEscape,
   renderModalOpener,
 } from "@/platform/modals/testutil";
-import { CaptureStatuses, getInputItem, MONACO_TIMEOUT } from "@/testutil";
+import { createActiveState } from "@/platform/project/testutil";
+import {
+  CaptureStatuses,
+  getBySelector,
+  getInputItem,
+  MONACO_TIMEOUT,
+  setViewport,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -56,15 +64,18 @@ interface OpenModalOptions {
   analytics?: Analytics.Sink;
   /** Receives the status notifications on each change. */
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
+  /** The open project, or none when absent. */
+  open?: project.Project;
 }
 
 const openModal = async (
   params?: Channel.CalculatedModalParams,
-  { analytics, onStatuses }: OpenModalOptions = {},
+  { analytics, onStatuses, open }: OpenModalOptions = {},
 ): Promise<ModalOpenerHandle<void>> => {
   const handle = await renderModalOpener(Channel.useCalculatedModal, [params ?? {}], {
     client,
     analytics,
+    preloadedState: open == null ? undefined : { project: createActiveState(open) },
     extra:
       onStatuses == null ? undefined : createElement(CaptureStatuses, { onStatuses }),
   });
@@ -178,6 +189,18 @@ const openRename = async (expression = "return 2"): Promise<Rename> => {
 };
 
 describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
+  it.each([
+    [1280, 800],
+    [900, 700],
+    [480, 800],
+  ])("should show every field with no scroll at %i x %i", async (width, height) => {
+    await setViewport(width, height);
+    await openModal();
+    const body = getBySelector(document, ".lyra-modal__body");
+    expect(body.scrollHeight).toBe(body.clientHeight);
+    expect(body.scrollWidth).toBe(body.clientWidth);
+  });
+
   describe("operation selection", () => {
     it("should hide the window and reset-channel fields for the none operation", async () => {
       await openModal();
@@ -501,6 +524,46 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect((await client.channels.retrieve(ch.key)).name).toBe(next);
       expect(await expressionOf(client, ch.key)).toBe("return 2 + 1");
+    });
+  });
+
+  describe("projects", () => {
+    const createOpen = async (): Promise<project.Project> =>
+      await client.projects.create({ name: uniqueName("open") });
+
+    const create = async (name: string): Promise<channel.Channel> => {
+      typeName(name);
+      await typeExpression("return 1");
+      await pressCreate();
+      return await waitFor(async () => {
+        const [ch] = await client.channels.retrieve({ where: { name: { eq: name } } });
+        if (ch == null) throw new Error("the channel does not exist yet");
+        return ch;
+      });
+    };
+
+    it("should open the expression at the open project and create the channel at the top of it", async () => {
+      const open = await createOpen();
+      await openModal({}, { open });
+      await waitFor(() =>
+        expect(getExpressionEditorURI()).toMatch(
+          new RegExp(`^arc://block/project:${open.key}/[^/#]+#`),
+        ),
+      );
+      const ch = await create(uniqueName("calc_open"));
+      expect(ch.project).toBe(open.key);
+      expect(ch.group).toBeUndefined();
+    });
+
+    it("should create a Global channel in a Global folder while a project is open", async () => {
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      await openModal({ group: folder.key }, { open: await createOpen() });
+      const ch = await create(uniqueName("calc_global"));
+      expect(ch.group).toBe(folder.key);
+      expect(ch.project).toBeUndefined();
     });
   });
 

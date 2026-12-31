@@ -39,6 +39,7 @@ import {
   SELECT_VARIANT_COMMAND,
 } from "@/table/commands";
 import { CopyReads } from "@/table/CopyReads";
+import { useRedo, useUndo } from "@/table/dispatch";
 import { SCROLL_CLASS } from "@/table/drag";
 import { useDrawn } from "@/table/drawn";
 import { Drop } from "@/table/drop";
@@ -59,16 +60,14 @@ import {
   useGridlines,
   useKept,
   useRead,
-  useRedo,
   useRows,
-  useUndo,
 } from "@/table/queries";
 import { useResize } from "@/table/resize";
 import { Row } from "@/table/Row";
 import { cellAt, useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
 import { type Sized, type Sizes, totalOf } from "@/table/sizing";
-import { useShown, useSurface, type UseSurfaceProps } from "@/table/surface";
+import { useSurface, type UseSurfaceProps, useSyncShown } from "@/table/surface";
 import { useTexts } from "@/table/texts";
 import { Watch } from "@/table/Watch";
 import { isWhole, type Lane, useLanes } from "@/table/window";
@@ -141,6 +140,12 @@ const EditTextHandler = ({
 }: EditTextHandlerProps): ReactElement | null => {
   if (!useCanEditText(selected)) return null;
   return <Shortcut.Handler command={EDIT_TEXT_COMMAND} onRun={onRun} />;
+};
+
+const presentIn = (rows: RowLayout[], keys: string[]): string[] => {
+  if (keys.length === 0) return keys;
+  const present = new Set(rows.flatMap(({ cells }) => cells));
+  return keys.filter((key) => present.has(key));
 };
 
 export interface TableProps
@@ -246,8 +251,7 @@ export const Table = ({
   const frozen = Frozen.use({ sizes, count: frozenCount, view, inset });
   // The caller can still hold cells that are gone. An undo brings them back selected,
   // unless the person clears the selection first.
-  const present = new Set(rows.flatMap(({ cells }) => cells));
-  const selected = given.filter((key) => present.has(key));
+  const selected = presentIn(rows, given);
   const { touched, whole } = coverageOf(rows, selected);
 
   const tableElRef = useRef<HTMLTableElement>(null);
@@ -387,7 +391,7 @@ export const Table = ({
     tops,
     kept,
   });
-  useShown({ send, hidden, frozen: drawn.frozen.size });
+  useSyncShown({ send, hidden, frozen: drawn.frozen.size });
   const previewAt = { offset, inset, frozen, scroll };
   // Not a transform, which a sticky element does not count.
   const frameStyle = { marginLeft: offset.x, marginTop: offset.y };

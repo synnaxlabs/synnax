@@ -36,7 +36,7 @@ const Group = memo(
       stale,
       unmatched: kind === "name" && !loading && received && unmatched,
       unreadable,
-      deleted,
+      deleted: deleted ? [channel] : [],
     });
     return null;
   },
