@@ -215,6 +215,25 @@ class TestChecker:
         assert checker.state.clock_skew_exceeded is True
         checker.stop()
 
+    def test_warns_once_for_each_excessive_skew(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Should warn when the skew becomes excessive, not on each check, and again
+        after the clocks were in sync."""
+        client = _StalledClient(skew=TimeSpan.HOUR)
+        checker = _skew_checker(client)
+        checker.check()
+        checker.check()
+        assert len(caplog.messages) == 1
+        client.skew = TimeSpan.ZERO
+        checker.check()
+        assert len(caplog.messages) == 1
+        client.skew = TimeSpan.HOUR
+        checker.check()
+        checker.stop()
+        assert len(caplog.messages) == 2
+        assert all("excessive clock skew" in m for m in caplog.messages)
+
     def test_concurrent_checks_measure_their_own_skew(self) -> None:
         """Should measure the skew of each check from its own start when two checks
         run at once. The threshold is above the delay, so each check stores its own

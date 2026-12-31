@@ -206,6 +206,8 @@ class Checker:
         self._on_change_handlers: list[Callable[[State], None]] = []
         self._stop_event = threading.Event()
         self._version_warned = False
+        # Whether the last warning about clock skew still holds.
+        self._skew_warned = False
         self._now = now
         # Scoped to the caller's thread, so checks that run at once keep their own.
         self._skew_calc: ContextVar[ClockSkewCalculator | None] = ContextVar(
@@ -268,7 +270,7 @@ class Checker:
                 ):
                     self._state.clock_skew = skew_calc.skew
                     self._state.clock_skew_exceeded = exceeded
-                if exceeded:
+                if exceeded and not self._skew_warned:
                     direction = "ahead of" if skew > 0 else "behind"
                     _logger.warning(
                         "Measured excessive clock skew between this host and "
@@ -277,6 +279,7 @@ class Checker:
                         direction,
                         abs(skew_calc.skew),
                     )
+                self._skew_warned = self._state.clock_skew_exceeded
                 node_version = res.node_version
                 if not node_version:
                     self._state.client_server_compatible = False

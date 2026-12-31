@@ -241,8 +241,13 @@ class Streamer:
         return self
 
     def __next__(self) -> Frame:
-        """Reads the next frame of telemetry from the streamer."""
-        return self.read()
+        """Reads the next frame of telemetry from the streamer. The loop ends when the
+        stream closes, and raises any other error.
+        """
+        try:
+            return self.read()
+        except EOF:
+            raise StopIteration from None
 
     def __exit__(self, *_: object) -> None:
         self.close()
