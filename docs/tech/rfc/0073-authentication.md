@@ -358,6 +358,11 @@ sets its own password, an expired key, a method that `auth-methods` no longer ac
 the disable of a user, and the delete of a user or a rack. The client asked for the
 first two, and a new login with the same credential fails after the others.
 
+An idle timeout writes none either. The first request after it gets
+`sy.auth.expired_token` and deletes the session, and each later one gets a plain
+`sy.auth.invalid_token`. When the sweep deletes the idle session first, every request
+gets the plain error.
+
 A session has no absolute lifetime of its own. So it can live forever, a stolen token
 works while someone uses it, a person disabled at the provider keeps access until their
 session is revoked or goes idle, and the
