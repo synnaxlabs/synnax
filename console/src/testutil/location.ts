@@ -9,6 +9,27 @@
 
 import { type Mock, onTestFinished, vi } from "vitest";
 
+// jsdom's location is not assignable, so a test replaces the whole object.
+const pinLocation = (value: Partial<Location>): void => {
+  const original = window.location;
+  Object.defineProperty(window, "location", { configurable: true, value });
+  onTestFinished(() => {
+    Object.defineProperty(window, "location", { configurable: true, value: original });
+  });
+};
+
+/**
+ * pinLocationReload replaces window.location.reload for the duration of the calling
+ * test. The original location is restored automatically when the test finishes.
+ * @returns the spy that takes the place of window.location.reload.
+ */
+export const pinLocationReload = (): Mock<() => void> => {
+  const reload = vi.fn<() => void>();
+  const { origin, href, search } = window.location;
+  pinLocation({ origin, href, search, reload });
+  return reload;
+};
+
 /**
  * pinLocationOrigin pins window.location.origin and search for the duration of the
  * calling test. jsdom's location is not assignable, so code that branches on the page
@@ -18,16 +39,6 @@ import { type Mock, onTestFinished, vi } from "vitest";
  */
 export const pinLocationOrigin = (origin: string, search: string = ""): Mock => {
   const assign = vi.fn();
-  const original = window.location;
-  Object.defineProperty(window, "location", {
-    configurable: true,
-    value: { origin, search, assign },
-  });
-  onTestFinished(() => {
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      value: original,
-    });
-  });
+  pinLocation({ origin, search, assign });
   return assign;
 };
