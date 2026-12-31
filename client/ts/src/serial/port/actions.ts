@@ -7,18 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
 import { rack } from "@/rack";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/serial/port/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/serial/port/actions.gen";
 import { lineZ, type Port } from "@/serial/port/types.gen";
 
 const documentZ = z.object({
@@ -30,12 +24,9 @@ const documentZ = z.object({
   project: zod.nullToUndefined(z.string()),
 });
 
-const applyPath = (state: Draft<Port>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { port }) => actions.replace(state, port),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

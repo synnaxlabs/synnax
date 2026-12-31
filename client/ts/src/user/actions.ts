@@ -7,17 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
-import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/user/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/user/actions.gen";
 import type { User } from "@/user/types.gen";
 
 // Only the Core sets root_user.
@@ -27,12 +20,9 @@ const documentZ = z.object({
   rootUser: z.boolean(),
 });
 
-const applyPath = (state: Draft<User>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { user }) => actions.replace(state, user),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**
