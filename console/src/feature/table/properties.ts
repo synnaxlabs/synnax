@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax, Table } from "@synnaxlabs/pluto";
 
 import { Category } from "@/feature/table/category";
@@ -88,6 +89,45 @@ export const useClipboard = (): Clipboard => {
   const setChanged = Table.useSetChanged();
   const sessionDispatch = Session.useDispatch();
   const getCopied = Session.Table.useGetCopied();
+  const handleError = Status.useErrorHandler();
+  const pasteBlock = (
+    block: Block,
+    cellKeys: string[],
+    categories: Category.Key[],
+  ): void => {
+    const current = getCurrent();
+    if (current == null) return;
+    const { rows } = current;
+    const sources = assign(block, Table.layoutOf(current), cellKeys);
+    const shown = new Map(sources);
+    const merges = Table.Merge.mergesOf(current);
+    for (const key of sources.keys())
+      if (Table.Merge.isCovered(merges, key)) shown.delete(key);
+    const actions = setChanged(
+      rows.flatMap(({ cells }) =>
+        cells.flatMap(({ key, config: base }) => {
+          const source = shown.get(key);
+          if (source == null) return [];
+          const next = Category.paste(source.config, base, categories);
+          return [{ key, base, next }];
+        }),
+      ),
+    );
+    if (categories.includes("style")) {
+      rows.forEach((row) =>
+        row.cells.forEach((cell) => {
+          const source = shown.get(cell.key);
+          if (source == null) return;
+          const aligns = isAlignable(source.config) && isAlignable(cell.config);
+          const look = aligns ? source : { ...source, align: cell.align };
+          actions.push(...Table.setCellLook(row.key, cell, look));
+        }),
+      );
+      const borders = new Map([...sources].map(([k, c]) => [k, c.borders]));
+      actions.push(...Table.Borders.replace(rows, merges, borders));
+    }
+    if (actions.length > 0) dispatch(actions);
+  };
   return {
     copy: (cellKeys) => {
       const current = getCurrent();
@@ -114,39 +154,13 @@ export const useClipboard = (): Clipboard => {
     },
     paste: (cellKeys, categories) => {
       const copied = getCopied();
-      const current = getCurrent();
-      if (client == null || copied == null || current == null) return;
-      const { rows, project } = current;
-      const block = client.references.fit(copied.cells, project, copied.inlines);
-      const sources = assign(block, Table.layoutOf(current), cellKeys);
-      const shown = new Map(sources);
-      const merges = Table.Merge.mergesOf(current);
-      for (const key of sources.keys())
-        if (Table.Merge.isCovered(merges, key)) shown.delete(key);
-      const actions = setChanged(
-        rows.flatMap(({ cells }) =>
-          cells.flatMap(({ key, config: base }) => {
-            const source = shown.get(key);
-            if (source == null) return [];
-            const next = Category.paste(source.config, base, categories);
-            return [{ key, base, next }];
-          }),
-        ),
-      );
-      if (categories.includes("style")) {
-        rows.forEach((row) =>
-          row.cells.forEach((cell) => {
-            const source = shown.get(cell.key);
-            if (source == null) return;
-            const aligns = isAlignable(source.config) && isAlignable(cell.config);
-            const look = aligns ? source : { ...source, align: cell.align };
-            actions.push(...Table.setCellLook(row.key, cell, look));
-          }),
-        );
-        const borders = new Map([...sources].map(([k, c]) => [k, c.borders]));
-        actions.push(...Table.Borders.replace(rows, merges, borders));
-      }
-      if (actions.length > 0) dispatch(actions);
+      const project = getCurrent()?.project;
+      if (client == null || copied == null) return;
+      handleError(async () => {
+        const { cells, inlines } = copied;
+        const block = await client.references.fit(cells, project, inlines);
+        pasteBlock(block, cellKeys, categories);
+      }, "Failed to paste properties");
     },
   };
 };

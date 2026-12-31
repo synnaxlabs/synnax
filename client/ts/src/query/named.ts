@@ -31,18 +31,22 @@ export type Inlines = Record<string, record.Unknown>;
 
 /** Carries the named references in a value from one document to another. */
 export interface References {
-  /** @returns what replaces each named reference in value, for a copy to carry. */
+  /**
+   * @returns what replaces each named reference in value, for a copy to carry. Leaves
+   * out the records that this client does not hold.
+   */
   inlinesIn: (value: unknown) => Inlines;
   /**
    * Returns value as a document of the project can hold it. A reference that the
    * document cannot hold, as to a deleted record or to one of another project or Core,
-   * becomes the last value of the record. It goes when no value is known.
+   * becomes the last value of the record. It goes when no value is known. Asks the Core
+   * for the records that this client does not hold.
    * @param project - The project of the document, or undefined when it has none.
-   * @param inlines - What the copy carries, for records that this client never held.
+   * @param inlines - What the copy carries, for records that the Core does not give.
    * See {@link References.inlinesIn}.
    * @returns value itself when the document can hold all of it, and a copy otherwise.
    */
-  fit: <T>(value: T, project?: string, inlines?: Inlines) => T;
+  fit: <T>(value: T, project?: string, inlines?: Inlines) => Promise<T>;
 }
 
 /**

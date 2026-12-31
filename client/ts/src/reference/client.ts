@@ -129,8 +129,8 @@ export class Client implements query.References {
     return this.params.named.inlinesIn(value);
   }
 
-  fit<T>(value: T, project?: string, inlines?: query.Inlines): T {
-    return this.params.named.fit(value, project, inlines);
+  async fit<T>(value: T, project?: string, inlines?: query.Inlines): Promise<T> {
+    return await this.params.named.fit(value, project, inlines);
   }
 
   /**
@@ -165,7 +165,7 @@ export class Client implements query.References {
   async paste<T>(params: PasteParams<T>): Promise<Pasted<T>> {
     const { schema, project, carried } = params;
     const { inlines, names = {} } = carried;
-    const value = schema.parse(this.fit(params.value, project, inlines));
+    const value = schema.parse(await this.fit(params.value, project, inlines));
     const sameCluster =
       carried.clusterKey === this.clusterKey && carried.clusterKey !== "";
     const refused: Links = new Map();

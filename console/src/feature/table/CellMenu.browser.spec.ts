@@ -731,10 +731,6 @@ describe("Table cell menu", () => {
       const config = table.cellConfigZ.parse({ variant: "text", textStyle });
       const other = createTestClient();
       const menu = await renderMenu(["d"], createGrid(), { as: other });
-      // The window loads the styles after it draws, and pastes the value until then.
-      await waitFor(() =>
-        expect(other.references.inlinesIn(textStyle)).toHaveProperty(key),
-      );
       act(() => {
         menu.store.dispatch(
           Session.Table.copyProperties({

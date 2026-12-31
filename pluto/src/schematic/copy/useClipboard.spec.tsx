@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type project, schematic, text } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { project, schematic, type Synnax as Client, text } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Status } from "@synnaxlabs/lyra/status";
 import { DataType, uuid, xy } from "@synnaxlabs/x";
@@ -99,14 +102,16 @@ const scoped = (Wrapper: FC<PropsWithChildren>, key: string): FC<PropsWithChildr
 
 interface RenderParams extends Partial<Omit<Copy.UseClipboardParams, "selected">> {
   selected: string[];
+  /** Defaults to a client that can do everything. */
+  as?: Client;
 }
 
 // Loads the schematic and renders its clipboard with its nodes and edges.
 const renderClipboard = async (
   schem: schematic.Schematic,
-  { selected, ...rest }: RenderParams,
+  { selected, as = client, ...rest }: RenderParams,
 ) => {
-  const Wrapper = await createAsyncSynnaxWrapper({ client });
+  const Wrapper = await createAsyncSynnaxWrapper({ client: as });
   await loadSchematic(Wrapper, schem.key);
   const params: Copy.UseClipboardParams = {
     selected: { current: selected },
@@ -458,6 +463,43 @@ describe("useClipboard", () => {
     expect(result.current.notifications.statuses).toMatchObject([
       { variant: "warning", message: "Pasted without 1 channel" },
     ]);
+  });
+
+  it("names a record that the user cannot read when the Core refuses it", async () => {
+    const { key } = await client.projects.create({ name: `project_${uuid.create()}` });
+    const channel = await client.channels.create({
+      name: `channel_${uuid.create().replaceAll("-", "_")}`,
+      dataType: DataType.UINT8,
+      virtual: true,
+      project: key,
+    });
+    const editor = await createTestClientWithPolicy(client, {
+      name: "test",
+      objects: [schematic.resourceID(""), project.resourceID("")],
+      actions: ["retrieve", "create", "update"],
+    });
+    const config = { variant: "button", commandChannel: channel.key } as const;
+    const nodes = [{ key: "n1", position: xy.ZERO, config }];
+    const source = await createSchematic({ nodes, edges: [] }, key);
+    const copied = await renderClipboard(source, { selected: ["n1"], as: editor });
+    const data = createDataTransfer();
+    act(() => copied.current.clipboard.onCopy(createClipboardEvent(data), xy.ZERO));
+    const schem = await createSchematic({ nodes: [], edges: [] }, key);
+    const result = await renderClipboard(schem, { selected: [], as: editor });
+    const event = createClipboardEvent(data);
+    await act(async () => result.current.clipboard.onPaste(event, xy.ZERO));
+    await waitFor(() =>
+      expect(result.current.notifications.statuses).toMatchObject([
+        {
+          variant: "error",
+          message: "Failed to apply changes",
+          description: expect.stringContaining(
+            `cannot retrieve channel:${channel.key}`,
+          ),
+        },
+      ]),
+    );
+    expect((await client.schematics.retrieve(schem.key)).nodes).toEqual([]);
   });
 
   it("does not warn of the channel of a line that it leaves behind", async () => {

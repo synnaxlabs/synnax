@@ -28,6 +28,7 @@ import { isOffline } from "@/query/offline";
 import { space } from "@/query/space";
 import { createStreamer, type Listener, type Streamer } from "@/query/streamer";
 import {
+  fetchSurvivors,
   isChange,
   type Keyed,
   type ListenerSpec,
@@ -135,6 +136,14 @@ interface HeldInline extends Inline {
   live: boolean;
 }
 
+/** A table whose records a document can refer to. */
+interface InlineSource {
+  held: (key: record.Key) => HeldInline | undefined;
+  /** Fetches the records that the table does not hold, except any that the caller
+   *  cannot read. */
+  load: (keys: record.Key[]) => Promise<void>;
+}
+
 /**
  * The client's local mirror of cluster state: keyed tables, the change-stream loop,
  * connection epochs, and reconciliation. Holds zero domain knowledge — domain clients
@@ -147,8 +156,7 @@ interface HeldInline extends Inline {
 export class Cache implements References {
   private readonly tables: RegisteredTable[] = [];
   private readonly reactions: Listener[] = [];
-  /** By table that inlines, returns what replaces a reference to a record. */
-  private readonly inlines: Array<(key: record.Key) => HeldInline | undefined> = [];
+  private readonly inlineSources: InlineSource[] = [];
   private readonly spaces: SpaceLifecycle[] = [];
   private readonly detachers: destructor.Destructor[] = [];
   private readonly epochObserver = new observe.Observer<number>();
@@ -202,10 +210,19 @@ export class Cache implements References {
     const table = new Table<Key, Value>({ ...params, name, onError: this.onError });
     this.register(table);
     if (inline != null)
-      this.inlines.push((key) => {
-        const live = table.get(key as Key);
-        const value = live ?? table.getTombstone(key as Key)?.corpse;
-        return value == null ? undefined : { ...inline(value), live: live != null };
+      this.inlineSources.push({
+        held: (key) => {
+          const live = table.get(key as Key);
+          const value = live ?? table.getTombstone(key as Key)?.corpse;
+          return value == null ? undefined : { ...inline(value), live: live != null };
+        },
+        load: async (keys) => {
+          // The table holds what it retrieves.
+          await fetchSurvivors(async (some) => {
+            await table.retrieve(some);
+            return [];
+          }, keys as Key[]);
+        },
       });
     this.tables.push({
       name,
@@ -271,7 +288,14 @@ export class Cache implements References {
     return inlines;
   }
 
-  fit<T>(value: T, project?: string, inlines: Inlines = {}): T {
+  async fit<T>(value: T, project?: string, inlines: Inlines = {}): Promise<T> {
+    const missing = new Set<string>();
+    mapNamed(value, (ref) => {
+      if (this.inlineOf(ref.key) == null) missing.add(ref.key);
+      return ref;
+    });
+    if (missing.size > 0)
+      await Promise.all(this.inlineSources.map(({ load }) => load([...missing])));
     return mapNamed(value, (ref) => {
       const held = this.inlineOf(ref.key);
       if (held == null) return inlines[ref.key];
@@ -281,8 +305,8 @@ export class Cache implements References {
   }
 
   private inlineOf(key: record.Key): HeldInline | undefined {
-    for (const inline of this.inlines) {
-      const held = inline(key);
+    for (const source of this.inlineSources) {
+      const held = source.held(key);
       if (held != null) return held;
     }
     return undefined;

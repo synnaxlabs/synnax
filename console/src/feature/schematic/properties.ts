@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { query, schematic } from "@synnaxlabs/client";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Schematic, Synnax } from "@synnaxlabs/pluto";
 
 import { Category } from "@/feature/schematic/category";
@@ -53,6 +54,7 @@ export const useClipboard = (): Clipboard => {
   const edit = Schematic.useEdit();
   const sessionDispatch = Session.useDispatch();
   const getCopied = Session.Schematic.useGetCopied();
+  const handleError = Status.useErrorHandler();
   const fitted = Schematic.Node.Coil.useFitted();
   const targetsIn = (s: schematic.Schematic, keys: string[]): Map<string, Config> => {
     const selected = new Set(keys);
@@ -69,6 +71,7 @@ export const useClipboard = (): Clipboard => {
     },
     paste: (keys, categories) => {
       const copied = getCopied();
+      const project = read()?.project;
       if (client == null || copied == null) return;
       const lookup: Category.Lookup = {
         dataTypeOf: (key) => {
@@ -80,17 +83,19 @@ export const useClipboard = (): Clipboard => {
           return query.isLive(symbol) ? symbol.data : undefined;
         },
       };
-      edit((s) => {
+      handleError(async () => {
         const { config, inlines } = copied;
-        const source = client.references.fit(config, s.project, inlines);
-        return [...targetsIn(s, keys)].flatMap(([key, base]) =>
-          schematic.setChanged({
-            key,
-            base,
-            next: Category.paste(source, base, categories, fitted.has(key), lookup),
-          }),
+        const source = await client.references.fit(config, project, inlines);
+        edit((s) =>
+          [...targetsIn(s, keys)].flatMap(([key, base]) =>
+            schematic.setChanged({
+              key,
+              base,
+              next: Category.paste(source, base, categories, fitted.has(key), lookup),
+            }),
+          ),
         );
-      });
+      }, "Failed to paste properties");
     },
   };
 };

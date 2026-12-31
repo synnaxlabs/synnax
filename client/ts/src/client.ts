@@ -476,8 +476,7 @@ export default class Synnax extends framer.Client {
   readonly batch: batch.Client;
   readonly imex: imex.Client;
   /**
-   * Carries the items of a document into another one, of any project and Core. A copy
-   * knows only the records that this client holds, so load them before a call.
+   * Carries the items of a document into another one, of any project and Core.
    * @internal
    */
   readonly references: reference.Client;
