@@ -262,8 +262,7 @@ import { contactHref } from "@/components/contact/link";
         }
     }
 
-    .nav-dropdown-wrap:hover .product-dropdown,
-    .nav-dropdown-wrap:focus-within .product-dropdown {
+    .nav-dropdown-wrap:is(:hover, :focus-within):not([data-closed]) .product-dropdown {
         visibility: visible;
         opacity: 1;
         transform: translateX(-50%);
@@ -410,6 +409,8 @@ import { contactHref } from "@/components/contact/link";
 
 <script>
     import { start } from "@/components/header";
+    import { start as startProductMenu } from "@/components/productMenu";
 
     start();
+    startProductMenu();
 </script>

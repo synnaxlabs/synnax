@@ -67,7 +67,10 @@ const PRODUCTS: ProductItem[] = [
   },
 ];
 
-/** Renders the header links. The product dropdown opens on hover through CSS alone. */
+/**
+ * Renders the header links. CSS opens the product menu on hover and on focus, and the
+ * script in `@/components/productMenu` closes it on Escape.
+ */
 export const Nav = (): ReactElement => (
   <Flex.Box direction="x" className="nav-links" align="center" gap={2}>
     <Flex.Box className="nav-dropdown-wrap">
