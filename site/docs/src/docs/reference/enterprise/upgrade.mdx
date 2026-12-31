@@ -230,8 +230,11 @@ data.
   **Update available**. Click it to update. The update needs no internet access. The
   Core serves updates for macOS and Windows. On Linux, install the new release by hand.
 - **Console in a browser** -> updates with the Core.
-- **Standalone Drivers** -> install the new release on each computer. See
-  [Install a standalone Driver](/reference/enterprise/driver/install).
+- **Standalone Drivers** -> a Driver with no running tasks updates itself after the
+  Core. Update the others from the Console. If the Console cannot update a Driver,
+  [update it at its computer](/reference/enterprise/driver/install#update-a-driver-at-its-computer).
+  See
+  [update or restart the Driver](/reference/enterprise/driver/install#update-or-restart-the-driver).
 
 The desktop Console does not open the workspace when its major or minor version differs
 from the Core. Click **Update Console** to install the Console that matches the Core, or
@@ -246,9 +249,9 @@ Console with the Core.
 When the Core moves to another major or minor version, a standalone Driver that runs
 keeps its running tasks, and its status shows
 [`Driver needs an update`](/reference/hardware/troubleshooting#driver-needs-an-update).
-Install the matching release, then restart the Driver when its tasks can stop. A Driver
-that starts on another major or minor version than the Core starts no tasks, and its
-status shows
+[Update the Driver](/reference/enterprise/driver/install#update-or-restart-the-driver)
+when its tasks can stop. A Driver that starts on another major or minor version than the
+Core, and cannot update itself, starts no tasks. Its status shows
 [`Driver ... cannot work with Core ...`](/reference/hardware/troubleshooting#driver--cannot-work-with-core-).
 
 A user with permission to update the Synnax version, such as an Owner, also sees the

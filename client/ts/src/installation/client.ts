@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UnaryClient } from "@synnaxlabs/freighter";
+import { TimeStamp } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { type Info, infoZ, type LogEntry, logEntryZ } from "@/installation/types.gen";
@@ -16,6 +17,46 @@ import type { resource } from "@/resource";
 const retrieveResZ = z.object({ installation: infoZ.nullable() });
 const retrieveLogResZ = z.object({ entries: logEntryZ.array() });
 const updateReqZ = z.object({ version: z.string(), whenIdle: z.boolean() });
+
+const updateStateZ = z.object({
+  state: z.object({
+    version: z.string(),
+    phase: z.string(),
+    diskFull: z.boolean().default(false),
+    activities: z
+      .object({
+        type: z.string(),
+        name: z.string(),
+        started: TimeStamp.z,
+        autoStart: z.boolean().optional(),
+      })
+      .array()
+      .default(() => []),
+  }),
+  update: z
+    .object({
+      from: z.string(),
+      to: z.string().optional(),
+      phase: z.string(),
+      step: z.string(),
+      undo: z.boolean(),
+      started: TimeStamp.z,
+      error: z.string().optional(),
+    })
+    .optional(),
+  updateBlocks: z
+    .string()
+    .array()
+    .default(() => []),
+  refusedVersion: z.string().optional(),
+});
+const retrieveUpdateResZ = z.object({ installation: updateStateZ.nullable() });
+
+/**
+ * The part of the info of a Core that an update of linked Cores needs. A newer release
+ * can add a value to a phase, a step, or a block, so each of them is any text.
+ */
+export interface UpdateState extends z.infer<typeof updateStateZ> {}
 
 /**
  * The installation as an access control object. A user with update on it is an
@@ -58,6 +99,23 @@ export class Client {
       undefined,
       z.void(),
       retrieveResZ,
+    );
+    return installation;
+  }
+
+  /**
+   * Retrieves how an update of the Core goes, also from a Core that has a newer release
+   * than this client. Our own update of linked Cores uses it. A script calls
+   * {@link retrieve}, which returns the whole state.
+   * @returns null when the Core does not run as a service.
+   * @internal
+   */
+  async retrieveUpdate(): Promise<UpdateState | null> {
+    const { installation } = await this.unary.send(
+      "/installation/retrieve",
+      undefined,
+      z.void(),
+      retrieveUpdateResZ,
     );
     return installation;
   }
