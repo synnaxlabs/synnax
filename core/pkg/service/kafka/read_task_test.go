@@ -706,6 +706,10 @@ var _ = Describe("Read task", func() {
 			})
 			r := open(ctx, 1)
 			openGap(ctx, r)
+			// The fill commits the committed offsets again, so it needs one commit.
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).
+				Should(haveCommit(3, "synnax1:1-3"))
 			var refused atomic.Bool
 			refused.Store(true)
 			cluster.ControlKey(
