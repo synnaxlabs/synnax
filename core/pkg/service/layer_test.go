@@ -430,7 +430,7 @@ var _ = Describe("Layer", func() {
 				larger := svctestutil.NewLicense()
 				larger.Iat++
 				MustSucceed(layer.License.Activate(ctx, signer.Sign(larger)))
-				Expect(limitStatus(ctx)).To(BeEmpty())
+				Eventually(limitStatus).WithContext(ctx).Should(BeEmpty())
 			})
 
 		It("Should start and read every stored channel", func(ctx SpecContext) {

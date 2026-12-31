@@ -498,6 +498,7 @@ nrconf
 nrse
 nsis
 ntdll
+nvme
 nzdt
 nzst
 objcopy
