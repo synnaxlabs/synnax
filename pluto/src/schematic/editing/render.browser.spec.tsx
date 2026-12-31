@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { color } from "@synnaxlabs/client";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { xy } from "@synnaxlabs/x";
-import { waitFor } from "@testing-library/react";
+import { color as xcolor, uuid, xy } from "@synnaxlabs/x";
+import { act, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -19,6 +20,7 @@ import {
   body,
   boxSelect,
   center,
+  client,
   glide,
   junction,
   type NewEdge,
@@ -113,6 +115,25 @@ describe("Schematic editing", () => {
         await userEvent.hover(query(`.react-flow__node[data-id="${key}"]`));
         await waitFor(() => expect(hovered()).toBe(key));
       }
+      expect(drawn()).toEqual({});
+    });
+
+    it("should draw nothing when a color that no symbol shows changes", async () => {
+      const { drawn } = await renderCounted();
+      const { key } = await act(
+        async () =>
+          await client.colors.create({
+            name: `render_${uuid.create()}`,
+            light: "#112233",
+          }),
+      );
+      await act(
+        async () =>
+          await client.colors.dispatch(
+            key,
+            color.set({ path: ["light"], value: xcolor.construct("#445566") }),
+          ),
+      );
       expect(drawn()).toEqual({});
     });
 
