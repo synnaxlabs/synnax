@@ -38,7 +38,7 @@ uv=https://github.com/astral-sh/uv/releases/download/0.12.5
 uv_sha256=68a509da24b06b4223a1c0175fb5eb5bc79342b76cbeff0cfe51ac3f5b17b6b2
 source=https://raw.githubusercontent.com/synnaxlabs/synnax/$commit/scripts/runners
 
-files=(agent_boot.py pyproject.toml uv.lock)
+files=(agent_boot.py launch.py pyproject.toml uv.lock)
 flags="--host $host --secure"
 if [[ -n $name ]]; then
     flags+=" --runner-name $name --no-runner"
@@ -174,7 +174,7 @@ Wants=network-online.target
 Type=notify
 NotifyAccess=all
 Environment=UV_CACHE_DIR=$dir/uv-cache DEBIAN_FRONTEND=noninteractive
-ExecStart=$dir/uv run --project $dir --frozen --no-dev $dir/security_updates.py
+ExecStart=$dir/uv run --no-project --isolated $dir/launch.py $dir/security_updates.py
 TimeoutStartSec=170
 TimeoutStopSec=90
 KillMode=mixed
@@ -214,7 +214,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=$dir
 Environment=UV_CACHE_DIR=$dir/uv-cache
-ExecStart=$dir/uv run --project $dir --frozen --no-dev $dir/agent_boot.py \\
+ExecStart=$dir/uv run --no-project --isolated $dir/launch.py $dir/agent_boot.py \\
     $flags
 Restart=always
 RestartSec=15
