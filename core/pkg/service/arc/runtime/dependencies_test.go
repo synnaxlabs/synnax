@@ -153,23 +153,30 @@ var _ = Describe("Dependencies", Ordered, func() {
 				})
 			}
 			kept, follows := moved("deps_kept"), moved("deps_follows")
+			ignores := moved("deps_ignores")
 			none := createVirtual(ctx, "deps_none", telem.Float64T)
 			prog := program("node", "on", types.Channels{Read: map[uint32]string{
 				uint32(kept.Key()):    kept.Name,
 				uint32(follows.Key()): follows.Name,
 				uint32(none.Key()):    none.Name,
 			}, Write: map[uint32]string{
-				uint32(kept.Key()): kept.Name,
-				uint32(none.Key()): none.Name,
+				uint32(kept.Key()):    kept.Name,
+				uint32(ignores.Key()): ignores.Name,
+				uint32(none.Key()):    none.Name,
 			}})
 			deps := MustSucceed(runtime.NewDependencies(
 				ctx, db, channelSvc, prog,
 				channel.UnitUse{Channel: kept.Key(), Unit: 0},
+				channel.UnitUse{
+					Channel: ignores.Key(), Unit: channel.UnitKey(telem.UnknownUnit),
+				},
 			))
 			Expect(deps.Units).To(Equal(map[channel.Key]uint16{
-				kept.Key(): 0, follows.Key(): 1, none.Key(): 0,
+				kept.Key(): 0, ignores.Key(): 0, follows.Key(): 1, none.Key(): 0,
 			}))
-			Expect(deps.WriteUnits).To(Equal(map[channel.Key]uint16{kept.Key(): 0}))
+			Expect(deps.WriteUnits).To(Equal(map[channel.Key]uint16{
+				kept.Key(): 0, ignores.Key(): 0,
+			}))
 			Expect(deps.LaterUnits).To(Equal(map[channel.Key]uint16{follows.Key(): 1}))
 			dataTypes := make(map[uint32]telem.DataType)
 			for _, d := range deps.ChannelDigests {
@@ -177,6 +184,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			}
 			Expect(dataTypes).To(Equal(map[uint32]telem.DataType{
 				uint32(kept.Key()):    telem.Float64T,
+				uint32(ignores.Key()): telem.Float64T,
 				uint32(follows.Key()): telem.Int16T,
 				uint32(none.Key()):    telem.Float64T,
 			}))

@@ -122,9 +122,10 @@ func NewDependencies(
 	writeUnits := make(map[channel.Key]uint16, len(writes))
 	laterUnits := make(map[channel.Key]uint16)
 	for _, ch := range channels {
-		unit, text := channel.UnitOf(ch, units)
+		unit, _ := channel.UnitOf(ch, units)
 		unitKeys[ch.Key()] = uint16(unit)
-		if writes.Contains(ch.Key()) && (unit != channel.UnlabeledUnit || text != "") {
+		if writes.Contains(ch.Key()) &&
+			(unit != channel.UnlabeledUnit || ch.Units[unit] != "") {
 			writeUnits[ch.Key()] = uint16(unit)
 		}
 		if !channel.IsFirstUnit(ch, unit) {
