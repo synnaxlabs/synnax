@@ -724,7 +724,7 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 				return nil, nil, validate.PathedError(
 					validate.Errorf(
 						"target %s: command channel %s does not exist. Create it, "+
-							"then set its key",
+							"then set its key.",
 						target.Tag, c.Name,
 					),
 					"targets", strconv.Itoa(i), "command", "name",
@@ -745,7 +745,7 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 		return nil, nil, validate.PathedError(
 			validate.Errorf(
 				"no enabled target of the task has a command channel. Give a "+
-					"target a command channel, or configure the task from the Console",
+					"target a command channel, or configure the task from the Console.",
 			),
 			"targets",
 		)

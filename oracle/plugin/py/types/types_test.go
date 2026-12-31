@@ -4829,6 +4829,52 @@ var _ = Describe("Collection type aliases and maps", func() {
 		)
 	})
 
+	It("Should fit absent defaults to an lte rule and check it on a save", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Base struct {
+				sample_rate float64 = 10
+				stream_rate float64 = 5 { @validate lte sample_rate }
+			}
+
+			Child struct extends Base {
+				sample_rate float64 = 50
+				stream_rate float64 = 25
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, typesPlugin)
+		const methods = `    @model_validator(mode="after")
+    def _fit_stream_rate(self) -> Self:
+        if self.stream_rate > self.sample_rate:
+            if "stream_rate" not in self.model_fields_set:
+                self.stream_rate = self.sample_rate
+            elif "sample_rate" not in self.model_fields_set:
+                self.sample_rate = self.stream_rate
+        return self
+
+    def validate_save(self) -> None:
+        """Checks the rules that a stored value can break.
+
+        :raises ValidationError: If a field is above the field that bounds it.
+        """
+        if self.stream_rate > self.sample_rate:
+            raise ValidationError("stream_rate: must be less than or equal to the sample rate")`
+		ExpectContent(resp, "types_gen.py").ToContain(
+			"from typing import Self",
+			"from synnax.exceptions import ValidationError",
+			`    stream_rate: float = 5
+`,
+			methods,
+			"class Child(Base):",
+		)
+		Expect(strings.Count(
+			string(resp.Files[0].Content), "def validate_save",
+		)).To(Equal(1))
+	})
+
 	It("Should validate a struct with a max_samples_per_read rule", func() {
 		loader := NewMockFileLoader()
 		typesPlugin := types.New(types.DefaultOptions())

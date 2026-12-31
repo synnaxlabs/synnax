@@ -64,6 +64,13 @@ var _ = Describe("FitSamplesPerRead", func() {
 		),
 	)
 
+	It("Should keep the stream rate at or below the sample rate", func() {
+		sample, stream := telem.Rate(1e9), telem.Rate(1)
+		config.FitSamplesPerRead(sample, &stream, config.SamplesPerReadLimit)
+		Expect(stream).To(BeNumerically(">", 1))
+		Expect(stream).To(BeNumerically("<=", sample))
+	})
+
 	It("Should leave a read that holds at most the limit", func() {
 		stream := telem.Rate(3)
 		config.FitSamplesPerRead(telem.Rate(7e8), &stream, 3)

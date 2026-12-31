@@ -244,14 +244,12 @@ const Leaf = memo(
         <Tabs.Frame grow>
           <Tabs.Selector
             align="start"
-            sizing="fixed"
             {...selectorDropProps}
             onContextMenu={onContextMenu}
           >
             {tabs.map((tabKey) => (
               <Tab key={tabKey} tabKey={tabKey} canEdit={canEdit} {...rest} />
             ))}
-            <Flex.Box grow />
             {canEdit && (
               <Flex.Box
                 align="center"
@@ -312,9 +310,8 @@ const OverlaidLeaf = ({
   ...rest
 }: OverlaidLeafProps): ReactElement => (
   <Tabs.Frame grow className={CSS.BE("panel-mosaic", "overlaid-leaf")}>
-    <Tabs.Selector align="start" sizing="fixed" onContextMenu={onContextMenu}>
+    <Tabs.Selector align="start" onContextMenu={onContextMenu}>
       <Tab tabKey={overlaid} {...rest} />
-      <Flex.Box grow />
       <Button.Button
         variant="text"
         size="small"

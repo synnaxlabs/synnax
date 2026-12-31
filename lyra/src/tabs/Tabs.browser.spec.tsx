@@ -108,7 +108,7 @@ describe("Tabs", () => {
     ])("should keep one width on a click in a strip %s", async (_, count, token) => {
       const keys = Array.from({ length: count }, (_, i) => `Tab ${i}`);
       const { getByRole } = await renderThemed(
-        <div style={{ width: 560 }}>
+        <div style={{ width: 640 }}>
           <Tabs.Frame initialValue={keys[0]}>
             <Tabs.Selector variant={variant} sizing="fixed">
               {keys.map((key) => (
@@ -128,6 +128,61 @@ describe("Tabs", () => {
       await clickInPage(tabs[1]);
       await expect.poll(() => tabs[1].getAttribute("aria-selected")).toBe("true");
       expect(widths()).toEqual(keys.map(() => width));
+    });
+  });
+
+  describe("elastic tabs", () => {
+    const LABELS = ["LOX", "Chamber pressures", "Injector temperatures, fuel side"];
+
+    const renderElastic = async (
+      width: number,
+      props: Pick<Tabs.SelectorProps, "wrap"> = {},
+    ): Promise<{ tabs: Element[]; names: Element[] }> => {
+      const { getByRole } = await renderThemed(
+        <div style={{ width }}>
+          <Tabs.Frame initialValue={LABELS[0]}>
+            <Tabs.Selector sizing="elastic" {...props}>
+              {LABELS.map((label) => (
+                <Tabs.Tab key={label} itemKey={label}>
+                  <Text.Editable value={label} onChange={() => {}} overflow="fade" />
+                </Tabs.Tab>
+              ))}
+            </Tabs.Selector>
+          </Tabs.Frame>
+        </div>,
+      );
+      const tabs = getByRole("tab").elements();
+      const names = tabs.map((tab) => tab.querySelector(".lyra-text")!);
+      return { tabs, names };
+    };
+
+    const cut = (names: Element[]): boolean[] =>
+      names.map((name) => name.scrollWidth > name.clientWidth);
+
+    it("should show every label in a strip with room", async () => {
+      const { names } = await renderElastic(800);
+      expect(cut(names)).toEqual([false, false, false]);
+    });
+
+    it("should cut the longest label of a full strip first", async () => {
+      const { names } = await renderElastic(410);
+      expect(cut(names)).toEqual([false, false, true]);
+    });
+
+    it("should change no width when a rename starts", async () => {
+      const { tabs, names } = await renderElastic(410);
+      const widths = (): string[] => tabs.map((tab) => computed(tab, "width"));
+      const before = widths();
+      await userEvent.dblClick(names[2]);
+      await expect.poll(() => names[2].getAttribute("contenteditable")).toBe("true");
+      expect(widths()).toEqual(before);
+    });
+
+    it("should break the rows of a wrapping strip by the full labels", async () => {
+      const { tabs, names } = await renderElastic(380, { wrap: true });
+      expect(cut(names)).toEqual([false, false, false]);
+      const [first, , last] = tabs.map((tab) => tab.getBoundingClientRect().top);
+      expect(last).toBeGreaterThan(first);
     });
   });
 

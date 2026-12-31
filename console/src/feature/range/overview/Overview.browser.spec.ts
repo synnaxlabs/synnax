@@ -25,12 +25,15 @@ import {
   rangeColorBeside,
 } from "@/platform/range/testutil";
 import {
+  centerOf,
   createTestClientWithGrants,
   findTagCloseButton,
+  getCaret,
   type Grants,
   pickOption,
   queryIconButton,
   resolveFocusedTab,
+  textLeftOf,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -202,7 +205,8 @@ describe("range/overview", () => {
         );
       const pick = async (name: string): Promise<void> => {
         fireEvent.click(await screen.findByRole("button", { name: "More" }));
-        fireEvent.click(await screen.findByRole("menuitem", { name }));
+        const menu = await screen.findByRole("dialog", { name: "Range actions" });
+        fireEvent.click(await within(menu).findByRole("menuitem", { name }));
         await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
       };
       await pick("Copy Python code");
@@ -359,6 +363,18 @@ describe("range/overview", () => {
       screen
         .getByRole("listitem", { name: child.name })
         .querySelector(".console-range-item__caret");
+
+    it("should put the caret of the box before its icon and title", async () => {
+      const rng = await createTestRange(client);
+      await createChild(rng);
+      await renderOverview(rng.key);
+      const box = await screen.findByRole("button", { name: "Child ranges" });
+      const [first, second] = box.querySelectorAll("svg");
+      expect(getCaret(box)).toBe(first);
+      expect(centerOf(second)).toBeLessThan(
+        textLeftOf(within(box).getByText("Child ranges")),
+      );
+    });
 
     it("should drop the caret space when no child range has children", async () => {
       const rng = await createTestRange(client);

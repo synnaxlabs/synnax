@@ -9,7 +9,16 @@
 
 import type { color as clientColor, ranger } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { bounds, box, color, location, TimeSpan, TimeStamp, xy } from "@synnaxlabs/x";
+import {
+  bounds,
+  box,
+  color,
+  location,
+  TimeSpan,
+  TimeStamp,
+  type TimestampFormat,
+  xy,
+} from "@synnaxlabs/x";
 
 import { color as aetherColor } from "@/color/aether";
 import type { text } from "@/text/aether";
@@ -500,6 +509,14 @@ export const runningDelay = (bars: Bar[], region: box.Box): number | undefined =
 
 const DAY = 86_400_000_000_000n;
 
+// Within a day, the start shows its date only when it is in another year.
+const formatStart = (start: TimeStamp, span: TimeSpan, now: TimeStamp): string => {
+  let format: TimestampFormat = "preciseTime";
+  if (span.valueOf() > DAY) format = "dateTime";
+  else if (start.localYear !== now.localYear) format = "preciseDate";
+  return start.toString(format, "local", now);
+};
+
 /** Draws the hovered range's name, start, end, and duration next to the cursor. */
 export const drawTooltip = (
   canvas: draw2d.Canvas,
@@ -514,17 +531,16 @@ export const drawTooltip = (
   let details: string[];
   if (bar.running) {
     const ran = new TimeSpan(now.valueOf() - timeRange.start.valueOf());
-    const format = ran.valueOf() > DAY ? "dateTime" : "preciseTime";
     details = [
-      `Started ${timeRange.start.toString(format, "local")}`,
+      `Started ${formatStart(timeRange.start, ran, now)}`,
       `Running for ${ran.toString("semantic")}`,
     ];
     if (timeRange.end.before(TimeStamp.MAX))
-      details.push(`Ends ${timeRange.end.toString("dateTime", "local")}`);
+      details.push(`Ends ${timeRange.end.toString("dateTime", "local", now)}`);
   } else {
     const format = timeRange.span.valueOf() > DAY ? "dateTime" : "preciseTime";
-    const start = timeRange.start.toString(format, "local");
-    const end = timeRange.end.toString(format, "local");
+    const start = formatStart(timeRange.start, timeRange.span, now);
+    const end = timeRange.end.toString(format, "local", now);
     details = [`${start} to ${end}`, timeRange.span.toString()];
   }
   const detailFont = theme.fontString(t, {

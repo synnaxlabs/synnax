@@ -313,8 +313,21 @@ func (db *DB) Close(ctx context.Context) error {
 	return db.runEngine(done)
 }
 
-// HistoryChange names a time range of the stored data of a channel that changed.
-type HistoryChange = store.HistoryChange
+type (
+	// HistoryChange names a time range of the stored data of a channel that changed.
+	HistoryChange = store.HistoryChange
+	// HistoryKind is how a HistoryChange changed the stored data.
+	HistoryKind = store.HistoryKind
+)
+
+const (
+	// HistoryAdded is a write of samples before the newest data of the channel.
+	HistoryAdded = store.HistoryAdded
+	// HistoryDeleted is a delete that a caller of the DB asked for.
+	HistoryDeleted = store.HistoryDeleted
+	// HistoryLost is a loss of samples that no caller asked for, such as a failed sync.
+	HistoryLost = store.HistoryLost
+)
 
 // OnHistoryChange registers handler to receive every HistoryChange. The DB calls
 // handlers after it releases its locks, so a handler may call the DB. The returned

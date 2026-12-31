@@ -56,13 +56,16 @@ import { createTabWrapper } from "@/platform/view/testutil";
 import {
   awaitTextEditingElement,
   captureBrowserDownloads,
+  centerOf,
   commitTextEdit,
   createTestClientWithGrants,
   getBySelector,
+  getCaret,
   openSubmenu,
   renderLazy,
   resolveFocusedTab,
   type TestStore,
+  textLeftOf,
   uniqueToken,
 } from "@/testutil";
 
@@ -287,6 +290,25 @@ describe("channel explorer", () => {
         await findLine(loose),
       ];
       order.slice(1).forEach((item, i) => expect(isAbove(order[i], item)).toBe(true));
+    });
+
+    it("should line up a heading with the lines below it", async () => {
+      const { outer, inner, zulu, alpha } = await createGrouped();
+      await renderExplorer(await createViewOf("folder", [zulu, alpha]));
+      const name = `${outer.name}.${inner.name}`;
+      const heading = await findHeading(name, 2);
+      const line = await findLine(alpha);
+      const near = (a: number, b: number): void =>
+        expect(Math.abs(a - b)).toBeLessThan(1);
+      near(centerOf(getCaret(heading)), centerOf(await checkboxOf(alpha)));
+      near(
+        centerOf(getBySelector(heading, "svg")),
+        centerOf(getBySelector(line, "svg.lyra-icon")),
+      );
+      near(
+        textLeftOf(within(heading).getByText(name)),
+        textLeftOf(within(line).getByText(alpha.name)),
+      );
     });
 
     it("should list the channels of a filter in the name order of the tree", async () => {

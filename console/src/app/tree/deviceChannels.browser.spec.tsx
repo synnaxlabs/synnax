@@ -651,7 +651,7 @@ describe("channels of a device", () => {
       await open(device.name);
       await findTreeRow(ch.name);
       fireEvent.click(await findCount(1, 39));
-      const dialog = await screen.findByRole("dialog");
+      const dialog = await screen.findByRole("dialog", { name: "Free ports" });
       expect(within(dialog).getByText("Free ports")).toBeVisible();
       expect(within(dialog).getByText("AIN0–2, 4–13")).toBeVisible();
       expect(within(dialog).getByText("FIO0–7")).toBeVisible();

@@ -362,7 +362,8 @@ class ScanTask final : public task::Task, public pipeline::Base {
                 const auto &series = frame.series->at(i);
 
                 if (const auto sig = this->scanner_signals.find(ch_key);
-                    sig != this->scanner_signals.end())
+                    sig != this->scanner_signals.end() &&
+                    task::holds_type_of(sig->second, series))
                     this->scanner->on_signal(sig->second, series);
             }
         } while (true);

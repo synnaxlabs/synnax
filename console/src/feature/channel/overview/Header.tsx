@@ -162,7 +162,7 @@ const More = ({ ch }: Pick<PartProps, "ch">): ReactElement => (
     >
       <Icon.KebabMenu />
     </Dialog.Trigger>
-    <Menu.Dialog>
+    <Menu.Dialog aria-label="Channel actions">
       <MoreMenu ch={ch} />
     </Menu.Dialog>
   </Dialog.Frame>
