@@ -54,7 +54,13 @@ class TestCheckGoGenerate:
     ) -> None:
         result = check(repo, "package x")
         assert result.returncode == 0, result.stdout
-        assert repo.year_of("src/a.go") == repo.year
+
+    def test_should_leave_the_committed_headers_after_it_passes(
+        self, repo: CopyrightRepo
+    ) -> None:
+        assert check(repo, "package x").returncode == 0
+        assert repo.year_of("src/a.go") == repo.year - 1
+        assert repo.year_of("src/kind_string.go") == repo.year - 1
 
     def test_should_reject_generated_code_that_changed(
         self, repo: CopyrightRepo

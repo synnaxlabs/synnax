@@ -39,3 +39,6 @@ if ! git -C "$git_root" diff --exit-code -I 'Copyright [0-9]{4} Synnax Labs' \
     echo "::error::go generate produced changes. Run 'go generate ./...' and './scripts/update_copyrights.sh $directory' locally, then commit the result."
     exit 1
 fi
+
+# Only header years differ here. Later CI steps build and cache the committed files.
+git -C "$git_root" restore -- "$directory"
