@@ -24,10 +24,15 @@ vi.mock(import("@/util/reliability"), async (importOriginal) => {
   const [run] = data.runs;
   return {
     ...data,
-    runs: [...data.runs, { ...run, name: "a flaky test", state: "flaky" }],
+    runs: [...data.runs, { ...run, name: "a flaky test", state: "flaky" as const }],
     skippedRuns: [
       ...data.skippedRuns,
-      { ...run, name: "a skipped test", state: "skipped", message: "No device" },
+      {
+        ...run,
+        name: "a skipped test",
+        state: "skipped" as const,
+        message: "No device",
+      },
     ],
   };
 });
