@@ -529,6 +529,47 @@ describe("ICD.Entries", () => {
     );
   });
 
+  it("should skip the invalid values of a field", async () => {
+    const { key } = await renderEntries({
+      entries: [await createEntry(client, TEMPERATURE)],
+    });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+    const box = await screen.findByRole("checkbox", { name: "Skip invalid values" });
+    expect(box).toHaveProperty("checked", false);
+    fireEvent.click(box);
+    await waitFor(async () => {
+      const [entry] = await retrieveEntries(key);
+      expect(entry.messages[0].bindings[0].invalidSkipped).toBe(true);
+    });
+  });
+
+  it("should not offer to skip the invalid values of the time field", async () => {
+    const payload = icd.jsonPayloadZ.parse({
+      format: "json",
+      fields: [
+        icd.jsonFieldZ.parse({
+          name: "sent",
+          pointer: "/sent",
+          type: "timestamp",
+          timeFormat: "unix_sec",
+        }),
+        icd.jsonFieldZ.parse({ name: "level", pointer: "/level", type: "float" }),
+      ],
+    });
+    const entry = await createEntry(client, payload);
+    const [message] = entry.messages;
+    message.time = message.bindings[0].field;
+    await renderEntries({ entries: [entry] });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
+    await screen.findByRole("checkbox", { name: "Skip invalid values" });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^sent/ }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("checkbox", { name: "Skip invalid values" }),
+      ).toBeNull(),
+    );
+  });
+
   it("should read a number field through a scale", async () => {
     const payload = icd.textPayloadZ.parse({
       format: "text",

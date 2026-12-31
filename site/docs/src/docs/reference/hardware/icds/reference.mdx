@@ -408,7 +408,9 @@ no value at the pointer of the field:
 
 The scale and offset apply to a number default, except on a field with [words](#words).
 When a field that a task reads has no default, or a now or random default, the task
-skips each document that has no value for the field.
+skips each document that has no value for the field. With **Skip invalid values** on for
+the field, the task
+[skips only that field](/reference/hardware/http/read-task#skip-invalid-values).
 
 A float default can be NaN, so that a read writes NaN for a missing value. A write of a
 JSON message cannot send a NaN default. A float default cannot be infinite.
