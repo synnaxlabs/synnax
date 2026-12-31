@@ -44,11 +44,9 @@ var settingTypes = map[string]settingType{
 }
 
 // Check returns validate.ErrValidation when the command line, an environment variable,
-// or
-// the config file gives the flag a value of another type, which the getters of viper
+// or the config file gives the flag a value of another type, which the getters of viper
 // read as zero with no error. No value and empty text are valid. The error shows a
-// value
-// that is text.
+// value that is text.
 func Check(flag *pflag.Flag) error {
 	value := viper.Get(flag.Name)
 	text, isText := value.(string)
