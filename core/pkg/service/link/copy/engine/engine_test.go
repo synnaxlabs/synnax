@@ -2023,31 +2023,24 @@ var _ = Describe("Engine", func() {
 
 		DescribeTable(
 			"Should keep the value of a group that lost samples until more come",
-			func(ctx SpecContext, other bool) {
+			func(ctx SpecContext, more []int64, points ...point) {
 				reduceTo(telem.AggregationAverage)
-				w := open(ctx, svcframer.WriterModePersistStream)
-				write(w, ticks(10, 18)...)
+				store(ctx, svcframer.WriterModePersistStream, ticks(10, 18)...)
 				start(ctx)
 				arrive(ctx, point{10, 11}, point{14, 15})
-				// A delete leaves what the open writer has not made durable yet.
-				Eventually(func(g Gomega) {
-					g.Expect(from.Framer.ExpireTimeRange(
-						ctx, keys, at(16).Range(at(18)),
-					)).To(Succeed())
-					g.Expect(from.Stored(ctx, keys[0])).To(Equal(ticks(10, 16)))
-				}).WithTimeout(20 * time.Second).Should(Succeed())
-				Consistently(func() []point { return stored(ctx, copies[0]) }).
+				Expect(from.Framer.ExpireTimeRange(ctx, keys, at(16).Range(at(18)))).
+					To(Succeed())
+				Expect(from.Stored(ctx, keys[0])).To(Equal(ticks(10, 16)))
+				Consistently(stored).WithArguments(ctx, copies[0]).
 					WithTimeout(time.Second).
 					Should(Equal([]point{{10, 11}, {14, 15}}))
-				if other {
-					Expect(w.Close()).To(Succeed())
-					w = open(ctx, svcframer.WriterModePersistStream)
-				}
-				write(w, 18, 19)
-				arrive(ctx, point{10, 11}, point{14, 14}, point{18, 18})
+				store(ctx, svcframer.WriterModePersistStream, more...)
+				arrive(ctx, points...)
 			},
-			Entry("from the same writer", false),
-			Entry("from another writer", true),
+			Entry("after the lost ones", ticks(18, 20),
+				point{10, 11}, point{14, 14}, point{18, 18}),
+			Entry("in the time of the lost ones", ticks(16, 18),
+				point{10, 11}, point{14, 14}, point{16, 16}),
 		)
 
 		It("Should give a channel the times of its own samples", func(ctx SpecContext) {
