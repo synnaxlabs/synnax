@@ -13,11 +13,15 @@ import stripMarkdown from "strip-markdown";
 
 import { toText } from "../components/keys/text.ts";
 
+// A Keys tag, with its keys prop anywhere in it. The value can hold the other quote, as
+// in "Mod+'".
+const KEYS = /<Keys\s(?:[^>]*?\s)?keys=\{?(["'])(.+?)\1\}?[^>]*\/>/g;
+
 const purgeImports = (content: string): string =>
   content
     .replace(/^import\s+.*?;\s*$/gm, "")
     .replace(/^export\s+.*?;\s*$/gm, "")
-    .replace(/<Keys\s+keys="([^"]+)"[^>]*\/>/g, (_, keys: string) => toText(keys))
+    .replace(KEYS, (_, _quote, keys: string) => toText(keys))
     // Remove JSX components (self-closing and with children)
     .replace(/<[A-Z][\w.]*[^>]*\/>/g, "")
     .replace(/<[A-Z][\w.]*[^>]*>[\s\S]*?<\/[A-Z][\w.]*>/g, "")

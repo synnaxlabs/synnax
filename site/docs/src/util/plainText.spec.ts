@@ -24,6 +24,23 @@ describe("fromMDX", () => {
     );
   });
 
+  it.each([
+    '<Keys level="small" keys="Mod+K" />',
+    '<Keys keys="Mod+K" level="small" />',
+    "<Keys keys='Mod+K' />",
+    '<Keys keys={"Mod+K"} />',
+  ])("should keep the key names of %s", async (tag) => {
+    expect(await fromMDX(`Press ${tag} to search.`)).toBe(
+      "Press Ctrl+K (Cmd+K on macOS) to search.",
+    );
+  });
+
+  it("should keep a key that is a quote", async () => {
+    expect(await fromMDX(`Press <Keys keys="Mod+'" /> to snap.`)).toBe(
+      "Press Ctrl+' (Cmd+' on macOS) to snap.",
+    );
+  });
+
   it("should drop imports, exports, and other components", async () => {
     const page = `import { Icon } from "@synnaxlabs/lyra/icon";
 export const components = mdxOverrides;

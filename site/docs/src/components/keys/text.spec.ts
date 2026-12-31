@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { describe, expect, it } from "vitest";
 
 import { toText } from "@/components/keys/text";
@@ -32,4 +33,27 @@ describe("toText", () => {
   it("should join the chords of a sequence", () => {
     expect(toText("G G")).toBe("G then G");
   });
+
+  it("should capitalize a letter", () => {
+    expect(toText("Mod+k")).toBe("Ctrl+K (Cmd+K on macOS)");
+  });
+
+  it("should print the modifiers in one order", () => {
+    expect(toText("Shift+Mod+P")).toBe("Ctrl+Shift+P (Cmd+Shift+P on macOS)");
+  });
+
+  it("should print Ctrl once when Mod and Control are the same key", () => {
+    expect(toText("Mod+Control+K")).toBe("Ctrl+K (Cmd+Ctrl+K on macOS)");
+  });
+
+  it("should ignore repeated spaces in a sequence", () => {
+    expect(toText("G  G")).toBe("G then G");
+  });
+
+  it.each(["Mod+k", "Shift+Mod+P", "Mod+Control+K", "G  G", "Shift+Alt+PageUp"])(
+    "should read %s as the keycap does",
+    (keys) => {
+      expect(toText(keys)).toBe(toText(Shortcut.format(Shortcut.parse(keys))));
+    },
+  );
 });
