@@ -12,7 +12,7 @@ import { Access, Synnax } from "@synnaxlabs/pluto";
 import { semver, url } from "@synnaxlabs/x";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
-import { check, Update } from "@tauri-apps/plugin-updater";
+import { Update } from "@tauri-apps/plugin-updater";
 
 import { isDev, isDevBuild } from "@/platform/version/build";
 import { format } from "@/platform/version/format";
@@ -39,9 +39,17 @@ export interface Blocked {
   status: status.Status;
 }
 
-type Served = ConstructorParameters<typeof Update>[0] & {
+type Metadata = ConstructorParameters<typeof Update>[0];
+
+type Served = Metadata & {
   downgrade: boolean;
   mlDsaSigned: boolean;
+};
+
+/** Returns the newest release when it is newer than the running Console, else null. */
+const checkLatest = async (): Promise<Update | null> => {
+  const latest = await invoke<Metadata | null>("updater_check_latest");
+  return latest == null ? null : new Update(latest);
 };
 
 /** The Core that the Console checks for updates. */
@@ -88,7 +96,7 @@ export const find = async (
 ): Promise<Available | Blocked | null> => {
   if (Session.Runtime.ENGINE !== "tauri" || (await isDevBuild())) return null;
   if (Session.Runtime.CORE_EMBEDDED) {
-    const update = await check();
+    const update = await checkLatest();
     return update == null ? null : { update, variant: "upgrade" };
   }
   if (target == null) return null;
@@ -132,7 +140,7 @@ export const find = async (
   if (!target.latestGranted) return null;
   let latest: Update | null;
   try {
-    latest = await check();
+    latest = await checkLatest();
   } catch (error) {
     // A network with no internet access cannot reach the docs site.
     console.warn(error);

@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -16,7 +15,6 @@ import { project } from "@/project";
 import {
   type Action,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
 } from "@/schematic/symbol/actions.gen";
 import { specZ, type Symbol } from "@/schematic/symbol/types.gen";
@@ -29,12 +27,9 @@ const documentZ = z.object({
   project: zod.nullToUndefined(project.keyZ),
 });
 
-const applyPath = (state: Draft<Symbol>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { symbol }) => actions.replace(state, symbol),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

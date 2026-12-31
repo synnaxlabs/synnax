@@ -428,11 +428,15 @@ struct ReadConfig : public PersistConfig {
     /// @brief sample_rate is the per-channel hardware sample rate, in Hertz.
     ::x::telem::Rate sample_rate = ::x::telem::Rate(10);
     /// @brief stream_rate is the rate at which samples are streamed to Synnax, in
-    /// Hertz.
+    /// Hertz. It must be at most the sample rate. When only one of the two rates is
+    /// set, the default of the other one moves to fit it.
     ::x::telem::Rate stream_rate = ::x::telem::Rate(5);
 
     static ReadConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+    /// @brief adds a field error to parser for each field above the field that
+    /// bounds it. parse does not, since a stored value can break the rule.
+    void validate_save(x::json::Parser &parser) const;
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("task", "");

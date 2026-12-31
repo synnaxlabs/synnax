@@ -7,15 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { net, type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { net, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
 import {
   type Action,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
 } from "@/logix/controller/actions.gen";
 import type { Controller } from "@/logix/controller/types.gen";
@@ -31,12 +29,9 @@ const documentZ = z.object({
   project: zod.nullToUndefined(z.string()),
 });
 
-const applyPath = (state: Draft<Controller>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { controller }) => actions.replace(state, controller),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

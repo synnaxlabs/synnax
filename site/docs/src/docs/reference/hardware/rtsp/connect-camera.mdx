@@ -68,7 +68,7 @@ Set these options on the web page of the camera before you connect it:
 from synnax import rtsp
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("rtsp")
+rack = client.racks.retrieve_embedded("rtsp")
 password = client.secrets.create(name="Test stand camera password", value="<password>")
 camera = client.rtsp.cameras.create(
     rtsp.camera.Camera(
@@ -84,7 +84,7 @@ camera = client.rtsp.cameras.create(
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1" });
+const rack = await client.racks.retrieveEmbedded("rtsp");
 const password = await client.secrets.create({
   name: "Test stand camera password",
   source: "stored",

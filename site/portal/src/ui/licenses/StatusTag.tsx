@@ -22,7 +22,11 @@ const VARIANTS: Record<Status, "success" | "warning" | "error"> = {
 };
 
 export const StatusTag = ({ status }: { status: Status }): ReactElement => (
-  <Tag.Tag icon={<LyraStatus.Indicator variant={VARIANTS[status]} />} size="small">
+  <Tag.Tag
+    icon={<LyraStatus.Indicator variant={VARIANTS[status]} />}
+    size="small"
+    className="portal-list__self-evident"
+  >
     {STATUS_LABELS[status]}
   </Tag.Tag>
 );

@@ -8,18 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
 import { color } from "@/color";
 import { project } from "@/project";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/text/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/text/actions.gen";
 import type { Style } from "@/text/types.gen";
 
 // The part of a text style that path actions edit. It checks shape, not validity: the
@@ -33,12 +27,9 @@ const documentZ = z.object({
   project: zod.nullToUndefined(project.keyZ),
 });
 
-const applyPath = (state: Draft<Style>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { style }) => actions.replace(state, style),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

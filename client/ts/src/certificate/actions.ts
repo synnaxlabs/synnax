@@ -7,23 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
-import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/certificate/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/certificate/actions.gen";
 import type { Certificate } from "@/certificate/types.gen";
 
 const documentZ = z.object({ name: z.string(), handle: z.string() });
-
-const applyPath = (state: Draft<Certificate>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
 
 const handlers: Handlers = {
   create: (state, { certificate }) => actions.replace(state, certificate),
@@ -35,7 +25,7 @@ const handlers: Handlers = {
     state.details = details;
     return { inverse: [], targets: [String(state.key)] };
   },
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

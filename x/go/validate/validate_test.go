@@ -189,8 +189,32 @@ var _ = Describe("Validate", func() {
 				v.Ternary("field", true, "100% wrong")
 				return v.Error()
 			}()),
+			Entry("a TernaryLinked failure", func() error {
+				v := validate.New()
+				v.TernaryLinked("field", true, "100% wrong", "other")
+				return v.Error()
+			}()),
 			Entry("an Errorf failure", validate.Errorf("%d%% wrong", 100)),
 		)
+
+		Describe("TernaryLinked", func() {
+			It("Should name the linked fields in the error, under any path", func() {
+				Expect(v.TernaryLinked("field", true, "wrong", "a", "b")).To(BeTrue())
+				Expect(v.Error()).To(MatchError("field: wrong"))
+				pathed := validate.PathedError(v.Error(), "parent")
+				Expect(validate.LinkedFields(pathed)).To(Equal([]string{"a", "b"}))
+			})
+
+			It("Should add no error when the condition is false", func() {
+				Expect(v.TernaryLinked("field", false, "wrong", "a")).To(BeFalse())
+				Expect(v.Error()).To(Succeed())
+			})
+		})
+
+		It("Should name no linked field in another failure", func() {
+			v.Ternary("field", true, "wrong")
+			Expect(validate.LinkedFields(v.Error())).To(BeEmpty())
+		})
 
 		It("Should keep an earlier failure through a passing check", func() {
 			v.Ternary("first", true, "failed")

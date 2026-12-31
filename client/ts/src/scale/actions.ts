@@ -8,16 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { curve, endpoints, patch } from "@synnaxlabs/x";
-import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/scale/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/scale/actions.gen";
 import { type Scale, scaleZ } from "@/scale/types.gen";
 
 // The part of a scale that path actions edit. It checks the shape of a curve but not
@@ -43,12 +37,9 @@ const documentZ = scaleZ
     ]),
   });
 
-const applyPath = (state: Draft<Scale>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { scale }) => actions.replace(state, scale),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**
