@@ -239,11 +239,10 @@ The controller does not reconnect, because it would take the valves again after 
 unknown time, in an unknown state. A stalled connection fails after the keep-alive limit
 of the stream, 15 s by default (`streamKeepAlive` of the client).
 
-The sequence can acquire again, and decide with fresh values. After a stall, the Core
-can still hold the channels for its old writer (§4.2), and an equal authority does not
-take them (`writer/controller/controller.go`), so the first `set` rejects. The script
-tries again until the Core frees them, or acquires with a higher authority, if one is
-left.
+The sequence can acquire again. After a stall, the Core can still hold the channels for
+its old writer (§4.2), and an equal authority does not take them
+(`writer/controller/controller.go`), so the first `set` rejects. The script tries again
+until the Core frees them, or acquires with a higher authority.
 
 ## 5 Prototype
 
