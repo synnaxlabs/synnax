@@ -171,6 +171,12 @@
 - The search covers the open project and Global. While it is open, the results fill the
   toolbar and the section hides.
 - One tree with a project folder and a Global folder at its top was rejected.
+- A double click adds the channel to the plot or log in focus, when it fits there and
+  the user can edit it. With anything else in focus, it opens the page of the channel. A
+  double click never changes a schematic or a table, because the user must choose the
+  symbol or the cell: they drag the channel there. The Devices toolbar does the same.
+- Rejected: a double click that always makes a new plot, since a look at five channels
+  left five plots in the project.
 
 ## Search palette
 
@@ -215,12 +221,11 @@
   wrong key stops a capture or moves hardware.
 - A channel goes to a log when a plot cannot show it: a timestamp channel, a virtual
   channel with no expression, or a string, JSON, bytes, or UUID channel. Other channels
-  go to a plot. Enter adds any channel except video to a focused log that the user can
-  edit: "Add to log". Else Enter adds a plot channel to a focused plot: "Add to plot".
-  Else Enter makes a new plot or log: "Plot" or "Log". Cmd+Enter always makes a new one:
-  "Create plot" or "Create log". A video channel always opens in a new video view:
-  "Video" or "Create video". A channel of another project always opens in a new view of
-  its own project.
+  go to a plot. Enter adds any channel except video to a focused log: "Add to log". Else
+  Enter adds a plot channel to a focused plot: "Add to plot". Both need a user who can
+  edit the plot or log. Else Enter opens the page of the channel: "Open". Cmd+Enter
+  always makes a new view: "Create plot", "Create log", or "Create video". A channel of
+  another project always opens in its own project.
 - The palette is 81.5rem tall under its search field for every type of result, so it
   never changes size as a person types a name. The command list is as tall when it shows
   every command, and shrinks to the ones that match.
