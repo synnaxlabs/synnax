@@ -11,15 +11,27 @@ import { resource } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Flux } from "@synnaxlabs/pluto";
-import type { record } from "@synnaxlabs/x";
+import type { destructor, record } from "@synnaxlabs/x";
 
 import type { Resource } from "@/platform/tree/types";
+
+export interface BeforeRenameParams {
+  id: resource.ID;
+  name: string;
+  previous: string;
+  /** Undos that run in reverse order when the rename fails. */
+  rollbacks: destructor.Destructor[];
+}
 
 export interface CreateUseRenameParams<K extends record.Key> {
   useUpdate: Flux.UseUpdate<record.KeyedNamed<K>>;
   resourceID: (key: K) => resource.ID;
   convertKey: (key: string) => K;
+  /** Returns a function that runs with the new name before the rename goes out. */
+  useBefore?: () => (params: BeforeRenameParams) => Promise<void>;
 }
+
+const useNothing = () => async () => {};
 
 /**
  * Returns a hook that renames a resource in place: the tree item's name turns editable,
@@ -29,14 +41,25 @@ export const createUseRename = <K extends record.Key>({
   useUpdate,
   resourceID,
   convertKey,
+  useBefore = useNothing,
 }: CreateUseRenameParams<K>): (() => (resource: Resource) => void) => {
   const useRename = () => {
+    const before = useBefore();
     const { update } = useUpdate({
-      beforeUpdate: async ({ data }: Flux.BeforeUpdateParams<record.KeyedNamed<K>>) => {
+      beforeUpdate: async ({
+        data,
+        rollbacks,
+      }: Flux.BeforeUpdateParams<record.KeyedNamed<K>>) => {
         const [name, renamed] = await Text.asyncEdit(
           List.itemNameID(resource.idToString(resourceID(data.key))),
         );
         if (!renamed) return false;
+        await before({
+          id: resourceID(data.key),
+          name,
+          previous: data.name,
+          rollbacks,
+        });
         return { ...data, name };
       },
     });

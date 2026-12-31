@@ -38,8 +38,9 @@ import {
 
 import { Clipboard } from "@/platform/clipboard";
 import { ContextMenu } from "@/platform/context-menu";
+import { CoreScope } from "@/platform/core-scope";
 import { CSS } from "@/platform/css";
-import type { Source } from "@/platform/tree/children";
+import { fromCore, type Source } from "@/platform/tree/children";
 import {
   type MenuCommands,
   MenuCommandsContext,
@@ -67,6 +68,8 @@ interface InternalProps
   extends Pick<List.ScrollProps, "ref" | "onKeyDown">, Pick<TreeProps, "Selection"> {
   client: Client;
   root: resource.ID;
+  /** The roots of linked Cores that show as one with the root. */
+  partners?: Partner[];
   /**
    * Lists the children of the root. Defaults to the children the item of the root's
    * type lists, for a root that is a resource.
@@ -84,6 +87,22 @@ interface InternalProps
   className?: string;
 }
 
+/** A root on a linked Core that shows as one with the root of a tree. */
+export interface Partner {
+  core: string;
+  client: Client;
+  root: resource.ID;
+}
+
+/** A folder on one of the Cores that have it. */
+export interface Part {
+  /** The cluster key of the linked Core, or null for the Core of the window. */
+  core: string | null;
+  client: Client;
+  id: resource.ID;
+  root: resource.ID;
+}
+
 interface DropTarget {
   key: string;
   Item: Item;
@@ -92,6 +111,8 @@ interface DropTarget {
 interface ContextValue extends DragAndDrop {
   store: Store.Store;
   root: resource.ID;
+  partners: Partner[];
+  partsOf: (id: resource.ID) => Part[];
   /** Returns the node that takes a drop on the node of the key. */
   targetOf: (key: string) => DropTarget | null;
 }
@@ -103,6 +124,10 @@ const [Context, useContext] = context.create<ContextValue>({
 
 /** Returns the root of the tree that shows the calling item or menu. */
 export const useRoot = (): resource.ID => useContext("Tree.useRoot").root;
+
+/** Returns a function that returns a folder on each Core that has it, its own first. */
+export const useParts = (): ((id: resource.ID) => Part[]) =>
+  useContext("Tree.useParts").partsOf;
 
 // Loads the next page of its folder on a click, or on Enter, which double-clicks it.
 const MoreItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
@@ -197,11 +222,31 @@ const TargetedItem = (props: Base.ItemProps<string>) => {
   );
 };
 
+interface CoreOfProps {
+  itemKey: string;
+  children: ReactNode;
+}
+
+// Points its children at the Core that has the record of the node.
+const CoreOf = ({ itemKey, children }: CoreOfProps): ReactNode => {
+  const { partners } = useContext("Tree.CoreOf");
+  const core = CoreScope.coreOf(itemKey);
+  const partner = partners.find((p) => p.core === core);
+  if (partner == null) return children;
+  return (
+    <CoreScope.Page core={partner.core} client={partner.client}>
+      {children}
+    </CoreScope.Page>
+  );
+};
+
 const TreeItem = (props: Base.ItemProps<string>) =>
   Store.isMoreKey(props.itemKey) ? (
     <MoreItem {...props} />
   ) : (
-    <TargetedItem {...props} />
+    <CoreOf itemKey={props.itemKey}>
+      <TargetedItem {...props} />
+    </CoreOf>
   );
 
 interface RootDropAreaProps {
@@ -288,6 +333,18 @@ interface CreateStoreParams extends Pick<
   handleError: Status.ErrorHandler;
 }
 
+const toStorePartner = (
+  { core, client, root }: Partner,
+  resolveItem: (type: resource.Type) => Item,
+): Store.Partner => ({
+  core,
+  root,
+  list: (id) =>
+    (resolveItem(id.type).children?.({ client, id, root }) ?? []).map((source) =>
+      fromCore(core, source),
+    ),
+});
+
 const createStore = ({
   client,
   root,
@@ -361,6 +418,8 @@ const RootDrop = ({ enabled, drop, children }: RootDropProps): ReactElement => {
   });
 };
 
+const NO_PARTNERS: Partner[] = [];
+
 const Internal = ({
   client,
   root,
@@ -368,6 +427,7 @@ const Internal = ({
   emptyContent,
   rootContextMenu,
   rootDroppable = false,
+  partners = NO_PARTNERS,
   results,
   className,
   Selection,
@@ -399,6 +459,19 @@ const Internal = ({
     store.setExpanded(xstate.resolve(arg, store.getExpanded()));
 
   useEffect(() => store.start(), [store]);
+
+  // Keeps the entry of each partner that did not change, so its folders stay open.
+  const heldPartnersRef = useRef(new Map<Client, Store.Partner>());
+  useEffect(() => {
+    const next = new Map(
+      partners.map((p) => [
+        p.client,
+        heldPartnersRef.current.get(p.client) ?? toStorePartner(p, resolveItem),
+      ]),
+    );
+    heldPartnersRef.current = next;
+    store.setPartners([...next.values()]);
+  }, [store, partners]);
 
   useEffect(() => {
     if (results != null) store.setResults(results);
@@ -444,12 +517,22 @@ const Internal = ({
     getResource,
     subscribeResource: store.subscribeKey,
     setSelection: setSelected,
-    expand,
+    expand: (key) => expand(store.resolve(key)),
     contract,
   };
 
+  const partsOf = (id: resource.ID): Part[] =>
+    store.getParts(resource.idToString(id)).flatMap((key): Part[] => {
+      const core = CoreScope.coreOf(key);
+      const at =
+        core == null ? { client, root } : partners.find((p) => p.core === core);
+      if (at == null) return [];
+      return [{ core, client: at.client, id: Store.parseKey(key), root: at.root }];
+    });
+
   const dragAndDrop = useDragAndDrop({
     client,
+    partners,
     store,
     root,
     tier,
@@ -462,6 +545,7 @@ const Internal = ({
   });
   const renderMenu = useMenu({
     client,
+    partners,
     store,
     root,
     selected,
@@ -499,27 +583,32 @@ const Internal = ({
     if (Item.droppable) return { key, Item };
     const [parentID] = store.getAncestors(key);
     if (parentID == null) return null;
-    const parent = resource.idToString(parentID);
+    const core = CoreScope.coreOf(key);
+    const shown = store.getParent(key);
+    const parent =
+      core == null || shown == null ? resource.idToString(parentID) : shown;
     const ParentItem = parent === rootKey ? rootItem : resolveItem(parentID.type);
     return ParentItem?.droppable === true ? { key: parent, Item: ParentItem } : null;
   };
 
   return (
-    <Context value={{ store, root, targetOf, ...dragAndDrop }}>
+    <Context value={{ store, root, partners, partsOf, targetOf, ...dragAndDrop }}>
       <MenuCommandsContext value={MENU_COMMANDS}>
         <Menu.ContextMenu menu={renderMenu} {...menuProps} />
       </MenuCommandsContext>
       {renameKey != null && RenameItem?.renameable === true ? (
-        <RenameItem.OnRename>
-          {(onRename) => (
-            <SelectedRenameKeys
-              itemKey={renameKey}
-              store={store}
-              treeRef={treeRef}
-              onRename={onRename}
-            />
-          )}
-        </RenameItem.OnRename>
+        <CoreOf itemKey={renameKey}>
+          <RenameItem.OnRename>
+            {(onRename) => (
+              <SelectedRenameKeys
+                itemKey={renameKey}
+                store={store}
+                treeRef={treeRef}
+                onRename={onRename}
+              />
+            )}
+          </RenameItem.OnRename>
+        </CoreOf>
       ) : (
         <RenameKeys treeRef={treeRef} />
       )}
@@ -650,6 +739,8 @@ export interface SelectionProps {
 
 export interface TreeProps {
   root?: resource.ID | null;
+  /** The roots of linked Cores that show as one with the root. */
+  partners?: Partner[];
   /**
    * Lists the children of the root. Defaults to the children the item of the root's
    * type lists, for a root that is a resource.
@@ -673,6 +764,7 @@ export interface TreeProps {
 
 export const Tree = ({
   root,
+  partners,
   listRoot,
   emptyContent,
   rootContextMenu,
@@ -705,6 +797,7 @@ export const Tree = ({
         key={rootKey}
         client={client}
         root={root}
+        partners={partners}
         listRoot={listRoot}
         ref={search?.treeRef}
         Selection={search?.answer == null ? Selection : undefined}

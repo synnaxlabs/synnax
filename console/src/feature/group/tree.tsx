@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group, impact, resource } from "@synnaxlabs/client";
+import { group, impact, resource, type Synnax } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Flux, Group } from "@synnaxlabs/pluto";
@@ -25,6 +25,21 @@ const useRenameInPlace = Tree.createUseRename({
   useUpdate: Group.useRename,
   resourceID: group.resourceID,
   convertKey: String,
+  // A folder on several Cores keeps one name, so the other Cores take it first.
+  useBefore: () => {
+    const partsOf = Tree.useParts();
+    return async ({ id, name, previous, rollbacks }) => {
+      const others = partsOf(id).filter((part) => !resource.idsEqual(part.id, id));
+      for (const { client, id: other } of others) {
+        const rename = async (to: string) =>
+          await client.batch.send([client.groups.renameRequest(other.key, to)]);
+        await rename(name);
+        rollbacks.push(() => {
+          rename(previous).catch(console.error);
+        });
+      }
+    };
+  },
 });
 
 // A channel group's name is part of each channel path in it, so its rename and its
@@ -104,7 +119,40 @@ export const createTreeItems = (
   // Ungroup reads children from the Core, since the tree holds only the pages it shows.
   // Channel folders plan through the Core instead, which also moves their deleted
   // channels.
-  const ungroup = Flux.createUpdate<Tree.ContextMenuProps>({
+  const ungroupOn = async (
+    client: Synnax,
+    ids: resource.ID[],
+    rootID: resource.ID,
+    parentID: resource.ID,
+  ): Promise<void> => {
+    const selected = new Set(resource.idToString(ids));
+    const childIDs = (
+      await Promise.all(
+        ids.map(async (id) => await retrieveChildren({ client, id, root: rootID })),
+      )
+    )
+      .flat()
+      .filter((id) => !selected.has(resource.idToString(id)));
+    const parent = PlatformGroup.parentFor(parentID);
+    const keys = ids.map(({ key }) => key);
+    // A child that moves out can have the name of a group that the batch deletes
+    // later, so each group first takes its key as its name.
+    const renames =
+      childIDs.length === 0
+        ? []
+        : keys.map((key) => client.groups.renameRequest(key, key));
+    await client.batch.send([
+      ...renames,
+      ...client.groups.moveRequests(childIDs, parent),
+      client.groups.deleteRequest(keys),
+    ]);
+  };
+
+  interface UngroupParams extends Tree.ContextMenuProps {
+    others: Tree.Part[];
+  }
+
+  const ungroup = Flux.createUpdate<UngroupParams>({
     name: "folders",
     verbs: {
       present: "delete",
@@ -112,30 +160,15 @@ export const createTreeItems = (
       participle: "deleting",
     },
     update: async ({ client, data }) => {
-      const { selection } = data;
-      const { ids, rootID } = selection;
+      const { selection, others } = data;
       const parentID = parentOf(selection);
-      const selected = new Set(resource.idToString(ids));
-      const childIDs = (
-        await Promise.all(
-          ids.map(async (id) => await retrieveChildren({ client, id, root: rootID })),
-        )
-      )
-        .flat()
-        .filter((id) => !selected.has(resource.idToString(id)));
-      const parent = PlatformGroup.parentFor(parentID);
-      const keys = ids.map(({ key }) => key);
-      // A child that moves out can have the name of a group that the batch deletes
-      // later, so each group first takes its key as its name.
-      const renames =
-        childIDs.length === 0
-          ? []
-          : keys.map((key) => client.groups.renameRequest(key, key));
-      await client.batch.send([
-        ...renames,
-        ...client.groups.moveRequests(childIDs, parent),
-        client.groups.deleteRequest(keys),
-      ]);
+      // The other Cores go first, so a Core that is away stops the delete.
+      for (const other of others) {
+        const parent = (await other.client.groups.retrieve({ key: other.id.key }))
+          .parent;
+        await ungroupOn(other.client, [other.id], other.root, parent ?? other.root);
+      }
+      await ungroupOn(client, selection.ids, selection.rootID, parentID);
       return data;
     },
   });
@@ -149,6 +182,10 @@ export const createTreeItems = (
     const hasUpdatePermission = Access.useUpdateGranted(ids);
     const hasDeletePermission = Access.useDeleteGranted(ids);
     const { update: ungroupInBatch } = ungroup.useUpdate();
+    const partsOf = Tree.useParts();
+    const others = ids.flatMap((id) =>
+      partsOf(id).filter((part) => !resource.idsEqual(part.id, id)),
+    );
     const openPlan = Impact.useDialog();
     const createEmptyGroup = PlatformGroup.useCreateEmpty({
       parent: ids[0],
@@ -169,7 +206,7 @@ export const createTreeItems = (
     const ungroupIcon = isDelete ? <Icon.Delete /> : <Icon.Group />;
     const handleUngroup = () => {
       if (rootID.type !== "channel") {
-        ungroupInBatch(props);
+        ungroupInBatch({ ...props, others });
         return;
       }
       void openPlan({

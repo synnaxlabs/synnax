@@ -127,7 +127,7 @@ interface TabProps extends Pick<MosaicProps, "tabName"> {
 const Tab = ({ tabKey, tabName, onClose, canEdit }: TabProps): ReactElement => {
   const { startDrag, onDragEnd } = Base.useDragTab();
   const key = Scope.use();
-  const client = Synnax.use();
+  const client = Synnax.useWindow();
   const handleDragStart: DragEventHandler<HTMLDivElement> = (e) => {
     const cached = client?.panels.watch(key).getCached();
     if (!query.isLive(cached)) return;
@@ -414,7 +414,7 @@ export const Mosaic = ({
 }: MosaicProps): ReactElement | null => {
   const dispatch = useSingleDispatch();
   const key = Scope.use();
-  const client = Synnax.use();
+  const client = Synnax.useWindow();
   const canEdit = useCanEdit({});
 
   const moveToPanel = useMoveTabToPanel();

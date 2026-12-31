@@ -58,6 +58,7 @@ const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Table",
   useRename: Table.useRename,
+  useGroup: (key) => Table.useResultMultiple({ keys: [key] }).data?.[0]?.group,
   Fields,
   ContextMenu,
 });

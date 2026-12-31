@@ -51,5 +51,7 @@ const TABS: Panel.Tabs = {
 export interface ContextProps extends PropsWithChildren {}
 
 export const Context = ({ children }: ContextProps) => (
-  <Panel.RendererContext value={TABS}>{children}</Panel.RendererContext>
+  <Panel.RendererContext value={TABS}>
+    <Panel.NamesProvider>{children}</Panel.NamesProvider>
+  </Panel.RendererContext>
 );

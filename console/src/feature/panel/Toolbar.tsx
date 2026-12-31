@@ -12,6 +12,7 @@ import { Errors, Flux, Panel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { isNotFound } from "@/feature/panel/Mosaic";
+import { CoreScope } from "@/platform/core-scope";
 import { Empty } from "@/platform/empty";
 import type { Nav } from "@/platform/nav";
 import { Panel as PlatformPanel } from "@/platform/panel";
@@ -101,7 +102,9 @@ const ToolbarIcon = (props: Icon.IconProps): ReactElement => {
     >
       <Panel.Suspended panelKey={panelKey}>
         <Panel.TabScope.Provider value={tabKey}>
-          <FocusedTabIcon {...props} />
+          <CoreScope.Tab fallback={<Icon.Component {...props} />}>
+            <FocusedTabIcon {...props} />
+          </CoreScope.Tab>
         </Panel.TabScope.Provider>
       </Panel.Suspended>
     </Errors.SuspenseBoundary>
@@ -129,7 +132,9 @@ const Wrapper = () => {
     >
       <Panel.Suspended panelKey={panelKey}>
         <Panel.TabScope.Provider value={tabKey}>
-          <Content />
+          <CoreScope.Tab>
+            <Content />
+          </CoreScope.Tab>
         </Panel.TabScope.Provider>
       </Panel.Suspended>
     </Errors.SuspenseBoundary>

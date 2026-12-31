@@ -294,6 +294,27 @@ describe("useDeep", () => {
     expect(handlers.range).not.toHaveBeenCalled();
   });
 
+  it("should open nothing for an item of a Core that this Core has no link to", async () => {
+    const h = await setupSettled();
+    await waitFor(() => expect(h.settled()).toBe(true));
+    assertDefined(h.panelKey);
+    const before = (await client.panels.retrieve(h.panelKey)).root;
+    const link = `synnax://cluster/c1/schematic/s1?core=${uuid.create()}`;
+    h.openURL([link]);
+    await waitFor(() =>
+      expect(h.statuses()).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          name: link,
+          message: "Failed to open link",
+          description: "The item is on another Core, and this Core has no link to it.",
+        }),
+      ),
+    );
+    expect(h.handlers.schematic).not.toHaveBeenCalled();
+    expect((await client.panels.retrieve(h.panelKey)).root).toEqual(before);
+  });
+
   it("should hold a runtime link until the workspace settles", async () => {
     const { store, settled, openURL, connect, handlers } = await setupSettled();
     await waitFor(() => expect(settled()).toBe(true));

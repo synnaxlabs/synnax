@@ -56,6 +56,12 @@ Tab union on variant extends TabBase {
                 SetTabResource.
             """
         }
+        core     uuid?       {
+            @doc value """
+                is the key of the cluster of the Core that has the resource. When null,
+                the Core that stores the panel has it.
+            """
+        }
 
         @doc value "is a tab displaying a backing Core document."
     }

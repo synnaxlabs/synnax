@@ -39,6 +39,7 @@ const TAB = {
       useEnsure: LinePlot.useEnsure,
       useName: LinePlot.useName,
       useRename: LinePlot.useRename,
+      useGroup: (key) => LinePlot.useResultMultiple({ keys: [key] }).data?.[0]?.group,
     },
     <Icon.LinePlot />,
   ),

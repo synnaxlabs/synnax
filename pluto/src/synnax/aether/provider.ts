@@ -11,6 +11,7 @@
 import {
   type auth as _auth,
   InternalError,
+  link,
   type status as clientStatus,
   Synnax,
   synnaxParamsZ,
@@ -20,6 +21,7 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { status } from "@/status/aether";
+import { Pool } from "@/synnax/aether/pool";
 
 const stateZ = z.object({ props: synnaxParamsZ.nullable() });
 
@@ -58,9 +60,11 @@ export class Provider extends aether.Composite<typeof stateZ, ContextValue> {
 
   override afterUpdate(ctx: aether.Context): void {
     if (!ctx.wasSetPreviously(CONTEXT_KEY)) set(ctx, ZERO_CONTEXT_VALUE);
+    if (!ctx.wasSetPreviously(POOL_KEY)) ctx.set(POOL_KEY, null);
     if (this.state.props == null) {
       this.closeClient();
       set(ctx, this.internal);
+      ctx.set(POOL_KEY, null);
       return;
     }
 
@@ -78,15 +82,21 @@ export class Provider extends aether.Composite<typeof stateZ, ContextValue> {
       ...this.state.props,
       onInternalError: (e) => handleInternalError(handleError, e, name),
     });
+    this.pool = new Pool(this.internal.client);
     set(ctx, this.internal);
+    ctx.set(POOL_KEY, this.pool);
   }
 
   override afterDelete(): void {
     this.closeClient();
   }
 
+  private pool: Pool | null = null;
+
   private closeClient(): void {
     if (this.internal.client == null) return;
+    this.pool?.close();
+    this.pool = null;
     // The aether lifecycle is synchronous, so the close failure is logged
     // rather than awaited or surfaced to the user.
     this.internal.client
@@ -96,7 +106,49 @@ export class Provider extends aether.Composite<typeof stateZ, ContextValue> {
   }
 }
 
+const linkedStateZ = z.object({ link: link.keyZ });
+
+interface LinkedInternalState {
+  pool: Pool | null;
+  link: link.Key | null;
+}
+
+/** Gives its children the client of a linked Core instead of the client of the page. */
+export class LinkedProvider extends aether.Composite<
+  typeof linkedStateZ,
+  LinkedInternalState
+> {
+  static readonly TYPE = "synnax.LinkedProvider";
+  static readonly stateZ = linkedStateZ;
+  override schema = LinkedProvider.stateZ;
+
+  override afterUpdate(ctx: aether.Context): void {
+    const pool = ctx.get(POOL_KEY);
+    const { link } = this.state;
+    const { internal: i } = this;
+    const held = pool === i.pool && link === i.link;
+    if (held && ctx.wasSetPreviously(CONTEXT_KEY)) return;
+    this.release();
+    i.pool = pool;
+    i.link = link;
+    set(ctx, { client: pool?.acquire(link) ?? null });
+  }
+
+  override afterDelete(): void {
+    this.release();
+  }
+
+  private release(): void {
+    const { pool, link } = this.internal;
+    if (link != null) pool?.release(link);
+    this.internal.pool = null;
+    this.internal.link = null;
+  }
+}
+
 const CONTEXT_KEY = aether.createContextKey<ContextValue>("pluto-client-context");
+
+const POOL_KEY = aether.createContextKey<Pool | null>("pluto-linked-client-pool");
 
 const set = (ctx: aether.Context, value: ContextValue): void =>
   ctx.set(CONTEXT_KEY, value);
@@ -115,4 +167,5 @@ export const now = (client: Synnax | null): TimeStamp => {
 
 export const REGISTRY: aether.ComponentRegistry = {
   [Provider.TYPE]: Provider,
+  [LinkedProvider.TYPE]: LinkedProvider,
 };

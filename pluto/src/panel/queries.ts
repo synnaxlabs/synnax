@@ -43,6 +43,7 @@ export const {
     client.panels.watch(query.key).onChange(handler),
   getCached: ({ client, query }) => client.panels.watch(query.key).getCached(),
   awaitCreation: true,
+  onWindow: true,
 });
 
 export type RetrieveKeysByProjectQuery = { project: project.Key; user: user.Key };
@@ -72,6 +73,7 @@ export const { use: useKeysByProject } = Flux.createRetrieve<
     return window == null ? undefined : keysOf(window.records);
   },
   equal: array.equal,
+  onWindow: true,
 });
 
 export interface KeyParams {
@@ -261,6 +263,17 @@ export const useTabResource = bindTabHook(
   }, deep.equal),
 );
 
+/**
+ * Selects the cluster key of the Core that has the resource of the tab, or null for the
+ * Core of the window and for a view tab.
+ */
+export const useTabCore = bindTabHook(
+  createSelector<string | null, TabContentParams>(({ root }, params) => {
+    const tab = requireTab(root, params);
+    return tab.variant === "resource" ? (tab.core ?? null) : null;
+  }),
+);
+
 export interface CreateParams extends panel.New {}
 
 export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, panel.Panel>({
@@ -305,6 +318,7 @@ export const {
   useRedo: useRedoBase,
 } = Flux.createDispatch<panel.Key, panel.Panel, panel.Action>({
   domain: (client) => client.panels,
+  onWindow: true,
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
@@ -315,16 +329,16 @@ export const useRedo = Scope.bindHook(useRedoBase);
 // the given resources, across every cached panel. Delete flows call it so the
 // deleting console closes its own tabs while remote consoles tombstone theirs.
 // removeTab on an absent tab is a no-op, so redundant calls are harmless.
-export const useCloseResourceTabs = (): ((
-  ids: resource.ID | resource.ID[],
-) => void) => {
-  const client = Synnax.use();
+export const useCloseResourceTabs = (
+  core?: string,
+): ((ids: resource.ID | resource.ID[]) => void) => {
+  const client = Synnax.useWindow();
   const { dispatch } = useDispatch();
   return (ids: resource.ID | resource.ID[]) =>
     client?.panels.listCached().forEach((p) => {
       const actions = array
         .toArray(ids)
-        .map((id) => panel.findTabByResource(p.root, id))
+        .map((id) => panel.findTabByResource(p.root, id, core))
         .filter((tab) => tab != null)
         .map((tab) => panel.removeTab({ key: tab.key }));
       if (actions.length > 0) dispatch({ key: p.key, actions });
@@ -353,7 +367,7 @@ export const landedTabKey = (
 ): panel.TabKey | undefined => {
   if (panel.findTab(root, tab.key) != null) return tab.key;
   if (tab.variant !== "resource") return undefined;
-  return panel.findTabByResource(root, tab.resource)?.key;
+  return panel.findTabByResource(root, tab.resource, tab.core)?.key;
 };
 
 /**
@@ -367,7 +381,7 @@ export const useMoveTabToPanel = (): ((
   params: MoveTabToPanelParams,
 ) => Promise<panel.TabKey | undefined>) => {
   const { dispatchAsync } = useDispatch();
-  const client = Synnax.use();
+  const client = Synnax.useWindow();
   return async ({ source, destination, tab, targetLeaf, index, location }) => {
     const inserted = await dispatchAsync({
       key: destination,

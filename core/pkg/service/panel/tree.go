@@ -67,13 +67,13 @@ var resourceTabTypes = set.New(
 // before any tree is persisted, both for caller-provided trees on create and for
 // reduced trees on dispatch.
 func validateTree(root Node) error {
-	return validateNode(root, set.New[uuid.UUID](), set.New[resource.ID]())
+	return validateNode(root, set.New[uuid.UUID](), set.New[tabTarget]())
 }
 
 func validateNode(
 	n Node,
 	seen set.Set[uuid.UUID],
-	seenResources set.Set[resource.ID],
+	seenResources set.Set[tabTarget],
 ) error {
 	switch v := n.Variant.(type) {
 	case LeafNode:
@@ -94,13 +94,13 @@ func validateNode(
 						r.Resource.Type,
 					)
 				}
-				if seenResources.Contains(r.Resource) {
+				if seenResources.Contains(targetOf(r)) {
 					return errors.Wrap(
 						validate.ErrValidation,
 						"duplicate resource in panel tree",
 					)
 				}
-				seenResources.Add(r.Resource)
+				seenResources.Add(targetOf(r))
 			}
 		}
 		return nil
@@ -242,22 +242,38 @@ func findTabAt(n Node, path int32, tabKey uuid.UUID) (int32, int, bool) {
 	}
 }
 
+// tabTarget is what a resource tab displays. Two Cores can hold the same resource ID,
+// so
+// core tells them apart. It is the zero key for a resource of this Core.
+type tabTarget struct {
+	resource resource.ID
+	core     uuid.UUID
+}
+
+func targetOf(t ResourceTab) tabTarget {
+	target := tabTarget{resource: t.Resource}
+	if t.Core != nil {
+		target.core = *t.Core
+	}
+	return target
+}
+
 // findTabByResource walks the tree to find the tab whose resource variant
-// displays the given resource ID. Returns the tab and ok=true when present.
-func findTabByResource(root Node, resource resource.ID) (Tab, bool) {
+// displays the given target. Returns the tab and ok=true when present.
+func findTabByResource(root Node, target tabTarget) (Tab, bool) {
 	switch v := root.Variant.(type) {
 	case LeafNode:
 		for _, t := range v.Tabs {
-			if r, ok := t.Variant.(ResourceTab); ok && r.Resource == resource {
+			if r, ok := t.Variant.(ResourceTab); ok && targetOf(r) == target {
 				return t, true
 			}
 		}
 		return Tab{}, false
 	case SplitNode:
-		if t, ok := findTabByResource(v.First, resource); ok {
+		if t, ok := findTabByResource(v.First, target); ok {
 			return t, true
 		}
-		return findTabByResource(v.Last, resource)
+		return findTabByResource(v.Last, target)
 	default:
 		return Tab{}, false
 	}

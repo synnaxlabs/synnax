@@ -15,6 +15,7 @@ import { Tree } from "@synnaxlabs/lyra/tree";
 import { Access, Color } from "@synnaxlabs/pluto";
 import { type DragEvent, type RefObject, useRef } from "react";
 
+import { CoreScope } from "@/platform/core-scope";
 import type { CanDropProps, Drop, Dropped, Item } from "@/platform/tree/item";
 import { Store } from "@/platform/tree/store";
 import { createHaulItem, movedInto, type Tier } from "@/platform/tree/tier";
@@ -22,6 +23,7 @@ import type { GetResource } from "@/platform/tree/types";
 
 export interface UseDragAndDropProps {
   client: Synnax;
+  partners: { core: string; client: Synnax; root: resource.ID }[];
   store: Store.Store;
   root: resource.ID;
   /** The tier that the tree shows, when it shows one. */
@@ -53,6 +55,7 @@ export interface DragAndDrop {
 /** Drags the selection, or the item alone when it is not selected, between items. */
 export const useDragAndDrop = ({
   client,
+  partners,
   store,
   root,
   tier,
@@ -71,19 +74,51 @@ export const useDragAndDrop = ({
 
   const rootKey = resource.idToString(root);
 
+  const atCore = (core: string | null) =>
+    core == null ? { client, root } : partners.find((p) => p.core === core);
+
+  const byCore = (keys: string[]) => Map.groupBy(keys, CoreScope.coreOf);
+
+  // Returns the folder of the node on the Core, and makes its path there when it is
+  // missing. An item moves on the Core that has it.
+  const ensurePart = async (
+    key: string,
+    core: string | null,
+  ): Promise<resource.ID | undefined> => {
+    const existing = store.partOn(key, core);
+    if (existing != null || key === rootKey) return existing;
+    const at = atCore(core);
+    const node = store.get(key);
+    if (at == null || node?.id.type !== "group") return undefined;
+    const parent = await ensurePart(store.getParent(key) ?? rootKey, core);
+    if (parent == null) return undefined;
+    const { key: made } = await at.client.groups.create({
+      name: node.name,
+      scope: root.type,
+      parent,
+    });
+    return { type: "group", key: made };
+  };
+
+  const nodeOf = (key: string): string => nodesRef.current.get(key) ?? key;
+
+  // An item of another Core keeps the key of its node, which names the Core.
+  const haulKeyOf = (node: string): string =>
+    CoreScope.coreOf(node) == null ? resource.idToString(Store.parseKey(node)) : node;
+
   // An item inside another dragged item travels with it. Moving it explicitly would
   // re-parent it onto the destination as a sibling of its own parent.
-  const resolveMoved = (keys: string[]): Dropped[] => {
-    const nodeOf = (key: string): string => nodesRef.current.get(key) ?? key;
+  const resolveTop = (keys: string[]): string[] => {
     const contained = store.getContained(keys.map(nodeOf));
-    return keys
-      .filter((key) => !contained.has(nodeOf(key)))
-      .map((key) => ({
-        id: resource.parseID(key),
-        name: store.get(nodeOf(key))?.name ?? key,
-        ancestors: store.getAncestors(nodeOf(key)),
-      }));
+    return keys.filter((key) => !contained.has(nodeOf(key)));
   };
+
+  const resolveMoved = (top: string[]): Dropped[] =>
+    top.map((key) => ({
+      id: Store.parseKey(key),
+      name: store.get(nodeOf(key))?.name ?? key,
+      ancestors: store.getAncestors(nodeOf(key)),
+    }));
 
   // Returns null when the drop moves nothing, moves an item into itself, breaks a rule
   // of the destination's item, or lacks the permission to move.
@@ -101,22 +136,34 @@ export const useDragAndDrop = ({
     const destination = atRoot ? { key, id: root, name: "" } : store.get(key);
     if (destination == null) return null;
     const item = atRoot ? rootItem : resolveItem(destination.id.type);
-    const moved = entering ?? resolveMoved(dropped.map(({ key }) => key));
+    const top =
+      entering?.map(({ id }) => resource.idToString(id)) ??
+      resolveTop(dropped.map(({ key }) => key));
     const ancestors = atRoot ? [] : store.getAncestors(key);
     const above = new Set([key, ...resource.idToString(ancestors)]);
+    if (top.length === 0 || top.some((key) => above.has(key))) return null;
+    const moved = entering ?? resolveMoved(top);
+    // Each item has the IDs of its own Core above it, so the nodes tell where it sits.
     if (
-      moved.length === 0 ||
-      moved.some(({ id }) => above.has(resource.idToString(id)))
+      entering == null
+        ? top.every((k) => (store.getParent(nodeOf(k)) ?? rootKey) === key)
+        : moved.every((m) => resource.idToString(m.ancestors[0]) === key)
     )
-      return null;
-    if (moved.every(({ ancestors }) => resource.idToString(ancestors[0]) === key))
       return null;
     const move = { source, items, root, destination, ancestors, moved };
     if (!item.canDrop(move)) return null;
     // A drop re-parents the dragged items, so the grant is read on them and not on the
     // destination.
-    const id = dropped.map((item) => resource.parseID(item.key));
-    return Access.updateGranted({ client, id }) ? move : null;
+    const granted = [...byCore(dropped.map((item) => item.key))].every(
+      ([core, keys]) => {
+        const at = atCore(core);
+        return (
+          at != null &&
+          Access.updateGranted({ client: at.client, id: keys.map(Store.parseKey) })
+        );
+      },
+    );
+    return granted ? move : null;
   };
 
   const canDrop = (key: string, dragging: Haul.DraggingState): boolean =>
@@ -130,8 +177,33 @@ export const useDragAndDrop = ({
     const move = resolveMove(key, props);
     if (move == null || drop == null) return [];
     const { destination, ancestors, moved } = move;
-    const keys = moved.map(({ id }) => resource.idToString(id));
+    const keys = Tree.filterHaulItems(props.items)
+      .map((item) => item.key)
+      .filter((k) => moved.some(({ id }) => resource.idsEqual(id, Store.parseKey(k))));
     contract(...keys);
+    // A folder moves on every Core that has it.
+    const parts = keys.flatMap((k) => {
+      const own = store.getParts(nodeOf(k));
+      return own.length === 0 ? [k] : own;
+    });
+    const linked = parts.some((k) => CoreScope.coreOf(k) != null);
+    if (linked || store.partOn(key, null) == null) {
+      handleError(async () => {
+        const groups = [...byCore(parts)];
+        // The other Cores go first, so a Core that is away stops the move here.
+        groups.sort(([a], [b]) => Number(a == null) - Number(b == null));
+        for (const [core, items] of groups) {
+          const at = atCore(core);
+          const id = await ensurePart(key, core);
+          if (at == null || id == null)
+            throw new Error("The folder does not exist on the Core that has the item.");
+          await at.client.batch.send(
+            at.client.groups.moveRequests(items.map(Store.parseKey), id),
+          );
+        }
+      }, "Failed to move resources");
+      return keys.map(Tree.createHaulItem);
+    }
     handleError(
       async () =>
         await drop({
@@ -150,17 +222,18 @@ export const useDragAndDrop = ({
   const onDragStart = (key: string, event: DragEvent): void => {
     const nodes = (
       selectedRef.current.includes(key) ? selectedRef.current : [key]
-    ).filter((node) => !Store.isMoreKey(node));
-    const dragged = Store.parseKeys(nodes);
-    nodesRef.current = new Map(
-      nodes.map((node) => [resource.idToString(Store.parseKey(node)), node]),
-    );
+    ).filter((k) => !Store.isMoreKey(k));
+    nodesRef.current = new Map(nodes.map((node) => [haulKeyOf(node), node]));
+    const dragged = [...nodesRef.current.keys()];
     const items = getResource(dragged).flatMap((res) => [
-      Tree.createHaulItem(resource.idToString(res.id)),
+      Tree.createHaulItem(
+        CoreScope.coreOf(res.key) == null ? resource.idToString(res.id) : res.key,
+      ),
       ...resolveItem(res.id.type).haulItems(res, client),
     ]);
-    if (tier !== undefined)
-      items.push(createHaulItem(tier, resolveMoved(resource.idToString(dragged))));
+    // Another tier is on this Core, so an item of another Core stays in its tree.
+    if (tier !== undefined && dragged.every((k) => CoreScope.coreOf(k) == null))
+      items.push(createHaulItem(tier, resolveMoved(resolveTop(dragged))));
     const pressed = getResource(key);
     const preview = resolveItem(pressed.id.type).haulPreview({
       resource: pressed,

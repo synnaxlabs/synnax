@@ -50,6 +50,8 @@ export interface CreateDispatchParams<
   preprocess?: actions.Preprocess<State, Action>;
   /** Names what a user changed too much of at once, and what to do instead. */
   tooLarge?: TooLargeText;
+  /** Writes to the Core of the window, also inside a linked provider. */
+  onWindow?: boolean;
 }
 
 type TooLargeText = Required<Pick<Status.NotificationSpec, "message" | "description">>;
@@ -141,6 +143,7 @@ export const createDispatch = <
   domain,
   preprocess,
   tooLarge = TOO_LARGE,
+  onWindow = false,
 }: CreateDispatchParams<Key, State, Action>): CreateDispatchReturn<Key, Action> => {
   const useCanReverse = ({
     key,
@@ -149,7 +152,7 @@ export const createDispatch = <
     key: Key;
     side: "undo" | "redo";
   }): boolean => {
-    const client = Synnax.use();
+    const client = Synnax.useOn(onWindow);
     const subscribe = (onStoreChange: () => void) => {
       if (client == null) return () => {};
       return domain(client).onUndoStateChange(onStoreChange, key);
@@ -163,7 +166,7 @@ export const createDispatch = <
   };
 
   const useDispatch = () => {
-    const client = Synnax.use();
+    const client = Synnax.useOn(onWindow);
     const addStatus = Status.useAdder();
 
     const dispatchAsync = async (
@@ -207,7 +210,7 @@ export const createDispatch = <
   };
 
   const useUndo = ({ key }: { key: Key }) => {
-    const client = Synnax.use();
+    const client = Synnax.useOn(onWindow);
     const addStatus = Status.useAdder();
     const canUndo = useCanReverse({ key, side: "undo" });
     const undo = () => {
@@ -220,7 +223,7 @@ export const createDispatch = <
   };
 
   const useRedo = ({ key }: record.Keyed<Key>) => {
-    const client = Synnax.use();
+    const client = Synnax.useOn(onWindow);
     const addStatus = Status.useAdder();
     const canRedo = useCanReverse({ key, side: "redo" });
     const redo = () => {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource, status, task } from "@synnaxlabs/client";
+import type { group, resource, status, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -250,6 +250,8 @@ export interface CreatePanelListItemParams {
   /** Names the type in the pane and in the rename modal, such as "Line plot". */
   typeName: string;
   useRename: () => Rename<string>;
+  /** Returns the folder that holds the resource, or undefined for one at the top. */
+  useGroup: (key: string) => group.Key | null | undefined;
   /** Shows what sets one resource of the type apart from another. */
   Fields: FC<{ resourceKey: string }>;
   /** The context menu of the type. The palette actions go first in it. */
@@ -264,9 +266,25 @@ export const createPanelListItem = ({
   icon,
   typeName,
   useRename,
+  useGroup,
   Fields,
   ContextMenu: Menu,
 }: CreatePanelListItemParams): ListItem => {
+  const Content = ({ item, ...rest }: ContentProps): ReactElement => {
+    const group = useGroup(item.id.key);
+    return (
+      <Row
+        {...rest}
+        name={item.name}
+        icon={icon}
+        folder={
+          group == null ? null : (
+            <Panel.Folder group={group} className={CSS.BE("palette", "folder")} />
+          )
+        }
+      />
+    );
+  };
   const useActions = (item: resource.Resource): Palette.Action[] => {
     const open = Panel.useOpenResource();
     const [enter, beside] = useOpenActions(item, open);
@@ -293,5 +311,5 @@ export const createPanelListItem = ({
       />
     );
   };
-  return createListItem({ icon, Pane, ContextMenu });
+  return createListItem({ Content, icon, Pane, ContextMenu });
 };

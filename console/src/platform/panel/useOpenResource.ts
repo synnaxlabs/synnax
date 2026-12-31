@@ -11,6 +11,7 @@ import type { panel, project, resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 
+import { CoreScope } from "@/platform/core-scope";
 import { useGetRetrieveProject } from "@/platform/panel/tab";
 import { type OpenTabOptions, useOpenTab } from "@/platform/panel/useOpenTab";
 import { Session } from "@/session";
@@ -37,9 +38,11 @@ export type OpenInProject = (
 export const useOpenInProject = (): OpenInProject => {
   const store = Session.useStore();
   const openTab = useOpenTab();
+  const core = CoreScope.useKey();
   return ({ resource, project, key }, options) => {
     const selected = Session.Project.selectOptionalSelected(store.getState());
-    if (project == null || project === selected) {
+    // A project of another Core has another key here, so it selects nothing.
+    if (core != null || project == null || project === selected) {
       openTab({ variant: "resource", resource, key }, options);
       return;
     }

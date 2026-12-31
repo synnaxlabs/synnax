@@ -17,6 +17,7 @@ import { useStore } from "react-redux";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { Errors } from "@/platform/errors";
+import { CoreScope } from "@/platform/core-scope";
 import { Panel } from "@/platform/panel";
 import { CopyContextMenuItem } from "@/platform/tree/CopyContextMenuItem";
 import type { Item } from "@/platform/tree/item";
@@ -69,6 +70,7 @@ const SelectionContextMenu = ({ menu: M, ...props }: SelectionContextMenuProps) 
 
 export interface UseMenuProps {
   client: Synnax;
+  partners: { core: string; client: Synnax; root: resource.ID }[];
   store: Store.Store;
   root: resource.ID;
   selected: string[];
@@ -83,9 +85,10 @@ export interface UseMenuProps {
 
 /** Returns the context menu of a tree: for the selection, or for empty space. */
 export const useMenu = ({
-  client,
+  client: windowClient,
+  partners,
   store,
-  root,
+  root: windowRoot,
   selected,
   state,
   rootContextMenu: RootContextMenu,
@@ -100,7 +103,8 @@ export const useMenu = ({
     // The node that loads more names no resource, so it opens the root menu.
     const clicked = targets.filter((key) => !Store.isMoreKey(key));
     const chosen = selected.filter((key) => !Store.isMoreKey(key));
-    if (clicked.length === 0) return <RootContextMenu root={root} state={state} />;
+    if (clicked.length === 0)
+      return <RootContextMenu root={windowRoot} state={state} />;
     const rightClickedButNotSelected = clicked.find((v) => !chosen.includes(v));
     // A right-click outside the selection shows a menu for that item alone. Otherwise
     // the selection state gives the keys, since the virtual tree can lack the DOM
@@ -108,6 +112,10 @@ export const useMenu = ({
     const keys =
       rightClickedButNotSelected != null ? [rightClickedButNotSelected] : chosen;
     const ids = Store.parseKeys(keys);
+    // A menu acts on the Core that has the items.
+    const cores = unique.unique(keys.map(CoreScope.coreOf));
+    const partner = partners.find(({ core }) => core === cores[0]);
+    const { client, root } = partner ?? { client: windowClient, root: windowRoot };
     // A selected node's own children do not count, since an action on the node carries
     // them along. Flat search results show both at the same depth.
     const contained = store.getContained(keys);
@@ -155,11 +163,20 @@ export const useMenu = ({
       openTab,
       handleError,
     };
+    // Items of two Cores have no action in common yet but the copy of their names.
+    if (cores.length > 1)
+      return <SelectionContextMenu menu={CopyContextMenu} {...props} />;
     const allSameType = ids.every((id) => id.type === ids[0].type);
     const M = allSameType
       ? (resolveItem(ids[0].type).ContextMenu ?? CopyContextMenu)
       : mixedContextMenu;
-    return <SelectionContextMenu menu={M} {...props} />;
+    const menu = <SelectionContextMenu menu={M} {...props} />;
+    if (partner == null) return menu;
+    return (
+      <CoreScope.Page core={partner.core} client={partner.client}>
+        {menu}
+      </CoreScope.Page>
+    );
   };
 
   return (props) => (

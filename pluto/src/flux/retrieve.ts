@@ -84,6 +84,11 @@ export interface CreateRetrieveParams<
    * something invalidates it, so one unlucky moment reads as a lasting one.
    */
   retryUnreachable?: boolean;
+  /**
+   * Reads from the Core of the window, also inside a linked provider. For a record that
+   * lives there, such as a panel.
+   */
+  onWindow?: boolean;
 }
 
 // The domain query cache interns its answers, so identity holds for anything
@@ -487,11 +492,12 @@ const useSuspended = <Query extends query.Params, Data extends query.Data>(
     normalizeQuery,
     awaitCreation,
     retryUnreachable,
+    onWindow = false,
   }: Context<Query, Data>,
   query: Query,
 ): Data => {
   const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
-  const client = Synnax.use();
+  const client = Synnax.useOn(onWindow);
 
   // Every hook runs before the disconnected throw. Gating them on the client
   // would change this hook's count as the connection comes and goes, which
@@ -540,11 +546,12 @@ const useEnsure = <Query extends query.Params, Data extends query.Data>(
     normalizeQuery,
     awaitCreation,
     retryUnreachable,
+    onWindow = false,
   }: Context<Query, Data>,
   query: Query,
 ): void => {
   const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
-  const client = Synnax.use();
+  const client = Synnax.useOn(onWindow);
   const pending = Suspend.usePendingFetch<Query>(memoQuery);
 
   if (client == null)
@@ -574,9 +581,10 @@ const useEnsure = <Query extends query.Params, Data extends query.Data>(
 
 const useInvalidate = <Query extends query.Params, Data extends query.Data>(
   locals: WeakMap<Client, Suspend.LocalCache<Data>>,
+  onWindow: boolean = false,
   normalizeQuery?: <Q extends Query>(query: Q) => Q,
 ): ((q: Query) => void) => {
-  const client = Synnax.use();
+  const client = Synnax.useOn(onWindow);
   return (q: Query) => {
     if (client == null) return;
     const normalized = normalizeQuery?.(q) ?? q;
@@ -593,8 +601,9 @@ const useRefresh = <Query extends query.Params, Data extends query.Data>({
   getCached,
   awaitCreation,
   retryUnreachable,
+  onWindow = false,
 }: Context<Query, Data>): ((q: Query) => void) => {
-  const client = Synnax.use();
+  const client = Synnax.useOn(onWindow);
   return (q: Query) => {
     if (client == null) return;
     Suspend.refresh(
@@ -613,11 +622,18 @@ const useRefresh = <Query extends query.Params, Data extends query.Data>({
 };
 
 const useTombstone = <Query extends query.Params, Data extends query.Data>(
-  { locals, onChange, getCached, equal, normalizeQuery }: Context<Query, Data>,
+  {
+    locals,
+    onChange,
+    getCached,
+    equal,
+    normalizeQuery,
+    onWindow = false,
+  }: Context<Query, Data>,
   query: Query,
 ): Tombstone | null => {
   const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
-  const client = Synnax.use();
+  const client = Synnax.useOn(onWindow);
   const cached = useCachedSnapshot<Query, Data>(locals, memoQuery, client, {
     onChange,
     getCached,
@@ -627,11 +643,11 @@ const useTombstone = <Query extends query.Params, Data extends query.Data>(
 };
 
 const useRead = <Query extends query.Params, Data extends query.Data>(
-  { name, getCached, normalizeQuery }: Context<Query, Data>,
+  { name, getCached, normalizeQuery, onWindow = false }: Context<Query, Data>,
   query: Query,
 ): (() => Data | undefined) => {
   const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
-  const client = Synnax.use();
+  const client = Synnax.useOn(onWindow);
   if (getCached == null)
     throw new UnexpectedError(`Cannot read ${name}: no getCached defined.`);
   return () => {
@@ -653,6 +669,7 @@ const createSelector = <
     getCached,
     equal = answersEqual,
     normalizeQuery,
+    onWindow = false,
   }: CreateRetrieveParams<Query, Data> &
     Required<Pick<CreateRetrieveParams<Query, Data>, "getCached">>,
   select: Select<Data, ExtendedQuery, Selected>,
@@ -660,7 +677,7 @@ const createSelector = <
 ): UseSelect<ExtendedQuery, Selected> => {
   const useSelect = (q: ExtendedQuery): Selected => {
     const memoQuery = Suspend.useMemoQuery<ExtendedQuery>(q, normalizeQuery);
-    const client = Synnax.use();
+    const client = Synnax.useOn(onWindow);
     const held = useRef<Held<Query, Data> | null>(null);
     /** missing is the Core's error from a push that says nothing matches. */
     const missing = useRef<Held<Query, Error> | null>(null);
@@ -746,6 +763,7 @@ const createResultSelector = <
     normalizeQuery,
     awaitCreation,
     retryUnreachable,
+    onWindow = false,
   } = context;
   const sliceEqual = (a: Slice<Data, Selected>, b: Slice<Data, Selected>): boolean => {
     if (a.kind !== b.kind) return false;
@@ -756,7 +774,7 @@ const createResultSelector = <
   };
   const useResultSelect = (q: ExtendedQuery | null): Result<Selected> => {
     const memoQuery = Suspend.useMemoQuery<ExtendedQuery>(q, normalizeQuery);
-    const client = Synnax.use();
+    const client = Synnax.useOn(onWindow);
     const held = useRef<Held<Query, Data> | null>(null);
     const subscribe = (notify: () => void) => {
       if (client == null || memoQuery == null) return NOOP_SUBSCRIBE();
@@ -847,7 +865,11 @@ export const createRetrieve = <Query extends query.Params, Data extends query.Da
     useEnsure: (query: Query) => useEnsure(context, query),
     useResult: createResultSelector<Query, Data, Data>(context, (data) => data),
     useInvalidate: () =>
-      useInvalidate<Query, Data>(locals, createParams.normalizeQuery),
+      useInvalidate<Query, Data>(
+        locals,
+        createParams.onWindow,
+        createParams.normalizeQuery,
+      ),
     useRefresh: () => useRefresh<Query, Data>(context),
     useTombstone: (query: Query) => useTombstone(context, query),
     useRead: (query: Query) => useRead(context, query),

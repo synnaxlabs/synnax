@@ -26,6 +26,7 @@ import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Errors } from "@/platform/errors";
 import { Export } from "@/platform/export";
+import { Panel as PlatformPanel } from "@/platform/panel";
 import { Toolbar as Base } from "@/platform/toolbar";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
@@ -50,6 +51,7 @@ const Internal = (): ReactElement => {
   const dispatch = Session.useDispatch();
   const activeTab = Session.Schematic.useSelectActiveToolbarTab();
   const name = Schematic.useName();
+  const group = Schematic.useResultMultiple({ keys: [key] }).data?.[0]?.group;
   const { editing, canEdit } = Session.Schematic.useSelectEditable();
   const selected = useSelected();
   const [symbolSearch, setSymbolSearch] = useState("");
@@ -80,6 +82,7 @@ const Internal = (): ReactElement => {
               <Base.TitleSegment>
                 <Icon.Schematic />
                 {name}
+                <PlatformPanel.NameFolder name={name} group={group} />
               </Base.TitleSegment>
               {selectedName !== "" && (
                 <Breadcrumb.Segment weight={400} color={9} level="small">

@@ -12,6 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Project } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { CoreScope } from "@/platform/core-scope";
 import { Empty } from "@/platform/empty";
 import type { Nav } from "@/platform/nav";
 import { Panel } from "@/platform/panel";
@@ -59,18 +60,27 @@ const EmptyContent = (): ReactElement => {
 
 const Content = (): ReactElement => {
   const key = Session.Project.useSelectSelected();
+  const partners = CoreScope.usePartners().map(
+    ({ core, client, project: partner }) => ({
+      core,
+      client,
+      root: project.resourceID(partner),
+    }),
+  );
   return (
     <Toolbar.Content>
       <Toolbar.Header>
         <Toolbar.Title>
           <Icon.Visualization />
           Visualizations
+          <CoreScope.AwaySign />
         </Toolbar.Title>
         <Actions />
       </Toolbar.Header>
       <Toolbar.Body>
         <Tree.Tree
           root={project.resourceID(key)}
+          partners={partners}
           emptyContent={<EmptyContent />}
           rootDroppable
         />

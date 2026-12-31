@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax as Client } from "@synnaxlabs/client";
+import { resource, type Synnax as Client } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -16,6 +16,7 @@ import { strings, sync, TimeSpan } from "@synnaxlabs/x";
 import { useLayoutEffect, useRef } from "react";
 
 import { Link } from "@/platform/link";
+import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
 
 const INCORRECT_FORMAT_ERROR_MESSAGE =
@@ -82,6 +83,7 @@ export const useDeep = (
   // Synced refs resolve both at invoke time.
   const handlersRef = useSyncedRef(handlers);
   const clientRef = useSyncedRef(client);
+  const openTabRef = useSyncedRef(Panel.useOpenTab());
   const urlHandler = async (urls: string[]) =>
     await handleError(
       async () => {
@@ -109,12 +111,31 @@ export const useDeep = (
         // against the new Core's session, so drop it.
         if (Session.Core.selectSelectedKey(store.getState()) !== coreKey) return;
 
-        const { type: resource, key: resourceKey } = target.resource;
-        const handle = handlersRef.current[resource];
-        if (handle == null)
-          throw new Error(`Resource type "${resource}" is unknown to Synnax.`);
         const active = clientRef.current ?? connected;
         if (active == null) throw new Error("Lost the connection to the Core.");
+        const { core } = target;
+        // A key names a record of one Core only, so a missing link never falls back to
+        // this Core.
+        if (core != null && core !== active.connection.status.details.clusterKey) {
+          const { records } = await active.links
+            .watch({ includeStatus: true })
+            .retrieve();
+          if (!records.some(({ status }) => status?.details.cluster === core))
+            throw new Error(
+              "The item is on another Core, and this Core has no link to it.",
+            );
+          openTabRef.current({
+            variant: "resource",
+            resource: resource.idZ.parse(target.resource),
+            core,
+          });
+          return;
+        }
+
+        const { type, key: resourceKey } = target.resource;
+        const handle = handlersRef.current[type];
+        if (handle == null)
+          throw new Error(`Resource type "${type}" is unknown to Synnax.`);
         await handle({ client: active, key: resourceKey });
       },
       {

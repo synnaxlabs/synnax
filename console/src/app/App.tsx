@@ -20,8 +20,10 @@ import { Task } from "@/app/task";
 import { Tree } from "@/app/tree";
 import { Vis } from "@/app/vis";
 import { Window } from "@/app/window";
+import { CoreLink } from "@/feature/core-link";
 import { Embedded } from "@/feature/embedded";
 import { Core } from "@/platform/core";
+import { CoreScope } from "@/platform/core-scope";
 import { Errors } from "@/platform/errors";
 import { FileBrowser } from "@/platform/file-browser";
 import { Portal } from "@/platform/portal";
@@ -63,15 +65,19 @@ export const App = ({ workerURL, invite }: AppProps): ReactElement => (
                 <Session.SettledProvider>
                   <Errors.OverlayWithStore>
                     <FileBrowser.Provider>
-                      <Panel.Context>
-                        <Tree.Context>
-                          <Task.Context>
-                            <Vis.Canvas>
-                              <Window.Window />
-                            </Vis.Canvas>
-                          </Task.Context>
-                        </Tree.Context>
-                      </Panel.Context>
+                      <CoreScope.ScopeContext value={CoreLink.Scope}>
+                        <CoreLink.Partners>
+                          <Panel.Context>
+                            <Tree.Context>
+                              <Task.Context>
+                                <Vis.Canvas>
+                                  <Window.Window />
+                                </Vis.Canvas>
+                              </Task.Context>
+                            </Tree.Context>
+                          </Panel.Context>
+                        </CoreLink.Partners>
+                      </CoreScope.ScopeContext>
                     </FileBrowser.Provider>
                   </Errors.OverlayWithStore>
                 </Session.SettledProvider>

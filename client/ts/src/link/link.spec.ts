@@ -112,7 +112,7 @@ describe("Link", () => {
           },
         ],
       });
-      const linked = await person.links.open(key);
+      const linked = person.links.open(key);
       onTestFinished(async () => await linked.close());
       return {
         person,
@@ -147,23 +147,25 @@ describe("Link", () => {
       expect(linked.auth.subject).toEqual(user.resourceID(visitor.key));
     });
 
-    it("should open a link by its name", async () => {
+    it("should open a link that a name finds", async () => {
       const { name } = await client.links.retrieve({ key });
-      const linked = await client.links.open(name);
+      const linked = client.links.open((await client.links.retrieve({ name })).key);
       onTestFinished(async () => await linked.close());
       await expect(linked.links.retrieve({ key })).resolves.toMatchObject({ name });
     });
 
     it("should open the links of the linked Core", async () => {
       const { linked } = await open();
-      const further = await linked.links.open(key);
+      const further = linked.links.open(key);
       onTestFinished(async () => await further.close());
       const { key: created, name } = await call(further);
       await expect(client.channels.retrieve(created)).resolves.toMatchObject({ name });
     });
 
-    it("should refuse a link that does not exist", async () => {
-      await expect(client.links.open(uuid.create())).rejects.toThrow(NotFoundError);
+    it("should refuse the first call through a link that does not exist", async () => {
+      const linked = client.links.open(uuid.create());
+      onTestFinished(async () => await linked.close());
+      await expect(call(linked)).rejects.toThrow(NotFoundError);
     });
 
     it("should name the linked Core when it is off", async () => {
@@ -173,7 +175,7 @@ describe("Link", () => {
         secret,
       });
       onTestFinished(async () => await client.links.delete(off.key));
-      const linked = await client.links.open(off.key);
+      const linked = client.links.open(off.key);
       onTestFinished(async () => await linked.close());
       const err: unknown = await call(linked).catch((e: unknown) => e);
       expect(LinkDownError.matchExact(err)).toBe(true);
@@ -488,7 +490,7 @@ describe("Link", () => {
         const { person, linked } = await open(params);
         await call(linked);
         await endSessions();
-        const again = await person.links.open(key);
+        const again = person.links.open(key);
         onTestFinished(async () => await again.close());
         await expect(call(again)).resolves.toBeDefined();
       });

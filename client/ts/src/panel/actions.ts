@@ -218,7 +218,7 @@ const handlers: Handlers = {
     const targets: string[] = [];
     for (const tab of payload.tabs) {
       if (tab.variant === "resource") {
-        const existing = findTabByResource(state.root, tab.resource);
+        const existing = findTabByResource(state.root, tab.resource, tab.core);
         if (existing != null && existing.key !== tab.key) continue;
       }
       if (payload.singleton && tab.variant === "view") {

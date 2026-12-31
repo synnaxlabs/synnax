@@ -11,6 +11,7 @@ import { resource } from "@synnaxlabs/client";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { array, compare, type destructor, map } from "@synnaxlabs/x";
 
+import { CoreScope } from "@/platform/core-scope";
 import type { Source, Window } from "@/platform/tree/children";
 import {
   createMoreKey,
@@ -56,10 +57,20 @@ export interface Results {
   ancestors: Map<string, Set<string>>;
 }
 
+/** A root on a linked Core that shows as one with the root of the tree. */
+export interface Partner {
+  /** The cluster key of the Core. */
+  core: string;
+  root: resource.ID;
+  /** Lists the children of a node on the Core. Their keys name the Core. */
+  list: (id: resource.ID) => Source[];
+}
+
 export interface Config {
   root: resource.ID;
   /** Lists the children of a node. */
   list: (id: resource.ID) => Source[];
+  partners?: Partner[];
   hasChildren: (type: resource.Type) => boolean;
   /** Whether nodes of the type show before the other children of their parent. */
   isFolder: (type: resource.Type) => boolean;
@@ -71,8 +82,6 @@ export interface Config {
 interface Folder {
   sources: Source[];
   windows: Array<Window | undefined>;
-  /** The merge of the windows it was built from, reused until a window changes. */
-  merged?: { windows: Array<Window | undefined>; value: Merged | undefined };
   /** Ends the subscriptions. Absent while the folder is hidden. */
   release?: destructor.Destructor;
   loading: boolean;
@@ -112,11 +121,40 @@ const segment = (windows: Window[]): Segment => {
   return { keys, more: cut != null };
 };
 
+/** The folders of the other Cores that show as one with a folder, by its key. */
+type Twins = Map<string, string[]>;
+
 interface Merged {
   keys: string[];
+  twins: Twins;
   /** The indices of the lists whose next page shows more of the folder. */
   pending: number[];
 }
+
+// Folders of one type and one name under one parent are one folder. The first list that
+// holds the name gives the node, and this Core's lists come first.
+const join = (
+  windows: Window[],
+  isFolder: (type: resource.Type) => boolean,
+): { shown: Window[]; twins: Twins } => {
+  const twins: Twins = new Map();
+  const first = new Map<string, Resource>();
+  const shown = windows.map((window) => ({
+    ...window,
+    resources: window.resources.filter((r) => {
+      if (!isFolder(r.id.type)) return true;
+      const name = `${r.id.type}/${r.name}`;
+      const node = first.get(name);
+      if (node == null || CoreScope.coreOf(node.key) === CoreScope.coreOf(r.key)) {
+        if (node == null) first.set(name, r);
+        return true;
+      }
+      map.getOrInsert(twins, node.key, () => []).push(r.key);
+      return false;
+    }),
+  }));
+  return { shown, twins };
+};
 
 // Folders show first, so a folder list with more hides the other records.
 const merge = (
@@ -129,17 +167,22 @@ const merge = (
   const emptied = indices.filter(
     (i) => windows[i].more && windows[i].resources.length === 0,
   );
-  if (emptied.length > 0) return { keys: [], pending: emptied };
+  if (emptied.length > 0) return { keys: [], twins: new Map(), pending: emptied };
   const folders = indices.filter((i) =>
     windows[i].resources.some(({ id }) => isFolder(id.type)),
   );
   const rest = indices.filter((i) => !folders.includes(i));
   const withMore = (of: number[]) => of.filter((i) => windows[i].more);
-  const head = segment(folders.map((i) => windows[i]));
-  if (head.more) return { keys: head.keys, pending: withMore(folders) };
+  const { shown, twins } = join(
+    folders.map((i) => windows[i]),
+    isFolder,
+  );
+  const head = segment(shown);
+  if (head.more) return { keys: head.keys, twins, pending: withMore(folders) };
   const tail = segment(rest.map((i) => windows[i]));
   return {
     keys: [...head.keys, ...tail.keys],
+    twins,
     pending: tail.more ? withMore(rest) : [],
   };
 };
@@ -160,6 +203,16 @@ export class Store {
   private readonly config: Config;
   private readonly rootKey: string;
   private readonly folders = new Map<string, Folder>();
+  private partners: Partner[];
+  /** The folders of each open node, on every Core that has it. */
+  private parts = new Map<string, string[]>();
+  /** The nodes of linked Cores, by the ID of their record. */
+  private aliases = new Map<string, string>();
+  /** The merge of the windows of each node, reused until a window changes. */
+  private readonly merges = new Map<
+    string,
+    { windows: Array<Window | undefined>; value: Merged | undefined }
+  >();
   private readonly drafts = new Map<string, HeldDraft>();
   private readonly listeners = new Set<() => void>();
   private readonly keyListeners = new Map<string, Set<() => void>>();
@@ -180,10 +233,11 @@ export class Store {
   /** Reads the cached child lists of the root. Nothing is fetched until start. */
   constructor(config: Config) {
     this.config = config;
+    this.partners = config.partners ?? [];
     this.rootKey = resource.idToString(config.root);
     this.indexResults(config.results);
     if (config.results == null)
-      this.folders.set(this.rootKey, this.createFolder(config.root));
+      this.folders.set(this.rootKey, this.createFolder(this.rootKey));
     else this.setExpandedKeys(this.toAutoExpand(config.results));
     this.refresh();
   }
@@ -196,6 +250,50 @@ export class Store {
       this.started = false;
       this.folders.forEach((folder) => this.pause(folder));
     };
+  }
+
+  /** Sets the roots of linked Cores that show as one with the root of the tree. */
+  setPartners(partners: Partner[]): void {
+    const kept = new Set(partners);
+    const gone = this.partners.filter((p) => !kept.has(p)).map(({ core }) => core);
+    this.partners = partners;
+    this.folders.forEach((folder, key) => {
+      const core = CoreScope.coreOf(key);
+      if (core == null || !gone.includes(core)) return;
+      this.pause(folder);
+      this.folders.delete(key);
+    });
+    this.refresh();
+  }
+
+  /**
+   * Returns the keys of the folders that a node shows as one, on every Core that has
+   * it. The node's own folder comes first.
+   */
+  getParts(key: string): string[] {
+    const node = this.resolve(key);
+    if (node === this.rootKey) return this.rootParts();
+    return this.parts.get(node) ?? [node];
+  }
+
+  /** Returns the ID of the node's folder on the Core, or undefined if it has none. */
+  partOn(key: string, core: string | null): resource.ID | undefined {
+    const part = this.getParts(key).find((p) => CoreScope.coreOf(p) === core);
+    return part == null ? undefined : parseKey(part);
+  }
+
+  private rootParts(): string[] {
+    return [
+      this.rootKey,
+      ...this.partners.map(({ core, root }) =>
+        CoreScope.createKey(core, resource.idToString(root)),
+      ),
+    ];
+  }
+
+  // A menu names a record by its ID alone.
+  resolve(key: string): string {
+    return this.parents.has(key) ? key : (this.aliases.get(key) ?? key);
   }
 
   /** Sets the expanded nodes. An expanded node whose parents show opens. */
@@ -238,14 +336,17 @@ export class Store {
 
   /** Returns the shown children of an open node, or undefined. */
   getChildren(key: string): string[] | undefined {
-    return this.children.get(key);
+    return this.children.get(this.resolve(key));
   }
 
   /**
    * Returns the IDs above a shown node, nearest first, ending with the root. A node at
-   * the top of the results sits in the folders that its path gives.
+   * the top of the results sits in the folders that its path gives. The IDs are the
+   * ones of the Core that has the node.
    */
-  getAncestors(key: string): resource.ID[] {
+  getAncestors(node: string): resource.ID[] {
+    const key = this.resolve(node);
+    const core = CoreScope.coreOf(key);
     const ancestors: resource.ID[] = [];
     let top = key;
     for (
@@ -253,10 +354,11 @@ export class Store {
       parent != null && parent !== this.rootKey;
       parent = this.parents.get(parent)
     ) {
-      ancestors.push(parseKey(parent));
+      ancestors.push(this.partOn(parent, core) ?? parseKey(parent));
       top = parent;
     }
-    ancestors.push(...(this.results?.paths.get(top) ?? []), this.config.root);
+    ancestors.push(...(this.results?.paths.get(top) ?? []));
+    ancestors.push(this.partOn(this.rootKey, core) ?? this.config.root);
     return ancestors;
   }
 
@@ -281,7 +383,7 @@ export class Store {
 
   /** Returns the key of the node's parent, or undefined for a node not shown. */
   getParent(key: string): string | undefined {
-    return this.parents.get(key);
+    return this.parents.get(this.resolve(key));
   }
 
   /**
@@ -303,22 +405,28 @@ export class Store {
    * while a page is on the way.
    */
   more(key: string): void {
-    const folder = this.folders.get(folderOf(key));
+    const node = folderOf(key);
+    const folder = this.folders.get(node);
     if (folder == null || folder.fetchingMore) return;
-    const pending = this.mergedOf(folder)?.pending ?? [];
+    const pending = this.mergedOf(node)?.pending ?? [];
     if (pending.length === 0) return;
     folder.fetchingMore = true;
     this.notifyKey(key);
-    this.fetchMore(key, folder, pending).catch(this.config.onError);
+    const sources = this.foldersOf(node).flatMap((f) => f.sources);
+    this.fetchMore(
+      key,
+      folder,
+      pending.map((i) => sources[i]),
+    ).catch(this.config.onError);
   }
 
   private async fetchMore(
     key: string,
     folder: Folder,
-    pending: number[],
+    pending: Source[],
   ): Promise<void> {
     try {
-      await Promise.all(pending.map(async (i) => await folder.sources[i].more()));
+      await Promise.all(pending.map(async (source) => await source.more()));
     } catch (error) {
       this.config.onError(error);
     }
@@ -370,8 +478,13 @@ export class Store {
     return opening.filter((key) => !this.expanded.has(key));
   }
 
-  private createFolder(id: resource.ID): Folder {
-    const sources = this.config.list(id);
+  private createFolder(key: string): Folder {
+    const core = CoreScope.coreOf(key);
+    const { list } =
+      core == null
+        ? this.config
+        : (this.partners.find((p) => p.core === core) ?? { list: () => [] });
+    const sources = list(parseKey(key));
     return {
       sources,
       windows: sources.map((source) => source.getCached()),
@@ -414,47 +527,68 @@ export class Store {
 
   private childrenOf(key: string, moved: Set<string>): string[] | undefined {
     const held = this.drafts.get(key);
+    const inDraft = held?.draft.children?.map((child) => this.resolve(child));
     let listed: string[] | undefined;
-    if (held?.done === false) listed = held.draft.children ?? [];
+    if (held?.done === false) listed = inDraft ?? [];
     else if (this.showsResults(key)) listed = this.resultChildren.get(key) ?? [];
     else {
-      const folder = this.folders.get(key);
-      const merged = folder == null ? undefined : this.mergedOf(folder);
-      if (merged == null) listed = this.resultChildren.get(key) ?? held?.draft.children;
+      const merged = this.mergedOf(key);
+      if (merged == null) listed = this.resultChildren.get(key) ?? inDraft;
       else if (merged.pending.length === 0) listed = merged.keys;
       else listed = [...merged.keys, createMoreKey(key)];
     }
     const drafted = [...this.drafts.values()]
-      .filter(({ draft }) => draft.parent === key)
+      .filter(({ draft }) => this.resolve(draft.parent) === key)
       .map(({ draft }) => draft.resource.key);
     if (listed == null) return drafted.length > 0 ? drafted : undefined;
     const placed = new Set(drafted);
-    const own = new Set(held?.draft.children);
+    const own = new Set(inDraft);
     const kept = listed.filter(
       (child) => !placed.has(child) && (own.has(child) || !moved.has(child)),
     );
     return [...drafted, ...kept];
   }
 
-  private mergedOf(folder: Folder): Merged | undefined {
-    const { merged, windows } = folder;
-    if (merged != null && array.equal(merged.windows, windows)) return merged.value;
+  private foldersOf(key: string): Folder[] {
+    return this.getParts(key).flatMap((part) => this.folders.get(part) ?? []);
+  }
+
+  // The node's own folder must have answered. The folders of the other Cores join as
+  // they answer, so a slow Core never holds up the folder.
+  private mergedOf(key: string): Merged | undefined {
+    const own = this.folders.get(key);
+    if (own == null) return undefined;
+    const windows = this.foldersOf(key).flatMap((folder) =>
+      folder === own
+        ? folder.windows
+        : folder.windows.map((w) => w ?? { resources: [], more: false }),
+    );
+    const held = this.merges.get(key);
+    if (held != null && array.equal(held.windows, windows)) return held.value;
     const value = merge(windows, this.config.isFolder);
-    folder.merged = { windows: [...windows], value };
+    this.merges.set(key, { windows, value });
     return value;
   }
 
   private recompute(): void {
     const moved = new Set(
-      [...this.drafts.values()].flatMap(({ draft }) => draft.children ?? []),
+      [...this.drafts.values()].flatMap(({ draft }) =>
+        (draft.children ?? []).map((child) => this.resolve(child)),
+      ),
     );
     const children = new Map<string, string[]>();
     const parents = new Map<string, string>();
     const reachable = new Set<string>();
+    const parts = new Map<string, string[]>();
     const visit = (key: string): void => {
       if (reachable.has(key)) return;
       reachable.add(key);
       const listed = this.childrenOf(key, moved);
+      if (!this.showsResults(key))
+        this.mergedOf(key)?.twins.forEach((twins, node) => {
+          parts.set(node, [node, ...twins]);
+        });
+      this.parts = parts;
       if (listed == null) return;
       const shown: string[] = [];
       children.set(key, shown);
@@ -474,17 +608,23 @@ export class Store {
     this.drafts.forEach(({ draft }) =>
       resources.set(draft.resource.key, draft.resource),
     );
+    const aliases = new Map<string, string>();
     reachable.forEach((key) =>
-      this.folders.get(key)?.windows.forEach((window) =>
-        window?.resources.forEach((r) => {
-          listedKeys.add(r.key);
-          resources.set(r.key, r);
-          if (r.place == null) return;
-          const id = resource.idToString(r.id);
-          if (!resources.has(id)) resources.set(id, r);
-        }),
+      this.foldersOf(key).forEach(({ windows }) =>
+        windows.forEach((window) =>
+          window?.resources.forEach((r) => {
+            listedKeys.add(r.key);
+            resources.set(r.key, r);
+            const linked = CoreScope.coreOf(r.key) != null;
+            if (r.place == null && !linked) return;
+            const id = resource.idToString(r.id);
+            if (linked) aliases.set(id, r.key);
+            if (!resources.has(id)) resources.set(id, r);
+          }),
+        ),
       ),
     );
+    this.aliases = aliases;
 
     const settled = [...this.drafts].filter(
       ([key, { done }]) => done && (!listedKeys.has(key) || this.answered(key)),
@@ -492,13 +632,17 @@ export class Store {
     settled.forEach(([key]) => this.drafts.delete(key));
 
     if (this.started) {
-      reachable.forEach((key) => {
-        if (!this.readsLists(key)) return;
+      const read = new Set(
+        [...reachable]
+          .filter((key) => this.readsLists(key))
+          .flatMap((key) => this.getParts(key)),
+      );
+      read.forEach((key) => {
         const folder = this.folders.get(key);
         if (folder?.release == null) this.open(key, folder);
       });
       this.folders.forEach((folder, key) => {
-        if (!reachable.has(key) || !this.readsLists(key)) this.pause(folder);
+        if (!read.has(key)) this.pause(folder);
       });
     }
     // A settled draft or a newly open folder changes what shows.
@@ -542,7 +686,7 @@ export class Store {
   }
 
   private open(key: string, existing?: Folder): void {
-    const folder = existing ?? this.createFolder(parseKey(key));
+    const folder = existing ?? this.createFolder(key);
     this.folders.set(key, folder);
     // Subscribe before fetching, so a change between the two reaches the window.
     const releases = folder.sources.map((source, i) =>
@@ -587,7 +731,9 @@ export class Store {
       );
     } catch (error) {
       folder.failed = true;
-      this.config.onError(error);
+      // A Core that is away is no failure of this folder.
+      if (CoreScope.coreOf(key) == null) this.config.onError(error);
+      else console.warn("failed to list the folder of a linked Core", error);
     }
     if (folder.loading) {
       folder.loading = false;

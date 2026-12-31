@@ -22,34 +22,44 @@ const PREFIX = `synnax://cluster/`;
 
 const TYPE_PARAM = "type";
 const KEY_PARAM = "key";
+const CORE_PARAM = "core";
 
 /** @returns the desktop link to the cluster, or to the resource in it. */
-const createDesktop = (clusterKey: string, id?: resource.ID): string =>
-  id == null ? `${PREFIX}${clusterKey}` : `${PREFIX}${clusterKey}/${id.type}/${id.key}`;
+const createDesktop = (clusterKey: string, id?: resource.ID, core?: string): string => {
+  if (id == null) return `${PREFIX}${clusterKey}`;
+  const link = `${PREFIX}${clusterKey}/${id.type}/${id.key}`;
+  return core == null ? link : `${link}?${CORE_PARAM}=${core}`;
+};
 
 /** @returns the link to the Console at base, or to the resource on it. */
-const createWeb = (base: string, id?: resource.ID): string => {
+const createWeb = (base: string, id?: resource.ID, core?: string): string => {
   const url = new URL(base);
   url.search = "";
   url.hash = "";
   if (id != null) {
     url.searchParams.set(TYPE_PARAM, id.type);
     url.searchParams.set(KEY_PARAM, id.key);
+    if (core != null) url.searchParams.set(CORE_PARAM, core);
   }
   return url.toString();
 };
 
-/** @returns the link to the cluster, or to the resource in it, for this runtime. */
-export const create = (clusterKey: string, id?: resource.ID): string =>
+/**
+ * Returns the link to the cluster, or to the resource in it, for this runtime.
+ * @param core - The cluster key of the linked Core that has the resource. The link still
+ * opens through the cluster, which the person receiving it can reach.
+ */
+export const create = (clusterKey: string, id?: resource.ID, core?: string): string =>
   Session.Runtime.ENGINE === "tauri"
-    ? createDesktop(clusterKey, id)
-    : createWeb(window.location.href, id);
+    ? createDesktop(clusterKey, id, core)
+    : createWeb(window.location.href, id, core);
 
 /** @returns url without the parameters of a web link. */
 export const strip = (url: string): string => {
   const parsed = new URL(url);
   parsed.searchParams.delete(TYPE_PARAM);
   parsed.searchParams.delete(KEY_PARAM);
+  parsed.searchParams.delete(CORE_PARAM);
   return parsed.toString();
 };
 
@@ -57,16 +67,20 @@ export interface Target {
   /** The cluster a desktop link names. A web link opens on the page's Core. */
   clusterKey?: string;
   resource?: { type: string; key: string };
+  /** The cluster key of the linked Core that has the resource, if not this one. */
+  core?: string;
 }
 
 const isPresent = (part: string | null): part is string => part != null && part !== "";
 
 const parseDesktop = (url: string): Target | null => {
-  const [clusterKey, type, key, ...rest] = url.slice(PREFIX.length).split("/");
+  const [path, search] = url.slice(PREFIX.length).split("?");
+  const [clusterKey, type, key, ...rest] = path.split("/");
   if (!isPresent(clusterKey) || rest.length > 0) return null;
   if (type == null && key == null) return { clusterKey };
   if (!isPresent(type) || !isPresent(key)) return null;
-  return { clusterKey, resource: { type, key } };
+  const core = new URLSearchParams(search).get(CORE_PARAM);
+  return { clusterKey, resource: { type, key }, ...(isPresent(core) && { core }) };
 };
 
 const parseWeb = (url: string): Target | null => {
@@ -75,7 +89,8 @@ const parseWeb = (url: string): Target | null => {
   const type = searchParams.get(TYPE_PARAM);
   const key = searchParams.get(KEY_PARAM);
   if (!isPresent(type) || !isPresent(key)) return null;
-  return { resource: { type, key } };
+  const core = searchParams.get(CORE_PARAM);
+  return { resource: { type, key }, ...(isPresent(core) && { core }) };
 };
 
 /** @returns what a desktop or web link opens, or null when url is not a link. */

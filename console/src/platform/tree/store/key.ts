@@ -10,6 +10,8 @@
 import { resource } from "@synnaxlabs/client";
 import { unique } from "@synnaxlabs/x";
 
+import { CoreScope } from "@/platform/core-scope";
+
 const MORE_PREFIX = "more/";
 
 const PLACED_PREFIX = "placed/";
@@ -37,12 +39,14 @@ export const toKey = (node: resource.ID | string): string =>
   typeof node === "string" ? node : resource.idToString(node);
 
 /** Returns the ID of the record that the node of the key shows. */
-export const parseKey = (key: string): resource.ID =>
-  resource.parseID(
+export const parseKey = (node: string): resource.ID => {
+  const key = CoreScope.stripKey(node);
+  return resource.parseID(
     key.startsWith(PLACED_PREFIX)
       ? key.slice(key.indexOf("/", PLACED_PREFIX.length) + 1)
       : key,
   );
+};
 
 /**
  * Returns the IDs of the records that the nodes of the keys show, each one once. A node

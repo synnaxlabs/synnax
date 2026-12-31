@@ -59,6 +59,13 @@
     min-width: 0;
 }
 
+/* The folders follow the name and take only the room that it leaves. */
+.console-palette__folder {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: max-content;
+}
+
 .console-palette__name ~ :not(.console-palette__description) {
     flex-shrink: 0;
 }
@@ -175,4 +182,9 @@
         border-top: var(--pluto-border-width) solid var(--console-palette-line-color);
         border-left: none;
     }
+}
+
+.console-palette__footer {
+    padding: 1rem 2rem;
+    border-top: var(--pluto-border-width) solid var(--console-palette-line-color);
 }

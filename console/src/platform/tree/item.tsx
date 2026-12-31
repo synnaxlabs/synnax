@@ -18,9 +18,11 @@ import { Tree } from "@synnaxlabs/lyra/tree";
 import type { color as xcolor } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
+import { CoreScope } from "@/platform/core-scope";
 import { CSS } from "@/platform/css";
 import type { Children } from "@/platform/tree/children";
 import { MatchGroup, useHighlight } from "@/platform/tree/search";
+import { Store } from "@/platform/tree/store";
 import type { ContextMenu, Resource } from "@/platform/tree/types";
 
 // ItemProps are the props the Tree passes to a resource type's Item. The Item owns its
@@ -160,11 +162,17 @@ const DefaultRow = ({
   ...rest
 }: ContentProps): ReactElement => {
   const highlight = useHighlight();
+  const core = CoreScope.coreOf(resource.key);
+  const away = CoreScope.useAway().some((a) => a.core === core);
   return (
-    <Tree.Item {...rest} onDoubleClick={onDoubleClick}>
+    <Tree.Item
+      {...rest}
+      className={CSS.cls(rest.className, away && CSS.BM("tree-item", "away"))}
+      onDoubleClick={onDoubleClick}
+    >
       {icon}
       <Text.MaybeEditable
-        id={List.itemNameID(resource.key)}
+        id={List.itemNameID(CoreScope.stripKey(resource.key))}
         value={resource.name}
         onChange
         allowDoubleClick={false}

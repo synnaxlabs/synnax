@@ -22,10 +22,12 @@ import { MovePicker } from "@/feature/panel/movePicker";
 import type { TabOrigin } from "@/feature/panel/useMoveTab";
 import { useTearOffTab } from "@/feature/panel/useTearOff";
 import { ContextMenu } from "@/platform/context-menu";
+import { CoreScope } from "@/platform/core-scope";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { Session } from "@/session";
 
-// Split out because useTabResource throws on a view tab.
+// Split out because useTabResource throws on a view tab. It alone needs the Core that
+// has the resource, so the rest of the menu works while that Core is out of reach.
 const ResourceRenameItem = (): ReactElement | null => {
   const tabKey = Panel.useTabKey();
   const resource = Panel.useTabResource({});
@@ -41,7 +43,11 @@ const ResourceRenameItem = (): ReactElement | null => {
 };
 
 const RenameItem = (): ReactElement | null =>
-  Panel.useTabVariant({}) === "resource" ? <ResourceRenameItem /> : null;
+  Panel.useTabVariant({}) === "resource" ? (
+    <CoreScope.Tab fallback={null}>
+      <ResourceRenameItem />
+    </CoreScope.Tab>
+  ) : null;
 
 const FocusItem = (): ReactElement => {
   const tabKey = Panel.useTabKey();
@@ -70,7 +76,7 @@ const FocusItem = (): ReactElement => {
 const useOrigin = (): (() => TabOrigin | undefined) => {
   const key = Panel.useKey();
   const tabKey = Panel.useTabKey();
-  const client = Synnax.use();
+  const client = Synnax.useWindow();
   return () => {
     const cached = client?.panels.watch(key).getCached();
     if (!query.isLive(cached)) return undefined;

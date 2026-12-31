@@ -118,16 +118,14 @@ export class Client extends statused.Client<
    * they can do what both the person here and the user of the link can. Its own links
    * lead one Core further.
    *
+   * The open itself asks this Core nothing. When no link has the key, each call of the
+   * client throws a NotFoundError. For a link that you know by name, retrieve it first.
+   *
    * Close the client when you are done with it. It uses the login of this client, so
    * close it before this one, which does not close it.
-   * @param link - The key or the name of the link. A string in the format of a key is a
-   * key, and any other string is a name.
-   * @throws {NotFoundError} if no link has the key or the name.
+   * @param link - The key of the link.
    */
-  async open(link: Key | string): Promise<Synnax> {
-    const { key } = await this.retrieve(
-      keyZ.safeParse(link).success ? { key: link } : { name: link },
-    );
-    return this.connect(key);
+  open(link: Key): Synnax {
+    return this.connect(link);
   }
 }

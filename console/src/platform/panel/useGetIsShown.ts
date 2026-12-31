@@ -21,7 +21,7 @@ import { Session } from "@/session";
  */
 export const useGetIsShown = (): ((id: resource.ID) => Promise<boolean>) => {
   const store = useStore<Session.State>();
-  const client = Synnax.use();
+  const client = Synnax.useWindow();
   return async (id) => {
     if (client == null) throw new DisconnectedError();
     const state = store.getState();
