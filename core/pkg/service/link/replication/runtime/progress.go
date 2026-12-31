@@ -710,7 +710,7 @@ func (p *progress) start() map[channel.Key]telem.TimeStamp {
 		lo.Keys(p.positions),
 		func(key channel.Key, _ int) bool { return !p.left.Contains(key) },
 	)...)
-	p.goBackLocked(p.coverage.StartCopy(copying))
+	p.coverage.StartCopy(copying)
 	p.goBackLocked(p.deletes.Ends())
 	return lo.PickBy(p.positions, func(key channel.Key, _ telem.TimeStamp) bool {
 		return copying.Contains(key)
@@ -740,7 +740,7 @@ func (p *progress) locateLocked() {
 		maps.Copy(p.positions, p.engine.State().Positions)
 	}
 	p.goBackLocked(ends)
-	p.goBackLocked(p.coverage.TakeEnds())
+	p.coverage.TakeEnds()
 }
 
 // collectLocked puts what p and its engine hold now in the memory. p.mu must be held.
