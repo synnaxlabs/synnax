@@ -145,6 +145,15 @@ class TestCombine:
         ]
         assert combine(runs) == ["x/go/b/b.go: no program compiles this file"]
 
+    def test_should_leave_out_a_generated_file_no_run_compiles(self) -> None:
+        listed = {"x/go/b/types.gen.go", "x/go/b/pb/b.pb.go"}
+        assert combine([Run(dead=[], compiled=set(), listed=listed)]) == []
+
+    def test_should_report_a_dead_function_in_a_generated_file(self) -> None:
+        dead = Function(package="ex.com/x", name="F", path="x/go/a.gen.go", line=1)
+        runs = [Run(dead=[dead], compiled={"x/go/a.gen.go"}, listed=set())]
+        assert combine(runs) == [str(dead)]
+
     def test_should_keep_a_function_another_module_reaches(self) -> None:
         runs = [
             Run(dead=[fn("ex.com/x", "F")], compiled={"x/go/a.go"}, listed=set()),
