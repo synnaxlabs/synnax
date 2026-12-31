@@ -421,6 +421,9 @@ struct IteratorConfig {
     /// over many channels reads fewer, and any step reads more to keep samples with
     /// equal timestamps together.
     std::int64_t chunk_size = 100000;
+    /// @brief the unit to get the samples of each channel in. A channel that it does
+    /// not name comes in the unit that it has when the iterator opens.
+    Units units = {};
 };
 
 /// @brief iterates over the stored telemetry of a set of channels in time order.

@@ -26,6 +26,7 @@ cc_library(
         "calculator.h",
         "late.h",
         "task.h",
+        "units.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -38,6 +39,7 @@ cc_library(
         "//arc/cpp/stl/join:module",
         "//client/cpp/arc",
         "//client/cpp/arc/task",
+        "//client/cpp/channel",
         "//client/cpp/errors",
         "//client/cpp/framer",
         "//client/cpp/rack",

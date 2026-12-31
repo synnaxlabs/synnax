@@ -1,0 +1,79 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#pragma once
+
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "client/cpp/arc/types.gen.h"
+#include "client/cpp/channel/channel.h"
+#include "x/cpp/errors/errors.h"
+
+#include "arc/cpp/runtime/runtime.h"
+#include "arc/cpp/stl/channels/state.h"
+#include "arc/cpp/types/types.h"
+
+namespace driver::arc {
+/// @brief the unit that a program takes each of its channels in.
+using UnitUses = std::vector<synnax::channel::UnitUse>;
+
+/// @brief returns retrieve with each digest in the unit that uses names for its
+/// channel. A channel that uses does not name keeps the unit that it has now.
+inline decltype(::arc::runtime::Config::retrieve_channels) with_units(
+    decltype(::arc::runtime::Config::retrieve_channels) retrieve,
+    const UnitUses &uses
+) {
+    std::unordered_map<::arc::types::ChannelKey, synnax::channel::UnitKey> units;
+    for (const auto &use: uses)
+        units.emplace(use.channel, use.unit);
+    return [retrieve = std::move(retrieve), units = std::move(units)](
+               const std::vector<::arc::types::ChannelKey> &keys
+           ) -> std::pair<std::vector<::arc::stl::channels::Digest>, x::errors::Error> {
+        auto [digests, err] = retrieve(keys);
+        if (err) return {{}, err};
+        for (auto &d: digests)
+            if (const auto it = units.find(d.key); it != units.end())
+                d.use_unit(it->second);
+        return {std::move(digests), x::errors::NIL};
+    };
+}
+
+/// @brief gives each of channels the first unit that uses names for it. A channel that
+/// uses does not name keeps the unit that it has now.
+inline void
+use_units(std::vector<synnax::channel::Channel> &channels, const UnitUses &uses) {
+    std::unordered_map<synnax::channel::Key, synnax::channel::UnitKey> units;
+    for (const auto &use: uses)
+        units.emplace(use.channel, use.unit);
+    for (auto &ch: channels) {
+        const auto it = units.find(ch.key);
+        if (it == units.end()) continue;
+        ch.unit_key = it->second;
+        ch.unit.clear();
+        if (!ch.units.has_value()) continue;
+        if (const auto text = ch.units->find(ch.unit_key); text != ch.units->end())
+            ch.unit = text->second;
+    }
+}
+
+/// @brief returns the units in which to stream the channels of an automation that takes
+/// its channels in the units of uses, and of the calculations that it reads. Each
+/// program converts from the one unit that a channel streams in.
+inline UnitUses streamed_units(
+    UnitUses uses,
+    const std::vector<synnax::arc::Calculation> &calculations
+) {
+    for (const auto &c: calculations)
+        uses.insert(uses.end(), c.program_units.begin(), c.program_units.end());
+    return uses;
+}
+}
