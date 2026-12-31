@@ -354,6 +354,7 @@ func (s *Service) LabelChanges(
 	if err != nil {
 		return nil, err
 	}
+	held := heldChannels{params: s.params}
 	var effects []channel.UnitEffect
 	for _, a := range arcs {
 		base := a.Base()
@@ -364,7 +365,7 @@ func (s *Service) LabelChanges(
 		if err != nil {
 			return nil, err
 		}
-		if len(stored) > 0 && slices.Contains(base.Reads, ch.Key()) {
+		if len(stored) > 0 && slices.Contains(held.reads(&a), ch.Key()) {
 			effect.Changes = append(
 				effect.Changes,
 				channel.RelabeledSamples(stored[0], ch, base.Units)...,
@@ -393,11 +394,12 @@ func (s *Service) MoveChanges(
 	if err != nil {
 		return nil, err
 	}
+	held := heldChannels{params: s.params}
 	var effects []channel.UnitEffect
 	for _, a := range arcs {
 		base := a.Base()
 		var changes []channel.UnitChange
-		reads := slices.Contains(base.Reads, ch.Key())
+		reads := slices.Contains(held.reads(&a), ch.Key())
 		uses := move.Uses(base.Units, ch.Key())
 		if reads {
 			changes = channel.SkippedSamples(ch, next, base.Units, uses)

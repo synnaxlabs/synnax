@@ -1306,6 +1306,27 @@ var _ = Describe("Units", func() {
 	})
 
 	Describe("LabelChanges", func() {
+		It(
+			"Should name a graph that kept its unit when the samples convert in another way",
+			func(ctx SpecContext) {
+				chs := []channel.Channel{{
+					Name:     "lc_input",
+					Virtual:  true,
+					DataType: telem.Float64T,
+					Unit:     1,
+					Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+				}}
+				createChannels(ctx, chs)
+				b := pipeBase("lc_graph", chs[0].Key(), plain.Key())
+				b.Units = []channel.UnitUse{{Channel: chs[0].Key()}}
+				createDeleted(ctx, newAutomation(b))
+				Expect(svc.LabelChanges(ctx, labeled(chs[0], "kPa"))).
+					To(ConsistOf(HaveField("Changes", ConsistOf(channel.UnitChange{
+						Message: "converts each new sample from kPa to psi",
+					}))))
+			},
+		)
+
 		DescribeTable("Should name what the new label changes",
 			func(ctx SpecContext, source, text string, matcher types.GomegaMatcher) {
 				ch := late(ctx, "lc_input")
@@ -1463,6 +1484,17 @@ var _ = Describe("Units", func() {
 		skips := channel.UnitChange{
 			Message: "skips each new sample, since V does not convert to psi",
 		}
+
+		It("Should name a graph whose node reads the channel", func(ctx SpecContext) {
+			ch := input(ctx, "mc_input", telem.Float64T)
+			createDeleted(ctx, newAutomation(
+				pipeBase("mc_graph", ch.Key(), plain.Key()),
+			))
+			Expect(svc.MoveChanges(ctx, ch, "V")).To(changes(skips))
+			Expect(svc.MoveChanges(ctx, ch, "bar")).To(BeEmpty())
+			By("Leaving out the graph whose node only writes the channel")
+			Expect(svc.MoveChanges(ctx, plain, "V")).To(BeEmpty())
+		})
 
 		DescribeTable("Should name what the program loses",
 			func(
