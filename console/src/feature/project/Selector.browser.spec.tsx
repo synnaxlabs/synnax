@@ -117,6 +117,12 @@ describe("Project.Selector", () => {
     );
   });
 
+  it("names its dialog and its list", async () => {
+    await openSelectorAt(`proj-named-${id.create()}`);
+    expect(screen.getByRole("dialog", { name: "Projects" })).toBeTruthy();
+    expect(screen.getByRole("listbox", { name: "Projects" })).toBeTruthy();
+  });
+
   it("gives numbered siblings different avatar initials", async () => {
     const active: project.Project = await client.projects.create({
       name: `proj-active-${id.create()}`,

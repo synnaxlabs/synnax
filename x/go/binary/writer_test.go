@@ -50,6 +50,17 @@ var _ = Describe("Writer", func() {
 		Expect(b.Bytes()).To(Equal([]byte{1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1}))
 	})
 
+	DescribeTable("Should write a Uint16 while the buffer has room",
+		func(order binary.ByteOrder, expected ...byte) {
+			b := xbinary.NewWriter(3, order)
+			Expect(b.Uint16(258)).To(Equal(2))
+			Expect(b.Uint16(1)).To(Equal(0))
+			Expect(b.Bytes()).To(Equal(expected))
+		},
+		Entry("little-endian", binary.LittleEndian, byte(2), byte(1)),
+		Entry("big-endian", binary.BigEndian, byte(1), byte(2)),
+	)
+
 	Describe("Reset", func() {
 		It("Should reset the underlying buffer and allow new writes to occur", func() {
 			b := xbinary.NewWriter(10, binary.LittleEndian)

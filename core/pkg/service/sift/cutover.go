@@ -104,7 +104,7 @@ func (s *Service) move(
 	}
 	var props legacyProperties
 	if err = device.Decode(d, &props); err != nil {
-		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err)
 	}
 	next := environment.Environment{Key: key, Rack: d.Rack, Name: d.Name}
 	next.SetDefaults()
@@ -112,7 +112,7 @@ func (s *Service) move(
 		return err
 	}
 	if next.Address, err = parseURI(props.URI); err != nil {
-		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err)
 	}
 	if isLocal(next.Address.Host) {
 		next.Transport.Variant = environment.PlaintextTransport{}
@@ -128,7 +128,7 @@ func (s *Service) move(
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err)
 	}
 	renames.Add(next.ResourceID(), d.Name, next.Name)
 	// Create gave an environment with no API key an error status that says to set one.

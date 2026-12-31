@@ -214,12 +214,41 @@ export const getInputItem = (labelText: string): HTMLElement => {
   return item;
 };
 
+/** The bounds of the box that the user sees around a text input. */
+export const getInputBounds = (input: HTMLElement): DOMRect => {
+  const box = input.closest(".lyra-input");
+  if (box == null) throw new Error("no box around the input");
+  return box.getBoundingClientRect();
+};
+
 /**
  * Finds the input element of the Pluto input item labeled with labelText. Pluto input
  * labels are sibling elements, so role/label queries cannot reach the input.
  */
 export const getLabeledInput = (labelText: string): HTMLInputElement =>
   getBySelector<HTMLInputElement>(getInputItem(labelText), "input");
+
+/** @returns the status that the border of a labeled input shows, if any. */
+export const getFieldStatus = (labelText: string): "error" | "warning" | undefined => {
+  const { classList } = getBySelector(getInputItem(labelText), ".lyra-input");
+  return (["error", "warning"] as const).find((variant) =>
+    classList.contains(`lyra--status-${variant}`),
+  );
+};
+
+/**
+ * Waits for a labeled input to show variant on its border, and expects the help text
+ * under it to read message.
+ */
+export const expectFieldStatus = async (
+  labelText: string,
+  variant: "error" | "warning",
+  message: string,
+): Promise<void> => {
+  await waitFor(() => expect(getFieldStatus(labelText)).toBe(variant));
+  const help = getBySelector(getInputItem(labelText), ".lyra-input-help-text");
+  expect(help.textContent).toBe(message);
+};
 
 /**
  * Hides the name of a collapsible select trigger, as a narrow layout does. jsdom
