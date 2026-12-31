@@ -393,7 +393,7 @@ const channelNumberPropsZ = streamChannelValuePropsZ.extend({
   units: z.string().default(""),
   /**
    * True to read the number that a person sent, 4.2 and not 4.199999809265137. It drops
-   * the digits that a float32 and a conversion add.
+   * the digits that a float32, a whole number, and a conversion add.
    */
   shortest: z.boolean().default(false),
 });

@@ -198,6 +198,20 @@ describe("unit", () => {
       },
     );
 
+    it.each([
+      [14.5, "psi", "bar", 1],
+      [43.5, "psi", "bar", 3],
+      [11, "lb", "kg", 5],
+      [145, "psi", "MPa", 1],
+      [0, "°C", "K", 273],
+    ])(
+      "should give %d %s, near what a coarse whole number of %s holds",
+      (value, shown, stored, n) => {
+        const conversion = unit.Conversion.between(stored, shown);
+        expect(conversion?.storedSetting(n, DataType.INT32)).toBe(value);
+      },
+    );
+
     it("should give a whole number a setting that stores as it", () => {
       const conversion = unit.Conversion.between("psi", "bar");
       const samples = Array.from({ length: 1000 }, (_, i) => i - 500);
