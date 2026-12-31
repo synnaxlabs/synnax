@@ -18,6 +18,7 @@ import {
   map,
   narrow,
   type record,
+  scheduler,
   TimeSpan,
   TimeStamp,
   zod,
@@ -44,6 +45,9 @@ const DEFAULT_COALESCE_WINDOW = TimeSpan.milliseconds(500);
 const DEFAULT_STACK_CAP = 200;
 const STALE_AUTO_ADVANCE_CAP = 10;
 const ECHO_DEADLINE = TimeSpan.seconds(10);
+// A frame with more actions than this applies in slices, which start at this size.
+const SLICE_ACTIONS = 16;
+const SLICE_MS = 10;
 
 export interface StackEntry<Action> {
   /** Stays the same when the entry coalesces or is made again after a failed send. */
@@ -345,6 +349,27 @@ export interface Frame<Key, Action> {
   actions: Action[];
 }
 
+type AppliedActions<State extends query.Data, Action> = ReturnType<
+  Reducer<State, Action>
+>;
+
+/** Parse a sample into a frame at once, or with pauses between its actions. */
+interface Parsers<Key, Action> {
+  parse: (sample: unknown) => Frame<Key, Action>;
+  parseSliced: (
+    sample: unknown,
+    slicer: scheduler.Slicer,
+  ) => Promise<Frame<Key, Action>>;
+}
+
+/** The result of actions on a base, made in slices before the frame applies. */
+interface Slices<State extends query.Data, Action> {
+  base: State;
+  actions: Action[];
+  /** Applies the actions, or throws what they threw. */
+  result: () => AppliedActions<State, Action>;
+}
+
 /** A frame without its actions, and the sample that holds them. */
 interface SkimmedFrame<Key, Action> extends Frame<Key, Action> {
   sample: unknown;
@@ -390,11 +415,11 @@ export interface ControllerParams<
    *  of network concerns. Omit it for documents that take no dispatches. */
   send?: SendDispatch<Key, Action>;
   /**
-   * Converts an action that a caller dispatches or adds to a transaction into the form
-   * the Core stores, against the cached doc. For a path action, the doc holds what the
-   * actions before it do. Undo and redo send actions that are already in that form.
+   * Converts the actions that a caller dispatches or adds to a transaction into the
+   * form the Core stores, against the cached doc. Undo and redo send actions that are
+   * already in that form. Defaults to no change.
    */
-  encode?: (state: State, action: Action) => Action;
+  encode?: (state: State, actions: Action[]) => Action[];
   isUndoable?: (action: Action) => boolean;
   kindOf?: (actions: Action[]) => string;
   /**
@@ -549,6 +574,17 @@ interface Prepared<Action> {
   tooLarge?: (refusal: Error) => Error;
 }
 
+/** The channel listener of a controller. */
+export interface Listener<Key extends record.Key, Action> extends query.Listener<
+  z.ZodType<Frame<Key, Action>>
+> {
+  /**
+   * Applies frames. A caller must await the promise that a large frame gives before it
+   * passes the next frames.
+   */
+  onChange: (this: void, frames: Frame<Key, Action>[]) => void | Promise<void>;
+}
+
 /**
  * Owns the action-dispatch loop for one document table: local apply, per-doc undo/redo
  * stacks, echo recognition, and remote-frame application. The cached doc of a key with
@@ -562,13 +598,15 @@ interface Prepared<Action> {
 export class Controller<Key extends record.Key, State extends query.Data, Action> {
   private readonly docs: query.Table<Key, State>;
   private readonly undos: query.Table<Key, UndoState<Action>>;
+  /** What the frames that apply next reduce to. */
+  private slices: Array<Slices<State, Action>> = [];
   private readonly params: Required<
     Omit<
       ControllerParams<Key, State, Action>,
-      "store" | "onEpoch" | "onStreamDown" | "onMissed" | "encode" | "send"
+      "store" | "onEpoch" | "onStreamDown" | "onMissed" | "send"
     >
   > &
-    Pick<ControllerParams<Key, State, Action>, "encode" | "send">;
+    Pick<ControllerParams<Key, State, Action>, "send">;
   /** By doc, the reads that wrote it, oldest first, each at a higher seq. */
   private readonly reads = new Map<Key, Read[]>();
   /**
@@ -619,7 +657,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       inlineDeleted: opts.inlineDeleted ?? ((actions) => actions),
       reduce: opts.reduce,
       send: opts.send,
-      encode: opts.encode,
+      encode: opts.encode ?? ((_, actions) => actions),
       isUndoable: opts.isUndoable ?? (() => true),
       kindOf: opts.kindOf ?? (() => "default"),
       compact: opts.compact ?? ((actions) => actions),
@@ -1006,7 +1044,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const i = r.pending.findIndex((p) => p.dispatchKey === dispatchKey);
     let applied: ReturnType<Reducer<State, Action>> | null = null;
     try {
-      applied = this.params.reduce(r.base, actions);
+      applied = this.reduceFrame(r.base, actions);
     } catch (exc) {
       this.params.onError(
         new InternalError("documentChange", { cause: exc, records: this.docs.name }),
@@ -1354,7 +1392,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       ? (applied) => this.touchRemote(key, touchedBy(applied), ++this.tick)
       : this.stackRecorder(key);
     return await this.applySend(key, (current) => ({
-      actions: this.encodeOn(
+      actions: this.params.encode(
         current,
         preprocess == null ? actions : preprocess(current, actions),
       ),
@@ -1378,25 +1416,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * @throws {NotCachedError} if the doc isn't cached.
    */
   encode(key: Key, actions: Action[]): Action[] {
-    return this.encodeOn(this.cached(key), actions);
-  }
-
-  /** Encodes each action against the doc. Only a path action needs the doc to hold the
-   * actions before it, so they reduce together there, not one at a time. */
-  private encodeOn(state: State, actions: Action[]): Action[] {
-    const { encode, reduce } = this.params;
-    if (encode == null) return actions;
-    let doc = state;
-    let waiting: Action[] = [];
-    return actions.map((action) => {
-      if (waiting.length > 0 && isPathAction(action)) {
-        doc = reduce(doc, waiting).next;
-        waiting = [];
-      }
-      const encoded = encode(doc, action);
-      waiting.push(encoded);
-      return encoded;
-    });
+    return this.params.encode(this.cached(key), actions);
   }
 
   /**
@@ -1608,7 +1628,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           abort();
           throw this.notCached(key);
         }
-        const arr = this.encodeOn(current, array.toArray(actions));
+        const arr = this.params.encode(current, array.toArray(actions));
         if (arr.length === 0) return;
         const { next } = this.params.reduce(current, arr);
         entry.actions.push(...arr);
@@ -1811,8 +1831,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * fails to apply reports the error and fetches the doc again.
    */
   applyRemote(key: Key, seq: number, dispatchKey: string, actions: Action[]): void {
-    const sending = this.queues.get(key)?.sending;
-    if (sending?.entry.dispatchKey === dispatchKey) sending.confirmed = true;
+    this.confirm(key, dispatchKey);
     this.markFetch(key);
     // Until the fetch caches the doc, there is nothing to apply the frame to.
     if (this.fetching.has(key) && this.docs.get(key) == null) return;
@@ -1827,6 +1846,150 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     } catch (exc) {
       this.failRemote(key, exc);
     }
+  }
+
+  private confirm(key: Key, dispatchKey: string): void {
+    const sending = this.queues.get(key)?.sending;
+    if (sending?.entry.dispatchKey === dispatchKey) sending.confirmed = true;
+  }
+
+  private findSlices(
+    base: State,
+    actions: Action[],
+  ): Slices<State, Action> | undefined {
+    return this.slices.find((s) => s.base === base && s.actions === actions);
+  }
+
+  private reduceFrame(
+    base: State,
+    actions: Action[],
+  ): ReturnType<Reducer<State, Action>> {
+    return (
+      this.findSlices(base, actions)?.result() ?? this.params.reduce(base, actions)
+    );
+  }
+
+  // Reduces the actions a few at a time. The doc shows none of them until the frame
+  // applies.
+  private async reduceSliced(
+    base: State,
+    actions: Action[],
+    slicer: scheduler.Slicer,
+  ): Promise<Slices<State, Action>> {
+    let next = base;
+    const inverse: Action[][] = [];
+    const targets = new Set<string>();
+    const touches = new Set<string>();
+    let size = SLICE_ACTIONS;
+    try {
+      for (let start = 0; start < actions.length;) {
+        const begun = performance.now();
+        const applied = this.params.reduce(next, actions.slice(start, start + size));
+        next = applied.next;
+        inverse.push(applied.inverse);
+        applied.targets.forEach((t) => targets.add(t));
+        applied.touches?.forEach((t) => touches.add(t));
+        start += size;
+        // Each call copies the changed parts of the doc, so few large slices cost less.
+        const took = performance.now() - begun;
+        if (took < SLICE_MS / 2) size *= 2;
+        else if (took > SLICE_MS) size = Math.max(1, Math.floor(size / 2));
+        await slicer.pause();
+      }
+    } catch (exc) {
+      const error = errors.fromUnknown(exc);
+      const result = (): never => {
+        throw error;
+      };
+      return { base, actions, result };
+    }
+    const applied = {
+      next,
+      inverse: inverse.reverse().flat(),
+      targets: [...targets],
+      touches: [...touches],
+    };
+    return { base, actions, result: () => applied };
+  }
+
+  /**
+   * Applies frames as {@link applyFrames} does, after slices that reduce the actions of
+   * each one. A local edit during the slices keeps the base of the doc. A fetch or a
+   * write with no seq replaces it, and then the frames reduce again.
+   */
+  private async applySliced(
+    received: Array<Frame<Key, Action>>,
+    { parse, parseSliced }: Parsers<Key, Action>,
+  ): Promise<void> {
+    const { epoch } = this;
+    const slicer = new scheduler.Slicer();
+    const frames = [...received];
+    try {
+      for (let done = false; !done;) {
+        done = true;
+        const bases = new Map<Key, State>();
+        for (const [i, frame] of frames.entries()) {
+          const { key, seq } = frame;
+          if (!this.docs.has(key)) continue;
+          if ("sample" in frame) {
+            done = false;
+            try {
+              frames[i] = await parseSliced(frame.sample, slicer);
+            } catch (exc) {
+              this.failRemote(key, exc);
+              frames.splice(i, 1);
+            }
+            break;
+          }
+          if (seq !== 0 && seq <= this.docs.seqOf(key)) continue;
+          const base =
+            bases.get(key) ?? this.rebases.get(key)?.base ?? this.docs.get(key);
+          if (base == null) continue;
+          let slices = this.findSlices(base, frame.actions);
+          if (slices == null) {
+            done = false;
+            slices = await this.reduceSliced(base, frame.actions, slicer);
+            this.slices.push(slices);
+          }
+          try {
+            bases.set(key, slices.result().next);
+          } catch {
+            // The frame reports the error when it applies.
+          }
+        }
+      }
+      // A new epoch fetches every cached doc, and can number its frames from the start.
+      if (this.epoch === epoch) this.applyFrames(frames, parse);
+      else
+        frames.forEach(({ key, dispatchKey }) => {
+          this.confirm(key, dispatchKey);
+          this.markFetch(key);
+          if (this.docs.has(key)) this.refetch(key);
+        });
+    } finally {
+      this.slices = [];
+    }
+  }
+
+  private applyFrames(
+    frames: Array<Frame<Key, Action>>,
+    parse: Parsers<Key, Action>["parse"],
+  ): void {
+    this.docs.batch(() =>
+      frames.forEach((frame) => {
+        const { key, seq, dispatchKey } = frame;
+        let { actions } = frame;
+        // An earlier frame can create the doc after the skim.
+        if ("sample" in frame && this.docs.has(key))
+          try {
+            ({ actions } = parse(frame.sample));
+          } catch (exc) {
+            this.failRemote(key, exc);
+            return;
+          }
+        this.applyRemote(key, seq, dispatchKey, actions);
+      }),
+    );
   }
 
   private failRemote(key: Key, exc: unknown): void {
@@ -1935,7 +2098,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     }
     const r = this.rebases.get(key);
     if (r == null) {
-      const applied = this.params.reduce(doc, actions);
+      const applied = this.reduceFrame(doc, actions);
       this.docs.mirrorSet(key, applied.next, seq);
       this.markRemoteTouched(key, touchedBy(applied));
       return;
@@ -2015,9 +2178,23 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   listener(
     channel: string,
     schema: z.ZodType<Frame<Key, Action>>,
-  ): query.Listener<z.ZodType<Frame<Key, Action>>> {
+  ): Listener<Key, Action> {
     const parse = (sample: unknown): Frame<Key, Action> =>
       zod.parse(schema, caseconv.snakeToCamel(sample, { schema }));
+    const parseSliced = async (
+      sample: unknown,
+      slicer: scheduler.Slicer,
+    ): Promise<Frame<Key, Action>> => {
+      if (!narrow.isObject(sample) || !("actions" in sample)) return parse(sample);
+      const { actions } = sample;
+      if (!Array.isArray(actions)) return parse(sample);
+      const frame = parse({ ...sample, actions: [] });
+      for (const action of actions) {
+        frame.actions.push(...parse({ ...sample, actions: [action] }).actions);
+        await slicer.pause();
+      }
+      return frame;
+    };
     return {
       channel,
       records: this.docs.name,
@@ -2029,22 +2206,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         if (this.docs.has(frame.key)) return undefined;
         return { ...frame, sample };
       },
+      parseSliced,
       onChange: (frames) => {
-        this.docs.batch(() =>
-          frames.forEach((frame) => {
-            const { key, seq, dispatchKey } = frame;
-            let { actions } = frame;
-            // An earlier frame or a fetch can cache the doc after the skim.
-            if ("sample" in frame && this.docs.has(key))
-              try {
-                ({ actions } = parse(frame.sample));
-              } catch (exc) {
-                this.failRemote(key, exc);
-                return;
-              }
-            this.applyRemote(key, seq, dispatchKey, actions);
-          }),
+        const small = frames.every(
+          (frame) =>
+            frame.actions.length <= SLICE_ACTIONS &&
+            // A fetch can cache the doc after the skim.
+            !("sample" in frame && this.docs.has(frame.key)),
         );
+        if (small) return this.applyFrames(frames, parse);
+        return this.applySliced(frames, { parse, parseSliced });
       },
       onInvalid: (raw) => {
         const keyed = query.keyedZ.safeParse(raw);

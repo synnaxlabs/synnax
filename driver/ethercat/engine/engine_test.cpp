@@ -214,6 +214,13 @@ protected:
         this->brk.stop();
     }
 
+    /// @brief replaces the engine with one that reads the host time from clock.
+    void use_clock(const x::loop::HostClock &clock) {
+        Config cfg;
+        cfg.host_clock = clock;
+        this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    }
+
     /// @brief reads n samples of a single 16-bit entry and returns their times.
     x::telem::Series read_times(Engine::Reader &reader, const size_t n) {
         auto frame = frame_of({x::telem::INT16_T}, n);
@@ -296,9 +303,7 @@ protected:
     void SetUp() override {
         this->master = std::make_shared<testutil::Master>(this->clock);
         this->master->add_slave(io_slave(0));
-        Config cfg;
-        cfg.host_clock = this->clock;
-        this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+        this->use_clock(this->clock);
         this->brk.start();
         this->cancel.start();
     }
@@ -3544,9 +3549,7 @@ TEST_F(EngineTest, FailedCycleWarningHoldsForTenSeconds) {
     const auto clock = x::loop::fake_clock();
     this->master = std::make_shared<testutil::Master>(clock);
     this->master->add_slave(io_slave(0));
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     ASSERT_EQ(this->read_times(*reader, 1).size(), 1);
     this->master->stall();
@@ -3578,9 +3581,7 @@ TEST_F(EngineTest, LostSlaveWarningHoldsForTenSeconds) {
     this->master = std::make_shared<testutil::Master>(clock);
     this->master->add_slave(io_slave(0));
     this->master->add_slave(io_slave(1));
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(1));
     ASSERT_EQ(this->read_times(*reader, 1).size(), 1);
     this->master->stall();
@@ -3974,9 +3975,7 @@ TEST_F(EngineTest, DiscoverRediscoversOnceWhenASlaveRestarts) {
 TEST_F(EngineTest, DiscoverGivesEachSlaveTheTimeOfItsLastRestart) {
     const auto clock = x::loop::fake_clock();
     this->master->add_slave(io_slave(1));
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto first = clock.now();
     auto slaves = ASSERT_NIL_P(this->engine->discover());
     ASSERT_EQ(slaves.size(), 2);
@@ -3999,9 +3998,7 @@ TEST_F(EngineTest, FailedSerialReadKeepsTheRestartTime) {
     auto read = io_slave(1);
     read.serial = 0x1234;
     this->master->add_slave(read);
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto first = clock.now();
     ASSERT_NIL_P(this->engine->discover());
     clock.sleep(x::telem::SECOND);
@@ -4025,9 +4022,7 @@ TEST_F(EngineTest, FirstFailedSerialReadKeepsTheRestartTime) {
     unread.serial = 0;
     this->master->add_slave(unread);
     this->master->fail_next_serial_read(1, "failed to read 0x1018:04: no response");
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto first = clock.now();
     EXPECT_EQ(ASSERT_NIL_P(this->engine->discover())[1].restarted_at, first);
     clock.sleep(x::telem::SECOND);
@@ -4040,9 +4035,7 @@ TEST_F(EngineTest, FirstFailedSerialReadKeepsTheRestartTime) {
 TEST_F(EngineTest, RediscoverStampsASlaveThatRestartedSinceTheLastScan) {
     const auto clock = x::loop::fake_clock();
     this->master->add_slave(io_slave(1));
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto first = clock.now();
     ASSERT_NIL_P(this->engine->discover());
     clock.sleep(x::telem::SECOND);
@@ -4058,9 +4051,7 @@ TEST_F(EngineTest, RediscoverStampsASlaveThatRestartedSinceTheLastScan) {
 TEST_F(EngineTest, StartStampsASlaveThatRestartedSinceTheLastScan) {
     const auto clock = x::loop::fake_clock();
     this->master->add_slave(io_slave(1));
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto first = clock.now();
     ASSERT_NIL_P(this->engine->discover());
     clock.sleep(x::telem::SECOND);
@@ -4317,9 +4308,7 @@ TEST_F(EngineTest, RunningBusCountsASlaveInInitThatStillAnswersAsNotRestarted) {
 /// @brief it should count a slave that the last scan did not find as restarted.
 TEST_F(EngineTest, RediscoverCountsANewSlaveAsRestarted) {
     const auto clock = x::loop::fake_clock();
-    Config cfg;
-    cfg.host_clock = clock;
-    this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+    this->use_clock(clock);
     const auto first = clock.now();
     ASSERT_NIL_P(this->engine->discover());
     clock.sleep(x::telem::SECOND);

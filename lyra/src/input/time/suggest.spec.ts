@@ -199,6 +199,11 @@ describe("Input.suggestTimeRange", () => {
     expect(Input.suggestTimeRange("purple", NOW)).toBeNull();
     expect(Input.suggestTimeRange("", NOW)).toBeNull();
   });
+
+  it("should read nothing in a range that no timestamp holds", () => {
+    expect(Input.suggestTimeRange("dec 1 9999", NOW)).toBeNull();
+    expect(Input.suggestTimeRange("9999-01-01", NOW)).toBeNull();
+  });
 });
 
 describe("clock changes", () => {

@@ -52,7 +52,7 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
         server = self.client.modbus.servers.create(
             sy.modbus.server.Server(
                 name="HITL Modbus Relay",
-                rack=self.client.racks.retrieve_embedded_rack().key,
+                rack=self.client.racks.retrieve_embedded().key,
                 connection=sy.modbus.server.TCPConnection(
                     address=net.Address(host=HOST, port=PORT), unit_id=UNIT
                 ),

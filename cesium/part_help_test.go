@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -402,6 +403,21 @@ func (r *partRoot) switchLog(ctx context.Context) {
 			return r.taken.count()
 		}).Should(BeNumerically(">", last))
 	}
+}
+
+// switchToSecondPart calls switchLog until the root holds the file of part 2 beside
+// the file of part 1.
+func (r *partRoot) switchToSecondPart(ctx context.Context) {
+	GinkgoHelper()
+	second := checkpoint.PartName(2)
+	for range 4 {
+		if MustSucceed(r.Exists(second)) {
+			break
+		}
+		r.switchLog(ctx)
+	}
+	Expect(r.Exists(second)).To(BeTrue())
+	Expect(r.Exists(partFile)).To(BeTrue())
 }
 
 // size returns the bytes of the samples of r, less those that switchLog wrote.
