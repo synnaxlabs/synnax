@@ -475,9 +475,12 @@ describe("useDownloadModal", () => {
 
     it("should say that it cannot read the size of a time, and still download", async () => {
       const { ch, between } = await createTestSavedData(client);
+      const { name } = await createTestRange(client, { timeRange: between(7, 9) });
+      let fails = true;
       failRequests(
         client,
         (target, req) =>
+          fails &&
           target === "/frame/disk-usage" &&
           (req as framer.DiskUsageRequest).timeRanges.length > 0,
         new Error("the records are gone"),
@@ -487,6 +490,12 @@ describe("useDownloadModal", () => {
       await waitFor(() =>
         expect(screen.getAllByText("Failed to read the saved data")).toHaveLength(2),
       );
+      expect(screen.queryByText(name)).toBeNull();
+      fails = false;
+      screen.getAllByText("Try again").forEach((button) => fireEvent.click(button));
+      expect(await screen.findByText("48 B of saved data")).toBeTruthy();
+      expect(await screen.findByText(name)).toBeTruthy();
+      expect(screen.queryByText("Failed to read the saved data")).toBeNull();
       expect(await downloadSamples()).toEqual([3, 4, 5]);
     });
 

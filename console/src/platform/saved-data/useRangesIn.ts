@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { label, ranger } from "@synnaxlabs/client";
+import type { channel, label, ranger } from "@synnaxlabs/client";
 import { Ranger, Synnax } from "@synnaxlabs/pluto";
-import { destructor, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { destructor, type Size, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { useEffect, useRef, useState } from "react";
 
+import { type Loaded, useLoaded } from "@/platform/saved-data/data";
 import type { DrawnRange } from "@/platform/saved-data/layout";
 
 export interface LabeledRange extends DrawnRange {
@@ -85,3 +86,28 @@ export const hashRanges = (ranges: LabeledRange[]): string =>
       [key, name, timeRange.toString(), ...labels].join(" "),
     )
     .join();
+
+/**
+ * Reads the size of the data that the channels have in each range. No channels, or no
+ * list of ranges, reads nothing.
+ */
+export const useRangeSizes = (
+  channels: channel.Key[] = [],
+  ranges?: LabeledRange[],
+): Loaded<ReadonlyMap<ranger.Key, Size>> => {
+  const client = Synnax.use();
+  const times = ranges?.map(({ key, timeRange }) => `${key} ${timeRange.toString()}`);
+  return useLoaded(
+    client == null || channels.length === 0 || times == null
+      ? null
+      : [...channels, ...times].join(),
+    async () => {
+      if (ranges!.length === 0) return new Map();
+      const { timeRanges: sizes } = await client!.diskUsage(
+        channels,
+        ranges!.map(({ timeRange }) => timeRange),
+      );
+      return new Map(ranges!.map(({ key }, i) => [key, sizes[i]]));
+    },
+  );
+};
