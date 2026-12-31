@@ -18,7 +18,7 @@ const MODAL = ".lyra-dialog__dialog.lyra--modal.lyra--visible";
 const PAUSE = 250;
 const CHANGES = 10;
 
-/** The largest connect forms, over a large schematic. */
+/** The largest connect form, and the one that grows most, over a large schematic. */
 export const modals: Scenario = {
   create: forms.create,
   open: async (page) => {
