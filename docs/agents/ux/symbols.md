@@ -1138,9 +1138,10 @@
   during a resize. A moving part keeps room for its travel. Effects such as sound waves
   leave the grips in place, and labels stay clear of the effects.
 - Symbols and lines stay sharp at every zoom. In WebKit, one element with its own
-  drawing layer, as from `will-change`, blurs the whole view above 100%. A magnified
-  schematic has none, so no part that a symbol shows, such as the caret of a select,
-  sets `will-change`.
+  drawing layer blurs the whole view above 100%, so a magnified schematic has none. No
+  part that a symbol shows, such as the caret of a select, sets `will-change`, and a
+  part that calls for seconds, such as the control icon, animates its color, never its
+  opacity or transform.
 - Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops, with or
   without ⇧ as in a browser. A press during a step goes on from that step. ⇧1 fits, ⇧2
   zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,
