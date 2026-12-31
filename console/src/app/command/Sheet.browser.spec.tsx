@@ -35,6 +35,7 @@ import { page } from "vitest/browser";
 import { Command } from "@/app/command";
 import { Panel } from "@/app/panel";
 import { Settings } from "@/app/settings";
+import { ContextMenu } from "@/platform/context-menu";
 import { focusResource, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
 import { createConsoleWrapper, type TestStore } from "@/testutil";
@@ -404,6 +405,118 @@ describe("Command.Sheet", () => {
       const box = body.getBoundingClientRect();
       expect(message.top).toBeGreaterThanOrEqual(box.top);
       expect(message.bottom).toBeLessThanOrEqual(box.bottom);
+    });
+
+    describe("keys that do not work now", () => {
+      // What to do first and the names under it, for each heading the search shows.
+      const instructions = (): Record<string, string[]> =>
+        Object.fromEntries(
+          [...document.querySelectorAll(".console-shortcut-sheet__requirement")].map(
+            (heading) => [
+              heading.textContent,
+              [
+                ...(heading.parentElement?.querySelectorAll(
+                  ".console-shortcut-sheet__name",
+                ) ?? []),
+              ].map((el) => el.textContent ?? ""),
+            ],
+          ),
+        );
+
+      it("should say what to do first to use them", async () => {
+        await renderSheet(<Canvas />);
+        toggleSheet();
+        searchFor("rotate");
+        expect(instructions()).toEqual({
+          "Edit a schematic and click its canvas to use:": [
+            "Rotate right",
+            "Rotate left",
+          ],
+        });
+        expect(screen.queryByText("No shortcuts match")).toBeNull();
+        expect(within(entryOf("Rotate right")).getByText("R")).toBeTruthy();
+      });
+
+      it("should name the command that has their keys", async () => {
+        await renderSheet(<Schematic />);
+        toggleSheet();
+        searchFor("arcs");
+        expect(instructions()).toEqual({
+          "Align left uses these keys here:": ["Toggle Arcs toolbar"],
+        });
+      });
+
+      // Mod+E renames the item of a toolbar while the toolbar has the focus.
+      it("should say what to do first when another command has their keys", async () => {
+        await renderSheet(<Provide command={ContextMenu.RENAME_COMMAND} />);
+        toggleSheet();
+        searchFor("rename tab");
+        expect(instructions()).toEqual({
+          "Click a tab that you can rename to use:": ["Rename tab"],
+        });
+      });
+
+      // "Show keyboard shortcuts" always works, and "cut" is in the middle of its name.
+      it("should match only the start of a word", async () => {
+        await renderSheet(<Canvas />);
+        toggleSheet();
+        searchFor("cut");
+        expect(instructions()).toEqual({
+          "Select symbols or text in a field to use:": ["Cut"],
+        });
+      });
+
+      it("should leave out a command whose keys a person removed", async () => {
+        await renderSheet(<Canvas />, {
+          ...Command.BINDINGS,
+          schematic_rotate_right: [],
+        });
+        toggleSheet();
+        searchFor("rotate");
+        expect(instructions()).toEqual({
+          "Edit a schematic and click its canvas to use:": ["Rotate left"],
+        });
+      });
+
+      it("should find them by the keys a person presses", async () => {
+        await renderSheet(<Canvas />);
+        toggleSheet();
+        fireEvent.click(screen.getByRole("button", { name: "Search by pressed keys" }));
+        press(
+          { key: "b", code: "KeyB", ctrlKey: true },
+          screen.getByPlaceholderText("Press keys"),
+        );
+        expect(instructions()).toEqual({
+          "Edit a table and click a cell to use:": ["Make text bold"],
+        });
+      });
+
+      it("should not show them beside a match that works now", async () => {
+        await renderSheet(<Canvas />);
+        toggleSheet();
+        searchFor("zoom");
+        expect(matched()).toEqual(["Zoom to fit"]);
+        expect(instructions()).toEqual({});
+      });
+
+      it("should keep the size of the dialog and scroll a long list down", async () => {
+        await setSize(900, 600);
+        await renderSheet(<Canvas />);
+        toggleSheet();
+        const size = (): number[] => {
+          const { width, height } = get(
+            ".console-shortcut-sheet__dialog",
+          ).getBoundingClientRect();
+          return [width, height];
+        };
+        const before = size();
+        searchFor("select");
+        expect(Object.keys(instructions()).length).toBeGreaterThan(5);
+        expect(size()).toEqual(before);
+        const body = get(".console-shortcut-sheet__body--unavailable");
+        expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+        expect(body.scrollWidth).toEqual(body.clientWidth);
+      });
     });
 
     it("should find a shortcut by the keys a person presses", async () => {

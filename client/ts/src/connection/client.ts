@@ -11,6 +11,7 @@ import {
   lost,
   type Middleware,
   type Replayable,
+  REQUEST_SIZE_LIMIT,
   type UnaryClient,
   viaTLSProxy,
 } from "@synnaxlabs/freighter";
@@ -59,6 +60,8 @@ const IDEMPOTENCY_KEY = "idempotency-key";
 
 const routeZ = z.object({ path: z.string(), keyed: z.boolean() });
 
+const largeRouteZ = z.object({ path: z.string(), sizeLimit: z.number() });
+
 const checkReqZ = z.object({ replayableHash: z.string() });
 
 const checkResZ = z.object({
@@ -68,26 +71,34 @@ const checkResZ = z.object({
   nodeTime: TimeStamp.z,
   license: license.stateZ.default("ok"),
   // The Core leaves the routes out when the request held their hash. A Core before
-  // replayable routes leaves out both fields.
+  // replayable routes leaves out all three fields, and one before large routes leaves
+  // out largeRoutes.
   replayableRoutes: z.array(routeZ).nullish(),
+  largeRoutes: z.array(largeRouteZ).nullish(),
   replayableHash: z.string().nullish(),
 });
 
-/** The routes that a Core can replay, as of its last answered check. */
+/** What a Core allows on its routes, as of its last answered check. */
 interface Replay {
   /** The hash of the routes, which the next check sends. */
   hash: string;
-  /** Maps the path of each route to whether it is keyed. */
+  /** Maps the path of each route that the Core can replay to whether it is keyed. */
   routes: Map<string, boolean>;
+  /** Maps the path of each route that takes larger requests to its limit in bytes. */
+  sizeLimits: Map<string, number>;
 }
 
-const NO_REPLAY: Replay = { hash: "", routes: new Map() };
+const NO_REPLAY: Replay = { hash: "", routes: new Map(), sizeLimits: new Map() };
 
 const nextReplay = (held: Replay, res: z.infer<typeof checkResZ>): Replay => {
   const { replayableHash: hash, replayableRoutes: routes } = res;
   if (hash == null) return NO_REPLAY;
   if (routes != null)
-    return { hash, routes: new Map(routes.map(({ path, keyed }) => [path, keyed])) };
+    return {
+      hash,
+      routes: new Map(routes.map(({ path, keyed }) => [path, keyed])),
+      sizeLimits: new Map(res.largeRoutes?.map((r) => [r.path, r.sizeLimit])),
+    };
   return hash === held.hash ? held : NO_REPLAY;
 };
 
@@ -404,6 +415,14 @@ export class Client implements Handle {
    */
   readonly retries: Replayable = (target, error, params) =>
     (lost(error) || InProgressError.matches(error)) && this.replays(target, params);
+
+  /**
+   * Returns the largest request in bytes that the Core takes on target, by the last
+   * answered check. Before the first answer, and against a Core that lists no large
+   * routes, it is Freighter's `REQUEST_SIZE_LIMIT`.
+   */
+  readonly sizeLimit = (target: string): number =>
+    this.replay.sizeLimits.get(target) ?? REQUEST_SIZE_LIMIT;
 
   /** Folds an outside fact into the connection status. */
   notify(event: FactEvent): void {

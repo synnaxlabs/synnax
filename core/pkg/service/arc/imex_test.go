@@ -36,7 +36,7 @@ import (
 )
 
 // testParent satisfies the registry's required-parent check; the Arc importer ignores
-// it and parents under the root Arcs directory, so the ID only has to be non-zero.
+// it and parents under the root Arcs folder, so the ID only has to be non-zero.
 var testParent = resource.ID{Type: resource.TypeProject, Key: "imex-parent"}
 
 var _ = Describe("ImEx", func() {
@@ -229,16 +229,16 @@ var _ = Describe("ImEx", func() {
 		})
 
 		It(
-			"Should put the imported Arc in the root Arcs directory",
+			"Should put the imported Arc in the root Arcs folder",
 			func(ctx SpecContext) {
 				res := importAndRetrieve(
 					ctx,
 					"versions/testdata/import_v3.json",
 					imex.ImportOptions{Parent: testParent},
 				)
-				root := rootDirectory(ctx, db)
+				root := rootFolder(ctx, db)
 				Expect(root.Name).To(Equal("Arcs"))
-				Expect(res.Base().Directory).To(HaveValue(Equal(root.Key)))
+				Expect(res.Base().Folder).To(HaveValue(Equal(root.Key)))
 			},
 		)
 
@@ -339,8 +339,10 @@ var _ = Describe("ImEx", func() {
 					)
 					return err
 				})).To(SatisfyAll(
-					MatchError(ContainSubstring("arc version 99")),
-					MatchError(ContainSubstring("newer than this Core supports")),
+					MatchError(
+						ContainSubstring(`this Core supports "arc" up to version`),
+					),
+					MatchError(ContainSubstring("the file has version 99")),
 				))
 			},
 		)

@@ -120,8 +120,8 @@ const openModal = async (
   content: ReactNode,
   behind?: ReactNode,
   props?: Dialog.DialogProps,
-): Promise<{ trigger: HTMLElement; dialog: Element }> => {
-  await renderThemed(
+): Promise<{ trigger: HTMLElement; dialog: Element; unmount: () => unknown }> => {
+  const { unmount } = await renderThemed(
     <Shortcut.Provider>
       {behind}
       <Dialog.Frame variant="modal">
@@ -134,7 +134,7 @@ const openModal = async (
   trigger.focus();
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("dialog")).toBeVisible();
-  return { trigger, dialog: page.getByRole("dialog").element() };
+  return { trigger, dialog: page.getByRole("dialog").element(), unmount };
 };
 
 /** Opens a dropdown from the keyboard, between a field before it and one after it. */
@@ -381,10 +381,10 @@ const Nested = (): ReactElement => {
   );
 };
 
-/** A modal body that grows to most of the window when its button is clicked. */
+/** A modal body that grows past the window when its button is clicked. */
 const GrowingBody = (): ReactElement => {
   const [grown, setGrown] = useState(false);
-  const style: CSSProperties = { height: grown ? window.innerHeight * 0.7 : 20 };
+  const style: CSSProperties = { height: grown ? window.innerHeight * 1.5 : 20 };
   return (
     <>
       <button onClick={() => setGrown(true)}>Grow</button>
@@ -393,23 +393,17 @@ const GrowingBody = (): ReactElement => {
   );
 };
 
-/**
- * A modal body that grows to most of the window, then grows again in an update that is
- * still pending when the frame reads the first size.
- */
-const TwiceGrowingBody = (): ReactElement => {
+/** A modal that renders again as it grows, since its owner holds what grows it. */
+const GrowingModal = (): ReactElement => {
   const [grown, setGrown] = useState(false);
-  const [extra, setExtra] = useState(false);
-  const grow = (): void => {
-    setGrown(true);
-    requestAnimationFrame(() => setExtra(true));
-  };
-  const height = (grown ? window.innerHeight * 0.7 : 20) + (extra ? 30 : 0);
+  const style: CSSProperties = { height: grown ? window.innerHeight * 0.7 : 20 };
   return (
-    <>
-      <button onClick={grow}>Grow</button>
-      <div style={{ height }} />
-    </>
+    <Dialog.Frame variant="modal" initialVisible>
+      <Dialog.Dialog>
+        <button onClick={() => setGrown(true)}>Grow</button>
+        <div style={style} />
+      </Dialog.Dialog>
+    </Dialog.Frame>
   );
 };
 
@@ -1147,52 +1141,146 @@ describe("Dialog", () => {
       });
     });
 
-    describe("position", () => {
-      /** @returns the ResizeObserver loop errors that the window reports. */
-      const watchLoops = (): string[] => {
-        const loops: string[] = [];
-        const handleError = ({ message }: ErrorEvent): void => {
-          if (message.startsWith("ResizeObserver loop")) loops.push(message);
-        };
-        window.addEventListener("error", handleError);
-        onTestFinished(() => window.removeEventListener("error", handleError));
-        return loops;
+    describe("placement", () => {
+      interface Placement {
+        /** From the padding of the backdrop to the surface. */
+        above: number;
+        below: number;
+        height: number;
+      }
+
+      const measure = (surface: HTMLElement): Placement => {
+        const { parentElement: backdrop, offsetTop, offsetHeight: height } = surface;
+        assert(backdrop != null);
+        const style = getComputedStyle(backdrop);
+        const paddingTop = parseFloat(style.paddingTop);
+        const paddingBottom = parseFloat(style.paddingBottom);
+        const above = offsetTop - paddingTop;
+        const room = backdrop.clientHeight - paddingTop - paddingBottom;
+        return { above, below: room - above - height, height };
       };
 
-      it("should not loop the observer when a move changes the size of a modal", async () => {
-        const loops = watchLoops();
-        const shifted = CSS.BM("dialog", "modal", "position", "shifted");
-        // As WebKit does when a restyle lays out a scrollbar of the body again.
-        const grow = document.createElement("style");
-        grow.textContent = `.${shifted}::after { content: ""; height: 6px; }`;
-        document.head.appendChild(grow);
-        onTestFinished(() => grow.remove());
-        const { dialog } = await openModal(<GrowingBody />);
-        const surface = surfaceOf(dialog);
-        await userEvent.click(button("Grow"));
-        await expect.element(surface).toHaveClass(shifted);
-        await scheduler.nextFrame();
-        expect(loops).toEqual([]);
+      /** Measures a modal whose content is as tall as the share of the window. */
+      const measureOpen = async (
+        share: number,
+        props?: Dialog.DialogProps,
+      ): Promise<Placement> => {
+        const style: CSSProperties = { height: window.innerHeight * share };
+        const { dialog, unmount } = await openModal(
+          <div style={style} />,
+          undefined,
+          props,
+        );
+        const placement = measure(surfaceOf(dialog));
+        await unmount();
+        return placement;
+      };
+
+      it("should open a tall modal higher than a short one", async () => {
+        const short = await measureOpen(0.3);
+        const tall = await measureOpen(0.65);
+        expect(tall.above).toBeGreaterThan(0);
+        expect(tall.above).toBeLessThan(short.above);
       });
 
-      it("should not commit other updates as it moves a modal that grows", async () => {
-        const loops = watchLoops();
-        const { dialog } = await openModal(<TwiceGrowingBody />);
-        const surface = surfaceOf(dialog);
+      it("should open every modal of up to 60% of the window at one height", async () => {
+        const { above } = await measureOpen(0.1);
+        expect((await measureOpen(0.55)).above).toBeCloseTo(above, 0);
+      });
+
+      it("should never open a modal lower than the center", async () => {
+        const { above, below } = await measureOpen(0.88);
+        expect(above).toBeGreaterThan(0);
+        expect(above).toBeCloseTo(below, 0);
+      });
+
+      it("should fill the window with a modal that is too tall for it", async () => {
+        const { above, below } = await measureOpen(1.5);
+        expect(above).toBe(0);
+        expect(below).toBeCloseTo(0, 0);
+      });
+
+      it("should open a modal where it fits at its full height", async () => {
+        const full = await measureOpen(0.7);
+        const small = await measureOpen(0.1, { fullHeight: full.height });
+        expect(small.height).toBeLessThan(full.height);
+        expect(small.above).toBeCloseTo(full.above, 0);
+      });
+
+      it("should go by its own height when it opens taller than its full height", async () => {
+        const { above } = await measureOpen(0.88);
+        const fullHeight = window.innerHeight * 0.7;
+        expect((await measureOpen(0.88, { fullHeight })).above).toBeCloseTo(above, 0);
+      });
+
+      it("should keep a modal in the window when its full height does not fit", async () => {
+        const fullHeight = window.innerHeight * 2;
+        expect((await measureOpen(0.1, { fullHeight })).above).toBe(0);
+      });
+
+      it("should open a short modal higher in a window of 800 px or less", async () => {
+        const { innerWidth, innerHeight } = window;
+        onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+        await page.viewport(innerWidth, 801);
+        const { above } = await measureOpen(0.3);
+        await page.viewport(innerWidth, 800);
+        const { above: higher } = await measureOpen(0.3);
+        expect(higher).toBeGreaterThan(0);
+        // More than the pixel that the window lost.
+        expect(higher).toBeLessThan(above - 1);
+      });
+
+      it("should keep a modal under the max height its caller sets", async () => {
+        const style: CSSProperties & Record<string, string> = {
+          [CSS.variable("dialog-max-height")]: "100px",
+        };
+        expect((await measureOpen(0.7, { style })).height).toBe(100);
+      });
+
+      it("should hold its top still as it grows", async () => {
+        await renderThemed(
+          <Shortcut.Provider>
+            <GrowingModal />
+          </Shortcut.Provider>,
+        );
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+        const surface = surfaceOf(page.getByRole("dialog").element());
+        const { offsetTop, offsetHeight } = surface;
         await userEvent.click(button("Grow"));
+        await expect.poll(() => surface.offsetHeight).toBeGreaterThan(offsetHeight);
+        expect(surface.offsetTop).toBe(offsetTop);
+      });
+
+      it("should keep a modal that grows past the window inside it", async () => {
+        const { dialog } = await openModal(<GrowingBody />);
+        const surface = surfaceOf(dialog);
+        const { offsetTop } = surface;
+        await userEvent.click(button("Grow"));
+        await expect.poll(() => measure(surface).below).toBeCloseTo(0, 0);
+        expect(surface.offsetTop).toBe(offsetTop);
+      });
+
+      it("should place a modal again when the window changes size", async () => {
+        const { innerWidth, innerHeight } = window;
+        onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+        const { dialog } = await openModal(<div style={{ height: innerHeight / 2 }} />);
+        const surface = surfaceOf(dialog);
+        await page.viewport(innerWidth, Math.round(innerHeight * 0.55));
         await expect
-          .poll(() => surface.offsetHeight)
-          .toBeGreaterThan(window.innerHeight * 0.7 + 20);
-        await expect
-          .element(surface)
-          .toHaveClass(CSS.BM("dialog", "modal", "position", "shifted"));
-        expect(loops).toEqual([]);
+          .poll(() => {
+            const { above, below } = measure(surface);
+            return Math.abs(above - below);
+          })
+          .toBeLessThanOrEqual(1);
       });
     });
 
     describe("pending", () => {
       /** Opens a pending modal, and returns a function that ends its pending state. */
-      const openPending = async (onVisibleChange = vi.fn()) => {
+      const openPending = async (
+        onVisibleChange = vi.fn(),
+        content: (pending: boolean) => ReactNode = () => <p>Content</p>,
+      ) => {
         let settle = (): void => {};
         const Pending = (): ReactElement => {
           const [pending, setPending] = useState(true);
@@ -1204,9 +1292,7 @@ describe("Dialog", () => {
               pending={pending}
               onVisibleChange={onVisibleChange}
             >
-              <Dialog.Dialog aria-label="Pending">
-                <p>Content</p>
-              </Dialog.Dialog>
+              <Dialog.Dialog aria-label="Pending">{content(pending)}</Dialog.Dialog>
             </Dialog.Frame>
           );
         };
@@ -1233,6 +1319,16 @@ describe("Dialog", () => {
         settle();
         await expect.element(page.getByRole("dialog")).toBeVisible();
         expect(document.activeElement).toBe(dialog);
+      });
+
+      it("should place itself by the content that shows once pending ends", async () => {
+        const { dialog, settle } = await openPending(vi.fn(), (pending) => (
+          <div style={{ height: pending ? 20 : window.innerHeight * 0.7 }} />
+        ));
+        const surface = surfaceOf(dialog);
+        const { offsetTop } = surface;
+        settle();
+        expect(surface.offsetTop).toBeLessThan(offsetTop);
       });
 
       it("should close on Escape while pending", async () => {

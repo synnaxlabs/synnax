@@ -31,6 +31,13 @@ from synnax.task.client import (
     assign_keys,
     given_rates,
 )
+from synnax.task.source import (
+    Place,
+    SourceChange,
+    SourceChanges,
+    SourceMove,
+    SourceNeed,
+)
 from synnax.task.types_gen import (
     TYPE_RESOURCE_ID,
     Command,
@@ -67,11 +74,16 @@ __all__ = [
     "Order",
     "Payload",
     "PersistConfig",
+    "Place",
     "Protocol",
     "ReadConfig",
     "RemovePayload",
     "ScanConfig",
     "SetPayload",
+    "SourceChange",
+    "SourceChanges",
+    "SourceMove",
+    "SourceNeed",
     "StartConfig",
     "StarterStopperMixin",
     "Status",

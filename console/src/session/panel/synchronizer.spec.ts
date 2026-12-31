@@ -611,9 +611,9 @@ describe("useSyncWindowTitle", () => {
     await waitFor(() => expect(windowTitle(store)).toEqual(`Main - ${next}`));
   });
 
-  it("falls back to Synnax when the main window has no selection", async () => {
+  it("falls back to the program name when the main window has no selection", async () => {
     const { store } = await mountTitle();
-    await waitFor(() => expect(windowTitle(store)).toEqual("Synnax"));
+    await waitFor(() => expect(windowTitle(store)).toEqual("Synnax Console"));
   });
 
   it("restores the fallback when the selection clears", async () => {
@@ -629,7 +629,7 @@ describe("useSyncWindowTitle", () => {
     act(() => {
       store.dispatch(Session.Panel.clearSelected({ windowKey: Drift.MAIN_WINDOW }));
     });
-    await waitFor(() => expect(windowTitle(store)).toEqual("Synnax"));
+    await waitFor(() => expect(windowTitle(store)).toEqual("Synnax Console"));
   });
 
   const AUX_LABEL = "aux";
