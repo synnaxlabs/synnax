@@ -1053,16 +1053,16 @@ var _ = Describe("Pass", func() {
 				}
 				got := call(ctx)
 				Expect(got.StatusCode).To(Equal(http.StatusBadRequest))
-				Expect(got.Header).To(SatisfyAll(
-					HaveKeyWithValue("Content-Type", []string{"application/json"}),
-					Not(HaveKey("Content-Encoding")),
-				))
-				Expect(got.ContentLength).To(BeEquivalentTo(len(got.Body)))
 				var payload errors.Payload
 				Expect(json.Codec.Decode(got.Body, &payload)).To(Succeed())
 				Expect(payload).To(Equal(errors.Payload{
 					Type: "sy.auth.invalid_token", Data: auth.ErrInvalidToken.Error(),
 				}))
+				Expect(got.Header).To(SatisfyAll(
+					HaveKeyWithValue("Content-Type", []string{"application/json"}),
+					Not(HaveKey("Content-Encoding")),
+				))
+				Expect(got.ContentLength).To(BeEquivalentTo(len(got.Body)))
 				a.api = echo
 				Expect(call(ctx).StatusCode).To(Equal(http.StatusOK))
 				Expect(a.guests.count()).To(Equal(2))
