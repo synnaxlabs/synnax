@@ -14,7 +14,7 @@ import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { box, id, location, xy } from "@synnaxlabs/x";
 import { act, fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useState } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Table } from "@/table";
@@ -434,6 +434,97 @@ describe("Table window", () => {
       })
       .toBe(true);
     expect(cellAt(59, 59)!.classList).toContain("lyra--selected");
+  });
+
+  describe("many new cells at once", () => {
+    const isEmpty = (cell: Element): boolean => cell.childElementCount === 0;
+    // Calls onDraw after each change of the page, before the browser paints it.
+    const watch = (onDraw: () => void): void => {
+      const observer = new MutationObserver(onDraw);
+      observer.observe(tableEl(), { childList: true, subtree: true });
+      onTestFinished(() => observer.disconnect());
+    };
+    const placeOf = (cell: Element): string => {
+      const { left, top, width, height } = cell.getBoundingClientRect();
+      const from = tableEl().getBoundingClientRect();
+      return [left - from.left, top - from.top, width, height].join(" ");
+    };
+
+    it("should put each cell in its place at once, and fill them over some draws", async () => {
+      const { view } = await setup();
+      const draws: { total: number; empty: number }[] = [];
+      const places = new Map<string, Set<string>>();
+      watch(() => {
+        if (cellAt(33, 33) == null) return;
+        draws.push({ total: cells().length, empty: cells().filter(isEmpty).length });
+        for (const cell of cells()) {
+          const seen = places.get(cell.id) ?? new Set();
+          places.set(cell.id, seen.add(placeOf(cell)));
+        }
+      });
+      view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+      await expect.poll(() => draws.at(-1)?.empty).toBe(0);
+      expect(draws[0].empty).toBeGreaterThan(0);
+      expect(new Set(draws.map(({ total }) => total)).size).toBe(1);
+      expect([...places.values()].every(({ size }) => size === 1)).toBe(true);
+      const empties = draws.map(({ empty }) => empty);
+      expect(empties).toEqual(empties.toSorted((a, b) => b - a));
+    });
+
+    it("should never empty a cell that has its content", async () => {
+      const { key, view } = await setup();
+      const filled = new Set(cells());
+      let sawEmpty = false;
+      const lost: string[] = [];
+      watch(() => {
+        for (const cell of cells())
+          if (!isEmpty(cell)) filled.add(cell);
+          else if (filled.has(cell)) lost.push(cell.id);
+          else sawEmpty = true;
+      });
+      const config = table.cellConfigZ.parse({ variant: "text", value: "new" });
+      const adds = Array.from({ length: 6 }, (_, i) => {
+        const name = `new${i}`;
+        const cellTemplate = { key: name, config };
+        return table.addCol({ index: 0, key: name, size: WIDTH, cellTemplate });
+      });
+      await client.tables.dispatch(key, adds);
+      await expect.poll(() => sawEmpty).toBe(true);
+      view.scrollTo(0, 4 * HEIGHT);
+      await expect.poll(() => cells().some(isEmpty)).toBe(false);
+      expect(lost).toEqual([]);
+    });
+
+    it("should never show the cell that a key selects empty", async () => {
+      await setup();
+      await userEvent.click(cellAt(0, 0)!);
+      const empty = new Set<string>();
+      watch(() =>
+        cells()
+          .filter(isEmpty)
+          .forEach(({ id }) => empty.add(id)),
+      );
+      await userEvent.keyboard("{Control>}{ArrowRight}{ArrowDown}{/Control}");
+      await expect.poll(() => empty.size).toBeGreaterThan(0);
+      await expect.poll(() => cells().some(isEmpty)).toBe(false);
+      expect(cellAt(LAST, LAST)).not.toBeNull();
+      expect(empty).not.toContain(cellKey(LAST, LAST));
+    });
+
+    it("should give a screen reader the place of a cell with no content yet", async () => {
+      const { view } = await setup();
+      const missing: string[] = [];
+      let count = 0;
+      watch(() => {
+        for (const cell of cells().filter(isEmpty)) {
+          count++;
+          if (!cell.hasAttribute("aria-colindex")) missing.push(cell.id);
+        }
+      });
+      view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+      await expect.poll(() => count).toBeGreaterThan(0);
+      expect(missing).toEqual([]);
+    });
   });
 
   it("should go on with a resize after the edge scrolls out of view", async () => {

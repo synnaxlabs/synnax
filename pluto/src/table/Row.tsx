@@ -47,6 +47,8 @@ export interface RowProps extends Pick<
   colShifts?: number[];
   /** The columns that are on the page. All of them when absent. */
   lanes?: Lane[];
+  /** The cells that wait for their content. */
+  late?: ReadonlySet<string>;
   /** Whether only the kept cells of the row are on the page. */
   isKept?: boolean;
   /** The indices of the cells that are on the page wherever they are. */
@@ -121,6 +123,7 @@ export const Row = memo(
     shift = 0,
     colShifts,
     lanes,
+    late,
     isKept = false,
     kept = NONE,
     top: stay,
@@ -177,7 +180,9 @@ export const Row = memo(
             columnIndex: lanes == null ? undefined : i + (showIndicator ? 2 : 1),
           };
           if (drawn != null && drawn.content == null)
-            return <CoveredCell key={key} fillColor={drawn.fillColor} {...place} />;
+            return <EmptyCell key={key} fillColor={drawn.fillColor} {...place} />;
+          if (late?.has(key) === true)
+            return <EmptyCell key={key} fillColor={fillColor} {...place} />;
           return (
             <VariantCell
               key={key}
@@ -198,7 +203,7 @@ export const Row = memo(
 );
 Row.displayName = "Row";
 
-interface CoveredCellProps extends Pick<table.Cell, "fillColor"> {
+interface EmptyCellProps extends Pick<table.Cell, "fillColor"> {
   cellKey: string;
   width: number;
   height: number;
@@ -211,9 +216,10 @@ interface CoveredCellProps extends Pick<table.Cell, "fillColor"> {
   top?: number;
 }
 
-// CoveredCell renders the <td> of a cell that a merged cell covers. It shows only a
-// part of the fill and of the selection.
-const CoveredCell = memo(
+// EmptyCell renders the <td> of a cell with no content: one that a merged cell covers,
+// or one that waits for its content. It shows only its fill and its part of the
+// selection.
+const EmptyCell = memo(
   ({
     cellKey,
     fillColor,
@@ -225,7 +231,7 @@ const CoveredCell = memo(
     columnIndex,
     left,
     top,
-  }: CoveredCellProps): ReactElement => {
+  }: EmptyCellProps): ReactElement => {
     const selected = Selection.useIsMember(cellKey);
     const [fill] = Color.useValues([fillColor]);
     return (
@@ -243,10 +249,10 @@ const CoveredCell = memo(
     );
   },
 );
-CoveredCell.displayName = "CoveredCell";
+EmptyCell.displayName = "EmptyCell";
 
 interface VariantCellProps
-  extends CoveredCellProps, Pick<table.Cell, "config" | "fillColor" | "align"> {
+  extends EmptyCellProps, Pick<table.Cell, "config" | "fillColor" | "align"> {
   row: string;
   column: string;
   bottomInset: number;
