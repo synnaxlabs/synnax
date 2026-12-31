@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  channel,
   label,
   lineplot,
   panel,
@@ -63,7 +64,9 @@ const TAB = Range.Overview.TABS[ranger.TYPE_RESOURCE_ID.type];
 const createChild = async (parent: ranger.Range): Promise<ranger.Range> =>
   await createTestRange(client, { name: uniqueName("child"), parent: parent.key });
 
+// The change stream needs the read of channels.
 const READS = [
+  channel.TYPE_RESOURCE_ID,
   ranger.TYPE_RESOURCE_ID,
   label.TYPE_RESOURCE_ID,
   panel.TYPE_RESOURCE_ID,
