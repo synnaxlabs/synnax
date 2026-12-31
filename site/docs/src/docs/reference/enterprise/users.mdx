@@ -7,11 +7,11 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Each person who uses a Synnax Core logs in as a user. Each user holds one role, and the
@@ -410,6 +410,13 @@ await client.auth.passwords.set({
 
 When you set your own password, the client goes on in a new session.
 
+To find old API keys, call `client.auth.api_keys.retrieve()` in Python or
+`client.auth.apiKeys.retrieve()` in TypeScript. Each key says who created it, when it
+was created, when it last rotated, and when it was last used. The Core stores the last
+use at most once an hour. While a client stays connected, its last use can be two days
+behind. A key with no last use has had none since the update to Synnax 0.63: older
+versions did not record it.
+
 To create an API key, call `client.auth.api_keys.create(name, subject)` in Python or
 `client.auth.apiKeys.create({ name, subject })` in TypeScript. A key lives as long as
 the Core allows unless you pass an expiry: a lifetime, such as
@@ -486,8 +493,9 @@ A Core starts with one root user, `synnax` by default. The root user always has 
   If a user has it, the Core makes that user the root user with the **Owner** role.
 - Without `--password`, gives a new root user a random password. The Core writes it to
   the `root-password` file in its data directory, which only the user that runs the Core
-  can read, and logs the path of the file. Log in with it, change the root password,
-  then delete the file. For a Core service on Windows or macOS,
+  can read, and ends the log of its first start with the username and the path of the
+  file. Log in with it, change the root password, then delete the file. For a Core
+  service on Windows or macOS,
   [`synnax service setup`](/reference/enterprise/cli-reference#service-setup) does both.
   The file is not updated when the password changes. A Core with `--mem` prints the
   password to standard error and writes no file.
@@ -538,6 +546,14 @@ A Core has five roles. **All** means create, read, change, and delete.
 - **Driver** -> given to each Driver, so a Driver can log in. It can read and change
   every Driver, but cannot create or delete Drivers.
 - **Viewer** -> sees everything and changes nothing.
+
+Secrets and certificates have their own permissions, in a role that you make from code.
+Read access to a secret shows its name, never its value. A user needs it to make a
+connection use the secret, and to change the address, Driver, login, or TLS settings of
+a connection that uses it. A user also needs it to replace the content of a certificate
+that such a connection uses. Without it, the user can still rename the connection or the
+certificate. A certificate that holds a private key needs the same access as a secret.
+**Owner** and **Engineer** have all permissions on both.
 
 An upgrade from v0.60 or earlier gives each user that held no role a new **No access**
 role, which grants no permissions. A user that held several roles keeps the one that

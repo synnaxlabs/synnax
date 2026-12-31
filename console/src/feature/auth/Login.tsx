@@ -17,9 +17,11 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  PasswordChangedError,
   PasswordExistsError,
   RepeatedUsernameError,
   SessionEndedError,
+  SessionRevokedError,
   user,
   UserDisabledError,
   ValidationError,
@@ -90,11 +92,14 @@ const errorMessage = (status: connection.Status): string | undefined => {
   if (InvalidCredentialsError.matches(error)) return "Incorrect username or password.";
   if (UserDisabledError.matches(error))
     return "Your user is disabled. Ask your administrator to enable it.";
-  if (
-    InvalidTokenError.matches(error) ||
-    ExpiredTokenError.matches(error) ||
-    SessionEndedError.matches(error)
-  )
+  if (PasswordChangedError.matches(error))
+    return "Your password changed. Log in with the new one.";
+  if (SessionRevokedError.matches(error))
+    return "Your session was logged out. Log in again.";
+  if (ExpiredTokenError.matches(error))
+    return "Your session was idle for too long. Log in again.";
+  // the Core does not know why these sessions ended
+  if (InvalidTokenError.matches(error) || SessionEndedError.matches(error))
     return "Your session ended. Log in again.";
   return error.message;
 };

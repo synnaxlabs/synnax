@@ -9,9 +9,23 @@
  * included in the file licenses/APL.txt.
  */
 
-/* A rate ends its row, so the rates of all requests line up. */
+/* An error grows a row down from its fields, so a small button centers on the line of
+   the fields, not on the row. */
+.console-request__button {
+    margin-block: calc((var(--pluto-height-medium) - var(--pluto-height-small)) / 2);
+}
+
+/* The bytes fill the row, whatever the length of their error. */
+.console-request__bytes {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* A rate ends its row, so the rates of all requests line up. An error wraps in the
+   width of the rate. */
 .console-request__rate {
     flex: none;
+    width: min-content;
     margin-left: auto;
 }
 

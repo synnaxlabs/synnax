@@ -30,6 +30,7 @@ import {
   setAxisLabelDirection,
   setAxisLabelStyle,
   setAxisTickSpacing,
+  setAxisUnits,
   setChannels,
   setLegendHidden,
   setLegendPosition,
@@ -434,6 +435,13 @@ const handlers: Handlers = {
     return { inverse, targets: [`axis:${payload.key}`] };
   },
 
+  setAxisUnits: (state, payload) => {
+    const axis = state.axes[payload.key];
+    const inverse = [setAxisUnits({ key: payload.key, units: axis.units })];
+    axis.units = payload.units;
+    return { inverse, targets: [`axis:${payload.key}`] };
+  },
+
   setAxisLabelDirection: (state, payload) => {
     const axis = state.axes[payload.key];
     const inverse = [
@@ -666,6 +674,8 @@ export const kindOf = (actions: Action[]): string => {
       return `axis:${a.setAxisLabelColor.key}`;
     case "set_axis_bounds":
       return `axis:${a.setAxisBounds.key}`;
+    case "set_axis_units":
+      return `axis:${a.setAxisUnits.key}`;
     case "set_axis_tick_spacing":
       return `axis:${a.setAxisTickSpacing.key}`;
     case "set_range_color":

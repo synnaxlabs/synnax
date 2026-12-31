@@ -23,6 +23,7 @@ export interface OpenInEditorProps {
   field?: icd.FieldKey;
   /** Shows only the icon, for a row with little room. */
   iconOnly?: boolean;
+  className?: string;
 }
 
 /** Opens the ICD editor at a message, and at a field of it when given one. */
@@ -31,6 +32,7 @@ export const OpenInEditor = ({
   message,
   field,
   iconOnly = false,
+  className,
 }: OpenInEditorProps): ReactElement => {
   const openResource = Panel.useOpenResource();
   const dispatch = Session.useDispatch();
@@ -44,6 +46,7 @@ export const OpenInEditor = ({
     <Button.Button
       variant="text"
       size="small"
+      className={className}
       tooltip="Open in the ICD editor"
       aria-label={iconOnly ? "Open in editor" : undefined}
       onClick={handleClick}

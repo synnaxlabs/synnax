@@ -12,6 +12,14 @@ import { describe, expect, it } from "vitest";
 
 import { Diagram } from "@/vis/diagram";
 
+const createLayout = (
+  key: string,
+  position: xy.XY,
+  dims: { width: number; height: number } = { width: 20, height: 20 },
+  handles: Diagram.HandleLayout[] = [],
+): Diagram.NodeLayout =>
+  new Diagram.NodeLayout(key, box.construct(position, dims), handles);
+
 describe("align", () => {
   interface Spec {
     name: string;
@@ -22,22 +30,14 @@ describe("align", () => {
   const TWO_NODES_SAME_DIMS_SAME_HANDLES: Spec = {
     name: "nodes have same dimensions and handle positions",
     inputs: [
-      new Diagram.NodeLayout(
-        "n1",
-        box.construct(xy.ZERO, { width: 100, height: 100 }),
-        [
-          new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
-          new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
-        ],
-      ),
-      new Diagram.NodeLayout(
-        "n2",
-        box.construct({ x: 10, y: 10 }, { width: 100, height: 100 }),
-        [
-          new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
-          new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
-        ],
-      ),
+      createLayout("n1", xy.ZERO, { width: 100, height: 100 }, [
+        new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
+        new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
+      ]),
+      createLayout("n2", { x: 10, y: 10 }, { width: 100, height: 100 }, [
+        new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
+        new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
+      ]),
     ],
     outputs: [
       { x: 0, y: 0 },
@@ -48,22 +48,14 @@ describe("align", () => {
   const TWO_NODES_SAME_DIMS_DIFF_HANDLES: Spec = {
     name: "nodes have same dimensions but different handle positions",
     inputs: [
-      new Diagram.NodeLayout(
-        "n1",
-        box.construct(xy.ZERO, { width: 100, height: 100 }),
-        [
-          new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
-          new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
-        ],
-      ),
-      new Diagram.NodeLayout(
-        "n2",
-        box.construct({ x: 10, y: 10 }, { width: 100, height: 100 }),
-        [
-          new Diagram.HandleLayout({ x: 0, y: 60 }, "left"),
-          new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
-        ],
-      ),
+      createLayout("n1", xy.ZERO, { width: 100, height: 100 }, [
+        new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
+        new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
+      ]),
+      createLayout("n2", { x: 10, y: 10 }, { width: 100, height: 100 }, [
+        new Diagram.HandleLayout({ x: 0, y: 60 }, "left"),
+        new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
+      ]),
     ],
     outputs: [
       { x: 0, y: 0 },
@@ -74,22 +66,14 @@ describe("align", () => {
   const TWO_NODES_DIFF_DIMS_SAME_HANDLES: Spec = {
     name: "nodes have different dimensions but same handle positions",
     inputs: [
-      new Diagram.NodeLayout(
-        "n1",
-        box.construct(xy.ZERO, { width: 100, height: 100 }),
-        [
-          new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
-          new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
-        ],
-      ),
-      new Diagram.NodeLayout(
-        "n2",
-        box.construct({ x: 10, y: 10 }, { width: 120, height: 120 }),
-        [
-          new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
-          new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
-        ],
-      ),
+      createLayout("n1", xy.ZERO, { width: 100, height: 100 }, [
+        new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
+        new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
+      ]),
+      createLayout("n2", { x: 10, y: 10 }, { width: 120, height: 120 }, [
+        new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
+        new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
+      ]),
     ],
     outputs: [
       { x: 0, y: 0 },
@@ -100,30 +84,18 @@ describe("align", () => {
   const THREE_NODES_SAME_DIMS_SAME_HANDLES: Spec = {
     name: "nodes have same dimensions and handle positions",
     inputs: [
-      new Diagram.NodeLayout(
-        "n1",
-        box.construct(xy.ZERO, { width: 100, height: 100 }),
-        [
-          new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
-          new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
-        ],
-      ),
-      new Diagram.NodeLayout(
-        "n2",
-        box.construct({ x: 10, y: 10 }, { width: 100, height: 100 }),
-        [
-          new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
-          new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
-        ],
-      ),
-      new Diagram.NodeLayout(
-        "n3",
-        box.construct({ x: 20, y: 20 }, { width: 100, height: 100 }),
-        [
-          new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
-          new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
-        ],
-      ),
+      createLayout("n1", xy.ZERO, { width: 100, height: 100 }, [
+        new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
+        new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
+      ]),
+      createLayout("n2", { x: 10, y: 10 }, { width: 100, height: 100 }, [
+        new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
+        new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
+      ]),
+      createLayout("n3", { x: 20, y: 20 }, { width: 100, height: 100 }, [
+        new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
+        new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
+      ]),
     ],
     outputs: [
       { x: 0, y: 0 },
@@ -135,30 +107,18 @@ describe("align", () => {
   const THREE_NODES_SAME_DIMS_DIFF_HANDLES: Spec = {
     name: "nodes have same dimensions but different handle positions",
     inputs: [
-      new Diagram.NodeLayout(
-        "n1",
-        box.construct(xy.ZERO, { width: 100, height: 100 }),
-        [
-          new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
-          new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
-        ],
-      ),
-      new Diagram.NodeLayout(
-        "n2",
-        box.construct({ x: 10, y: 10 }, { width: 100, height: 100 }),
-        [
-          new Diagram.HandleLayout({ x: 0, y: 60 }, "left"),
-          new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
-        ],
-      ),
-      new Diagram.NodeLayout(
-        "n3",
-        box.construct({ x: 20, y: 20 }, { width: 100, height: 100 }),
-        [
-          new Diagram.HandleLayout({ x: 0, y: 40 }, "left"),
-          new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
-        ],
-      ),
+      createLayout("n1", xy.ZERO, { width: 100, height: 100 }, [
+        new Diagram.HandleLayout({ x: 0, y: 50 }, "left"),
+        new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
+      ]),
+      createLayout("n2", { x: 10, y: 10 }, { width: 100, height: 100 }, [
+        new Diagram.HandleLayout({ x: 0, y: 60 }, "left"),
+        new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
+      ]),
+      createLayout("n3", { x: 20, y: 20 }, { width: 100, height: 100 }, [
+        new Diagram.HandleLayout({ x: 0, y: 40 }, "left"),
+        new Diagram.HandleLayout({ x: 100, y: 50 }, "right"),
+      ]),
     ],
     outputs: [
       { x: 0, y: 0 },
@@ -184,21 +144,9 @@ describe("align", () => {
   describe("align left", () => {
     it("should align all nodes to the leftmost node's left edge", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 10, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 50, y: 50 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 0, y: 100 }, { width: 100, height: 100 }),
-          [],
-        ),
+        createLayout("n1", { x: 10, y: 0 }, { width: 100, height: 100 }),
+        createLayout("n2", { x: 50, y: 50 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 0, y: 100 }, { width: 100, height: 100 }),
       ];
       const outputs = Diagram.alignNodesToLocation(inputs, "left");
       expect(outputs.map((o) => box.topLeft(o.box))).toEqual([
@@ -210,16 +158,8 @@ describe("align", () => {
 
     it("should handle nodes with different widths", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 20, y: 0 }, { width: 80, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 10, y: 50 }, { width: 120, height: 100 }),
-          [],
-        ),
+        createLayout("n1", { x: 20, y: 0 }, { width: 80, height: 100 }),
+        createLayout("n2", { x: 10, y: 50 }, { width: 120, height: 100 }),
       ];
       const outputs = Diagram.alignNodesToLocation(inputs, "left");
       expect(outputs.map((o) => box.topLeft(o.box))).toEqual([
@@ -232,21 +172,9 @@ describe("align", () => {
   describe("align right", () => {
     it("should align all nodes to the rightmost node's right edge", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 10, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 50, y: 50 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 0, y: 100 }, { width: 100, height: 100 }),
-          [],
-        ),
+        createLayout("n1", { x: 10, y: 0 }, { width: 100, height: 100 }),
+        createLayout("n2", { x: 50, y: 50 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 0, y: 100 }, { width: 100, height: 100 }),
       ];
       const outputs = Diagram.alignNodesToLocation(inputs, "right");
       expect(outputs.map((o) => box.topLeft(o.box))).toEqual([
@@ -258,16 +186,8 @@ describe("align", () => {
 
     it("should handle nodes with different widths", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 20, y: 0 }, { width: 80, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 10, y: 50 }, { width: 120, height: 100 }),
-          [],
-        ),
+        createLayout("n1", { x: 20, y: 0 }, { width: 80, height: 100 }),
+        createLayout("n2", { x: 10, y: 50 }, { width: 120, height: 100 }),
       ];
       const outputs = Diagram.alignNodesToLocation(inputs, "right");
       expect(outputs.map((o) => box.topLeft(o.box))).toEqual([
@@ -280,21 +200,9 @@ describe("align", () => {
   describe("align top", () => {
     it("should align all nodes to the topmost node's top edge", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 0, y: 10 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 50, y: 50 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 100, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
+        createLayout("n1", { x: 0, y: 10 }, { width: 100, height: 100 }),
+        createLayout("n2", { x: 50, y: 50 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 100, y: 0 }, { width: 100, height: 100 }),
       ];
       const outputs = Diagram.alignNodesToLocation(inputs, "top");
       expect(outputs.map((o) => box.topLeft(o.box))).toEqual([
@@ -306,16 +214,8 @@ describe("align", () => {
 
     it("should handle nodes with different heights", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 0, y: 20 }, { width: 100, height: 80 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 50, y: 10 }, { width: 100, height: 120 }),
-          [],
-        ),
+        createLayout("n1", { x: 0, y: 20 }, { width: 100, height: 80 }),
+        createLayout("n2", { x: 50, y: 10 }, { width: 100, height: 120 }),
       ];
       const outputs = Diagram.alignNodesToLocation(inputs, "top");
       expect(outputs.map((o) => box.topLeft(o.box))).toEqual([
@@ -328,21 +228,9 @@ describe("align", () => {
   describe("align bottom", () => {
     it("should align all nodes to the bottommost node's bottom edge", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 0, y: 10 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 50, y: 50 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 100, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
+        createLayout("n1", { x: 0, y: 10 }, { width: 100, height: 100 }),
+        createLayout("n2", { x: 50, y: 50 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 100, y: 0 }, { width: 100, height: 100 }),
       ];
       const outputs = Diagram.alignNodesToLocation(inputs, "bottom");
       expect(outputs.map((o) => box.topLeft(o.box))).toEqual([
@@ -354,16 +242,8 @@ describe("align", () => {
 
     it("should handle nodes with different heights", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 0, y: 20 }, { width: 100, height: 80 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 50, y: 10 }, { width: 100, height: 120 }),
-          [],
-        ),
+        createLayout("n1", { x: 0, y: 20 }, { width: 100, height: 80 }),
+        createLayout("n2", { x: 50, y: 10 }, { width: 100, height: 120 }),
       ];
       const outputs = Diagram.alignNodesToLocation(inputs, "bottom");
       expect(outputs.map((o) => box.topLeft(o.box))).toEqual([
@@ -378,21 +258,9 @@ describe("distribute", () => {
   describe("distribute horizontal", () => {
     it("should distribute three nodes with equal spacing", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 0, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 150, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 400, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
+        createLayout("n1", { x: 0, y: 0 }, { width: 100, height: 100 }),
+        createLayout("n2", { x: 150, y: 0 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 400, y: 0 }, { width: 100, height: 100 }),
       ];
       const outputs = Diagram.distributeNodes(inputs, "x");
       // Total space: 400 - 100 = 300 Middle width: 100 Gap size: (300 - 100) / 2 = 100
@@ -405,21 +273,9 @@ describe("distribute", () => {
 
     it("should distribute nodes with different widths", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 0, y: 0 }, { width: 50, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 100, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 300, y: 0 }, { width: 50, height: 100 }),
-          [],
-        ),
+        createLayout("n1", { x: 0, y: 0 }, { width: 50, height: 100 }),
+        createLayout("n2", { x: 100, y: 0 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 300, y: 0 }, { width: 50, height: 100 }),
       ];
       const outputs = Diagram.distributeNodes(inputs, "x");
       // Total space: 300 - 50 = 250 Middle width: 100 Gap size: (250 - 100) / 2 = 75
@@ -432,26 +288,10 @@ describe("distribute", () => {
 
     it("should handle four nodes", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 0, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 150, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 250, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n4",
-          box.construct({ x: 600, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
+        createLayout("n1", { x: 0, y: 0 }, { width: 100, height: 100 }),
+        createLayout("n2", { x: 150, y: 0 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 250, y: 0 }, { width: 100, height: 100 }),
+        createLayout("n4", { x: 600, y: 0 }, { width: 100, height: 100 }),
       ];
       const outputs = Diagram.distributeNodes(inputs, "x");
       // Total space: 600 - 100 = 500 Middle widths: 100 + 100 = 200 Gap size: (500 -
@@ -466,21 +306,9 @@ describe("distribute", () => {
 
     it("should preserve y positions", () => {
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 0, y: 50 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 150, y: 100 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 400, y: 25 }, { width: 100, height: 100 }),
-          [],
-        ),
+        createLayout("n1", { x: 0, y: 50 }, { width: 100, height: 100 }),
+        createLayout("n2", { x: 150, y: 100 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 400, y: 25 }, { width: 100, height: 100 }),
       ];
       const outputs = Diagram.distributeNodes(inputs, "x");
       expect(outputs.map((o) => box.top(o.box))).toEqual([50, 100, 25]);
@@ -489,21 +317,9 @@ describe("distribute", () => {
     it("should distribute evenly even when nodes would overlap", () => {
       // Nodes are bunched together - distribution results in overlapping
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 0, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 50, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 100, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ),
+        createLayout("n1", { x: 0, y: 0 }, { width: 100, height: 100 }),
+        createLayout("n2", { x: 50, y: 0 }, { width: 100, height: 100 }),
+        createLayout("n3", { x: 100, y: 0 }, { width: 100, height: 100 }),
       ];
       const outputs = Diagram.distributeNodes(inputs, "x");
       // Total space: 100 - 100 = 0 Middle width: 100 Gap: (0 - 100) / 2 = -50 Middle
@@ -518,21 +334,9 @@ describe("distribute", () => {
     it("should maintain original x-sorted order when distributing", () => {
       // Nodes in different positions - sorted by x, then distributed evenly
       const inputs = [
-        new Diagram.NodeLayout(
-          "n1",
-          box.construct({ x: 50, y: 100 }, { width: 100, height: 100 }),
-          [],
-        ), // Middle horizontally
-        new Diagram.NodeLayout(
-          "n2",
-          box.construct({ x: 0, y: 200 }, { width: 100, height: 100 }),
-          [],
-        ), // Leftmost
-        new Diagram.NodeLayout(
-          "n3",
-          box.construct({ x: 100, y: 0 }, { width: 100, height: 100 }),
-          [],
-        ), // Rightmost
+        createLayout("n1", { x: 50, y: 100 }, { width: 100, height: 100 }), // Middle horizontally
+        createLayout("n2", { x: 0, y: 200 }, { width: 100, height: 100 }), // Leftmost
+        createLayout("n3", { x: 100, y: 0 }, { width: 100, height: 100 }), // Rightmost
       ];
       const outputs = Diagram.distributeNodes(inputs, "x");
       // Sorted by x: n2 (x=0), n1 (x=50), n3 (x=100) Total space: 100 - 100 = 0, Gap:
@@ -824,14 +628,6 @@ describe("rotateNodesAroundCenter", () => {
     expect(positions[2]).not.toEqual({ x: 0, y: 100 });
   });
 });
-
-const createLayout = (
-  key: string,
-  position: xy.XY,
-  dims: { width: number; height: number } = { width: 20, height: 20 },
-  handles: Diagram.HandleLayout[] = [],
-): Diagram.NodeLayout =>
-  new Diagram.NodeLayout(key, box.construct(position, dims), handles);
 
 const topLefts = (layouts: Diagram.NodeLayout[]): Record<string, xy.XY> =>
   Object.fromEntries(layouts.map((l) => [l.key, box.topLeft(l.box)]));

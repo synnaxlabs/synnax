@@ -43,7 +43,7 @@ import (
 // of its task, and deleting the task deletes the record.
 type Store interface {
 	preparer
-	channelReader
+	channelStore
 	fitChecker
 	// Type returns the task type whose records the store owns.
 	Type() string
@@ -104,9 +104,8 @@ type Store interface {
 		data msgpack.EncodedJSON,
 		opts ...json.Options,
 	) (Decoded, error)
-	// Version returns the current version of the store's config type, stamped on
-	// exported envelopes.
-	Version() imex.Version
+	// Format returns the form of the files that Export writes.
+	Format() imex.Format
 	// SetHooks sets the hooks of the store. Call it before the store serves writes.
 	SetHooks(hooks Hooks)
 }
@@ -135,8 +134,10 @@ type preparer interface {
 	) (Record, error)
 }
 
-// channelReader is the part of Store that reads the channels of a stored record.
-type channelReader interface {
+// channelStore is the part of Store that reads the channels of a stored record and
+// moves its entries.
+type channelStore interface {
+	placer
 	// Points returns where the record stored under key reads and writes each of its
 	// channels, or an error wrapping query.ErrNotFound when no record exists. It
 	// returns none for a type that sets no ServiceConfig.Points.
@@ -400,6 +401,11 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry holds no channel that belongs to a place.
 	Points func(E) []Point
+	// Placement moves the entries of a config to other points. The Points of the config
+	// then name the entry of each point.
+	//
+	// [OPTIONAL] - nil when no entry can move.
+	Placement *Placement[E]
 	// Slots returns the slots of an entry that hold a channel, so that a deploy can
 	// make the channels that the entry leaves out.
 	//
@@ -438,6 +444,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Points = override.Nil(c.Points, other.Points)
+	c.Placement = override.Nil(c.Placement, other.Placement)
 	c.Slots = override.Nil(c.Slots, other.Slots)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
@@ -1079,8 +1086,15 @@ func (s *Service[T, E]) moveTargets(
 	return nil
 }
 
-// Version implements Store.
-func (s *Service[T, E]) Version() imex.Version { return s.cfg.Ladder.Latest }
+// Format implements Store.
+func (s *Service[T, E]) Format() imex.Format {
+	return imex.Format{
+		Type:    resource.TypeTask,
+		Version: s.cfg.Ladder.Latest,
+		Links:   s.cfg.Ladder.Links,
+		Updates: true,
+	}
+}
 
 // SetHooks implements Store.
 func (s *Service[T, E]) SetHooks(hooks Hooks) { s.hooks = hooks }
