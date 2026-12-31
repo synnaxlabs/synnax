@@ -20,6 +20,7 @@ import { ContextMenu } from "@/feature/channel/overview/ContextMenu";
 import { Details } from "@/feature/channel/overview/Details";
 import { Header } from "@/feature/channel/overview/Header";
 import { CalculationSection, Records } from "@/feature/channel/overview/Source";
+import { Saved } from "@/feature/channel/saved";
 import { split } from "@/feature/channel/sources";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
@@ -103,7 +104,10 @@ const Body = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
       <Header ch={ch} canEdit={canEdit} />
       <Newest ch={ch} />
       <Uses ch={ch}>
-        <Details ch={ch} canEdit={canEdit} />
+        <>
+          <Details ch={ch} canEdit={canEdit} />
+          <Saved.Section ch={ch} />
+        </>
       </Uses>
     </RecordPage.Page>
   );
