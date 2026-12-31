@@ -9,6 +9,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 [Metadata](/reference/ranges#metadata) stores key and value pairs on a range, such as a
@@ -284,7 +285,6 @@ created is in the cache. Retrieve any other label first:
 
 ```typescript
 import { label } from "@synnaxlabs/client";
-import { Keys } from "@/components/keys/Keys";
 
 await client.labels.dispatch(hotfireLabel.key, [
   label.set({ path: ["name"], value: "Hotfire test" }),

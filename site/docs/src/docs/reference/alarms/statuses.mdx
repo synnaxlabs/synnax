@@ -9,6 +9,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 A status is a named record of the current condition of one thing, such as "Tank
@@ -126,7 +127,6 @@ tank = client.statuses.retrieve(search_term="tank", limit=10)
 
 ```typescript
 const status = await client.statuses.retrieve("tank-pressure");
-import { Keys } from "@/components/keys/Keys";
 const errors = await client.statuses.retrieve({ variant: "error" });
 const tank = await client.statuses.retrieve({ searchTerm: "tank", limit: 10 });
 ```
