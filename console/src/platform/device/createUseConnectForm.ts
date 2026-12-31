@@ -35,6 +35,8 @@ export interface CreateUseConnectFormParams<
   integration: rack.Integration;
   /** The name of the integration that the reason a rack blocks it shows. */
   name: string;
+  /** The integration that the device_connected event holds. Defaults to integration. */
+  analyticsKey?: string;
   /** The values of a new device. Its rack is the rack of the props. */
   initialValues: z.infer<Schema>;
   /**
@@ -69,6 +71,7 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
   useForm,
   integration,
   name,
+  analyticsKey = integration,
   initialValues,
   beforeValidate,
   test,
@@ -128,7 +131,8 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
       beforeValidate,
       beforeSave,
       afterSave: ({ get }) => {
-        if (deviceKey == null) capture("device_connected", { integration });
+        if (deviceKey == null)
+          capture("device_connected", { integration: analyticsKey });
         close(get(PATH.key).value);
       },
     });
