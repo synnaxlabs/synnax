@@ -25,8 +25,9 @@ import (
 // AdoptUnits makes each calculation that uses a channel of labels which gets its first
 // unit ignore that unit when the unit would change its results. The expression has
 // numbers from before the unit, such as 50psi beside a channel in bar, and the first
-// unit of an output says what its samples are already in. A calculation that keep
-// accepts does not change, and nil keep accepts none.
+// unit of an output says what its samples are already in. A calculation that ignores
+// units also stops when a new label leaves its results the same without that. One that
+// keep accepts does not change, and nil keep accepts none.
 func (s *Service) AdoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -34,10 +35,7 @@ func (s *Service) AdoptUnits(
 	keep func(holder gorp.Target) bool,
 ) error {
 	first := channel.FirstUnits(labels)
-	if len(first) == 0 {
-		return nil
-	}
-	keys := slices.Collect(maps.Keys(first))
+	keys := slices.Collect(maps.Keys(labels))
 	var calcs []Calculation
 	if err := s.NewRetrieve().
 		Where(Or(MatchReads(keys...), MatchOutputs(keys...))).
@@ -53,7 +51,7 @@ func (s *Service) AdoptUnits(
 		}
 		stored := c.Units
 		c.Units = channel.IgnoreUnits(stored, channelsOf(c), first)
-		if len(c.Units) == len(stored) {
+		if len(c.Units) == 0 {
 			continue
 		}
 		output, err := s.output(ctx, tx, c)

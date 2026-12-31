@@ -981,6 +981,25 @@ var _ = Describe("Writer", func() {
 				Expect(stored(ctx, c.Key).Units).To(ConsistOf(kept))
 			})
 
+		It("Should convert to the unit of an output whose first label was corrected",
+			func(ctx SpecContext) {
+				label(ctx, in, "", "K", nil)
+				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))
+				var out channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(c.Output)).
+					Entry(&out).
+					Exec(ctx, node.DB)).To(Succeed())
+				label(ctx, out, "", "°R", nil)
+				Expect(stored(ctx, c.Key).Units).ToNot(BeEmpty())
+				By("Naming the unit that the results are in")
+				label(ctx, out, "°R", "K", nil)
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+				By("Asking for another unit")
+				label(ctx, out, "K", "°R", nil)
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+			})
+
 		DescribeTable("Should change no calculation",
 			func(ctx SpecContext, old, text string, keep func(gorp.Target) bool) {
 				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))
