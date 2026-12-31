@@ -43,6 +43,7 @@ const FOUND: line.FindResult = {
   value: { x: 1, y: 2 },
   color: color.construct("#ff0000"),
   label: "line",
+  units: "",
   bounds: { lower: 0, upper: 4 },
 };
 
@@ -170,6 +171,17 @@ describe("Tooltip", () => {
     });
     expect(texts(recorder)).toEqual(expect.arrayContaining(["a", "b", "c"]));
     expect(texts(recorder).some((t) => t.endsWith("more"))).toBe(false);
+  });
+
+  it("should show each value with the units of its line", () => {
+    const { recorder, component } = mount();
+    const results = [{ ...found("a", 1), units: "bar" }, found("b", 2)];
+    frame(component, {
+      hiddenAt: noBreak,
+      findByXDecimal: () => results,
+      region: REGION,
+    });
+    expect(texts(recorder)).toEqual(expect.arrayContaining(["1 bar", "2"]));
   });
 
   it("should end with the count of lines that do not fit in the plot", () => {

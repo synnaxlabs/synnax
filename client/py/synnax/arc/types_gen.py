@@ -195,6 +195,9 @@ class Base(BaseModel):
         writes: Are the channels that the Arc writes, as the last compile of its source
             that succeeded found them. A graph holds only the channels its functions
             write, since each node config holds its own.
+        units: Are the units that the numbers of the Arc are in, at most one for each
+            channel. 65535 is no unit: the numbers are from before the channel had one.
+            A channel of reads or writes with none here has the unit of its new samples.
         project: Is the project that holds the Arc. Absent when the Arc is global.
     """
 
@@ -208,6 +211,7 @@ class Base(BaseModel):
     writes: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
+    units: list[channel_.UnitUse] = Field(default_factory=list)
     project: project_.Key | None = None
 
     @_override

@@ -11,6 +11,9 @@
 package plugin
 
 import (
+	"bytes"
+	"text/template"
+
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/paths"
@@ -65,6 +68,15 @@ type File struct {
 	Path string
 	// Content is the generated file content.
 	Content []byte
+}
+
+// Render executes t with data and returns the output, the content of a generated file.
+func Render(t *template.Template, data any) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := t.Execute(&buf, data); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // Registry holds registered plugins.

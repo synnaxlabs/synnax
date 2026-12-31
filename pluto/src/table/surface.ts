@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { useResize } from "@synnaxlabs/lyra/hooks";
 import {
   box,
   type destructor,
@@ -65,8 +66,10 @@ export interface ScrollSource {
 export interface UseSurfaceReturn {
   /** The path of the table in the worker, for the cells below it. */
   path: readonly string[];
-  /** Goes on the element that the canvas covers. */
-  canvasRef: RefCallback<HTMLElement>;
+  /** Goes on the container, which holds the element that scrolls. */
+  containerRef: RefCallback<HTMLElement>;
+  /** Goes on the element that scrolls the table. */
+  scrollRef: RefCallback<HTMLElement>;
   /** The size of the container, or zero before it is measured. */
   view: dimensions.Dimensions;
   /** Where the table starts in its container. */
@@ -77,7 +80,7 @@ export interface UseSurfaceReturn {
   send: Aether.UseLifecycleReturn<typeof table.Table.stateZ>["setState"];
   /** Asks the worker for the values that cells draw, by the key of the cell. */
   requestTexts: Methods["texts"];
-  /** Goes on the element that scrolls the table. */
+  /** Goes on the same element as {@link scrollRef}. */
   onScroll: UIEventHandler<HTMLElement>;
   /** Goes on the table, which holds its place until the press ends. */
   onPointerDown: PointerEventHandler<HTMLElement>;
@@ -110,11 +113,18 @@ export const useSurface = ({
   // The browser reports a size right before it paints. React renders a store change
   // before that paint and a state update after it, so state would draw a centered table
   // at the top left for one frame.
-  const width = useSyncExternalStore(subscribe, () => box.width(getSnapshot().region));
-  const height = useSyncExternalStore(subscribe, () =>
-    box.height(getSnapshot().region),
+  const width = useSyncExternalStore(subscribe, () => getSnapshot().container.width);
+  const height = useSyncExternalStore(subscribe, () => getSnapshot().container.height);
+  // The layout keeps to the container, whose size no scroll bar changes. A bar that it
+  // shows would otherwise change the layout again. Each box has its own observer: with
+  // one for both, a bar that the new layout shows or hides is a ResizeObserver loop.
+  const containerRef = useResize((b) =>
+    setState((s) => ({ ...s, container: box.dims(b) })),
   );
-  const canvasRef = Canvas.useRegion((region) => setState((s) => ({ ...s, region })));
+  // No cell shows under a scroll bar, so the canvas draws none there.
+  const scrollRef = Canvas.useRegion((region) => setState((s) => ({ ...s, region })), {
+    inner: true,
+  });
 
   const live = centered
     ? { x: center(width, size.width, inset), y: center(height, size.height, inset) }
@@ -156,7 +166,8 @@ export const useSurface = ({
 
   return {
     path,
-    canvasRef,
+    containerRef,
+    scrollRef,
     view: { width, height },
     offset,
     scroll: { subscribe, get: () => getSnapshot().scroll },

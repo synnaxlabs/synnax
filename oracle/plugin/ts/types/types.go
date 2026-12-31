@@ -4658,7 +4658,7 @@ export interface {{ .TSName }} extends z.{{ if .UseInput }}input{{ else }}infer{
 {{ if and .Doc (not $named) -}}
 {{ formatDoc .TypeName .Doc }}
 {{ end -}}
-{{ if $named }}const {{ .SchemaName }}Schema{{ else }}export const {{ .SchemaName }}{{ end }} = {{ if .ParentSchemas }}{{ range $i, $p := .ParentSchemas }}{{ if $i }}.extend({{ end }}{{ $p }}{{ if $i }}.shape){{ end }}{{ end }}.extend({{ else }}z.object({{ end }}{
+{{ if $named }}const {{ .SchemaName }}Schema{{ else }}export const {{ .SchemaName }}{{ end }} = {{ if .ParentSchemas }}{{ $extend := .Extend }}{{ range $i, $p := .ParentSchemas }}{{ if $i }}.{{ $extend }}({{ end }}{{ $p }}{{ if $i }}.shape){{ end }}{{ end }}.{{ .Extend }}({{ else }}z.object({{ end }}{
   {{ $disc }}: z.literal("{{ .Value }}"),
 {{- range .Fields }}
 {{- if .Doc }}

@@ -47,6 +47,12 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Authenticators Authenticators
+	// Disabled reports whether a subject cannot log in. The Service checks it in the
+	// transaction that opens each session. A disabled subject keeps its open sessions,
+	// so whoever disables it also ends them.
+	//
+	// [OPTIONAL] - Defaults to no disabled subjects.
+	Disabled func(ctx context.Context, tx gorp.Tx, subject resource.ID) (bool, error)
 	// IdleTimeout ends a session that no request has used for this long.
 	//
 	// [OPTIONAL] - Defaults to [DefaultIdleTimeout].
@@ -80,6 +86,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 		other.Authenticators,
 		len(other.Authenticators.Methods()) > 0,
 	)
+	c.Disabled = override.Nil(c.Disabled, other.Disabled)
 	c.IdleTimeout = override.Numeric(c.IdleTimeout, other.IdleTimeout)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	c.HoldCheckInterval = override.Numeric(c.HoldCheckInterval, other.HoldCheckInterval)
@@ -457,7 +464,8 @@ func (s *Service) Accepts(method Method) error {
 // the identity it proves. It returns the session and its token, which is shown once. A
 // proof for a method with no authenticator is a validation error. It returns
 // [ErrInvalidCredentials] and opens nothing when the credential changes or stops
-// logging in after the check.
+// logging in after the check. When the proof is right but the subject is disabled, it
+// returns an error that says so.
 func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
@@ -491,7 +499,14 @@ func (s *Service) LogIn(
 			return err
 		}
 		session, token, err = s.NewWriter(tx).open(ctx, identity)
-		return err
+		if err != nil || method != MethodAPIKey {
+			return err
+		}
+		return s.cfg.Authenticators.APIKey.MarkUsed(
+			ctx,
+			tx,
+			map[uuid.UUID]telem.TimeStamp{identity.Credential: session.LastActive},
+		)
 	}); err != nil {
 		return Session{}, "", err
 	}
@@ -717,6 +732,8 @@ func (s *Service) rehash(
 	}.Rehash(ctx, s.cfg.DB, key, checked, hash)
 }
 
+// touch stores marks as the last activity of the sessions, and as the last use of the
+// API keys that opened them.
 func (s *Service) touch(
 	ctx context.Context,
 	marks map[SessionKey]telem.TimeStamp,
@@ -733,10 +750,18 @@ func (s *Service) touch(
 			Exec(ctx, tx); errors.Skip(err, query.ErrNotFound) != nil {
 			return err
 		}
+		uses := make(map[uuid.UUID]telem.TimeStamp, len(sessions))
 		for i := range sessions {
-			sessions[i].LastActive = marks[sessions[i].Key]
+			mark, credential := marks[sessions[i].Key], sessions[i].Credential
+			sessions[i].LastActive = mark
+			uses[credential] = max(uses[credential], mark)
 		}
-		return s.table.NewCreate().Entries(new(lo.ToSlicePtr(sessions))).Exec(ctx, tx)
+		if err := s.table.NewCreate().
+			Entries(new(lo.ToSlicePtr(sessions))).
+			Exec(ctx, tx); err != nil || s.cfg.Authenticators.APIKey == nil {
+			return err
+		}
+		return s.cfg.Authenticators.APIKey.MarkUsed(ctx, tx, uses)
 	})
 }
 
@@ -797,6 +822,13 @@ func (w Writer) revoke(ctx context.Context, reason EndReason, filter Filter) err
 	})...)
 }
 
+// RevokeSubject ends every session of the subject.
+func (w Writer) RevokeSubject(ctx context.Context, subject resource.ID) error {
+	return w.svc.table.NewDelete().
+		Where(MatchSubjects(subject)(w.svc.NewRetrieve())).
+		Exec(ctx, w.tx)
+}
+
 // SetCredentialVersion keeps every session of the credential open across a change of
 // its secret to version.
 func (w Writer) SetCredentialVersion(
@@ -819,8 +851,9 @@ func (w Writer) SetCredentialVersion(
 
 // Open opens a session for the subject on the credential at its version in tx, and
 // returns the session and its token, which is shown once. It returns an error wrapping
-// query.ErrNotFound when no authenticator holds the credential, and one wrapping
-// [ErrInvalidCredentials] when the credential no longer logs in.
+// query.ErrNotFound when no authenticator holds the credential, one wrapping
+// [ErrInvalidCredentials] when the credential no longer logs in, and one that says so
+// when the subject is disabled.
 func (w Writer) Open(
 	ctx context.Context,
 	subject resource.ID,
@@ -834,6 +867,15 @@ func (w Writer) Open(
 }
 
 func (w Writer) open(ctx context.Context, identity Identity) (Session, string, error) {
+	if w.svc.cfg.Disabled != nil {
+		disabled, err := w.svc.cfg.Disabled(ctx, w.tx, identity.Subject)
+		if err != nil {
+			return Session{}, "", err
+		}
+		if disabled {
+			return Session{}, "", errUserDisabled
+		}
+	}
 	session := Session{
 		Key:               uuid.New(),
 		Subject:           identity.Subject,

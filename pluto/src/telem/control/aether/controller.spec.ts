@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type channel,
+  channel,
   framer,
   schematic,
   SessionEndedError,
@@ -25,7 +25,7 @@ import {
   testClientParams,
 } from "@synnaxlabs/client/testutil";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
-import { DataType, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, type Mock, vi } from "vitest";
 import type { z } from "zod";
 
@@ -57,9 +57,10 @@ const text = (message: string, description: unknown) => ({
 const commandOn = (
   controller: control.Controller,
   channel: channel.Key,
+  units?: string,
 ): control.SetChannelValue => {
   const command = controller.create<control.SetChannelValue>(
-    control.setChannelValue({ channel }),
+    control.setChannelValue({ channel, units }),
   );
   assert(command != null);
   return command;
@@ -352,7 +353,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     [
       "an error when the writer does not close",
       () => new Error("close failed"),
-      [text("Failed to release control", "close failed")],
+      [text("Failed to release control", "Close failed")],
     ],
   ])("should release with %s", async (_, createError, expected) => {
     const { controller, status, statuses } = await setupHeld(failClose(createError));
@@ -1054,6 +1055,80 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
 
   // A record makes each key a string, which the writer reads as the name of another
   // channel when the schematic holds one with those digits as its name.
+  describe("units", () => {
+    /** Mounts a controller that holds a new channel in a unit, with a command. */
+    const setupIn = async (
+      unit: string,
+      units?: string,
+      dataType = DataType.FLOAT64,
+    ) => {
+      const ch = await client.channels.create({ name: id.create(), dataType, unit });
+      const mounted = await setup([ch.key]);
+      const command = commandOn(mounted.controller, ch.key, units);
+      mounted.controller.acquire();
+      await expect.poll(mounted.status).toEqual("acquired");
+      const stored = async (): Promise<number[]> =>
+        (await valuesOf(ch.key)).map((v) => Math.round(Number(v) * 1e6) / 1e6);
+      return { ...mounted, ch, command, stored };
+    };
+
+    it("should write a command in the unit of the channel", async () => {
+      const { command, stored } = await setupIn("psi", "bar");
+      command.set(50);
+      await expect.poll(stored).toEqual([725.188689]);
+    });
+
+    it.each([
+      ["no unit", "psi", undefined],
+      ["the unit of the channel", "psi", "PSI"],
+      ["a text that names no unit", "psi", "of water"],
+      ["a unit, on a channel with none", "", "bar"],
+    ])("should write a command in %s as it is", async (_, unit, units) => {
+      const { command, stored } = await setupIn(unit, units);
+      command.set(50.5);
+      await expect.poll(stored).toEqual([50.5]);
+    });
+
+    it("should round a converted command for a whole-number channel", async () => {
+      const { command, stored } = await setupIn("psi", "bar", DataType.INT32);
+      command.set(50);
+      await expect.poll(stored).toEqual([725]);
+    });
+
+    it("should refuse a command whose unit does not convert, and write nothing", async () => {
+      const { ch, command, statuses, stored } = await setupIn("psi", "°C");
+      command.set(50);
+      await expect
+        .poll(() => statuses().at(-1))
+        .toMatchObject({
+          message: "Failed to command channel",
+          description: `${ch.name} takes psi, and °C does not convert to it.`,
+        });
+      expect(await stored()).toEqual([]);
+    });
+
+    it("should follow a corrected label of the unit that its writer opened in", async () => {
+      const { ch, command, controller, stored } = await setupIn("psi", "bar");
+      command.set(1);
+      await expect.poll(stored).toEqual([14.503774]);
+      const label = channel.labelUnit({ key: ch.unitKey, unit: "kPa" });
+      await client.channels.dispatch(ch.key, label);
+      await expect
+        .poll(async () => (await controller.client?.channels.retrieve(ch.key))?.unit)
+        .toEqual("kPa");
+      command.set(1);
+      await expect.poll(stored).toEqual([14.503774, 100]);
+    });
+
+    it("should take a new unit in place, and keep its writer", async () => {
+      const { ch, command, stored } = await setupIn("psi", "bar");
+      expect(command.update({ channel: ch.key, units: "psi" })).toBe(true);
+      command.set(3);
+      await expect.poll(stored).toEqual([3]);
+      expect(command.update({ channel: ch.key + 1, units: "psi" })).toBe(false);
+    });
+  });
+
   it("should command and take control of a channel whose key is another one's name", async () => {
     const keyed = await createStored();
     const named = await client.channels.create({

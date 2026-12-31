@@ -72,7 +72,9 @@ describe("Label.SelectSingle", () => {
     await expect.element(option).toBeInTheDocument();
     expect(fireEvent.contextMenu(option.element())).toBe(false);
     await clickInPage(page.getByRole("menuitem", { name: "Edit" }));
-    await fillInPage(page.getByLabelText("Label name"), `${lbl.name}-renamed`);
+    const name = page.getByLabelText("Label name");
+    await expect.element(name).toHaveAttribute("placeholder", "Name");
+    await fillInPage(name, `${lbl.name}-renamed`);
     await expect
       .poll(async () => (await client.labels.retrieve(lbl.key)).name)
       .toBe(`${lbl.name}-renamed`);
