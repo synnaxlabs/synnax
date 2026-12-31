@@ -10,8 +10,6 @@
 package analyzer_test
 
 import (
-	"strings"
-
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -95,33 +93,29 @@ var _ = Describe("Analyzer Integration", func() {
 
 		DescribeTable(
 			"Should reject a declaration with the name of a built-in function",
-			func(bCtx SpecContext, source string, line int) {
-				for _, name := range []string{"select", "len"} {
-					prog := MustSucceed(parser.Parse(
-						strings.ReplaceAll(source, "NAME", name),
-					))
-					ctx := context.NewRoot(bCtx, prog, nil)
-					analyzer.AnalyzeProgram(ctx)
-					Expect(*ctx.Diagnostics).To(HaveLen(1))
-					d := (*ctx.Diagnostics)[0]
-					Expect(d.Message).To(Equal("name conflict: " + name +
-						" is the name of a built-in function, use another name"))
-					Expect(d.Range.Start.Line).To(BeEquivalentTo(line - 1))
-				}
+			func(bCtx SpecContext, name, source string, line int) {
+				ctx := context.NewRoot(bCtx, MustSucceed(parser.Parse(source)), nil)
+				analyzer.AnalyzeProgram(ctx)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				d := (*ctx.Diagnostics)[0]
+				Expect(d.Message).To(Equal("name conflict: " + name +
+					" is the name of a built-in function, use another name"))
+				Expect(d.Range.Start.Line).To(BeEquivalentTo(line - 1))
 			},
-			Entry("a function", "func NAME() {}", 1),
-			Entry("a sequence", "sequence NAME() {\n}", 1),
+			Entry("a function", "len", "func len() {}", 1),
+			Entry("a function named select", "select", "func select() {}", 1),
+			Entry("a sequence", "len", "sequence len() {\n}", 1),
 			Entry(
 				"a stage of a sequence",
-				"sequence run() {\n\tstage NAME {\n\t}\n}",
+				"sequence run() {\n\tstage len {\n\t}\n}",
 				2,
 			),
-			Entry("a struct", "struct NAME {\n\tgain f64\n}", 1),
-			Entry("a top-level variable", "NAME := 1", 1),
-			Entry("a local variable", "func f() {\n\tNAME := 1\n}", 2),
-			Entry("a parameter", "func f(NAME i64) {}", 1),
-			Entry("a trigger input", "func f() {NAME i64} {}", 1),
-			Entry("a named output", "func f() (NAME i64) {\n\tNAME = 1\n}", 1),
+			Entry("a struct", "len", "struct len {\n\tgain f64\n}", 1),
+			Entry("a top-level variable", "len", "len := 1", 1),
+			Entry("a local variable", "len", "func f() {\n\tlen := 1\n}", 2),
+			Entry("a parameter", "len", "func f(len i64) {}", 1),
+			Entry("a trigger input", "len", "func f() {len i64} {}", 1),
+			Entry("a named output", "len", "func f() (len i64) {\n\tlen = 1\n}", 1),
 		)
 
 		It("Should accept a field with the name of a built-in function", func(
