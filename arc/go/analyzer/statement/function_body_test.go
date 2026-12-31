@@ -160,9 +160,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 			"should infer f32 from multiple integer constants and one f32 channel",
 			func(bCtx SpecContext) {
 				block := MustSucceed(parser.ParseBlock(`{
-				if (a == 1) { return 0 }
-				else if (a == 2) { return 1 }
-				else if (a == 3) { return 2 }
+				if (a == 1) { return 0 } else if (a == 2) { return 1 } else if (a == 3) { return 2 }
 				return f32_chan
 			}`))
 				globalResolver := []symbol.Symbol{
@@ -320,8 +318,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 				a i32 := 1
 				b i32 := 2
 				if a > 0 {
-					if b > 0 { return a }
-					else { return b }
+					if b > 0 { return a } else { return b }
 				} else { return 3 }
 			}`, types.I32()),
 			Entry("deeply nested if", `{
@@ -330,8 +327,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 				c u32 := 3
 				if a > 0 {
 					if b > 0 {
-						if c > 0 { return a }
-						else { return b }
+						if c > 0 { return a } else { return b }
 					} else { return c }
 				}
 				return 4
@@ -378,9 +374,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 		It("should handle if-else-if chains", func(bCtx SpecContext) {
 			block := MustSucceed(parser.ParseBlock(`{
 				x i32 := 1
-				if x > 10 { return 1 }
-				else if x > 5 { return 2 }
-				else { return 3 }
+				if x > 10 { return 1 } else if x > 5 { return 2 } else { return 3 }
 			}`))
 			ctx := createContext(bCtx, block)
 			inferredType := analyzeBodySuccess(ctx)
@@ -429,8 +423,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 			}`, types.I16()),
 			Entry("mixed complete and partial paths", `{
 				x i32 := 1
-				if x > 10 { return 100 }
-				else if x > 5 { y i32 := x * 2 }
+				if x > 10 { return 100 } else if x > 5 { y i32 := x * 2 }
 				return x
 			}`, types.I32()),
 		)
@@ -471,10 +464,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 				b i16 := 2
 				c i32 := 3
 				d i64 := 4
-				if a > 0 { return a }
-				else if b > 0 { return b }
-				else if c > 0 { return c }
-				else { return d }
+				if a > 0 { return a } else if b > 0 { return b } else if c > 0 { return c } else { return d }
 			}`, types.I64()),
 			Entry("large unsigned values", `{
 				a u32 := 1
@@ -552,8 +542,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 				x u8 := 1
 				y u8 := 2
 				z u16 := 300
-				if x > 0 { return x }
-				else if y > 0 { return y }
+				if x > 0 { return x } else if y > 0 { return y }
 				return z
 			}`, types.U16()),
 		)
