@@ -215,7 +215,7 @@ func NewHost(
 	builder = bindBounded[int32](builder, s, "i32")
 	builder = bindBounded[int64](builder, s, "i64")
 	builder = builder.NewFunctionBuilder().
-		WithFunc(func(context.Context) { s.SetUnitOverflow() }).
+		WithFunc(func(context.Context) { s.setUnitOverflow() }).
 		Export("unit_overflow")
 	builder = bindOrder[uint8, uint32](builder, s, "u8")
 	builder = bindOrder[uint16, uint32](builder, s, "u16")

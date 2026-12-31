@@ -68,8 +68,8 @@ func (s *ProgramState) StoreView(series telem.Series) uint32 {
 	return handle
 }
 
-// SetUnitOverflow records that a unit conversion stopped at the bounds of its type.
-func (s *ProgramState) SetUnitOverflow() { s.overflowed = true }
+// setUnitOverflow records that a unit conversion stopped at the bounds of its type.
+func (s *ProgramState) setUnitOverflow() { s.overflowed = true }
 
 // TakeUnitOverflow returns true one time after a unit conversion stopped at the bounds
 // of its type, however many conversions do.

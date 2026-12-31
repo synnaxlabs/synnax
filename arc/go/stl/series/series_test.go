@@ -1028,6 +1028,15 @@ var _ = Describe("Series", func() {
 				telem.NewSeriesV[int64](), false),
 		)
 
+		It("Should give the overflow one time", func(ctx SpecContext) {
+			Expect(ss.TakeUnitOverflow()).To(BeFalse())
+			call(ctx, "unit_overflow")
+			Expect(ss.TakeUnitOverflow()).To(BeTrue())
+			ss.Clear()
+			call(ctx, "unit_overflow")
+			Expect(ss.TakeUnitOverflow()).To(BeFalse())
+		})
+
 		It("Should return handle 0 for a missing series", func(ctx SpecContext) {
 			Expect(callU32(ctx, "convert_i64", testutil.U32(999), testutil.F64(1.5))).
 				To(BeZero())

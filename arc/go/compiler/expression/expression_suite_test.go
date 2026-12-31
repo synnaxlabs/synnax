@@ -146,6 +146,30 @@ func compileWithAnalyzer(
 	)
 }
 
+// newResolver returns a resolver that has each generated helper function.
+func newResolver() *resolve.Resolver {
+	resolver := resolve.NewResolver()
+	orders := resolve.Orders()
+	helpers := make([]string, 0, 7+len(orders))
+	helpers = append(
+		helpers,
+		resolve.IndexFromName(types.I64()),
+		resolve.IndexFromName(types.U64()),
+		resolve.AbsName(types.I32()),
+		resolve.AbsName(types.I64()),
+	)
+	for _, o := range orders {
+		helpers = append(helpers, o.Name())
+	}
+	for _, t := range []types.Type{types.I64(), types.U64(), types.F64()} {
+		helpers = append(helpers, resolve.BoundName(t))
+	}
+	for i, name := range helpers {
+		resolver.RegisterLocal(name, uint32(i))
+	}
+	return resolver
+}
+
 // compileWithAnalyzerAndHint does the work of compileWithAnalyzer with an outer hint.
 func compileWithAnalyzerAndHint(
 	bCtx context.Context,
@@ -179,30 +203,11 @@ func compileWithAnalyzerAndHint(
 			analyzerCtx.TypeMap[node] = analyzerCtx.Constraints.ApplySubstitutions(typ)
 		}
 	}
-	resolver := resolve.NewResolver()
-	orders := resolve.Orders()
-	helpers := make([]string, 0, 7+len(orders))
-	helpers = append(
-		helpers,
-		resolve.IndexFromName(types.I64()),
-		resolve.IndexFromName(types.U64()),
-		resolve.AbsName(types.I32()),
-		resolve.AbsName(types.I64()),
-	)
-	for _, o := range orders {
-		helpers = append(helpers, o.Name())
-	}
-	for _, t := range []types.Type{types.I64(), types.U64(), types.F64()} {
-		helpers = append(helpers, resolve.BoundName(t))
-	}
-	for i, name := range helpers {
-		resolver.RegisterLocal(name, uint32(i))
-	}
 	compilerCtx := ccontext.NewRoot(
 		bCtx,
 		analyzerCtx.Scope,
 		analyzerCtx.TypeMap,
-		resolver,
+		newResolver(),
 	)
 	compilerCtx.FmtStrings = analyzerCtx.FmtStrings
 	exprType := MustSucceed(expression.Compile(

@@ -199,7 +199,8 @@ def element(
 
 
 # The conversion of each number type: by a whole factor, by a whole divisor, and by a
-# factor that is not whole. An element that does not fit stops at the bounds of its type.
+# factor that is not whole. An element that does not fit stops at the bounds of
+# its type.
 TYPE_CASES = [
     Case("number_i8_stops", "b i8 min := 3\ns i8 s := b", "s", 127),
     Case("number_i8_stops_neg", "b i8 min := -3\ns i8 s := b", "s", -128),
