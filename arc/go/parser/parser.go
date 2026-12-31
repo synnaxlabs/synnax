@@ -106,9 +106,9 @@ func newLexer(source string, cfg Config, bodyStart int) *ArcLexer {
 //
 // Returns an IProgramContext representing the parsed program's abstract syntax tree,
 // or an error if the source contains syntax errors. The error will contain detailed
-// position information for all syntax errors encountered. When the only errors are in
-// the lines of the source, such as two statements on one line, it returns the tree too.
-// The other parse functions do the same.
+// position information for all syntax errors encountered. When the source reads line by
+// line and has errors only in its lines, such as two statements on one line, it returns
+// the tree too. The other parse functions do the same.
 //
 // Example:
 //

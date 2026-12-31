@@ -1192,6 +1192,9 @@ func (p *printer) handleOpenBracket() {
 
 func (p *printer) handleCloseBracket() {
 	p.popDelimiter()
+	if p.atLineStart {
+		p.writeIndent()
+	}
 	p.emitChar("]")
 }
 

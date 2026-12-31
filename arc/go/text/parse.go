@@ -18,8 +18,8 @@ import (
 // Parse parses Arc source code into an AST.
 //
 // Returns the Text with both Raw source and parsed AST. Returns a diagnostic object
-// that will be nil if no errors occurred during the parsing process. When the only
-// errors are in the lines of the source, the Text has its AST too.
+// that will be nil if no errors occurred during the parsing process. When parser.Parse
+// returns a tree with its errors, the Text has its AST too.
 func Parse(t Text, cfgs ...parser.Config) (Text, *diagnostics.Diagnostics) {
 	ast, diag := parser.Parse(t.Raw, cfgs...)
 	if ast == nil {

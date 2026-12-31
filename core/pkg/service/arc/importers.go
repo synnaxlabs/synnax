@@ -60,8 +60,8 @@ func (s *Service) importsOf(a Arc) []string {
 	if !ok {
 		return nil
 	}
-	prog, diag := parser.Parse(src.Text.Materialize().Raw)
-	if diag != nil {
+	prog, _ := parser.Parse(src.Text.Materialize().Raw)
+	if prog == nil {
 		return nil
 	}
 	entries := parser.Imports(prog)
