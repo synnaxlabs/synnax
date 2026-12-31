@@ -101,7 +101,15 @@ const Modal = ({
       if (e.key === "Escape" && e.target instanceof Node && dialog.contains(e.target))
         e.preventDefault();
     };
+    // The browser reports a close late, so the dialog can show again before it comes.
+    const handleClose = (): void => {
+      if (dialog.open) return;
+      notifyModalChange();
+      setNativeCloses((n) => n + 1);
+      onClose();
+    };
     window.addEventListener("keydown", handleKeyDown);
+    dialog.addEventListener("close", handleClose);
     const before = replacedRef.current;
     replacedRef.current = null;
     const opener = before?.opener ?? document.activeElement;
@@ -115,6 +123,8 @@ const Modal = ({
     setReplaced(before);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
+      // A close from here on is not the browser's, so the frame stays open.
+      dialog.removeEventListener("close", handleClose);
       const height = heightRef.current;
       if (!openRef.current || height == null) {
         dialog.close();
@@ -130,8 +140,12 @@ const Modal = ({
       queueMicrotask(() => {
         if (replacedRef.current !== left) return;
         replacedRef.current = null;
+        // Suspense hides the dialog but leaves it in the page, which it still blocks.
+        if (dialog.isConnected) dialog.close();
         // A field in the page can take the focus in the render that removes the modal.
-        if (document.activeElement === document.body) focusOpener();
+        const { activeElement } = document;
+        if (activeElement === document.body || dialog.contains(activeElement))
+          focusOpener();
         notifyModalChange();
       });
     };
@@ -152,13 +166,6 @@ const Modal = ({
   // The cancel command closes the modal, so the browser's cancel does nothing.
   const handleCancel = (e: SyntheticEvent<HTMLDialogElement>): void =>
     e.preventDefault();
-  // React passes close up through a nested modal, so each modal acts only on its own.
-  const handleClose = (e: SyntheticEvent<HTMLDialogElement>): void => {
-    if (e.target !== e.currentTarget) return;
-    notifyModalChange();
-    setNativeCloses((n) => n + 1);
-    onClose();
-  };
   return (
     <Flex.Box<"dialog">
       el="dialog"
@@ -172,7 +179,6 @@ const Modal = ({
       align="center"
       tabIndex={-1}
       onCancel={handleCancel}
-      onClose={handleClose}
       {...rest}
       {...{ [PORTAL_OWNER_ATTR]: owner }}
     >

@@ -14,6 +14,8 @@ import {
   type CSSProperties,
   type ReactElement,
   type ReactNode,
+  Suspense,
+  use,
   useLayoutEffect,
   useRef,
   useState,
@@ -474,6 +476,32 @@ const Swap = (): ReactElement => {
             <input aria-label="Name" autoFocus />
           </Dialog.Dialog>
         )}
+      </Dialog.Frame>
+    </Shortcut.Provider>
+  );
+};
+
+interface AnswerProps {
+  answer: Promise<string>;
+}
+
+const Answer = ({ answer }: AnswerProps): ReactElement => <p>{use(answer)}</p>;
+
+/** Two steps in one frame that suspend after they show, as a wait for data does. */
+const Suspending = ({ answer }: AnswerProps): ReactElement => {
+  const [step, setStep] = useState("first");
+  const [asked, setAsked] = useState(false);
+  return (
+    <Shortcut.Provider>
+      <Dialog.Frame variant="modal">
+        <Dialog.Trigger>Start</Dialog.Trigger>
+        <Suspense>
+          <Dialog.Dialog key={step}>
+            <button onClick={() => setStep("second")}>Next</button>
+            <button onClick={() => setAsked(true)}>Ask</button>
+            {asked && <Answer answer={answer} />}
+          </Dialog.Dialog>
+        </Suspense>
       </Dialog.Frame>
     </Shortcut.Provider>
   );
@@ -1196,6 +1224,24 @@ describe("Dialog", () => {
           await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
           expect(document.activeElement).toBe(pipe);
         });
+
+        it("should free the page while the modal suspends, then show it again", async () => {
+          const { promise, resolve } = Promise.withResolvers<string>();
+          await renderThemed(<Suspending answer={promise} />);
+          const start = button("Start");
+          start.focus();
+          await userEvent.keyboard("{Enter}");
+          await userEvent.click(button("Next"));
+          await userEvent.click(button("Ask"));
+          await expect.poll(() => document.querySelector("dialog:modal")).toBeNull();
+          expect(document.activeElement).toBe(start);
+          resolve("Ready");
+          await expect.element(page.getByText("Ready")).toBeVisible();
+          expect(document.querySelector("dialog:modal")).not.toBeNull();
+          await userEvent.keyboard("{Escape}");
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(start);
+        });
       });
     });
 
@@ -1462,6 +1508,12 @@ describe("Dialog", () => {
         assert(dialog instanceof HTMLDialogElement);
         dialog.close();
         await expect.poll(() => dialog.matches(":modal")).toBe(true);
+      });
+
+      it("should ignore a close event that comes once the dialog shows again", async () => {
+        const { trigger, dialog } = await openModal(FIELDS);
+        act(() => void dialog.dispatchEvent(new Event("close")));
+        expect(trigger.getAttribute("aria-expanded")).toBe("true");
       });
 
       it("should close nested dropdowns one Escape at a time before the modal", async () => {
