@@ -23,6 +23,7 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -451,8 +452,9 @@ func only(u user.Key) func(context.Context) context.Context {
 // true. This Core then calls the other one, which it allows only for a link that names
 // u. Accept returns a validation error when another connection of u that calls the same
 // way does not end soon: with one key on two Cores, each would end the connection of
-// the other. It also returns one for calls to this Core over a connection without TLS,
-// unless ServiceConfig.PlaintextServed is true: this Core would close each of them.
+// the other. It returns freighter.ErrRequiresTLS for calls to this Core over a
+// connection without TLS, unless ServiceConfig.PlaintextServed is true: this Core would
+// close each of them.
 // After Leave, Accept only says on each connection that this Core shuts down.
 func (s *Service) Accept(
 	w nethttp.ResponseWriter,
@@ -461,11 +463,7 @@ func (s *Service) Accept(
 ) error {
 	isServed := r.URL.Query().Get(serveParam) == "true"
 	if !isServed && !*s.cfg.PlaintextServed && !http.UsesTLS(r) {
-		return errors.Wrap(
-			validate.ErrValidation,
-			"the Core that was dialed serves its API only over TLS, so the link must "+
-				"use TLS",
-		)
+		return freighter.ErrRequiresTLS
 	}
 	if s.listener.IsLeaving() {
 		// The last connection of u can still be on its way out.
@@ -665,10 +663,15 @@ func (s *Service) report(p *peer, cause error) {
 			errors.IsAny(cause, conn.ErrShutDown, auth.ErrAuth):
 			p.refusal.Store(nil)
 		default:
-			// The releases differ, which can explain any other failure.
-			cause = releaseError{unsentError(
-				(*refusal).Error() + " " + describe(cause, *p.link.Load()),
-			)}
+			variant, description := describe(cause, *p.link.Load())
+			if variant == status.VariantError {
+				p.refusal.Store(nil)
+			} else {
+				// The releases differ, which can explain any other failure.
+				cause = releaseError{unsentError(
+					(*refusal).Error() + " " + description,
+				)}
+			}
 		}
 	}
 	if p.reported.Details.State == StateShutDown && isUnanswered(cause) {
@@ -773,16 +776,16 @@ func newStatus(l Link, at telem.TimeStamp, cause error) Status {
 	case StateConnecting:
 		st.Variant, st.Message = status.VariantLoading, "Connecting"
 	case StateOtherRelease:
-		st.Variant, st.Message = status.VariantWarning, "Needs an update"
-		st.Description = describe(cause, l)
+		st.Message = "Needs an update"
+		st.Variant, st.Description = describe(cause, l)
 	case StateShutDown:
-		st.Variant, st.Message = status.VariantDisabled, "Shut down"
-		st.Description = describe(cause, l)
+		st.Message = "Shut down"
+		st.Variant, st.Description = describe(cause, l)
 	case StateDisconnected:
 		fallthrough
 	default:
-		st.Variant, st.Message = status.VariantWarning, "Not connected"
-		st.Description = describe(cause, l)
+		st.Message = "Not connected"
+		st.Variant, st.Description = describe(cause, l)
 	}
 	return st
 }

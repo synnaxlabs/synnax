@@ -45,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
@@ -677,9 +678,19 @@ func beConnectedTo(release string) OmegaMatcher {
 	)
 }
 
+// beDown matches the status of a link that can open again on its own.
 func beDown(reason string) OmegaMatcher {
+	return notConnected(status.VariantWarning, reason)
+}
+
+// needRepair matches the status of a link that stays down until a person repairs it.
+func needRepair(reason string) OmegaMatcher {
+	return notConnected(status.VariantError, reason)
+}
+
+func notConnected(variant status.Variant, reason string) OmegaMatcher {
 	return SatisfyAll(
-		HaveField("Variant", status.VariantWarning),
+		HaveField("Variant", variant),
 		HaveField("Message", "Not connected"),
 		HaveField("Details.State", link.StateDisconnected),
 		HaveField("Description", ContainSubstring(reason)),
@@ -1126,7 +1137,7 @@ var _ = Describe("Connections", func() {
 				key := b.dial(ctx, a, "Core A", false)
 				b.keep()
 				Eventually(b.statusOf).WithArguments(ctx, key).
-					Should(beDown("Core A refused the API key"))
+					Should(needRepair("Core A refused the API key"))
 			})
 		})
 
@@ -1144,7 +1155,7 @@ var _ = Describe("Connections", func() {
 			b.keep()
 			waitOf()
 			first := MustSucceed(b.statusOf(ctx, key))
-			Expect(first).To(beDown("refused the API key"))
+			Expect(first).To(needRepair("refused the API key"))
 			release := anotherPatch()
 			a.version.Store(&release)
 			b.clock.Advance(waitOf())
@@ -1152,7 +1163,7 @@ var _ = Describe("Connections", func() {
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(Equal(first))
 		})
 
-		It("Should keep since when a link is away when only the reason changes", func(
+		It("Should keep since when a link is away when it turns into an error", func(
 			ctx SpecContext,
 		) {
 			key := b.dial(ctx, a, "Core A", false)
@@ -1165,7 +1176,7 @@ var _ = Describe("Connections", func() {
 			lost := MustSucceed(b.statusOf(ctx, key)).Time
 			b.clock.Advance(waitOf())
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(SatisfyAll(
-				beDown("Core A refused the API key"), HaveField("Time", lost),
+				needRepair("Core A refused the API key"), HaveField("Time", lost),
 			))
 		})
 
@@ -1247,7 +1258,7 @@ var _ = Describe("Connections", func() {
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown("ended"))
 			b.clock.Advance(waitOf())
 			Eventually(b.statusOf).WithArguments(ctx, key).
-				Should(beDown("Core A refused the API key"))
+				Should(needRepair("Core A refused the API key"))
 			// It waits for the clock, so it tries the key once and not in a loop.
 			waitOf()
 			Expect(a.refusals.Load()).To(BeEquivalentTo(1))
@@ -1401,7 +1412,7 @@ var _ = Describe("Connections", func() {
 		})
 
 		DescribeTable("Should say what to do about a link that is down",
-			func(ctx SpecContext, prepare, fail func(), description string) {
+			func(ctx SpecContext, prepare, fail func(), want OmegaMatcher) {
 				prepare()
 				key := b.dial(ctx, a, "Core A", false)
 				b.keep()
@@ -1411,50 +1422,59 @@ var _ = Describe("Connections", func() {
 					fail()
 				}
 				Eventually(b.statusOf).WithArguments(ctx, key).
-					Should(HaveField("Description", description))
+					Should(want)
 			},
 			Entry(
 				"when the other Core refuses the key",
 				func() { a.apiKey = "another key" },
 				nil,
-				"Core A refused the API key of this link. Give the link a new API key.",
+				needRepair("Core A refused the API key of this link. Give the link a "+
+					"new API key."),
 			),
 			Entry("when the other Core closes the connection before the link is open",
 				func() { a.connecting = cutUpgrade }, nil,
-				"The connection to Core A ended. It opens again on its own."),
+				beDown("The connection to Core A ended. It opens again on its own.")),
 			Entry("when the connection ends",
 				func() {}, func() { a.line.cut() },
-				"The connection to Core A ended. It opens again on its own."),
+				beDown("The connection to Core A ended. It opens again on its own.")),
 		)
 
 		DescribeTable("Should say what to do about a link over TLS that is down",
 			func(
 				ctx SpecContext,
 				route func(context.Context) link.Route,
-				description OmegaMatcher,
+				want OmegaMatcher,
 			) {
 				key := b.create(ctx, "Core A", route(ctx))
 				b.keep()
 				Eventually(b.statusOf).WithArguments(ctx, key).
-					Should(HaveField("Description", description))
+					Should(want)
 			},
-			Entry("when this Core does not trust the certificate",
+			Entry(
+				"when this Core does not trust the certificate",
 				func(ctx context.Context) link.Route {
 					other := selfSigned("127.0.0.1", time.Now().Add(time.Hour))
 					return b.overTLS(ctx, a.serveTLS(nil), other.Leaf)
 				},
-				Equal("This Core does not trust the certificate of Core A. Add the CA "+
-					"certificate of Core A to this link.")),
-			Entry("when the certificate is for another address",
+				needRepair(
+					"This Core does not trust the certificate of Core A. Add the CA "+
+						"certificate of Core A to this link.",
+				),
+			),
+			Entry(
+				"when the certificate is for another address",
 				func(ctx context.Context) link.Route {
 					c := selfSigned("10.0.0.2", time.Now().Add(time.Hour))
 					return b.overTLS(ctx, a.serveTLS(&cryptotls.Config{
 						Certificates: []cryptotls.Certificate{c},
 					}), c.Leaf)
 				},
-				Equal("The certificate of Core A is for another address. Give this "+
-					"link an address in the certificate, or Core A a certificate for "+
-					"this address.")),
+				needRepair(
+					"The certificate of Core A is for another address. Give this "+
+						"link an address in the certificate, or Core A a certificate for "+
+						"this address.",
+				),
+			),
 			Entry(
 				"when the certificate has expired",
 				func(ctx context.Context) link.Route {
@@ -1463,7 +1483,7 @@ var _ = Describe("Connections", func() {
 						Certificates: []cryptotls.Certificate{c},
 					}), c.Leaf)
 				},
-				Equal(
+				needRepair(
 					"The certificate of Core A is not valid now. Renew it, and check "+
 						"the clocks of both Cores.",
 				),
@@ -1474,7 +1494,7 @@ var _ = Describe("Connections", func() {
 					c := selfSigned("127.0.0.1", time.Now().Add(time.Hour))
 					return b.overTLS(ctx, a.server, c.Leaf)
 				},
-				Equal(
+				needRepair(
 					"The port of Core A does not use TLS. Check the port, or set this "+
 						"link to plain text.",
 				),
@@ -1487,7 +1507,7 @@ var _ = Describe("Connections", func() {
 					})
 					return b.overTLS(ctx, s, s.Certificate())
 				},
-				ContainSubstring("remote error: tls: protocol version not supported")),
+				beDown("remote error: tls: protocol version not supported")),
 		)
 
 		It("Should say that the other Core uses TLS when the link does not", func(
@@ -1507,9 +1527,24 @@ var _ = Describe("Connections", func() {
 			}})
 			b.keep()
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(
-				HaveField("Description", "Core A uses TLS. Set this link to TLS."),
+				needRepair("Core A uses TLS. Set this link to TLS."),
 			)
 		})
+
+		DescribeTable("Should say that this Core has no name",
+			func(ctx SpecContext, release string) {
+				a.version.Store(&release)
+				key := b.dial(ctx, a, "Core A", false)
+				Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+					return gorp.NewDelete[core.Key, *core.Core]().Exec(ctx, tx)
+				})).To(Succeed())
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(needRepair("This Core has no name. Name it first."))
+			},
+			Entry("to a Core of its release", version.Get()),
+			Entry("to a Core of another release", "9.41.0"),
+		)
 
 		It("Should connect over TLS", func(ctx SpecContext) {
 			s := a.serveTLS(nil)
@@ -1531,7 +1566,7 @@ var _ = Describe("Connections", func() {
 				key := b.dial(ctx, secure, "Core C", false)
 				b.keep()
 				Eventually(b.statusOf).WithArguments(ctx, key).
-					Should(beDown("serves its API only over TLS"))
+					Should(needRepair("Core C uses TLS. Set this link to TLS."))
 			})
 
 			It("Should connect over TLS", func(ctx SpecContext) {
@@ -1719,8 +1754,8 @@ var _ = Describe("Connections", func() {
 				true, closeSilently, endConnection),
 		)
 
-		DescribeTable("Should warn when a Core that shut down comes back and refuses",
-			func(ctx SpecContext, change func(), reason, release string) {
+		DescribeTable("Should say why a Core that shut down refuses when it comes back",
+			func(ctx SpecContext, change func(), want OmegaMatcher, release string) {
 				key := b.dial(ctx, a, "Core A", false)
 				b.keep()
 				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
@@ -1732,7 +1767,7 @@ var _ = Describe("Connections", func() {
 					b.clock.Advance(maxWait)
 					return b.statusOf(ctx, key)
 				}).Should(SatisfyAll(
-					beDown(reason),
+					want,
 					HaveField("Details.Version", HaveValue(Equal(release))),
 				))
 			},
@@ -1741,11 +1776,11 @@ var _ = Describe("Connections", func() {
 				a.connecting = func(w http.ResponseWriter, _ *http.Request) {
 					a.refuse(w, errors.New("an answer of another release"))
 				}
-			}, "Core A runs 9.41.0", "9.41.0"),
+			}, beDown("Core A runs 9.41.0"), "9.41.0"),
 			Entry("the API key", func() {
 				a.apiKey = "another key"
 				a.token.Store(new("none"))
-			}, "Core A refused the API key", version.Get()),
+			}, needRepair("Core A refused the API key"), version.Get()),
 		)
 
 		DescribeTable("Should keep the status",
