@@ -122,7 +122,7 @@ def _redirecting(port: int | None = None) -> type[BaseHTTPRequestHandler]:
             self.send_response(301)
             assert isinstance(self.server, ThreadingHTTPServer)
             to = port or self.server.server_address[1]
-            self.send_header("Location", f"https://127.0.0.1:{to}{self.path}")
+            self.send_header("Location", f"https://127.0.0.1:{to}/")
             self.send_header("Content-Length", "0")
             self.end_headers()
 
@@ -134,6 +134,7 @@ def tls_core() -> Iterator[tuple[str, int]]:
     """Redirects plain HTTP to an HTTPS server with a certificate that this computer
     does not trust."""
     ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     trustme.CA().issue_cert("127.0.0.1").configure_cert(ctx)
     with (
         _serving(_QuietHandler, ctx) as (_, port),

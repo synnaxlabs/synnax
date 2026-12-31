@@ -64,7 +64,7 @@ def tls_port() -> Iterator[int]:
             self.rfile.read(int(self.headers["Content-Length"]))
             self.send_response(301)
             port = server.server_address[1]
-            self.send_header("Location", f"https://127.0.0.1:{port}{self.path}")
+            self.send_header("Location", f"https://127.0.0.1:{port}/")
             self.send_header("Content-Length", "0")
             self.end_headers()
 
