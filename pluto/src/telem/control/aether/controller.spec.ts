@@ -663,10 +663,15 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         await setupHeld(openWriter);
       controller.release();
       await expect.poll(() => close).toHaveBeenCalledOnce();
-      const refused = text("Failed to command channel", "WriterClosed");
+      const refused = text(
+        "Failed to command channel",
+        expect.stringContaining("Control was released"),
+      );
       command.set(1);
       await expect.poll(statuses).toHaveLength(1);
-      await expect(controller.command(ch.key, [2])).rejects.toThrow("WriterClosed");
+      await expect(controller.command(ch.key, [2])).rejects.toThrow(
+        "Control was released",
+      );
       expect(statuses()).toEqual([{ ...refused, name: expect.any(String) }]);
       closing.resolve();
       await expect.poll(status).toEqual("released");
@@ -699,7 +704,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       // The release now waits for the first command, and not for the second.
       await client.control.retrieve([ch.key]);
       const refused = expect(controller.command(ch.key, [2])).rejects.toThrow(
-        "WriterClosed",
+        "Control was released",
       );
       await expect.poll(() => write).toHaveBeenCalledTimes(2);
       first.resolve();
@@ -733,7 +738,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         .spyOn(mounted.control, "retrieve")
         .mockReturnValueOnce(lookup.promise);
       const refused = expect(controller.command(ch.key, [2])).rejects.toThrow(
-        "WriterClosed",
+        "Control was released",
       );
       expect(retrieve).toHaveBeenCalledOnce();
       first.resolve();

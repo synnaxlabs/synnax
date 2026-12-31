@@ -659,9 +659,12 @@ export class Controller
     }
   }
 
-  /** @throws {WriterClosedError} if a release came since the tenure, or closes now. */
+  /** @throws {ValidationError} if a release came since the tenure, or closes now. */
   private checkTenure(tenure: symbol | null): void {
-    if (tenure == null || tenure !== this.tenure) throw new framer.WriterClosedError();
+    if (tenure != null && tenure === this.tenure) return;
+    throw new ValidationError(
+      "Control was released before the command was sent. To take control again, send the command again.",
+    );
   }
 
   private async ensureWriter(tenure: symbol | null, message?: string): Promise<void> {
