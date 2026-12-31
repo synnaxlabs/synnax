@@ -118,6 +118,20 @@ var _ = Describe("File", func() {
 			Expect(host()).To(Equal("hostB"))
 		})
 
+		It("Should report why it keeps the last pair until the files load", func() {
+			reloader, ok := src.(cert.Reloader)
+			Expect(ok).To(BeTrue())
+			Expect(host()).To(Equal("hostA"))
+			Expect(reloader.ReloadError()).To(Succeed())
+			copyFile(fs, "b/node.crt", "node.crt")
+			Expect(host()).To(Equal("hostA"))
+			Expect(reloader.ReloadError()).
+				To(MatchError(ContainSubstring("does not match")))
+			copyFile(fs, "b/node.key", "node.key")
+			Expect(host()).To(Equal("hostB"))
+			Expect(reloader.ReloadError()).To(Succeed())
+		})
+
 		It("Should keep the last pair while a file is missing", func() {
 			Expect(host()).To(Equal("hostA"))
 			for _, name := range []string{"node.key", "node.crt"} {

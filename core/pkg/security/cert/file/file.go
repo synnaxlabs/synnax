@@ -31,8 +31,9 @@ const SourceType = "file"
 
 // NewSource builds a file source serving the PEM pair at certPath and keyPath, reading
 // them through fs. While changed files do not load, the source keeps the last pair that
-// did, and logs a warning to ins once for each change. It returns
-// validate.ErrValidation if either path is empty.
+// did, and logs a warning to ins once for each change. The source is a cert.Reloader.
+// It
+// returns validate.ErrValidation if either path is empty.
 func NewSource(
 	ins alamos.Instrumentation,
 	fs xfs.FS,
@@ -50,7 +51,7 @@ func NewSource(
 	return &source{ins: ins, fs: fs, certPath: certPath, keyPath: keyPath}, nil
 }
 
-var _ cert.Source = (*source)(nil)
+var _ cert.Reloader = (*source)(nil)
 
 // source serves a certificate from PEM files, reloading them when they change so
 // certificate rotation needs no restart.
@@ -64,6 +65,8 @@ type source struct {
 	loaded   version
 	// failed is the last failure that the source logged since cached loaded.
 	failed failure
+	// reloadErr is why cached is not the pair in the files.
+	reloadErr error
 }
 
 // version holds the modification times of the files in Unix nanoseconds, which tell one
@@ -81,7 +84,7 @@ func (s *source) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) 
 	defer s.mu.Unlock()
 	v, err := s.version()
 	if err == nil && s.cached != nil && v == s.loaded {
-		s.failed = failure{}
+		s.failed, s.reloadErr = failure{}, nil
 		return s.cached, nil
 	}
 	var c *tls.Certificate
@@ -89,12 +92,13 @@ func (s *source) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) 
 		c, err = s.load()
 	}
 	if err == nil {
-		s.cached, s.loaded, s.failed = c, v, failure{}
+		s.cached, s.loaded, s.failed, s.reloadErr = c, v, failure{}, nil
 		return c, nil
 	}
 	if s.cached == nil {
 		return nil, err
 	}
+	s.reloadErr = err
 	// A replacement of two files has a moment when they do not match, and a repair can
 	// keep the modification times, so each handshake tries again.
 	if f := (failure{version: v, message: err.Error()}); f != s.failed {
@@ -109,6 +113,13 @@ func (s *source) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) 
 		)
 	}
 	return s.cached, nil
+}
+
+// ReloadError implements cert.Reloader.
+func (s *source) ReloadError() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reloadErr
 }
 
 func (s *source) version() (v version, err error) {
