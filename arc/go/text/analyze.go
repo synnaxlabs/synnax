@@ -4903,32 +4903,7 @@ func lowerLeafStep(
 	shell *shellBuilder,
 ) (ir.Members, []ir.Node, []ir.Edge, bool) {
 	if flowStmt := si.item.FlowStatement(); flowStmt != nil {
-		nodes, edges, bodyMembers, transitionEmitted, ok := analyzeFlow(
-			ctx.Child(flowStmt),
-			kg,
-			shell,
-		)
-		if !ok {
-			return nil, nil, nil, false
-		}
-		child := flowScope(si.key, nodes)
-		addBodyMembers(&child, bodyMembers)
-		// An explicit `=> X` can target an outer frame. An auto-wire next to it makes
-		// the inner frame clear the mark of the firing node before the outer frame
-		// sees it, so the jump never fires.
-		if !transitionEmitted && len(nodes) > 0 {
-			kind := ir.EdgeKindConditional
-			flowNodes := flowStmt.AllFlowNode()
-			if flowNodes[len(flowNodes)-1].Identifier() != nil {
-				ops := flowStmt.AllFlowOperator()
-				kind = flowOperatorEdgeKind(ops[len(ops)-1])
-			}
-			if !checkStepEnd(ctx.Child(flowStmt), nodes[len(nodes)-1], kind) {
-				return nil, nil, nil, false
-			}
-			autoWireTransition(shell, nodes[len(nodes)-1], nextKey, kind)
-		}
-		return ir.Members{{Scope: &child}}, nodes, edges, true
+		return lowerFlowStep(ctx.Child(flowStmt), si.key, nextKey, kg, shell)
 	}
 	if assign := si.item.Assignment(); assign != nil {
 		aNodes, aEdges, ok := lowerAssignment(ctx.Child(assign), kg, shell)
@@ -4957,6 +4932,38 @@ func lowerLeafStep(
 		return ir.Members{{Scope: &child}}, nodes, nil, true
 	}
 	return nil, nil, nil, true
+}
+
+// lowerFlowStep lowers the flow in ctx as the step key and wires its end to the step
+// nextKey, unless the flow has its own transition.
+func lowerFlowStep(
+	ctx acontext.Context[parser.IFlowStatementContext],
+	key, nextKey string,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (ir.Members, []ir.Node, []ir.Edge, bool) {
+	nodes, edges, bodyMembers, transitionEmitted, ok := analyzeFlow(ctx, kg, shell)
+	if !ok {
+		return nil, nil, nil, false
+	}
+	child := flowScope(key, nodes)
+	addBodyMembers(&child, bodyMembers)
+	// An explicit `=> X` can target an outer frame. An auto-wire next to it makes the
+	// inner frame clear the mark of the firing node before the outer frame sees it, so
+	// the jump never fires.
+	if !transitionEmitted && len(nodes) > 0 {
+		kind := ir.EdgeKindConditional
+		flowNodes := ctx.AST.AllFlowNode()
+		if flowNodes[len(flowNodes)-1].Identifier() != nil {
+			ops := ctx.AST.AllFlowOperator()
+			kind = flowOperatorEdgeKind(ops[len(ops)-1])
+		}
+		if !checkStepEnd(ctx, nodes[len(nodes)-1], kind) {
+			return nil, nil, nil, false
+		}
+		autoWireTransition(shell, nodes[len(nodes)-1], nextKey, kind)
+	}
+	return ir.Members{{Scope: &child}}, nodes, edges, true
 }
 
 // lowerStage lowers a stage declaration to a parallel scope. A stage that is not a
