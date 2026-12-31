@@ -52,7 +52,7 @@ describe("Schematic.Symbol.useImport", () => {
   installPortalRoot();
 
   it.each(["client", "proxy"])(
-    "should report a file the %s refuses and import its sibling at the limit",
+    "should report a file the %s refuses and import its large sibling",
     async (source) => {
       const group = await client.groups.create({
         scope: "schematic_symbol",
@@ -79,9 +79,9 @@ describe("Schematic.Symbol.useImport", () => {
       picker.selectFiles([
         symbolFile(
           refused,
-          source === "client" ? REQUEST_SIZE_LIMIT + 1 : REQUEST_SIZE_LIMIT / 2,
+          source === "client" ? (32 << 20) + 1 : REQUEST_SIZE_LIMIT / 2,
         ),
-        symbolFile(kept, REQUEST_SIZE_LIMIT),
+        symbolFile(kept, REQUEST_SIZE_LIMIT + 1),
       ]);
       await screen.findByText("Failed to import");
       await screen.findByText("Imported symbol");
