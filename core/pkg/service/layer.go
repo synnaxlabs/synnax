@@ -1256,6 +1256,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Roles:           roles,
 		User:            l.User,
 		Rack:            l.Rack,
+		Shipped:         text.BuiltinIDs(),
 	}); !ok(err, nil) {
 		return nil, err
 	}
