@@ -92,6 +92,10 @@ func literalTarget[T antlr.ParserRuleContext](
 	for node := operand.GetParent(); node != nil; node = node.GetParent() {
 		switch n := node.(type) {
 		case parser.IExpressionContext:
+			// A result converts after the operator applies.
+			if _, ok := n.GetParent().(parser.IReturnStatementContext); ok {
+				return types.Type{}
+			}
 			if target, ok := ctx.Conversions[n]; ok {
 				return target.Unwrap()
 			}

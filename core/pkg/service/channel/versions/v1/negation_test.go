@@ -76,8 +76,6 @@ var _ = Describe("Negations", func() {
 			"func f() {\n    y u16 s $= (0 - u16 s(5000ms))\n}"),
 		Entry("an assignment", "func f() {\n    y u16 s := 1s\n    y = -5000ms\n}",
 			"func f() {\n    y u16 s := 1s\n    y = (0 - u16 s(5000ms))\n}"),
-		Entry("a result", "func f() u16 s {\n    return -5000ms\n}",
-			"func f() u16 s {\n    return (0 - u16 s(5000ms))\n}"),
 		Entry("an argument",
 			"func g(a u16 s) {}\nfunc f() {\n    g(-5000ms)\n}",
 			"func g(a u16 s) {}\nfunc f() {\n    g((0 - u16 s(5000ms)))\n}"),
@@ -87,6 +85,9 @@ var _ = Describe("Negations", func() {
 				"(0 - u16 s(1000ms))]\n}"),
 		Entry("a value in parentheses", "func f() {\n    y u16 s := (-(5000ms))\n}",
 			"func f() {\n    y u16 s := ((0 - u16 s((5000ms))))\n}"),
+		Entry("not a result, which converts after the '-'",
+			"func f() u16 s {\n    return -5000ms\n}",
+			"func f() u16 s {\n    return (0 - 5000ms)\n}"),
 		Entry("the unit of the target", "func f() {\n    y u16 s := -5s\n}",
 			"func f() {\n    y u16 s := (0 - 5s)\n}"),
 	)
