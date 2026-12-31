@@ -31,7 +31,7 @@ pair and fails if the key does not exist.
    (**Add metadata**) in the metadata section. A range with no metadata shows a
    **Metadata** line instead. Click it.
 2. Enter a key and a value.
-3. Press **Enter**, or click <Icon.Check />.
+3. Press <Keys keys="Enter" />, or click <Icon.Check />.
 
 To change a value, click it and type the new value. The Console saves it when you click
 away. You cannot change a key; delete the pair and add a new one. A value that is a link
@@ -284,6 +284,7 @@ created is in the cache. Retrieve any other label first:
 
 ```typescript
 import { label } from "@synnaxlabs/client";
+import { Keys } from "@/components/keys/Keys";
 
 await client.labels.dispatch(hotfireLabel.key, [
   label.set({ path: ["name"], value: "Hotfire test" }),

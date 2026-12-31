@@ -149,7 +149,8 @@ Set the **Parent range** in the create dialog. You can also do one of these step
   shows a **Child range** line instead.
 - Right-click a range in the ranges toolbar or the range explorer and select **Start
   child range**. In the ranges toolbar, the child range of a running range starts now:
-  enter its name and press **Enter**. For another range, the create dialog opens.
+  enter its name and press <Keys keys="Enter" />. For another range, the create dialog
+  opens.
 
 When one of these steps opens the create dialog, the child of a running range starts
 now. The child of any other range starts at the end of the last child range and ends
@@ -191,6 +192,7 @@ const childRange = await client.ranges.create({
   timeRange: new TimeRange(start, end),
   parent: parentRange.key,
 });
+import { Keys } from "@/components/keys/Keys";
 
 // Or create many children in one call
 await client.ranges.create([
