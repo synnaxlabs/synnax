@@ -108,7 +108,6 @@ describe("ChannelSelectButton", () => {
       const after = await findButton();
       expect(after).not.toBe(before);
       after.blur();
-      // A hover of the body finds it by its text, which a tooltip that closes changes.
       await userEvent.unhover(document.body);
       await waitFor(() => expect(lookOf(after)).toEqual(look));
       expect(after.getAttributeNames().filter((n) => n.startsWith("aria"))).toEqual(
