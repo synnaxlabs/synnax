@@ -10,9 +10,13 @@
 package v1_test
 
 import (
+	"context"
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -22,6 +26,20 @@ import (
 )
 
 var _ = Describe("Negations", func() {
+	modules := map[string]string{
+		"lib":      "export func count() u8 { return 5 }",
+		"rig.lib":  "export func count() u16 { return 5 }",
+		"negated":  "export func count(x u8) u8 { return -x }",
+		"importer": "import lib\nexport func count() u8 { return -lib.count() }",
+		"cycle":    "import cycle\nexport func count() u8 { return 5 }",
+	}
+	source := func(_ context.Context, path string) (string, error) {
+		raw, ok := modules[path]
+		if !ok {
+			return "", symbol.ErrModuleNotFound
+		}
+		return raw, nil
+	}
 	rewrite := func(ctx SpecContext, src v1.Source) v1.Result {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
@@ -29,7 +47,11 @@ var _ = Describe("Negations", func() {
 			1: {Name: "count", DataType: telem.Uint8T},
 			2: {Name: "temp", DataType: telem.Float32T},
 		}))
-		n := v1.Negations{Renames: renames, Ambient: stl.NewSymbols()}
+		n := v1.Negations{
+			Renames: renames,
+			Ambient: stl.NewSymbols(),
+			Modules: source,
+		}
 		return MustSucceed(n.RewriteAll(ctx, []v1.Source{src}))[0]
 	}
 
@@ -95,6 +117,30 @@ var _ = Describe("Negations", func() {
 			"func f() u16 s {\n    return (0 - 5000ms)\n}"),
 		Entry("the unit of the target", "func f() {\n    y u16 s := -5s\n}",
 			"func f() {\n    y u16 s := (0 - 5s)\n}"),
+	)
+
+	DescribeTable("Should rewrite the negation of a member of a module",
+		func(ctx SpecContext, imports, operand string) {
+			text := "import " + imports + "\ni64(%s) -> temp"
+			res := rewrite(ctx, v1.Source{
+				Text: fmt.Sprintf(text, "-"+operand),
+				Form: v1.FormProgram,
+			})
+			Expect(res.Text).To(Equal(fmt.Sprintf(text, "(0 - "+operand+")")))
+		},
+		Entry("a module", "lib", "lib.count()"),
+		Entry("a module in a folder", "rig.lib", "lib.count()"),
+		Entry("a module that the rewrite changes", "negated", "negated.count(1)"),
+		Entry("a module that imports a module", "importer", "importer.count()"),
+	)
+
+	DescribeTable("Should keep the negation of a member of unknown type",
+		func(ctx SpecContext, text string) {
+			res := rewrite(ctx, v1.Source{Text: text, Form: v1.FormProgram})
+			Expect(res).To(Equal(v1.Result{Text: text, Parsed: true}))
+		},
+		Entry("no module", "import other\ni64(-other.count()) -> temp"),
+		Entry("a cycle of imports", "import cycle\ni64(-cycle.count()) -> temp"),
 	)
 
 	DescribeTable("Should keep another text",

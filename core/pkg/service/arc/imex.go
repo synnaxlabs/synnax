@@ -262,7 +262,11 @@ func (s *Service) upgradeText(
 	}
 	for _, w := range []channelv1.TextRewriter{
 		dashes,
-		channelv1.Negations{Renames: renames, Ambient: ambient},
+		channelv1.Negations{
+			Renames: renames,
+			Ambient: ambient,
+			Modules: s.StoredModules(tx),
+		},
 	} {
 		if _, err = RewriteSource(ctx, w, a.Type(), &b.Source, report); err != nil {
 			return err

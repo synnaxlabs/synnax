@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -136,6 +137,14 @@ func (s *Service) checkedModuleSource(
 			return arctext.Module{}, err
 		}
 		return m.in(channels), nil
+	}
+}
+
+// StoredModules returns a source of the text of each Core-wide module in tx.
+func (s *Service) StoredModules(tx gorp.Tx) channelv1.ModuleSource {
+	return func(ctx context.Context, path string) (string, error) {
+		m, err := s.retrieveModuleText(ctx, tx, nil, path)
+		return m.text.Raw, err
 	}
 }
 

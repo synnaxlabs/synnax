@@ -149,28 +149,34 @@ var dashedArcMigration = migrate.New(
 	},
 )
 
-// negationMigration writes each '-' on a value of an unsigned type in an Arc as a
-// subtraction from 0 (channelv1.Negations). It runs after dashedArcMigration, so each
-// '-' is an operator, and before every pass that needs the text of an Arc to compile.
-var negationMigration = migrate.New(
-	"v63_unsigned_negations",
-	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-		channels, err := storedChannels(ctx, tx)
-		if err != nil {
-			return err
-		}
-		renames, err := channelv1.DashRename(tx, channels)
-		if err != nil {
-			return err
-		}
-		arcs, err := storedArcs(ctx, tx)
-		if err != nil {
-			return err
-		}
-		w := channelv1.Negations{Renames: renames, Ambient: storedArcSymbols()}
-		return rewriteArcs(ctx, tx, w, arcs)
-	},
-)
+// newNegationMigration returns the migration that writes each '-' on a value of an
+// unsigned type in an Arc as a subtraction from 0 (channelv1.Negations). It runs after
+// dashedArcMigration, so each '-' is an operator, and before every pass that needs the
+// text of an Arc to compile.
+func newNegationMigration(service *arc.Service) gorp.Migration {
+	return migrate.New(
+		"v63_unsigned_negations",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			channels, err := storedChannels(ctx, tx)
+			if err != nil {
+				return err
+			}
+			renames, err := channelv1.DashRename(tx, channels)
+			if err != nil {
+				return err
+			}
+			arcs, err := storedArcs(ctx, tx)
+			if err != nil {
+				return err
+			}
+			return rewriteArcs(ctx, tx, channelv1.Negations{
+				Renames: renames,
+				Ambient: storedArcSymbols(),
+				Modules: service.StoredModules(tx),
+			}, arcs)
+		},
+	)
+}
 
 // arcTextMigration writes the new name of each renamed channel into the text of each
 // Arc and into the function bodies of each graph (channelv1.TextRename). It runs before

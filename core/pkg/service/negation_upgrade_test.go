@@ -54,6 +54,36 @@ var _ = Describe("Unsigned negation upgrade", func() {
 		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})
 
+	Describe("The member of a module", func() {
+		const (
+			module   = "export func count(x u8) u8 { return -x }"
+			importer = "import m\nfunc f() i64 { return i64(-m.count(1)) }"
+			expected = "import m\nfunc f() i64 { return i64((0 - m.count(1))) }"
+		)
+
+		It("Should rewrite its negation in a stored Arc", func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			store(ctx, n)
+			stored := storeModule(ctx, n, module)
+			arcs := storeArcs(ctx, n, []string{importer}, nil)
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, stored)).
+				To(Equal("export func count(x u8) u8 { return (0 - x) }"))
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(expected))
+			MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+		})
+
+		It("Should rewrite its negation in an imported file", func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			store(ctx, n)
+			storeModule(ctx, n, module)
+			l := MustOpenContext(layer.Open(ctx, n))
+			key := importArcText(ctx, n, l, "arc", "negation", importer)
+			Expect(sourceOf(ctx, n, key)).To(Equal(expected))
+			MustSucceed(l.Arc.CompileProgram(ctx, key))
+		})
+	})
+
 	It("Should rewrite an imported file", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		store(ctx, n)

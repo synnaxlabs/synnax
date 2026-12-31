@@ -46,8 +46,7 @@ type Negation struct {
 }
 
 // UnsignedNegations returns each '-' on a value or a series of an unsigned type, or on
-// a
-// channel of either, that the analysis of ctx found, in the order of the source. '-'
+// a channel of either, that the analysis of ctx found, in the order of the source. '-'
 // and an integer are one signed literal, so the result does not have them.
 func UnsignedNegations[T antlr.ParserRuleContext](ctx context.Context[T]) []Negation {
 	var found []Negation
