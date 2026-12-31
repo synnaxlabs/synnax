@@ -656,6 +656,8 @@ var _ = Describe("Run", func() {
 			func(c *readback.Config) { c.Channel = nil }, "channel"),
 		Entry("the copies",
 			func(c *readback.Config) { c.Copies = nil }, "copies"),
+		Entry("the function that takes units",
+			func(c *readback.Config) { c.TakeUnits = nil }, "take_units"),
 		Entry("the deletes",
 			func(c *readback.Config) { c.Deletes = nil }, "deletes"),
 		Entry("the commit interval",

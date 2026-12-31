@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -211,6 +212,13 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	defer t.bringBack(ctx, there, to)()
 	t.copying.Store(to.progress)
 	defer t.copying.Store(nil)
+	restart := func(err error) error {
+		if errors.Is(err, errChanged) {
+			cancel(err)
+		}
+		return err
+	}
+	given := &givenUnits{}
 	e, err := engine.New(engine.Config{
 		Instrumentation: t.factoryCfg.Instrumentation,
 		Remote:          there,
@@ -224,11 +232,11 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		Name:            t.task.Name,
 		Retry:           t.factoryCfg.Retry,
 		Copies: func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
-			copies, err := t.copiesOf(ctx, there, to)
-			if errors.Is(err, errChanged) {
-				cancel(err)
-			}
-			return copies, err
+			copies, err := t.copiesOf(ctx, there, to, given)
+			return copies, restart(err)
+		},
+		GiveUnits: func(ctx context.Context, units map[channel.Key]uint16) error {
+			return restart(t.giveUnits(ctx, there, to, given, units))
 		},
 	})
 	if err != nil {
@@ -398,29 +406,21 @@ func (t *copyTask) copiesOf(
 	ctx context.Context,
 	there *there,
 	to target,
+	given *givenUnits,
 ) (map[channel.Key]engine.Copy, error) {
 	held, err := to.held(ctx, there)
 	if err != nil {
 		return nil, err
 	}
 	to.progress.findDeleted(held)
-	// The samples of a unit from after the start can come before follow sees the unit.
-	var stored []channel.Channel
-	if err = t.factoryCfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(lo.Map(
-			to.here, func(c copied, _ int) channel.Key { return c.Key() },
-		)...)).
-		SkipMissingKeys().
-		Entries(&stored).
-		Exec(ctx, t.factoryCfg.DB); err != nil {
-		return nil, err
-	}
-	refused, err := there.mirrorUnits(ctx, stored, held)
+	channels, refused, err := t.mirrorStored(ctx, there, held, lo.Map(
+		to.here, func(c copied, _ int) channel.Key { return c.Key() },
+	))
 	if err != nil {
 		return nil, err
 	}
 	to.progress.refuseUnits(refused)
-	channels := lo.KeyBy(stored, channel.Channel.Key)
+	given.add(channels)
 	copies := make(map[channel.Key]engine.Copy, len(to.here))
 	for _, c := range to.here {
 		copied, ok := held[c.Key()]
@@ -439,6 +439,94 @@ func (t *copyTask) copiesOf(
 		}
 	}
 	return copies, nil
+}
+
+// mirrorStored gives the copies of the channels with keys the units that this Core
+// stores for them now, which can be newer than those of the placement. It returns the
+// channels, and why the other Core refused the units of some of them.
+func (t *copyTask) mirrorStored(
+	ctx context.Context,
+	there *there,
+	held map[channel.Key]thereChannel,
+	keys channel.Keys,
+) (
+	channels map[channel.Key]channel.Channel,
+	refused map[channel.Key]string,
+	err error,
+) {
+	var stored []channel.Channel
+	if err = t.factoryCfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&stored).
+		Exec(ctx, t.factoryCfg.DB); err != nil {
+		return nil, nil, err
+	}
+	refused, err = there.mirrorUnits(ctx, stored, held)
+	return lo.KeyBy(stored, channel.Channel.Key), refused, err
+}
+
+// givenUnits holds the units that the copies have, by the channel here.
+type givenUnits struct {
+	mu    sync.Mutex
+	units map[channel.Key]map[channel.UnitKey]string
+}
+
+// add records that the copies of channels have their units.
+func (g *givenUnits) add(channels map[channel.Key]channel.Channel) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.units == nil {
+		g.units = make(map[channel.Key]map[channel.UnitKey]string, len(channels))
+	}
+	for key, ch := range channels {
+		g.units[key] = ch.Units
+	}
+}
+
+// lacking returns the channels here whose copy lacks its unit of units.
+func (g *givenUnits) lacking(units map[channel.Key]uint16) channel.Keys {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var keys channel.Keys
+	for key, unit := range units {
+		if unit == uint16(channel.UnlabeledUnit) || unit == telem.UnknownUnit {
+			continue
+		}
+		if _, ok := g.units[key][channel.UnitKey(unit)]; !ok {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+// giveUnits gives the copies the units that they lack, so that a unit that a person
+// sets while the samples flow ends no attempt. It returns errChanged when the other
+// Core refuses one: the next start makes only the channel of that unit wait.
+func (t *copyTask) giveUnits(
+	ctx context.Context,
+	there *there,
+	to target,
+	given *givenUnits,
+	units map[channel.Key]uint16,
+) error {
+	keys := given.lacking(units)
+	if len(keys) == 0 {
+		return nil
+	}
+	held, err := to.held(ctx, there)
+	if err != nil {
+		return err
+	}
+	channels, refused, err := t.mirrorStored(ctx, there, held, keys)
+	if err != nil {
+		return err
+	}
+	if len(refused) > 0 {
+		return errChanged
+	}
+	given.add(channels)
+	return nil
 }
 
 // reportFailure shows err, which stops the copy to the Core with name until a new try

@@ -110,7 +110,7 @@ var _ = Describe("Unit", func() {
 		})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("0.units: ")),
-			MatchError(ContainSubstring("is no copy")),
+			MatchError(ContainSubstring("is not a copy")),
 		))
 	})
 

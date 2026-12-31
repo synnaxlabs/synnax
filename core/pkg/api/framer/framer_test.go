@@ -2169,7 +2169,7 @@ var _ = Describe("Framer", func() {
 				})).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("unit_keys: ")),
-					MatchError(ContainSubstring("is no copy")),
+					MatchError(ContainSubstring("is not a copy")),
 				))
 			})
 		})

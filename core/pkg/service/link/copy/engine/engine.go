@@ -106,6 +106,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Copies func(context.Context) (map[channel.Key]Copy, error)
+	// GiveUnits is writer.Config.GiveUnits. The writers of the Engine can call it at
+	// the same time.
+	//
+	// [REQUIRED]
+	GiveUnits func(context.Context, map[channel.Key]uint16) error
 	// Positions holds, for each channel here, the time before which the other Core has
 	// each sample that Fills does not hold. It must hold each channel of Copies, and no
 	// time before Start.
@@ -174,6 +179,7 @@ func (c Config) Override(other Config) Config {
 	c.Deletes = override.Nil(c.Deletes, other.Deletes)
 	c.KeepsDeleted = c.KeepsDeleted || other.KeepsDeleted
 	c.Copies = override.Nil(c.Copies, other.Copies)
+	c.GiveUnits = override.Nil(c.GiveUnits, other.GiveUnits)
 	c.Positions = override.Nil(c.Positions, other.Positions)
 	c.Start = override.Numeric(c.Start, other.Start)
 	c.Name = override.String(c.Name, other.Name)
@@ -194,6 +200,7 @@ func (c Config) Validate() error {
 	v.NotNil("fills", c.Fills)
 	v.NotNil("deletes", c.Deletes)
 	v.NotNil("copies", c.Copies)
+	v.NotNil("give_units", c.GiveUnits)
 	v.NotEmptyString("name", c.Name)
 	v.Ternary(
 		"scan_interval", c.ScanInterval <= c.MaxLag, "must be above the longest lag",
@@ -424,12 +431,13 @@ func (e *Engine) writerConfig(
 	groups []channel.Keys,
 ) writer.Config {
 	return writer.Config{
-		Stream:   e.cfg.Remote.Stream,
-		Copies:   copies,
-		Groups:   groups,
-		Name:     e.cfg.Name,
-		Mode:     mode,
-		OnRefuse: e.onRefuse,
+		Stream:    e.cfg.Remote.Stream,
+		Copies:    copies,
+		Groups:    groups,
+		GiveUnits: e.cfg.GiveUnits,
+		Name:      e.cfg.Name,
+		Mode:      mode,
+		OnRefuse:  e.onRefuse,
 	}
 }
 

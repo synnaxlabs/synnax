@@ -53,7 +53,9 @@ type sender struct {
 	factory *linkcopy.Factory
 	// saveInterval is that of the next factory.
 	saveInterval telem.TimeSpan
-	close        func()
+	// isSlow makes the next factory follow changes and try again only after an hour.
+	isSlow bool
+	close  func()
 }
 
 func serveSender(ctx context.Context, name string) *sender {
@@ -108,6 +110,10 @@ func (s *sender) reopen(ctx context.Context) {
 		// One factory at a time can hold the progress of a Core.
 		Expect(s.LinkCopyFactory.Close()).To(Succeed())
 	}
+	follow, retry := 50*telem.Millisecond, 10*time.Millisecond
+	if s.isSlow {
+		follow, retry = telem.Hour, time.Hour
+	}
 	s.factory = MustSucceed(linkcopy.OpenFactory(ctx, linkcopy.FactoryConfig{
 		DB:         s.DB,
 		Status:     s.Status,
@@ -126,8 +132,10 @@ func (s *sender) reopen(ctx context.Context) {
 		MetricsFolder:  s.Metrics.Folder,
 		IsMetric:       s.Metrics.IsMetric,
 		SaveInterval:   s.saveInterval,
-		FollowInterval: 50 * telem.Millisecond,
-		Retry:          breaker.Config{BaseInterval: 10 * time.Millisecond},
+		FollowInterval: follow,
+		Retry: breaker.Config{
+			BaseInterval: retry, MaxInterval: max(retry, 10*time.Second),
+		},
 	}))
 	f := s.factory
 	stop := StartRun(f.Run)
@@ -958,6 +966,30 @@ var _ = Describe("Copy", func() {
 			Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
 				WithTimeout(10 * time.Second).
 				Should(HaveField("Units", units{0: "bar", 1: "psi"}))
+		})
+
+		It("Should go on when a channel gets a unit, with no new attempt", func(
+			ctx SpecContext,
+		) {
+			// An attempt that ends, or a wait for the next look, now ends the spec.
+			here.isSlow = true
+			here.reopen(ctx)
+			keys = append(keys, here.channels(ctx, nil, "p_02")...)
+			here.store(ctx, keys, 1)
+			t := here.newTask(ctx, "Copy", everything())
+			DeferCleanup(here.start(ctx, t))
+			here.arrive(ctx, other, keys, 1)
+			here.ApplyTo(ctx, keys[0], setPSI, labelBar)
+			here.store(ctx, keys, 5)
+			here.arrive(ctx, other, keys, 1, 5)
+			here.store(ctx, keys, 6)
+			here.arrive(ctx, other, keys, 1, 5, 6)
+			Expect(here.copyOf(ctx, other, keys[0])).
+				To(HaveField("Units", units{0: "bar", 1: "psi"}))
+			Expect(unitsOf(ctx, 0, 3)).To(Equal([]channel.UnitKey{0}))
+			Expect(unitsOf(ctx, 3, 9)).To(Equal([]channel.UnitKey{1}))
+			Expect(here.statusOf(ctx, t)).
+				To(HaveField("Variant", status.VariantSuccess))
 		})
 
 		It("Should keep the unit that a person gives a copy of a channel without one",

@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"io"
+	"maps"
 	"time"
 	"uuid"
 
@@ -55,11 +56,14 @@ var _ = Describe("Writer", func() {
 		refused          []late.Fill
 		answers          []writer.Response
 		held             map[channel.Key]writer.Hold
+		// asked holds what GiveUnits got.
+		asked []map[channel.Key]uint16
 	)
 	BeforeEach(func(ctx SpecContext) {
 		copies = other.CreateChannels(ctx, len(here))
 		skipped, storedF, refused, answers = nil, nil, nil, nil
 		held = make(map[channel.Key]writer.Hold)
+		asked = nil
 		cfg = writer.Config{
 			Stream: func(
 				ctx context.Context,
@@ -73,7 +77,11 @@ var _ = Describe("Writer", func() {
 			Copies: map[channel.Key]writer.Copy{
 				1: copyTo(copies[0], 1), 2: copyTo(copies[1], 1),
 			},
-			Groups:  []channel.Keys{here},
+			Groups: []channel.Keys{here},
+			GiveUnits: func(_ context.Context, units map[channel.Key]uint16) error {
+				asked = append(asked, maps.Clone(units))
+				return nil
+			},
 			Name:    "Copy of Core A",
 			Mode:    framer.WriterModePersistStream,
 			OnSkip:  func(fills []late.Fill) { skipped = append(skipped, fills...) },
@@ -504,6 +512,52 @@ var _ = Describe("Writer", func() {
 			Expect(other.Channel.StoredUnits(ctx, key, telem.TimeRangeMax)).
 				To(Equal([]channel.UnitKey{channel.UnlabeledUnit}))
 		}
+	})
+
+	It("Should give a copy the unit of new samples before it opens again", func(
+		ctx SpecContext,
+	) {
+		give := cfg.GiveUnits
+		cfg.GiveUnits = func(
+			ctx context.Context,
+			units map[channel.Key]uint16,
+		) error {
+			if units[1] == 1 {
+				other.ApplyTo(ctx, copies[0], channel.NewSetUnitAction(
+					channel.SetUnitPayload{Unit: "psi"},
+				))
+			}
+			return give(ctx, units)
+		}
+		w := open(ctx, 10)
+		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+		var later framer.Frame
+		fr := frame(clock, 4, 2, here, 12, 13)
+		for i, key := range fr.RawKeys() {
+			s := fr.RawSeriesAt(i)
+			if key == 1 {
+				s.Unit = 1
+			}
+			later = later.Append(key, s)
+		}
+		Expect(w.Write(ctx, later)).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		Expect(asked).To(Equal([]map[channel.Key]uint16{
+			{1: 0, 2: 0}, {1: 1, 2: 0},
+		}))
+		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{10, 11, 12, 13}))
+		Expect(other.Stored(ctx, copies[1])).To(Equal([]int64{10, 11, 12, 13}))
+		Expect(other.Channel.StoredUnits(ctx, copies[0], telem.TimeRangeMax)).
+			To(Equal([]channel.UnitKey{0, 1}))
+	})
+
+	It("Should not open when a copy does not get its unit", func(ctx SpecContext) {
+		errGive := errors.New("no unit")
+		cfg.GiveUnits = func(context.Context, map[channel.Key]uint16) error {
+			return errGive
+		}
+		Expect(writer.Open(ctx, cfg, map[channel.Key]telem.TimeStamp{1: 0, 2: 0})).
+			Error().To(MatchError(errGive))
 	})
 
 	It("Should let the other Core give a channel a unit while it is open", func(

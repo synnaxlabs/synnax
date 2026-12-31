@@ -174,7 +174,7 @@ var _ = Describe("Unit", func() {
 				))
 			},
 			Entry("a channel that is no copy", nil, channel.UnitKey(0),
-				units{0: "psi"}, "units", `channel "pt_1" is no copy`),
+				units{0: "psi"}, "units", `channel "pt_1" is not a copy`),
 			Entry("a unit with no entry", copied.Origin, channel.UnitKey(2),
 				units{1: "psi"}, "units", "must have an entry for the current unit 2"),
 			Entry("a key that no entry can have", copied.Origin, channel.UnitKey(0),

@@ -43,8 +43,8 @@ type Copy struct {
 	Key channel.Key
 	// DataType is the data type of the samples of the channel here.
 	DataType telem.DataType
-	// Unit is the key of the unit of the samples of the channel here. The channel on
-	// the other Core must have it, or it must be telem.UnknownUnit.
+	// Unit is the key of the unit of the samples of the channel here, or
+	// telem.UnknownUnit.
 	Unit uint16
 	// LostUnit gives the samples here with the key channel.UnlabeledUnit the unknown
 	// unit on the other Core, where that key can have a unit that is not theirs. Unit
@@ -74,6 +74,13 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Groups []channel.Keys
+	// GiveUnits gives the copy of each channel here the unit with the key that it gets,
+	// as far as the copy lacks it. The Writer calls it each time before it opens a
+	// writer on the other Core, which refuses a unit that a copy lacks. GiveUnits must
+	// not keep the map.
+	//
+	// [REQUIRED]
+	GiveUnits func(context.Context, map[channel.Key]uint16) error
 	// Name is the name that the other Core shows for the writer.
 	//
 	// [REQUIRED]
@@ -218,6 +225,9 @@ func (w *Writer) reopen(ctx context.Context, groups []channel.Keys) error {
 			types = append(types, w.types[key])
 		}
 		cfg.Keys = append(cfg.Keys, cfg.TimeGroups[i]...)
+	}
+	if err := w.cfg.GiveUnits(ctx, w.units); err != nil {
+		return err
 	}
 	stream, err := w.cfg.Stream(ctx, path, newCodec(cfg.Keys, types))
 	if err != nil {

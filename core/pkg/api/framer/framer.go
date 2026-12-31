@@ -1117,7 +1117,7 @@ func validateUnitKeys(
 	for _, ch := range channels {
 		if keys[ch.Key()] == telem.UnknownUnit && ch.Origin == nil {
 			return validate.PathedError(validate.Errorf(
-				"channel %q is no copy, so its samples cannot have the lost unit %d",
+				"channel %q is not a copy, so its samples cannot have the lost unit %d",
 				ch.Name,
 				telem.UnknownUnit,
 			), "unit_keys")

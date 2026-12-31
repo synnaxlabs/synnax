@@ -218,6 +218,9 @@ var _ = Describe("Engine", func() {
 				}
 				return held, nil
 			},
+			GiveUnits: func(context.Context, map[channel.Key]uint16) error {
+				return nil
+			},
 			Positions:      map[channel.Key]telem.TimeStamp{keys[0]: 0, keys[1]: 0},
 			Name:           "Copy of Core A",
 			Retry:          breaker.Config{BaseInterval: 10 * time.Millisecond},
@@ -1179,6 +1182,7 @@ var _ = Describe("Engine", func() {
 			SatisfyAll(
 				MatchError(ContainSubstring("remote")),
 				MatchError(ContainSubstring("copies")),
+				MatchError(ContainSubstring("give_units")),
 				MatchError(ContainSubstring("scan_interval")),
 			),
 		)

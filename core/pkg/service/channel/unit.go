@@ -195,9 +195,9 @@ func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 // MirrorUnits returns c, a copy, with current and units, the Channel.Unit and
 // Channel.Units of its origin. The samples of c hold the keys that they have there, so
 // each text keeps its key. An entry that only c has stays, since samples of c can be in
-// it. MirrorUnits returns an error wrapping validate.ErrValidation when c is no copy,
-// when units has no entry for current, and when an entry is not one that a channel can
-// have.
+// it. MirrorUnits returns an error wrapping validate.ErrValidation when c is not a
+// copy, when units has no entry for current, and when an entry is not one that a
+// channel can have.
 func MirrorUnits(
 	c Channel,
 	current UnitKey,
@@ -206,7 +206,7 @@ func MirrorUnits(
 	if c.Origin == nil {
 		return Channel{}, validate.PathedError(
 			validate.Errorf(
-				"channel %q is no copy, so it has no units to mirror",
+				"channel %q is not a copy, so it has no units to mirror",
 				c.Name,
 			),
 			"units",
