@@ -10,13 +10,9 @@
  */
 
 .console-license-activate__body {
+    --pluto-status-inset: 0rem;
+
     width: 100%;
     height: 100%;
     padding: 6rem 5rem 3rem;
-}
-
-/* Text is a flex box, so align centers the box but not its wrapped lines. */
-.console-license-activate__description {
-    text-align: center;
-    text-wrap: balance;
 }

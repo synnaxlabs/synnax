@@ -40,7 +40,14 @@ import { findDownloadDialog, listedTimes } from "@/platform/framer/testutil";
 import { findButton, getSwitch } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { captureBrowserDownloads, getIconButton, getIconButtons } from "@/testutil";
+import {
+  captureBrowserDownloads,
+  findIconButton,
+  getIconButton,
+  getIconButtons,
+  getInputItem,
+  getLabeledInput,
+} from "@/testutil";
 
 const roles = new RoleClients(client);
 
@@ -78,6 +85,28 @@ describe("lineplot/toolbar/Toolbar", () => {
     expect(
       documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key)?.toolbar.activeTab,
     ).toBe("data");
+  });
+
+  it("keeps the width of the axis fields while a bound shows its error", async () => {
+    await renderToolbar();
+    fireEvent.click(await screen.findByText("Axes"));
+    await screen.findByText("Lower bound");
+    const widths = (): number[] =>
+      ["Lower bound", "Upper bound", "Tick spacing"].map(
+        (label) => getInputItem(label).getBoundingClientRect().width,
+      );
+    const commit = (label: string, value: string): void => {
+      const input = getLabeledInput(label);
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    commit("Lower bound", "100");
+    await findIconButton(getInputItem("Lower bound"), "auto");
+    const before = widths();
+    expect(Math.min(...before)).toBeGreaterThan(0);
+    commit("Upper bound", "0");
+    await screen.findByText("Upper bound must be above the lower bound");
+    expect(widths()).toEqual(before);
   });
 
   it("shows the lines empty state when no lines are plotted", async () => {
