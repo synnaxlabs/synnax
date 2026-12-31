@@ -131,7 +131,7 @@ func (s *Service) AnalyzeText(
 		Exec(ctx, snap); err != nil {
 		return nil, false, err
 	}
-	parsed, _ := arctext.Parse(arctext.Text{Raw: src})
+	parsed, parseDiag := arctext.Parse(arctext.Text{Raw: src})
 	if parsed.AST == nil {
 		channels := symbol.NewRoot(
 			resolver.NewChecked(s.cfg.Channel, snap, a.Base().Project, lookups),
@@ -148,7 +148,10 @@ func (s *Service) AnalyzeText(
 		analyze = arctext.AnalyzeModule
 	}
 	inter, diag := analyze(ctx, parsed, root)
-	if diag != nil && !diag.Ok() {
+	if parseDiag != nil {
+		diag.Merge(*parseDiag)
+	}
+	if !diag.Ok() {
 		// A text that does not compile still holds the scopes that its edits bind in.
 		s.cfg.L.Debug(
 			"analyzed Arc text that does not compile",

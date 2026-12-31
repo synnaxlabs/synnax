@@ -536,6 +536,28 @@ var _ = Describe("Change propagation", Ordered, func() {
 			}).Should(Equal(status.VariantError))
 		})
 
+		It(
+			"Should update the status of an importer with a line error when an imported "+
+				"module breaks",
+			func(ctx SpecContext) {
+				inner := createArc(ctx, arc.TypeModule, "pt_inner", moduleV1)
+				m := createArc(
+					ctx,
+					arc.TypeModule,
+					"pt_m",
+					"import pt_inner\n\nexport func f() {t u8} i64 {\n"+
+						"    x := 1 y := 2\n    return pt_inner.f(t)\n}",
+				)
+				Expect(settledVariant(ctx, m.Base().Key)).To(Equal(status.VariantError))
+				description := func() string {
+					return moduleStatus(ctx, m.Base().Key)().Description
+				}
+				before := description()
+				overwrite(ctx, inner, "export func g() i64 { return 1 }")
+				resynced(description).ShouldNot(Equal(before))
+			},
+		)
+
 		It("Should update the status of an importer in a directory", func(
 			ctx SpecContext,
 		) {
