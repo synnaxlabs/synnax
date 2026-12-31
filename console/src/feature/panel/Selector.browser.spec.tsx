@@ -1001,6 +1001,7 @@ describe("Panel.Selector", () => {
       fireEvent.contextMenu(await screen.findByText(pan.name));
       await screen.findByText("Reload Console");
       expect(screen.queryByText("Change icon")).toBeNull();
+      expect(screen.queryByText("Change handle")).toBeNull();
     });
 
     it("should offer the edits of a draft to its owner without update access", async () => {
@@ -1022,6 +1023,7 @@ describe("Panel.Selector", () => {
       fireEvent.contextMenu(await screen.findByText(draft.name));
       expect(await screen.findByText("Change icon")).toBeTruthy();
       expect(screen.getByText("Rename")).toBeTruthy();
+      expect(screen.getByText("Change handle")).toBeTruthy();
       expect(screen.getByText("Delete")).toBeTruthy();
     });
   });

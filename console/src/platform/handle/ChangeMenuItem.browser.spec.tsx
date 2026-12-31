@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot } from "@synnaxlabs/client";
+import { arc, lineplot, type resource } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -29,13 +29,14 @@ describe("Handle.ChangeMenuItem", () => {
   const createPlot = async (handle: string): Promise<lineplot.Key> =>
     (await client.linePlots.create({ project, name: `Temps ${handle}`, handle })).key;
 
-  const open = async (key: lineplot.Key): Promise<HTMLInputElement> => {
-    await renderMenuItem(<Handle.ChangeMenuItem id={lineplot.resourceID(key)} />, {
-      client,
-    });
+  const openFor = async (target: resource.ID): Promise<HTMLInputElement> => {
+    await renderMenuItem(<Handle.ChangeMenuItem id={target} />, { client });
     fireEvent.click(await screen.findByText("Change handle"));
     return await screen.findByRole("textbox");
   };
+
+  const open = async (key: lineplot.Key): Promise<HTMLInputElement> =>
+    await openFor(lineplot.resourceID(key));
 
   const save = (input: HTMLInputElement, value: string): void => {
     fireEvent.change(input, { target: { value } });
@@ -52,6 +53,32 @@ describe("Handle.ChangeMenuItem", () => {
     save(input, next);
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     expect((await client.linePlots.retrieve(key)).handle).toEqual(next);
+  });
+
+  it.each([
+    [
+      "an Arc",
+      async () =>
+        arc.resourceID(
+          (await client.arcs.create({ name: randomHandle(), type: "module" })).key,
+        ),
+    ],
+    [
+      "an Arc folder",
+      async () => {
+        const { key: parent } = await client.arcs.directories.retrieveRoot();
+        const created = await client.arcs.directories.create({
+          name: randomHandle(),
+          parent,
+        });
+        return arc.directory.resourceID(created.key);
+      },
+    ],
+  ])("should say that imports name %s by its handle", async (_, create) => {
+    await openFor(await create());
+    expect(
+      screen.getByText(/^Files and Arc imports name it by this handle/),
+    ).toBeTruthy();
   });
 
   it("should show why the Core refuses a handle and save a free one", async () => {

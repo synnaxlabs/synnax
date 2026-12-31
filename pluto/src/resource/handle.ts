@@ -31,17 +31,28 @@ interface HandledClient {
   ): Promise<unknown>;
 }
 
-const CLIENTS = {
+/** The client of each type. A null type has no handle, or no menu that changes it. */
+const CLIENTS: Record<resource.Type, ((client: Synnax) => HandledClient) | null> = {
   arc: (client) => client.arcs,
   arc_directory: (client) => client.arcs.directories,
+  builtin: null,
+  calculation: null,
   can_bus: (client) => client.can.buses,
   certificate: (client) => client.certificates,
+  channel: null,
+  color: null,
+  commit: null,
+  device: null,
+  enumeration: null,
   ethercat_master: (client) => client.ethercat.masters,
   ethercat_slave: (client) => client.ethercat.slaves,
+  framer: null,
+  git_remote: null,
   group: (client) => client.groups,
   http_server: (client) => client.http.servers,
   icd: (client) => client.icds,
   kafka_cluster: (client) => client.kafka.clusters,
+  label: null,
   labjack_device: (client) => client.labjack.devices,
   lineplot: (client) => client.linePlots,
   log: (client) => client.logs,
@@ -50,26 +61,39 @@ const CLIENTS = {
   mqtt_broker: (client) => client.mqtt.brokers,
   ni_chassis: (client) => client.ni.chassis,
   ni_device: (client) => client.ni.devices,
+  node: null,
   opcua_server: (client) => client.opcua.servers,
   panel: (client) => client.panels,
+  policy: null,
   project: (client) => client.projects,
+  rack: null,
+  range: null,
+  retention_rule: null,
+  role: null,
   rtsp_camera: (client) => client.rtsp.cameras,
+  scale: null,
   schematic: (client) => client.schematics,
+  schematic_symbol: null,
   secret: (client) => client.secrets,
   serial_port: (client) => client.serial.ports,
   sift_environment: (client) => client.sift.environments,
+  status: null,
   table: (client) => client.tables,
   task: (client) => client.tasks,
   tcp_server: (client) => client.tcp.servers,
+  text_style: null,
   udp_socket: (client) => client.udp.sockets,
+  user: null,
   video: (client) => client.videos,
+  view: null,
   websocket_server: (client) => client.websocket.servers,
-} satisfies Partial<Record<resource.Type, (client: Synnax) => HandledClient>>;
+};
 
 const clientOf = (client: Synnax, { type }: resource.ID): HandledClient => {
-  if (!(type in CLIENTS))
+  const get = CLIENTS[type];
+  if (get == null)
     throw new UnexpectedError(`no client changes the handle of a ${type}`);
-  return CLIENTS[type as keyof typeof CLIENTS](client);
+  return get(client);
 };
 
 /**
