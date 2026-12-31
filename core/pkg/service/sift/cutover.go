@@ -55,17 +55,8 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_sift_typed_environments",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := gorp.BindValues(
-				legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, Make), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
+			rows, err := legacy.RetrieveMake(ctx, tx, Make)
+			if err != nil {
 				return err
 			}
 			var renames device.Renames

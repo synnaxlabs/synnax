@@ -149,6 +149,13 @@ XAxis struct {
         @doc value    "is the target pixel distance between adjacent tick marks."
         @validate min 50
     }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
+    }
     kind            XAxisKind = time {
         @doc value "is what the axis plots against."
     }
@@ -192,6 +199,13 @@ YAxis struct {
     tick_spacing    float64 = 75 {
         @doc value    "is the target pixel distance between adjacent tick marks."
         @validate min 15
+    }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
     }
 
     @doc value  "is the configuration of one y-axis."

@@ -602,6 +602,7 @@ func (xa XAxis) EncodeOrc(w *orc.Writer) error {
 		return err
 	}
 	w.Float64(float64(xa.TickSpacing))
+	w.String(xa.Units)
 	if err := xa.Kind.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -664,6 +665,9 @@ func (xa *XAxis) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if xa.TickSpacing, err = r.Float64(); err != nil {
+		return err
+	}
+	if xa.Units, err = r.String(); err != nil {
 		return err
 	}
 	if err = xa.Kind.DecodeOrc(r); err != nil {
@@ -739,6 +743,7 @@ func (ya YAxis) EncodeOrc(w *orc.Writer) error {
 		return err
 	}
 	w.Float64(float64(ya.TickSpacing))
+	w.String(ya.Units)
 	return nil
 }
 
@@ -798,6 +803,9 @@ func (ya *YAxis) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if ya.TickSpacing, err = r.Float64(); err != nil {
+		return err
+	}
+	if ya.Units, err = r.String(); err != nil {
 		return err
 	}
 	return nil

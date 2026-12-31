@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
@@ -53,6 +54,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Units returns the units of channels. An import of a file from before a unit on
+	// a cell converted its number reads it, and so does Service.AdoptUnits.
+	//
+	// [OPTIONAL] - Defaults to no channel having a unit.
+	Units vis.UnitsFunc
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -63,6 +69,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Units = override.Nil(c.Units, other.Units)
 	return c
 }
 
@@ -76,6 +83,7 @@ func (c ServiceConfig) Validate() error {
 
 // Service is the primary service for retrieving and modifying tables from Synnax.
 type Service struct {
+	cfg     ServiceConfig
 	closer  io.MultiCloser
 	table   *gorp.Table[Key, *Table]
 	indexes indexes
@@ -91,6 +99,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
+		cfg:     cfg,
 		state:   actions.NewState[Key, Action](cfg.DB),
 		indexes: newIndexes(),
 	}

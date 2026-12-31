@@ -7,18 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { channel } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-const path = deep.path<{ units?: string }>();
+import { Unit } from "@/unit";
 
-export const UnitsField = (props: Partial<Form.TextFieldProps>): ReactElement => (
-  <Form.TextField
-    path={path.units}
-    label="Units"
-    align="start"
-    padHelpText={false}
-    {...props}
-  />
-);
+const path = deep.path<{ commandChannel: channel.Key; units: string }>();
+
+/** UnitsField edits the unit that a person types a command in. */
+export const UnitsField = (): ReactElement => {
+  const { value, onChange } = Form.useField(path);
+  return (
+    <Unit.Field channel={value.commandChannel} settings={value} onChange={onChange} />
+  );
+};
