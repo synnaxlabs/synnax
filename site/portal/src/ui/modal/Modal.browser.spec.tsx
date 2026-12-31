@@ -37,7 +37,7 @@ describe("Modal.Confirm", () => {
     fireEvent.click(button);
     await waitFor(() => expect(button.className).not.toContain("lyra--status-error"));
     run.reject(new Error("Clerk is down"));
-    expect(await screen.findByText("Clerk is down")).toBeTruthy();
+    expect((await screen.findByRole("alert")).textContent).toBe("Clerk is down");
     expect(button.className).toContain("lyra--status-error");
   });
 });

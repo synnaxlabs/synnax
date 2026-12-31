@@ -14,7 +14,6 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -30,6 +29,7 @@ import {
 } from "@/server/directory";
 import { invitationPath } from "@/shell";
 import { post, reload } from "@/ui/api";
+import { Failure } from "@/ui/Failure";
 import { Modal } from "@/ui/modal";
 import { Empty, Page, Section } from "@/ui/Page";
 import { Row, Table } from "@/ui/Table";
@@ -166,9 +166,7 @@ const Entry = ({
           {m.name}
           {self ? " (you)" : ""}
         </Text.Text>
-        {error != null && (
-          <Status.Summary variant="error" level="small" message={error} />
-        )}
+        <Failure error={error} />
       </Flex.Box>
       <Text.Text level="p" color={10} overflow="fade">
         {m.email}
@@ -238,9 +236,7 @@ const Sent = ({ organization, invitation: inv, now }: SentProps): ReactElement =
         <Text.Text level="p" overflow="fade">
           {inv.email}
         </Text.Text>
-        {error != null && (
-          <Status.Summary variant="error" level="small" message={error} />
-        )}
+        <Failure error={error} />
       </Flex.Box>
       <Text.Text level="p" color={10}>
         {roleName(inv.role)}

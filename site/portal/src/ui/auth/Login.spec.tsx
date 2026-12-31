@@ -82,6 +82,16 @@ describe("Login", () => {
     expect(clerk.client.signIn.create).toHaveBeenCalledTimes(1);
   });
 
+  it("should announce why the login failed", async () => {
+    clerk.client.signIn.create.mockRejectedValue(new Error("Clerk is down"));
+    render(<Auth.Login target="/" invited={INVITED} />);
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "hunter2" },
+    });
+    fireEvent.click(screen.getByText("Log in", { selector: "button" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Clerk is down");
+  });
+
   describe("second step", () => {
     const logIn = async (): Promise<ReturnType<typeof vi.fn>> => {
       const prepareSecondFactor = vi.fn(async () => ({}));

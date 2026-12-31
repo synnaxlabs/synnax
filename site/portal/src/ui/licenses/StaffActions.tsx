@@ -10,7 +10,6 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
 import { errors } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -18,6 +17,7 @@ import type { schema } from "@/server/db";
 import { deny } from "@/server/license/deny";
 import { filename } from "@/server/license/limits";
 import { navigate, post, postFile, reload, RequestError, save } from "@/ui/api";
+import { Failure } from "@/ui/Failure";
 import { EditDialog } from "@/ui/licenses/EditDialog";
 import { Modal } from "@/ui/modal";
 import { useAction } from "@/ui/useAction";
@@ -64,9 +64,7 @@ export const StaffActions = ({
   const error = floating.error ?? restore.error;
   return (
     <>
-      {error != null && (
-        <Status.Summary variant="error" level="small" message={error} />
-      )}
+      <Failure error={error} />
       {lic.revokedAt != null && enterprise && (
         <Button.Button
           variant="outlined"

@@ -30,6 +30,7 @@ import { ActivityTable } from "@/ui/admin/ActivityTable";
 import { ChannelsDialog } from "@/ui/admin/ChannelsDialog";
 import { navigate, post, reload as reloadPage } from "@/ui/api";
 import { Fact, Facts } from "@/ui/Facts";
+import { Failure } from "@/ui/Failure";
 import { type Clock, machineName } from "@/ui/format";
 import { Licenses } from "@/ui/licenses";
 import { Modal } from "@/ui/modal";
@@ -229,9 +230,7 @@ const UnbanButton = ({ account, reload }: BanProps): ReactElement => {
   });
   return (
     <>
-      {unban.error != null && (
-        <Status.Summary variant="error" level="small" message={unban.error} />
-      )}
+      <Failure error={unban.error} />
       <Button.Button
         variant="outlined"
         onClick={unban.run}
