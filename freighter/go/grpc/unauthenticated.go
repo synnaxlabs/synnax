@@ -32,9 +32,9 @@ type UnauthenticatedLimits struct {
 	// Clock schedules the end of ReceiveTimeout.
 	Clock xtime.Clock
 	// ReceiveTimeout bounds how long a request to a UnaryServer takes to arrive,
-	// counted
-	// from its headers. A slower request fails with DeadlineExceeded. The middleware
-	// runs first, so the request of an authenticated caller has no such bound.
+	// counted from its headers. A slower request fails with DeadlineExceeded. The
+	// middleware runs first, so the request of an authenticated caller has no such
+	// bound.
 	ReceiveTimeout time.Duration
 	// TotalSize is how many bytes of requests in progress all the connections hold
 	// together. Past it, the server closes each connection that receives more than

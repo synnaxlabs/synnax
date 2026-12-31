@@ -82,8 +82,7 @@ type GRPCBranch struct {
 	// [OPTIONAL] - Defaults to 4 MiB.
 	RequestSizeLimit int
 	// Clock schedules the end of the time that a request of a caller with no session
-	// has
-	// to arrive.
+	// has to arrive.
 	//
 	// [OPTIONAL] - Defaults to the clock of the system.
 	Clock xtime.Clock
