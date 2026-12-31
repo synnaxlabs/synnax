@@ -21,8 +21,17 @@ type AuthKind = "none" | "basic" | "bearer" | "api_key";
 
 type SendAs = "header" | "query_param";
 
-const kindOf = (type: http.auth.AuthType): AuthKind =>
-  type === "api_key_header" || type === "api_key_query_param" ? "api_key" : type;
+const kindOf = (type: http.auth.AuthType): AuthKind => {
+  switch (type) {
+    case "api_key_header":
+    case "api_key_query_param":
+      return "api_key";
+    case "digest":
+      return "basic";
+    default:
+      return type;
+  }
+};
 
 const ZERO_AUTHS: Record<AuthKind, http.auth.Auth> = {
   none: { type: "none" },

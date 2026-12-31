@@ -385,6 +385,23 @@ describe("HTTP.Server.useConnectModal", () => {
       expect(await result()).toBe(server.key);
     });
 
+    it("should send a Digest password through a grant", async () => {
+      const password = await createSecret(client, secrets);
+      const { server, scan } = await createScannedServer({
+        auth: { type: "digest", username: "ops", password: password.key },
+      });
+      const { result } = await renderModalOpener(
+        HTTP.Server.useConnectModal,
+        [{ deviceKey: server.key }],
+        { client },
+      );
+      await screen.findByText(password.name);
+      const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+      pressSubmit();
+      expect((await answered).args).toEqual({ grant: expect.any(String) });
+      expect(await result()).toBe(server.key);
+    });
+
     it("should save the server when the test fails", async () => {
       const { server, scan } = await createScannedServer();
       const { result } = await renderModalOpener(

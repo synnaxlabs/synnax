@@ -1309,6 +1309,7 @@ TEST(ProcessorTest, ResponseAtMaxResponseSizeSucceeds) {
     EXPECT_EQ(resp.body.size(), 1024);
 }
 
+namespace {
 const std::string USERNAME = "operator";
 const std::string PASSWORD = "launch-code";
 
