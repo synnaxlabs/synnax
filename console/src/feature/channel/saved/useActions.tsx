@@ -28,7 +28,11 @@ export interface Action {
 }
 
 /** @returns what the user can do with the data of the channel in the time range. */
-export const useActions = (ch: channel.Channel, timeRange?: TimeRange): Action[] => {
+export const useActions = (
+  ch: channel.Channel,
+  timeRange: TimeRange | undefined,
+  onDeleted: () => void,
+): Action[] => {
   const createPlot = LinePlot.useCreate();
   const createRange = Range.useCreateModal();
   const download = Framer.useDownloadModal();
@@ -76,7 +80,7 @@ export const useActions = (ch: channel.Channel, timeRange?: TimeRange): Action[]
       key: "deleteData",
       name: "Delete data",
       icon: <Icon.Delete />,
-      onClick: () => deleteData({ channels, timeRange }),
+      onClick: () => deleteData({ channels, timeRange, onDeleted }),
     });
   return actions;
 };

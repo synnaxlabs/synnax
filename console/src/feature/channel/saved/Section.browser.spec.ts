@@ -40,6 +40,7 @@ import {
   drag,
   findDownloadDialog,
   type Surface,
+  typeTime,
 } from "@/platform/framer/testutil";
 import { findButton, isModalDrawn } from "@/platform/modals/testutil";
 import { SavedData } from "@/platform/saved-data";
@@ -91,6 +92,19 @@ const press = async (name: string): Promise<void> => {
   await act(async () => {
     fireEvent.click(button);
   });
+};
+
+/** Waits until the dialog can delete that much. @returns a click on its button. */
+const findDelete = async (size: string): Promise<() => Promise<void>> => {
+  const button = await waitFor(() => {
+    const found = findButton(new RegExp(`^Delete ${size}`));
+    expect(found.getAttribute("aria-disabled")).toBeNull();
+    return found;
+  });
+  return async () =>
+    await act(async () => {
+      fireEvent.click(button);
+    });
 };
 
 /** Finds the size of the picked bars in the title of the section. */
@@ -330,17 +344,67 @@ describe("Channel.Saved", () => {
       // The samples and their times, which is what a delete takes.
       await expectSize("48 B");
       await press("Delete data");
-      const button = await waitFor(() => {
-        const found = findButton(/^Delete 48 B/);
-        expect(found.getAttribute("aria-disabled")).toBeNull();
-        return found;
-      });
-      await act(async () => {
-        fireEvent.click(button);
-      });
+      await (
+        await findDelete("48 B")
+      )();
       await waitFor(async () =>
         expect(await samplesOf(ch)).toEqual([1, 2, 6, 7, 8, 9, 10]),
       );
+      // The pick goes with its data, and the section is about the rest at once.
+      await expectSize("56 B");
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Clear" })).toBeNull(),
+      );
+    });
+
+    it("should keep the rest of a pick after a delete of a part of it", async () => {
+      const { ch, at } = await createTestSavedData(client);
+      await renderOverview(ch.key);
+      drag(await findChart(), barOf(3), barOf(5));
+      await expectSize("48 B");
+      await press("Delete data");
+      await typeTime(await screen.findByLabelText("End time"), at(4));
+      await (
+        await findDelete("16 B")
+      )();
+      await expectSize("32 B");
+      expect(screen.getByRole("button", { name: "Clear" })).toBeTruthy();
+    });
+
+    it("should go when another user deletes its data", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      await renderOverview(ch.key);
+      drag(await findChart(), barOf(3), barOf(5));
+      await expectSize("48 B");
+      await client.delete([ch.key], between(3, 6));
+      // A new width reads the bars again, as a refresh does.
+      (await findSection()).style.width = "300px";
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Clear" })).toBeNull(),
+      );
+    });
+
+    it("should offer nothing past the end of the data while the bars do not load", async () => {
+      const { ch } = await createTestSavedData(client);
+      const as = createTestClient();
+      let fails = false;
+      failRequests(
+        as,
+        (t, req) =>
+          fails &&
+          t === "/frame/disk-usage" &&
+          (req as framer.DiskUsageRequest).timeRanges.length > 0,
+        new Error("down"),
+      );
+      await renderOverview(ch.key, { as });
+      drag(await findChart(), barOf(8), barOf(10));
+      await expectSize("48 B");
+      await press("Delete data");
+      const confirm = await findDelete("48 B");
+      fails = true;
+      await confirm();
+      await expectSize("56 B");
+      expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
     });
 
     it("should take a drag from right to left, and past the end of the chart", async () => {

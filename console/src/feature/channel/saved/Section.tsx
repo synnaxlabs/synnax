@@ -10,7 +10,7 @@
 import "@/feature/channel/saved/Section.css";
 
 import { type channel, framer, type Synnax as Client } from "@synnaxlabs/client";
-import { useClock } from "@synnaxlabs/lyra/hooks";
+import { useClock, useSpinner } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
@@ -52,37 +52,51 @@ const load = async (
   };
 };
 
-/** @returns the time of the picked bars, less what is outside the saved data. */
+/**
+ * @returns the time of the picked bars, less what is outside the saved data. Absent
+ * when that is all of it, as after a delete.
+ */
 const timeRangeOf = (
   picked?: SavedData.View,
   stored?: TimeRange,
 ): TimeRange | undefined => {
   if (picked == null || stored == null) return undefined;
-  const { start, end } = SavedData.toTimeRange(picked);
-  return new TimeRange(
-    TimeStamp.max(start, stored.start),
-    TimeStamp.min(end, stored.end),
-  );
+  const time = SavedData.toTimeRange(picked);
+  const start = TimeStamp.max(time.start, stored.start);
+  const end = TimeStamp.min(time.end, stored.end);
+  return start.before(end) ? new TimeRange(start, end) : undefined;
 };
 
 interface PickedSizeProps {
   ch: channel.Channel;
+  picked: SavedData.View;
+  /** The time of the picked data. While the channel records, its end moves. */
   timeRange: TimeRange;
+  /** The size of all the saved data. When it changes, that of the pick can too. */
+  total: Size;
 }
 
 /** Shows how much a delete of the picked data takes, to a user who may delete it. */
-const PickedSize = ({ ch, timeRange }: PickedSizeProps): ReactElement | null => {
+const PickedSize = ({
+  ch,
+  picked,
+  timeRange,
+  total,
+}: PickedSizeProps): ReactElement | null => {
   const client = Synnax.use();
   const canDelete = Access.useDeleteGranted(framer.resourceID(String(ch.key)));
   // After an error, the last size can be that of another pick, but the value cannot.
-  const { value } = SavedData.useLoaded(
-    client == null || !canDelete ? null : `${ch.key} ${SavedData.timeKey(timeRange)}`,
+  const { value, current } = SavedData.useLoaded(
+    client == null || !canDelete ? null : `${ch.key} ${picked.start} ${picked.end}`,
     async () => await client!.previewDelete([ch.key], timeRange),
+    { version: String(total.valueOf()) },
   );
+  const spinning = useSpinner(!current);
   if (value == null) return null;
   return (
     <Text.Text el="span" color="var(--pluto-primary-z)" overflow="nowrap">
       {value.size.toString("semantic")}
+      {spinning && <Icon.Loading />}
     </Text.Text>
   );
 };
@@ -102,7 +116,7 @@ const Base = ({ ch }: SectionProps): ReactElement | null => {
     { refresh: visible ? REFRESH : undefined },
   );
   const timeRange = timeRangeOf(picked, last?.stored);
-  const actions = useActions(ch, timeRange);
+  const actions = useActions(ch, timeRange, retry);
   const header = { title: "Saved data", icon: <Icon.Database /> };
   if (last == null) {
     if (error == null) return null;
@@ -121,8 +135,8 @@ const Base = ({ ch }: SectionProps): ReactElement | null => {
     <RecordPage.Section
       {...header}
       detail={
-        timeRange != null ? (
-          <PickedSize ch={ch} timeRange={timeRange} />
+        picked != null && timeRange != null ? (
+          <PickedSize ch={ch} picked={picked} timeRange={timeRange} total={size} />
         ) : (
           <Tooltip.Dialog location="right">
             {timestamps.isZero

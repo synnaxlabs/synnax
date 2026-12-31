@@ -126,7 +126,8 @@
 - While bars are picked, the header is about them: the size that a delete takes in the
   primary color, then Plot, Create range, Download data, Delete data, and Clear. The
   line under the chart gives their time. Escape, a click on empty time, or a click on
-  the one picked bar also clears them.
+  the one picked bar also clears them. A pick also goes away with its data, such as
+  after a delete.
 - A right click on a bar opens the menu of the picked bars alone. Where there is no
   data, it opens the menu of the page.
 - The time that the data stays opens the retention rule. An inherited one has the icon

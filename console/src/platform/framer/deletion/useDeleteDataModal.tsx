@@ -61,6 +61,8 @@ export interface DeleteDataModalParams {
    * takes the samples that arrive while the dialog is open.
    */
   refresh?: SavedData.Pause;
+  /** Runs once the data is gone, which is after the dialog closes. */
+  onDeleted?: () => void;
 }
 
 const STORED: PChannel.ListQuery = { where: { virtual: false } };
@@ -90,6 +92,7 @@ const startingTime = ({ range, timeRange }: DeleteDataModalParams): Time =>
 const DeleteData = ({
   close,
   refresh = pauseAfter,
+  onDeleted,
   ...params
 }: Modals.ContentProps<DeleteDataModalParams, void>): ReactElement => {
   const client = Synnax.use();
@@ -154,6 +157,7 @@ const DeleteData = ({
         const description = AuthError.matches(e) ? undefined : PARTIAL;
         return handleError(e, { ...failed, description });
       }
+      onDeleted?.();
       addStatus({
         variant: "success",
         name,

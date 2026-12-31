@@ -15,7 +15,14 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Synnax } from "@synnaxlabs/pluto";
 import { dimensions, type Size, type TimeRange } from "@synnaxlabs/x";
-import { type MouseEvent, type PointerEvent, type ReactElement, useState } from "react";
+import {
+  type Dispatch,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactElement,
+  type SetStateAction,
+  useState,
+} from "react";
 
 import { labelDays, labelPicked } from "@/feature/channel/saved/labels";
 import type { Action } from "@/feature/channel/saved/useActions";
@@ -61,7 +68,7 @@ export interface HistoryProps {
   live: boolean;
   /** The time of the bars that the user picked. */
   picked?: SavedData.View;
-  onPick: (picked?: SavedData.View) => void;
+  onPick: Dispatch<SetStateAction<SavedData.View | undefined>>;
   /** What the menu of the picked bars offers. */
   actions: Action[];
 }
@@ -96,7 +103,13 @@ export const History = ({
     client == null || size.width === 0
       ? null
       : `${ch.key} ${total.valueOf()} ${view.start} ${view.end} ${size.width}`,
-    async () => await SavedData.loadBars(client!, [ch.key], view, size.width, []),
+    async () => {
+      const next = await SavedData.loadBars(client!, [ch.key], view, size.width, []);
+      const full = next.bars.filter(({ size }) => size > 0);
+      // A pick goes with its data, which a retention rule or another user can delete.
+      onPick((prev) => (full.some((bar) => isTouched(bar, prev)) ? prev : undefined));
+      return next;
+    },
   );
   const bars = last?.bars ?? NO_BARS;
   const layout: SavedData.Layout = {
