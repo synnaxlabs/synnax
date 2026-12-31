@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { Breadcrumb as Base } from "@synnaxlabs/lyra/breadcrumb";
+import { Text } from "@synnaxlabs/site-common/text";
 import type { ReactNode } from "react";
 
-import { Text } from "@/components/text";
 import { labelOf } from "@/pages/_nav";
 
 export interface BreadcrumbProps {
@@ -51,16 +51,18 @@ export const Breadcrumb = ({ url, title }: BreadcrumbProps) => {
   const path = url.slice(1);
   const lastIndex = path.split("/").length - 1;
   return (
-    <Base.Breadcrumb level="small" highlightVariant="last">
-      {Base.mapURLSegments(path, ({ href, index }) => (
-        <Base.Segment href={`/${href}`} key={index}>
-          {code != null && index === lastIndex ? (
-            <code>{code}</code>
-          ) : (
-            segmentName(`/${href}`, index === lastIndex ? title : undefined)
-          )}
-        </Base.Segment>
-      ))}
-    </Base.Breadcrumb>
+    <div className="docs-breadcrumb">
+      <Base.Breadcrumb level="small" highlightVariant="last">
+        {Base.mapURLSegments(path, ({ href, index }) => (
+          <Base.Segment href={`/${href}`} key={index}>
+            {code != null && index === lastIndex ? (
+              <code>{code}</code>
+            ) : (
+              segmentName(`/${href}`, index === lastIndex ? title : undefined)
+            )}
+          </Base.Segment>
+        ))}
+      </Base.Breadcrumb>
+    </div>
   );
 };
