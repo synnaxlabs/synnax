@@ -212,11 +212,11 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 		)
 		left := heapLeft(func() {
 			l = index.NewLookup[*scope, int, string](retained)
-			_, lfinish := l.Populate()
-			lfinish(nil)
+			_, finishLookup := l.Populate()
+			finishLookup(nil)
 			m = index.NewMulti[*scope, int, string](retained)
-			_, mfinish := m.Populate()
-			mfinish(nil)
+			_, finishMulti := m.Populate()
+			finishMulti(nil)
 		}, func() {
 			txn := &scope{}
 			for i := range bigTx {
