@@ -63,6 +63,18 @@ const ZERO_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
   autoClosingQuotes: "always",
 };
 
+const PLAIN_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
+  lineNumbers: "off",
+  lineNumbersMinChars: 0,
+  lineDecorationsWidth: 0,
+  glyphMargin: false,
+  folding: false,
+  occurrencesHighlight: "off",
+  overviewRulerLanes: 0,
+  overviewRulerBorder: false,
+  hideCursorInOverviewRuler: true,
+};
+
 // applyMinimalEdit reflects next into the model as the single contiguous edit that
 // turns its current value into it, so the local cursor and selection survive a
 // programmatic set.
@@ -126,6 +138,9 @@ interface UseProps {
    */
   stored?: boolean;
   scrollBeyondLastLine?: boolean;
+  /** plain leaves out the line numbers, the fold controls, and the ruler, so a short
+   * text sits as it does in a code preview. Read when the editor is created. */
+  plain?: boolean;
   openContextMenu?: Menu.ContextMenuProps["open"];
   extensions?: EditorExtension[];
   /** placeholder is ghost text shown on the first line while the document is empty. It
@@ -484,6 +499,7 @@ const use = ({
   resource,
   stored = false,
   scrollBeyondLastLine = false,
+  plain = false,
   openContextMenu,
   extensions,
   placeholder,
@@ -493,6 +509,7 @@ const use = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const autoFocusRef = useSyncedRef(autoFocus);
+  const plainRef = useSyncedRef(plain);
   const placeholderRef = useSyncedRef(placeholder);
   const openContextMenuRef = useSyncedRef(openContextMenu);
   const onValueChangeRef = useSyncedRef(onValueChange);
@@ -534,6 +551,7 @@ const use = ({
       language: customURI != null ? undefined : language,
       theme,
       ...ZERO_OPTIONS,
+      ...(plainRef.current ? PLAIN_OPTIONS : {}),
       scrollBeyondLastLine,
     });
     editorRef.current = editor;
@@ -626,6 +644,7 @@ const EditorInternal = ({
   resource,
   stored,
   scrollBeyondLastLine,
+  plain,
   extensions,
   placeholder,
   autoFocus,
@@ -645,6 +664,7 @@ const EditorInternal = ({
     resource,
     stored,
     scrollBeyondLastLine,
+    plain,
     openContextMenu: menuProps.open,
     extensions,
     placeholder,
@@ -740,6 +760,7 @@ const EditorInternal = ({
       className={CSS.cls(
         className,
         CSS.B("editor"),
+        plain && CSS.BM("editor", "plain"),
         status != null && CSS.BM("editor", status),
       )}
     >

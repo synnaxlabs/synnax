@@ -25,7 +25,7 @@ import { Retention } from "@/platform/retention";
 import { Tree } from "@/platform/tree";
 
 /** An item of the channel menu that a surface can replace with its own. */
-export type MenuItemKey = "open" | "openCalculated" | "plot";
+export type MenuItemKey = "open" | "plot";
 
 export interface ContextMenuProps {
   /** The keys of the channels the menu acts on. */
@@ -65,7 +65,6 @@ export const ContextMenu = ({
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
   const { rename } = Tree.useMenuCommands();
-  const openCalculated = Channel.useCalculatedModal();
   const openInProject = Panel.useOpenInProject();
   const canOpenTab = Panel.useCanOpenTab() === true;
   const openDelete = Impact.useDialog();
@@ -102,17 +101,6 @@ export const ContextMenu = ({
       <Menu.Divider />
       {canUpdate && (
         <>
-          {single != null &&
-            channel.isCalculationReadable(single.payload) &&
-            !replacedItems.includes("openCalculated") && (
-              <Menu.Item
-                itemKey="openCalculated"
-                onClick={() => openCalculated({ channelKey: single.key })}
-              >
-                <Icon.Edit />
-                Edit calculation
-              </Menu.Item>
-            )}
           {single != null && onRename != null && !single.builtin && (
             <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
           )}

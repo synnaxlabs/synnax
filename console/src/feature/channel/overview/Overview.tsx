@@ -16,10 +16,11 @@ import { Access, Channel, Panel as PlutoPanel, Value } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Open } from "@/feature/channel/open";
+import { CalculationSection } from "@/feature/channel/overview/Calculation";
 import { ContextMenu } from "@/feature/channel/overview/ContextMenu";
 import { Details } from "@/feature/channel/overview/Details";
 import { Header } from "@/feature/channel/overview/Header";
-import { CalculationSection, Records } from "@/feature/channel/overview/Source";
+import { Records } from "@/feature/channel/overview/Source";
 import { split } from "@/feature/channel/sources";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
