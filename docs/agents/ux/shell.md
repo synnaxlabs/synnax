@@ -183,9 +183,9 @@
   "Open settings". A person chooses them one command at a time, from what people type,
   and never by a rule that gives each verb its synonyms. A match on the name comes
   first, then a match on another word, then a guess, such as a typo or only a part of
-  the term. A match that needs another word shows that word right after the name, in
-  small, muted text. Another word MAY be one that `words.md` keeps out of the UI, such
-  as "rack" for "Create Driver", since it shows only to a person who types it.
+  the term. The list never shows another word, so it MAY be one that `words.md` keeps
+  out of the UI, such as "rack" for "Create Driver". Rejected: the matched word after
+  the name, since it reads as a part of the command.
 - The pane beside the list shows the highlighted result: its name and type, the facts
   that describe it, then its actions at the foot.
 - A channel that opens in a plot shows its reading first, edge to edge under the name:
@@ -237,7 +237,7 @@
   columns.
 - The search field and "Edit shortcuts" share a line of their own under the title, since
   the dialog can be too narrow for one line with the title. The field is the standard
-  outlined one, in Settings too.
+  outlined one, in Settings too, and the button that searches by keys joins its end.
 - A search fades what does not match and moves nothing, so a person learns where each
   key is. In a short window, it scrolls to the first match. It matches the start of each
   word, so "cut" finds Cut and not every name with "shortcuts".
