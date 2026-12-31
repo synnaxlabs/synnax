@@ -286,8 +286,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			key = ch.Key()
 		})
 		// run runs a streamer of key until its open ack. It returns the channel with
-		// the
-		// error of the run.
+		// the error of the run.
 		run := func(ctx context.Context, cfg streamer.Config) (
 			confluence.Inlet[streamer.Request],
 			confluence.Outlet[streamer.Response],

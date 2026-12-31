@@ -171,8 +171,7 @@ var _ = Describe("Relay", func() {
 		}
 
 		// runStreamer runs a streamer of the free channel until its open ack. It
-		// returns
-		// the channel with the error of the run.
+		// returns the channel with the error of the run.
 		runStreamer := func(ctx context.Context, r *relay.Relay) (
 			confluence.Inlet[relay.Request],
 			confluence.Outlet[relay.Response],
