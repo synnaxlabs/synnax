@@ -10,7 +10,6 @@
  */
 
 .console-certificate__code {
-    font-family: var(--pluto-code-font-family);
     letter-spacing: 0.05em;
     -webkit-user-select: text;
     user-select: text;
