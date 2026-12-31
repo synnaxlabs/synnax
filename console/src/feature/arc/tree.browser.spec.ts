@@ -17,7 +17,7 @@ import { userEvent } from "vitest/browser";
 
 import { Arc } from "@/feature/arc";
 import { ProbeMosaic, probeText } from "@/feature/panel/testutil";
-import { retrieveRootDirectoryID } from "@/platform/arc/testutil";
+import { retrieveRootFolderID } from "@/platform/arc/testutil";
 import { findButton } from "@/platform/modals/testutil";
 import {
   expandTreeRow,
@@ -37,32 +37,32 @@ import {
 
 const client = createTestClient();
 
-const createArcInDirectory = async () => {
-  const arcsID = await retrieveRootDirectoryID(client);
-  const dir = await client.arcs.directories.create({
+const createArcInFolder = async () => {
+  const arcsID = await retrieveRootFolderID(client);
+  const folder = await client.arcs.folders.create({
     parent: arcsID.key,
-    name: uniqueName("dir"),
+    name: uniqueName("folder"),
   });
-  const root = clientArc.directory.resourceID(dir.key);
+  const root = clientArc.folder.resourceID(folder.key);
   const arc = await client.arcs.create({
     name: uniqueName("arc"),
     type: "automation",
     source: { mode: "text" },
   });
-  await client.arcs.directories.move(root, clientArc.resourceID(arc.key));
+  await client.arcs.folders.move(root, clientArc.resourceID(arc.key));
   return { arc, root };
 };
 
 describe("arc/tree", () => {
   describe("icon", () => {
     it("should draw the icon of the Arc's type", async () => {
-      const { arc, root } = await createArcInDirectory();
+      const { arc, root } = await createArcInFolder();
       const mod = await client.arcs.create({
         name: uniqueName("mod"),
         type: "module",
         source: { mode: "text" },
       });
-      await client.arcs.directories.move(root, clientArc.resourceID(mod.key));
+      await client.arcs.folders.move(root, clientArc.resourceID(mod.key));
       await renderLiveTree({ client, root, items: Arc.TREE_ITEMS });
       const iconOf = async (name: string, icon: string) =>
         (await findTreeRow(name)).querySelector(`.lyra-icon--${icon}`);
@@ -73,13 +73,13 @@ describe("arc/tree", () => {
 
   describe("drag preview", () => {
     it("should picture the Arc with the icon of its type", async () => {
-      const { root } = await createArcInDirectory();
+      const { root } = await createArcInFolder();
       const mod = await client.arcs.create({
         name: uniqueName("mod"),
         type: "module",
         source: { mode: "text" },
       });
-      await client.arcs.directories.move(root, clientArc.resourceID(mod.key));
+      await client.arcs.folders.move(root, clientArc.resourceID(mod.key));
       await renderLiveTree({ client, root, items: Arc.TREE_ITEMS });
       const row = await findTreeRow(mod.name);
       await waitFor(() =>
@@ -92,8 +92,8 @@ describe("arc/tree", () => {
     });
 
     it("should picture a folder with its type name", async () => {
-      const { root } = await createArcInDirectory();
-      const sub = await client.arcs.directories.create({
+      const { root } = await createArcInFolder();
+      const sub = await client.arcs.folders.create({
         parent: root.key,
         name: uniqueName("sub"),
       });
@@ -108,7 +108,7 @@ describe("arc/tree", () => {
 
   describe("onSelect", () => {
     it("should open the Arc as a tab when the row is double-clicked", async () => {
-      const { arc, root } = await createArcInDirectory();
+      const { arc, root } = await createArcInFolder();
       const { store } = await renderLiveTree({
         client,
         root,
@@ -121,7 +121,7 @@ describe("arc/tree", () => {
     });
 
     it("should open the Arc as a tab when the row is dropped on the layout", async () => {
-      const { arc, root } = await createArcInDirectory();
+      const { arc, root } = await createArcInFolder();
       const { store } = await renderLiveTree({
         client,
         root,
@@ -143,9 +143,9 @@ describe("arc/tree", () => {
   });
 
   describe("drop", () => {
-    it("moves an Arc into a directory when dropped onto it", async () => {
-      const { arc, root } = await createArcInDirectory();
-      const sub = await client.arcs.directories.create({
+    it("moves an Arc into a folder when dropped onto it", async () => {
+      const { arc, root } = await createArcInFolder();
+      const sub = await client.arcs.folders.create({
         parent: root.key,
         name: uniqueName("sub"),
       });
@@ -157,27 +157,27 @@ describe("arc/tree", () => {
       fireEvent.drop(getTreeRow(sub.name), { dataTransfer: new DataTransfer() });
       await waitFor(async () => {
         const res = await client.arcs.retrieve({ key: arc.key });
-        expect(res.directory).toBe(sub.key);
+        expect(res.folder).toBe(sub.key);
       });
     });
   });
 
   describe("drop below the rows", () => {
-    it("moves an Arc in a directory to the root directory", async () => {
-      const { arc, root } = await createArcInDirectory();
-      const sub = await client.arcs.directories.create({
+    it("moves an Arc in a folder to the root folder", async () => {
+      const { arc, root } = await createArcInFolder();
+      const sub = await client.arcs.folders.create({
         parent: root.key,
         name: uniqueName("sub"),
       });
-      await client.arcs.directories.move(
-        clientArc.directory.resourceID(sub.key),
+      await client.arcs.folders.move(
+        clientArc.folder.resourceID(sub.key),
         clientArc.resourceID(arc.key),
       );
       await renderLiveTree({
         client,
         root,
         items: Arc.TREE_ITEMS,
-        rootItems: { arc_directory: Arc.TREE_ITEMS.arc_directory },
+        rootItems: { arc_folder: Arc.TREE_ITEMS.arc_folder },
       });
       await findTreeRow(sub.name);
       expandTreeRow(sub.name);
@@ -185,21 +185,21 @@ describe("arc/tree", () => {
       dragOnto(getTreeRow(arc.name), await findTreeRootDrop());
       await waitFor(async () => {
         const res = await client.arcs.retrieve({ key: arc.key });
-        expect(res.directory).toBe(root.key);
+        expect(res.folder).toBe(root.key);
       });
     });
   });
 
   describe("context menu", () => {
     it("should offer Reload Console", async () => {
-      const { arc, root } = await createArcInDirectory();
+      const { arc, root } = await createArcInFolder();
       await renderLiveTree({ client, root, items: Arc.TREE_ITEMS });
       await openTreeRowContextMenu(arc.name);
       expect(await screen.findByText("Reload Console")).toBeTruthy();
     });
 
     it("opens the Arc as a tab from Edit", async () => {
-      const { arc, root } = await createArcInDirectory();
+      const { arc, root } = await createArcInFolder();
       const { store } = await renderLiveTree({
         client,
         root,
@@ -213,13 +213,13 @@ describe("arc/tree", () => {
     });
 
     it("offers only the shared actions when several Arcs are selected", async () => {
-      const { arc, root } = await createArcInDirectory();
+      const { arc, root } = await createArcInFolder();
       const other = await client.arcs.create({
         name: uniqueName("mod"),
         type: "module",
         source: { mode: "text" },
       });
-      await client.arcs.directories.move(root, clientArc.resourceID(other.key));
+      await client.arcs.folders.move(root, clientArc.resourceID(other.key));
       await renderLiveTree({ client, root, items: Arc.TREE_ITEMS });
       fireEvent.click(await findTreeRow(arc.name));
       fireEvent.click(getTreeRow(other.name), { ctrlKey: true });
@@ -231,7 +231,7 @@ describe("arc/tree", () => {
     });
 
     it("renames the Arc in place without a confirmation prompt", async () => {
-      const { arc, root } = await createArcInDirectory();
+      const { arc, root } = await createArcInFolder();
       await renderLiveTree({ client, root, items: Arc.TREE_ITEMS });
       await openTreeRowContextMenu(arc.name);
       fireEvent.click(await screen.findByText("Rename"));
@@ -244,9 +244,9 @@ describe("arc/tree", () => {
       expect(screen.queryByText(/Are you sure you want to rename/)).toBeNull();
     });
 
-    it("deletes a directory after confirmation", async () => {
-      const { root } = await createArcInDirectory();
-      const sub = await client.arcs.directories.create({
+    it("deletes a folder after confirmation", async () => {
+      const { root } = await createArcInFolder();
+      const sub = await client.arcs.folders.create({
         parent: root.key,
         name: uniqueName("sub"),
       });
@@ -256,8 +256,8 @@ describe("arc/tree", () => {
       await screen.findByText(`Are you sure you want to delete ${sub.name}?`);
       fireEvent.click(findButton("Delete"));
       await waitFor(async () => {
-        await expect(client.arcs.directories.retrieve([sub.key])).rejects.toSatisfy(
-          (e) => NotFoundError.matches(e),
+        await expect(client.arcs.folders.retrieve([sub.key])).rejects.toSatisfy((e) =>
+          NotFoundError.matches(e),
         );
       });
     });

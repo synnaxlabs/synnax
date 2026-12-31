@@ -42,7 +42,7 @@ export interface MockUpdaterParams {
    * serves none. An older release reaches the Console only over a secure connection.
    */
   served?: string | null;
-  /** True when the served release has no ML-DSA signature. */
+  /** True when the served release lacks a signature. */
   unsigned?: boolean;
   /** The newest release on the docs site, or null when none is newer. */
   latest?: string | null;
@@ -72,7 +72,7 @@ export const mockUpdater = ({
     currentVersion: version,
     version: next,
     downgrade: semver.newer(version, next),
-    mlDsaSigned: !unsigned,
+    signed: !unsigned,
     rawJson: {},
   });
   const ipc: IPC = vi.fn(async (cmd: string, args?: unknown) => {

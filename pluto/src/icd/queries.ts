@@ -52,6 +52,8 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
 
 export const useName = createSelector(({ name }) => name);
 
+export const useProject = createSelector(({ project }) => project);
+
 export type ListQuery = icd.RetrieveMultipleParams;
 
 /** Every ICD that the query matches, kept live. */

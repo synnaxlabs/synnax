@@ -78,7 +78,7 @@ var _ = Describe("Migration", func() {
 			case automation.Key:
 				Expect(a.Variant).To(BeAssignableToTypeOf(v5.AutomationArc{}))
 				Expect(b.Name).To(Equal("automation"))
-				Expect(b.Directory).To(Equal(&dir))
+				Expect(b.Folder).To(Equal(&dir))
 				Expect(raw).To(Equal("a -> b"))
 			case module.Key:
 				Expect(a.Variant).To(BeAssignableToTypeOf(v5.ModuleArc{}))

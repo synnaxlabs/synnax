@@ -10,8 +10,7 @@
 import type { status } from "@synnaxlabs/client";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { page, server } from "vitest/browser";
+import { describe, expect, it, vi } from "vitest";
 
 import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
@@ -22,6 +21,7 @@ import {
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import type { Rack } from "@/platform/rack";
+import { resizePage } from "@/testutil";
 
 interface FooterParams {
   variant: status.Variant;
@@ -79,8 +79,8 @@ describe("ConnectFooter", () => {
     await renderModalOpener(useOpen, [
       { variant: "error", message: "Cannot reach `opc.tcp://host:4840`." },
     ]);
-    const code = await screen.findByText("opc.tcp://host:4840");
-    expect(code.tagName).toBe("CODE");
+    const code = await screen.findByRole("code");
+    expect(code.textContent).toBe("opc.tcp://host:4840");
   });
 
   it("should start the blocked reason and its description on the content edge of the body", async () => {
@@ -88,9 +88,7 @@ describe("ConnectFooter", () => {
       message: "No running Driver has OPC UA enabled",
       description: "Start a Driver.",
     };
-    const { width, height } = server.config.browser.viewport;
-    onTestFinished(async () => await page.viewport(width, height));
-    await page.viewport(1200, 800);
+    await resizePage(1200, 800);
     await renderModalOpener(useOpen, [{ variant: "success", reason }]);
     const message = await screen.findByText(reason.message);
     const description = screen.getByText(reason.description);
