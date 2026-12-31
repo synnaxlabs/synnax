@@ -108,7 +108,7 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 		](ctx)
 		done := make(chan error, 1)
 		go func() { done <- apiLayer.Framer.Write(AuthedCtx(ctx, root), server) }()
-		Expect(client.Send(apiframer.WriterRequest{Config: cfg})).To(Succeed())
+		Expect(client.Send(ctx, apiframer.WriterRequest{Config: cfg})).To(Succeed())
 		return client, done
 	}
 
@@ -168,20 +168,20 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			Start:          telem.SecondTS,
 			Mode:           framer.WriterModePersistOnly,
 		})
-		opened := MustSucceed(client.Receive())
+		opened := MustSucceed(client.Receive(ctx))
 		Expect(opened.Command).To(Equal(framer.WriterCommandOpen))
 		Expect(opened.Clocks).To(HaveLen(1))
-		Expect(client.Send(apiframer.WriterRequest{
+		Expect(client.Send(ctx, apiframer.WriterRequest{
 			Command: framer.WriterCommandWrite,
 			Frame: frame.NewMulti(slices.Concat(opened.Clocks, held), []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 11),
 				telem.NewSeriesV[float32](1, 2),
 			}),
 		})).To(Succeed())
-		Expect(client.Send(apiframer.WriterRequest{
+		Expect(client.Send(ctx, apiframer.WriterRequest{
 			Command: framer.WriterCommandCommit,
 		})).To(Succeed())
-		res := MustSucceed(client.Receive())
+		res := MustSucceed(client.Receive(ctx))
 		AddReportEntry("write refusal", res.Err.Data)
 		Expect(api.NewErrorCodec().Decode(res.Err)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),

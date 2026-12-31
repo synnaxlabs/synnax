@@ -227,15 +227,20 @@ type ServerStream[RQ, RS freighter.Payload] struct {
 }
 
 // Send implements the freighter.ServerStream interface.
-func (ss *ServerStream[RQ, RS]) Send(res RS) error {
+func (ss *ServerStream[RQ, RS]) Send(ctx context.Context, res RS) error {
 	if ss.sendErr != nil {
 		return ss.sendErr
 	}
 	// A free buffer slot would otherwise win the race against an earlier cancel.
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if ss.ctx.Err() != nil {
 		return ss.ctx.Err()
 	}
 	select {
+	case <-ctx.Done():
+		return ctx.Err()
 	case <-ss.ctx.Done():
 		return ss.ctx.Err()
 	case <-ss.serverClosed:
@@ -246,15 +251,20 @@ func (ss *ServerStream[RQ, RS]) Send(res RS) error {
 }
 
 // Receive implements the freighter.ServerStream interface.
-func (ss *ServerStream[RQ, RS]) Receive() (zero RQ, _ error) {
+func (ss *ServerStream[RQ, RS]) Receive(ctx context.Context) (zero RQ, _ error) {
 	if ss.receiveErr != nil {
 		return zero, ss.receiveErr
 	}
 	// A buffered request would otherwise win the race against an earlier cancel.
+	if ctx.Err() != nil {
+		return zero, ctx.Err()
+	}
 	if ss.ctx.Err() != nil {
 		return zero, ss.ctx.Err()
 	}
 	select {
+	case <-ctx.Done():
+		return zero, ctx.Err()
 	case <-ss.ctx.Done():
 		return zero, ss.ctx.Err()
 	case <-ss.serverClosed:
@@ -301,7 +311,7 @@ type ClientStream[RQ, RS freighter.Payload] struct {
 }
 
 // Send implements the freighter.ClientStream interface.
-func (cs *ClientStream[RQ, RS]) Send(req RQ) error {
+func (cs *ClientStream[RQ, RS]) Send(ctx context.Context, req RQ) error {
 	if cs.sendErr != nil {
 		return cs.sendErr
 	}
@@ -309,10 +319,15 @@ func (cs *ClientStream[RQ, RS]) Send(req RQ) error {
 		return io.EOF
 	}
 	// A free buffer slot would otherwise win the race against an earlier cancel.
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if cs.ctx.Err() != nil {
 		return cs.ctx.Err()
 	}
 	select {
+	case <-ctx.Done():
+		return ctx.Err()
 	case <-cs.ctx.Done():
 		return cs.ctx.Err()
 	case <-cs.clientClosed:
@@ -327,15 +342,20 @@ func (cs *ClientStream[RQ, RS]) Send(req RQ) error {
 }
 
 // Receive implements the freighter.ClientStream interface.
-func (cs *ClientStream[RQ, RS]) Receive() (zero RS, _ error) {
+func (cs *ClientStream[RQ, RS]) Receive(ctx context.Context) (zero RS, _ error) {
 	if cs.receiveErr != nil {
 		return zero, cs.receiveErr
 	}
 	// A buffered response would otherwise win the race against an earlier cancel.
+	if ctx.Err() != nil {
+		return zero, ctx.Err()
+	}
 	if cs.ctx.Err() != nil {
 		return zero, cs.ctx.Err()
 	}
 	select {
+	case <-ctx.Done():
+		return zero, ctx.Err()
 	case <-cs.ctx.Done():
 		return zero, cs.ctx.Err()
 	case msg := <-cs.responses:

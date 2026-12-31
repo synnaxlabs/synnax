@@ -136,18 +136,18 @@ var _ = Describe("Stream", Ordered, func() {
 				"/",
 			)
 			ownServer.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				srv freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
 				for {
-					req, err := srv.Receive()
+					req, err := srv.Receive(ctx)
 					if errors.Is(err, io.EOF) {
 						return nil
 					}
 					if err != nil {
 						return err
 					}
-					if err = srv.Send(testutil.Response{ID: req.ID}); err != nil {
+					if err = srv.Send(ctx, testutil.Response{ID: req.ID}); err != nil {
 						return err
 					}
 				}
@@ -160,15 +160,15 @@ var _ = Describe("Stream", Ordered, func() {
 				defer GinkgoRecover()
 				defer close(sent)
 				for i := range n {
-					Expect(stream.Send(testutil.Request{ID: i})).To(Succeed())
+					Expect(stream.Send(ctx, testutil.Request{ID: i})).To(Succeed())
 				}
 			}()
 			for i := range n {
-				Expect(MustSucceed(stream.Receive()).ID).To(Equal(i))
+				Expect(MustSucceed(stream.Receive(ctx)).ID).To(Equal(i))
 			}
 			Eventually(sent).Should(BeClosed())
 			Expect(stream.CloseSend()).To(Succeed())
-			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
 		})
 	})
 
@@ -189,8 +189,8 @@ var _ = Describe("Stream", Ordered, func() {
 			})
 			ownAddr := serveRouter(router)
 			stream := MustSucceed(client.Stream(ctx, ownAddr))
-			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
-			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
+			Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
 		})
 	})
 
@@ -205,12 +205,12 @@ var _ = Describe("Stream", Ordered, func() {
 			)
 			errs := make(chan error, 2)
 			ownServer.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
-				_, err := stream.Receive()
+				_, err := stream.Receive(ctx)
 				errs <- err
-				_, err = stream.Receive()
+				_, err = stream.Receive(ctx)
 				errs <- err
 				return nil
 			})
@@ -219,7 +219,7 @@ var _ = Describe("Stream", Ordered, func() {
 			Expect(stream.CloseSend()).To(Succeed())
 			Eventually(errs).Should(Receive(MatchError(io.EOF)))
 			Eventually(errs).Should(Receive(MatchError(io.EOF)))
-			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
 		})
 	})
 
@@ -237,13 +237,13 @@ var _ = Describe("Stream", Ordered, func() {
 			)
 			received := make(chan error, 1)
 			ownServer.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
 				started := make(chan struct{})
 				go func() {
 					close(started)
-					_, err := stream.Receive()
+					_, err := stream.Receive(ctx)
 					received <- err
 				}()
 				<-started
@@ -258,7 +258,7 @@ var _ = Describe("Stream", Ordered, func() {
 				router.ServeHTTP(w, r)
 			}), true)
 			stream := MustSucceed(client.Stream(ctx, ownAddr))
-			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
 			Eventually(received).Should(Receive())
 			Eventually(served).Should(Receive(BeNil()))
 		})
@@ -274,20 +274,20 @@ var _ = Describe("Stream", Ordered, func() {
 				"/",
 			)
 			ownServer.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
-				req, err := stream.Receive()
+				req, err := stream.Receive(ctx)
 				if err != nil {
 					return err
 				}
-				return stream.Send(testutil.Response(req))
+				return stream.Send(ctx, testutil.Response(req))
 			})
 			ownAddr := serveRouter(router)
 			stream := MustSucceed((&plainStreamClient{}).Stream(ctx, ownAddr))
-			Expect(stream.Send(testutil.Request{ID: 3})).To(Succeed())
-			Expect(MustSucceed(stream.Receive()).ID).To(Equal(3))
-			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Expect(stream.Send(ctx, testutil.Request{ID: 3})).To(Succeed())
+			Expect(MustSucceed(stream.Receive(ctx)).ID).To(Equal(3))
+			Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
 		})
 	})
 
@@ -305,16 +305,18 @@ var _ = Describe("Stream", Ordered, func() {
 			)
 			received := make(chan error, 1)
 			ownServer.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
-				_, err := stream.Receive()
+				_, err := stream.Receive(ctx)
 				received <- err
 				return err
 			})
 			ownAddr := serveRouter(router)
 			stream := MustSucceed(client.Stream(ctx, ownAddr))
-			Expect(stream.Send(testutil.Request{Message: strings.Repeat("a", 128)})).
+			Expect(
+				stream.Send(ctx, testutil.Request{Message: strings.Repeat("a", 128)}),
+			).
 				To(Succeed())
 			Eventually(received).Should(Receive(MatchError(freighter.ErrStreamClosed)))
 			Expect(stream.CloseSend()).To(Succeed())
@@ -420,10 +422,10 @@ var _ = Describe("Stream", Ordered, func() {
 					),
 				)
 				ownServer.BindHandler(func(
-					_ context.Context,
+					ctx context.Context,
 					stream freighter.ServerStream[testutil.Request, testutil.Response],
 				) error {
-					_, err := stream.Receive()
+					_, err := stream.Receive(ctx)
 					return err
 				})
 				ownAddr := serveRouter(router)
@@ -463,10 +465,10 @@ var _ = Describe("Stream", Ordered, func() {
 				return next(ctx)
 			}))
 			ownServer.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
-				_, err := stream.Receive()
+				_, err := stream.Receive(ctx)
 				return err
 			})
 			ownAddr = serveRouter(router)
@@ -539,10 +541,10 @@ var _ = Describe("Stream", func() {
 				"/",
 			)
 			ownServer.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
-				_, err := stream.Receive()
+				_, err := stream.Receive(ctx)
 				return err
 			})
 			ownAddr = serveRouter(router)
@@ -659,7 +661,7 @@ var _ = Describe("Stream", func() {
 			)
 			received := make(chan error, 1)
 			ownServer.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
 				// Fills the socket of a peer that never reads, until a send passes the
@@ -667,12 +669,12 @@ var _ = Describe("Stream", func() {
 				go func() {
 					msg := testutil.Response{Message: strings.Repeat("a", 1<<20)}
 					for {
-						if err := stream.Send(msg); err != nil {
+						if err := stream.Send(ctx, msg); err != nil {
 							return
 						}
 					}
 				}()
-				_, err := stream.Receive()
+				_, err := stream.Receive(ctx)
 				received <- err
 				return err
 			})
@@ -731,15 +733,15 @@ var _ = Describe("Stream", func() {
 		) address.Address {
 			GinkgoHelper()
 			return serveHandler(cfg, func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
 				for _, msg := range msgs {
-					if err := stream.Send(msg); err != nil {
+					if err := stream.Send(ctx, msg); err != nil {
 						return err
 					}
 				}
-				_, err := stream.Receive()
+				_, err := stream.Receive(ctx)
 				return err
 			})
 		}
@@ -878,15 +880,15 @@ var _ = Describe("Stream", func() {
 				StreamPartSize:      size,
 				StreamWriteDeadline: deadline,
 			}, func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
 				start := time.Now()
-				if err := stream.Send(huge); err != nil {
+				if err := stream.Send(ctx, huge); err != nil {
 					return err
 				}
 				sent <- time.Since(start)
-				_, err := stream.Receive()
+				_, err := stream.Receive(ctx)
 				return err
 			})
 			conn := dial(ctx, addr, keepAlive)
@@ -965,17 +967,17 @@ var _ = Describe("Stream", func() {
 			}))
 			ownServer := router.NewStreamServer[testutil.Request, floatResponse]("/")
 			ownServer.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, floatResponse],
 			) error {
 				// JSON has no NaN, so the codec fails after it writes the message.
-				Expect(stream.Send(floatResponse{
+				Expect(stream.Send(ctx, floatResponse{
 					Message: strings.Repeat("a", 4096),
 					Value:   math.NaN(),
 				})).To(MatchError(ContainSubstring("unsupported value: NaN")))
-				Expect(stream.Send(floatResponse{Message: "ok", Value: 1})).
+				Expect(stream.Send(ctx, floatResponse{Message: "ok", Value: 1})).
 					To(Succeed())
-				_, err := stream.Receive()
+				_, err := stream.Receive(ctx)
 				return err
 			})
 			ownAddr := serveRouter(router)
@@ -1007,11 +1009,11 @@ var _ = Describe("Stream", func() {
 				)
 				serving := make(chan struct{})
 				ownServer.BindHandler(func(
-					_ context.Context,
+					ctx context.Context,
 					stream freighter.ServerStream[testutil.Request, testutil.Response],
 				) error {
 					close(serving)
-					_, err := stream.Receive()
+					_, err := stream.Receive(ctx)
 					return err
 				})
 				stop := StartRun(router.Run)
@@ -1046,10 +1048,10 @@ func receiveOnce(router *fhttp.Router) <-chan error {
 	server := router.NewStreamServer[testutil.Request, testutil.Response]("/")
 	received := make(chan error, 1)
 	server.BindHandler(func(
-		_ context.Context,
+		ctx context.Context,
 		stream freighter.ServerStream[testutil.Request, testutil.Response],
 	) error {
-		_, err := stream.Receive()
+		_, err := stream.Receive(ctx)
 		received <- err
 		return err
 	})

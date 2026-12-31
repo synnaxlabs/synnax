@@ -131,11 +131,11 @@ var _ = Describe("LimitMessages", func() {
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
 				for {
-					req, err := stream.Receive()
+					req, err := stream.Receive(ctx)
 					if err != nil {
 						return err
 					}
-					if err = stream.Send(testutil.Response(req)); err != nil {
+					if err = stream.Send(ctx, testutil.Response(req)); err != nil {
 						return err
 					}
 				}
@@ -145,7 +145,7 @@ var _ = Describe("LimitMessages", func() {
 		stream := MustSucceed(v1.NewTestStreamServiceClient(conn).Exec(ctx))
 		send := func(size int) {
 			GinkgoHelper()
-			Expect(stream.Send(
+			Expect(stream.Send(ctx,
 				&v1.Request{Message: strings.Repeat("a", size-3)},
 			)).To(Succeed())
 		}

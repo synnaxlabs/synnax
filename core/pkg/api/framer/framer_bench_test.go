@@ -171,17 +171,17 @@ func BenchmarkStreamKeyChange(b *testing.B) {
 			](ctx)
 			done := make(chan error, 1)
 			go func() { done <- api.Stream(fCtx, server) }()
-			gomega.Expect(client.Send(apiframer.StreamerRequest{Keys: keys})).
+			gomega.Expect(client.Send(ctx, apiframer.StreamerRequest{Keys: keys})).
 				To(gomega.Succeed())
-			gomega.Expect(xtestutil.MustSucceed(client.Receive()).Frame.Empty()).
+			gomega.Expect(xtestutil.MustSucceed(client.Receive(ctx)).Frame.Empty()).
 				To(gomega.BeTrue())
 			req := apiframer.StreamerRequest{Keys: keys, AckRequested: true}
 			b.ReportAllocs()
 			for b.Loop() {
-				if err := client.Send(req); err != nil {
+				if err := client.Send(ctx, req); err != nil {
 					b.Fatal(err)
 				}
-				res, err := client.Receive()
+				res, err := client.Receive(ctx)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -272,7 +272,7 @@ func benchCalculationChange(
 			b.Fatal(err)
 		}
 		for _, client := range clients {
-			res, err := client.Receive()
+			res, err := client.Receive(ctx)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -319,10 +319,10 @@ func openCalculationStreams(
 		](streamCtx)
 		clients[i] = client
 		go func() { done <- api.Stream(fCtx, server) }()
-		gomega.Expect(client.Send(apiframer.StreamerRequest{
+		gomega.Expect(client.Send(ctx, apiframer.StreamerRequest{
 			Keys: channel.Keys{ch.Key()},
 		})).To(gomega.Succeed())
-		gomega.Expect(xtestutil.MustSucceed(client.Receive()).Frame.Empty()).
+		gomega.Expect(xtestutil.MustSucceed(client.Receive(ctx)).Frame.Empty()).
 			To(gomega.BeTrue())
 	}
 	b.Cleanup(func() {

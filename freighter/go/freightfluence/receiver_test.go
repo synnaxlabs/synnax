@@ -28,12 +28,12 @@ type errReceiver struct {
 	recvErr error
 }
 
-func (e *errReceiver) Receive() (int, error) { return 0, e.recvErr }
+func (e *errReceiver) Receive(context.Context) (int, error) { return 0, e.recvErr }
 
 // sliceReceiver returns its values in order, then io.EOF.
 type sliceReceiver struct{ values []int }
 
-func (s *sliceReceiver) Receive() (int, error) {
+func (s *sliceReceiver) Receive(context.Context) (int, error) {
 	if len(s.values) == 0 {
 		return 0, io.EOF
 	}
@@ -49,7 +49,7 @@ type blockingReceiver struct {
 	release chan struct{}
 }
 
-func (b *blockingReceiver) Receive() (int, error) {
+func (b *blockingReceiver) Receive(context.Context) (int, error) {
 	close(b.entered)
 	<-b.release
 	return 0, io.EOF
@@ -80,10 +80,10 @@ var _ = Describe("Receiver", func() {
 				},
 			)
 			stream := MustSucceed(client.Stream(ctx, "localhost:0"))
-			Expect(stream.Send(1)).To(Succeed())
+			Expect(stream.Send(ctx, 1)).To(Succeed())
 			Expect(stream.CloseSend()).To(Succeed())
 			By("Closing the network pipe on return")
-			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
 			Expect(receivedValues).To(Equal([]int{1}))
 			By("Closing the receive server on exit")
 			Eventually(receiverStream.Outlet()).Should(BeClosed())
@@ -103,11 +103,11 @@ var _ = Describe("Receiver", func() {
 			)
 			cancelCtx, cancel := context.WithCancel(ctx)
 			stream := MustSucceed(client.Stream(cancelCtx, "localhost:0"))
-			Expect(stream.Send(1)).To(Succeed())
+			Expect(stream.Send(ctx, 1)).To(Succeed())
 			By("Closing the network pipe")
 			Eventually(receiverStream.Outlet()).Should(Receive(Equal(1)))
 			cancel()
-			Expect(stream.Receive()).Error().To(MatchError(context.Canceled))
+			Expect(stream.Receive(ctx)).Error().To(MatchError(context.Canceled))
 			By("Closing the receive server on exit")
 			Eventually(receiverStream.Outlet()).Should(BeClosed())
 		})
@@ -259,10 +259,10 @@ var _ = Describe("Receiver", func() {
 					},
 				)
 				stream := MustSucceed(client.Stream(ctx, "localhost:0"))
-				Expect(stream.Send(1)).To(Succeed())
+				Expect(stream.Send(ctx, 1)).To(Succeed())
 				Expect(stream.CloseSend()).To(Succeed())
 				By("Closing the network pipe on return")
-				Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+				Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
 				Expect(receivedValues).To(Equal([]int{2}))
 				By("Closing the receive server on exit")
 				Eventually(receiverStream.Outlet()).Should(BeClosed())

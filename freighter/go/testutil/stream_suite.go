@@ -61,7 +61,7 @@ func exchangeEchoMessages(deps streamDeps) streamSpec {
 				defer ginkgo.GinkgoRecover()
 				defer close(closed)
 				for {
-					req, err := server.Receive()
+					req, err := server.Receive(ctx)
 					if err != nil {
 						ginkgo.By(
 							"Receiving a transport EOF error from the client",
@@ -69,7 +69,7 @@ func exchangeEchoMessages(deps streamDeps) streamSpec {
 						gomega.Expect(err).To(gomega.MatchError(io.EOF))
 						return err
 					}
-					if err := server.Send(
+					if err := server.Send(ctx,
 						Response{ID: req.ID + 1, Message: req.Message},
 					); err != nil {
 						return err
@@ -86,9 +86,9 @@ func exchangeEchoMessages(deps streamDeps) streamSpec {
 
 		ginkgo.By("Exchanging ten echo messages")
 		for i := range 10 {
-			gomega.Expect(stream.Send(Request{ID: i, Message: "Hello"})).
+			gomega.Expect(stream.Send(ctx, Request{ID: i, Message: "Hello"})).
 				To(gomega.Succeed())
-			msg := xtestutil.MustSucceed(stream.Receive())
+			msg := xtestutil.MustSucceed(stream.Receive(ctx))
 			gomega.Expect(msg.ID).To(gomega.Equal(i + 1))
 			gomega.Expect(msg.Message).To(gomega.Equal("Hello"))
 		}
@@ -99,7 +99,7 @@ func exchangeEchoMessages(deps streamDeps) streamSpec {
 		gomega.Expect(stream.CloseSend()).To(gomega.Succeed())
 
 		ginkgo.By("Receiving a io.EOF error from the server")
-		gomega.Expect(stream.Receive()).
+		gomega.Expect(stream.Receive(ctx)).
 			Error().
 			To(gomega.MatchError(io.EOF))
 		gomega.Eventually(closed).Should(gomega.BeClosed())
@@ -114,20 +114,20 @@ func sendAfterCloseSend(deps streamDeps) streamSpec {
 			func(ctx context.Context, server freighter.ServerStream[Request, Response]) error {
 				defer ginkgo.GinkgoRecover()
 				defer close(serverClosed)
-				gomega.Expect(server.Receive()).
+				gomega.Expect(server.Receive(ctx)).
 					Error().
 					To(gomega.MatchError(io.EOF))
-				gomega.Expect(server.Send(Response{ID: 1, Message: "Hello"})).
+				gomega.Expect(server.Send(ctx, Response{ID: 1, Message: "Hello"})).
 					To(gomega.Succeed())
 				return nil
 			},
 		)
 		stream := xtestutil.MustSucceed(client.Stream(ctx, addr))
 		gomega.Expect(stream.CloseSend()).To(gomega.Succeed())
-		msg := xtestutil.MustSucceed(stream.Receive())
+		msg := xtestutil.MustSucceed(stream.Receive(ctx))
 		gomega.Expect(msg.ID).To(gomega.Equal(1))
 		gomega.Expect(msg.Message).To(gomega.Equal("Hello"))
-		gomega.Expect(stream.Receive()).
+		gomega.Expect(stream.Receive(ctx)).
 			Error().
 			To(gomega.MatchError(io.EOF))
 		gomega.Eventually(serverClosed).Should(gomega.BeClosed())
@@ -143,12 +143,12 @@ func exchangeBeyondWriteDeadline(deps streamDeps) streamSpec {
 				defer ginkgo.GinkgoRecover()
 				defer close(serverClosed)
 				for {
-					req, err := server.Receive()
+					req, err := server.Receive(ctx)
 					if err != nil {
 						return err
 					}
 					time.Sleep(WriteDeadline * 5)
-					if err := server.Send(
+					if err := server.Send(ctx,
 						Response{ID: req.ID + 1, Message: req.Message},
 					); err != nil {
 						return err
@@ -158,15 +158,15 @@ func exchangeBeyondWriteDeadline(deps streamDeps) streamSpec {
 		)
 
 		stream := xtestutil.MustSucceed(client.Stream(ctx, addr))
-		gomega.Expect(stream.Send(Request{ID: 1, Message: "Hello"})).
+		gomega.Expect(stream.Send(ctx, Request{ID: 1, Message: "Hello"})).
 			To(gomega.Succeed())
-		msg := xtestutil.MustSucceed(stream.Receive())
+		msg := xtestutil.MustSucceed(stream.Receive(ctx))
 		gomega.Expect(msg.ID).To(gomega.Equal(2))
 		gomega.Expect(msg.Message).To(gomega.Equal("Hello"))
 		time.Sleep(WriteDeadline * 2)
-		gomega.Expect(stream.Send(Request{ID: 1, Message: "Hello"})).
+		gomega.Expect(stream.Send(ctx, Request{ID: 1, Message: "Hello"})).
 			To(gomega.Succeed())
-		msg = xtestutil.MustSucceed(stream.Receive())
+		msg = xtestutil.MustSucceed(stream.Receive(ctx))
 		gomega.Expect(msg.ID).To(gomega.Equal(2))
 		gomega.Expect(msg.Message).To(gomega.Equal("Hello"))
 		gomega.Expect(stream.CloseSend()).To(gomega.Succeed())
@@ -216,16 +216,16 @@ func openFailedStream(
 		func(ctx context.Context, server freighter.ServerStream[Request, Response]) error {
 			defer ginkgo.GinkgoRecover()
 			defer close(serverClosed)
-			gomega.Expect(server.Receive()).
+			gomega.Expect(server.Receive(ctx)).
 				Error().
 				ToNot(gomega.HaveOccurred())
 			return errors.New("zero is not allowed!")
 		},
 	)
 	stream := xtestutil.MustSucceed(client.Stream(ctx, addr))
-	gomega.Expect(stream.Send(Request{ID: 0, Message: "Hello"})).
+	gomega.Expect(stream.Send(ctx, Request{ID: 0, Message: "Hello"})).
 		To(gomega.Succeed())
-	gomega.Expect(stream.Receive()).
+	gomega.Expect(stream.Receive(ctx)).
 		Error().
 		To(gomega.MatchError(gomega.ContainSubstring("zero is not allowed!")))
 	return stream, serverClosed
@@ -241,7 +241,7 @@ func sendHandlerError(deps streamDeps) streamSpec {
 func sendAfterHandlerError(deps streamDeps) streamSpec {
 	return func(ctx ginkgo.SpecContext) {
 		stream, serverClosed := openFailedStream(ctx, deps)
-		gomega.Expect(stream.Send(Request{ID: 0, Message: "Hello"})).
+		gomega.Expect(stream.Send(ctx, Request{ID: 0, Message: "Hello"})).
 			To(gomega.MatchError(io.EOF))
 		gomega.Eventually(serverClosed).Should(gomega.BeClosed())
 	}
@@ -254,7 +254,7 @@ func propagateCancellation(deps streamDeps) streamSpec {
 		cancelCtx, cancel := context.WithCancel(ctx)
 		stream := xtestutil.MustSucceed(client.Stream(cancelCtx, addr))
 		cancel()
-		gomega.Expect(stream.Receive()).
+		gomega.Expect(stream.Receive(ctx)).
 			Error().
 			To(gomega.MatchError(context.Canceled))
 		gomega.Eventually(serverClosed).Should(gomega.BeClosed())
@@ -269,10 +269,10 @@ func bindReceiveError(
 ) <-chan struct{} {
 	closed := make(chan struct{})
 	server.BindHandler(
-		func(_ context.Context, server freighter.ServerStream[Request, Response]) error {
+		func(ctx context.Context, server freighter.ServerStream[Request, Response]) error {
 			defer close(closed)
 			defer ginkgo.GinkgoRecover()
-			gomega.Expect(server.Receive()).Error().To(gomega.MatchError(err))
+			gomega.Expect(server.Receive(ctx)).Error().To(gomega.MatchError(err))
 			return nil
 		},
 	)
@@ -289,9 +289,9 @@ func sendAfterClientClose(deps streamDeps) streamSpec {
 
 		stream := xtestutil.MustSucceed(client.Stream(cancelCtx, addr))
 		gomega.Expect(stream.CloseSend()).To(gomega.Succeed())
-		gomega.Expect(stream.Send(Request{ID: 0, Message: "Hello"})).
+		gomega.Expect(stream.Send(ctx, Request{ID: 0, Message: "Hello"})).
 			To(gomega.MatchError(freighter.ErrStreamClosed))
-		gomega.Expect(stream.Receive()).
+		gomega.Expect(stream.Receive(ctx)).
 			Error().
 			To(gomega.MatchError(io.EOF))
 		gomega.Eventually(serverClosed).Should(gomega.BeClosed())
@@ -306,8 +306,8 @@ func sendAfterServerClose(deps streamDeps) streamSpec {
 			func(ctx context.Context, server freighter.ServerStream[Request, Response]) error {
 				defer close(serverClosed)
 				for i := range 10 {
-					req := xtestutil.MustSucceed(server.Receive())
-					gomega.Expect(server.Send(Response{
+					req := xtestutil.MustSucceed(server.Receive(ctx))
+					gomega.Expect(server.Send(ctx, Response{
 						ID:      req.ID + i,
 						Message: req.Message,
 					})).To(gomega.Succeed())
@@ -319,7 +319,7 @@ func sendAfterServerClose(deps streamDeps) streamSpec {
 		defer cancel()
 		stream := xtestutil.MustSucceed(client.Stream(cancelCtx, addr))
 		gomega.Eventually(func(g gomega.Gomega) {
-			g.Expect(stream.Send(Request{ID: 0, Message: "Hello"})).
+			g.Expect(stream.Send(ctx, Request{ID: 0, Message: "Hello"})).
 				To(gomega.MatchError(io.EOF))
 		}).WithPolling(10 * time.Millisecond).Should(gomega.Succeed())
 		gomega.Eventually(serverClosed).Should(gomega.BeClosed())
@@ -354,14 +354,14 @@ func passClientParamToStreamServer(deps streamDeps) streamSpec {
 			ctx context.Context,
 			stream freighter.ServerStream[Request, Response],
 		) error {
-			return stream.Send(
+			return stream.Send(ctx,
 				Response{Message: getParam(freighter.MDFromContext(ctx))},
 			)
 		})
 		cancelCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		stream := xtestutil.MustSucceed(client.Stream(cancelCtx, addr))
-		gomega.Expect(stream.Receive()).To(gomega.Equal(Response{Message: "abc"}))
+		gomega.Expect(stream.Receive(ctx)).To(gomega.Equal(Response{Message: "abc"}))
 		gomega.Expect(stream.CloseSend()).To(gomega.Succeed())
 		gomega.Expect(clientCtx().Role).To(gomega.Equal(freighter.RoleClient))
 		gomega.Expect(clientCtx().Variant).To(gomega.Equal(freighter.VariantStream))
@@ -386,7 +386,7 @@ func executeMiddleware(deps streamDeps) streamSpec {
 		defer cancel()
 		stream := xtestutil.MustSucceed(client.Stream(cancelCtx, addr))
 		gomega.Expect(stream.CloseSend()).To(gomega.Succeed())
-		gomega.Expect(stream.Receive()).
+		gomega.Expect(stream.Receive(ctx)).
 			Error().
 			To(gomega.MatchError(io.EOF))
 		gomega.Eventually(serverClosed).Should(gomega.BeClosed())

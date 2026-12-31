@@ -66,7 +66,7 @@ func (s *streamAdapter) Read(ctx context.Context) (jsonrpc2.Message, int64, erro
 	if s.closed.Load() {
 		return nil, 0, io.EOF
 	}
-	msg, err := s.stream.Receive()
+	msg, err := s.stream.Receive(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -80,7 +80,10 @@ func (s *streamAdapter) Read(ctx context.Context) (jsonrpc2.Message, int64, erro
 	return decoded, int64(len(msg.Content)), nil
 }
 
-func (s *streamAdapter) Write(_ context.Context, msg jsonrpc2.Message) (int64, error) {
+func (s *streamAdapter) Write(
+	ctx context.Context,
+	msg jsonrpc2.Message,
+) (int64, error) {
 	if s.closed.Load() {
 		return 0, io.ErrClosedPipe
 	}
@@ -98,7 +101,7 @@ func (s *streamAdapter) Write(_ context.Context, msg jsonrpc2.Message) (int64, e
 	if s.closed.Load() {
 		return 0, io.ErrClosedPipe
 	}
-	if err := s.stream.Send(JSONRPCMessage{Content: string(data)}); err != nil {
+	if err := s.stream.Send(ctx, JSONRPCMessage{Content: string(data)}); err != nil {
 		return 0, err
 	}
 	return int64(len(data)), nil

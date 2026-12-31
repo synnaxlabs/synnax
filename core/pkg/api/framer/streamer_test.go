@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"context"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -41,8 +42,8 @@ func serveStream(
 	](ctx, buffers...)
 	done := make(chan error, 1)
 	go func() { done <- apiSvc.Stream(ctx, server) }()
-	Expect(client.Send(req)).To(Succeed())
-	Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+	Expect(client.Send(ctx, req)).To(Succeed())
+	Expect(MustSucceed(client.Receive(ctx)).Frame.Empty()).To(BeTrue())
 	return client, done
 }
 
@@ -58,10 +59,14 @@ func openStream(ctx freighter.Context, req apiframer.StreamerRequest) streamerCl
 }
 
 // receiveSamples returns the samples of ch in the next frame that client receives.
-func receiveSamples(client streamerClient, ch channel.Key) [][]byte {
+func receiveSamples(
+	ctx context.Context,
+	client streamerClient,
+	ch channel.Key,
+) [][]byte {
 	GinkgoHelper()
 	var out [][]byte
-	for _, series := range MustSucceed(client.Receive()).Frame.Get(ch).Series {
+	for _, series := range MustSucceed(client.Receive(ctx)).Frame.Get(ch).Series {
 		for sample := range series.Samples() {
 			out = append(out, sample)
 		}

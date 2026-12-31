@@ -55,7 +55,7 @@ func (s *StreamServerCore[RQ, RQT, RS, RST]) Handler(
 			attachedInitialMetaData = true
 			if err := stream.SendHeader(metadata.Pairs()); err != nil {
 				if md.Err() != nil {
-					return md, s.handler(md, s.adaptStream(md.Context, stream))
+					return md, s.handle(md, stream)
 				}
 				return md, err
 			}
@@ -63,7 +63,7 @@ func (s *StreamServerCore[RQ, RQT, RS, RST]) Handler(
 				Context:  md.Context,
 				Protocol: md.Protocol,
 				Params:   make(freighter.Params),
-			}, s.handler(md, s.adaptStream(md.Context, stream))
+			}, s.handle(md, stream)
 		}),
 	)
 	if !attachedInitialMetaData {
@@ -75,6 +75,16 @@ func (s *StreamServerCore[RQ, RQT, RS, RST]) Handler(
 		return nil
 	}
 	return s.Errors.Encode(err, s.Internal)
+}
+
+// handle runs the handler on stream, and ends the routines of the stream on return.
+func (s *StreamServerCore[RQ, RQT, RS, RST]) handle(
+	ctx context.Context,
+	stream grpcServerStream[RQT, RST],
+) error {
+	done := make(chan struct{})
+	defer close(done)
+	return s.handler(ctx, s.adaptStream(stream, done))
 }
 
 func (s *StreamServerCore[RQ, RQT, RS, RST]) sendHeader(
@@ -96,8 +106,8 @@ func (s *StreamServerCore[RQ, RQT, RS, RST]) sendHeader(
 }
 
 func (s *StreamServerCore[RQ, RQT, RS, RST]) adaptStream(
-	ctx context.Context,
 	stream grpcServerStream[RQT, RST],
+	done <-chan struct{},
 ) freighter.ServerStream[RQ, RS] {
 	var (
 		requestTranslator  = s.RequestTranslator
@@ -107,7 +117,7 @@ func (s *StreamServerCore[RQ, RQT, RS, RST]) adaptStream(
 		requestTranslator, responseTranslator = s.CreateTranslators()
 	}
 	return &serverStream[RQ, RQT, RS, RST]{
-		ctx:                ctx,
+		done:               done,
 		requestTranslator:  requestTranslator,
 		responseTranslator: responseTranslator,
 		internal:           stream,
@@ -116,8 +126,8 @@ func (s *StreamServerCore[RQ, RQT, RS, RST]) adaptStream(
 }
 
 type serverStream[RQ, RQT, RS, RST freighter.Payload] struct {
-	// ctx is the handler's context, which a parked Receive or Send also watches.
-	ctx                context.Context
+	// done closes when the handler returns.
+	done               <-chan struct{}
 	internal           grpcServerStream[RQT, RST]
 	requestTranslator  BackwardTranslator[RQ, RQT]
 	responseTranslator ForwardTranslator[RS, RST]
@@ -130,6 +140,9 @@ type serverStream[RQ, RQT, RS, RST freighter.Payload] struct {
 	sendReq  chan RST
 	// sendRes buffers one result so the loop never blocks on a Send that gave up.
 	sendRes chan error
+	// sendErr is the cause of a Send that gave up on its result, which every later Send
+	// returns again.
+	sendErr error
 }
 
 func (s *serverStream[RQ, RQT, RS, RST]) sendLoop() {
@@ -137,7 +150,7 @@ func (s *serverStream[RQ, RQT, RS, RST]) sendLoop() {
 		select {
 		case msg := <-s.sendReq:
 			s.sendRes <- s.internal.Send(msg)
-		case <-s.ctx.Done():
+		case <-s.done:
 			return
 		}
 	}
@@ -154,7 +167,7 @@ func (s *serverStream[RQ, RQT, RS, RST]) receiveLoop() {
 		msg, err := s.internal.Recv()
 		select {
 		case s.recv <- recvResult[RQT]{msg: msg, err: err}:
-		case <-s.ctx.Done():
+		case <-s.done:
 			return
 		}
 		if err != nil {
@@ -163,9 +176,12 @@ func (s *serverStream[RQ, RQT, RS, RST]) receiveLoop() {
 	}
 }
 
-// Receive implements the freighter.ServerStream interface. It returns the handler
-// context's cause when that context ends before a message arrives.
-func (s *serverStream[RQ, RQT, RS, RST]) Receive() (req RQ, err error) {
+// Receive implements the freighter.ServerStream interface. It returns the cause of ctx
+// when ctx ends before a message arrives, and context.Canceled after the handler
+// returned.
+func (s *serverStream[RQ, RQT, RS, RST]) Receive(
+	ctx context.Context,
+) (req RQ, err error) {
 	if s.recvErr != nil {
 		return req, s.recvErr
 	}
@@ -174,27 +190,31 @@ func (s *serverStream[RQ, RQT, RS, RST]) Receive() (req RQ, err error) {
 		go s.receiveLoop()
 	})
 	select {
-	case <-s.ctx.Done():
-		return req, context.Cause(s.ctx)
+	case <-ctx.Done():
+		return req, context.Cause(ctx)
 	case r, ok := <-s.recv:
 		if !ok {
-			return req, context.Cause(s.ctx)
+			return req, context.Canceled
 		}
 		if r.err != nil {
 			s.recvErr = translateGRPCError(s.errs, r.err)
 			return req, s.recvErr
 		}
-		return s.requestTranslator.Backward(s.ctx, r.msg)
+		return s.requestTranslator.Backward(ctx, r.msg)
 	}
 }
 
-// Send implements the freighter.ServerStream interface. It returns the handler
-// context's cause when that context ends before the transport accepts the message.
-func (s *serverStream[RQ, RQT, RS, RST]) Send(res RS) error {
-	if s.ctx.Err() != nil {
-		return context.Cause(s.ctx)
+// Send implements the freighter.ServerStream interface. It returns the cause of ctx
+// when ctx ends before the transport accepts the message, and context.Canceled after
+// the handler returned.
+func (s *serverStream[RQ, RQT, RS, RST]) Send(ctx context.Context, res RS) error {
+	if s.sendErr != nil {
+		return s.sendErr
 	}
-	tRes, err := s.responseTranslator.Forward(s.ctx, res)
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	tRes, err := s.responseTranslator.Forward(ctx, res)
 	if err != nil {
 		return err
 	}
@@ -205,14 +225,17 @@ func (s *serverStream[RQ, RQT, RS, RST]) Send(res RS) error {
 	})
 	select {
 	case s.sendReq <- tRes:
-	case <-s.ctx.Done():
-		return context.Cause(s.ctx)
+	case <-s.done:
+		return context.Canceled
+	case <-ctx.Done():
+		return context.Cause(ctx)
 	}
 	select {
 	case err := <-s.sendRes:
 		return translateGRPCError(s.errs, err)
-	case <-s.ctx.Done():
-		return context.Cause(s.ctx)
+	case <-ctx.Done():
+		s.sendErr = context.Cause(ctx)
+		return s.sendErr
 	}
 }
 

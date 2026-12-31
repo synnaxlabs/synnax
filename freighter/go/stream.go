@@ -141,12 +141,17 @@ type ServerStream[RQ, RS Payload] interface {
 
 // StreamReceiver is an entity that can receive payloads.
 type StreamReceiver[P Payload] interface {
-	Receive() (P, error)
+	// Receive returns the next payload. ctx bounds the work of this call, such as the
+	// translation of the payload. The end of ctx does not end the stream, and a
+	// transport that cannot stop a read ignores it.
+	Receive(ctx context.Context) (P, error)
 }
 
 // StreamSender is an entity that can send payloads.
 type StreamSender[P Payload] interface {
-	Send(payload P) error
+	// Send sends payload. ctx bounds the work of this call, such as the translation of
+	// the payload. A Send that ctx interrupts can end the sending side of the stream.
+	Send(ctx context.Context, payload P) error
 }
 
 // StreamSenderCloser is a type that can send messages as well as close the

@@ -126,7 +126,7 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 			subjectCtx(ctx, u.ResourceID()),
 			apiframer.StreamerRequest{Keys: channel.Keys{first.Key()}},
 		)
-		Expect(client.Send(apiframer.StreamerRequest{
+		Expect(client.Send(ctx, apiframer.StreamerRequest{
 			Keys: channel.Keys{first.Key(), calc.Key()},
 		})).To(Succeed())
 		Eventually(done).WithTimeout(5 * time.Second).Should(Receive(hides(secret)))

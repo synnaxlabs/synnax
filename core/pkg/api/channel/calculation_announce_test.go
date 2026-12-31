@@ -126,7 +126,7 @@ var _ = Describe("Calculation announcements", func() {
 		GinkgoHelper()
 		var out []batch
 		for {
-			res := MustSucceed(client.Receive())
+			res := MustSucceed(client.Receive(ctx))
 			for _, series := range res.Frame.Get(actionCh.Key()).Series {
 				for sample := range series.Samples() {
 					var b batch
@@ -158,10 +158,10 @@ var _ = Describe("Calculation announcements", func() {
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
 		})
-		Expect(client.Send(apiframer.StreamerRequest{
+		Expect(client.Send(ctx, apiframer.StreamerRequest{
 			Keys: channel.Keys{actionCh.Key()},
 		})).To(Succeed())
-		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+		Expect(MustSucceed(client.Receive(ctx)).Frame.Empty()).To(BeTrue())
 		rename(ctx, witness)
 		until(witness)
 	}
@@ -436,7 +436,7 @@ var _ = Describe("Calculation announcements", func() {
 			GinkgoHelper()
 			var out [][]batch
 			for {
-				res := MustSucceed(client.Receive())
+				res := MustSucceed(client.Receive(ctx))
 				var (
 					frame []batch
 					done  bool

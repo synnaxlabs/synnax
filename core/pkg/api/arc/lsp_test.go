@@ -54,15 +54,20 @@ func openLSP(subject resource.ID, uri, source string) *lspClient {
 		Eventually(errs).Should(Receive())
 	})
 	c := &lspClient{stream: stream}
-	c.call("initialize", map[string]any{"clientInfo": map[string]any{"name": "test"}})
+	c.call(
+		ctx,
+		"initialize",
+		map[string]any{"clientInfo": map[string]any{"name": "test"}},
+	)
 	c.send(
+		ctx,
 		map[string]any{
 			"jsonrpc": "2.0",
 			"method":  "initialized",
 			"params":  map[string]any{},
 		},
 	)
-	c.send(map[string]any{
+	c.send(ctx, map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "textDocument/didOpen",
 		"params": map[string]any{"textDocument": map[string]any{
@@ -75,17 +80,24 @@ func openLSP(subject resource.ID, uri, source string) *lspClient {
 	return c
 }
 
-func (c *lspClient) send(msg map[string]any) {
+func (c *lspClient) send(ctx context.Context, msg map[string]any) {
 	GinkgoHelper()
 	content := MustSucceed(json.Marshal(msg))
-	Expect(c.stream.Send(apiarc.LSPMessage{Content: string(content)})).To(Succeed())
+	Expect(
+		c.stream.Send(ctx, apiarc.LSPMessage{Content: string(content)}),
+	).To(Succeed())
 }
 
 // call sends a request and returns the response to it.
-func (c *lspClient) call(method string, params any) map[string]any {
+func (c *lspClient) call(
+	ctx context.Context,
+	method string,
+	params any,
+) map[string]any {
 	GinkgoHelper()
 	c.id++
 	c.send(
+		ctx,
 		map[string]any{
 			"jsonrpc": "2.0",
 			"id":      c.id,
@@ -94,7 +106,7 @@ func (c *lspClient) call(method string, params any) map[string]any {
 		},
 	)
 	for {
-		msg := MustSucceed(c.stream.Receive())
+		msg := MustSucceed(c.stream.Receive(ctx))
 		var res map[string]any
 		Expect(json.Unmarshal([]byte(msg.Content), &res)).To(Succeed())
 		if _, isRequest := res["method"]; !isRequest && res["id"] != nil {
@@ -142,11 +154,11 @@ var _ = Describe("LSP", func() {
 		))
 		const source = "func test() {\n\tx := api_lsp_ch\n}"
 		Expect(openLSP(u.ResourceID(), lspURI, source).
-			call("textDocument/hover", at(lspURI, 1, 8))).
+			call(ctx, "textDocument/hover", at(lspURI, 1, 8))).
 			To(HaveKeyWithValue("result", BeNil()))
 		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, ch.ResourceID())
 		Expect(openLSP(u.ResourceID(), lspURI, source).
-			call("textDocument/hover", at(lspURI, 1, 8))).
+			call(ctx, "textDocument/hover", at(lspURI, 1, 8))).
 			To(HaveKeyWithValue("result", HaveKeyWithValue(
 				"contents",
 				HaveKeyWithValue("value", ContainSubstring("api_lsp_ch")),
@@ -166,12 +178,12 @@ var _ = Describe("LSP", func() {
 			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, ch.ResourceID())
 		})
 		const source = "func test() {\n\tx := api_lsp_ch\n}"
-		rename := func(uri string) map[string]any {
+		rename := func(ctx context.Context, uri string) map[string]any {
 			GinkgoHelper()
 			params := at(uri, 1, 8)
 			params["newName"] = "api_lsp_renamed"
 			return openLSP(u.ResourceID(), uri, source).
-				call("textDocument/rename", params)
+				call(ctx, "textDocument/rename", params)
 		}
 		name := func(ctx SpecContext) string {
 			GinkgoHelper()
@@ -191,7 +203,7 @@ var _ = Describe("LSP", func() {
 				access.ActionUpdate,
 				ch.ResourceID(),
 			)
-			Expect(rename(lspURI)).To(HaveKeyWithValue(
+			Expect(rename(ctx, lspURI)).To(HaveKeyWithValue(
 				"error",
 				HaveKeyWithValue("message", ContainSubstring(denied.Error())),
 			))
@@ -204,7 +216,7 @@ var _ = Describe("LSP", func() {
 				ctx SpecContext,
 			) {
 				grantOn(ctx, u.ResourceID(), access.ActionUpdate, ch.ResourceID())
-				Expect(rename(lspURI)).ToNot(HaveKey("error"))
+				Expect(rename(ctx, lspURI)).ToNot(HaveKey("error"))
 				Expect(name(ctx)).To(Equal("api_lsp_renamed"))
 			},
 		)
@@ -232,7 +244,7 @@ var _ = Describe("LSP", func() {
 						other.ResourceID(),
 					)
 				}
-				Expect(rename(uri)).To(HaveKeyWithValue("result", result))
+				Expect(rename(ctx, uri)).To(HaveKeyWithValue("result", result))
 				stored := func(a arc.Arc) string {
 					GinkgoHelper()
 					src, ok := MustSucceed2(arcSvc.ReadText(ctx, db, a.Base().Key))

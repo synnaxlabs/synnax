@@ -250,21 +250,23 @@ type clientStream[RQ, RQT, RS, RST freighter.Payload] struct {
 }
 
 // Receive implements freighter.ClientStream.
-func (c *clientStream[RQ, RQT, RS, RST]) Receive() (res RS, err error) {
+func (c *clientStream[RQ, RQT, RS, RST]) Receive(
+	ctx context.Context,
+) (res RS, err error) {
 	tRes, err := c.internal.Recv()
 	if err != nil {
 		c.cancel()
 		return res, translateError(c.errs, err)
 	}
-	return c.responseTranslator.Backward(c.internal.Context(), tRes)
+	return c.responseTranslator.Backward(ctx, tRes)
 }
 
 // Send implements freighter.ClientStream.
-func (c *clientStream[RQ, RQT, RS, RST]) Send(req RQ) error {
+func (c *clientStream[RQ, RQT, RS, RST]) Send(ctx context.Context, req RQ) error {
 	if c.closeSent {
 		return freighter.ErrStreamClosed
 	}
-	tReq, err := c.requestTranslator.Forward(c.internal.Context(), req)
+	tReq, err := c.requestTranslator.Forward(ctx, req)
 	if err != nil {
 		return err
 	}

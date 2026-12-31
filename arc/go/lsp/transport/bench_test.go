@@ -90,36 +90,43 @@ func newHarness(b *testing.B) *benchHarness {
 		}
 	})
 	h := &benchHarness{b: b, stream: clientStream}
-	h.request("initialize", map[string]any{
+	h.request(ctx, "initialize", map[string]any{
 		"clientInfo": map[string]any{"name": "bench-client"},
 	})
-	h.notify("initialized", map[string]any{})
+	h.notify(ctx, "initialized", map[string]any{})
 	return h
 }
 
-func (h *benchHarness) send(msg map[string]any) {
+func (h *benchHarness) send(ctx context.Context, msg map[string]any) {
 	h.b.Helper()
 	data, err := json.Marshal(msg)
 	if err != nil {
 		h.b.Fatal(err)
 	}
-	if err := h.stream.Send(
+	if err := h.stream.Send(ctx,
 		transport.JSONRPCMessage{Content: string(data)},
 	); err != nil {
 		h.b.Fatal(err)
 	}
 }
 
-func (h *benchHarness) notify(method string, params any) {
-	h.send(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+func (h *benchHarness) notify(
+	ctx context.Context,
+	method string,
+	params any,
+) {
+	h.send(ctx, map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
 }
 
 // pump reads messages until pred matches, transparently answering server-to-client
 // requests (e.g. workspace/semanticTokens/refresh) so the server never blocks.
-func (h *benchHarness) pump(pred func(msg map[string]any) bool) {
+func (h *benchHarness) pump(
+	ctx context.Context,
+	pred func(msg map[string]any) bool,
+) {
 	h.b.Helper()
 	for {
-		raw, err := h.stream.Receive()
+		raw, err := h.stream.Receive(ctx)
 		if err != nil {
 			h.b.Fatal(err)
 		}
@@ -130,7 +137,7 @@ func (h *benchHarness) pump(pred func(msg map[string]any) bool) {
 		_, isCall := msg["method"]
 		id, hasID := msg["id"]
 		if isCall && hasID && id != nil {
-			h.send(map[string]any{"jsonrpc": "2.0", "id": id, "result": nil})
+			h.send(ctx, map[string]any{"jsonrpc": "2.0", "id": id, "result": nil})
 			continue
 		}
 		if pred(msg) {
@@ -140,14 +147,19 @@ func (h *benchHarness) pump(pred func(msg map[string]any) bool) {
 }
 
 // request sends a request and blocks until its response arrives.
-func (h *benchHarness) request(method string, params any) {
+func (h *benchHarness) request(
+	ctx context.Context,
+	method string,
+	params any,
+) {
 	h.b.Helper()
 	h.nextID++
 	id := h.nextID
 	h.send(
+		ctx,
 		map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params},
 	)
-	h.pump(func(msg map[string]any) bool {
+	h.pump(ctx, func(msg map[string]any) bool {
 		respID, ok := msg["id"].(float64)
 		return ok && int(respID) == id
 	})
@@ -159,9 +171,9 @@ func isPublishDiagnostics(msg map[string]any) bool {
 }
 
 // openDoc opens benchProgram and waits for the synchronous diagnostics publish.
-func (h *benchHarness) openDoc() {
+func (h *benchHarness) openDoc(ctx context.Context) {
 	h.b.Helper()
-	h.notify("textDocument/didOpen", map[string]any{
+	h.notify(ctx, "textDocument/didOpen", map[string]any{
 		"textDocument": map[string]any{
 			"uri":        benchURI,
 			"languageId": "arc",
@@ -169,7 +181,7 @@ func (h *benchHarness) openDoc() {
 			"text":       benchProgram,
 		},
 	})
-	h.pump(isPublishDiagnostics)
+	h.pump(ctx, isPublishDiagnostics)
 }
 
 // BenchmarkInitialize measures a full request/response roundtrip through the
@@ -178,7 +190,7 @@ func BenchmarkInitialize(b *testing.B) {
 	h := newHarness(b)
 	b.ResetTimer()
 	for range b.N {
-		h.request("initialize", map[string]any{
+		h.request(b.Context(), "initialize", map[string]any{
 			"clientInfo": map[string]any{"name": "bench-client"},
 		})
 	}
@@ -188,23 +200,23 @@ func BenchmarkInitialize(b *testing.B) {
 // (didSave), the cost paid on every save and external republish.
 func BenchmarkAnalyzePublish(b *testing.B) {
 	h := newHarness(b)
-	h.openDoc()
+	h.openDoc(b.Context())
 	b.ResetTimer()
 	for range b.N {
-		h.notify("textDocument/didSave", map[string]any{
+		h.notify(b.Context(), "textDocument/didSave", map[string]any{
 			"textDocument": map[string]any{"uri": benchURI},
 		})
-		h.pump(isPublishDiagnostics)
+		h.pump(b.Context(), isPublishDiagnostics)
 	}
 }
 
 // BenchmarkHover measures a hover request over a channel identifier.
 func BenchmarkHover(b *testing.B) {
 	h := newHarness(b)
-	h.openDoc()
+	h.openDoc(b.Context())
 	b.ResetTimer()
 	for range b.N {
-		h.request("textDocument/hover", map[string]any{
+		h.request(b.Context(), "textDocument/hover", map[string]any{
 			"textDocument": map[string]any{"uri": benchURI},
 			"position":     map[string]any{"line": 3, "character": 9},
 		})
@@ -214,10 +226,10 @@ func BenchmarkHover(b *testing.B) {
 // BenchmarkCompletion measures a completion request inside an identifier.
 func BenchmarkCompletion(b *testing.B) {
 	h := newHarness(b)
-	h.openDoc()
+	h.openDoc(b.Context())
 	b.ResetTimer()
 	for range b.N {
-		h.request("textDocument/completion", map[string]any{
+		h.request(b.Context(), "textDocument/completion", map[string]any{
 			"textDocument": map[string]any{"uri": benchURI},
 			"position":     map[string]any{"line": 4, "character": 22},
 		})
@@ -227,10 +239,10 @@ func BenchmarkCompletion(b *testing.B) {
 // BenchmarkSemanticTokensFull measures a full semantic tokens computation.
 func BenchmarkSemanticTokensFull(b *testing.B) {
 	h := newHarness(b)
-	h.openDoc()
+	h.openDoc(b.Context())
 	b.ResetTimer()
 	for range b.N {
-		h.request("textDocument/semanticTokens/full", map[string]any{
+		h.request(b.Context(), "textDocument/semanticTokens/full", map[string]any{
 			"textDocument": map[string]any{"uri": benchURI},
 		})
 	}
@@ -241,12 +253,12 @@ func BenchmarkSemanticTokensFull(b *testing.B) {
 // hover roundtrip at the end drains the pipeline; its cost amortizes across b.N.
 func BenchmarkDidChange(b *testing.B) {
 	h := newHarness(b)
-	h.openDoc()
+	h.openDoc(b.Context())
 	version := 1
 	b.ResetTimer()
 	for range b.N {
 		version++
-		h.notify("textDocument/didChange", map[string]any{
+		h.notify(b.Context(), "textDocument/didChange", map[string]any{
 			"textDocument": map[string]any{"uri": benchURI, "version": version},
 			"contentChanges": []map[string]any{{
 				"range": map[string]any{
@@ -257,7 +269,7 @@ func BenchmarkDidChange(b *testing.B) {
 			}},
 		})
 	}
-	h.request("textDocument/hover", map[string]any{
+	h.request(b.Context(), "textDocument/hover", map[string]any{
 		"textDocument": map[string]any{"uri": benchURI},
 		"position":     map[string]any{"line": 3, "character": 9},
 	})

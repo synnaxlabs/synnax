@@ -172,22 +172,22 @@ func newTLSConfig(
 // /api/stream/write, which reads each message and sends nothing.
 func bindStreams(router *fhttp.Router) {
 	router.NewStreamServer[message, message]("/api/stream/echo").BindHandler(
-		func(_ context.Context, s freighter.ServerStream[message, message]) error {
+		func(ctx context.Context, s freighter.ServerStream[message, message]) error {
 			for {
-				m, err := s.Receive()
+				m, err := s.Receive(ctx)
 				if err != nil {
 					return errors.Skip(err, io.EOF)
 				}
-				if err = s.Send(m); err != nil {
+				if err = s.Send(ctx, m); err != nil {
 					return err
 				}
 			}
 		},
 	)
 	router.NewStreamServer[message, message]("/api/stream/write").BindHandler(
-		func(_ context.Context, s freighter.ServerStream[message, message]) error {
+		func(ctx context.Context, s freighter.ServerStream[message, message]) error {
 			for {
-				if _, err := s.Receive(); err != nil {
+				if _, err := s.Receive(ctx); err != nil {
 					return errors.Skip(err, io.EOF)
 				}
 			}

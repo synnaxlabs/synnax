@@ -57,13 +57,13 @@ func BenchmarkWriteCommand(b *testing.B) {
 			](ctx)
 			done := make(chan error, 1)
 			go func() { done <- api.Write(fCtx, server) }()
-			gomega.Expect(client.Send(apiframer.WriterRequest{
+			gomega.Expect(client.Send(b.Context(), apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{
 					ControlSubject: control.WriterSubject{Name: "bench"},
 					Keys:           channel.Keys{key},
 				},
 			})).To(gomega.Succeed())
-			gomega.Expect(xtestutil.MustSucceed(client.Receive()).Command).
+			gomega.Expect(xtestutil.MustSucceed(client.Receive(b.Context())).Command).
 				To(gomega.Equal(svcframer.WriterCommandOpen))
 			req := apiframer.WriterRequest{
 				Command: svcframer.WriterCommandWrite,
@@ -76,7 +76,7 @@ func BenchmarkWriteCommand(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				if err := client.Send(req); err != nil {
+				if err := client.Send(b.Context(), req); err != nil {
 					b.Fatal(err)
 				}
 			}

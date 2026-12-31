@@ -123,13 +123,13 @@ var _ = Describe("Writer time groups", func() {
 			cfg.Start = 10 * telem.SecondTS
 		}
 		cfg.ControlSubject = control.WriterSubject{Name: "time groups"}
-		Expect(client.Send(apiframer.WriterRequest{Config: cfg})).To(Succeed())
+		Expect(client.Send(ctx, apiframer.WriterRequest{Config: cfg})).To(Succeed())
 		return client, done
 	}
 	// opened checks that the open succeeded and returns its reply.
 	opened := func(client clientStream) apiframer.WriterResponse {
 		GinkgoHelper()
-		return MustSucceed(client.Receive())
+		return MustSucceed(client.Receive(ctx))
 	}
 	closeWriter := func(client clientStream, done chan error) {
 		GinkgoHelper()
@@ -138,17 +138,17 @@ var _ = Describe("Writer time groups", func() {
 	}
 	write := func(client clientStream, keys channel.Keys, series ...telem.Series) {
 		GinkgoHelper()
-		Expect(client.Send(apiframer.WriterRequest{
+		Expect(client.Send(ctx, apiframer.WriterRequest{
 			Command: apiframer.WriterCommandWrite,
 			Frame:   frame.NewMulti(keys, series),
 		})).To(Succeed())
 	}
 	commit := func(client clientStream) {
 		GinkgoHelper()
-		Expect(client.Send(apiframer.WriterRequest{
+		Expect(client.Send(ctx, apiframer.WriterRequest{
 			Command: apiframer.WriterCommandCommit,
 		})).To(Succeed())
-		Expect(client.Receive()).To(And(
+		Expect(client.Receive(ctx)).To(And(
 			HaveField("Command", apiframer.WriterCommandCommit),
 			HaveField("Err", Equal(errors.Payload{Type: errors.TypeNil})),
 		))
@@ -250,7 +250,7 @@ var _ = Describe("Writer time groups", func() {
 			telem.NewSeriesSecondsTSV(10),
 			telem.NewSeriesV[int64](1),
 		)
-		Expect(MustSucceed(client.Receive()).Err.Data).To(ContainSubstring(
+		Expect(MustSucceed(client.Receive(ctx)).Err.Data).To(ContainSubstring(
 			"channel %q: is in the write: channel %q: is not in the write. A "+
 				"write holds all or none of the channels of a time group.",
 			a.Name, b.Name,
@@ -380,7 +380,7 @@ var _ = Describe("Writer time groups", func() {
 				telem.NewSeriesSecondsTSV(9, 11),
 				telem.NewSeriesV[int64](1, 2),
 			)
-			Expect(MustSucceed(client.Receive()).Err.Data).To(HavePrefix(
+			Expect(MustSucceed(client.Receive(ctx)).Err.Data).To(HavePrefix(
 				"channel %q: commit from 1970-01-01T00:00:09Z to 1970-01-01T00:00:11Z "+
 					"overlaps its stored data from 1970-01-01T00:00:10Z to "+
 					"1970-01-01T00:00:12Z: write conflict",
@@ -427,7 +427,7 @@ var _ = Describe("Writer time groups", func() {
 				telem.NewSeriesSecondsTSV(10),
 				telem.NewSeriesV[int64](1),
 			)
-			Expect(MustSucceed(client.Receive()).Err.Data).To(ContainSubstring(
+			Expect(MustSucceed(client.Receive(ctx)).Err.Data).To(ContainSubstring(
 				`channel %q: takes its time on arrival, so a write cannot hold "time"`,
 				a.Name,
 			))
@@ -479,11 +479,11 @@ var _ = Describe("Writer time groups", func() {
 				if withTime {
 					fr = fr.Append(clocks[0], telem.NewSeriesSecondsTSV(11, 12))
 				}
-				Expect(client.Send(apiframer.WriterRequest{
+				Expect(client.Send(ctx, apiframer.WriterRequest{
 					Command: apiframer.WriterCommandWrite,
 					Frame:   fr,
 				})).To(Succeed())
-				Expect(MustSucceed(client.Receive()).Err).To(And(
+				Expect(MustSucceed(client.Receive(ctx)).Err).To(And(
 					HaveField("Type", "sy.validation"),
 					HaveField("Data", ContainSubstring(message, b.Name, c.Name)),
 				))

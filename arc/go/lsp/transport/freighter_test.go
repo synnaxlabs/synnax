@@ -50,7 +50,7 @@ var _ = Describe("Freighter Transport", func() {
 			req["params"] = params
 		}
 		content := MustSucceed(json.Marshal(req))
-		Expect(clientStream.Send(transport.JSONRPCMessage{
+		Expect(clientStream.Send(ctx, transport.JSONRPCMessage{
 			Content: string(content),
 		})).To(Succeed())
 	}
@@ -65,7 +65,7 @@ var _ = Describe("Freighter Transport", func() {
 			req["params"] = params
 		}
 		content := MustSucceed(json.Marshal(req))
-		Expect(clientStream.Send(transport.JSONRPCMessage{
+		Expect(clientStream.Send(ctx, transport.JSONRPCMessage{
 			Content: string(content),
 		})).To(Succeed())
 	}
@@ -73,7 +73,7 @@ var _ = Describe("Freighter Transport", func() {
 	receiveResponse := func(id int) map[string]any {
 		GinkgoHelper()
 		for {
-			msg := MustSucceed(clientStream.Receive())
+			msg := MustSucceed(clientStream.Receive(ctx))
 			var response map[string]any
 			Expect(json.Unmarshal([]byte(msg.Content), &response)).To(Succeed())
 			if respID, ok := response["id"]; ok && respID != nil {
@@ -283,7 +283,7 @@ var _ = Describe("Freighter Transport", func() {
 						},
 					},
 				}))
-				Expect(eagerClient.Send(transport.JSONRPCMessage{
+				Expect(eagerClient.Send(ctx, transport.JSONRPCMessage{
 					Content: string(content),
 				})).To(Succeed())
 				eagerErr := make(chan error, 1)
@@ -294,7 +294,7 @@ var _ = Describe("Freighter Transport", func() {
 					})
 				}()
 				for {
-					msg := MustSucceed(eagerClient.Receive())
+					msg := MustSucceed(eagerClient.Receive(ctx))
 					var note map[string]any
 					Expect(json.Unmarshal([]byte(msg.Content), &note)).To(Succeed())
 					if note["method"] == "textDocument/publishDiagnostics" {
@@ -342,14 +342,17 @@ type contractStream struct {
 	inFlight atomic.Int64
 }
 
-func (c *contractStream) Send(msg transport.JSONRPCMessage) error {
+func (c *contractStream) Send(
+	ctx context.Context,
+	msg transport.JSONRPCMessage,
+) error {
 	c.attempts.Add(1)
 	c.inFlight.Add(1)
 	defer c.inFlight.Add(-1)
 	if c.returned.Load() {
 		c.violated.Store(true)
 	}
-	err := c.ServerStream.Send(msg)
+	err := c.ServerStream.Send(ctx, msg)
 	if c.returned.Load() {
 		c.violated.Store(true)
 	}
@@ -375,10 +378,10 @@ var _ = Describe("Teardown", func() {
 			"method":  "initialize",
 			"params":  map[string]any{"clientInfo": map[string]any{"name": "t"}},
 		}))
-		Expect(client.Send(transport.JSONRPCMessage{
+		Expect(client.Send(tCtx, transport.JSONRPCMessage{
 			Content: string(content),
 		})).To(Succeed())
-		MustSucceed(client.Receive())
+		MustSucceed(client.Receive(tCtx))
 	}
 
 	openDoc := func() {
@@ -395,7 +398,7 @@ var _ = Describe("Teardown", func() {
 				},
 			},
 		}))
-		Expect(client.Send(transport.JSONRPCMessage{
+		Expect(client.Send(tCtx, transport.JSONRPCMessage{
 			Content: string(content),
 		})).To(Succeed())
 	}
@@ -403,7 +406,7 @@ var _ = Describe("Teardown", func() {
 	receiveDiagnostics := func() {
 		GinkgoHelper()
 		Eventually(func() bool {
-			msg := MustSucceed(client.Receive())
+			msg := MustSucceed(client.Receive(tCtx))
 			var note map[string]any
 			Expect(json.Unmarshal([]byte(msg.Content), &note)).To(Succeed())
 			return note["method"] == "textDocument/publishDiagnostics"
@@ -423,7 +426,7 @@ var _ = Describe("Teardown", func() {
 				"contentChanges": []map[string]any{{"text": "x := 2\n"}},
 			},
 		}))
-		Expect(client.Send(transport.JSONRPCMessage{
+		Expect(client.Send(tCtx, transport.JSONRPCMessage{
 			Content: string(content),
 		})).To(Succeed())
 	}
@@ -444,7 +447,7 @@ var _ = Describe("Teardown", func() {
 			defer close(done)
 			time.Sleep(50 * time.Millisecond)
 			for {
-				if _, err := c.Receive(); err != nil {
+				if _, err := c.Receive(tCtx); err != nil {
 					return
 				}
 			}
@@ -580,7 +583,7 @@ var _ = Describe("Transport Failure Modes", func() {
 		"Should fail the connection when an incoming message exceeds the max length",
 		func() {
 			client, errs := serve(8)
-			Expect(client.Send(transport.JSONRPCMessage{
+			Expect(client.Send(fCtx, transport.JSONRPCMessage{
 				Content: `{"jsonrpc":"2.0","method":"initialized","params":{}}`,
 			})).To(Succeed())
 			Eventually(errs, 10*time.Second).Should(
@@ -592,7 +595,7 @@ var _ = Describe("Transport Failure Modes", func() {
 	It("Should fail the connection on a malformed JSON payload", func() {
 		client, errs := serve(transport.DefaultMaxContentLength)
 		Expect(
-			client.Send(transport.JSONRPCMessage{Content: "{not json"}),
+			client.Send(fCtx, transport.JSONRPCMessage{Content: "{not json"}),
 		).To(Succeed())
 		Eventually(errs, 10*time.Second).Should(
 			Receive(MatchError(ContainSubstring("parse error"))),
@@ -608,7 +611,7 @@ var _ = Describe("Transport Failure Modes", func() {
 			"params":  map[string]any{"clientInfo": map[string]any{"name": "t"}},
 		}))
 		Expect(
-			client.Send(transport.JSONRPCMessage{Content: string(content)}),
+			client.Send(fCtx, transport.JSONRPCMessage{Content: string(content)}),
 		).To(Succeed())
 		Eventually(errs, 10*time.Second).Should(
 			Receive(MatchError(ContainSubstring("content length"))),

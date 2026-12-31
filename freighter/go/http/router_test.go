@@ -946,22 +946,22 @@ var _ = Describe("Router", func() {
 					_ context.Context,
 					stream freighter.ServerStream[testutil.Request, testutil.Response],
 				) error {
-					req, err := stream.Receive()
+					req, err := stream.Receive(ctx)
 					if err != nil {
 						return err
 					}
-					return stream.Send(testutil.Response(req))
+					return stream.Send(ctx, testutil.Response(req))
 				})
 				addr := serveRouter(router)
 				stream := MustSucceed(
 					(&plainStreamClient{}).Stream(specCtx, addr+"/stream"),
 				)
 				Expect(
-					stream.Send(testutil.Request{ID: 7, Message: "hello"}),
+					stream.Send(ctx, testutil.Request{ID: 7, Message: "hello"}),
 				).To(Succeed())
-				Expect(MustSucceed(stream.Receive())).
+				Expect(MustSucceed(stream.Receive(ctx))).
 					To(Equal(testutil.Response{ID: 7, Message: "hello"}))
-				Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+				Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
 			},
 		)
 
@@ -986,7 +986,7 @@ var _ = Describe("Router", func() {
 					stream freighter.ServerStream[testutil.Request, testutil.Response],
 				) error {
 					close(handlerEntered)
-					_, err := stream.Receive()
+					_, err := stream.Receive(ctx)
 					received <- err
 					return err
 				})
@@ -997,7 +997,7 @@ var _ = Describe("Router", func() {
 				Eventually(handlerEntered).Should(BeClosed())
 				close(endSession)
 				Eventually(received).Should(Receive())
-				Expect(stream.Receive()).Error().
+				Expect(stream.Receive(ctx)).Error().
 					To(MatchError(ContainSubstring("session ended")))
 			},
 		)
@@ -1033,7 +1033,7 @@ var _ = Describe("Router", func() {
 
 				client := newUnaryClient(json.Codec)
 				MustSucceed(
-					client.Send(
+					client.Send(ctx,
 						specCtx,
 						addr+"/echo",
 						testutil.Request{ID: 1, Message: "hi"},
@@ -1072,7 +1072,7 @@ var _ = Describe("Router", func() {
 
 				client := newUnaryClient(json.Codec)
 				Expect(
-					client.Send(
+					client.Send(ctx,
 						specCtx,
 						addr+"/echo",
 						testutil.Request{ID: 1, Message: "hi"},
@@ -1124,7 +1124,7 @@ var _ = Describe("Router", func() {
 
 				client := newUnaryClient(json.Codec)
 				Expect(
-					client.Send(
+					client.Send(ctx,
 						specCtx,
 						addr+"/echo",
 						testutil.Request{ID: 1, Message: "hi"},
@@ -1257,11 +1257,11 @@ var _ = Describe("Router.Run", func() {
 			) error {
 				handled <- ctx
 				for {
-					req, err := stream.Receive()
+					req, err := stream.Receive(ctx)
 					if err != nil {
 						return errors.Skip(err, io.EOF)
 					}
-					if err = stream.Send(testutil.Response(req)); err != nil {
+					if err = stream.Send(ctx, testutil.Response(req)); err != nil {
 						return err
 					}
 				}
@@ -1291,10 +1291,13 @@ var _ = Describe("Router.Run", func() {
 		return addr
 	}
 
-	echo := func(stream freighter.ClientStream[testutil.Request, testutil.Response]) {
+	echo := func(
+		ctx context.Context,
+		stream freighter.ClientStream[testutil.Request, testutil.Response],
+	) {
 		GinkgoHelper()
-		Expect(stream.Send(testutil.Request{ID: 4, Message: "dog"})).To(Succeed())
-		Expect(stream.Receive()).To(Equal(testutil.Response{ID: 4, Message: "dog"}))
+		Expect(stream.Send(ctx, testutil.Request{ID: 4, Message: "dog"})).To(Succeed())
+		Expect(stream.Receive(ctx)).To(Equal(testutil.Response{ID: 4, Message: "dog"}))
 	}
 
 	It("should run a stream that opens before Run starts", func(ctx SpecContext) {
@@ -1314,9 +1317,9 @@ var _ = Describe("Router.Run", func() {
 		var stream freighter.ClientStream[testutil.Request, testutil.Response]
 		Eventually(opened).Should(Receive(&stream))
 		Eventually(handled).Should(Receive())
-		echo(stream)
+		echo(ctx, stream)
 		Expect(stream.CloseSend()).To(Succeed())
-		Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+		Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
 	})
 
 	It("should fail a stream that opens after Run ends", func(ctx SpecContext) {
@@ -1357,12 +1360,12 @@ var _ = Describe("Router.Run", func() {
 		stream := MustSucceed((&plainStreamClient{}).Stream(ctx, addr+"/stream"))
 		var handlerCtx context.Context
 		Eventually(handled).Should(Receive(&handlerCtx))
-		echo(stream)
+		echo(ctx, stream)
 		Consistently(handlerCtx.Done(), 20*time.Millisecond).ShouldNot(BeClosed())
 		close(end)
 		Eventually(handlerCtx.Done()).Should(BeClosed())
 		Expect(context.Cause(handlerCtx)).To(MatchError(context.Canceled))
-		Expect(stream.Receive()).Error().To(MatchError(context.Canceled))
+		Expect(stream.Receive(ctx)).Error().To(MatchError(context.Canceled))
 	})
 
 	It("should end an open stream when its ctx ends and wait for its handler", func(
@@ -1403,7 +1406,7 @@ var _ = Describe("Router.Run", func() {
 		Consistently(stopped, 20*time.Millisecond).ShouldNot(BeClosed())
 		close(release)
 		Eventually(stopped).Should(BeClosed())
-		Expect(stream.Receive()).Error().To(MatchError(context.Canceled))
+		Expect(stream.Receive(ctx)).Error().To(MatchError(context.Canceled))
 	})
 
 	It("should fail a second Run", func(ctx SpecContext) {
@@ -1429,13 +1432,13 @@ var _ = Describe("Router.Run", func() {
 		for i := range streams {
 			streams[i] = MustSucceed((&plainStreamClient{}).Stream(ctx, addr+"/stream"))
 			Eventually(handled).Should(Receive())
-			echo(streams[i])
+			echo(ctx, streams[i])
 		}
 		Expect(streams[0].CloseSend()).To(Succeed())
-		Expect(streams[0].Receive()).Error().To(MatchError(io.EOF))
+		Expect(streams[0].Receive(ctx)).Error().To(MatchError(io.EOF))
 		stop()
 		for _, s := range streams[1:] {
-			Expect(s.Receive()).Error().To(MatchError(context.Canceled))
+			Expect(s.Receive(ctx)).Error().To(MatchError(context.Canceled))
 		}
 	})
 })

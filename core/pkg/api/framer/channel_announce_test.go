@@ -103,7 +103,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 		GinkgoHelper()
 		var out []batch
 		for seen := false; !seen; {
-			for _, sample := range receiveSamples(client, ch.Key()) {
+			for _, sample := range receiveSamples(ctx, client, ch.Key()) {
 				var b batch
 				Expect(json.Unmarshal(sample, &b)).To(Succeed())
 				out = append(out, b)

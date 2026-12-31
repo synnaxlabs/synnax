@@ -59,14 +59,14 @@ func (s *Sender[M]) send(ctx context.Context) (err error) {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-keepAlive:
-			if err = s.sendMsg(s.NewKeepAlive()); err != nil {
+			if err = s.sendMsg(ctx, s.NewKeepAlive()); err != nil {
 				return err
 			}
 		case res, ok := <-s.In.Outlet():
 			if !ok {
 				return nil
 			}
-			if err = s.sendMsg(res); err != nil {
+			if err = s.sendMsg(ctx, res); err != nil {
 				return err
 			}
 		}
@@ -75,8 +75,8 @@ func (s *Sender[M]) send(ctx context.Context) (err error) {
 
 // sendMsg sends one message, translating a closed stream into context.Canceled so
 // closure is not treated as a routine failure.
-func (s *Sender[M]) sendMsg(msg M) error {
-	if err := s.Sender.Send(msg); err != nil {
+func (s *Sender[M]) sendMsg(ctx context.Context, msg M) error {
+	if err := s.Sender.Send(ctx, msg); err != nil {
 		if errors.Is(err, freighter.ErrStreamClosed) {
 			return context.Canceled
 		}
@@ -123,7 +123,7 @@ o:
 			if !shouldSend {
 				continue o
 			}
-			if sErr := s.Sender.Send(tRes); sErr != nil {
+			if sErr := s.Sender.Send(ctx, tRes); sErr != nil {
 				if errors.Is(sErr, freighter.ErrStreamClosed) {
 					err = context.Canceled
 				} else {

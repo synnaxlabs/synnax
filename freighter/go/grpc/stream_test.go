@@ -137,9 +137,9 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 				_ context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
-				_, err := stream.Receive()
+				_, err := stream.Receive(ctx)
 				errs <- err
-				_, err = stream.Receive()
+				_, err = stream.Receive(ctx)
 				errs <- err
 				return nil
 			})
@@ -147,7 +147,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 			Expect(stream.CloseSend()).To(Succeed())
 			Eventually(errs).Should(Receive(MatchError(io.EOF)))
 			Eventually(errs).Should(Receive(MatchError(io.EOF)))
-			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
 		},
 	)
 
@@ -165,7 +165,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
 				close(handlerEntered)
-				_, err := stream.Receive()
+				_, err := stream.Receive(ctx)
 				received <- err
 				return err
 			})
@@ -173,7 +173,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 			Eventually(handlerEntered).Should(BeClosed())
 			close(endSession)
 			Eventually(received).Should(Receive(MatchError(errEnded)))
-			Expect(stream.Receive()).Error().
+			Expect(stream.Receive(ctx)).Error().
 				To(MatchError(ContainSubstring("session ended")))
 		},
 	)
@@ -211,7 +211,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
 				for {
-					if err := stream.Send(
+					if err := stream.Send(ctx,
 						testutil.Response{Message: payload},
 					); err != nil {
 						sendErr <- err
@@ -267,7 +267,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 		timeoutCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 		defer cancel()
 		stream := MustSucceed(client.Stream(timeoutCtx, addr))
-		Expect(stream.Receive()).Error().To(MatchError(context.DeadlineExceeded))
+		Expect(stream.Receive(ctx)).Error().To(MatchError(context.DeadlineExceeded))
 	})
 
 	It("Should return context.Canceled when cancelled before opening", func(

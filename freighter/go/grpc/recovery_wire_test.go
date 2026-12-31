@@ -55,17 +55,17 @@ var _ = Describe("Recovery (wire)", Ordered, Serial, func() {
 
 				sServer := newStreamServer()
 				sServer.BindHandler(func(
-					_ context.Context,
+					ctx context.Context,
 					server freighter.ServerStream[testutil.Request, testutil.Response],
 				) error {
-					req, err := server.Receive()
+					req, err := server.Receive(ctx)
 					if err != nil {
 						return err
 					}
 					if req.ID == panicID {
 						panic("boom in stream handler")
 					}
-					return server.Send(
+					return server.Send(ctx,
 						testutil.Response{ID: req.ID + 1, Message: req.Message},
 					)
 				})
@@ -100,14 +100,14 @@ var _ = Describe("Recovery (wire)", Ordered, Serial, func() {
 	It("should contain a stream handler panic and keep serving", func(ctx SpecContext) {
 		By("surfacing the panic on the panicking stream")
 		panicStream := MustSucceed(streamClient.Stream(ctx, addr))
-		Expect(panicStream.Send(testutil.Request{ID: panicID})).To(Succeed())
-		Expect(panicStream.Receive()).
+		Expect(panicStream.Send(ctx, testutil.Request{ID: panicID})).To(Succeed())
+		Expect(panicStream.Receive(ctx)).
 			Error().To(MatchError(ContainSubstring(recovery.ErrPanic.Error())))
 
 		By("continuing to serve new streams")
 		okStream := MustSucceed(streamClient.Stream(ctx, addr))
-		Expect(okStream.Send(testutil.Request{ID: 5, Message: "ok"})).To(Succeed())
-		Expect(MustSucceed(okStream.Receive())).
+		Expect(okStream.Send(ctx, testutil.Request{ID: 5, Message: "ok"})).To(Succeed())
+		Expect(MustSucceed(okStream.Receive(ctx))).
 			To(Equal(testutil.Response{ID: 6, Message: "ok"}))
 	})
 })

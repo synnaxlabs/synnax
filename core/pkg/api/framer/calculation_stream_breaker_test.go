@@ -55,7 +55,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Label.NewWriter(tx).Create(ctx, &l)
 		})).To(Succeed())
-		for !slices.ContainsFunc(receiveSamples(fence, ch), func(s []byte) bool {
+		for !slices.ContainsFunc(receiveSamples(ctx, fence, ch), func(s []byte) bool {
 			return bytes.Contains(s, []byte(l.Key.String()))
 		}) {
 		}
@@ -131,7 +131,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 		go func() {
 			defer GinkgoRecover()
 			for {
-				res, err := stream.Receive()
+				res, err := stream.Receive(ctx)
 				if err != nil {
 					return
 				}
@@ -180,7 +180,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 				_, err = w.Apply(ctx, c.Key, setExpression(times(visible, 3)))
 				return err
 			})).To(Succeed())
-			received := receiveSamples(client, ch.Key())
+			received := receiveSamples(ctx, client, ch.Key())
 			Expect(received).ToNot(BeEmpty())
 			for _, s := range received {
 				Expect(s).ToNot(ContainSubstring(secret.Name))
@@ -210,11 +210,11 @@ var _ = Describe("Calculation change stream breaker", func() {
 			for i := range edits {
 				edit(ctx, c, times(in, i+3))
 			}
-			Expect(receiveSamples(client, ch.Key())).To(HaveLen(1))
+			Expect(receiveSamples(ctx, client, ch.Key())).To(HaveLen(1))
 			// A change checked ahead keeps the answer of its check after the check
 			// leaves the window.
 			for i := range ahead {
-				received := receiveSamples(client, ch.Key())
+				received := receiveSamples(ctx, client, ch.Key())
 				Expect(received).To(HaveLen(1))
 				Expect(received[0]).To(ContainSubstring(times(in, i+4) + `"`))
 			}
@@ -228,7 +228,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 			next := make(chan [][]byte, 1)
 			go func() {
 				defer GinkgoRecover()
-				next <- receiveSamples(client, ch.Key())
+				next <- receiveSamples(ctx, client, ch.Key())
 			}()
 			select {
 			case received := <-next:
@@ -283,7 +283,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 				return svc.Calculation.NewWriter(tx).
 					Delete(ctx, readable.Key, denied.Key)
 			})).To(Succeed())
-			res := MustSucceed(client.Receive())
+			res := MustSucceed(client.Receive(ctx))
 			var keys []uuid.UUID
 			for _, series := range res.Frame.Get(ch.Key()).Series {
 				for sample := range series.Samples() {

@@ -114,7 +114,7 @@ var _ = Describe("Change channels", func() {
 	received := func() []resource.ID {
 		GinkgoHelper()
 		return lo.Map(
-			receiveSamples(client, ch.Key()),
+			receiveSamples(ctx, client, ch.Key()),
 			func(sample []byte, _ int) resource.ID {
 				return MustSucceed(svc.Signals.Records()[ch.Key()].Of(sample))
 			},
@@ -631,7 +631,7 @@ var _ = Describe("Change channels", func() {
 		in, out := chs[0].ResourceID().String(), chs[1].ResourceID().String()
 		var sent []string
 		for !slices.Contains(sent, in) || !slices.Contains(sent, out) {
-			res := MustSucceed(client.Receive())
+			res := MustSucceed(client.Receive(ctx))
 			for _, series := range res.Frame.Get(ch.Key()).Series {
 				for sample := range series.Samples() {
 					sent = append(sent, string(sample))
@@ -689,7 +689,7 @@ var _ = Describe("Change channels", func() {
 		}
 		createSchematic("hidden target", hidden.Key())
 		createSchematic("shown target", shown.Key())
-		res := MustSucceed(client.Receive())
+		res := MustSucceed(client.Receive(ctx))
 		var sent []string
 		for _, series := range res.Frame.Get(ch.Key()).Series {
 			for sample := range series.Samples() {
@@ -734,7 +734,7 @@ var _ = Describe("Change channels", func() {
 			)
 			next := func() []string {
 				GinkgoHelper()
-				res := MustSucceed(client.Receive())
+				res := MustSucceed(client.Receive(ctx))
 				var sent []string
 				for _, series := range res.Frame.Get(ch.Key()).Series {
 					for sample := range series.Samples() {
@@ -898,15 +898,17 @@ var _ = Describe("Change channels", func() {
 		createLabels(ctx, readable)
 		Expect(received()).To(Equal([]resource.ID{label.ResourceID(readable.Key)}))
 		// With no keys, no frame of ch passes until the next key update applies.
-		Expect(client.Send(apiframer.StreamerRequest{AckRequested: true})).To(Succeed())
-		ack := MustSucceed(client.Receive())
+		Expect(
+			client.Send(ctx, apiframer.StreamerRequest{AckRequested: true}),
+		).To(Succeed())
+		ack := MustSucceed(client.Receive(ctx))
 		Expect(ack.Ack).To(BeTrue())
 		Expect(ack.Applied).To(Equal(1))
-		Expect(client.Send(apiframer.StreamerRequest{
+		Expect(client.Send(ctx, apiframer.StreamerRequest{
 			Keys:         channel.Keys{ch.Key()},
 			AckRequested: true,
 		})).To(Succeed())
-		ack = MustSucceed(client.Receive())
+		ack = MustSucceed(client.Receive(ctx))
 		Expect(ack.Ack).To(BeTrue())
 		Expect(ack.Applied).To(Equal(2))
 		responses := make(chan apiframer.StreamerResponse, 16)
@@ -914,7 +916,7 @@ var _ = Describe("Change channels", func() {
 		go func() {
 			defer GinkgoRecover()
 			for {
-				res, err := c.Receive()
+				res, err := c.Receive(ctx)
 				if err != nil {
 					close(responses)
 					return
@@ -961,15 +963,15 @@ var _ = Describe("Change channels", func() {
 		// A create before open can reach the stream after it, in place of the ack.
 		createLabels(ctx, readable)
 		Expect(received()).To(Equal([]resource.ID{label.ResourceID(readable.Key)}))
-		Expect(client.Send(apiframer.StreamerRequest{
+		Expect(client.Send(ctx, apiframer.StreamerRequest{
 			Keys:         channel.Keys{ch.Key(), deletes.Key()},
 			AckRequested: true,
 		})).To(Succeed())
-		Expect(MustSucceed(client.Receive()).Ack).To(BeTrue())
+		Expect(MustSucceed(client.Receive(ctx)).Ack).To(BeTrue())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Label.NewWriter(tx).Delete(ctx, readable.Key)
 		})).To(Succeed())
-		Expect(MustSucceed(client.Receive()).Frame.Get(deletes.Key()).Series).
+		Expect(MustSucceed(client.Receive(ctx)).Frame.Get(deletes.Key()).Series).
 			ToNot(BeEmpty())
 	}, SpecTimeout(10*time.Second))
 
@@ -1037,7 +1039,7 @@ var _ = Describe("Change channels", func() {
 			})
 			marker := calculation.ResourceID(calculate(ctx, "return 1").Key)
 			for !slices.ContainsFunc(
-				receiveSamples(probe, ch.Key()),
+				receiveSamples(ctx, probe, ch.Key()),
 				func(sample []byte) bool {
 					return MustSucceed(svc.Signals.Records()[ch.Key()].Of(sample)) ==
 						marker
@@ -1056,7 +1058,7 @@ var _ = Describe("Change channels", func() {
 		changes := func() []changeSample {
 			GinkgoHelper()
 			return lo.Map(
-				receiveSamples(client, ch.Key()),
+				receiveSamples(ctx, client, ch.Key()),
 				func(sample []byte, _ int) changeSample {
 					return changeSample{
 						Record: MustSucceed(
@@ -1224,7 +1226,7 @@ var _ = Describe("Change channels", func() {
 			go func() {
 				defer close(responses)
 				for {
-					res, err := lagging.Receive()
+					res, err := lagging.Receive(ctx)
 					if err != nil {
 						return
 					}
@@ -1272,7 +1274,7 @@ var _ = Describe("Change channels", func() {
 				GinkgoHelper()
 				var out []batch
 				for {
-					for _, sample := range receiveSamples(client, ch.Key()) {
+					for _, sample := range receiveSamples(ctx, client, ch.Key()) {
 						var b batch
 						Expect(json.Unmarshal(sample, &b)).To(Succeed())
 						if b.Key == witness.Key() && slices.ContainsFunc(
@@ -1429,7 +1431,7 @@ var _ = Describe("Change channels", func() {
 		// channel to the zero range.
 		missed := func() {
 			GinkgoHelper()
-			res := MustSucceed(client.Receive())
+			res := MustSucceed(client.Receive(ctx))
 			Expect(res.Missed).To(BeTrue())
 			Expect(res.Frame.Empty()).To(BeTrue())
 			Expect(res.MissedRanges).To(HaveLen(len(svc.Signals.Records())))

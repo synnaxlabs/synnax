@@ -164,7 +164,7 @@ func (r *connReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (c *streamCore[I, O]) Receive() (I, error) {
+func (c *streamCore[I, O]) Receive(context.Context) (I, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
 	if err := c.peerError(); err != nil {
