@@ -131,7 +131,7 @@ var _ = Describe("Binary Operations", func() {
 			int32(20),
 			OpI32Const,
 			int32(4),
-			OpCall, uint32(0),
+			OpCall, DivideI32,
 		),
 		Entry(
 			"unsigned u32 division",
@@ -993,7 +993,7 @@ var _ = Describe("Binary Operations", func() {
 			int64(100),
 			OpI64Const,
 			int64(5),
-			OpCall, uint32(0),
+			OpCall, DivideI64,
 		),
 		Entry(
 			"i64 modulo",
@@ -3273,7 +3273,7 @@ var _ = Describe("EmitScalarArithmetic", func() {
 		},
 		Entry("in one type", "+", types.I32(), types.I32(), OpI32Add),
 		Entry("in a wider type", "/", types.I64(), types.I32(),
-			OpI64DivS, OpI32WrapI64),
+			OpCall, DivideI64, OpI32WrapI64),
 	)
 
 	DescribeTable("should return the error of an unknown operator",

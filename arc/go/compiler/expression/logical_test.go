@@ -65,7 +65,7 @@ var _ = Describe("Logical Operations", func() {
 			// This branch won't be taken due to short-circuit
 			OpI32Const, int32(10),
 			OpI32Const, int32(0),
-			OpCall, uint32(0),
+			OpCall, DivideI32,
 			// Normalize result
 			OpI32Const, int32(0), OpI32Ne,
 			OpEnd,
@@ -150,7 +150,7 @@ var _ = Describe("Logical Operations", func() {
 			// This branch won't be taken due to short-circuit
 			OpI32Const, int32(10),
 			OpI32Const, int32(0),
-			OpI32DivS,
+			OpCall, DivideI32,
 			// Normalize result
 			OpI32Const, int32(0), OpI32Ne,
 			OpEnd,

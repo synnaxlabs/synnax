@@ -321,6 +321,10 @@ var _ = Describe("Emit", func() {
 	},
 		Entry("float division", "/", types.F64(), wasm.OpF64Div),
 		Entry("integer remainder", "%", types.I64(), wasm.OpI64RemS),
+		Entry("i8 division", "/", types.I8(), wasm.OpI32DivS),
+		Entry("i16 division", "/", types.I16(), wasm.OpI32DivS),
+		Entry("u32 division", "/", types.U32(), wasm.OpI32DivU),
+		Entry("u64 division", "/", types.U64(), wasm.OpI64DivU),
 	)
 
 	It("Should return an error for an unknown arithmetic operator", func() {
@@ -391,6 +395,19 @@ var _ = Describe("Emit", func() {
 			Entry("i64", types.I64(), "$abs_i64"),
 		)
 	})
+
+	DescribeTable("EmitArithmetic with a signed division in the module",
+		func(t types.Type, name string) {
+			Expect(resolve.DivideName(t)).To(Equal(name))
+			Expect(resolver.EmitArithmetic(writer, writerID, "/", t)).To(Succeed())
+			Expect(resolver.References(name)).To(BeTrue())
+			resolver.RegisterLocal(name, 0)
+			Expect(resolver.Finalize(wasmModule)).To(HaveLen(1))
+			Expect(wasmModule.ImportCount()).To(BeZero())
+		},
+		Entry("i32", types.I32(), "$divide_i32"),
+		Entry("i64", types.I64(), "$divide_i64"),
+	)
 
 	Describe("EmitSeriesIndexFrom", func() {
 		DescribeTable("should import the host function for the index type",

@@ -6064,6 +6064,28 @@ var _ = Describe("Compiler", func() {
 			)
 
 			DescribeTable(
+				"Should wrap in a compound assignment",
+				func(ctx SpecContext, body string) {
+					output := MustSucceed(compileWithHostImports(ctx, `
+					func compute(a i32, b i32) i32 {`+body+`}`, nil))
+					mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+					Expect(MustSucceed(mod.ExportedFunction("compute").Call(
+						ctx, i32(math.MinInt32), i32(-1),
+					))).To(Equal([]uint64{i32(math.MinInt32)}))
+				},
+				Entry("to a variable", `
+						c := a
+						c /= b
+						return c
+					`),
+				Entry("to an element of a series", `
+						c := [a, a]
+						c[1] /= b
+						return c[1]
+					`),
+			)
+
+			DescribeTable(
 				"Should trap on a zero divisor",
 				func(ctx SpecContext, dt string) {
 					Expect(compute(ctx, dt).Call(ctx, 1, 0)).Error().
