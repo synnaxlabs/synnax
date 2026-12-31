@@ -17,9 +17,19 @@
     flex-basis: 40%;
 }
 
+/* The caret sits over the carets of the tree, the icon over its icons, and the title
+   over its names. */
 .console-global-section__header {
+    --pluto-header-group-caret-width: 1.5rem;
+
     flex-shrink: 0;
     margin: 0.5rem 1rem;
+    padding: 0 1.5rem;
+}
+
+.console-global-section__icon {
+    width: 2.5rem;
+    height: 2.5rem;
 }
 
 .console-global-section__body {

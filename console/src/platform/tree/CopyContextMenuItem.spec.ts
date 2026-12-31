@@ -18,7 +18,7 @@ import { Tree } from "@/platform/tree";
 import { createResource, renderCopyContextMenuItem } from "@/platform/tree/testutil";
 import { createCore, createCoreState } from "@/session/core/testutil";
 
-const CORE = createCore("Alpha", { clusterKey: "cluster-9" });
+const CORE = createCore("Alpha");
 
 const ITEMS: Tree.Items = {
   channel: Tree.createItem({ linkable: true }),
@@ -67,7 +67,7 @@ describe("CopyContextMenuItem", () => {
     const [item] = write.mock.calls[0][0];
     expect(await item.data["text/plain"].text()).toBe("R&D <pressure>\nmy_rack");
     expect(await item.data["text/html"].text()).toBe(
-      `<a href="${strings.escapeHTML(Link.create("cluster-9", { type: "channel", key: "1" }))}">` +
+      `<a href="${strings.escapeHTML(Link.create(CORE, { type: "channel", key: "1" }))}">` +
         "R&amp;D &lt;pressure&gt;</a>" +
         "<br>my_rack",
     );

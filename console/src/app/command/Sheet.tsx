@@ -170,7 +170,9 @@ interface ListProps {
 const List = ({ sections, unavailable, term, keys }: ListProps): ReactElement => {
   const ref = useRef<HTMLDivElement>(null);
   const isMatch = (entry: Entry): boolean =>
-    keys != null ? pressMatches(textsOf(entry), keys) : matches(entry.name, term);
+    keys != null
+      ? pressMatches(textsOf(entry), keys)
+      : matches([entry.name, ...(entry.aliases ?? [])], term);
   const searching = keys != null || term.trim().length > 0;
   const none = !sections.some(({ entries }) => entries.some(isMatch));
   const found = none
@@ -216,6 +218,7 @@ const List = ({ sections, unavailable, term, keys }: ListProps): ReactElement =>
  */
 export const Sheet = (): ReactElement => {
   const ctx = Shortcut.useContext();
+  const [opening, setOpening] = useState(false);
   const [visible, setVisible] = useState(false);
   const [sections, setSections] = useState<Section[]>([]);
   const [unavailable, setUnavailable] = useState<Section[]>([]);
@@ -230,17 +233,21 @@ export const Sheet = (): ReactElement => {
     close();
     ctx.run(Settings.OPEN_KEYBOARD_COMMAND);
   };
-  // The sheet reads the keys at the moment it opens, before it takes the focus.
   Shortcut.useCommand(Command.SHEET_COMMAND, () => {
-    if (visible) {
-      close();
-      return;
-    }
+    if (visible) close();
+    else setOpening(true);
+  });
+  // The command palette still holds the focus when it runs the command. By this effect,
+  // it has given the focus back, and the sheet has not taken it yet. A layout effect is
+  // too early: the keys of the palette still count there.
+  useEffect(() => {
+    if (!opening) return;
+    setOpening(false);
     setEditable(ctx.available(Settings.OPEN_KEYBOARD_COMMAND));
     setSections(collect(ctx, getGestures()));
     setUnavailable(collectUnavailable(ctx));
     setVisible(true);
-  });
+  }, [opening]);
   const { term, keys } = search.props;
   return (
     <Dialog.Frame
@@ -265,14 +272,15 @@ export const Sheet = (): ReactElement => {
           gap="medium"
           className={CSS.BE("shortcut-sheet", "bar")}
         >
-          <Search
-            {...search.props}
-            className={CSS.BE("shortcut-sheet", "search")}
-            bindings={[...sections, ...unavailable].flatMap(({ entries }) =>
-              entries.flatMap(textsOf),
-            )}
-            autoFocus
-          />
+          <Flex.Box x className={CSS.BE("shortcut-sheet", "search")}>
+            <Search
+              {...search.props}
+              bindings={[...sections, ...unavailable].flatMap(({ entries }) =>
+                entries.flatMap(textsOf),
+              )}
+              autoFocus
+            />
+          </Flex.Box>
           {editable && (
             <Button.Button variant="outlined" onClick={handleEdit}>
               Edit shortcuts

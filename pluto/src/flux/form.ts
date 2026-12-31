@@ -33,6 +33,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { z } from "zod";
 
 import { refusalText } from "@/flux/errors";
@@ -315,7 +316,8 @@ const markRefusedField = <Schema extends z.ZodType<query.Data>>(
   const reason = error.error.message;
   const message = textOf?.(path, reason) ?? refusalText(deep.element(path, -1), reason);
   const refusal = { path, message };
-  setRefusal(form, refusal);
+  // A closed section opens on the error, and only then shows the field to focus.
+  flushSync(() => setRefusal(form, refusal));
   if (form.focus(target, { optional: true, exact: true })) return refusal;
   form.clearStatus(target);
   return null;

@@ -464,6 +464,7 @@ describe("Table", () => {
 
     const emptyState = (name = "t"): table.Table => ({
       key: KEY,
+      handle: "t",
       name,
       rows: [],
       columns: [],
@@ -472,6 +473,7 @@ describe("Table", () => {
 
     const createTable2x2 = (): table.Table => ({
       key: KEY,
+      handle: "t",
       name: "before",
       rows: [
         row("r0", 36, { a: mkText("A"), b: mkText("B") }),
@@ -489,6 +491,7 @@ describe("Table", () => {
         Object.fromEntries(keys.map((k) => [k, mkValue("psi")]));
       return {
         key: KEY,
+        handle: "t",
         name: "t",
         rows: [
           row("r0", 36, values(["a", "b", "c"])),

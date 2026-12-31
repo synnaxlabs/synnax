@@ -4705,7 +4705,7 @@ describe("actions.Controller", () => {
       const fetch = createFetch();
       const { docs, controller } = setupStore({ fetch });
       prime(docs, "k", { a: 0 });
-      controller.listener("docs_dispatch", frameZ).onChange([
+      await controller.listener("docs_dispatch", frameZ).onChange([
         { key: "k", dispatchKey: "f-1", seq: 1, actions: [{ type: "invalid" }] },
         { key: "k", dispatchKey: "f-2", seq: 2, actions: [set("b", 2)] },
       ]);
@@ -4791,12 +4791,12 @@ describe("actions.Controller", () => {
         expect(errors).toEqual([]);
       });
 
-      it("applies an edit when the doc is cached after the skim", () => {
+      it("applies an edit when the doc is cached after the skim", async () => {
         const { docs, listener, skim } = setup();
         const frame = skim(1, [set("a", 1)]);
         if (frame == null) throw new Error("the edit was not skimmed");
         prime(docs, "k", { a: 0, b: 2 });
-        void listener.onChange([frame]);
+        await listener.onChange([frame]);
         expect(docs.get("k")).toEqual({ values: { a: 1, b: 2 } });
       });
 
@@ -4862,7 +4862,7 @@ describe("actions.Controller", () => {
         });
         if (frame == null) throw new Error("the edit was not skimmed");
         prime(docs, "k", { a: 0 });
-        void listener.onChange([frame]);
+        await listener.onChange([frame]);
         expect(errors.map((e) => statusOf(e).message)).toEqual([
           "Failed to apply a change from another session",
         ]);
@@ -4873,6 +4873,221 @@ describe("actions.Controller", () => {
         const { listener } = setup();
         expect(listener.skim?.("k")).toBeUndefined();
         expect(listener.skim?.({ key: "k", seq: 1 })).toBeUndefined();
+      });
+    });
+
+    describe("a frame with many actions", () => {
+      const COUNT = 100;
+      const many = (value: number): Action[] =>
+        Array.from({ length: COUNT }, (_, i) => set(`f${i}`, value));
+      const values = (value: number) =>
+        Object.fromEntries(Array.from({ length: COUNT }, (_, i) => [`f${i}`, value]));
+
+      // Holds the first pause of the slices until the spec releases it.
+      const holdSlices = () => {
+        const reached = Promise.withResolvers<void>();
+        const held = Promise.withResolvers<void>();
+        const spy = vi
+          .spyOn(scheduler.Slicer.prototype, "pause")
+          .mockImplementationOnce(async () => {
+            reached.resolve();
+            await held.promise;
+          });
+        onTestFinished(() => spy.mockRestore());
+        return { reached: reached.promise, release: held.resolve };
+      };
+
+      const setup = (opts: Parameters<typeof setupStore>[0] = {}) => {
+        const store = setupStore(opts);
+        const listener = store.controller.listener("docs_dispatch", frameZ);
+        const receive = async (seq: number, acts: Action[], dispatchKey = `r-${seq}`) =>
+          await listener.onChange([{ key: "k", dispatchKey, seq, actions: acts }]);
+        return { ...store, listener, receive };
+      };
+
+      it("changes the doc in one step, after the last slice", async () => {
+        const { docs, receive } = setup();
+        prime(docs, "k", { a: 0 });
+        const changes = vi.fn();
+        docs.subscribe(changes, "k");
+        const { reached, release } = holdSlices();
+        const done = receive(1, many(1));
+        await reached;
+        expect(docs.get("k")).toEqual({ values: { a: 0 } });
+        expect(changes).not.toHaveBeenCalled();
+        release();
+        await done;
+        expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1) } });
+        expect(changes).toHaveBeenCalledOnce();
+      });
+
+      it("reduces a few actions at a time, in order", async () => {
+        const reduce = vi.fn(reducer);
+        const { docs, receive } = setup({ reduce });
+        prime(docs, "k");
+        const acts = [...many(1), ...many(2)];
+        await receive(1, acts);
+        expect(docs.get("k")).toEqual({ values: values(2) });
+        expect(reduce.mock.calls.length).toBeGreaterThan(1);
+        expect(reduce.mock.calls.flatMap(([, slice]) => slice)).toEqual(acts);
+      });
+
+      it("keeps an edit of this client that comes during the slices", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller, receive } = setup({ send });
+        prime(docs, "k", { a: 0 });
+        const { reached, release } = holdSlices();
+        const done = receive(1, many(1));
+        await reached;
+        const dispatched = controller.dispatch("k", [set("a", 5), set("f0", 9)]);
+        expect(docs.get("k")).toEqual({ values: { a: 5, f0: 9 } });
+        release();
+        await done;
+        // The Core applies the edit of this client after the frame.
+        const after = { values: { ...values(1), a: 5, f0: 9 } };
+        expect(docs.get("k")).toEqual(after);
+        calls[0].resolve();
+        await dispatched;
+        await receive(2, [set("a", 5), set("f0", 9)], calls[0].dispatchKey);
+        expect(docs.get("k")).toEqual(after);
+        expect(controller.hasPending("k")).toBe(false);
+      });
+
+      it("removes a failed edit of this client and keeps the frame", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller, receive } = setup({ send });
+        prime(docs, "k", { a: 0 });
+        const { reached, release } = holdSlices();
+        const done = receive(1, many(1));
+        await reached;
+        const dispatched = controller.dispatch("k", [set("f0", 9)]);
+        release();
+        await done;
+        calls[0].reject(new Error("boom"));
+        await expect(dispatched).rejects.toThrow("boom");
+        expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1) } });
+      });
+
+      it("confirms a large edit of this client by its echo", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller, receive } = setup({ send });
+        prime(docs, "k", { a: 0 });
+        const dispatched = controller.dispatch("k", many(1));
+        const { reached, release } = holdSlices();
+        const done = receive(1, many(1), calls[0].dispatchKey);
+        await reached;
+        calls[0].resolve();
+        await dispatched;
+        release();
+        await done;
+        expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1) } });
+        expect(controller.hasPending("k")).toBe(false);
+        expect(controller.hasUndo("k")).toBe(true);
+      });
+
+      it("makes an undo entry stale when the frame touches its part", async () => {
+        const { docs, controller, receive } = setup();
+        prime(docs, "k", { f0: 0 });
+        recordSet(controller, "k", "f0", 3, 0);
+        await receive(1, many(1));
+        expect(controller.prepareUndo("k")).toBeNull();
+      });
+
+      it("keeps the doc deleted when it is deleted during the slices", async () => {
+        const { docs, receive } = setup();
+        prime(docs, "k", { a: 0 });
+        const { reached, release } = holdSlices();
+        const done = receive(1, many(1));
+        await reached;
+        docs.delete("k");
+        release();
+        await done;
+        expect(docs.has("k")).toBe(false);
+      });
+
+      it("reduces again when an older read replaces the doc", async () => {
+        const { docs, receive } = setup();
+        prime(docs, "k", { a: 0 });
+        const { reached, release } = holdSlices();
+        const done = receive(3, many(1));
+        await reached;
+        docs.ingest([{ key: "k", values: { a: 7 } }], { seq: 2 });
+        release();
+        await done;
+        expect(docs.get("k")).toEqual({ values: { a: 7, ...values(1) } });
+      });
+
+      it("skips the frame when a newer read replaces the doc", async () => {
+        const { docs, receive } = setup();
+        prime(docs, "k", { a: 0 });
+        const { reached, release } = holdSlices();
+        const done = receive(3, many(1));
+        await reached;
+        docs.ingest([{ key: "k", values: { a: 8 } }], { seq: 4 });
+        release();
+        await done;
+        expect(docs.get("k")).toEqual({ key: "k", values: { a: 8 } });
+      });
+
+      it("fetches the doc when the stream reopens during the slices", async () => {
+        const fetch = createFetch();
+        const { docs, epochs, receive } = setup({ fetch });
+        prime(docs, "k", { a: 0 });
+        const { reached, release } = holdSlices();
+        const done = receive(9, many(1));
+        await reached;
+        docs.streamOpened();
+        epochs.notify(2);
+        release();
+        await done;
+        await expect.poll(() => docs.get("k")).toEqual({ key: "k", values: { a: 7 } });
+        // The Core can count from the start again.
+        await receive(1, [set("a", 1)]);
+        expect(docs.get("k")?.values).toEqual({ a: 1 });
+      });
+
+      it("reports an action that fails, and fetches the doc", async () => {
+        const fetch = createFetch();
+        const { docs, errors, receive } = setup({ fetch });
+        prime(docs, "k", { a: 0 });
+        await receive(1, [...many(1), { type: "invalid" }]);
+        expect(errors.map((e) => statusOf(e).message)).toEqual([
+          "Failed to apply a change from another session",
+        ]);
+        await expect.poll(() => docs.get("k")).toEqual({ key: "k", values: { a: 7 } });
+      });
+
+      it("applies two frames of one doc in order", async () => {
+        const { docs, listener } = setup();
+        prime(docs, "k", { a: 0 });
+        await listener.onChange([
+          { key: "k", dispatchKey: "r-1", seq: 1, actions: many(1) },
+          { key: "k", dispatchKey: "r-2", seq: 2, actions: [set("f0", 5)] },
+        ]);
+        expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1), f0: 5 } });
+      });
+
+      it("parses the actions one at a time", async () => {
+        const { listener } = setup();
+        const sample = { key: "k", dispatch_key: "r-1", seq: 1, actions: many(1) };
+        const slicer = new scheduler.Slicer();
+        const pause = vi.spyOn(slicer, "pause");
+        expect(await listener.parseSliced?.(sample, slicer)).toEqual({
+          key: "k",
+          dispatchKey: "r-1",
+          seq: 1,
+          actions: many(1),
+        });
+        expect(pause).toHaveBeenCalledTimes(COUNT);
+      });
+
+      it("rejects a sample that is not a frame", async () => {
+        const { listener } = setup();
+        const slicer = new scheduler.Slicer();
+        await expect(listener.parseSliced?.("k", slicer)).rejects.toThrow();
+        await expect(
+          listener.parseSliced?.({ key: "k", seq: 1, actions: 3 }, slicer),
+        ).rejects.toThrow();
       });
     });
   });

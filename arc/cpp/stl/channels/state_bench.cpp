@@ -30,6 +30,36 @@ x::telem::Series sample(const std::uint64_t alignment, const std::uint32_t clock
     return series;
 }
 
+/// @brief measures one cycle of a program that reads range(0) channels in psi, whose
+/// samples of range(1) values come in bar.
+void convert(benchmark::State &state) {
+    std::vector<Digest> digests;
+    for (std::int64_t i = 1; i <= state.range(0); i++)
+        digests.push_back({
+            .key = static_cast<std::uint32_t>(i),
+            .data_type = x::telem::FLOAT64_T,
+            .unit = 1,
+            .units = {{1, "psi"}, {2, "bar"}},
+        });
+    State channels(digests, {});
+    const auto now = x::telem::Timestamp::now();
+    x::telem::Frame out;
+    x::telem::Series values(
+        std::vector<double>(static_cast<std::size_t>(state.range(1)), 1.0)
+    );
+    values.unit_key = 2;
+    for (auto _: state) {
+        x::telem::Frame frame(state.range(0));
+        for (std::int64_t i = 1; i <= state.range(0); i++)
+            frame.emplace(static_cast<std::uint32_t>(i), values.deep_copy());
+        channels.ingest(frame);
+        for (const auto &digest: digests)
+            benchmark::DoNotOptimize(channels.read_series(digest.key));
+        channels.flush_into(out, now);
+    }
+    state.SetItemsProcessed(state.iterations() * state.range(0));
+}
+
 /// @brief measures one cycle of a program that reads range(0) channels of one clock,
 /// while range(1) series of another channel wait for their times.
 void cycle(benchmark::State &state) {
@@ -64,4 +94,7 @@ void cycle(benchmark::State &state) {
 BENCHMARK(cycle)
     ->ArgsProduct({{1, 40, 400}, {0, 1, 1000}})
     ->ArgNames({"channels", "waiting"});
+BENCHMARK(convert)
+    ->ArgsProduct({{1, 40, 400}, {1, 100}})
+    ->ArgNames({"channels", "samples"});
 }
