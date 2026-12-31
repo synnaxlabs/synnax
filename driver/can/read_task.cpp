@@ -141,7 +141,7 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
     }
     this->requester.send(this->sub->session());
     if (res.warning.empty()) res.warning = this->requester.warning();
-    res.note = this->reader.unseen();
+    res.note = icd::unseen_note(this->reader.unseen());
     return res;
 }
 

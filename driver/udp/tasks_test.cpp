@@ -161,7 +161,7 @@ TEST_F(UDPTasks, NotesSkippedFieldWithNoValidValueYet) {
     this->peer.send("T,off\n", this->port);
     ASSERT_EVENTUALLY_EQ(
         this->ctx->last_status().description,
-        "Waiting for the first valid value of v"
+        "Waiting for the first valid value of v."
     );
     ASSERT_EQ(this->ctx->last_status().variant, synnax::status::VARIANT_SUCCESS);
 }
@@ -178,7 +178,7 @@ TEST_F(UDPTasks, NotesSkippedFieldAgainAfterRestart) {
     this->peer.send("T,off\n", this->port);
     ASSERT_EVENTUALLY_EQ(
         this->ctx->last_status().description,
-        "Waiting for the first valid value of v"
+        "Waiting for the first valid value of v."
     );
 }
 

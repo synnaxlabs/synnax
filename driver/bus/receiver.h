@@ -192,9 +192,11 @@ public:
     /// icd::Reader::time_groups does.
     [[nodiscard]] std::vector<std::vector<synnax::channel::Key>> time_groups() const;
 
-    /// @brief names the skipped fields that had no valid value, as icd::Reader::unseen
-    /// does.
-    [[nodiscard]] std::string unseen() const { return this->reader.unseen(); }
+    /// @brief describes the skipped fields that had no valid value, as
+    /// icd::unseen_note does.
+    [[nodiscard]] std::string unseen() const {
+        return icd::unseen_note(this->reader.unseen());
+    }
 
     /// @brief forgets which skipped fields had a valid value, as
     /// icd::Reader::reset_unseen does.
