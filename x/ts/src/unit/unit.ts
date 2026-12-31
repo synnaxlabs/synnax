@@ -172,8 +172,9 @@ export class Conversion {
   }
 
   /**
-   * @returns the setting for a value that a float32 stored: the shortest number in the
-   * new unit that converts back to the same float32.
+   * @returns the setting for a value that a float32 stored: the shortest number of up to
+   * ten digits in the new unit that converts back to the same float32, or the full number
+   * when none does.
    */
   float32Setting(value: number): number {
     const sample = Math.fround(value);

@@ -774,6 +774,28 @@ describe("remote", () => {
       expect(Math.fround(toBar?.invert().value(data) ?? NaN)).toBe(recordedValue());
     });
 
+    it("should drop the digits that a conversion adds to a float64 on request", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      core.setUnit(key, "psi");
+      core.retype(key, DataType.FLOAT64);
+      const sent = unit.Conversion.between("bar", "psi")?.value(0.1) ?? NaN;
+      const delta = sent - Number(newest(core, key).at(-1, true));
+      core.rewrite(key, new TimeRange(START, core.now()), delta);
+      const factory = new telem.RemoteFactory(connect(core), BREAKER);
+      const read = (shortest: boolean): (() => number) => {
+        const source = factory.create(
+          telem.streamChannelValue({ channel: key, units: "bar", shortest }),
+        ) as telem.NumberSource;
+        closers.push(() => source.cleanup?.());
+        return () => source.value().data;
+      };
+      const [exact, short] = [read(false), read(true)];
+      await expect.poll(short, POLL).toBe(0.1);
+      await expect.poll(exact, POLL).toBeCloseTo(0.1, 12);
+      expect(exact()).not.toBe(0.1);
+    });
+
     it.each([
       ["no unit asked", "psi", "", "psi", false],
       ["the unit that it was recorded in", "psi", "PSI", "PSI", false],
