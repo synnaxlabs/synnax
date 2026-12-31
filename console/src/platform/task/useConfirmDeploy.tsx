@@ -45,6 +45,15 @@ const FIRST_UNITS = {
   description: Channel.UNIT_CHOICE_TITLES.new,
 };
 
+const wordingOf = (
+  programs: arc.AffectedPrograms["programs"],
+  failure?: string,
+): Pick<Modals.ConfirmLayoutProps, "message" | "description"> => {
+  if (failure != null) return FAILED;
+  const stops = programs.every(({ changes }) => changes.some(({ refused }) => refused));
+  return stops ? STOPS : FIRST_UNITS;
+};
+
 /** Asks about programs that a deploy changes, or about a check of them that failed. */
 const ConfirmPrograms = ({
   close,
@@ -54,11 +63,7 @@ const ConfirmPrograms = ({
 }: ConfirmProps): ReactElement => (
   <Modals.ConfirmLayout
     {...LAYOUT}
-    {...(failure != null
-      ? FAILED
-      : programs.every(({ changes }) => changes.some(({ refused }) => refused))
-        ? STOPS
-        : FIRST_UNITS)}
+    {...wordingOf(programs, failure)}
     confirm={{ label: "Deploy", variant: "warning" }}
     onConfirm={() => close({})}
     onCancel={() => close()}
