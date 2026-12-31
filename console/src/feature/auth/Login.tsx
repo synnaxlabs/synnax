@@ -163,16 +163,18 @@ export const useCompleteBrowserLogin = (): void => {
     const unfinished = notice.variant === "warning";
     addStatus({
       variant: unfinished ? "info" : "error",
-      message: unfinished ? "Login not finished" : FAILURE_MESSAGES.login,
+      message: unfinished
+        ? "Login not finished"
+        : FAILURE_MESSAGES[notice.purpose ?? "login"],
       description: notice.message,
     });
     setNotice(null);
   }, [connected, invited, notice]);
   // Gives the card the reason of a refused login. Returns false when the error has no
   // such reason, or when the Core list shows in place of the card.
-  const showOnCard = (e: unknown): boolean => {
+  const showOnCard = (e: unknown, purpose?: Core.Purpose): boolean => {
     const next = providerNotice(e);
-    setNotice(next);
+    setNotice(next == null ? null : { ...next, purpose });
     return next != null && (servingCore != null || selected != null);
   };
   // a link waits here until the client connects
@@ -190,7 +192,7 @@ export const useCompleteBrowserLogin = (): void => {
         try {
           completed = Core.completeBrowserLogin();
         } catch (e) {
-          if (purpose !== "link" && showOnCard(e)) return;
+          if (purpose !== "link" && showOnCard(e, purpose)) return;
           reportUnfinished(
             e,
             purpose === "link" ? "Link not finished" : "Login not finished",
@@ -227,7 +229,7 @@ export const useCompleteBrowserLogin = (): void => {
           try {
             token = await Core.redeemInvite(core, invite, credentials, cookie);
           } catch (e) {
-            if (showOnCard(e)) return;
+            if (showOnCard(e, "invite")) return;
             throw errors.fromUnknown(e);
           }
           const current = Session.Core.selectState(store.getState(), core.key);

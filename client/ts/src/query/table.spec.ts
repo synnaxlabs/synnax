@@ -14,12 +14,14 @@ import * as z from "zod";
 
 import {
   AccessDeniedError,
+  AccountUnlinkedError,
   ExpiredTokenError,
   InternalError,
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
   NotFoundError,
+  ProviderRefusedError,
   SessionEndedError,
   UserDisabledError,
 } from "@/index";
@@ -2000,6 +2002,8 @@ describe("delete rollback", () => {
     ["runs with an expired token", () => new ExpiredTokenError()],
     ["runs after its session ended", () => new SessionEndedError()],
     ["runs with rejected credentials", () => new InvalidCredentialsError()],
+    ["runs after its provider refused it", () => new ProviderRefusedError()],
+    ["runs with an unlinked account", () => new AccountUnlinkedError()],
     ["runs as a disabled user", () => new UserDisabledError()],
   ])("should not report a fetch that %s", async (_, offline) => {
     const onError = vi.fn();
