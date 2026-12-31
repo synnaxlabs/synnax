@@ -58,7 +58,7 @@ func (p RenamePayload) Handle(c Channel) (Channel, error) {
 }
 
 // Handle gives new samples of the channel the unit of p. It returns an error
-// wrapping validate.ErrValidation when the channel has another unit.
+// wrapping validate.ErrValidation when the channel has another unit or is a copy.
 func (p SetUnitPayload) Handle(c Channel) (Channel, error) {
 	return setUnit(c, p.Unit)
 }

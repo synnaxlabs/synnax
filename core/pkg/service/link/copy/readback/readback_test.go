@@ -164,7 +164,9 @@ var _ = Describe("Run", func() {
 		keys, copies channel.Keys
 		from         *lab
 		deletes      *engine.Deletes
-		cfg          readback.Config
+		// taken holds what TakeUnits got.
+		taken map[channel.Key][]channel.UnitKey
+		cfg   readback.Config
 	)
 	BeforeEach(func(ctx SpecContext) {
 		here, other = testutil.Serve(ctx, "Engine"), testutil.Serve(ctx, "Lab")
@@ -173,6 +175,7 @@ var _ = Describe("Run", func() {
 		DeferCleanup(from.Close)
 		deletes = engine.NewDeletes()
 		deletes.Track(keys)
+		taken = make(map[channel.Key][]channel.UnitKey)
 		cfg = readback.Config{
 			Remote:      from,
 			CheckRemote: func(context.Context) error { return nil },
@@ -181,6 +184,14 @@ var _ = Describe("Run", func() {
 			Copies: map[channel.Key]readback.Copy{
 				keys[0]: {Key: copies[0], DataType: telem.Int64T},
 				keys[1]: {Key: copies[1], DataType: telem.Int64T},
+			},
+			TakeUnits: func(
+				_ context.Context, units map[channel.Key][]channel.UnitKey,
+			) error {
+				for key, own := range units {
+					taken[key] = append(taken[key], own...)
+				}
+				return nil
 			},
 			Deletes:   deletes,
 			Name:      "Samples from Lab",
@@ -221,6 +232,23 @@ var _ = Describe("Run", func() {
 		Expect(here.Channel.StoredUnits(
 			ctx, keys[0], (4 * telem.SecondTS).Range(9*telem.SecondTS),
 		)).To(Equal([]channel.UnitKey{1}))
+		By("Asking once for each unit of a channel, before its samples")
+		Expect(taken[keys[0]]).To(ConsistOf(channel.UnitKey(0), channel.UnitKey(1)))
+		Expect(taken[keys[1]]).To(Equal([]channel.UnitKey{0}))
+	})
+
+	It("Should store nothing when the units of the samples cannot come", func(
+		ctx SpecContext,
+	) {
+		store(ctx, other, copies, 1, 1, 2)
+		failure := errors.New("no units")
+		cfg.TakeUnits = func(
+			context.Context, map[channel.Key][]channel.UnitKey,
+		) error {
+			return failure
+		}
+		Expect(readback.Run(ctx, cfg)).Error().To(MatchError(failure))
+		Expect(here.Stored(ctx, keys[0])).To(BeEmpty())
 	})
 
 	// storeInOnePart stores samples from 1 to 3 and from 40 to 42 on other, which one

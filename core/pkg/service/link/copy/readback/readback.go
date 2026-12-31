@@ -100,6 +100,12 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Copies map[channel.Key]Copy
+	// TakeUnits gives channels here their entries of channel.Channel.Units with the
+	// keys that it gets, as far as they lack them. Run calls it before it writes the
+	// first samples in a unit.
+	//
+	// [REQUIRED]
+	TakeUnits func(context.Context, map[channel.Key][]channel.UnitKey) error
 	// Deletes holds the deletes here that the other Core has not made yet. Their
 	// samples stay deleted, but those that the other Core keeps come back.
 	//
@@ -145,6 +151,7 @@ func (c Config) Override(other Config) Config {
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Copies = override.Nil(c.Copies, other.Copies)
+	c.TakeUnits = override.Nil(c.TakeUnits, other.TakeUnits)
 	c.Deletes = override.Nil(c.Deletes, other.Deletes)
 	c.Name = override.String(c.Name, other.Name)
 	c.TimeRange = override.Zero(c.TimeRange, other.TimeRange)
@@ -162,6 +169,7 @@ func (c Config) Validate() error {
 	v.NotNil("framer", c.Framer)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("copies", c.Copies)
+	v.NotNil("take_units", c.TakeUnits)
 	v.NotNil("deletes", c.Deletes)
 	v.NotEmptyString("name", c.Name)
 	v.Ternary(
@@ -205,6 +213,7 @@ func Run(ctx context.Context, cfgs ...Config) (Refused, error) {
 		cfg:     cfg,
 		window:  engine.Window{Span: minWindow, Min: minWindow},
 		clocks:  make(map[channel.Key]uint32),
+		units:   make(set.Set[stored]),
 		here:    make(map[channel.Key]writer.Copy, len(cfg.Copies)),
 		refused: make(set.Set[channel.Key]),
 	}
@@ -232,6 +241,12 @@ func Run(ctx context.Context, cfgs ...Config) (Refused, error) {
 	}
 }
 
+// stored is a unit of the samples of a channel here.
+type stored struct {
+	channel channel.Key
+	unit    uint16
+}
+
 // run is one Run.
 type run struct {
 	cfg Config
@@ -243,6 +258,8 @@ type run struct {
 	total float64
 	// clocks holds the clock there of each channel here in the last frame with it.
 	clocks map[channel.Key]uint32
+	// units holds the units that TakeUnits got.
+	units  set.Set[stored]
 	window engine.Window
 	// began is when the part began, and committed is the time of its last commit.
 	began, committed time.Time
@@ -539,6 +556,27 @@ func (r *run) maybeCommit(w *writer.Writer) error {
 	return nil
 }
 
+// look takes the clocks of fr, and gives the channels here the units of its samples.
+func (r *run) look(ctx context.Context, fr framer.Frame) error {
+	taken := make(map[channel.Key][]channel.UnitKey)
+	for i, key := range fr.RawKeys() {
+		c, ok := r.here[key]
+		if !ok {
+			continue
+		}
+		s := fr.RawSeriesAt(i)
+		r.clocks[c.Key] = s.Clock
+		if u := (stored{channel: c.Key, unit: s.Unit}); !r.units.Contains(u) {
+			r.units.Add(u)
+			taken[c.Key] = append(taken[c.Key], channel.UnitKey(s.Unit))
+		}
+	}
+	if len(taken) == 0 {
+		return nil
+	}
+	return r.cfg.TakeUnits(ctx, taken)
+}
+
 // download writes the samples of copies in tr with w.
 func (r *run) download(
 	ctx context.Context,
@@ -571,10 +609,8 @@ func (r *run) download(
 		if err != nil {
 			return err
 		}
-		for i, key := range fr.RawKeys() {
-			if c, ok := r.here[key]; ok {
-				r.clocks[c.Key] = fr.RawSeriesAt(i).Clock
-			}
+		if err = r.look(ctx, fr); err != nil {
+			return err
 		}
 		// A new stretch of a clock stores what w wrote before it.
 		if err = r.checkDeletes(); err != nil {

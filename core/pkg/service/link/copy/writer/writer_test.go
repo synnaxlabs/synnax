@@ -441,6 +441,31 @@ var _ = Describe("Writer", func() {
 			To(Equal([]channel.UnitKey{0, 1, channel.UnitKey(telem.UnknownUnit)}))
 	})
 
+	It("Should give samples from after a lost unit the unknown one", func(
+		ctx SpecContext,
+	) {
+		copied := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Int64T,
+			Origin:   &channel.Origin{Core: uuid.New(), Channel: 1},
+			Unit:     1,
+			Units:    map[channel.UnitKey]string{0: "bar", 1: "psi"},
+		}
+		Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return other.Channel.NewWriter(tx).Create(ctx, &copied)
+		})).To(Succeed())
+		c := copyTo(copied.Key(), 1)
+		c.LostUnit = true
+		cfg.Copies[1] = c
+		w := open(ctx, 10)
+		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		Expect(other.Channel.StoredUnits(ctx, copied.Key(), telem.TimeRangeMax)).
+			To(Equal([]channel.UnitKey{channel.UnitKey(telem.UnknownUnit)}))
+		Expect(other.Channel.StoredUnits(ctx, copies[1], telem.TimeRangeMax)).
+			To(Equal([]channel.UnitKey{channel.UnlabeledUnit}))
+	})
+
 	It("Should open again once for the older unit of channels with other clocks", func(
 		ctx SpecContext,
 	) {

@@ -199,6 +199,65 @@ var _ = Describe("Read back", func() {
 		)).To(Equal([]channel.UnitKey{1}))
 	})
 
+	It("Should bring back the units that a backup lacks", func(ctx SpecContext) {
+		type units = map[channel.UnitKey]string
+		setPSI := channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"})
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1)
+		to := here.LinkTo(ctx, other, "Lab")
+		t := here.createTask(ctx, wholeCore(to))
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys, 1)
+		backup := here.Backup(ctx)
+		here.ApplyTo(ctx, keys[0], setPSI, channel.NewLabelUnitAction(
+			channel.LabelUnitPayload{Key: channel.UnlabeledUnit, Unit: "bar"},
+		))
+		here.store(ctx, keys, 5)
+		here.arrive(ctx, other, keys, 1, 5)
+		stop()
+		held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+		unitsThere := func(start, end telem.TimeStamp) []channel.UnitKey {
+			GinkgoHelper()
+			return MustSucceed(other.Channel.StoredUnits(
+				ctx, held.Key(), (start * telem.SecondTS).Range(end*telem.SecondTS),
+			))
+		}
+
+		rebuilt := here.rebuild(ctx, backup, t, to)
+		running, stop := rebuilt.open(ctx, t)
+		defer stop()
+		rebuilt.store(ctx, keys, 9)
+		rebuilt.arrive(ctx, other, keys, 1, 5, 9)
+		By("Sending no sample from after the rebuild in a unit that it may not have")
+		Expect(
+			unitsThere(8, 10),
+		).To(Equal([]channel.UnitKey{channel.UnitKey(telem.UnknownUnit)}))
+		Expect(rebuilt.copyOf(ctx, other, keys[0])).To(SatisfyAll(
+			HaveField("Unit", channel.UnitKey(1)),
+			HaveField("Units", units{0: "bar", 1: "psi"}),
+		))
+
+		By("Reading back before a person sets the unit")
+		rebuilt.readBack(ctx, running, t, all)
+		rebuilt.regain(ctx, keys, 1, 5, 9)
+		Expect(rebuilt.Channel.StoredUnits(
+			ctx, keys[0], (4 * telem.SecondTS).Range(6*telem.SecondTS),
+		)).To(Equal([]channel.UnitKey{1}))
+		var ch channel.Channel
+		Expect(rebuilt.Channel.NewRetrieve().
+			Where(channel.MatchKeys(keys...)).
+			Entry(&ch).
+			Exec(ctx, rebuilt.DB)).To(Succeed())
+		Expect(ch.Unit).To(Equal(channel.UnlabeledUnit))
+		Expect(ch.Units).To(Equal(units{1: "psi"}))
+
+		By("Finding the old key when a person sets the unit again")
+		rebuilt.ApplyTo(ctx, keys[0], setPSI)
+		rebuilt.store(ctx, keys, 12)
+		rebuilt.arrive(ctx, other, keys, 1, 5, 9, 12)
+		Expect(unitsThere(11, 13)).To(Equal([]channel.UnitKey{1}))
+	})
+
 	It("Should go on after a cut and a restart", func(ctx SpecContext) {
 		through, proxy := here.LinkThrough(ctx, other, "Lab")
 		keys := here.channels(ctx, nil, "p_01")

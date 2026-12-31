@@ -46,6 +46,9 @@ type Copy struct {
 	// Unit is the key of the unit of the samples of the channel here. The channel on
 	// the other Core must have it, or it must be telem.UnknownUnit.
 	Unit uint16
+	// LostUnit gives the samples here with the key channel.UnlabeledUnit the unknown
+	// unit on the other Core, where that key can have a unit that is not theirs.
+	LostUnit bool
 	// Every keeps the samples whose alignment here is a multiple of it. It must be
 	// above zero.
 	Every uint32
@@ -280,8 +283,12 @@ func (w *Writer) pieces(fr framer.Frame) ([]*piece, error) {
 	)
 	for i, key := range fr.RawKeys() {
 		s := fr.RawSeriesAt(i)
-		if _, copied := w.cfg.Copies[key]; !copied || s.Len() == 0 {
+		c, copied := w.cfg.Copies[key]
+		if !copied || s.Len() == 0 {
 			continue
+		}
+		if c.LostUnit && s.Unit == uint16(channel.UnlabeledUnit) {
+			s.Unit = telem.UnknownUnit
 		}
 		at := place{clock: s.Clock, bounds: s.AlignmentBounds()}
 		p, ok := placed[at]

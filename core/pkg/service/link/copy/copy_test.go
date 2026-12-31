@@ -960,6 +960,69 @@ var _ = Describe("Copy", func() {
 				Should(HaveField("Units", units{0: "bar", 1: "psi"}))
 		})
 
+		It("Should keep the unit that a person gives a copy of a channel without one",
+			func(ctx SpecContext) {
+				here.store(ctx, keys, 1)
+				DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
+				here.arrive(ctx, other, keys, 1)
+				held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+				other.ApplyTo(ctx, held.Key(), labelBar)
+				here.rename(ctx, keys[0], "p_02")
+				Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
+					WithTimeout(10 * time.Second).
+					Should(HaveField("Name", "p_02"))
+				here.store(ctx, keys, 5)
+				here.arrive(ctx, other, keys, 1, 5)
+				Expect(here.copyOf(ctx, other, keys[0])).To(SatisfyAll(
+					HaveField("Unit", channel.UnlabeledUnit),
+					HaveField("Units", units{0: "bar"}),
+				))
+				Expect(unitsOf(ctx, 0, 9)).To(Equal([]channel.UnitKey{0}))
+			},
+		)
+
+		It("Should leave out only the channel whose units the other Core refuses", func(
+			ctx SpecContext,
+		) {
+			rest := here.channels(ctx, nil, "p_02")
+			here.store(ctx, keys, 1)
+			here.store(ctx, rest, 1)
+			t := here.newTask(ctx, "Copy", everything())
+			DeferCleanup(here.start(ctx, t))
+			here.arrive(ctx, other, keys, 1)
+			here.arrive(ctx, other, rest, 1)
+			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+			script := MustSucceed(other.Framer.OpenWriter(
+				context.WithoutCancel(ctx), framer.WriterConfig{
+					Keys:           channel.Keys{held.Key()},
+					ControlSubject: control.Subject{Name: "Script"},
+				},
+			))
+			here.ApplyTo(ctx, keys[0], setPSI)
+			here.store(ctx, keys, 5)
+			here.store(ctx, rest, 5)
+			here.arrive(ctx, other, rest, 1, 5)
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(10 * time.Second).
+				Should(SatisfyAll(
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Message", "1 channel not copied to Lab"),
+					HaveField("Description", SatisfyAll(
+						ContainSubstring("Lab refused the units of `p_01`"),
+						ContainSubstring("Script"),
+					)),
+				))
+			here.arrive(ctx, other, keys, 1)
+
+			By("Going on once the writer there closes")
+			Expect(script.Close()).To(Succeed())
+			here.arrive(ctx, other, keys, 1, 5)
+			Expect(unitsOf(ctx, 3, 9)).To(Equal([]channel.UnitKey{1}))
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Variant", status.VariantSuccess))
+		})
+
 		It("Should send each sample in the unit that this Core stores it in", func(
 			ctx SpecContext,
 		) {
