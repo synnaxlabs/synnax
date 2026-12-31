@@ -36,6 +36,8 @@ const EMPTY = "Auto";
 // The primary input picker lists the channels that the language server finds in the
 // expression. The Console's test stack registers no language, and Monaco registers
 // languages only when it first starts on a page, so this spec keeps a file of its own.
+// Each spec here must wait for an answer of the server: a modal that closes while the
+// server starts logs errors, which fail the next spec.
 const createArcConsoleWrapper: typeof createConsoleWrapper = async (params) => {
   const { wrapper: Console, store } = await createConsoleWrapper(params);
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
@@ -312,11 +314,10 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         const calc = await client.calculations.create({
           name: uniqueName("calc"),
           group: folder.key,
-          expression: `return ${folderName}.${leaf}`,
+          expression: "return 1",
         });
         await openModal(calc.output);
-        await userEvent.click(await findEditor());
-        await userEvent.keyboard("{End} + 1");
+        await replaceAtEnd("1", `${folderName}.${leaf}`);
         await expectOnlyOption(leaf, input);
       });
     });
