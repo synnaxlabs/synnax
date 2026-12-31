@@ -61,11 +61,10 @@ describe("IconPicker", () => {
 
     it("should draw every icon in the given color", () => {
       const c = renderPicker({ color: "#dc136c" });
-      options(c).forEach((o) =>
+      for (const o of options(c))
         expect(o.querySelector("svg")?.getAttribute("class")).toContain(
           CSS.BM("symbol-colored", "icon"),
-        ),
-      );
+        );
     });
 
     it("should draw the icons in the inherited color without a color", () => {

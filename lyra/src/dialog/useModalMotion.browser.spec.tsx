@@ -273,11 +273,12 @@ const holdMotion = (): (() => Animation[]) => {
   return () => moves.filter(({ playState }) => playState === "paused");
 };
 
-const seek = (moves: Animation[], share: number): void =>
-  moves.forEach((move) => {
+const seek = (moves: Animation[], share: number): void => {
+  for (const move of moves) {
     const { duration } = move.effect!.getTiming();
     move.currentTime = Number(duration) * share;
-  });
+  }
+};
 
 const surfaceOf = (): HTMLElement => {
   const surface = document.querySelector<HTMLElement>(`.${CSS.BE("dialog", "dialog")}`);
@@ -421,7 +422,7 @@ describe("useModalMotion", () => {
       expect(topOf("below")).toBeCloseTo(before, 0);
       seek(moves(), 1);
       const after = topOf("below");
-      moves().forEach((move) => move.cancel());
+      for (const move of moves()) move.cancel();
       expect(topOf("below")).toBeCloseTo(after, 0);
     });
   });
@@ -434,7 +435,7 @@ describe("useModalMotion", () => {
       if (added) {
         await click("Add");
         await expect.poll(() => moves().length).toBeGreaterThan(0);
-        moves().forEach((move) => move.finish());
+        for (const move of moves()) move.finish();
         await scheduler.nextFrame();
       }
       const button = page.getByRole("button", { name: "Mark" }).element();
@@ -491,7 +492,7 @@ describe("useModalMotion", () => {
         await expect.poll(() => moves().length).toBeGreaterThan(1);
         expect(bodyOf().scrollHeight).toBeGreaterThan(bodyOf().clientHeight);
         expect(barColor()).toBe("transparent");
-        moves().forEach((move) => move.finish());
+        for (const move of moves()) move.finish();
         await expect.poll(barColor).toBe("red");
       });
     });

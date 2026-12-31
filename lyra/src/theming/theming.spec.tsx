@@ -159,7 +159,7 @@ describe("Theming", () => {
     };
     const fireOSChange = (next: boolean): void => {
       matches = next;
-      listeners.forEach((l) => l({ matches: next } as MediaQueryListEvent));
+      for (const l of listeners) l({ matches: next } as MediaQueryListEvent);
     };
 
     afterEach(() => {

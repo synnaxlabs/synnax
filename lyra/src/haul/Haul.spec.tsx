@@ -212,9 +212,7 @@ const createWindows = () => {
     act(() => {
       for (let next = queue.shift(); next != null; next = queue.shift()) {
         const { from, state } = next;
-        setters.forEach((set, index) => {
-          if (index !== from) set(state);
-        });
+        for (const [index, set] of setters.entries()) if (index !== from) set(state);
       }
     });
   return { Window, flush };
@@ -869,7 +867,7 @@ describe("Haul", () => {
         </>,
       );
       dropInOtherWindow(flush);
-      resolves.forEach((onResolve) => expect(onResolve.mock.calls).toEqual([[true]]));
+      for (const onResolve of resolves) expect(onResolve.mock.calls).toEqual([[true]]);
     });
 
     it("should report a cancelled drag as not landed in every window", () => {
@@ -890,7 +888,7 @@ describe("Haul", () => {
       flush();
       fireDragEnd(screen.getByTestId("source"), 1, 1);
       flush();
-      resolves.forEach((onResolve) => expect(onResolve.mock.calls).toEqual([[false]]));
+      for (const onResolve of resolves) expect(onResolve.mock.calls).toEqual([[false]]);
     });
 
     it("should end a drag that another window dropped where no target took it", () => {
@@ -911,7 +909,7 @@ describe("Haul", () => {
       );
       dropInOtherWindow(flush, "refuser");
       expect(onSuccessfulDrop).not.toHaveBeenCalled();
-      resolves.forEach((onResolve) => expect(onResolve.mock.calls).toEqual([[false]]));
+      for (const onResolve of resolves) expect(onResolve.mock.calls).toEqual([[false]]);
     });
 
     it("should end a drag that no window reported on the next mouse move", () => {
