@@ -42,12 +42,16 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Serial selects by serial.
 	Serial *filter.String `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// ResourceName selects by resource_name.
 	ResourceName *filter.String `json:"resource_name,omitzero" msgpack:"resource_name,omitempty"`
+	// Alias selects by alias.
+	Alias *filter.String `json:"alias,omitzero" msgpack:"alias,omitempty"`
 	// Model selects by model.
 	Model *filter.String `json:"model,omitzero" msgpack:"model,omitempty"`
 	// Rack selects by rack.
@@ -69,6 +73,8 @@ type Identity struct {
 	// ResourceName is the NI-MAX resource name of the chassis, a GUID that survives
 	// renames.
 	ResourceName string `json:"resource_name" msgpack:"resource_name"`
+	// Alias is the NI-MAX alias of the chassis, such as cDAQ1.
+	Alias string `json:"alias" msgpack:"alias"`
 	// Model is the product name of the chassis.
 	Model string `json:"model" msgpack:"model"`
 }

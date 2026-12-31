@@ -20,7 +20,13 @@ import {
 } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-import { NotCachedError, NotFoundError, type Synnax, ValidationError } from "@/index";
+import {
+  NotCachedError,
+  NotFoundError,
+  PathError,
+  type Synnax,
+  ValidationError,
+} from "@/index";
 import { query } from "@/query";
 import { ranger } from "@/ranger";
 import {
@@ -629,9 +635,13 @@ describe("range", () => {
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await rng.metadata.create("foo", "bar");
-      await expect(rng.metadata.create("foo", "other")).rejects.toThrow(
-        ValidationError,
-      );
+      const refused = await rng.metadata
+        .create("foo", "other")
+        .catch((e: unknown) => e);
+      expect(ValidationError.matches(refused)).toBe(true);
+      if (!PathError.matchExact(refused)) throw new Error("the error has no path");
+      expect(refused.path).toEqual(["0", "key"]);
+      expect(refused.error.message).toBe("foo already exists");
       expect(await rng.metadata.get("foo")).toEqual("bar");
     });
 

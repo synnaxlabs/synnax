@@ -161,7 +161,7 @@ describe("Sift.Environment.useConnectModal", () => {
       },
     );
     await screen.findByDisplayValue(env.name);
-    await selectFromDropdown("TLS", "Plaintext");
+    fireEvent.click(screen.getByRole("button", { name: "None" }));
     pressSubmit();
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
@@ -184,7 +184,7 @@ describe("Sift.Environment.useConnectModal", () => {
       },
     );
     await screen.findByDisplayValue(env.name);
-    await selectFromDropdown("System roots", "No validation");
+    await selectFromDropdown("System roots", "Any server");
     pressSubmit();
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({

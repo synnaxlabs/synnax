@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
@@ -180,7 +181,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should not pass an import", func(ctx SpecContext) {
-			decoded := MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), pair))
+			decoded := MustSucceed(svc.Read.Decode(ctx, versions.Latest, pair))
 			data := MustSucceed(decoded.Import(ctx, db, "", imex.ImportOptions{}))
 			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", data)).Error().
 				To(MatchError(message))
@@ -286,7 +287,7 @@ var _ = Describe("Service", func() {
 			"sample_rate: must be at most 100,000,000 times the stream rate",
 		)))
 		current := MustSucceed(
-			MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+			MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version, in)).
 				Normalize(ctx, db),
 		)
 		Expect(current["stream_rate"]).To(BeNumerically("==", 1))
@@ -294,7 +295,7 @@ var _ = Describe("Service", func() {
 			Error().To(MatchError(saveErr.Error()))
 		By("Raising the stream rate of an older import, counting enabled channels")
 		older := MustSucceed(
-			MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+			MustSucceed(svc.Read.Decode(ctx, svc.Read.Format().Version-1, in)).
 				Normalize(ctx, db),
 		)
 		Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
@@ -511,13 +512,13 @@ var _ = Describe("Service", func() {
 			"rate: must be less than or equal to 1e+09",
 		)))
 		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version(), in,
+			ctx, svc.Scan.Format().Version, in,
 		)).Normalize(ctx, db))
 		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
 			Error().To(MatchError(saveErr.Error()))
 		By("Lowering the rate of an older import to 1 GHz")
 		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version()-1, in,
+			ctx, svc.Scan.Format().Version-1, in,
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})
@@ -743,18 +744,41 @@ var _ = Describe("Service", func() {
 				}))
 				id := server.ResourceID(srv.Key)
 				Expect(store().Points(ctx, db, key)).To(Equal([]config.Point{
-					{Channel: channels[0], Device: id, Address: "NS=2;I=8"},
+					{Entry: "a", Channel: channels[0], Device: id, Address: "NS=2;I=8"},
 					{
+						Entry:    "b",
 						Channel:  channels[1],
 						Device:   id,
 						Address:  "NS=2;S=Valve",
 						Disabled: true,
 					},
-					{Device: id, Address: "NS=2;I=9"},
+					{Entry: "c", Device: id, Address: "NS=2;I=9"},
 				}))
 			},
 			Entry("read", func() config.Store { return svc.Read }, "channel"),
 			Entry("write", func() config.Store { return svc.Write }, "cmd_channel"),
+		)
+
+		DescribeTable("Should return the edit that moves an entry to another node",
+			func(ctx SpecContext, store func() config.Store) {
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": srv.Key,
+					"channels": []any{
+						map[string]any{"key": "a", "node_id": "NS=2;I=8"},
+					},
+				}))
+				at := config.Point{Entry: "a", Address: "NS=2;I=8"}
+				Expect(
+					store().Place(ctx, db, key, at),
+				).To(HaveField("Edits", BeEmpty()))
+				at.Address = "NS=3;I=1"
+				Expect(store().Place(ctx, db, key, at)).
+					To(HaveField("Edits", Equal([]patch.Set{{
+						Path: []string{"node_id"}, Value: at.Address,
+					}})))
+			},
+			Entry("read", func() config.Store { return svc.Read }),
+			Entry("write", func() config.Store { return svc.Write }),
 		)
 
 		It("Should return the node of the raw readings of a channel", func(
@@ -771,8 +795,8 @@ var _ = Describe("Service", func() {
 			}))
 			id := server.ResourceID(srv.Key)
 			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: id, Address: "NS=2;I=8"},
-				{Channel: channels[1], Device: id, Address: "NS=2;I=8"},
+				{Entry: "a", Channel: channels[0], Device: id, Address: "NS=2;I=8"},
+				{Entry: "a", Channel: channels[1], Device: id, Address: "NS=2;I=8"},
 			}))
 		})
 	})

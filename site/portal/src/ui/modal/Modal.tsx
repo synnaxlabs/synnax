@@ -166,7 +166,7 @@ export const Confirm = ({
   return (
     <>
       <Body gap="small">
-        <Text.Text level="h4" weight={450}>
+        <Text.Text level="h4" el="h2" weight={450}>
           {question}
         </Text.Text>
         <Text.Text level="p" color={9}>

@@ -16,3 +16,4 @@ export * from "@/table/menu/FreezeItems";
 export * from "@/table/menu/HistoryItems";
 export * from "@/table/menu/InsertItems";
 export * from "@/table/menu/SelectItems";
+export * from "@/table/menu/UnitsItem";

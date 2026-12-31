@@ -33,6 +33,7 @@ type Writer struct {
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Device]
 	named      group.NamedTable[Key, *Device]
+	handled    group.HandledTable[Key, *Device]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -47,6 +48,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // a free name, such as "PLC (1)", to a device whose name is taken.
 func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	w.named.RenameIfTaken = rename
+	return w
+}
+
+// WithHandlesLater returns a copy of the writer whose creates leave an empty handle
+// empty. An upgrade uses it, and then calls Service.FillHandles, which orders the
+// records before they choose.
+func (w Writer) WithHandlesLater() Writer {
+	w.handled.FillLater = true
 	return w
 }
 
@@ -84,6 +93,9 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 	}
 	var err error
 	if d.Project, err = w.follow(ctx, *d, nil); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, d, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, d); err != nil {
@@ -153,6 +165,9 @@ func (w Writer) update(
 			prev = *d
 			updated, err := change(*d)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(d, &updated); err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(holder(*d), holder(updated), d.Group, updated.Group) {

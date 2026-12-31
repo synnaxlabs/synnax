@@ -41,17 +41,8 @@ func (s *Service) legacyMigration(
 	return migrate.New(
 		"v63_labjack_typed_devices",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []legacy.Device
-			if err := gorp.BindValues(
-				devices.NewRetrieve().
-					Where(gorp.Match[legacy.Key, *legacy.Device](func(
-						_ gorp.Context,
-						d *legacy.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, "LabJack"), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
+			rows, err := devices.RetrieveMake(ctx, tx, "LabJack")
+			if err != nil {
 				return err
 			}
 			if err := disableReplaced(ctx, tx, ins); err != nil {
@@ -127,7 +118,7 @@ func (s *Service) move(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	w := s.Devices.NewWriter(tx).WithRenameIfTaken(true)
+	w := s.Devices.NewWriter(tx).WithRenameIfTaken(true).WithHandlesLater()
 	next.Key = legacy.TypedKey(d.Key)
 	if next.Group, err = legacy.KeepGroup(
 		ctx, tx, ins, d, resource.TypeLabjackDevice, next.Rack.ResourceID(),

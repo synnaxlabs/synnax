@@ -276,7 +276,7 @@ describe("Sift.Range.Uploads", () => {
     const rng = await createRange();
     await createUpload(rng, "error", [], "Check `SIFT_API_KEY`.");
     await renderUploads(rng.key);
-    expect((await screen.findByText("SIFT_API_KEY")).tagName).toBe("CODE");
+    expect((await screen.findByRole("code")).textContent).toBe("SIFT_API_KEY");
   });
 
   it("should show an upload that starts while the section is open", async () => {

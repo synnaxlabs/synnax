@@ -184,4 +184,14 @@ TEST_F(IteratorTest, OpenOnMissingChannel) {
         x::errors::NOT_FOUND
     );
 }
+
+/// @brief it should ask for each channel in the unit that the config names.
+TEST_F(IteratorTest, OpenWithUnits) {
+    auto cfg = config({data.key});
+    cfg.units = {{data.key, {.key = 0}}};
+    auto iter = ASSERT_NIL_P(client.telem.open_iterator(cfg));
+    ASSERT_NIL(iter.close());
+    cfg.units = {{data.key, {.key = 7}}};
+    ASSERT_OCCURRED_AS_P(client.telem.open_iterator(cfg), x::errors::VALIDATION);
+}
 }

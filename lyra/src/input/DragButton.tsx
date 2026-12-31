@@ -56,10 +56,9 @@ const calculateValue = (
   value: number,
   b: box.Box,
   normalDragScale: xy.XY,
-  normalDragThreshold: xy.XY | null,
-  elBox: box.Box,
+  normalDragThreshold: xy.XY,
 ): number => {
-  const { x, y } = normalDragThreshold ?? xy.construct(box.dims(elBox));
+  const { x, y } = normalDragThreshold;
   if (box.width(b) > x && box.width(b) > box.height(b)) {
     const offset = box.signedWidth(b) < 0 ? x : -x;
     value += (box.signedWidth(b) + offset) * normalDragScale.x;
@@ -99,18 +98,11 @@ export const DragButton = ({
   let normalDragScale = scale;
   if (dragDirection === "x") normalDragScale = xy.construct(scale.x, 0);
   else if (dragDirection === "y") normalDragScale = xy.construct(0, scale.y);
-  const normalDragThreshold =
-    dragThreshold != null ? xy.construct(dragThreshold) : null;
+  const normalDragThreshold = xy.construct(dragThreshold);
 
-  const scrub = (b: box.Box, el: HTMLElement): number => {
+  const scrub = (b: box.Box): number => {
     if (startRef.current == null) startRef.current = value;
-    return calculateValue(
-      startRef.current,
-      b,
-      normalDragScale,
-      normalDragThreshold,
-      box.construct(el),
-    );
+    return calculateValue(startRef.current, b, normalDragScale, normalDragThreshold);
   };
 
   Cursor.useVirtualDrag({
@@ -120,11 +112,11 @@ export const DragButton = ({
     },
     onMove: (b: box.Box) => {
       if (elRef.current == null || disabled) return;
-      onChange(scrub(b, elRef.current));
+      onChange(scrub(b));
     },
     onEnd: (b: box.Box) => {
       if (elRef.current == null || disabled) return;
-      const next = scrub(b, elRef.current);
+      const next = scrub(b);
       startRef.current = null;
       Cursor.clearGlobalStyle();
       // A gated input commits the drag on blur, which must come before the end.
