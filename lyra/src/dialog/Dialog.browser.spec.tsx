@@ -454,6 +454,29 @@ const Chain = (): ReactElement => {
   );
 };
 
+/** One frame that swaps its modal, or drops it and stays open. */
+const Swap = (): ReactElement => {
+  const [step, setStep] = useState<"first" | "second" | null>("first");
+  return (
+    <Shortcut.Provider>
+      <Dialog.Frame variant="modal">
+        <Dialog.Trigger>Start</Dialog.Trigger>
+        {step === "first" && (
+          <Dialog.Dialog>
+            <button onClick={() => setStep("second")}>Next</button>
+            <button onClick={() => setStep(null)}>Drop</button>
+          </Dialog.Dialog>
+        )}
+        {step === "second" && (
+          <Dialog.Dialog key="second">
+            <input aria-label="Name" autoFocus />
+          </Dialog.Dialog>
+        )}
+      </Dialog.Frame>
+    </Shortcut.Provider>
+  );
+};
+
 describe("Dialog", () => {
   describe.each(["connected", "floating", "modal"] as const)(
     "plain keys over a %s dialog",
@@ -1120,6 +1143,35 @@ describe("Dialog", () => {
         await userEvent.keyboard("{Escape}");
         await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
         expect(document.activeElement).toBe(start);
+      });
+
+      describe("in a frame that stays open", () => {
+        const openSwap = async (): Promise<HTMLElement> => {
+          await renderThemed(<Swap />);
+          const start = button("Start");
+          start.focus();
+          await userEvent.keyboard("{Enter}");
+          return start;
+        };
+
+        it("should give the focus to the opener only after the last modal", async () => {
+          const start = await openSwap();
+          const onFocus = vi.fn();
+          start.addEventListener("focus", onFocus);
+          await userEvent.click(button("Next"));
+          await expect.element(page.getByLabelText("Name")).toHaveFocus();
+          expect(onFocus).not.toHaveBeenCalled();
+          await userEvent.keyboard("{Escape}");
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(start);
+        });
+
+        it("should give the focus to the opener when no modal takes the place", async () => {
+          const start = await openSwap();
+          await userEvent.click(button("Drop"));
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(start);
+        });
       });
     });
 

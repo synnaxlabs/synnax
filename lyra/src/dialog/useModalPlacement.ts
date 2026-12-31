@@ -17,6 +17,15 @@ const TOP = CSS.variable("dialog-top");
 /** A modal that takes more than this share of the window sits higher than its rest. */
 const TALL = 0.6;
 
+/** What a modal leaves to one that takes its place. */
+export interface ReplacedModal {
+  /** Where it drew, in pixels. */
+  top: number;
+  height: number;
+  /** The element that gets the focus back when the last modal closes. */
+  opener: Element | null;
+}
+
 /**
  * Places a modal by its full height when it draws and when the window changes size. The
  * top then holds still while the modal changes size.

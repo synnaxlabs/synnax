@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type RefObject, useLayoutEffect } from "react";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 
 import { CSS } from "@/css";
 import { prefersReducedMotion } from "@/util";
@@ -27,12 +27,6 @@ const MIN_MOVE = 0.5;
 interface Line {
   /** The distance from the top of the content. */
   y: number;
-  height: number;
-}
-
-/** Where a modal draws, in pixels. */
-export interface ModalPlace {
-  top: number;
   height: number;
 }
 
@@ -228,26 +222,21 @@ const animate = (surface: HTMLElement, from?: number): (() => number) => {
  * @param surfaceRef - Holds the modal surface.
  * @param drawn - Whether the modal draws.
  * @param from - The height of the modal that this one replaces, if any.
- * @param topRef - Holds the top of the modal, in pixels.
- * @param replacedRef - Gets the place of this modal when it goes away. It holds the
- * place only until the render that removed the modal is done, so only a modal that
- * takes its place in the same render reads it.
+ * @returns a ref that gets the height that shows, in pixels, when the modal goes away.
  */
 export const useModalMotion = (
   surfaceRef: RefObject<HTMLElement | null>,
   drawn: boolean,
-  from: number | undefined,
-  topRef: RefObject<number>,
-  replacedRef: RefObject<ModalPlace | null>,
-): void =>
+  from?: number,
+): RefObject<number | null> => {
+  const heightRef = useRef<number | null>(null);
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
     if (!drawn || surface == null) return;
     const stop = animate(surface, from);
     return () => {
-      replacedRef.current = { top: topRef.current, height: stop() };
-      queueMicrotask(() => {
-        replacedRef.current = null;
-      });
+      heightRef.current = stop();
     };
   }, [drawn]);
+  return heightRef;
+};

@@ -27,8 +27,8 @@ import { SURFACE_CLASS, useContext, useInternalContext } from "@/dialog/Frame";
 import { trapTab } from "@/dialog/tabOrder";
 import { PORTAL_OWNER_ATTR } from "@/dialog/useClickOutside";
 import { useDropdownFocus } from "@/dialog/useDropdownFocus";
-import { type ModalPlace, useModalMotion } from "@/dialog/useModalMotion";
-import { useModalPlacement } from "@/dialog/useModalPlacement";
+import { useModalMotion } from "@/dialog/useModalMotion";
+import { type ReplacedModal, useModalPlacement } from "@/dialog/useModalPlacement";
 import { Flex } from "@/flex";
 import { useCombinedRefs, usePopover } from "@/hooks";
 import { Portal } from "@/portal";
@@ -59,7 +59,8 @@ interface ModalProps
   pending: boolean;
   /** Holds the surface in the children. */
   surfaceRef: RefObject<HTMLElement | null>;
-  replacedRef: RefObject<ModalPlace | null>;
+  openRef: RefObject<boolean>;
+  replacedRef: RefObject<ReplacedModal | null>;
   /** Called when the browser closes this dialog. */
   onClose: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLDialogElement>) => void;
@@ -75,6 +76,7 @@ const Modal = ({
   owner,
   pending,
   surfaceRef,
+  openRef,
   replacedRef,
   fullHeight,
   onClose,
@@ -82,12 +84,12 @@ const Modal = ({
 }: ModalProps): ReactElement => {
   const ref = useRef<HTMLDialogElement>(null);
   const [shown, setShown] = useState<HTMLDialogElement | null>(null);
-  const [replaced, setReplaced] = useState<ModalPlace | null>(null);
+  const [replaced, setReplaced] = useState<ReplacedModal | null>(null);
   const [nativeCloses, setNativeCloses] = useState(0);
   const drawn = shown != null && !pending;
   const topRef = useModalPlacement(surfaceRef, drawn, fullHeight, replaced?.top);
-  // Before the effect that closes the dialog, since a closed one has no place to read.
-  useModalMotion(surfaceRef, drawn, replaced?.height, topRef, replacedRef);
+  // Before the effect that closes the dialog, since a closed one has no height to read.
+  const heightRef = useModalMotion(surfaceRef, drawn, replaced?.height);
   // React runs this cleanup before it removes the dialog, so close() gives the focus
   // back to the opener.
   useLayoutEffect(() => {
@@ -100,14 +102,36 @@ const Modal = ({
         e.preventDefault();
     };
     window.addEventListener("keydown", handleKeyDown);
+    const before = replacedRef.current;
+    replacedRef.current = null;
+    const opener = before?.opener ?? document.activeElement;
+    const focusOpener = (): void => {
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    };
     dialog.showModal();
     notifyModalChange();
     setShown(dialog);
-    setReplaced(replacedRef.current);
+    setReplaced(before);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
-      dialog.close();
-      notifyModalChange();
+      const height = heightRef.current;
+      if (!openRef.current || height == null) {
+        dialog.close();
+        // The browser saw no opener, since the modal before this one held the focus.
+        if (before != null) focusOpener();
+        notifyModalChange();
+        return;
+      }
+      // Another modal can take the place. close() restyles the whole page, and so does
+      // the next showModal(), so the dialog stays open until React removes it.
+      const left = { top: topRef.current, height, opener };
+      replacedRef.current = left;
+      queueMicrotask(() => {
+        if (replacedRef.current !== left) return;
+        replacedRef.current = null;
+        focusOpener();
+        notifyModalChange();
+      });
     };
   }, []);
   // A pending dialog cannot take the focus, so it takes it once it draws.
@@ -205,6 +229,7 @@ export const Dialog = ({
     trigger,
     pending,
     openOnFocusOutside,
+    openRef,
     replacedRef,
   } = useInternalContext("Dialog.Dialog");
   const { visible, placed, variant, close } = useContext();
@@ -277,6 +302,7 @@ export const Dialog = ({
       owner={id}
       pending={pending}
       surfaceRef={surfaceRef}
+      openRef={openRef}
       replacedRef={replacedRef}
       fullHeight={fullHeight}
       {...name}
