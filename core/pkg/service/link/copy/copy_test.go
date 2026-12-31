@@ -1006,9 +1006,9 @@ var _ = Describe("Copy", func() {
 				WithTimeout(10 * time.Second).
 				Should(SatisfyAll(
 					HaveField("Variant", status.VariantWarning),
-					HaveField("Message", "1 channel not copied to Lab"),
+					HaveField("Message", "1 channel not copied to Core B"),
 					HaveField("Description", SatisfyAll(
-						ContainSubstring("Lab refused the units of `p_01`"),
+						ContainSubstring("Core B refused the units of `p_01`"),
 						ContainSubstring("Script"),
 					)),
 				))
@@ -1044,7 +1044,7 @@ var _ = Describe("Copy", func() {
 				Eventually(here.statusOf).WithArguments(ctx, t).
 					WithTimeout(10 * time.Second).
 					Should(SatisfyAll(
-						HaveField("Message", "1 channel not copied to Lab"),
+						HaveField("Message", "1 channel not copied to Core B"),
 						HaveField("Description", ContainSubstring("Script")),
 					))
 			}

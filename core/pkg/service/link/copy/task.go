@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
-	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
@@ -434,12 +433,9 @@ func (t *copyTask) copiesOf(
 			unit = telem.UnknownUnit
 		}
 		copies[c.Key()] = engine.Copy{
-			Copy: writer.Copy{
-				Key: copied.Key, DataType: c.DataType, Unit: unit, LostUnit: lost,
-				Every: c.every,
-			},
-			Aggregation: c.aggregation,
-			Waits:       lo.HasKey(refused, c.Key()),
+			Key: copied.Key, DataType: c.DataType, Unit: unit, LostUnit: lost,
+			Every: c.every, Aggregation: c.aggregation,
+			Waits: lo.HasKey(refused, c.Key()),
 		}
 	}
 	return copies, nil
