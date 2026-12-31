@@ -31,12 +31,21 @@ interface Choice {
   note: string;
   confirm: string;
   edit: Pick<Channel.EditParams, "unit" | "unitLabels">;
-  /**
-   * The query for the programs that the choice changes. Null for the first unit of the
-   * channel, since the programs from before it go on as they are.
-   */
-  query: Arc.AffectedProgramsQuery | null;
 }
+
+/** Whether a sample of the channel is, or was, in a unit. */
+const hadUnit = ({ units = {} }: channel.Channel): boolean =>
+  Object.values(units).some((text) => text !== "");
+
+/**
+ * @returns the query for the programs that an edit changes. Null for the first unit of
+ * the channel, since the programs from before it go on as they are.
+ */
+const queryOf = (
+  ch: channel.Channel,
+  edit: Choice["edit"],
+): Arc.AffectedProgramsQuery | null =>
+  hadUnit(ch) ? { channel: { key: ch.key, ...edit } } : null;
 
 /** What happens to the stored samples in now, once new samples are in next. */
 const keepNote = ({ virtual }: channel.Channel, now: string, next: string): string => {
@@ -52,28 +61,22 @@ const keepNote = ({ virtual }: channel.Channel, now: string, next: string): stri
  * for the samples that it has too.
  */
 const propose = (ch: channel.Channel, next: string): Choice[] => {
-  const { key: channelKey, unit: now, units = {}, virtual } = ch;
+  const { unit: now, units = {}, virtual } = ch;
   const unitLabels = channel.findUnits(units, now).map((key) => ({ key, unit: next }));
-  const queryOf = (edit: Choice["edit"]): Arc.AffectedProgramsQuery => ({
-    channel: { key: channelKey, ...edit },
-  });
   const labels = {
     new: next === "" ? "New samples have no unit" : `New samples are in ${next}`,
     all: next === "" ? "It never had a unit" : `It was always ${next}`,
   };
   if (now === "") {
-    // The numbers of a program can still be in a unit that the channel had.
-    const hadUnit = Object.values(units).some((text) => text !== "");
     const all: Choice = {
       key: "all",
       label: labels.all,
       note: "The numbers stay the same.",
       confirm: "Set unit",
       edit: { unitLabels },
-      query: hadUnit ? queryOf({ unitLabels }) : null,
     };
     if (virtual) return [all];
-    const stored = hadUnit ? "stored samples with no unit" : "stored samples";
+    const stored = hadUnit(ch) ? "stored samples with no unit" : "stored samples";
     return [
       {
         ...all,
@@ -81,7 +84,6 @@ const propose = (ch: channel.Channel, next: string): Choice[] => {
         label: labels.new,
         note: `The ${stored} stay as they are.`,
         edit: { unit: next },
-        query: hadUnit ? queryOf({ unit: next }) : null,
       },
       { ...all, note: `The ${stored} are in ${next} too. The numbers stay the same.` },
     ];
@@ -94,7 +96,6 @@ const propose = (ch: channel.Channel, next: string): Choice[] => {
       note: keepNote(ch, now, next),
       confirm: remove ?? "Change unit",
       edit: { unit: next },
-      query: queryOf({ unit: next }),
     },
     {
       key: "all",
@@ -102,7 +103,6 @@ const propose = (ch: channel.Channel, next: string): Choice[] => {
       note: `This corrects a wrong unit. Samples in ${now} ${next === "" ? "will have no unit" : `become ${next}`}, and their numbers stay the same.`,
       confirm: remove ?? "Correct unit",
       edit: { unitLabels },
-      query: queryOf({ unitLabels }),
     },
   ];
 };
@@ -133,7 +133,7 @@ interface ChangeProps {
 const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactElement => {
   const [picked, setPicked] = useState(() => usualChoice(ch));
   const choices = propose(ch, next);
-  const { note, confirm, edit, query } =
+  const { note, confirm, edit } =
     choices.find(({ key }) => key === picked) ?? choices[0];
   const known = unit.find(next);
   return (
@@ -161,7 +161,7 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
           </>
         }
         title={PROGRAMS_TITLES[picked]}
-        query={query}
+        query={queryOf(ch, edit)}
         label={confirm}
         saving={saving}
         onConfirm={() => onSave(edit)}
@@ -188,8 +188,10 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
     const typed = unit.normalize(text);
     if (typed === ch.unit) return setDraft(null);
     // The programs can be others than when the user last typed this unit.
-    for (const { query } of propose(ch, typed))
+    for (const { edit } of propose(ch, typed)) {
+      const query = queryOf(ch, edit);
       if (query != null) invalidateChanges(query);
+    }
     setDraft(typed);
   };
   // The cached channel takes the unit before the Core answers.

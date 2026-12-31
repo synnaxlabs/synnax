@@ -23,7 +23,7 @@ const Confirm = ({
     title="Task.Deploy"
     icon={<Icon.Task />}
     message="Change the data types of channels?"
-    description="These automations and calculations keep running, but they will not start again until you fix them."
+    description="These automations and calculations will not start again until you fix them. The ones that run now keep running."
     confirm={{ label: "Deploy", variant: "warning" }}
     onConfirm={() => close(true)}
     onCancel={() => close()}

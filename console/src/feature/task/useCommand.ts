@@ -82,10 +82,12 @@ export const useCommand = (): ((
     let otherTasks = tasks.filter(({ type }) => type !== arc.task.TYPE);
     if (command === "stop") otherTasks.forEach(({ key }) => deploys.cancel(key));
     else if (client != null) {
-      const toDeploy = otherTasks.filter(
+      const undeployed = otherTasks.filter(
         (t) => PlatformTask.undeployed(t.payload) && canDeploy(client, t),
       );
-      otherTasks = otherTasks.filter((t) => !toDeploy.includes(t));
+      otherTasks = otherTasks.filter((t) => !undeployed.includes(t));
+      // A deploy that runs already asks on its own.
+      const toDeploy = undeployed.filter(({ key }) => !deploys.isActive(key));
       if (toDeploy.length > 0) {
         const confirmed = confirmStored(client, toDeploy);
         // Each deploy can create channels, and two of them could want one name, so one

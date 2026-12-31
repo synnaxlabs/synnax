@@ -205,6 +205,24 @@ const createLabJackRead = async (): Promise<task.Task> => {
   return t;
 };
 
+// A read task whose deploy stops the automation arc from starting again.
+const createStoppingRead = async (): Promise<{ arc: arc.Arc; read: task.Task }> => {
+  const { arc: copier, input } = await createIntegerCopier();
+  createdArcs.push(copier.key);
+  const { key: device } = await createLabJackDevice(client);
+  const read = await client.tasks.create({
+    name: uniqueName("task"),
+    type: LabJack.Task.READ_TYPE,
+    config: LabJack.Task.READ_SCHEMAS.config.parse({
+      device,
+      channels: [createAnalogReadChannel("AIN0", { channel: input.key })],
+    }),
+  });
+  createdTasks.push(read.key);
+  testTasks.push(read.key);
+  return { arc: copier, read };
+};
+
 const isTaskType = ({ type, key }: resource.ID): boolean =>
   type === task.TYPE_RESOURCE_ID.type && key === task.TYPE_RESOURCE_ID.key;
 
@@ -950,24 +968,8 @@ describe("task/Toolbar", () => {
     });
 
     it("asks once for all the tasks whose deploys stop automations", async () => {
-      const copiers = [await createIntegerCopier(), await createIntegerCopier()];
-      createdArcs.push(...copiers.map(({ arc }) => arc.key));
-      const tasks = await Promise.all(
-        copiers.map(async ({ input }) => {
-          const { key: device } = await createLabJackDevice(client);
-          const t = await client.tasks.create({
-            name: uniqueName("task"),
-            type: LabJack.Task.READ_TYPE,
-            config: LabJack.Task.READ_SCHEMAS.config.parse({
-              device,
-              channels: [createAnalogReadChannel("AIN0", { channel: input.key })],
-            }),
-          });
-          createdTasks.push(t.key);
-          testTasks.push(t.key);
-          return t;
-        }),
-      );
+      const created = [await createStoppingRead(), await createStoppingRead()];
+      const tasks = created.map(({ read }) => read);
       const streamers = await Promise.all(
         tasks.map(async () => await client.openStreamer(task.COMMAND_CHANNEL_NAME)),
       );
@@ -977,13 +979,28 @@ describe("task/Toolbar", () => {
       await openContextMenuUntil(tasks[1].name, "Start");
       fireEvent.click(screen.getByText("Start"));
       const dialog = within(await screen.findByRole("dialog"));
-      for (const { arc } of copiers) expect(dialog.getByText(arc.name)).toBeTruthy();
+      for (const { arc } of created) expect(dialog.getByText(arc.name)).toBeTruthy();
       fireEvent.click(dialog.getByRole("button", { name: /^Deploy/ }));
       const commands = await Promise.all(
         tasks.map(async (t, i) => await awaitCommand(streamers[i], t.key)),
       );
       expect(commands.map(({ type }) => type)).toEqual(["start", "start"]);
       expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("does not ask again about a task that waits for the answer", async () => {
+      const { read } = await createStoppingRead();
+      const as = await createTestTasksClient("Owner");
+      const retrieve = vi.spyOn(as.arcs, "retrieveAffectedPrograms");
+      await renderToolbar({ as });
+      await openContextMenuUntil(read.name, "Start");
+      fireEvent.click(screen.getByText("Start"));
+      await screen.findByRole("dialog");
+      await openContextMenuUntil(read.name, "Start");
+      fireEvent.click(screen.getByText("Start"));
+      fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(retrieve).toHaveBeenCalledOnce();
     });
 
     it("starts only the stopped tasks of a selection", async () => {
