@@ -135,6 +135,8 @@ keeps the select.
 - A control with a border gets a red border on an error, and the value typed in an input
   with a border keeps its normal color. A control with no border, such as a text select
   or a button group, gets red text.
+- Two fields that share one error, such as the start and the end of a range, show it
+  once, under the pair. A warning shows as text in the same places as an error.
 - The header row of a task form, with its rates and other numbers, grows by the lines of
   a message. A message under one of these numbers leaves out the name that the label
   shows: "Must be at least 0".
