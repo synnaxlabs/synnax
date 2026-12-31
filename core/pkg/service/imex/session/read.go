@@ -264,6 +264,11 @@ func (r *fileReader) readRecords(p string) error {
 		)
 	}
 	top, _, inFolder := strings.Cut(rest, "/")
+	if inFolder && top == devicesFolder {
+		return errors.Wrap(
+			validate.ErrValidation, "a copy or an apply does not read device files yet",
+		)
+	}
 	typ, ok := folderTypes[top]
 	if !inFolder || !ok {
 		return errors.Wrap(

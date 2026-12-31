@@ -46,6 +46,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	tcpserver "github.com/synnaxlabs/synnax/pkg/service/tcp/server"
@@ -185,6 +186,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		db     *gorp.DB
 		rk     rack.Key
 		ecat   master.Master
+		apiKey secret.Secret
 		stand3 project.Key
 		stand4 project.Key
 	)
@@ -202,11 +204,18 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			rack.IntegrationSift,
 		}}
 		ecat = master.Master{Name: "Fridge bus", Interface: "eth0"}
+		apiKey.Variant = secret.StoredSecret{
+			Base: secret.Base{Name: "Fridge API key"},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
 				return err
 			}
 			rk, ecat.Rack = r.Key, r.Key
+			if err := layer.Secret.NewWriter(tx).
+				Create(ctx, &apiKey, []byte("key")); err != nil {
+				return err
+			}
 			return layer.EtherCAT.Masters.NewWriter(tx).Create(ctx, &ecat)
 		})).To(Succeed())
 	})
@@ -240,6 +249,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Adapter: canbus.Adapter{
 						Variant: canbus.SocketcanAdapter{Interface: "can0"},
 					},
+					Fd: new(defaults.Fill(canbus.FD{})),
 				})
 			},
 			writer: func(tx gorp.Tx) canbus.Writer {
@@ -292,6 +302,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Master:      ecat.Key,
 					SwitchedAt:  new(telem.Now()),
 					Settings:    new(slave.Settings{}),
+					OpMode:      new(slave.OpModeChoice{}),
 				})
 			},
 			writer: func(tx gorp.Tx) slave.Writer {
@@ -443,6 +454,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Address:   address,
 					Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 					Auth:      broker.Auth{Variant: broker.NoneAuth{}},
+					ClientID:  new("fridge"),
 				})
 			},
 			writer: func(tx gorp.Tx) broker.Writer {
@@ -494,6 +506,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					ResourceName: uuid.New().String(),
 					Model:        "PXI-6255",
 					Hardware:     new(ni.Hardware{}),
+					Identifier:   new("D" + uuid.New().String()[:8]),
 				})
 			},
 			writer: func(tx gorp.Tx) ni.Writer {
@@ -589,6 +602,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Transport: environment.Transport{
 						Variant: environment.PlaintextTransport{},
 					},
+					APIKey: new(apiKey.Base().Key),
 				})
 			},
 			writer: func(tx gorp.Tx) environment.Writer {
@@ -644,6 +658,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Name:    name,
 					Project: p,
 					Local:   net.BindAddress{Port: new(uint16(5020))},
+					Remote:  &net.Endpoint{Host: "10.0.0.5", Port: 5021},
 				})
 			},
 			writer: func(tx gorp.Tx) udpsocket.Writer {
@@ -820,10 +835,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		// settings are the fields in the file of each type, beside its version, type,
 		// and name. The rest of a device stays in the Core.
 		settings := map[resource.Type][]string{
-			resource.TypeCANBus:         {"adapter", "bitrate", "listen_only"},
+			resource.TypeCANBus:         {"adapter", "bitrate", "listen_only", "fd"},
 			resource.TypeEtherCATMaster: {},
 			resource.TypeEtherCATSlave: {
-				"identifier", "disabled", "startup_parameters",
+				"identifier", "disabled", "op_mode", "startup_parameters",
 			},
 			resource.TypeHTTPServer: {
 				"transport", "address", "base_path", "timeout",
@@ -834,16 +849,16 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			resource.TypeLogixController: {"address", "path"},
 			resource.TypeModbusServer:    {"connection", "request_policy"},
 			resource.TypeMqttBroker: {
-				"address", "transport", "auth", "keep_alive", "sparkplug",
+				"address", "transport", "auth", "client_id", "keep_alive", "sparkplug",
 			},
 			resource.TypeNIChassis:       {},
-			resource.TypeNIDevice:        {},
+			resource.TypeNIDevice:        {"identifier"},
 			resource.TypeOPCUAServer:     {"connection"},
 			resource.TypeRTSPCamera:      {"address", "transport", "auth"},
 			resource.TypeSerialPort:      {"path", "line"},
-			resource.TypeSiftEnvironment: {"address", "transport"},
+			resource.TypeSiftEnvironment: {"address", "transport", "api_key"},
 			resource.TypeTCPServer:       {"address"},
-			resource.TypeUDPSocket:       {"local"},
+			resource.TypeUDPSocket:       {"local", "remote"},
 			resource.TypeWebsocketServer: {
 				"transport", "address", "path", "query", "auth", "headers",
 				"max_message_size",

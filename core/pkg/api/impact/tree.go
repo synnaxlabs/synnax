@@ -33,8 +33,9 @@ func (r TreeExportRequest) Named() []resource.ID {
 	return ids
 }
 
-// TreeSchema returns the JSON Schema of the files that ExportTree writes, as
-// session.Schema makes it. It holds no record, so each user can read it.
+// TreeSchema returns the JSON Schema of the files that ExportTree writes and of the
+// files of devices, as session.Schema makes it. It holds no record, so each user can
+// read it.
 func (s *Service) TreeSchema(
 	context.Context,
 	struct{},
