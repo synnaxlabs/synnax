@@ -1,6 +1,7 @@
 absl
 acdt
 acontext
+acreateserial
 acst
 actiongraph
 actool
@@ -206,6 +207,7 @@ ethcat
 ethercat
 etimes
 excit
+extfile
 failf
 fanout
 fasthttp
@@ -647,6 +649,7 @@ sddl
 sdset
 sdshow
 seccomp
+secp
 secrettestutil
 SECUREBITS
 sedosaur
@@ -662,6 +665,7 @@ shapekind
 shiki
 shownormal
 siftstack
+signkey
 siifind
 siigetbyte
 siistring
