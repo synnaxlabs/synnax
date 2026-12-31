@@ -294,6 +294,8 @@ handlepos
 hascomponent
 hasdc
 hashers
+hcertchainengine
+hcertstore
 headerless
 historizing
 historyless
