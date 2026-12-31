@@ -432,6 +432,45 @@ var _ = Describe("Units", func() {
 				Expect(after.Program.WASM).To(Equal(before.Program.WASM))
 			})
 
+		It("Should keep the unit of a module, and the program that uses it", func(
+			ctx SpecContext,
+		) {
+			module := create(ctx, arc.TypeModule, "au_module",
+				"export func hot() bool { return au_bar > 50 }")
+			used(ctx, module, bar.Key())
+			key := create(ctx, arc.TypeAutomation, "au_importer",
+				"import time\nimport au_module\n\n"+
+					"time.interval(1s) -> au_module.hot() -> au_out")
+			before := MustSucceed(svc.CompileProgram(ctx, key))
+			move(ctx, bar, "kPa")
+			keep(ctx, bar, 0)
+			Expect(units(ctx, module)).To(ConsistOf(
+				channel.UnitUse{Channel: bar.Key(), Unit: 0},
+			))
+			after := MustSucceed(svc.CompileProgram(ctx, key))
+			Expect(after.Program.WASM).To(Equal(before.Program.WASM))
+			Expect(after.ProgramUnits).To(ContainElement(
+				channel.UnitUse{Channel: bar.Key(), Unit: 0},
+			))
+		})
+
+		It("Should keep the units of a graph", func(ctx SpecContext) {
+			graph := createDeleted(ctx, newAutomation(
+				pipeBase("au_graph", bar.Key(), plain.Key()),
+			)).Base().Key
+			before := MustSucceed(svc.CompileProgram(ctx, graph))
+			move(ctx, bar, "kPa")
+			keep(ctx, bar, 0)
+			Expect(units(ctx, graph)).To(ConsistOf(
+				channel.UnitUse{Channel: bar.Key(), Unit: 0},
+			))
+			after := MustSucceed(svc.CompileProgram(ctx, graph))
+			Expect(after.Program.WASM).To(Equal(before.Program.WASM))
+			Expect(after.ProgramUnits).To(ContainElement(
+				channel.UnitUse{Channel: bar.Key(), Unit: 0},
+			))
+		})
+
 		It("Should follow the unit of a channel once a person asks", func(
 			ctx SpecContext,
 		) {
