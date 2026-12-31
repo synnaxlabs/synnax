@@ -116,7 +116,8 @@ export const useSurface = ({
   const width = useSyncExternalStore(subscribe, () => getSnapshot().container.width);
   const height = useSyncExternalStore(subscribe, () => getSnapshot().container.height);
   // The layout keeps to the container, whose size no scroll bar changes. A bar that it
-  // shows would otherwise change the layout again.
+  // shows would otherwise change the layout again. Each box has its own observer: with
+  // one for both, a bar that the new layout shows or hides is a ResizeObserver loop.
   const containerRef = useResize((b) =>
     setState((s) => ({ ...s, container: box.dims(b) })),
   );

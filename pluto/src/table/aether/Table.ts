@@ -18,7 +18,7 @@ import { render } from "@/vis/render";
 const sizedZ = z.object({ key: z.string(), size: z.number() });
 
 export const tableStateZ = z.object({
-  /** The size of the container with its scroll bars, which the page lays out in. */
+  /** The size of the container with its scroll bars. Only the page reads it. */
   container: dimensions.dimensionsZ.default(dimensions.ZERO),
   /** The part of the container that its scroll bars leave, where the cells show. */
   region: box.box,
