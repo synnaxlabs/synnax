@@ -98,7 +98,7 @@ describe("Theming", () => {
 
   it("should throw when no theme has the selected key", () => {
     const renderMissing = () =>
-      renderHook(() => Theming.useProvider({ lightTheme: "missing" }));
+      renderHook(() => Theming.useProvider({ darkTheme: "missing" }));
     expect(renderMissing).toThrow('no theme has the key "missing"');
   });
 

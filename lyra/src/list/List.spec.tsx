@@ -651,6 +651,25 @@ describe("List", () => {
     });
   });
 
+  describe("useItem", () => {
+    it("should return no item and not subscribe when the key is undefined", () => {
+      const getItem = vi.fn();
+      const subscribe = vi.fn(() => () => {});
+      const Selected = (): ReactElement => {
+        const item = List.useItem<string, record.KeyedNamed<string>>(undefined);
+        return <div>{item?.name ?? "none"}</div>;
+      };
+      const result = render(
+        <List.Frame data={["1"]} getItem={getItem} subscribe={subscribe}>
+          <Selected />
+        </List.Frame>,
+      );
+      expect(result.getByText("none")).toBeTruthy();
+      expect(getItem).not.toHaveBeenCalled();
+      expect(subscribe).not.toHaveBeenCalled();
+    });
+  });
+
   describe("scroll container", () => {
     const ITEM_HEIGHT = 27;
     const DATA = Array.from({ length: 500 }, (_, i) => `${i}`);

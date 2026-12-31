@@ -88,6 +88,12 @@ const parseThemes = (
   );
 };
 
+/**
+ * Holds the selected theme and the functions that change it, for {@link Provider}.
+ *
+ * @throws {Error} if `themes` has no theme for the selected key, such as an unknown
+ * `lightTheme`, `darkTheme`, or key given to `setTheme`.
+ */
 export const useProvider = ({
   theme,
   themes = baseTheme.SYNNAX_THEMES,
