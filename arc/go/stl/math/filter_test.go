@@ -652,7 +652,7 @@ var _ = Describe("Filter arguments", func() {
 		Entry("an order that is too high",
 			"band_pass(low=1hz, high=2hz, order=9)", "order must be from 1 to 8"),
 		Entry("an order that is not whole",
-			"low_pass(cutoff=5hz, order=2.5)", "parameter 'order'"),
+			"low_pass(cutoff=5hz, order=2.5)", "float is not compatible with i64"),
 		Entry(
 			"a time",
 			"low_pass(cutoff=5s)",
