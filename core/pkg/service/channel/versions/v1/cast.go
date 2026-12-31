@@ -351,8 +351,7 @@ func (w castWriter) elements(
 
 // literals returns the edits that give the type of the cast of a series of literals to
 // the literals. A v0.62 Core made each one in that type. It converted a unit of the
-// same
-// dimension, and kept the number of another one.
+// same dimension, and kept the number of another one.
 func (w castWriter) literals(cast expression.Cast) []text.Edit {
 	to := cast.Target.Unwrap()
 	start, end := w.span(cast.AST)
