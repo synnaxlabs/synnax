@@ -53,6 +53,7 @@ export {
   InvalidLicenseError,
   InvalidTokenError,
   isConnectionError,
+  LicenseEditionError,
   LicenseError,
   LicenseFingerprintError,
   LicenseLimitError,

@@ -268,6 +268,16 @@ describe("Client", () => {
       expect(Array.from(frame.get(data.key))).toEqual([2, 3]);
     });
 
+    it("should read one sample when no count is given", async () => {
+      const data = await newStoredChannel(client);
+      const start = TimeStamp.now();
+      await client.write(start, data, [1, 2, 3], { time: secondsAfter(start, 3) });
+      const series = await client.readLatest(data);
+      expect(Array.from(series)).toEqual([3]);
+      const frame = await client.readLatest([data]);
+      expect(Array.from(frame.get(data.key))).toEqual([3]);
+    });
+
     it("should return empty series when no data exists", async () => {
       const data = await newStoredChannel(client);
 

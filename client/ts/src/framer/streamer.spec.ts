@@ -1102,6 +1102,19 @@ describe("update against a local server", () => {
     expect(await openRequest(() => {})).toMatchObject({ missedRequested: true });
   });
 
+  it("should ask for missed markers without onMissed", async () => {
+    const first = connected.then(
+      async (ws) => await new Promise<Buffer>((resolve) => ws.once("message", resolve)),
+    );
+    const streamer = await open(() => {});
+    const request = new binary.JSONCodec().decode(
+      await first,
+      z.object({ payload: z.unknown() }),
+    );
+    expect(request.payload).toMatchObject({ missedRequested: true });
+    streamer.close();
+  });
+
   it("should call onMissed for a missed marker and keep reading", async () => {
     const onMissed = vi.fn();
     const streamer = await open(() => {}, onMissed);
@@ -1112,6 +1125,21 @@ describe("update against a local server", () => {
     expect(onMissed).toHaveBeenCalledTimes(1);
     expect(onMissed).toHaveBeenCalledWith(undefined);
     expect(frame.keys).toEqual([]);
+    streamer.close();
+  });
+
+  it("should warn on the console for a missed marker with no onMissed", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const streamer = await open(() => {});
+    const ws = await connected;
+    replyData(ws, { missed: true });
+    replyData(ws);
+    await streamer.read();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("The streamer missed changes"),
+    );
     streamer.close();
   });
 

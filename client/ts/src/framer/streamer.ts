@@ -105,7 +105,8 @@ export interface StreamerCallbacks {
    * streamer fell behind or because the caller's access changed. The missed changes
    * never arrive, so state built from the stream must be read again. Called once for
    * each run of drops, and once each time the Core finds that the access changed, which
-   * can cover several access changes. The stream continues.
+   * can cover several access changes. The stream continues. Defaults to a warning with
+   * console.warn.
    * @param ranges - Maps each channel that lost samples to their time range. The zero
    * range means the time of the lost samples is unknown. Undefined when the Core sends
    * no ranges.
@@ -115,6 +116,12 @@ export interface StreamerCallbacks {
 
 /** Receives a missed marker. See {@link StreamerCallbacks.onMissed}. */
 export type MissedHandler = (ranges?: Map<channel.Key, TimeRange>) => void;
+
+const warnMissed: MissedHandler = () =>
+  console.warn(
+    "The streamer missed changes because it fell behind or because the caller's " +
+      "access changed. If it fell behind, read faster or stream fewer channels.",
+  );
 
 /** Config for a streamer. Pass it to `client.openStreamer`. */
 export type StreamerConfig =
@@ -211,7 +218,7 @@ export const createStreamOpener =
       downsampleFactor: cfg.downsampleFactor,
       throttleRate: cfg.throttleRate,
       excludeGroups: cfg.excludeGroups,
-      missedRequested: onMissed != null,
+      missedRequested: true,
       units: adapter.takeUnits(),
     });
     try {
@@ -247,7 +254,7 @@ class BaseStreamer implements Streamer {
   private readonly downsampleFactor: number;
   private readonly throttleRate: Rate;
   private readonly excludeGroups: number[];
-  private readonly onMissed?: MissedHandler;
+  private readonly onMissed: MissedHandler;
   private untimedKeys: channel.Key[];
   // Updates waiting on an ack, oldest first. The Core acks in request order.
   private readonly pendingAcks: PromiseWithResolvers<void>[] = [];
@@ -259,7 +266,7 @@ class BaseStreamer implements Streamer {
     downsampleFactor: number = 1,
     throttleRate: Rate = new Rate(0),
     excludeGroups: number[] = [],
-    onMissed?: MissedHandler,
+    onMissed: MissedHandler = warnMissed,
     untimedKeys: channel.Key[] = [],
   ) {
     this.stream = new StreamProxy("Streamer", stream);
@@ -304,7 +311,7 @@ class BaseStreamer implements Streamer {
         continue;
       }
       if (res.missed === true) {
-        this.onMissed?.(res.missedRanges);
+        this.onMissed(res.missedRanges);
         continue;
       }
       const { keys, series } = res.frame;
