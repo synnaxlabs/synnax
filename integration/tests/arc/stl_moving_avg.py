@@ -32,10 +32,10 @@ class StlMovingAvg(ArcCase):
 
     def setup(self) -> None:
         tag = random_name()
-        self.input = f"mavg_in_{tag}"
+        self.input = f"moving_avg_in_{tag}"
         self.expected = {
-            f"mavg_count_out_{tag}": [1.0, 1.5, 3.0, 6.0, 12.0],
-            f"mavg_duration_out_{tag}": [1.0, 1.5, 4.0, 10.0, 15.0],
+            f"moving_avg_count_out_{tag}": [1.0, 1.5, 3.0, 6.0, 12.0],
+            f"moving_avg_duration_out_{tag}": [1.0, 1.5, 4.0, 10.0, 15.0],
         }
         count_out, duration_out = self.expected
         self.arc_source = f"""
