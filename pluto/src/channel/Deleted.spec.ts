@@ -20,7 +20,7 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import { id, sleep, TimeSpan } from "@synnaxlabs/x";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/channel";
@@ -74,6 +74,31 @@ describe("Channel.useDeleted", () => {
     const { result } = await renderDeleted(client, ch.key);
     await sleep.sleep(TimeSpan.milliseconds(300));
     expect(result.current).toBe(false);
+  });
+
+  it("should not render again when a user edits the channel", async () => {
+    const ch = await createChannel();
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    let renders = 0;
+    const { result } = renderHook(
+      () => {
+        renders++;
+        return Channel.useDeleted(ch.key);
+      },
+      { wrapper },
+    );
+    const before = renders;
+    const description = "Tank pressure";
+    await act(
+      async () =>
+        await client.channels.dispatch(
+          ch.key,
+          channel.set({ path: ["description"], value: description }),
+        ),
+    );
+    expect(client.channels.watch(ch.key).getCached()).toMatchObject({ description });
+    expect(result.current).toBe(false);
+    expect(renders).toEqual(before);
   });
 });
 
