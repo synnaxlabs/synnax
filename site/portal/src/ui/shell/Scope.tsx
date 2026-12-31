@@ -78,7 +78,7 @@ export const Scope = ({ options, selected }: ScopeProps): ReactElement => {
             {options.map((o) => (
               <Select.Item key={o.key} itemKey={o.key} className="portal-scope__item">
                 <Avatar.Avatar name={o.name} size="small" />
-                <Text.Text level="p" overflow="fade">
+                <Text.Text level="p" overflow="fade" className="portal-scope__name">
                   {o.name}
                 </Text.Text>
                 <KindTag kind={o.kind} />
