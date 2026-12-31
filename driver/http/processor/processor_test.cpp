@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/strings/match.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -31,6 +32,7 @@
 #include "driver/http/errors/errors.h"
 #include "driver/http/processor/processor.h"
 #include "driver/http/testutil/server.h"
+#include "driver/version/version.h"
 
 namespace driver::http {
 namespace {
@@ -176,6 +178,39 @@ TEST(ProcessorTest, SendsHeadersAndQueryAsGiven) {
             {"tag", "a&b=c"},
         })
     );
+}
+
+/// @brief it should name the Driver and its version in the User-Agent header.
+TEST(ProcessorTest, SendsDriverUserAgent) {
+    const auto server = serve({route("/r")});
+
+    Processor proc;
+    ASSERT_NIL_P(proc.execute(make_request(server->base_url(), "/r")));
+    const auto reqs = server->received_requests();
+    ASSERT_EQ(reqs.size(), 1);
+    EXPECT_THAT(
+        reqs[0].headers,
+        Contains(Pair("User-Agent", std::string("synnax-driver/") + version::get()))
+    );
+}
+
+/// @brief it should send only the User-Agent header of the request when it has one, in
+/// any letter case.
+TEST(ProcessorTest, RequestUserAgentReplacesDefault) {
+    for (const std::string name: {"User-Agent", "user-agent", "USER-AGENT"}) {
+        const auto server = serve({route("/r")});
+        auto req = make_request(server->base_url(), "/r");
+        req.headers = {name + ": custom/1.0"};
+
+        Processor proc;
+        ASSERT_NIL_P(proc.execute(req));
+        const auto reqs = server->received_requests();
+        ASSERT_EQ(reqs.size(), 1);
+        std::vector<std::string> agents;
+        for (const auto &[key, value]: reqs[0].headers)
+            if (absl::EqualsIgnoreCase(key, "User-Agent")) agents.push_back(value);
+        EXPECT_EQ(agents, std::vector<std::string>{"custom/1.0"});
+    }
 }
 
 /// @brief it should fail a request that runs past its timeout as unreachable.
