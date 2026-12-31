@@ -227,18 +227,19 @@ struct ScriptedRead {
 
     explicit ScriptedRead(
         std::vector<ReadResult> script,
-        const x::telem::TimeSpan retry = 10 * x::telem::MILLISECOND
+        const x::telem::TimeSpan status_window = x::telem::SECOND
     ) {
         auto scripted = std::make_unique<ScriptedSource>(std::move(script));
         this->source = scripted.get();
         auto breaker_config = x::breaker::default_config("cat");
-        breaker_config.base_interval = retry;
+        breaker_config.base_interval = 10 * x::telem::MILLISECOND;
         this->task = std::make_unique<ReadTask>(
             synnax::task::Task{.key = x::uuid::create()},
             this->ctx,
             breaker_config,
             std::move(scripted),
-            std::make_shared<pipeline::testutil::WriterFactory>()
+            std::make_shared<pipeline::testutil::WriterFactory>(),
+            status_window
         );
     }
 
@@ -1462,30 +1463,31 @@ TEST(TestCommonReadTask, testShowsNoteOfRead) {
     EXPECT_EQ(sink.count("No value yet"), 0);
 }
 
-/// @brief it should never show the note of an earlier read when a warning clears. The
-/// retry comes after the status window, so the cleared status goes out at once.
+/// @brief it should never show the note of an earlier read when a warning clears.
 TEST(TestCommonReadTask, testClearsWarningWithNewNote) {
+    // With no status window, each change of the status goes out at once.
     const ScriptedRead read(
         {{.note = "old"}, {.error = errors::TEMPORARY_HARDWARE_ERROR}, {.note = "new"}},
-        2500 * x::telem::MILLISECOND
+        x::telem::TimeSpan(0)
     );
     x::breaker::Breaker cancel;
     read.task->start("start_cmd", cancel);
     x::defer::defer stop([&] { read.task->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        read.ctx->last_status().description,
-        "new",
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(5)
-    );
+    ASSERT_EVENTUALLY_EQ(read.ctx->last_status().description, "new");
     const auto statuses = read.ctx->snapshot();
+    const auto warned = std::ranges::find(
+        statuses,
+        std::string("Failed to read data"),
+        &synnax::task::Status::message
+    );
     EXPECT_EQ(
-        std::ranges::count(
-            statuses,
-            "old",
-            [](const synnax::task::Status &s) { return s.description; }
+        std::ranges::find(
+            warned,
+            statuses.end(),
+            std::string("old"),
+            &synnax::task::Status::description
         ),
-        1
+        statuses.end()
     );
 }
 
