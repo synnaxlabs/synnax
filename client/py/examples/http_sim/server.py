@@ -66,6 +66,7 @@ AUTH_CHECKERS = {
 
 
 STATS_PATH = "/api/v1/stats"
+MAX_SETPOINT = 1000.0
 
 
 def create_app(auth_type: str = "none", delay_ms: int = 0) -> Flask:
@@ -332,12 +333,13 @@ def create_app(auth_type: str = "none", delay_ms: int = 0) -> Flask:
         Bare primitive: body is just a number (e.g. 25.0).
         JSON object: body is {"value": 25.0} — uses the "value" field.
         Readable via GET /api/v1/device → "setpoint" field.
+        Refuses a number above MAX_SETPOINT with a 400 and keeps the last setpoint.
         """
         data = request.get_json(force=True, silent=True)
-        if isinstance(data, dict):
-            state["setpoint"] = data.get("value", data)
-        else:
-            state["setpoint"] = data
+        value = data.get("value", data) if isinstance(data, dict) else data
+        if isinstance(value, (int, float)) and value > MAX_SETPOINT:
+            return jsonify({"status": "error", "message": "Setpoint too high"}), 400
+        state["setpoint"] = value
         return (
             jsonify({"status": "updated", "setpoint": state["setpoint"]}),
             200,
