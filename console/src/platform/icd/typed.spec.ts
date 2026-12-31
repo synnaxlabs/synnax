@@ -135,8 +135,17 @@ describe("ICD.parseTyped", () => {
       expect(fields).toMatchObject([{ type: "float", default: 1e20 }]);
     });
 
-    it("should refuse a number past the largest float", () => {
-      expect(refused("json", '{"gain":1e400}')).toBe(NON_FINITE_ERROR);
+    it.each(['{"gain":1e400}', '{"gain":[1e400]}', '{"a":[{"b":-1e400}]}'])(
+      "should refuse a number past the largest float in %j",
+      (text) => {
+        expect(refused("json", text)).toBe(NON_FINITE_ERROR);
+      },
+    );
+
+    it("should accept a large number inside a string", () => {
+      expect(parsed("json", '{"gain":"1e400"}').fields).toMatchObject([
+        { type: "string", default: "1e400" },
+      ]);
     });
 
     it.each(["not json", "[1]", "1", '"op"', "{}"])("should refuse %j", (text) => {

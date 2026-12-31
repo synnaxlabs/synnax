@@ -128,17 +128,26 @@ const NON_FINITE_ERROR = "Numbers must be finite, as JSON holds no NaN or Infini
 /** A string, or a number, in the text of a JSON document. */
 const TOKEN = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 
+const numbersOf = (text: string): string[] =>
+  Array.from(text.matchAll(TOKEN), ([token]) => token).filter(
+    (token) => !token.startsWith('"'),
+  );
+
 /**
  * @returns whether the text of a JSON document holds an integer that a number cannot
  * hold, which JSON.parse rounds to another integer.
  */
 const holdsUnsafeInteger = (text: string): boolean =>
-  Array.from(text.matchAll(TOKEN), ([token]) => token).some(
-    (token) =>
-      !token.startsWith('"') &&
-      !/[.eE]/.test(token) &&
-      !Number.isSafeInteger(Number(token)),
+  numbersOf(text).some(
+    (token) => !/[.eE]/.test(token) && !Number.isSafeInteger(Number(token)),
   );
+
+/**
+ * @returns whether the text of a JSON document holds a number past the largest float,
+ * which JSON.parse turns into Infinity.
+ */
+const holdsNonFinite = (text: string): boolean =>
+  numbersOf(text).some((token) => !Number.isFinite(Number(token)));
 
 /** The kinds of a JSON field whose default the text of a document can hold. */
 const TYPED_KINDS = new Set<string>([
@@ -287,10 +296,9 @@ export const parseTyped = (
   if (typeof document !== "object" || document == null || Array.isArray(document))
     return error;
   if (holdsUnsafeInteger(text)) return { error: UNSAFE_INTEGER_ERROR };
+  if (holdsNonFinite(text)) return { error: NON_FINITE_ERROR };
   const found = leaves(document, "");
   if (found.length === 0 || found[0].pointer === "") return error;
-  if (found.some((f) => typeof f.default === "number" && !Number.isFinite(f.default)))
-    return { error: NON_FINITE_ERROR };
   const names = fieldNames(found.map(({ pointer }) => pointer));
   const fields = found.map((f, i) => icd.jsonFieldZ.parse({ ...f, name: names[i] }));
   return { value: icd.payloadZ.parse({ format, fields }) };
