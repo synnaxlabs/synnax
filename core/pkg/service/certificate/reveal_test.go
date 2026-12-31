@@ -164,7 +164,7 @@ var _ = Describe("Reveal", func() {
 					`read certificate "Plant": the Core cannot read a certificate from `+
 						"`%s`. Make sure that the file exists, that the user who runs "+
 						"the Core can read it, and that it is a PEM or DER certificate "+
-						"of at most 1 MiB. The log of the Core gives the cause",
+						"of at most 1 MiB. The log of the Core gives the cause.",
 					fileOf(c).Path,
 				)),
 			))
@@ -216,7 +216,7 @@ var _ = Describe("Reveal", func() {
 			MatchError(`read certificate "Plant": the Core cannot read the private `+
 				"key file `missing.pem`. Make sure that the Core has a secrets "+
 				"folder, that the folder holds the file, and that the user who runs "+
-				"the Core can read it. The log of the Core gives the cause"),
+				"the Core can read it. The log of the Core gives the cause."),
 		))
 		Expect(failures()).To(
 			ConsistOf(failure("missing.pem", MatchError(fs.ErrNotExist))),
