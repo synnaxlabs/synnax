@@ -126,8 +126,8 @@ func addP256CA(s status.Status[any], now, distrust telem.TimeStamp) status.Statu
 }
 
 // addReloadError adds to s, the validity status of the certificate that a listener
-// presents, the warning that the changed files of the certificate did not load. An
-// expiry warning or error keeps its message.
+// presents, the warning that the changed files of the certificate did not load. A
+// status that already is a warning or an error keeps its message.
 func addReloadError(s status.Status[any], err error) status.Status[any] {
 	if s.Variant == status.VariantSuccess {
 		s.Variant = status.VariantWarning
