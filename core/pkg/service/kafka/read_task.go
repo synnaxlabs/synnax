@@ -90,19 +90,32 @@ type readRecords struct {
 	groups []*readGroup
 }
 
-// unseen returns each field that the task skips and that had no valid value yet, with
-// its topic.
+// unseen returns each field that the task skips and that had no valid value in this
+// run, with its topic and its record key, if any.
 func (rs *readRecords) unseen() []string {
 	var fields []string
 	for topic, records := range rs.records {
-		for _, rd := range records {
+		for key, rd := range records {
+			from := topic
+			if key != "" {
+				from += ", key " + key
+			}
 			for _, field := range rd.source.Unseen() {
-				fields = append(fields, field+" ("+topic+")")
+				fields = append(fields, field+" ("+from+")")
 			}
 		}
 	}
 	slices.Sort(fields)
 	return fields
+}
+
+// resetUnseen forgets which fields had a valid value for unseen.
+func (rs *readRecords) resetUnseen() {
+	for _, records := range rs.records {
+		for _, rd := range records {
+			rd.source.ResetUnseen()
+		}
+	}
 }
 
 // recordID locates a record.
@@ -374,6 +387,7 @@ func (t *readTask) open(
 	t.skipped = make(set.Set[recordID])
 	t.disconnected = false
 	t.scaler.Reset()
+	t.resetUnseen()
 	return func(ctx context.Context) error {
 		defer cancelWriter()
 		return t.consumeAndFill(ctx)

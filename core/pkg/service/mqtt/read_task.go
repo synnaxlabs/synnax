@@ -213,8 +213,8 @@ type readSource struct {
 
 var _ driver.Source = (*readSource)(nil)
 
-// unseen returns each field that the task skips and that had no valid value yet, with
-// its topic.
+// unseen returns each field that the task skips and that had no valid value in this
+// run, with its topic.
 func (s *readSource) unseen() []string {
 	var fields []string
 	for name, t := range s.topics {
@@ -247,6 +247,9 @@ func (s *readSource) Open(ctx context.Context) (driver.Reader, error) {
 		return nil, err
 	}
 	r.history = newHistory(s)
+	for _, t := range s.topics {
+		t.source.ResetUnseen()
+	}
 	return r, nil
 }
 

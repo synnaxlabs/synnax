@@ -664,6 +664,49 @@ var _ = Describe("Read task ICD messages", func() {
 			},
 		)
 
+		It("Should name the skipped fields anew in each run", func(ctx SpecContext) {
+			data := createChannels(ctx, telem.Float64T, telem.Float64T)
+			skippingEntry := func(topic string, ch channel.Channel) map[string]any {
+				m := jsonMessage("Status", nil,
+					jsonField("temp", "/temp", icd.FloatJSONField{}),
+				)
+				b := binding(m, 0, ch)
+				b["invalid_skipped"] = true
+				return icdEntry(topic, createICD(ctx, m), readMessage(m, b))
+			}
+			t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
+				ctx,
+				dev,
+				skippingEntry("plant/oven", data[0]),
+				skippingEntry("plant/kiln", data[1]),
+			))
+			configured := configure(ctx, factory, t)
+			exec := func(command string, subscriptions int) {
+				GinkgoHelper()
+				Expect(configured.Exec(ctx, task.Command{
+					Type: command, Key: command,
+				})).To(Succeed())
+				Eventually(broker.subscriptions).Should(Equal(subscriptions))
+			}
+			described := func(topic string) {
+				GinkgoHelper()
+				Eventually(func() string { return taskStatus(ctx, t).Description }).
+					Should(Equal(
+						"Waiting for the first valid value of temp (" + topic + ")",
+					))
+			}
+			exec("start", 2)
+			broker.publish("plant/oven", `{"temp":20}`, false)
+			Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
+				Should(BeEquivalentTo(1))
+			broker.publish("plant/kiln", `{"temp":null}`, false)
+			described("plant/kiln")
+			exec("stop", 0)
+			exec("start", 2)
+			broker.publish("plant/oven", `{"temp":null}`, false)
+			described("plant/oven")
+		})
+
 		It("Should warn and write nothing for a value that does not decode",
 			func(ctx SpecContext) {
 				m := jsonMessage("Status", nil,

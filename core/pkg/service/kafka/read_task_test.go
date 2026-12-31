@@ -460,6 +460,50 @@ var _ = Describe("Read task", func() {
 		},
 	)
 
+	It("Should name the skipped fields of each record key, anew in each run",
+		func(ctx SpecContext) {
+			pump := createChannel(ctx, telem.Float64T)
+			valve := createChannel(ctx, telem.Float64T)
+			dev := createCluster(ctx, clusterProperties())
+			topic := newTopic()
+			var records []kafka.ReadRecord
+			for key, ch := range map[string]channel.Channel{"pump": pump, "valve": valve} {
+				rec := unstampedRecords(ctx, ch)[0]
+				rec.Key, rec.RecordKey = "r-"+key, key
+				rec.Messages[0].Bindings[0].InvalidSkipped = true
+				records = append(records, rec)
+			}
+			dt, t := configure(ctx, kafka.ReadConfig{
+				Device: new(dev.Key), Topics: oneTopic(topic, records),
+			})
+			const waiting = "Waiting for the first valid value of "
+			from := func(key string) string {
+				return "v (" + topic + ", key " + key + ")"
+			}
+			described := func(description string) {
+				GinkgoHelper()
+				Eventually(func() string { return taskStatus(ctx, t).Description }).
+					WithTimeout(15 * time.Second).Should(Equal(description))
+			}
+			produce := func(key string, v any) {
+				GinkgoHelper()
+				produceJSON(ctx, producer, topic, key, map[string]any{"v": v})
+			}
+			start(ctx, dt, t)
+			produce("pump", 1.0)
+			expectStored(ctx, pump.Key(), 1)
+			produce("valve", nil)
+			described(waiting + from("valve"))
+			Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "stop", Key: "cmd-3"})).
+				To(Succeed())
+			start(ctx, dt, t)
+			produce("pump", nil)
+			described(waiting + from("pump"))
+			produce("valve", nil)
+			described(waiting + from("pump") + ", " + from("valve"))
+		},
+	)
+
 	It("Should write records after the start command's context ends",
 		func(ctx SpecContext) {
 			data := createChannel(ctx, telem.Float64T)

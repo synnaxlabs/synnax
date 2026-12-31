@@ -498,7 +498,7 @@ func (r *Runner) ShowUnseen(ctx context.Context, fields []string) {
 	if len(fields) > 0 {
 		note = "Waiting for the first valid value of " + strings.Join(fields, ", ")
 	}
-	if err := r.status.SetNote(ctx, note); err != nil {
+	if err := r.status.setNote(ctx, note); err != nil {
 		r.cfg.L.Error("failed to write task status note", zap.Error(err))
 	}
 }

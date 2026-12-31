@@ -191,9 +191,14 @@ var _ = Describe("Source", func() {
 			JSONBaseMatch: icd.JSONBaseMatch{Pointer: "/type"}, Value: value,
 		}}
 	}
-	// twoReads returns a source of a Reading read whose /type is "reading", and an
-	// Alarm read that meets alarm.
-	twoReads := func(ctx context.Context, alarm *icd.JSONMatch) *read.Source {
+	// bindTwo returns a source of a Reading read whose /type is "reading" and that
+	// holds
+	// temp, and an Alarm read that meets alarm and holds level.
+	bindTwo := func(
+		ctx context.Context,
+		alarm *icd.JSONMatch,
+		temp, level icd.ReadBinding,
+	) *read.Source {
 		GinkgoHelper()
 		reading := jsonMessage("Reading", atField, tempField)
 		reading.Payload.Variant = icd.JSONPayload{
@@ -209,8 +214,15 @@ var _ = Describe("Source", func() {
 		return bindRead(
 			ctx,
 			ic,
-			timed(atField, readOf(reading, bind(tempField, tempCh))),
-			readOf(alarming, bind(levelField, levelCh)),
+			timed(atField, readOf(reading, temp)),
+			readOf(alarming, level),
+		)
+	}
+	// twoReads returns the source of bindTwo with a channel for temp and for level.
+	twoReads := func(ctx context.Context, alarm *icd.JSONMatch) *read.Source {
+		GinkgoHelper()
+		return bindTwo(
+			ctx, alarm, bind(tempField, tempCh), bind(levelField, levelCh),
 		)
 	}
 
@@ -359,6 +371,30 @@ var _ = Describe("Source", func() {
 				MustSucceed2(s.Decode([]byte(doc)))
 			}
 			Expect(s.Unseen()).To(BeEmpty())
+		})
+
+		It("Should name the message of a field of a read of two", func(
+			ctx SpecContext,
+		) {
+			s := bindTwo(
+				ctx,
+				typeMatch("alarm"),
+				skipping(bind(tempField, tempCh)),
+				skipping(bind(levelField, levelCh)),
+			)
+			MustSucceed2(s.Decode([]byte(`{"type":"reading","at":5}`)))
+			MustSucceed2(s.Decode([]byte(`{"type":"alarm"}`)))
+			Expect(s.Unseen()).To(Equal([]string{"temp of Reading", "level of Alarm"}))
+		})
+
+		It("Should forget the values of before a reset", func(ctx SpecContext) {
+			s := skippingRead(ctx)
+			MustSucceed2(s.Decode([]byte(`{"at":5,"temp":1.5,"level":2.5}`)))
+			Expect(s.Unseen()).To(Equal([]string{"flow"}))
+			s.ResetUnseen()
+			Expect(s.Unseen()).To(BeEmpty())
+			MustSucceed2(s.Decode([]byte(`{"at":6,"level":2.5,"flow":3.5}`)))
+			Expect(s.Unseen()).To(Equal([]string{"temp"}))
 		})
 
 		It("Should still report the invalid value of another field", func(

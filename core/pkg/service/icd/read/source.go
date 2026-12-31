@@ -509,17 +509,34 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 }
 
 // Unseen returns the name of each field that skips its invalid values and that had no
-// valid value since Bind, in binding order. It leaves out a field that no payload has
-// missed.
+// valid value since Bind or ResetUnseen, in binding order. A name holds the message of
+// the field too when the Read has more than one. It leaves out a field that no payload
+// has missed.
 func (s *Source) Unseen() []string {
 	var names []string
 	for _, g := range s.groups {
-		if sk := g.skips; sk != nil && sk.missed && !sk.valid &&
-			!slices.Contains(names, sk.name) {
-			names = append(names, sk.name)
+		if g.skips == nil || !g.skips.missed || g.skips.valid {
+			continue
+		}
+		name := g.skips.name
+		if len(s.reads) > 1 {
+			name += " of " + g.Message
+		}
+		if !slices.Contains(names, name) {
+			names = append(names, name)
 		}
 	}
 	return names
+}
+
+// ResetUnseen forgets which fields had a valid value for Unseen. A task calls it at the
+// start of each run.
+func (s *Source) ResetUnseen() {
+	for _, g := range s.groups {
+		if g.skips != nil {
+			g.skips.missed, g.skips.valid = false, false
+		}
+	}
 }
 
 // isNaN reports whether data, one sample of the data type dt, is a float NaN.
