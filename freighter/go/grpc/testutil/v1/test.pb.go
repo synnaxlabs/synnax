@@ -11,7 +11,7 @@
 // versions:
 // 	protoc-gen-go v1.36.12
 // 	protoc        (unknown)
-// source: freighter/go/grpc/v1/test.proto
+// source: freighter/go/grpc/testutil/v1/test.proto
 
 package v1
 
@@ -40,7 +40,7 @@ type Request struct {
 
 func (x *Request) Reset() {
 	*x = Request{}
-	mi := &file_freighter_go_grpc_v1_test_proto_msgTypes[0]
+	mi := &file_freighter_go_grpc_testutil_v1_test_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -52,7 +52,7 @@ func (x *Request) String() string {
 func (*Request) ProtoMessage() {}
 
 func (x *Request) ProtoReflect() protoreflect.Message {
-	mi := &file_freighter_go_grpc_v1_test_proto_msgTypes[0]
+	mi := &file_freighter_go_grpc_testutil_v1_test_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -65,7 +65,7 @@ func (x *Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Request.ProtoReflect.Descriptor instead.
 func (*Request) Descriptor() ([]byte, []int) {
-	return file_freighter_go_grpc_v1_test_proto_rawDescGZIP(), []int{0}
+	return file_freighter_go_grpc_testutil_v1_test_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *Request) GetId() int32 {
@@ -92,7 +92,7 @@ type Response struct {
 
 func (x *Response) Reset() {
 	*x = Response{}
-	mi := &file_freighter_go_grpc_v1_test_proto_msgTypes[1]
+	mi := &file_freighter_go_grpc_testutil_v1_test_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -104,7 +104,7 @@ func (x *Response) String() string {
 func (*Response) ProtoMessage() {}
 
 func (x *Response) ProtoReflect() protoreflect.Message {
-	mi := &file_freighter_go_grpc_v1_test_proto_msgTypes[1]
+	mi := &file_freighter_go_grpc_testutil_v1_test_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -117,7 +117,7 @@ func (x *Response) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Response.ProtoReflect.Descriptor instead.
 func (*Response) Descriptor() ([]byte, []int) {
-	return file_freighter_go_grpc_v1_test_proto_rawDescGZIP(), []int{1}
+	return file_freighter_go_grpc_testutil_v1_test_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Response) GetId() int32 {
@@ -134,11 +134,11 @@ func (x *Response) GetMessage() string {
 	return ""
 }
 
-var File_freighter_go_grpc_v1_test_proto protoreflect.FileDescriptor
+var File_freighter_go_grpc_testutil_v1_test_proto protoreflect.FileDescriptor
 
-const file_freighter_go_grpc_v1_test_proto_rawDesc = "" +
+const file_freighter_go_grpc_testutil_v1_test_proto_rawDesc = "" +
 	"\n" +
-	"\x1ffreighter/go/grpc/v1/test.proto\x12\x11freighter.grpc.v1\"3\n" +
+	"(freighter/go/grpc/testutil/v1/test.proto\x12\x11freighter.grpc.v1\"3\n" +
 	"\aRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x05R\x02id\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"4\n" +
@@ -148,27 +148,27 @@ const file_freighter_go_grpc_v1_test_proto_rawDesc = "" +
 	"\x10TestUnaryService\x12?\n" +
 	"\x04Exec\x12\x1a.freighter.grpc.v1.Request\x1a\x1b.freighter.grpc.v1.Response2X\n" +
 	"\x11TestStreamService\x12C\n" +
-	"\x04Exec\x12\x1a.freighter.grpc.v1.Request\x1a\x1b.freighter.grpc.v1.Response(\x010\x01B\xb1\x01\n" +
-	"\x15com.freighter.grpc.v1B\tTestProtoP\x01Z'github.com/synnaxlabs/freighter/grpc/v1\xa2\x02\x03FGX\xaa\x02\x11Freighter.Grpc.V1\xca\x02\x11Freighter\\Grpc\\V1\xe2\x02\x1dFreighter\\Grpc\\V1\\GPBMetadata\xea\x02\x13Freighter::Grpc::V1b\x06proto3"
+	"\x04Exec\x12\x1a.freighter.grpc.v1.Request\x1a\x1b.freighter.grpc.v1.Response(\x010\x01B\xba\x01\n" +
+	"\x15com.freighter.grpc.v1B\tTestProtoP\x01Z0github.com/synnaxlabs/freighter/grpc/testutil/v1\xa2\x02\x03FGX\xaa\x02\x11Freighter.Grpc.V1\xca\x02\x11Freighter\\Grpc\\V1\xe2\x02\x1dFreighter\\Grpc\\V1\\GPBMetadata\xea\x02\x13Freighter::Grpc::V1b\x06proto3"
 
 var (
-	file_freighter_go_grpc_v1_test_proto_rawDescOnce sync.Once
-	file_freighter_go_grpc_v1_test_proto_rawDescData []byte
+	file_freighter_go_grpc_testutil_v1_test_proto_rawDescOnce sync.Once
+	file_freighter_go_grpc_testutil_v1_test_proto_rawDescData []byte
 )
 
-func file_freighter_go_grpc_v1_test_proto_rawDescGZIP() []byte {
-	file_freighter_go_grpc_v1_test_proto_rawDescOnce.Do(func() {
-		file_freighter_go_grpc_v1_test_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_freighter_go_grpc_v1_test_proto_rawDesc), len(file_freighter_go_grpc_v1_test_proto_rawDesc)))
+func file_freighter_go_grpc_testutil_v1_test_proto_rawDescGZIP() []byte {
+	file_freighter_go_grpc_testutil_v1_test_proto_rawDescOnce.Do(func() {
+		file_freighter_go_grpc_testutil_v1_test_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_freighter_go_grpc_testutil_v1_test_proto_rawDesc), len(file_freighter_go_grpc_testutil_v1_test_proto_rawDesc)))
 	})
-	return file_freighter_go_grpc_v1_test_proto_rawDescData
+	return file_freighter_go_grpc_testutil_v1_test_proto_rawDescData
 }
 
-var file_freighter_go_grpc_v1_test_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
-var file_freighter_go_grpc_v1_test_proto_goTypes = []any{
+var file_freighter_go_grpc_testutil_v1_test_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_freighter_go_grpc_testutil_v1_test_proto_goTypes = []any{
 	(*Request)(nil),  // 0: freighter.grpc.v1.Request
 	(*Response)(nil), // 1: freighter.grpc.v1.Response
 }
-var file_freighter_go_grpc_v1_test_proto_depIdxs = []int32{
+var file_freighter_go_grpc_testutil_v1_test_proto_depIdxs = []int32{
 	0, // 0: freighter.grpc.v1.TestUnaryService.Exec:input_type -> freighter.grpc.v1.Request
 	0, // 1: freighter.grpc.v1.TestStreamService.Exec:input_type -> freighter.grpc.v1.Request
 	1, // 2: freighter.grpc.v1.TestUnaryService.Exec:output_type -> freighter.grpc.v1.Response
@@ -180,26 +180,26 @@ var file_freighter_go_grpc_v1_test_proto_depIdxs = []int32{
 	0, // [0:0] is the sub-list for field type_name
 }
 
-func init() { file_freighter_go_grpc_v1_test_proto_init() }
-func file_freighter_go_grpc_v1_test_proto_init() {
-	if File_freighter_go_grpc_v1_test_proto != nil {
+func init() { file_freighter_go_grpc_testutil_v1_test_proto_init() }
+func file_freighter_go_grpc_testutil_v1_test_proto_init() {
+	if File_freighter_go_grpc_testutil_v1_test_proto != nil {
 		return
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_freighter_go_grpc_v1_test_proto_rawDesc), len(file_freighter_go_grpc_v1_test_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_freighter_go_grpc_testutil_v1_test_proto_rawDesc), len(file_freighter_go_grpc_testutil_v1_test_proto_rawDesc)),
 			NumEnums:      0,
 			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   2,
 		},
-		GoTypes:           file_freighter_go_grpc_v1_test_proto_goTypes,
-		DependencyIndexes: file_freighter_go_grpc_v1_test_proto_depIdxs,
-		MessageInfos:      file_freighter_go_grpc_v1_test_proto_msgTypes,
+		GoTypes:           file_freighter_go_grpc_testutil_v1_test_proto_goTypes,
+		DependencyIndexes: file_freighter_go_grpc_testutil_v1_test_proto_depIdxs,
+		MessageInfos:      file_freighter_go_grpc_testutil_v1_test_proto_msgTypes,
 	}.Build()
-	File_freighter_go_grpc_v1_test_proto = out.File
-	file_freighter_go_grpc_v1_test_proto_goTypes = nil
-	file_freighter_go_grpc_v1_test_proto_depIdxs = nil
+	File_freighter_go_grpc_testutil_v1_test_proto = out.File
+	file_freighter_go_grpc_testutil_v1_test_proto_goTypes = nil
+	file_freighter_go_grpc_testutil_v1_test_proto_depIdxs = nil
 }
