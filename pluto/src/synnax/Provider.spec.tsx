@@ -345,13 +345,13 @@ describe("Synnax.Provider", () => {
       params: SynnaxParams,
       unreachableCause?: Synnax.ProviderProps["unreachableCause"],
     ) => {
-      const control = { params };
+      const control = { params, unreachableCause };
       const wrapper = ({ children }: PropsWithChildren): ReactElement => (
         <AetherProvider>
           <Status.Aggregator log={() => {}}>
             <Synnax.Provider
               connParams={control.params}
-              unreachableCause={unreachableCause}
+              unreachableCause={control.unreachableCause}
             >
               {children}
             </Synnax.Provider>
@@ -495,6 +495,30 @@ describe("Synnax.Provider", () => {
         await proxy.restore();
         await waitForSuccess();
         expect(result.current.status.message).toEqual("Connected");
+      } finally {
+        unmount();
+        await proxy.close();
+      }
+    }, 30000);
+
+    it("should give a cause that comes after the client gave up", async () => {
+      disableActEnvironment();
+      const proxy = await createSeverableProxy();
+      await proxy.sever();
+      const cause = { message: "Proxy not running", description: "No module." };
+      const { control, rerender, result, unmount } = renderLive({
+        ...testClientParams(),
+        ...viaProxy(proxy.port),
+        connectivityPollFrequency: TimeSpan.milliseconds(20),
+      });
+      try {
+        await waitFor(() => expect(result.current.status.variant).toEqual("error"), {
+          timeout: 10000,
+        });
+        control.unreachableCause = cause;
+        rerender();
+        await waitFor(() => expect(result.current.status).toMatchObject(cause));
+        expect(result.current.notifications).toEqual([expect.objectContaining(cause)]);
       } finally {
         unmount();
         await proxy.close();

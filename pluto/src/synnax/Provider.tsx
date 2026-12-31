@@ -236,7 +236,11 @@ export const Provider = ({
   // only replaces such a status, so a first connection adds none.
   const failureShownRef = useRef(false);
 
+  // The last status of the current client, before a known cause replaces its text.
+  const clientStatusRef = useRef<connection.Status | null>(null);
+
   const handleChange = (next: connection.Status) => {
+    clientStatusRef.current = next;
     const connStatus =
       unreachableCause != null && reasonOf(next) === "unreachable"
         ? { ...next, ...unreachableCause }
@@ -285,6 +289,7 @@ export const Provider = ({
     setState({ client, params: connParams, status: client.connection.status });
     setResetKey((key) => key + 1);
     failureShownRef.current = false;
+    clientStatusRef.current = null;
     const detach = client.connection.onChange((connStatus) =>
       handleChangeRef.current(connStatus),
     );
@@ -296,6 +301,13 @@ export const Provider = ({
       setState(ZERO_STATE);
     };
   }, [connParams]);
+
+  // The cause can come after the client gives up on the Core, and the client reports
+  // nothing more until the Core answers.
+  useEffect(() => {
+    const last = clientStatusRef.current;
+    if (last != null && reasonOf(last) === "unreachable") handleChangeRef.current(last);
+  }, [unreachableCause?.message, unreachableCause?.description, handleChangeRef]);
 
   return (
     <ClientContext value={pageClient}>
