@@ -78,9 +78,9 @@ overrides:
   # The same advisories. postcss-html extends the tokenizer of htmlparser2 9, so only
   # domutils moves. Lift when postcss-html moves to htmlparser2 11 or later.
   'htmlparser2@9>domutils': ^4.1.0
-  # GHSA-ph72-6qx5-m2gq, GHSA-c2rc-mfgr-7g6v, and GHSA-hp5p-9wvv-f553. Lift when
-  # @vercel/nft moves to glob 15.0.5 or later.
-  '@vercel/nft>glob': ^15.0.5
+  # GHSA-w4g8-mp59-hhc3, GHSA-ph72-6qx5-m2gq, GHSA-c2rc-mfgr-7g6v, and
+  # GHSA-hp5p-9wvv-f553. Lift when @vercel/nft moves to glob 15.0.14 or later.
+  '@vercel/nft>glob': ^15.0.14
 
 catalogMode: strict
 catalogPrune: true

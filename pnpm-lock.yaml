@@ -655,7 +655,7 @@ overrides:
   css-what@7: ^8.1.0
   svgo>css-select: ^7.0.0
   htmlparser2@9>domutils: ^4.1.0
-  '@vercel/nft>glob': ^15.0.5
+  '@vercel/nft>glob': ^15.0.14
 
 importers:
 
@@ -7313,8 +7313,8 @@ packages:
   glob-to-regexp@0.4.1:
     resolution: {integrity: sha512-lkX1HJXwyMcprw/5YUZc2s7DrpAiHB21/V+E1rHUrVNokkvB6bqMzT0VfV6/86ZNabt1k14YOIaT7nDvOX3Iiw==}
 
-  glob@15.0.5:
-    resolution: {integrity: sha512-mjC33OaVpvGP6fgQfG4IC/NdDnC50EgW0mTvOqMdW43l8UW7tU5iSUEhR8YgZ3z8lEiCCJKVocWcTmQgpnLIzw==}
+  glob@15.0.14:
+    resolution: {integrity: sha512-JkjkvDiWnQ5FkEJrS8ttopgKak3MZMshiBVQBEEiisSdiw1bcE8rGmAz/WkfLXNU9XljJwpWyqvZQIlyg5YTgw==}
     engines: {node: 20 || >=22}
 
   global-directory@5.0.0:
@@ -13168,7 +13168,7 @@ snapshots:
       async-sema: 3.1.1
       bindings: 1.5.0
       estree-walker: 2.0.2
-      glob: 15.0.5
+      glob: 15.0.14
       graceful-fs: 4.2.11
       node-gyp-build: 4.8.4
       picomatch: 4.0.7
@@ -14833,7 +14833,7 @@ snapshots:
 
   glob-to-regexp@0.4.1: {}
 
-  glob@15.0.5:
+  glob@15.0.14:
     dependencies:
       minimatch: 11.0.27
       path-scurry: 4.1.8
