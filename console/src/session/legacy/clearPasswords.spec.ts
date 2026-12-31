@@ -73,7 +73,9 @@ const createSlot = (password: string) => ({
     },
   },
   schematic: {
-    schematics: { s: { label: 'password: ügly \u2028 "text"', zoom: 0.1234567890123 } },
+    schematics: {
+      s: { label: 'password: 50 °C \u2028 "text"', zoom: 0.1234567890123 },
+    },
   },
   layout: { layouts: { p: { args: { password: "a label, not a login" } } } },
 });
@@ -139,7 +141,7 @@ describe("Legacy.clearPasswords", () => {
     });
 
     it("should clear the other slots when it cannot read one", async () => {
-      localStorage.setItem(`${PREFIX}${SLOT}.0`, '{"cluster":{"clus');
+      localStorage.setItem(`${PREFIX}${SLOT}.0`, '{"cluster":{');
       localStorage.setItem(
         `${PREFIX}${SLOT}.1`,
         JSON.stringify(createSlot("first-secret")),
@@ -148,7 +150,7 @@ describe("Legacy.clearPasswords", () => {
         "failed to read a legacy state slot",
       );
       expect(readLocalStorage()).toEqual({
-        [`${PREFIX}${SLOT}.0`]: '{"cluster":{"clus',
+        [`${PREFIX}${SLOT}.0`]: '{"cluster":{',
         [`${PREFIX}${SLOT}.1`]: JSON.stringify(createSlot("cleared")),
       });
     });
