@@ -147,13 +147,12 @@ export class Damage<C extends LayoutContext, L extends BoxedLayout | null> {
     const errors = this.errors;
     this.errors = [];
     errors.push(...drawPasses(passes, drawn, ctx.canvases, renderCtx));
-    for (const f of after) {
+    for (const f of after)
       try {
         f();
       } catch (e) {
         errors.push(e);
       }
-    }
     return errors;
   }
 
