@@ -274,7 +274,7 @@ private:
             const auto id = ch.node.resolve(namespaces);
             if (!id.has_value()) {
                 problems.push_back(
-                    ch.ch.name + ": the server has no namespace " +
+                    "Channel " + ch.ch.name + ": the server has no namespace " +
                     ch.node.namespace_uri() + "."
                 );
                 continue;
@@ -285,7 +285,7 @@ private:
                     s,
                     target == this->targets.end() ? nullptr : target->second
                 )) {
-                problems.push_back(ch.ch.name + ": " + err.data() + ".");
+                problems.push_back("Channel " + ch.ch.name + ": " + err.data() + ".");
                 continue;
             }
             this->written_keys.push_back(key);
@@ -364,7 +364,7 @@ private:
             if (!UA_StatusCode_isBad(status)) continue;
             this->refuse(this->written_keys[i]);
             const auto &ch = this->cfg.channels.at(this->written_keys[i]);
-            problems.push_back(errors::channel_status(ch->ch.name, status));
+            problems.push_back(errors::value_status("Channel " + ch->ch.name, status));
         }
         if (!problems.empty())
             this->warn({
