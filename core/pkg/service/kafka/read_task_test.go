@@ -1884,7 +1884,7 @@ var _ = Describe("Read task", func() {
 			Eventually(func(g Gomega) {
 				stat := taskStatus(ctx, t)
 				g.Expect(stat.Message).To(Equal("Failed to run task"))
-				g.Expect(stat.Description).To(Equal("consuming " + topic +
+				g.Expect(stat.Description).To(Equal("Consuming " + topic +
 					": unable to join group session: GROUP_AUTHORIZATION_FAILED: Not " +
 					"authorized to access group: Group authorization failed."))
 			}).WithTimeout(15 * time.Second).Should(Succeed())

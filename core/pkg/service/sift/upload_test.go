@@ -690,7 +690,7 @@ var _ = Describe("Upload", func() {
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Failed to upload to Sift"),
 			HaveField("Description", Equal(fmt.Sprintf(
-				"read secret %q: the Core has no secrets folder", file.Base().Name,
+				"Read secret %q: the Core has no secrets folder.", file.Base().Name,
 			))),
 		))
 	})
@@ -706,8 +706,8 @@ var _ = Describe("Upload", func() {
 		Expect(stat.Message).To(Equal("Failed to upload to Sift"))
 		// The JSON decoder words the start of its errors in more than one way.
 		Expect(stat.Description).To(SatisfyAll(
-			HavePrefix("invalid arguments: json: "),
-			HaveSuffix(`JSON string into Go uuid.UUID within "/range": invalid uuid`),
+			HavePrefix("Invalid arguments: json: "),
+			HaveSuffix(`JSON string into Go uuid.UUID within "/range": invalid uuid.`),
 		))
 	})
 

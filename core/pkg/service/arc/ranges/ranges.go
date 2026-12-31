@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/doc"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/synnaxlabs/x/zyn"
@@ -292,7 +293,10 @@ func dispatchCreate(
 	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rng.NewWriter(tx).Create(ctx, &r)
 	}); err != nil {
-		report(ctx, status.VariantWarning, createFailed, task.ErrorText(err))
+		report(
+			ctx, status.VariantWarning, createFailed,
+			stringer.Sentence(task.ErrorText(err)),
+		)
 		return ""
 	}
 	return r.Key.String()

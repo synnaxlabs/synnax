@@ -513,7 +513,7 @@ var _ = Describe("Factory", func() {
 				record(ctx, nil)
 				stat := exec(ctx, "list_uploads", map[string]any{})
 				Expect(stat.Variant).To(Equal(status.VariantError))
-				Expect(stat.Description).To(Equal("range: required"))
+				Expect(stat.Description).To(Equal("Range: required."))
 			})
 		})
 	})

@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/doc"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/synnaxlabs/x/zyn"
@@ -202,7 +203,10 @@ func dispatchSet(
 ) status.Key {
 	key, multi, err := stat.SetByKeyOrName(ctx, keyOrName, message, variantStr)
 	if err != nil {
-		report(ctx, status.VariantWarning, setFailed, task.ErrorText(err))
+		report(
+			ctx, status.VariantWarning, setFailed,
+			stringer.Sentence(task.ErrorText(err)),
+		)
 		return ""
 	}
 	if multi {

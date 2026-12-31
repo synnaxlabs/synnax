@@ -66,7 +66,7 @@ var _ = Describe("Reporter", func() {
 		Eventually(raised).WithArguments(ctx, "storage_fault/other").Should(SatisfyAll(
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Storage fault"),
-			HaveField("Description", "disk failed a write"),
+			HaveField("Description", "Disk failed a write."),
 		))
 	})
 
@@ -260,7 +260,7 @@ var _ = Describe("Reporter", func() {
 		Eventually(raised).WithArguments(ctx, "storage_fault/checkpoint").
 			Should(HaveField("Message", "Checkpointing stopped"))
 		Expect(raised(ctx, "storage_fault/other")).
-			To(HaveField("Description", "disk failed a write"))
+			To(HaveField("Description", "Disk failed a write."))
 	})
 
 	It("Should delete a cleared status at a later pass when the delete failed", func(

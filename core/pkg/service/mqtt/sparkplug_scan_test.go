@@ -168,7 +168,7 @@ var _ = Describe("Sparkplug B browse", func() {
 			expectFailed(
 				ctx,
 				browseCommand(dev, args),
-				"group ID pl+nt must not hold /, +, or #",
+				"Group ID pl+nt must not hold /, +, or #.",
 			)
 		})
 
@@ -263,7 +263,7 @@ var _ = Describe("Sparkplug B browse", func() {
 				browseCommand(dev, msgpack.EncodedJSON{
 					"group": "plant", "edge_node": "line1", "duration": 200,
 				}),
-				"edge node plant/line1 did not answer the rebirth request",
+				"Edge node plant/line1 did not answer the rebirth request.",
 			)
 			Expect(node.births()).To(BeZero())
 		})
@@ -280,12 +280,12 @@ var _ = Describe("Sparkplug B browse", func() {
 			},
 			Entry("an edge node with a topic separator",
 				"plant", "line/1",
-				"edge node ID line/1 must not hold /, +, or #",
+				"Edge node ID line/1 must not hold /, +, or #.",
 			),
 			Entry("an edge node with a wildcard",
-				"plant", "+", "edge node ID + must not hold /, +, or #",
+				"plant", "+", "Edge node ID + must not hold /, +, or #.",
 			),
-			Entry("no group", "", "line1", "the group ID is empty"),
+			Entry("no group", "", "line1", "The group ID is empty."),
 		)
 	})
 
@@ -299,7 +299,7 @@ var _ = Describe("Sparkplug B browse", func() {
 			)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(SatisfyAll(
-				HavePrefix("invalid arguments: "),
+				HavePrefix("Invalid arguments: "),
 				Not(ContainSubstring("validation error")),
 			))
 		})
@@ -309,7 +309,7 @@ var _ = Describe("Sparkplug B browse", func() {
 			expectFailed(ctx, task.Command{
 				Type: "browse_sparkplug", Key: "browse",
 				Args: msgpack.EncodedJSON{"broker": missing},
-			}, "broker: broker "+missing.String()+" does not exist")
+			}, "Broker: broker "+missing.String()+" does not exist.")
 		})
 
 		It("Should report a broker on another rack", func(ctx SpecContext) {
@@ -317,7 +317,7 @@ var _ = Describe("Sparkplug B browse", func() {
 			expectFailed(
 				ctx,
 				browseCommand(other, msgpack.EncodedJSON{"duration": 50}),
-				"broker: broker "+other.Name+" is on another rack",
+				"Broker: broker "+other.Name+" is on another rack.",
 			)
 		})
 	})

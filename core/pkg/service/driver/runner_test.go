@@ -131,7 +131,7 @@ var _ = Describe("Runner", func() {
 			Eventually(func(g Gomega) {
 				stat := retrieve(ctx)
 				g.Expect(stat.Variant).To(Equal(status.VariantError))
-				g.Expect(stat.Description).To(HavePrefix("task panicked"))
+				g.Expect(stat.Description).To(HavePrefix("Task panicked"))
 			}).Should(Succeed())
 		}
 
@@ -405,7 +405,7 @@ var _ = Describe("Runner", func() {
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(Equal("port is in use"))
+				Expect(stat.Description).To(Equal("Port is in use."))
 				Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 				Expect(stat.Details.Running).To(BeFalse())
 			},
@@ -478,7 +478,7 @@ var _ = Describe("Runner", func() {
 				stat := retrieve(ctx)
 				g.Expect(stat.Variant).To(Equal(status.VariantError))
 				g.Expect(stat.Message).To(Equal("Failed to run task"))
-				g.Expect(stat.Description).To(Equal("boom"))
+				g.Expect(stat.Description).To(Equal("Boom."))
 				g.Expect(stat.Details.Running).To(BeFalse())
 			}).Should(Succeed())
 		})
@@ -498,7 +498,8 @@ var _ = Describe("Runner", func() {
 					stat := retrieve(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
-					g.Expect(stat.Description).To(Equal("task panicked: decoder broke"))
+					g.Expect(stat.Description).
+						To(Equal("Task panicked: decoder broke."))
 					g.Expect(stat.Details.Running).To(BeFalse())
 				}).Should(Succeed())
 				Expect(r.Start(ctx, "cmd-2")).To(Succeed())
@@ -621,7 +622,7 @@ var _ = Describe("Runner", func() {
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantWarning))
 				Expect(stat.Message).To(Equal("Failed to read data"))
-				Expect(stat.Description).To(Equal("flaky"))
+				Expect(stat.Description).To(Equal("Flaky."))
 				Expect(stat.Details.Running).To(BeTrue())
 				r.Report(ctx, "Failed to read data", nil)
 				stat = retrieve(ctx)
@@ -663,7 +664,7 @@ var _ = Describe("Runner", func() {
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to send event"))
-				Expect(stat.Description).To(Equal("outage"))
+				Expect(stat.Description).To(Equal("Outage."))
 				Expect(stat.Details.Running).To(BeTrue())
 				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
 			},
@@ -762,7 +763,7 @@ var _ = Describe("Runner", func() {
 				Err: errors.New("disk full"),
 			}
 		})
-		named := func() string { return fmt.Sprintf("channel %q: disk full", ch.Name) }
+		named := func() string { return fmt.Sprintf("Channel %q: disk full.", ch.Name) }
 
 		It("Should name the channel of an error that fails a start",
 			func(ctx SpecContext) {
@@ -828,14 +829,14 @@ var _ = Describe("Runner", func() {
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to send event"))
-				Expect(stat.Description).To(Equal("outage"))
+				Expect(stat.Description).To(Equal("Outage."))
 				Expect(stat.Details.Running).To(BeTrue())
 				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
 				r.Report(ctx, "Failed to read data", nil)
 				stat = retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to send event"))
-				Expect(stat.Description).To(Equal("outage"))
+				Expect(stat.Description).To(Equal("Outage."))
 			},
 		)
 	})

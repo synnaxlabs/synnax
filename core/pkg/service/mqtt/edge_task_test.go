@@ -599,7 +599,7 @@ var _ = Describe("Edge task", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to write data"))
 					g.Expect(stat.Description).To(Equal(
-						"tag count: 1.5 as Int32: value does not fit the data type",
+						"Tag count: 1.5 as Int32: value does not fit the data type.",
 					))
 				}).Should(Succeed())
 				// The birth carries the last value that fit.
@@ -646,7 +646,7 @@ var _ = Describe("Edge task", func() {
 						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 						g.Expect(stat.Message).To(Equal("Failed to write data"))
 						g.Expect(stat.Description).To(Equal(
-							"tag count: 2.5 as Int32: value does not fit the data type",
+							"Tag count: 2.5 as Int32: value does not fit the data type.",
 						))
 					},
 				)
@@ -667,7 +667,7 @@ var _ = Describe("Edge task", func() {
 						stat := taskStatus(ctx, t)
 						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 						g.Expect(stat.Description).To(Equal(
-							"tag count: 1.5 as Int32: value does not fit the data type",
+							"Tag count: 1.5 as Int32: value does not fit the data type.",
 						))
 					},
 				)
@@ -885,7 +885,7 @@ var _ = Describe("Edge task", func() {
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
 				Expect(stat.Description).To(ContainSubstring(
-					"the broker refused the subscription to spBv1.0/plant/NCMD/line1",
+					"The broker refused the subscription to spBv1.0/plant/NCMD/line1.",
 				))
 			},
 		)
@@ -902,8 +902,8 @@ var _ = Describe("Edge task", func() {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to write data"))
-					g.Expect(stat.Description).To(Equal("the broker refused the " +
-						"subscription to spBv1.0/plant/NCMD/line1"))
+					g.Expect(stat.Description).To(Equal("The broker refused the " +
+						"subscription to spBv1.0/plant/NCMD/line1."))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}, 10*time.Second).Should(Succeed())
 			},

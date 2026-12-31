@@ -490,7 +490,7 @@ var _ = Describe("Write task with targets", func() {
 				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 				g.Expect(stat.Message).To(Equal("Failed to write data"))
 				g.Expect(stat.Description).
-					To(HavePrefix("producing to topic " + topic + ": "))
+					To(HavePrefix("Producing to topic " + topic + ": "))
 				g.Expect(stat.Details.Running).To(BeTrue())
 			}).WithTimeout(15 * time.Second).Should(Succeed())
 		},

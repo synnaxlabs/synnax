@@ -1508,10 +1508,14 @@ var _ = Describe("Task", func() {
 				HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
 				HaveSuffix(fstestutil.ErrFault.Error()),
 			)
-			return WithTransform(
-				func(d string) []string { return strings.Split(d, "\n") },
-				SatisfyAll(Not(BeEmpty()), HaveEach(line)),
-			)
+			// Only the first of the joined errors starts the sentence.
+			return SatisfyAll(HavePrefix("Channel "), HaveSuffix("."), WithTransform(
+				func(d string) []string {
+					d = strings.TrimSuffix(strings.Replace(d, "C", "c", 1), ".")
+					return strings.Split(d, "\n")
+				},
+				HaveEach(line),
+			))
 		}
 		retrieve := func(ctx SpecContext, t task.Task) task.Status {
 			GinkgoHelper()
@@ -1829,7 +1833,7 @@ var _ = Describe("Task", func() {
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(Equal(`unknown performance "unknown"`))
+				Expect(stat.Description).To(Equal(`Unknown performance "unknown".`))
 				Expect(stat.Details.Cmd).To(Equal("cmd-start"))
 				Expect(stat.Details.Running).To(BeFalse())
 			},

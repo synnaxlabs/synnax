@@ -955,7 +955,7 @@ var _ = Describe("Discover", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal("topics: must be non-empty"))
+			).To(Equal("Topics: must be non-empty."))
 		})
 
 		It("Should name the broker of a cluster that it cannot reach",

@@ -98,8 +98,8 @@ var _ = Describe("Status", func() {
 		openRequest(ctx, svc.Service, output)
 		expectStatus(ctx, output, SatisfyAll(requestFailed, HaveField(
 			"Description",
-			"failed to compile calculated channel "+output.String()+
-				": channel \""+base.Name+"\": storage failed",
+			"Failed to compile calculated channel "+output.String()+
+				": channel \""+base.Name+"\": storage failed.",
 		)))
 	})
 

@@ -216,7 +216,7 @@ var _ = Describe("WriteTask", func() {
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(Equal("broker refused the connection"))
+				Expect(stat.Description).To(Equal("Broker refused the connection."))
 				Expect(stat.Details.Cmd).To(Equal("cmd-3"))
 				Expect(stat.Details.Running).To(BeFalse())
 			},
@@ -264,7 +264,7 @@ var _ = Describe("WriteTask", func() {
 					stat := retrieve(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Skipped 1 of 1 command"))
-					g.Expect(stat.Description).To(Equal("command -1 is negative"))
+					g.Expect(stat.Description).To(Equal("Command -1 is negative."))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				})
 				Eventually(func() status.Variant { return retrieve(ctx).Variant }).
@@ -286,11 +286,11 @@ var _ = Describe("WriteTask", func() {
 				)
 				sink.writeErr.Store(&timeout)
 				command(ctx, 1, func(g Gomega) {
-					g.Expect(retrieve(ctx).Description).To(Equal("publish timed out"))
+					g.Expect(retrieve(ctx).Description).To(Equal("Publish timed out."))
 				})
 				Consistently(func() string { return retrieve(ctx).Description }).
 					WithTimeout(3 * hold).
-					Should(Equal("publish timed out"))
+					Should(Equal("Publish timed out."))
 			},
 		)
 
@@ -304,7 +304,7 @@ var _ = Describe("WriteTask", func() {
 				errors.New("broker connection lost"), driver.ErrTemporary,
 			)
 			Eventually(func() string { return retrieve(ctx).Description }).
-				Should(Equal("broker connection lost"))
+				Should(Equal("Broker connection lost."))
 		})
 	})
 
@@ -319,7 +319,7 @@ var _ = Describe("WriteTask", func() {
 					stat := retrieve(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to write data"))
-					g.Expect(stat.Description).To(Equal("broker connection lost"))
+					g.Expect(stat.Description).To(Equal("Broker connection lost."))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				})
 				sink.writeErr.Store(nil)
@@ -345,7 +345,7 @@ var _ = Describe("WriteTask", func() {
 					stat := retrieve(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to write data"))
-					g.Expect(stat.Description).To(Equal("broker connection lost"))
+					g.Expect(stat.Description).To(Equal("Broker connection lost."))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}).Should(Succeed())
 				sink.health <- nil
@@ -362,12 +362,12 @@ var _ = Describe("WriteTask", func() {
 					errors.New("command blocked"), driver.ErrTemporary,
 				)
 				Eventually(func() string { return retrieve(ctx).Description }).
-					Should(Equal("command blocked"))
+					Should(Equal("Command blocked."))
 				command(ctx, 1, func(g Gomega) {
 					g.Expect(sink.received()).To(ContainElement(float32(1)))
 				})
 				Consistently(func() string { return retrieve(ctx).Description }).
-					Should(Equal("command blocked"))
+					Should(Equal("Command blocked."))
 				sink.health <- nil
 				Eventually(func() status.Variant { return retrieve(ctx).Variant }).
 					Should(Equal(status.VariantSuccess))
@@ -384,7 +384,7 @@ var _ = Describe("WriteTask", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
 					g.Expect(stat.Description).
-						To(Equal("broker rejected the credentials"))
+						To(Equal("Broker rejected the credentials."))
 					g.Expect(stat.Details.Running).To(BeFalse())
 				}).Should(Succeed())
 				Eventually(sink.closes.Load).Should(BeEquivalentTo(1))
@@ -400,7 +400,7 @@ var _ = Describe("WriteTask", func() {
 				stat := retrieve(ctx)
 				g.Expect(stat.Variant).To(Equal(status.VariantError))
 				g.Expect(stat.Message).To(Equal("Failed to run task"))
-				g.Expect(stat.Description).To(Equal("payload encoder failed"))
+				g.Expect(stat.Description).To(Equal("Payload encoder failed."))
 				g.Expect(stat.Details.Running).To(BeFalse())
 			})
 			Eventually(sink.closes.Load).Should(BeEquivalentTo(1))

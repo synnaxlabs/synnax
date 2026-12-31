@@ -452,7 +452,7 @@ var _ = Describe("ReadTask", func() {
 			},
 			Entry("the text of an error",
 				errors.New("broker refused the connection"),
-				"broker refused the connection",
+				"Broker refused the connection.",
 			),
 			Entry("the description of a Failure",
 				driver.Failure{
@@ -559,7 +559,7 @@ var _ = Describe("ReadTask", func() {
 					stat := retrieve(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to read data"))
-					g.Expect(stat.Description).To(Equal("broker connection lost"))
+					g.Expect(stat.Description).To(Equal("Broker connection lost."))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}).Should(Succeed())
 				src.results <- readResult{}
@@ -584,7 +584,7 @@ var _ = Describe("ReadTask", func() {
 					stat := retrieve(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to read some data"))
-					g.Expect(stat.Description).To(Equal("dropped 4 messages"))
+					g.Expect(stat.Description).To(Equal("Dropped 4 messages."))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}).Should(Succeed())
 				src.results <- samples(2)
@@ -633,7 +633,7 @@ var _ = Describe("ReadTask", func() {
 					stat := retrieve(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
-					g.Expect(stat.Description).To(Equal("broker connection lost"))
+					g.Expect(stat.Description).To(Equal("Broker connection lost."))
 					g.Expect(stat.Details.Running).To(BeFalse())
 				}).Should(Succeed())
 				Expect(src.closes.Load()).To(BeEquivalentTo(1))
@@ -649,7 +649,7 @@ var _ = Describe("ReadTask", func() {
 					stat := retrieve(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
-					g.Expect(stat.Description).To(Equal("payload decoder failed"))
+					g.Expect(stat.Description).To(Equal("Payload decoder failed."))
 					g.Expect(stat.Details.Running).To(BeFalse())
 					g.Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
 				}).Should(Succeed())
@@ -679,7 +679,7 @@ var _ = Describe("ReadTask", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
 					g.Expect(stat.Description).To(Equal(fmt.Sprintf(
-						"channel %s: has no time in the write. Add \"time\", or "+
+						"Channel %s: has no time in the write. Add \"time\", or "+
 							"open the writer with arrival_timed.",
 						name(dataCh),
 					)))
@@ -709,7 +709,7 @@ var _ = Describe("ReadTask", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
 					g.Expect(stat.Description).To(Equal(fmt.Sprintf(
-						"channel %s: expected data type float32, got int32",
+						"Channel %s: expected data type float32, got int32.",
 						name(dataCh),
 					)))
 					g.Expect(stat.Details.Running).To(BeFalse())

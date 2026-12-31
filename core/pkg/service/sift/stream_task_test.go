@@ -1058,7 +1058,7 @@ var _ = Describe("Stream task", func() {
 			To(MatchError(msg))
 		Expect(taskStatus(ctx, t)).To(SatisfyAll(
 			HaveField("Variant", status.VariantError),
-			HaveField("Description", msg),
+			HaveField("Description", msg+"."),
 		))
 		By("Leaving the start to the start command of a deploy")
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
