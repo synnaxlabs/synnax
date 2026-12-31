@@ -136,12 +136,14 @@ describe("Write", () => {
   });
 
   it("should name the entry of a channel whose name the Core refuses", async () => {
+    const speed = { ...CONTROL_ENTRY, name: "Speed", index: 0x7001 };
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      pdos: createPDOs(),
+      pdos: { inputs: [], outputs: [speed, CONTROL_ENTRY] },
     });
     const { container } = await renderWrite(
       writeConfig([
+        EtherCAT.Task.createEntryWriteChannel(slave.key, speed),
         {
           ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
           cmdChannelName: "tank.pressure",

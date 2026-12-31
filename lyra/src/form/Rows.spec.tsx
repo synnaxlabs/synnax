@@ -63,9 +63,10 @@ Row.displayName = "Row";
 interface HarnessProps {
   /** The keys of the rows in view. */
   mounted: string[];
+  detailed?: string;
 }
 
-const Harness = ({ mounted }: HarnessProps): ReactElement => {
+const Harness = ({ mounted, detailed }: HarnessProps): ReactElement => {
   form = Form.use({ schema, values: { lines: LINES } });
   return (
     <Form.Form<typeof schema> {...form}>
@@ -75,6 +76,7 @@ const Harness = ({ mounted }: HarnessProps): ReactElement => {
           line === 0 ? `Row ${i + 1}` : `port${port}/line${line}`
         }
         fields={{ port: "", line: "", device: "device" }}
+        detailed={detailed}
       >
         {mounted.map((key) => (
           <Row key={key} rowKey={key} />
@@ -126,6 +128,21 @@ describe("Form.Rows", () => {
     render(<Harness mounted={["a"]} />);
     fail(path.lines.a.note, "Too long");
     expect(screen.queryByText(/Too long/)).toBeNull();
+  });
+
+  it("should leave out the errors of the detailed row, and still describe its field", () => {
+    const { rerender } = render(<Harness mounted={["a", "b"]} detailed="a" />);
+    fail(path.lines.a.line, "Early");
+    expect(screen.queryByText(/Early/, { ignore: "[hidden]" })).toBeNull();
+    const field = screen.getByLabelText("Line a");
+    const id = field.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(id)?.textContent).toBe("Early");
+    fail(path.lines.b.line, "Late");
+    expect(screen.getByText("port0/line2: Late")).toBeTruthy();
+    expect(screen.queryByText(/more error/)).toBeNull();
+    rerender(<Harness mounted={["a", "b"]} detailed="b" />);
+    expect(screen.getByText("port0/line1: Early")).toBeTruthy();
+    expect(screen.queryByText(/Late/, { ignore: "[hidden]" })).toBeNull();
   });
 
   it("should clear the line when the field changes", () => {

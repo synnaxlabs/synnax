@@ -10,7 +10,7 @@
 import { Component } from "@synnaxlabs/lyra/component";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Task } from "@/platform/task";
@@ -20,6 +20,10 @@ import { getIconButton } from "@/testutil";
 const path = deep.path<{
   config: { channels: Task.Channel[]; endpoints: Task.Channel[] };
 }>();
+
+interface Named extends Task.Channel {
+  name: string;
+}
 
 const ListItem = ({ itemKey, ...p }: Task.ChannelListItemProps) => (
   <Select.Item itemKey={itemKey} {...p}>
@@ -94,6 +98,53 @@ describe("layouts.ListAndDetails", () => {
       expect(screen.getByText("details-for-config.channels.b")).toBeTruthy(),
     );
     expect(screen.queryByText("details-for-config.channels.a")).toBeNull();
+  });
+
+  describe("line under the list", () => {
+    const { channels } = deep.path<{ config: { channels: Named[] } }>().config;
+
+    const renderFailed = async (...keys: string[]) => {
+      const { form } = await renderListAndDetails(
+        ["a", "b", "c"].map((key) => ({ key, disabled: false })),
+      );
+      await screen.findByText("details-for-config.channels.a");
+      act(() =>
+        keys.forEach((key) =>
+          form.current?.setStatus(channels[key].name, {
+            variant: "error",
+            message: "Taken",
+          }),
+        ),
+      );
+    };
+
+    const findLine = (text: string) => screen.findByText(text, { ignore: "[hidden]" });
+    const queryLine = (text: RegExp) =>
+      screen.queryByText(text, { ignore: "[hidden]" });
+
+    it("should stay empty when only the selected channel has an error", async () => {
+      await renderFailed("a");
+      await screen.findByText("Taken", { selector: "[hidden]", ignore: false });
+      expect(queryLine(/Taken/)).toBeNull();
+    });
+
+    it("should name and count only the channels that are not selected", async () => {
+      await renderFailed("a", "b", "c");
+      await findLine("b name: Taken");
+      expect(screen.getByText("(1 more error)")).toBeTruthy();
+    });
+
+    it("should follow the selection", async () => {
+      await renderFailed("a", "b");
+      await findLine("b name: Taken");
+      fireEvent.click(screen.getByText("item-b"));
+      await findLine("a name: Taken");
+      expect(queryLine(/^b name/)).toBeNull();
+      expect(queryLine(/more error/)).toBeNull();
+      fireEvent.click(screen.getByText("item-c"));
+      await findLine("(1 more error)");
+      expect(queryLine(/^a name/)).not.toBeNull();
+    });
   });
 
   it("should read the channels at the path it gets", async () => {

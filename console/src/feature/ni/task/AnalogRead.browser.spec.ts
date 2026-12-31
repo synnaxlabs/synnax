@@ -867,6 +867,7 @@ describe("AnalogRead ports", () => {
   it("should name the port of a channel whose name the Core refuses", async () => {
     const dev = await createDevice();
     const { container } = await renderWith([
+      createChannel("ai_voltage", 0, { device: dev.key }),
       createChannel("ai_voltage", 1, { device: dev.key, name: "tank.pressure" }),
     ]);
     await clickFailedDeploy(container);

@@ -984,13 +984,15 @@ describe("Read", () => {
   });
 
   it("should name the entry of a channel whose name the Core refuses", async () => {
+    const speed = { ...STATUS_ENTRY, name: "Speed", index: 0x6001 };
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      pdos: createPDOs(),
+      pdos: { inputs: [speed, STATUS_ENTRY], outputs: [] },
     });
     const { container } = await renderRead({
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
       channels: [
+        EtherCAT.Task.createEntryReadChannel(slave.key, speed),
         {
           ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
           name: "tank.pressure",
