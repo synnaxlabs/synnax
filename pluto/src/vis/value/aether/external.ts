@@ -11,7 +11,7 @@ import type { aether } from "@/aether/aether";
 import { Value } from "@/vis/value/aether/value";
 import { View } from "@/vis/value/aether/view";
 
-export { boxHeight, unitsLook } from "@/vis/value/aether/sizes";
+export { unitsLook } from "@/vis/value/aether/sizes";
 export * from "@/vis/value/aether/value";
 export * from "@/vis/value/aether/view";
 
