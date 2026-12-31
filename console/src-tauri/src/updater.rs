@@ -26,8 +26,8 @@ pub struct Metadata {
     version: String,
     /// True when the release is older than the running Console.
     downgrade: bool,
-    /// True when the manifest has an ML-DSA signature for the file of the release.
-    ml_dsa_signed: bool,
+    /// True when the manifest has each signature that the Console needs for the file.
+    signed: bool,
     raw_json: serde_json::Value,
 }
 
@@ -206,7 +206,7 @@ async fn check<R: Runtime>(
         current_version: update.current_version.clone(),
         version: update.version.clone(),
         downgrade,
-        ml_dsa_signed: crate::release::ml_dsa_signed(&update),
+        signed: crate::release::signed(&update),
         raw_json: update.raw_json.clone(),
         rid: webview.resources_table().add(update),
     }))

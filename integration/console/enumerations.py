@@ -44,7 +44,7 @@ class EnumerationClient(ResourceClient):
             raise ValueError("A new enumeration starts with one entry to name")
         self._show_page()
         item = self.layout.open_settings_create("Create enumeration")
-        item.get_by_placeholder("Enumeration name", exact=True).fill(name)
+        item.get_by_label("Enumeration name", exact=True).fill(name)
         item.get_by_role("button", name="Create", exact=True).click()
         item.wait_for(state="hidden", timeout=5000)
         self.wait_for(name, lambda _: True, f"The Core did not create {name}")
