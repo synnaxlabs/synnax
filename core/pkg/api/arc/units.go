@@ -69,10 +69,9 @@ func (r UnitChangesRequest) subject() (resource.ID, error) {
 // UnitChanges returns the records whose programs take other numbers, or do not compile,
 // with the change that req names. It changes nothing. The subject needs retrieve on the
 // record that req names, and the response only counts the other records that the
-// subject
-// cannot retrieve. It returns an error wrapping validate.ErrValidation when req names
-// no single record or a label is not valid, and one wrapping query.ErrNotFound when the
-// record does not exist.
+// subject cannot retrieve. It returns an error wrapping validate.ErrValidation when req
+// names no single record or a label is not valid, and one wrapping query.ErrNotFound
+// when the record does not exist.
 func (s *Service) UnitChanges(
 	ctx context.Context,
 	req UnitChangesRequest,
