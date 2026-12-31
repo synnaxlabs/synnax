@@ -29,6 +29,7 @@ export const COMMANDS = [
     icon: <Icon.Selection />,
     useVisible: Command.useHidden,
     keys: ["Mod+A"],
+    job: "Selection",
   }),
   Command.create({
     key: CLEAR_SELECTION_COMMAND,
@@ -37,6 +38,7 @@ export const COMMANDS = [
     icon: <Icon.ClearSelection />,
     useVisible: Command.useHidden,
     keys: ["Escape"],
+    job: "Selection",
   }),
 ];
 

@@ -15,11 +15,11 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
-import { sleep, TimeRange } from "@synnaxlabs/x";
+import { sleep, TimeRange, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { cacheFolders, searchChooser } from "@/platform/channel/testutil";
 import { Framer } from "@/platform/framer";
@@ -262,6 +262,181 @@ describe("useDeleteDataModal", () => {
     await waitFor(() => findButton("Delete 80 B"));
     await pressDelete();
     await expectSamples(ch, [1, 3, 4, 5, 6]);
+  });
+
+  describe("while the Core has not saved a change to a range", () => {
+    const setup = async () => {
+      const { ch, between } = await createWritten();
+      const range = await createTestRange(client, { timeRange: between(3, 5) });
+      const hold = createRequestHold((t) => /\/range\/(dispatch|delete)$/.test(t));
+      const previewed = vi.fn();
+      const slow = createTestClient({
+        middleware: [
+          hold.middleware,
+          async (ctx, next) => {
+            const res = await next(ctx);
+            if (ctx.target.endsWith("/frame/delete/preview")) previewed();
+            return res;
+          },
+        ],
+      });
+      await open({ channels: [ch.key] }, { client: slow });
+      await chooseTime("All time");
+      await waitFor(() => expect(screen.getAllByText(range.name)).toHaveLength(2));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Keep ranges" }));
+      await waitFor(() => findButton("Delete 128 B"));
+      hold.engage();
+      previewed.mockClear();
+      /** Waits until the dialog has read the sizes that the Core held before. */
+      const readOld = async (): Promise<void> =>
+        // The source reads one preview, and the loss two.
+        await waitFor(() => expect(previewed).toHaveBeenCalledTimes(3));
+      return { slow, range, between, hold, readOld };
+    };
+
+    it("should show the size after a resize once the Core saves it", async () => {
+      const { slow, range, between, hold, readOld } = await setup();
+      const resized = slow.ranges.setTimeRange(range.key, between(3, 7));
+      await readOld();
+      hold.release();
+      await resized;
+      await waitFor(() => findButton("Delete 96 B"));
+    });
+
+    it("should show the size after a move out of the data once the Core saves it", async () => {
+      const { slow, range, between, hold, readOld } = await setup();
+      const moved = slow.ranges.setTimeRange(range.key, between(30, 40));
+      await readOld();
+      hold.release();
+      await moved;
+      await waitFor(() => findButton("Delete 160 B"));
+    });
+
+    it("should show the size after a delete once the Core saves it", async () => {
+      const { slow, range, hold, readOld } = await setup();
+      const deleted = slow.ranges.delete(range.key);
+      await readOld();
+      hold.release();
+      await deleted;
+      await waitFor(() => findButton("Delete 160 B"));
+    });
+  });
+
+  describe("while the dialog is open", () => {
+    const refresh = () => TimeSpan.milliseconds(5);
+
+    it("should count the samples that arrive", async () => {
+      const { ch, at } = await createWritten();
+      await open({ channels: [ch.key], refresh });
+      expect(
+        await screen.findByText(/^1 channel with 160 B of saved data/),
+      ).toBeTruthy();
+      await client.write(at(11), { time: [at(11)], [ch.key]: [11] });
+      expect(
+        await screen.findByText(/^1 channel with 176 B of saved data/),
+      ).toBeTruthy();
+      await chooseTime("All time");
+      await waitFor(() => findButton("Delete 176 B"));
+      await client.write(at(12), { time: [at(12)], [ch.key]: [12] });
+      await waitFor(() => findButton("Delete 192 B"));
+    });
+
+    it("should let the user delete while it reads the data again", async () => {
+      const { ch } = await createWritten();
+      const hold = createRequestHold((t) => t.endsWith("/frame/delete/preview"));
+      const held = vi.fn();
+      const slow = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            if (ctx.target.endsWith("/frame/delete/preview")) held();
+            return await next(ctx);
+          },
+          hold.middleware,
+        ],
+      });
+      await open({ channels: [ch.key], refresh }, { client: slow });
+      await chooseTime("All time");
+      await findSizedDelete();
+      hold.engage();
+      held.mockClear();
+      // The source reads one preview, and the loss two.
+      await waitFor(() => expect(held.mock.calls.length).toBeGreaterThanOrEqual(3));
+      expect(isDisabled(findButton("Delete 160 B"))).toBe(false);
+      hold.release();
+      await pressDelete();
+      await expectSamples(ch, []);
+    });
+
+    it("should keep the time and the view, and add the new bar", async () => {
+      const { ch, at, between } = await createWritten();
+      await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+      // The view is the range, with its own length on each side, so to second 28.
+      const range = await createTestRange(client, { timeRange: between(4, 16) });
+      await open({ channels: [ch.key], range: range.key, refresh });
+      await waitFor(() => findButton("Delete 112 B"));
+      await screen.findByText("Saved data per second");
+      const { surface, at: over } = await findSurface();
+      const labels = (): string[] =>
+        Array.from(surface.querySelectorAll("text"), (el) => el.textContent ?? "");
+      const before = labels();
+      await client.write(at(12), { time: [at(12)], [ch.key]: [12] });
+      await waitFor(() => findButton("Delete 128 B"));
+      // The view is seconds -8 to 28, and the axis takes the first 6 % of the width.
+      const part = 0.06 + (0.94 * (12.5 + 8)) / 36;
+      await waitFor(() => {
+        fireEvent.pointerMove(surface, over(part));
+        expect(screen.getByText("16 B saved")).toBeTruthy();
+      });
+      expect(labels()).toEqual(before);
+    });
+
+    it("should keep the size when a later read fails, and say so", async () => {
+      const { ch, at } = await createWritten();
+      let fails = false;
+      failRequests(
+        client,
+        (t) => fails && t === "/frame/delete/preview",
+        new Error("the records are gone"),
+      );
+      await open({ channels: [ch.key], refresh });
+      await chooseTime("All time");
+      await findSizedDelete();
+      fails = true;
+      expect(await screen.findByText("Failed to read the saved data")).toBeTruthy();
+      expect(isDisabled(findButton("Delete 160 B"))).toBe(false);
+      expect(screen.getByRole("group", { name: "Saved data over time" })).toBeTruthy();
+      fails = false;
+      await client.write(at(11), { time: [at(11)], [ch.key]: [11] });
+      await waitFor(() => findButton("Delete 176 B"));
+      await waitFor(() =>
+        expect(screen.queryByText("Failed to read the saved data")).toBeNull(),
+      );
+    });
+  });
+
+  it("should keep the bars when their read after new data fails", async () => {
+    const { ch, at, between } = await createWritten();
+    await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+    const range = await createTestRange(client, { timeRange: between(4, 16) });
+    let fails = false;
+    failRequests(
+      client,
+      (target, req) =>
+        fails &&
+        target === "/frame/disk-usage" &&
+        (req as framer.DiskUsageRequest).timeRanges.length > 0,
+      new Error("the records are gone"),
+    );
+    const refresh = () => TimeSpan.milliseconds(5);
+    await open({ channels: [ch.key], range: range.key, refresh });
+    await screen.findByText("Saved data per second");
+    const { surface, at: over } = await findSurface();
+    fails = true;
+    await client.write(at(12), { time: [at(12)], [ch.key]: [12] });
+    expect(await screen.findByText("Failed to read the saved data")).toBeTruthy();
+    // Second 8.5 of a view of seconds -8 to 28.
+    fireEvent.pointerMove(surface, over(0.06 + (0.94 * (8.5 + 8)) / 36));
+    expect(await screen.findByText("16 B saved")).toBeTruthy();
   });
 
   it("should have nothing to delete when ranges keep all the data", async () => {

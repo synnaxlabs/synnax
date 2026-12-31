@@ -947,6 +947,19 @@ describe("Select.Single", () => {
       expect(onMultipleChange).not.toHaveBeenCalled();
     });
 
+    // A right click must reach a read-only trigger, so a drag reaches it too.
+    it("should refuse every drag while a select is read-only", async () => {
+      const { source, target, mixed, onSingleChange, onMultipleChange } =
+        await renderPair({ preview: true }, { preview: true, value: ["1"] });
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      for (const select of [source, target]) {
+        expect(dropHighlight(select)).toBe("none");
+        fireEvent.drop(select, { dataTransfer: new DataTransfer() });
+      }
+      expect(onSingleChange).not.toHaveBeenCalled();
+      expect(onMultipleChange).not.toHaveBeenCalled();
+    });
+
     it("should highlight a tag group that can take the drag, strongly under it", async () => {
       const { source, target } = await renderPair();
       expect(dropHighlight(target)).toBe("none");

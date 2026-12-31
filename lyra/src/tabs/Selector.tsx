@@ -50,7 +50,8 @@ export type Align = "center" | "start";
 /**
  * How tabs claim width.
  *
- * - `elastic`: tabs share the strip and cap at their own label width.
+ * - `elastic`: every tab fits its own label, up to `--pluto-tabs-name-max-width`. A
+ *   full strip cuts the longest labels first.
  * - `fixed`: every tab rests at the same standard width.
  * - `content`: every tab rests at its own label width and never compacts.
  *

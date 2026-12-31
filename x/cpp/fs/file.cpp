@@ -122,7 +122,10 @@ Lock::open(const std::filesystem::path &dir, const OnCreate &on_create) {
         auto [file, err] = File::open(path);
         if (err) return {nullptr, err};
         if (err = file->lock(); err.matches(LOCKED))
-            return {nullptr, x::errors::Error(LOCKED, dir.string() + " is in use")};
+            return {
+                nullptr,
+                x::errors::Error(LOCKED, "the folder " + dir.string() + " is in use")
+            };
         if (err) return {nullptr, err};
         auto [removed, removed_err] = file->removed();
         if (removed_err) return {nullptr, removed_err};

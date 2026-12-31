@@ -686,7 +686,7 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(
         sink->take_warning().description,
-        bad_cmd.name +
+        "Channel " + bad_cmd.name +
             " returned BadNodeIdUnknown. The node id refers to a node that does not "
             "exist in the server address space."
     );
@@ -756,7 +756,7 @@ TEST_F(TestWriteTask, testRejectedNodeDelaysNoCommand) {
     EXPECT_EQ(warning->message, "Failed to write commands");
     EXPECT_EQ(
         warning->description,
-        this->float_cmd_channel.name +
+        "Channel " + this->float_cmd_channel.name +
             " returned BadNodeIdUnknown. The node id refers to a node that does not "
             "exist in the server address space."
     );
@@ -791,7 +791,8 @@ TEST_F(TestWriteTask, testUnknownNamespaceRejectsValue) {
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(
         sink->take_warning().description,
-        this->uint32_cmd_channel.name + ": the server has no namespace urn:missing."
+        "Channel " + this->uint32_cmd_channel.name +
+            ": the server has no namespace urn:missing."
     );
     ASSERT_NIL(sink->stop());
 }
@@ -822,7 +823,7 @@ TEST_F(TestWriteTask, testRejectsCommandOutOfRange) {
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(
         sink->take_warning().description,
-        cmd.name + ": -1 is out of range for a UInt32 node."
+        "Channel " + cmd.name + ": -1 is out of range for a UInt32 node."
     );
     ASSERT_NIL(sink->stop());
 }
