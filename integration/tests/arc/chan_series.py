@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Sequence
+
 import numpy as np
 
 import synnax as sy
@@ -129,7 +131,7 @@ class ChanSeries(ArcCase):
         self.arc_source = ARC_CHAN_SERIES_SOURCE.replace("STORED", self._stored)
         create_channel(self.client, self._stored, data_type=F64)
         create_virtual_channels(self.client, [*INPUTS, *OUTPUTS, ("cs_log", STR)])
-        self._got: dict[str, list[float | str]] = {
+        self._got: dict[str, list[object]] = {
             name: [] for name in [self._stored, *(name for name, _ in OUTPUTS)]
         }
         self._stamps: list[int] = []
@@ -215,14 +217,14 @@ class ChanSeries(ArcCase):
         self._read_until("cs_batch", len(self._batches))
         self._expect("cs_batch", self._batches)
 
-    def _run(self, trigger: str, count: str, expected: list[float]) -> None:
+    def _run(self, trigger: str, count: str, expected: Sequence[int]) -> None:
         """Run the reader of trigger, and check how many samples each run got."""
         self._input.write({trigger: 1})
         self._read_until(count, len(expected))
         self._expect(count, expected)
 
-    def _expect(self, name: str, expected: list[float] | list[str]) -> None:
-        if self._got[name] != expected:
+    def _expect(self, name: str, expected: Sequence[object]) -> None:
+        if self._got[name] != list(expected):
             self.fail(f"{name} is {self._got[name]}, not {expected}")
 
     def _read_until(self, name: str, count: int) -> None:
