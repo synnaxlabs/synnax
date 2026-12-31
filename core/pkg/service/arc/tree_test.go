@@ -219,7 +219,7 @@ var _ = Describe("Files of a tree", func() {
 			opts := update(MustSucceed(write(ctx, content, inProject())))
 			opts.Directory = proj.ResourceID()
 			Expect(write(ctx, content, opts)).Error().
-				To(MatchError(ContainSubstring("directory: must be an Arc directory")))
+				To(MatchError(ContainSubstring("directory: must be an Arc folder")))
 		})
 
 		It("Should refuse a file from before trees and keep the Arc", func(
