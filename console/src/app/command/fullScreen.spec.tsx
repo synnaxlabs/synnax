@@ -77,7 +77,10 @@ const installFullScreen = ({ enabled = true, byBrowser = false } = {}) => {
     value: request,
   });
   const query = Object.assign(new EventTarget(), { matches: byBrowser });
-  vi.stubGlobal("matchMedia", () => query);
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: () => query,
+  });
   return { request, isOn: () => element != null, leave: () => set(null) };
 };
 
@@ -90,7 +93,7 @@ describe("app/command full screen", () => {
     for (const name of ["fullscreenEnabled", "fullscreenElement", "exitFullscreen"])
       Reflect.deleteProperty(document, name);
     Reflect.deleteProperty(document.documentElement, "requestFullscreen");
-    vi.unstubAllGlobals();
+    Reflect.deleteProperty(window, "matchMedia");
   });
 
   describe("keys", () => {
