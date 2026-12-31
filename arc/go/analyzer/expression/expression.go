@@ -874,6 +874,10 @@ func analyzeNamedPrimary(
 			context.VarRead{Var: resolved, Site: ctx.AST},
 		)
 	}
+	if _, ok := resolved.AST.(parser.ILocalVariableContext); ok &&
+		resolved.Kind == symbol.KindVariable && inDeclaredFunction(resolved) {
+		ctx.Values.Reads[ctx.AST] = resolved
+	}
 	if tracksChannelRead(resolved) {
 		if !ctx.KeyOnly {
 			types.CheckChannel(ctx, resolved)

@@ -243,6 +243,77 @@ ch -> g(a=%s)`),
 			codes.DivisionByZero.Code, "integer division by zero"),
 	)
 
+	DescribeTable("a known value with a unit that does not fit",
+		func(bCtx SpecContext, body, msg string) {
+			diags := analyze(bCtx, inFunc(body))
+			expectDiagnostic(diags, codes.UnitPrecisionLoss.Code,
+				"unit precision loss: "+msg)
+			Expect(diags.Ok()).To(BeTrue())
+		},
+		Entry("a sum of two units", "x i8 s := 1min + 100s", "160 s overflows i8"),
+		Entry("a sum of one unit", "x i8 s := 100s + 100s", "200 s overflows i8"),
+		Entry("a sum below the minimum", "x i8 s := 1s - 3min", "-179 s overflows i8"),
+		Entry("a sum that meets in the smaller unit", "x i64 d := 200000d + 1ns",
+			"17280000000000000001 ns overflows i64"),
+		Entry("a negated value", "x i8 s := -(100s + 100s)", "200 s overflows i8"),
+		Entry("a product with a number", "x i8 s := 2 * 100s", "200 s overflows i8"),
+		Entry("a quotient of two units", "x i8 := 3min / 1s", "180 overflows i8"),
+		Entry("a dividend that does not convert", "x i64 := 200000d / 1000000ns",
+			"17280000000000000000 ns overflows i64"),
+		Entry("a write of a sum", "x i8 s := 1min + 2min",
+			"3 min is 180 s, which overflows i8"),
+		Entry("an assignment", "x i8 s := 0s\nx = 1min + 2min",
+			"3 min is 180 s, which overflows i8"),
+		Entry("a variable", "y i8 min := 3\nx i8 s := y",
+			"3 min is 180 s, which overflows i8"),
+		Entry("a variable of a variable", "z i8 min := 3\ny := z\nx i8 s := y",
+			"3 min is 180 s, which overflows i8"),
+		Entry("a variable that takes the unit of its type",
+			"y i8 min := 2 + 1\nx i8 s := y", "3 min is 180 s, which overflows i8"),
+		Entry("a cast in another unit", "y := i8 s(2min) + 8s", "128 s overflows i8"),
+		Entry("an element of a series", "x series i8 s := [1min + 100s]",
+			"160 s overflows i8"),
+		Entry("a value that is not known, by a factor above the maximum",
+			"y i8 K := 1\ny = 2\nx i8 pK := y",
+			"each value in K except 0 overflows i8 in pK"),
+	)
+
+	It("Should warn for an argument", func(bCtx SpecContext) {
+		expectDiagnostic(
+			analyze(bCtx, "func g(a i8 s) {\n}\nfunc f() {\ng(1min + 2min)\n}"),
+			codes.UnitPrecisionLoss.Code,
+			"unit precision loss: 3 min is 180 s, which overflows i8",
+		)
+	})
+
+	It("Should warn for a returned value", func(bCtx SpecContext) {
+		expectDiagnostic(
+			analyze(bCtx, "func f() i8 s {\nreturn 1min + 2min\n}"),
+			codes.UnitPrecisionLoss.Code,
+			"unit precision loss: 3 min is 180 s, which overflows i8",
+		)
+	})
+
+	DescribeTable("no warning for a value with a unit",
+		func(bCtx SpecContext, body string) {
+			Expect(analyze(bCtx, inFunc(body))).To(BeEmpty())
+		},
+		Entry("a sum that fits", "x i8 s := 1min + 60s"),
+		Entry("a write that fits", "x i8 s := 1min + 1min"),
+		Entry("the minimum", "x i8 s := -1min - 68s"),
+		Entry("a variable that fits", "y i8 min := 2\nx i8 s := y"),
+		Entry("a variable that an assignment writes",
+			"y i8 min := 3\ny = 1\nx i8 s := y"),
+		Entry("a stateful variable", "y i8 min $= 3\nx i8 s := y"),
+		Entry("a factor above the maximum on zero", "y i8 K := 0\nx i8 pK := y"),
+		Entry("a variable with no unit", "y i8 := 100\nx := y + 100"),
+		Entry("a zero divisor in a variable", "y := 0\nx := 1 / y"),
+		Entry("a zero divisor of a value with a unit", "x := 1min / 0"),
+		Entry("a product of two units", "x := 100m * 100s"),
+		Entry("a power", "x := (2m) ^ 2"),
+		Entry("a float", "x f32 s := 1min + 100s"),
+	)
+
 	DescribeTable("elements of a series",
 		func(bCtx SpecContext, body string, code diagnostics.ErrorCode, msg string) {
 			expectDiagnostic(analyze(bCtx, inFunc(body)), code, msg)

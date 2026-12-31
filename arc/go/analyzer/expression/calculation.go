@@ -107,6 +107,11 @@ func CheckUnits[T antlr.ParserRuleContext](
 		TakeUnit(ctx, w.Expr, to)
 	}
 	reportWrite(ctx, w)
+	if !types.UnitsReciprocal(from, to) {
+		ctx.Values.Writes = append(ctx.Values.Writes, acontext.UnitWrite{
+			AST: w.AST, Expr: w.Expr, Source: w.Source, Target: w.Target,
+		})
+	}
 	if !w.Lowered && truncates(ctx, w, isLiteral) {
 		ctx.Diagnostics.Add(truncationOf(ctx, w, from, to, isLiteral))
 	}

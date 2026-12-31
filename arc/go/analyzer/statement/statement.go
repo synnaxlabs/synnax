@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
-	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
@@ -589,10 +588,6 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 		}
 	} else if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
 		return false
-	}
-	// Check magnitude safety for unit conversions (warnings only)
-	if varType.Unit != nil && exprType.Unit != nil {
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	}
 	return checkValueType(
 		ctx, varType, exprType, expr, "assignment type compatibility", mismatch,
@@ -1535,8 +1530,6 @@ func analyzeChannelAssignment(
 		if converts {
 			expected.Unit = exprType.Unit
 		}
-		// Check magnitude safety for unit conversions (warnings only)
-		units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 	}
 
 	checkValueType(
@@ -1960,6 +1953,7 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 	if !assignable(ctx, varScope, target) {
 		return
 	}
+	ctx.Values.Assigned.Add(varScope)
 
 	if compoundOp := ctx.AST.CompoundOp(); compoundOp != nil {
 		analyzeCompoundAssignment(ctx, varScope, compoundOp)
@@ -2056,10 +2050,6 @@ func analyzeValueAssignment(
 	converted, ok := checkUnits(ctx, name, varScope.AST, expr, exprType, varType)
 	if !ok {
 		return
-	}
-	if varType.Unit != nil && exprType.Unit != nil {
-		// Check magnitude safety for unit conversions (warnings only)
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	}
 	// Check structural compatibility (series/channel structure must match)
 	if !types.StructuralMatch(varType, exprType) {
