@@ -89,7 +89,6 @@ const SparkplugTargetPane = ({ path }: PaneProps<SparkplugWriteTarget>) => {
   const { set } = PForm.useContext();
   const { command } = target;
   const channelPath = deep.variant(path.command, "type", "channel").channel;
-  const name = command.type === "create" ? command.name : "";
   // The Core names the channel of an empty name.
   const handleNameChange = (next: string) =>
     set(path.command, next === "" ? NO_COMMAND : { type: "create", name: next });
@@ -112,14 +111,20 @@ const SparkplugTargetPane = ({ path }: PaneProps<SparkplugWriteTarget>) => {
             />
           )}
         </PForm.Field>
-        <Task.ChannelNameField
-          label="Name"
-          channel={command.type === "channel" ? command.channel : 0}
-          path={channelPath}
-          name={name}
-          onNameChange={handleNameChange}
-          skipped={target.disabled}
-        />
+        {command.type === "channel" ? (
+          <Task.ChannelNameField
+            label="Name"
+            channel={command.channel}
+            path={channelPath}
+            skipped={target.disabled}
+          />
+        ) : (
+          <Task.NewChannelNameField
+            path={channelPath}
+            value={command.type === "create" ? command.name : ""}
+            onChange={handleNameChange}
+          />
+        )}
         <SparkplugTypeField
           path={path.tagType}
           label="Sparkplug B type"

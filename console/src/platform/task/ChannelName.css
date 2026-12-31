@@ -19,3 +19,10 @@
         min-width: 0;
     }
 }
+
+/* The name takes the space it needs first, and the folder fades in what is left. */
+.console-task__channel-folder {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: max-content;
+}
