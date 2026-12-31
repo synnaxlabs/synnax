@@ -14,7 +14,7 @@ import { reportBigInts } from "@/testutil";
 describe("reportBigInts", () => {
   reportBigInts();
 
-  // A check inside an `it.fails` test cannot fail it, so the checks run after the tests.
+  // A failed check inside an `it.fails` test passes, so the checks run after the tests.
   const checks: (() => void)[] = [];
   afterAll(() => checks.forEach((check) => check()));
   const expectError = (expected: Record<string, unknown>): void => {
