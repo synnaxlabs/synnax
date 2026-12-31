@@ -631,7 +631,8 @@ These commands apply to Windows and macOS:
   that hangs while it starts or stops.
 - **Keep the Core stopped** -> an administrator runs `synnax service stop --hold`. The
   Core then stays stopped, also after a restart of the computer, until an administrator
-  runs `synnax service start`. `synnax update` refuses until then.
+  runs `synnax service start`, or changes a setting that restarts the Core.
+  `synnax update` refuses until then.
 - **Status** -> every user can run `synnax service status`. It shows why the Core
   stopped, its last errors, its settings, its addresses, and the tasks and clients that
   save data now.

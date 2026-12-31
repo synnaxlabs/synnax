@@ -22,8 +22,8 @@ design.
   `synnax service` command on Windows. The log and the support file come from such a
   command on both, with the rights of the user.
 - `core/testdata/manager` holds what both sides must agree on: samples of `core.json`,
-  `update.json`, and `move.json`, which updates a person sees, and the requests. The
-  specs of both read it.
+  `update.json`, and `move.json`, which updates a person sees, the ports that browsers
+  block, and the requests. The specs of both read it.
 - `core/pkg/manager` embeds the tool in the Core and installs it. A development build of
   the Core holds no tool.
 

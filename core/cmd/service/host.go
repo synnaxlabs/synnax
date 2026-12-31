@@ -118,7 +118,7 @@ func restart(ctx context.Context, w io.Writer) error {
 
 // changeSettings makes the changes in the config file, and restarts the Core once when
 // one of them needs that, which ends a hold. When the Core cannot start with them,
-// changeSettings undoes them all.
+// changeSettings undoes them all. A hold that begins during the restart stays.
 func changeSettings(
 	ctx context.Context,
 	w io.Writer,
@@ -135,8 +135,9 @@ func changeSettings(
 		return err
 	}
 	defer func() { err = errors.Combine(err, lock.Close()) }()
+	var held *installation.Hold
 	if changes.Restarts() {
-		if err = launch.CheckRelaunch(StateDir(), core()); err != nil {
+		if held, err = launch.CheckRelaunch(StateDir(), core()); err != nil {
 			return err
 		}
 	}
@@ -150,7 +151,7 @@ func changeSettings(
 		OpenFirewall: firewallSetter(),
 		Save:         saveConfig,
 		Restart: func() error {
-			return launch.Relaunch(ctx, w, Stop, launchConfig())
+			return launch.Relaunch(ctx, w, held, Stop, launchConfig())
 		},
 		Follow: func() error {
 			on := installation.ConsoleUpdates(ConfigPath())
@@ -279,7 +280,7 @@ func supportSources(info StatusInfo) (installation.SupportFileConfig, error) {
 }
 
 // hold stops the Core service for the given administrator, and blocks each start until
-// startAndWait ends the hold.
+// startAndWait or changeSettings ends the hold.
 func hold(administrator string) error {
 	if err := requireAdministrator(); err != nil {
 		return err

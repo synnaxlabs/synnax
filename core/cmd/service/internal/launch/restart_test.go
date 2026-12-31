@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Restart", func() {
@@ -163,6 +164,9 @@ var _ = Describe("Relaunch", func() {
 		calls = append(calls, "stop")
 		return nil
 	}
+	relaunch := func(ctx SpecContext, held *installation.Hold) error {
+		return launch.Relaunch(ctx, &bytes.Buffer{}, held, stop, cfg)
+	}
 	BeforeEach(func() {
 		dir = GinkgoT().TempDir()
 		g = &gate{start: installation.StartTypeDelayed}
@@ -182,27 +186,54 @@ var _ = Describe("Relaunch", func() {
 	})
 
 	It("Should stop the Core, then start it", func(ctx SpecContext) {
-		Expect(launch.Relaunch(ctx, &bytes.Buffer{}, stop, cfg)).To(Succeed())
+		Expect(launch.CheckRelaunch(dir, g)).To(BeNil())
+		Expect(relaunch(ctx, nil)).To(Succeed())
 		Expect(calls).To(Equal([]string{"stop", "start"}))
 	})
 
 	It("Should end a hold and start the Core", func(ctx SpecContext) {
 		Expect(launch.Hold(dir, "ana", g)).To(Succeed())
-		Expect(launch.CheckRelaunch(dir, g)).To(Succeed())
-		Expect(launch.Relaunch(ctx, &bytes.Buffer{}, stop, cfg)).To(Succeed())
+		held := MustSucceed(launch.CheckRelaunch(dir, g))
+		Expect(held).To(HaveValue(HaveField("User", "ana")))
+		Expect(relaunch(ctx, held)).To(Succeed())
 		Expect(calls).To(Equal([]string{"stop", "start"}))
 		Expect(installation.ReadHold(dir)).To(BeNil())
 		Expect(g.off).To(BeFalse())
 		Expect(g.start).To(Equal(installation.StartTypeDelayed))
 	})
 
+	It("Should keep a hold that begins after the check", func(ctx SpecContext) {
+		held := MustSucceed(launch.CheckRelaunch(dir, g))
+		Expect(launch.Hold(dir, "ana", g)).To(Succeed())
+		Expect(relaunch(ctx, held)).
+			To(MatchError(HavePrefix("ana stopped the Core on ")))
+		Expect(calls).To(BeEmpty())
+		Expect(installation.ReadHold(dir)).To(HaveValue(HaveField("User", "ana")))
+		Expect(g.off).To(BeTrue())
+	})
+
+	It("Should keep a hold that begins after the one that it ended", func(
+		ctx SpecContext,
+	) {
+		Expect(launch.Hold(dir, "ana", g)).To(Succeed())
+		held := MustSucceed(launch.CheckRelaunch(dir, g))
+		Expect(relaunch(ctx, held)).To(Succeed())
+		Expect(launch.Hold(dir, "ben", g)).To(Succeed())
+		calls = nil
+		Expect(relaunch(ctx, held)).
+			To(MatchError(HavePrefix("ben stopped the Core on ")))
+		Expect(calls).To(BeEmpty())
+		Expect(installation.ReadHold(dir)).To(HaveValue(HaveField("User", "ben")))
+		Expect(g.off).To(BeTrue())
+	})
+
 	DescribeTable("Should keep the hold when it refuses",
 		func(ctx SpecContext, write func() error, message string) {
 			Expect(launch.Hold(dir, "ana", g)).To(Succeed())
+			held := MustSucceed(launch.CheckRelaunch(dir, g))
 			Expect(write()).To(Succeed())
-			Expect(launch.CheckRelaunch(dir, g)).To(MatchError(message))
-			Expect(launch.Relaunch(ctx, &bytes.Buffer{}, stop, cfg)).
-				To(MatchError(message))
+			Expect(launch.CheckRelaunch(dir, g)).Error().To(MatchError(message))
+			Expect(relaunch(ctx, held)).To(MatchError(message))
 			Expect(calls).To(BeEmpty())
 			Expect(installation.ReadHold(dir)).To(HaveValue(HaveField("User", "ana")))
 			Expect(g.off).To(BeTrue())
@@ -227,8 +258,8 @@ var _ = Describe("Relaunch", func() {
 	) {
 		g.off = true
 		refusal := MatchError(HavePrefix("the Core service is disabled"))
-		Expect(launch.CheckRelaunch(dir, g)).To(refusal)
-		Expect(launch.Relaunch(ctx, &bytes.Buffer{}, stop, cfg)).To(refusal)
+		Expect(launch.CheckRelaunch(dir, g)).Error().To(refusal)
+		Expect(relaunch(ctx, nil)).To(refusal)
 		Expect(calls).To(BeEmpty())
 	})
 
@@ -236,17 +267,16 @@ var _ = Describe("Relaunch", func() {
 		ctx SpecContext,
 	) {
 		g.offErr = errors.New("no answer")
-		Expect(launch.CheckRelaunch(dir, g)).To(MatchError("no answer"))
-		Expect(launch.Relaunch(ctx, &bytes.Buffer{}, stop, cfg)).
-			To(MatchError("no answer"))
+		Expect(launch.CheckRelaunch(dir, g)).Error().To(MatchError("no answer"))
+		Expect(relaunch(ctx, nil)).To(MatchError("no answer"))
 		Expect(calls).To(BeEmpty())
 	})
 
 	It("Should not start a Core whose hold does not end", func(ctx SpecContext) {
 		Expect(launch.Hold(dir, "ana", g)).To(Succeed())
+		held := MustSucceed(launch.CheckRelaunch(dir, g))
 		g.err = errors.New("no right")
-		Expect(launch.Relaunch(ctx, &bytes.Buffer{}, stop, cfg)).
-			To(MatchError("no right"))
+		Expect(relaunch(ctx, held)).To(MatchError("no right"))
 		Expect(calls).To(BeEmpty())
 	})
 })

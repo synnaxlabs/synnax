@@ -14,6 +14,8 @@ import { describe, expect, it } from "vitest";
 import { Core } from "@/core";
 import { PRETEND_SETTINGS, pretendSnapshot } from "@/native/testutil";
 
+import blockedPorts from "../../../core/testdata/manager/blocked_ports.json";
+
 const read = (state: Partial<installation.State>): Core.Settings | undefined =>
   Core.readSettings(pretendSnapshot("running", { state }).state);
 
@@ -90,16 +92,15 @@ describe("settings", () => {
   });
 
   describe("Core.isPortBlocked", () => {
-    it.each([
-      [1, true],
-      [6000, true],
-      [10080, true],
-      [80, false],
-      [443, false],
-      [9090, false],
-      [undefined, false],
-    ])("should know whether browsers block the port %s: %s", (port, blocked) => {
-      expect(Core.isPortBlocked({ port })).toBe(blocked);
+    it("should block the same ports as the Core, and no other", () => {
+      const ports = Array.from({ length: 65536 }, (_, port) => port);
+      expect(ports.filter((port) => Core.isPortBlocked({ port }))).toEqual(
+        blockedPorts,
+      );
+    });
+
+    it("should not block a port that the page cannot know", () => {
+      expect(Core.isPortBlocked({})).toBe(false);
     });
   });
 

@@ -183,8 +183,7 @@ func parseChange(name, value string) (change, error) {
 }
 
 // isBlocked reports whether web browsers refuse to connect to the port. The Console
-// runs
-// in the engine of one. The ports are the bad ports of the Fetch standard.
+// runs in the engine of one. The ports are the bad ports of the Fetch standard.
 func isBlocked(port uint64) bool {
 	switch port {
 	case 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79,
