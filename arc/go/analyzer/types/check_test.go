@@ -454,7 +454,7 @@ var _ = Describe("Check", func() {
 			t2 := types.Chan(types.Chan(types.I64()))
 			Expect(atypes.Check(cs, t1, t2, ast, "test")).
 				Error().
-				To(MatchError(ContainSubstring("type mismatch: expected i32, got i64 in test (element types) (element types)")))
+				To(MatchError(ContainSubstring("type mismatch: expected i32, got i64 in test (element types)")))
 		})
 
 		It("should fail for nested channel depth mismatch", func() {
@@ -524,7 +524,7 @@ var _ = Describe("Check", func() {
 			t2 := types.Series(types.Series(types.F64()))
 			Expect(atypes.Check(cs, t1, t2, ast, "test")).
 				Error().
-				To(MatchError(ContainSubstring("type mismatch: expected f32, got f64 in test (element types) (element types)")))
+				To(MatchError(ContainSubstring("type mismatch: expected f32, got f64 in test (element types)")))
 		})
 
 		It("should fail for nested series depth mismatch", func() {
@@ -566,7 +566,7 @@ var _ = Describe("Check", func() {
 			t2 := types.Chan(types.Series(types.F64()))
 			Expect(atypes.Check(cs, t1, t2, ast, "test")).
 				Error().
-				To(MatchError(ContainSubstring("type mismatch: expected f32, got f64 in test (element types) (element types)")))
+				To(MatchError(ContainSubstring("type mismatch: expected f32, got f64 in test (element types)")))
 		})
 
 		It("should fail for channel vs series at same level", func() {
@@ -589,7 +589,7 @@ var _ = Describe("Check", func() {
 			Expect(cs.Constraints[0].Right).To(Equal(types.I32()))
 			Expect(
 				cs.Constraints[0].Reason,
-			).To(Equal("deep (element types) (element types)"))
+			).To(Equal("deep (element types)"))
 		})
 	})
 
@@ -629,7 +629,7 @@ var _ = Describe("Check", func() {
 			Expect(atypes.Check(cs, t1, t2, ast, "nested")).To(Succeed())
 			Expect(
 				cs.Constraints[0].Reason,
-			).To(Equal("nested (element types) (element types)"))
+			).To(Equal("nested (element types)"))
 		})
 	})
 

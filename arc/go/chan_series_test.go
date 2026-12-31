@@ -687,6 +687,10 @@ var _ = Describe("Chan series", func() {
 			func g(c chan series f64 kg) { }
 			func f(c chan series f64 psi) { g(c) }
 			go -> f(in)`, "cannot write psi to parameter 'c' of 'g' (kg)"),
+		Entry("another dimension of a plain channel", `
+			func g(c chan f64 kg) { }
+			func f(c chan f64 psi) { g(c) }
+			go -> f(in)`, "cannot write psi to parameter 'c' of 'g' (kg)"),
 		Entry("a chan series for a chan", `
 			func g(c chan f64) { }
 			func f(c chan series f64) { g(c) }

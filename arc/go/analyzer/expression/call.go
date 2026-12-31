@@ -209,16 +209,24 @@ func checkArgType[T antlr.ParserRuleContext](
 		).WithNote("signature: " + signature))
 		return
 	}
-	// Lowering warns for a flow variable, which can be a constant. A channel parameter
-	// takes the channel and not a value, so nothing converts.
-	if paramType.Kind != types.KindChan &&
-		paramType.Unwrap().Kind != types.KindVariable {
+	subject := fmt.Sprintf("parameter '%s' of '%s'", param.Name, fnName)
+	if paramType.Kind == types.KindChan {
+		// A channel parameter takes the channel and not a value, so nothing converts.
+		from, to := argType.Unwrap().Unwrap().Unit, paramType.Unwrap().Unwrap().Unit
+		if types.UnitsIncompatible(from, to) {
+			ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
+				arg.AST, "cannot write %s to %s (%s)", from.Name, subject, to.Name,
+			).WithNote("signature: " + signature))
+			return
+		}
+	} else if paramType.Unwrap().Kind != types.KindVariable {
+		// Lowering warns for a flow variable, which can be a constant.
 		converts, ok := CheckUnits(ctx, Write{
 			AST:           arg.AST,
 			Expr:          arg.Expr,
 			Source:        argType,
 			Target:        paramType,
-			Subject:       fmt.Sprintf("parameter '%s' of '%s'", param.Name, fnName),
+			Subject:       subject,
 			Declaration:   parameterType(ctx, fnName, param.Name),
 			Lowered:       readsFlowVariable(ctx, arg.Expr),
 			SameDimension: param.Name != reciprocalInput,
