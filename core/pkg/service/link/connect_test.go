@@ -703,7 +703,7 @@ func passOnlyUpdate(name string) OmegaMatcher {
 	const release = "9.41.0"
 	return SatisfyAll(
 		HaveField("Variant", status.VariantWarning),
-		HaveField("Message", "Needs an update"),
+		HaveField("Message", "Newer than this Core"),
 		HaveField("Description", name+" runs "+release+" and this Core runs "+
 			version.Get()+". Between two minor releases, a link passes only an "+
 			"update. Update the Core that has the older release."),
@@ -1072,10 +1072,19 @@ var _ = Describe("Connections", func() {
 				b.version.Store(new("9.41.0"))
 				key := a.answer(ctx)
 				a.keep()
-				b.dial(ctx, a, "Core A", true)
+				toA := b.dial(ctx, a, "Core A", true)
 				b.keep()
 				Eventually(a.statusOf).WithArguments(ctx, key).
 					Should(passOnlyUpdate("Core B"))
+				By("Saying on the other side which Core is behind")
+				Eventually(b.statusOf).WithArguments(ctx, toA).Should(SatisfyAll(
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Message", "Needs an update"),
+					HaveField("Description", HavePrefix(
+						"Core A runs "+version.Get()+" and this Core runs 9.41.0.",
+					)),
+					HaveField("Details.State", link.StateOtherRelease),
+				))
 				Expect(a.get(ctx, key, "/name")).Error().
 					To(MatchError(ContainSubstring("Core B runs 9.41.0")))
 			})

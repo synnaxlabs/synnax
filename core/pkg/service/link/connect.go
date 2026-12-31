@@ -668,7 +668,7 @@ func (s *Service) report(p *peer, cause error) {
 				p.refusal.Store(nil)
 			} else {
 				// The releases differ, which can explain any other failure.
-				cause = releaseError{unsentError(
+				cause = releaseError{unsentError: unsentError(
 					(*refusal).Error() + " " + description,
 				)}
 			}
@@ -778,6 +778,9 @@ func newStatus(l Link, at telem.TimeStamp, cause error) Status {
 		st.Variant, st.Message = status.VariantLoading, "Connecting"
 	case StateOtherRelease:
 		st.Message = "Needs an update"
+		if r, ok := errors.AsType[releaseError](cause); ok && r.isNewer {
+			st.Message = "Newer than this Core"
+		}
 		st.Variant, st.Description = describe(cause, l)
 	case StateShutDown:
 		st.Message = "Shut down"

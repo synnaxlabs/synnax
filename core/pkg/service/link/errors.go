@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
 )
@@ -54,12 +55,19 @@ func (unsentError) Unwrap() error { return ErrDown }
 
 // releaseError is an ErrDown for a call that a Core of another minor release does not
 // get. Clients see it as a type of its own.
-type releaseError struct{ unsentError }
+type releaseError struct {
+	unsentError
+	// isNewer is whether the other Core has the newer release of the two.
+	isNewer bool
+}
 
 func newReleaseError(name, theirs, ours string) error {
-	return releaseError{unsentError(name + " runs " + theirs + " and this Core runs " +
-		ours + ". Between two minor releases, a link passes only an update. Update " +
-		"the Core that has the older release.")}
+	return releaseError{
+		unsentError: unsentError(name + " runs " + theirs + " and this Core runs " +
+			ours + ". Between two minor releases, a link passes only an update. " +
+			"Update the Core that has the older release."),
+		isNewer: version.Compare(theirs, ours) > 0,
+	}
 }
 
 // limitedError is the releaseError of a link that is up and passes only an update.
@@ -197,7 +205,7 @@ func decodeError(_ *errors.Codec, p errors.Payload) (error, bool) {
 	case downType:
 		return unsentError(p.Data), true
 	case releaseType:
-		return releaseError{unsentError(p.Data)}, true
+		return releaseError{unsentError: unsentError(p.Data)}, true
 	}
 	return nil, false
 }

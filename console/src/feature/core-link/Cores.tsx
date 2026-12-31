@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/core-link/Cores.css";
+
 import { core, installation, link, secret } from "@synnaxlabs/client";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
@@ -35,6 +37,7 @@ import { Connection } from "@/platform/connection";
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { CoreLink } from "@/platform/core-link";
+import { CSS } from "@/platform/css";
 import { Secret } from "@/platform/secret";
 import { Version } from "@/platform/version";
 import { Session } from "@/session";
@@ -87,7 +90,7 @@ const StateText = (state: State): ReactElement => {
   const now = useNow(nextMinute);
   const text = <Status.Summary variant={variant} message={message} overflow="fade" />;
   return (
-    <Flex.Box x align="center" gap="small">
+    <Flex.Box x align="center" gap="small" className={CSS.B("core-state")}>
       {primitive.isNonZero(description) ? (
         <Tooltip.Dialog location="bottom">
           <Status.Summary

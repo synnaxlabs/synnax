@@ -274,6 +274,7 @@ describe("the update of every Core", () => {
     const activities = [
       { type: "task", name: "Load cells", started: STARTED, auto_start: false },
       { type: "task", name: "Pressures", started: STARTED, auto_start: true },
+      { type: "task", name: "Back up Valves", started: STARTED, auto_start: true },
     ];
     const { name } = await renderCores(
       createScripted({ updateBlocks: ["setting_off"] }),
@@ -286,7 +287,7 @@ describe("the update of every Core", () => {
     );
     expect(first.checked).toBe(true);
     dialog.getByText(
-      "It interrupts 2 recordings: Load cells and Pressures. After that, one task stays stopped until someone starts it.",
+      "The update stops Load cells, Pressures, and Back up Valves until the Core is back. After that, one task stays stopped until someone starts it.",
     );
     expect(last).toBe(dialog.getByRole("checkbox", { name: `Core B v${OLD}` }));
     expect(last.disabled).toBe(true);
@@ -370,5 +371,16 @@ describe("the update of every Core", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(isShown()).toBe(false);
+  });
+
+  it("should offer no stop while the last Core updates", async () => {
+    const here = createScripted({ hangs: true });
+    const there = createScripted();
+    await renderCores(here, there);
+    const dialog = within(await openUpdate());
+    fireEvent.click(findButton("Update 2 Cores"));
+    await dialog.findByText("Installing", {}, { timeout: 15_000 });
+    await waitFor(() => expect(here.asked).toEqual([NEW]));
+    expect(findButton("Stop after this Core").ariaDisabled).toBe("true");
   });
 });

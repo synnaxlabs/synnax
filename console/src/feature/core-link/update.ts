@@ -52,9 +52,9 @@ const describeCost = (core: link.PlannedCore, to: string): string[] => {
   else if (activities.length === 0) costs.push("Recording stops until it is back.");
   else
     costs.push(
-      `It interrupts ${installation.countRecordings(activities)}: ${join(
+      `The update stops ${join(
         installation.sortActivities(activities).map(({ name }) => name),
-      )}.${installation.describeLeftStopped(activities)}`,
+      )} until the Core is back.${installation.describeLeftStopped(activities)}`,
     );
   for (const { name, tasks } of drivers ?? [])
     if (tasks.length > 0)
@@ -78,7 +78,7 @@ export const describePlanned = (core: link.PlannedCore, to: string): Words => {
     );
   // A Core that is away has no links to read either.
   if (hasUnreadLinks && !obstacles.includes("unreachable"))
-    sentences.push("Its links cannot be read, so a Core behind it can be missing.");
+    sentences.push("Cores that only it links to can be missing here.");
   return { message, description: sentences.join(" ") };
 };
 

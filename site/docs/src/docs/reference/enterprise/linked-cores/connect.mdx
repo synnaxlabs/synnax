@@ -93,13 +93,14 @@ The list shows the state and the version of each linked Core. Hover over a state
 the reason and what to do. A state in red stays until you repair the link, such as with
 a new API key.
 
-| State           | Meaning                                                             |
-| --------------- | ------------------------------------------------------------------- |
-| Connected       | You can use the other Core.                                         |
-| Connecting      | This Core tries to open the link for the first time.                |
-| Not connected   | The other Core does not answer, or it refuses the link.             |
-| Shut down       | The other Core said that it stops, such as for a restart.           |
-| Needs an update | The two Cores have different minor releases. Only an update passes. |
+| State                | Meaning                                                           |
+| -------------------- | ----------------------------------------------------------------- |
+| Connected            | You can use the other Core.                                       |
+| Connecting           | This Core tries to open the link for the first time.              |
+| Not connected        | The other Core does not answer, or it refuses the link.           |
+| Shut down            | The other Core said that it stops, such as for a restart.         |
+| Needs an update      | The other Core has an older minor release. Only an update passes. |
+| Newer than this Core | The other Core has a newer minor release. Update this Core.       |
 
 <Divider.Divider x />
 

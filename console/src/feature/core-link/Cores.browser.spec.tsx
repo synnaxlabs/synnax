@@ -26,6 +26,7 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { resolve } from "@synnaxlabs/lyra/styletest";
 import { Size, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -410,6 +411,18 @@ describe("CoreLink.Cores", () => {
         expect(lines[0]).toBe("Engine");
         expect(lines.filter((l) => l != null && made.includes(l))).toEqual(made);
       });
+    });
+
+    it("should keep a long status away from the version", async () => {
+      const { name } = await createLive();
+      await setProblem("full", "Data is not being saved ".repeat(10).trim());
+      await renderCores();
+      const line = within(await findLine(name));
+      const since = await line.findByText(/^since/);
+      const version = line.getByText(/^v\d/);
+      const room =
+        version.getBoundingClientRect().left - since.getBoundingClientRect().right;
+      expect(room).toBeGreaterThan(parseFloat(resolve("2rem", "width")));
     });
 
     it("should list a Core of another release with the problems and say why", async () => {

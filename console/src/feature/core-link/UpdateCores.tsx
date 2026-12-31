@@ -177,6 +177,9 @@ const Update = ({
     setPhase("end");
   };
 
+  // The last Core has none after it that a stop could spare.
+  const isLast =
+    progress.length > 0 && !progress.some(({ stage }) => stage === "waiting");
   const release = Version.format(version);
   const checkAgain = (): void => {
     setCores(null);
@@ -191,7 +194,7 @@ const Update = ({
   if (phase === "plan") {
     message = `Update your Cores to ${release}?`;
     description =
-      "They update one at a time, from the top. The update stops at the first Core that is not well after it. Each Core backs up its settings, users, and channels first. If its update fails, its earlier release comes back by itself.";
+      "They update one at a time, from the top. If a Core has a problem after its update, the ones after it do not start. Each Core backs up its settings, users, and channels first. If its update fails, its earlier release comes back by itself.";
   } else if (phase === "update") {
     message = `Updating to ${release}`;
     description = "Keep this window open. Without it, no other Core starts.";
@@ -233,7 +236,7 @@ const Update = ({
           {phase === "update" ? (
             <Button.Button
               variant="outlined"
-              disabled={isStopped}
+              disabled={isStopped || isLast}
               onClick={() => {
                 setIsStopped(true);
                 controller?.abort();
