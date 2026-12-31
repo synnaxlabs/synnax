@@ -387,7 +387,7 @@ Table struct {
         formatting options.
     """
     @go entry
-    @go imex
+    @go imex       prepare
     @go marshal
     @go migrate
     @resource type "table"

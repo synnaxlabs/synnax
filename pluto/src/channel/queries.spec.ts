@@ -606,6 +606,21 @@ describe("queries", () => {
     const typesOf = (result: Result) =>
       result.current.form.value().operations.map(({ type }) => type);
 
+    it("should follow the unit of a channel that the person takes out", async () => {
+      const setUnit = async (key: channel.Key, unit: string) =>
+        await client.channels.dispatch(key, [channel.setUnit({ unit })]);
+      const { source, calc, result } = await openCalculation();
+      await setUnit(source.key, "psi");
+      await setUnit(source.key, "bar");
+      await waitFor(() => expect(result.current.form.value().units).toHaveLength(1));
+      act(() => result.current.form.set(cpath.units, []));
+      expect((await storedOf(calc.key)).units).toHaveLength(1);
+      expect(await save(result)).toBe(true);
+      const stored = await storedOf(calc.key);
+      expect(stored.units).toEqual([]);
+      expect(stored.expression).toEqual(calc.expression);
+    });
+
     it("should create a calculation and its output channel", async () => {
       const source = await newVirtualChannel(client);
       const name = id.create();

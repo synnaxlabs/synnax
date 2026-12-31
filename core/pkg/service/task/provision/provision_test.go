@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -1377,6 +1378,61 @@ var _ = Describe("Service", func() {
 				after := MustSucceed(apply(ctx, t.Key, setAt(25, "sample_rate")))
 				Expect(keyAt(after, "a", "channel")).To(Equal(ch.Key()))
 			})
+		})
+	})
+
+	Describe("Changes", func() {
+		changes := func(
+			ctx SpecContext, keys ...task.Key,
+		) (changes channel.Changes, err error) {
+			err = db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				changes, err = svc.Changes(ctx, snap, keys)
+				return err
+			})
+			return changes, err
+		}
+		whole := func(ctx SpecContext) channel.Channel {
+			GinkgoHelper()
+			return createChannel(ctx, channel.Channel{DataType: telem.Int16T})
+		}
+		// input stores a task that reads decimals into ch.
+		input := func(ctx SpecContext, ch channel.Channel, more ...entry) task.Task {
+			GinkgoHelper()
+			t := readTask(createDevice(ctx, newIdentifier()), append(
+				[]entry{analog("a", "AIN0", entry{"channel": ch.Key()})}, more...,
+			)...)
+			store(ctx, &t)
+			return t
+		}
+
+		It("Should give the channels of each task whose type changes", func(
+			ctx SpecContext,
+		) {
+			first, second := whole(ctx), whole(ctx)
+			kept := createChannel(ctx, channel.Channel{})
+			got := MustSucceed(changes(ctx,
+				input(ctx, first, analog("b", "AIN1", entry{"channel": kept.Key()}),
+					analog("c", "AIN2")).Key,
+				input(ctx, second).Key,
+			))
+			Expect(got.Keys()).To(ConsistOf(first.Key(), second.Key()))
+			for _, c := range got {
+				Expect(c.Prev.DataType).To(Equal(telem.Int16T))
+				Expect(c.Next.DataType).To(Equal(telem.Float32T))
+			}
+			Expect(retrieveChannel(ctx, first.Key())).To(Equal(first))
+		})
+
+		It("Should give none for a task that a deploy refuses", func(ctx SpecContext) {
+			ch := whole(ctx)
+			t := input(ctx, ch, analog("b", "AIN1", entry{"channel": ch.Key()}))
+			Expect(apply(ctx, t.Key)).Error().To(MatchError(validate.ErrValidation))
+			Expect(changes(ctx, t.Key)).To(BeEmpty())
+		})
+
+		It("Should fail for a task that does not exist", func(ctx SpecContext) {
+			Expect(changes(ctx, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 

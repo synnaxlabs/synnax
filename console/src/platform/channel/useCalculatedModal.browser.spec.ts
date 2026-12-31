@@ -9,7 +9,7 @@
 
 import {
   type arc,
-  type channel,
+  channel,
   DataType,
   type group,
   type project,
@@ -361,6 +361,36 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await waitForClose();
       // Only a create is reported.
       expect(analytics.capture).not.toHaveBeenCalled();
+    });
+
+    it("should take the numbers to be in the unit of a channel on save", async () => {
+      const input = await client.channels.create({
+        name: uniqueName("pressure"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        unit: "psi",
+      });
+      const ch = await newCalculatedChannel(
+        client,
+        `return ${input.name} + 50`,
+        uniqueName("calc"),
+      );
+      await client.channels.dispatch(input.key, [channel.setUnit({ unit: "bar" })]);
+      const unitsOf = async () => {
+        const { calculation: key } = (await client.channels.retrieve(ch.key)).payload;
+        if (key == null) throw new Error("expected a calculation");
+        return (await client.calculations.retrieve({ key })).units;
+      };
+      await waitFor(async () => expect(await unitsOf()).toHaveLength(1));
+      await openModal({ channelKey: ch.key });
+      await screen.findByText(
+        `Numbers for ${input.name} are in psi. The channel is in bar now.`,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Use bar" }));
+      await waitFor(() => expect(screen.queryByText(/^Numbers for/)).toBeNull());
+      expect(await unitsOf()).toHaveLength(1);
+      await pressSave();
+      await waitFor(async () => expect(await unitsOf()).toEqual([]));
     });
 
     it("should save over an expression that another client set during the edit", async () => {

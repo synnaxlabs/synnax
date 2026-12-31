@@ -132,18 +132,8 @@ func (w Writer) Apply(
 	if err != nil {
 		return task.Task{}, err
 	}
-	steps, err := w.svc.plan(ctx, w.tx, t)
+	steps, err := w.svc.checkedPlan(ctx, w.tx, t)
 	if err != nil {
-		return task.Task{}, err
-	}
-	for _, st := range steps {
-		if st.err != nil {
-			return task.Task{}, st.err
-		}
-	}
-	if err = errors.Join(
-		checkKeys(steps), checkTypes(steps), checkShared(steps),
-	); err != nil {
 		return task.Task{}, err
 	}
 	sets, err := w.makeChannels(ctx, steps)
@@ -178,11 +168,19 @@ func (w Writer) checkFit(ctx context.Context, t task.Task) error {
 	return err
 }
 
-func (w Writer) retrieve(ctx context.Context, key task.Key) (t task.Task, err error) {
-	err = w.svc.cfg.Task.NewRetrieve().
+func (w Writer) retrieve(ctx context.Context, key task.Key) (task.Task, error) {
+	return w.svc.retrieve(ctx, w.tx, key)
+}
+
+func (s *Service) retrieve(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key task.Key,
+) (t task.Task, err error) {
+	err = s.cfg.Task.NewRetrieve().
 		Where(task.MatchKeys(key)).
 		Entry(&t).
-		Exec(ctx, w.tx)
+		Exec(ctx, snap)
 	return t, err
 }
 

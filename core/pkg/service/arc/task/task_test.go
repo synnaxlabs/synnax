@@ -6920,8 +6920,8 @@ var _ = Describe("Task", func() {
 					}, err
 				}), "test-kept-units")
 			}
-			// writeBar writes the values of s, in bar, to ch.
-			writeBar := func(ctx SpecContext, ch *channel.Channel, s telem.Series) {
+			// writeNow writes the values of s to ch, in the unit that ch has now.
+			writeNow := func(ctx SpecContext, ch *channel.Channel, s telem.Series) {
 				GinkgoHelper()
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           []channel.Key{ch.Key()},
@@ -6963,7 +6963,7 @@ var _ = Describe("Task", func() {
 				// trips returns what the program makes of value, in bar.
 				trips := func(value float64) bool {
 					GinkgoHelper()
-					writeBar(ctx, input, telem.NewSeriesV(value))
+					writeNow(ctx, input, telem.NewSeriesV(value))
 					var res framer.StreamerResponse
 					Eventually(responses).Should(Receive(&res))
 					got := res.Frame.Get(output.Key()).Series
@@ -6976,6 +6976,62 @@ var _ = Describe("Task", func() {
 				Expect(trips(4)).To(BeTrue())
 			})
 
+			It("Should keep a limit while its channel changes units", func(
+				ctx SpecContext,
+			) {
+				input := createVirtualCh(ctx, "live_input", telem.Float64T)
+				output := createVirtualCh(ctx, "live_tripped", telem.BooleanT)
+				setUnit := func(text string) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channelSvc.NewWriter(tx).Apply(ctx, input.Key(),
+							channel.NewSetUnitAction(
+								channel.SetUnitPayload{Unit: text},
+							))
+						return err
+					})).To(Succeed())
+				}
+				setUnit("psi")
+				startText(
+					ctx,
+					arc.Text{Raw: input.Name + " > 50 -> " + output.Name},
+					"test-live-units",
+				)
+				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				defer stop()
+				trips := func(value float64) bool {
+					GinkgoHelper()
+					writeNow(ctx, input, telem.NewSeriesV(value))
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					got := res.Frame.Get(output.Key()).Series
+					Expect(got).To(HaveLen(1))
+					return got[0].ValueAt[bool](0)
+				}
+				By("Reading psi")
+				Expect(trips(49)).To(BeFalse())
+				Expect(trips(51)).To(BeTrue())
+				By("Reading bar, where 50 psi is 3.447 bar")
+				setUnit("bar")
+				Expect(trips(3.4)).To(BeFalse())
+				Expect(trips(3.5)).To(BeTrue())
+				By("Reading numbers with no unit as they are")
+				setUnit("")
+				Expect(trips(49)).To(BeFalse())
+				Expect(trips(51)).To(BeTrue())
+				By("Reading kPa, where 50 psi is 344.7 kPa")
+				setUnit("kPa")
+				Expect(trips(344)).To(BeFalse())
+				Expect(trips(345)).To(BeTrue())
+				By("Leaving out volts, which are no pressure")
+				setUnit("V")
+				writeNow(ctx, input, telem.NewSeriesV(60.0))
+				Consistently(responses, 200*time.Millisecond).ShouldNot(Receive())
+				By("Reading psi again")
+				setUnit("psi")
+				Expect(trips(49)).To(BeFalse())
+			})
+
 			It("Should keep the fractions of whole numbers in another unit", func(
 				ctx SpecContext,
 			) {
@@ -6984,7 +7040,7 @@ var _ = Describe("Task", func() {
 				startKept(ctx, input.Name+" -> "+output.Name, input)
 				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
 				defer stop()
-				writeBar(ctx, input, telem.NewSeriesV[int16](3))
+				writeNow(ctx, input, telem.NewSeriesV[int16](3))
 				var res framer.StreamerResponse
 				Eventually(responses).Should(Receive(&res))
 				Expect(res.Frame.Get(output.Key()).Series[0].ValueAt[float64](0)).
@@ -6999,10 +7055,25 @@ var _ = Describe("Task", func() {
 				startKept(ctx, input.Name+" -> "+output.Name, output)
 				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
 				defer stop()
-				writeBar(ctx, input, telem.NewSeriesV(50.0))
+				writeNow(ctx, input, telem.NewSeriesV(50.0))
 				var res framer.StreamerResponse
 				Eventually(responses).Should(Receive(&res))
 				By("Reading the output in bar, the unit of its new samples")
+				Expect(res.Frame.Get(output.Key()).Series[0].ValueAt[float64](0)).
+					To(BeNumerically("~", 3.44738, 1e-5))
+			})
+
+			It("Should write whole numbers in the unit of the program", func(
+				ctx SpecContext,
+			) {
+				input := createVirtualCh(ctx, "whole_input", telem.Float64T)
+				output := openMoved(ctx, telem.Int16T)
+				startKept(ctx, input.Name+" -> "+output.Name, output)
+				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				defer stop()
+				writeNow(ctx, input, telem.NewSeriesV(50.0))
+				var res framer.StreamerResponse
+				Eventually(responses).Should(Receive(&res))
 				Expect(res.Frame.Get(output.Key()).Series[0].ValueAt[float64](0)).
 					To(BeNumerically("~", 3.44738, 1e-5))
 			})
