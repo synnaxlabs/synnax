@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -55,24 +56,68 @@ type HandledTable[K gorp.Key, E gorp.Entry[K]] struct {
 	NameOf func(E) string
 	// SetHandle sets the handle of an entry.
 	SetHandle func(E, handle.Handle)
+	// SourceOf returns the text that the handle of an entry comes from. A nil SourceOf
+	// takes the name.
+	SourceOf func(ctx context.Context, tx gorp.Tx, e E) (HandleSource, error)
+	// OrderOf returns the text that Fill orders the entries of a tier by, before their
+	// keys. A nil OrderOf orders them by key alone.
+	OrderOf func(E) string
+	// FillLater makes Take leave a handle empty, for an upgrade that calls Fill after
+	// it creates its entries.
+	FillLater bool
+}
+
+// HandleSource is the text that a handle comes from.
+type HandleSource struct {
+	// Text is what the handle says, such as the NI-MAX alias of a card.
+	Text string
+	// IfTaken goes after Text when another entry has the handle, such as the name of a
+	// rack. When it is empty, a number goes there.
+	IfTaken string
+}
+
+// Clashed returns the handle that s gives a record of type t when another entry has the
+// handle of its Text.
+func (s HandleSource) Clashed(t resource.Type) handle.Handle {
+	word := handle.Handle(t)
+	return handle.From(handle.From(s.Text, word)+" "+s.IfTaken, word)
 }
 
 // Take gives e a handle from its name when it has none. When another entry holds that
 // handle at the place of e, Take gives e the first number that is free, such as
 // daq_read_2. It leaves a handle that e has as it is, and the create of e fails when
-// that one is taken. It returns an error wrapping validate.ErrValidation for a handle
-// that cannot name a file.
-func (t HandledTable[K, E]) Take(ctx context.Context, tx gorp.Tx, e E) error {
+// that one is taken. With numberIfTaken, Take numbers that one too. With FillLater, it
+// leaves an empty handle empty. It returns an error wrapping validate.ErrValidation for
+// a handle that cannot name a file.
+func (t HandledTable[K, E]) Take(
+	ctx context.Context,
+	tx gorp.Tx,
+	e E,
+	numberIfTaken bool,
+) error {
 	s, ok := t.SiblingOf(e)
 	if !ok {
 		return nil
 	}
-	if s.Name != "" {
-		return validate.PathedError(handle.Check(s.Name), "handle")
-	}
-	free, err := t.free(t.NameOf(e), s, func(s Sibling) (bool, error) {
+	taken := func(s Sibling) (bool, error) {
 		return withoutClash(t.Index.Taken(ctx, tx, s))
-	})
+	}
+	var (
+		free Sibling
+		err  error
+	)
+	switch {
+	case s.Name != "":
+		err = validate.PathedError(handle.Check(s.Name), "handle")
+		if err != nil || !numberIfTaken {
+			return err
+		}
+		free, err = firstFree(s, taken, numberedHandle(s.Name))
+	case t.FillLater:
+		return nil
+	default:
+		free, err = t.free(ctx, tx, e, s, taken)
+	}
 	if err != nil {
 		return err
 	}
@@ -80,30 +125,73 @@ func (t HandledTable[K, E]) Take(ctx context.Context, tx gorp.Tx, e E) error {
 	return nil
 }
 
-// free returns s with the first handle from name that is not taken.
+// CheckChange returns an error wrapping validate.ErrValidation when next, the changed
+// form of the stored entry prev, clears its handle or has a new one that cannot name a
+// file. The write of next fails when another entry has the new one.
+func (t HandledTable[K, E]) CheckChange(prev, next E) error {
+	from, _ := t.SiblingOf(prev)
+	to, ok := t.SiblingOf(next)
+	if !ok || to.Name == from.Name {
+		return nil
+	}
+	if to.Name == "" {
+		return validate.PathedError(errClearedHandle, "handle")
+	}
+	return validate.PathedError(handle.Check(to.Name), "handle")
+}
+
+// errClearedHandle refuses a change that leaves a record with no handle.
+var errClearedHandle = errors.Wrap(
+	validate.ErrValidation,
+	"a handle can change, but it cannot be empty",
+)
+
+// free returns s, the place of e, with the first handle for e that is not taken.
 func (t HandledTable[K, E]) free(
-	name string,
+	ctx context.Context,
+	tx gorp.Tx,
+	e E,
 	s Sibling,
 	taken func(Sibling) (bool, error),
 ) (Sibling, error) {
-	base := handle.From(name, handle.Handle(t.Type))
-	return firstFree(s, taken, func(i int) string {
-		if i == 0 {
-			return base
+	source := HandleSource{Text: t.NameOf(e)}
+	if t.SourceOf != nil {
+		var err error
+		if source, err = t.SourceOf(ctx, tx, e); err != nil {
+			return s, err
 		}
-		return handle.Numbered(base, i+1)
-	})
+	}
+	base := handle.From(source.Text, handle.Handle(t.Type))
+	if source.IfTaken != "" {
+		s.Name = base
+		if held, err := taken(s); err != nil || !held {
+			return s, err
+		}
+		base = source.Clashed(t.Type)
+	}
+	return firstFree(s, taken, numberedHandle(base))
+}
+
+// numberedHandle returns the texts that firstFree tries for the handle h: h, "h_2", and
+// so on.
+func numberedHandle(h handle.Handle) func(i int) string {
+	return func(i int) string {
+		if i == 0 {
+			return h
+		}
+		return handle.Numbered(h, i+1)
+	}
 }
 
 // Fill gives each stored entry with no handle the one that Take gives it. The entries
 // that isBuiltin reports choose first, then the global ones, then those of a project,
-// each in key order. A nil isBuiltin reports none.
+// each in the order of OrderOf. A nil isBuiltin reports none.
 func (t HandledTable[K, E]) Fill(
 	ctx context.Context,
 	tx gorp.Tx,
 	isBuiltin func(E) bool,
 ) error {
-	entries, err := placedEntries(ctx, tx, t.SiblingOf, isBuiltin)
+	entries, err := placedEntries(ctx, tx, t.SiblingOf, isBuiltin, t.OrderOf)
 	if err != nil {
 		return err
 	}
@@ -130,7 +218,7 @@ func (t HandledTable[K, E]) Fill(
 			Where(gorp.MatchKeys[K, E](e.key)).
 			ChangeErr(func(_ gorp.Context, entry E) (E, error) {
 				var err error
-				if free, err = t.free(t.NameOf(entry), e.place, taken); err != nil {
+				if free, err = t.free(ctx, tx, entry, e.place, taken); err != nil {
 					return entry, err
 				}
 				t.SetHandle(entry, free.Name)

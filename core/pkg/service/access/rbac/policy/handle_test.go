@@ -15,49 +15,41 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = svctestutil.DescribeHandles(func(
 	_ SpecContext,
 ) svctestutil.Handles[policy.Key, *policy.Policy] {
+	tx := DeferClose(db.OpenTx())
 	return svctestutil.Handles[policy.Key, *policy.Policy]{
-		DB: db,
+		Tx: tx,
 		New: func(name string, h handle.Handle) *policy.Policy {
 			return &policy.Policy{
-				Key:     uuid.New(),
-				Role:    owner.Key,
-				Name:    name,
-				Handle:  h,
+				Key:  uuid.New(),
+				Role: owner.Key,
+				Name: name, Handle: h,
 				Objects: []resource.ID{{Type: resource.TypeChannel, Key: "1"}},
 				Actions: []access.Action{access.ActionRetrieve},
 			}
 		},
 		Handle: func(e *policy.Policy) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, tx gorp.Tx, e *policy.Policy) error {
-			return svc.NewWriter(tx, false).Create(ctx, e)
+		Create: func(ctx context.Context, e *policy.Policy, rename bool) error {
+			return svc.NewWriter(tx, false).WithRenameIfTaken(rename).Create(ctx, e)
 		},
-		Stored: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			key policy.Key,
-		) (*policy.Policy, error) {
-			var e policy.Policy
-			err := svc.NewRetrieve().
-				Where(policy.MatchKeys(key)).
-				Entry(&e).
-				Exec(ctx, tx)
-			return &e, err
+		SetHandle: func(ctx context.Context, key policy.Key, h handle.Handle) error {
+			return svc.NewWriter(tx, false).Apply(ctx, key, policy.NewSetAction(
+				policy.SetPayload{Path: []string{"handle"}, Value: h},
+			))
 		},
 		Matched: func(
 			ctx context.Context,
-			tx gorp.Tx,
 			where filter.String,
 		) ([]*policy.Policy, error) {
 			match, err := policy.MatchWhere(policy.Where{Handle: &where})

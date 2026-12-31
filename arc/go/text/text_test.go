@@ -223,6 +223,49 @@ func applyFix(source string, fix xdiagnostics.Fix) string {
 }
 
 var _ = Describe("Text", func() {
+	DescribeTable("Should reject a number where the text needs a channel",
+		func(ctx SpecContext, source, message string) {
+			channel := func(name string, id int) symbol.Symbol {
+				return symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   id,
+				}
+			}
+			_, diagnostics := text.Analyze(
+				ctx,
+				MustSucceed(text.Parse(text.Text{Raw: `
+					struct rig { pt chan f64 }
+					func set(c chan f64) { c = 5.0 }
+					func fill(r rig) { r.pt = 5.0 }
+					` + source})),
+				NewRoot(nil, channel("in", 100), channel("out", 200)),
+			)
+			Expect(*diagnostics).To(HaveLen(1), diagnostics.String())
+			d := (*diagnostics)[0]
+			Expect(d.Message).To(ContainSubstring(message))
+			Expect(d.Notes).To(ContainElement(
+				HaveField("Message", codes.ChannelNameNote),
+			))
+			Expect(d.Range.Start.Line).To(BeNumerically(">=", 4))
+		},
+		Entry("a flow argument", `in -> set(100)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a named flow argument", `in -> set(c=100)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a float flow argument", `in -> set(1.0)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a flow argument that names a variable of a number", `x := 100
+			in -> set(x)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("an argument in a function", `func f() { set(100) }
+			in -> f()`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a struct field", `in -> fill(rig{pt=100})`,
+			"field 'pt' of struct 'rig' must be a channel"),
+	)
+
 	Describe("Variables", func() {
 		varResolver := []symbol.Symbol{
 			{
@@ -2873,7 +2916,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
-				Expect(diagnostics.String()).To(ContainSubstring("type mismatch"))
+				Expect(diagnostics.String()).To(ContainSubstring("channel expected"))
 			},
 		)
 
@@ -2894,7 +2937,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
-				Expect(diagnostics.String()).To(ContainSubstring("type mismatch"))
+				Expect(diagnostics.String()).To(ContainSubstring("channel expected"))
 			},
 		)
 
@@ -3629,7 +3672,9 @@ var _ = Describe("Text", func() {
 				return a.b
 			}`
 				diagnostics := mustFailAnalyze(ctx, source)
-				Expect(diagnostics.String()).To(ContainSubstring("a.b does not exist"))
+				Expect(
+					diagnostics.String(),
+				).To(ContainSubstring("channel a.b does not exist"))
 			},
 		)
 
@@ -4694,11 +4739,12 @@ sensor -> math.avg() -> output`
 							ID:   200,
 						},
 					}
-					// The juxtaposition `(1 > 0) select()` never wires the comparison
-					// into select's selector, leaving select's required bool input with
-					// no source. Previously this compiled and panicked at runtime when
-					// the node state tried to materialize a series from a nil value.
-					source := `trigger -> (1 > 0) select() -> { true: "hello" + "!" -> log,}`
+					// A comparison on the line above `select()` is not wired into
+					// select's selector, so select's required bool input has no source.
+					// Previously this compiled and panicked at runtime when the node
+					// state tried to materialize a series from a nil value.
+					source := "trigger -> (1 > 0)\n" +
+						`select() -> { true: "hello" + "!" -> log,}`
 					diags := mustFailAnalyze(ctx, source, resolver...)
 					Expect(
 						diags.String(),
@@ -9746,7 +9792,9 @@ time.wait(duration=500ms) -> output`
 			stage {
 			    main()
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+			parsedText := MustSucceed(text.Parse(
+				text.Text{Raw: source}, parser.Config{FreeLines: true},
+			))
 			inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
 			Expect(diagnostics).To(HaveNoDiagnostics())
 
@@ -13013,7 +13061,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				}
 				x := hotfire()
 				abort_cmd => bad(x)
-			`, "E4011", "x.nope does not exist", "x)"),
+			`, "E4011", "channel x.nope does not exist", "x)"),
 			Entry("a member inside a stage of the body of a variable", `
 				sequence deep() {
 					stage hold {
@@ -13081,7 +13129,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					}
 				}
 				abort_cmd => main()
-			`, "E4011", "vent.m does not exist", "vent)"),
+			`, "E4011", "channel vent.m does not exist", "vent)"),
 			Entry("a stage that goes to the variable that names it", `
 				x := c()
 				stage wrap(p stage) {
@@ -13145,5 +13193,34 @@ sequence main() {
 	x -> out
 }
 x > 0.0 => main()`, "a step cannot end with a series f64"),
+	)
+})
+
+var _ = Describe("Series writes", func() {
+	DescribeTable("Should give the write of a channel the whole series",
+		func(ctx SpecContext, source string) {
+			prog := mustAnalyze(ctx, source,
+				symbol.Symbol{
+					Name: "x",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   1,
+				},
+				symbol.Symbol{
+					Name: "out",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   2,
+				},
+			)
+			write := findNodeByType(prog.Nodes, "write")
+			Expect(write.Inputs[0].Type).To(Equal(types.Series(types.F64())))
+		},
+		Entry("at the end of a flow", `
+func pair() {v f64} series f64 { return [v, v] }
+x -> pair() -> out`),
+		Entry("in a routing table", `
+func routed() {v f64} (o series f64) { o = [v] }
+x -> routed() -> {o: out}`),
 	)
 })

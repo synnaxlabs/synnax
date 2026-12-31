@@ -50,6 +50,21 @@ TEST(NameUnits, NamesTheUnitOfEachChannel) {
     );
 }
 
+/// @brief it should name the first unit of a channel that has had several, which is the
+/// one with the lowest key that has text.
+TEST(NameUnits, NamesTheFirstUnitOfAChannel) {
+    auto ch = channel_in(1, 3, "kPa");
+    ch.units = {{0, ""}, {3, "kPa"}, {1, "psi"}, {2, "bar"}};
+    synnax::framer::WriterConfig cfg{.channels = {1}};
+    name_units(cfg, {ch});
+    EXPECT_EQ(
+        cfg.units,
+        (Units{
+            {1, Unit{.key = 3, .text = "kPa", .first_key = 1, .first_text = "psi"}},
+        })
+    );
+}
+
 /// @brief it should not name a unit for a channel that has none.
 TEST(NameUnits, SkipsAChannelWithNoUnit) {
     synnax::framer::WriterConfig cfg{.channels = {1, 2}};

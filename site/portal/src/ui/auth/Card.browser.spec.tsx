@@ -10,7 +10,7 @@
 import "@/styles/main.css";
 import "@/styles/portal.css";
 
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
@@ -28,5 +28,17 @@ describe("Card", () => {
     );
     const { scrollWidth, clientWidth } = document.documentElement;
     expect(scrollWidth).toBe(clientWidth);
+  });
+
+  it("should hold its title and form in the main landmark", () => {
+    render(
+      <Auth.Card title="Log in">
+        <button type="button">Continue</button>
+      </Auth.Card>,
+    );
+    const main = within(screen.getByRole("main"));
+    expect(main.getByRole("heading", { level: 1, name: "Log in" })).not.toBeNull();
+    expect(main.getByRole("button", { name: "Continue" })).not.toBeNull();
+    expect(main.queryByRole("navigation")).toBeNull();
   });
 });

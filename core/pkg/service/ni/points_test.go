@@ -10,6 +10,7 @@
 package ni_test
 
 import (
+	"fmt"
 	"maps"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -28,6 +29,15 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// pfi wires the given fields to PFI0, PFI1, and on.
+func pfi(names ...string) map[string]any {
+	terminals := make(map[string]any, len(names))
+	for i, name := range names {
+		terminals[name] = fmt.Sprintf("PFI%d", i)
+	}
+	return terminals
+}
 
 var _ = Describe("Points", func() {
 	var (
@@ -71,6 +81,63 @@ var _ = Describe("Points", func() {
 		devID = device.ResourceID(dev.Key)
 	})
 
+	DescribeTable(
+		"Should name the port that a cold junction reads",
+		func(ctx SpecContext, cjc map[string]any, needs []string) {
+			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+				"channels": []any{map[string]any{
+					"key": "a", "type": "ai_thermocouple", "device": dev.Key, "port": 1,
+					"channel": channels[0], "cjc": cjc,
+				}},
+			}))
+			points := MustSucceed(svc.AnalogRead.Points(ctx, node.DB, key))
+			Expect(points).To(HaveLen(1))
+			Expect(points[0].Needs).To(Equal(needs))
+		},
+		Entry(
+			"a channel",
+			map[string]any{"source": "chan", "port": 4},
+			[]string{"ai4"},
+		),
+		Entry("the sensor of the device", map[string]any{"source": "builtin"}, nil),
+	)
+
+	DescribeTable(
+		"Should name the terminals that a counter reads",
+		func(ctx SpecContext, kind string, terminals map[string]any, needs ...string) {
+			ch := map[string]any{
+				"key": "a", "type": kind, "device": dev.Key, "port": 1,
+				"channel": channels[0],
+			}
+			maps.Copy(ch, terminals)
+			key := MustSucceed(tasks.Create(ctx, svc.CounterRead, msgpack.EncodedJSON{
+				"channels": []any{ch},
+			}))
+			points := MustSucceed(svc.CounterRead.Points(ctx, node.DB, key))
+			Expect(points).To(HaveLen(1))
+			Expect(points[0].Needs).To(HaveExactElements(needs))
+		},
+		Entry("a frequency", "ci_frequency", pfi("terminal"), "PFI0"),
+		Entry("a count of edges", "ci_edge_count", pfi("terminal"), "PFI0"),
+		Entry("a period", "ci_period", pfi("terminal"), "PFI0"),
+		Entry("a pulse width", "ci_pulse_width", pfi("terminal"), "PFI0"),
+		Entry("a semi period", "ci_semi_period", pfi("terminal"), "PFI0"),
+		Entry("a duty cycle", "ci_duty_cycle", pfi("terminal"), "PFI0"),
+		Entry("a time between two edges", "ci_two_edge_sep",
+			pfi("first_terminal", "second_terminal"), "PFI0", "PFI1"),
+		Entry("a linear velocity", "ci_velocity_linear",
+			pfi("terminal_a", "terminal_b"), "PFI0", "PFI1"),
+		Entry("an angular velocity", "ci_velocity_angular",
+			pfi("terminal_a", "terminal_b"), "PFI0", "PFI1"),
+		Entry("a linear position", "ci_position_linear",
+			pfi("terminal_a", "terminal_b", "terminal_z"), "PFI0", "PFI1", "PFI2"),
+		Entry("an angular position", "ci_position_angular",
+			pfi("terminal_a", "terminal_b", "terminal_z"), "PFI0", "PFI1", "PFI2"),
+		Entry("only the terminals that the entry sets", "ci_velocity_linear",
+			pfi("terminal_a"), "PFI0"),
+		Entry("no terminal, so DAQmx picks it", "ci_frequency", nil),
+	)
+
 	DescribeTable("Should return the port that a read task reads a channel from",
 		func(
 			ctx SpecContext,
@@ -79,21 +146,25 @@ var _ = Describe("Points", func() {
 			address string,
 		) {
 			enabled := maps.Clone(ch)
+			enabled["key"] = "a"
 			enabled["device"], enabled["channel"] = dev.Key, channels[0]
 			disabled := maps.Clone(enabled)
+			disabled["key"] = "b"
 			disabled["channel"], disabled["disabled"] = channels[1], true
+			ch["key"] = "c"
 			key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
 				"channels": []any{enabled, disabled, ch},
 			}))
 			Expect(store().Points(ctx, node.DB, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: devID, Address: address},
+				{Entry: "a", Channel: channels[0], Device: devID, Address: address},
 				{
+					Entry:    "b",
 					Channel:  channels[1],
 					Device:   devID,
 					Address:  address,
 					Disabled: true,
 				},
-				{Address: address},
+				{Entry: "c", Address: address},
 			}))
 		},
 		Entry(
@@ -129,14 +200,14 @@ var _ = Describe("Points", func() {
 			ch map[string]any,
 			address string,
 		) {
-			ch["device"], ch["channel"] = dev.Key, channels[0]
+			ch["key"], ch["device"], ch["channel"] = "a", dev.Key, channels[0]
 			ch["raw"] = map[string]any{"channel": channels[1]}
 			key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
 				"channels": []any{ch},
 			}))
 			Expect(store().Points(ctx, node.DB, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: devID, Address: address},
-				{Channel: channels[1], Device: devID, Address: address},
+				{Entry: "a", Channel: channels[0], Device: devID, Address: address},
+				{Entry: "a", Channel: channels[1], Device: devID, Address: address},
 			}))
 		},
 		Entry(
@@ -168,14 +239,14 @@ var _ = Describe("Points", func() {
 			address string,
 		) {
 			enabled := maps.Clone(ch)
-			enabled["device"] = dev.Key
+			enabled["key"], enabled["device"] = "a", dev.Key
 			enabled["cmd_channel"], enabled["state_channel"] = channels[0], channels[1]
 			key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
 				"channels": []any{enabled},
 			}))
 			Expect(store().Points(ctx, node.DB, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: devID, Address: address},
-				{Channel: channels[1], Device: devID, Address: address},
+				{Entry: "a", Channel: channels[0], Device: devID, Address: address},
+				{Entry: "a", Channel: channels[1], Device: devID, Address: address},
 			}))
 			disabled := maps.Clone(ch)
 			disabled["disabled"] = true

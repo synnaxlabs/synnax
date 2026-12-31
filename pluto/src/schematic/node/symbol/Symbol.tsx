@@ -345,6 +345,8 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   };
   const bound = useBound(resolved, states);
   const readout = readoutOf(resolved, bound, config);
+  const targets =
+    bound.spec == null ? [] : Bind.commandTargets(bound.spec, states, config.commands);
   const commandChannels =
     bound.spec == null ? [] : Bind.commandChannels(bound.spec, states, config.commands);
   const controlled = config.disabled ? [] : commandChannels;
@@ -352,7 +354,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   const { readings, commanded, deleted, set } = Bind.use({
     aetherKey: nodeKey,
     states,
-    commands: commandChannels,
+    commands: targets,
     stalenessTimeout,
   });
   const lastSent = Command.useLastSent({ reported: commanded, lost: taken });
@@ -362,7 +364,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   Tooltip.useHidden(promptVisible);
   const send = ({ target, value: v }: Sendable): void => {
     if (target.type === "channel") {
-      const key = target.channel.toString();
+      const key = Bind.targetKey(target);
       set(key, v);
       lastSent.record(key, v);
     } else
@@ -373,7 +375,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       });
   };
   const newest = (target: Bind.Target): number | null =>
-    target.type === "channel" ? lastSent.get(target.channel.toString()) : null;
+    target.type === "channel" ? lastSent.get(Bind.targetKey(target)) : null;
   const actions = {
     send,
     ask: (r: Request) => {

@@ -397,7 +397,7 @@ export const Diagram = ({
   const opened = useOpened(drawn);
 
   const flowRef = useRef<HTMLDivElement>(null);
-  const writeZoom = useWriteZoom(flowRef);
+  const { magnified, writeZoom } = useWriteZoom(flowRef);
   const handleViewportChange = (viewport: Viewport): void => {
     const { x, y, zoom } = viewport;
     if (isNaN(x) || isNaN(y) || isNaN(zoom)) return;
@@ -647,6 +647,7 @@ export const Diagram = ({
                 className,
                 CSS.B("diagram"),
                 opened && CSS.BM("diagram", "opened"),
+                magnified && CSS.BM("diagram", "magnified"),
                 CSS.editable(editable),
               )}
               nodes={rfNodes}
