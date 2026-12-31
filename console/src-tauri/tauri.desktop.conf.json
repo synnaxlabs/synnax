@@ -14,7 +14,8 @@
       "icons/desktop/icon.ico"
     ],
     "externalBin": ["binaries/synnax-core"],
-    "macOS": { "minimumSystemVersion": "13.3" },
+    "windows": { "nsis": null, "wix": null },
+    "macOS": { "files": null, "minimumSystemVersion": "13.3" },
     "linux": {
       "deb": {
         "depends": ["desktop-file-utils", "libc6 (>= 2.39)", "libstdc++6 (>= 13)"]

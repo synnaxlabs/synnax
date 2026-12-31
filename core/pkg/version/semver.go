@@ -14,9 +14,9 @@ import (
 	"strings"
 )
 
-// IsDev reports whether v is the version of a dev build: 0.0.0, or a 0.0 version that
-// CI stamps with a pre-release. A dev version need not be valid semver, since its
-// pre-release can hold a commit hash with a leading zero.
+// IsDev reports whether v is the version of a dev build: 0.0.0, or a 0.0 version with a
+// pre-release that names its commit. A dev version need not be valid semver, since a
+// commit hash can be a number with a leading zero.
 func IsDev(v string) bool { return strings.HasPrefix(v, "0.0.") }
 
 // Valid reports whether v is a full semantic version without a "v" prefix or build

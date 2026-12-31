@@ -19,6 +19,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -30,6 +31,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/exit"
+	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -38,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -150,6 +153,17 @@ var _ = Describe("Core", func() {
 		Expect(occupier.Addr().String()).To(HaveSuffix(":%d", inUse.Port))
 	})
 
+	It("Should not start when its profiler does not bind", func(ctx SpecContext) {
+		occupier := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+		DeferCleanup(occupier.Close)
+		addr, ok := occupier.Addr().(*net.TCPAddr)
+		viper.Set(start.FlagMem, true)
+		viper.Set(start.FlagProfilerPort, MustBeOK(addr, ok).Port)
+		Expect(newCore().Run(ctx)).To(MatchError(
+			ContainSubstring("failed to bind the port of the profiler"),
+		))
+	})
+
 	It("Should commit an update before it serves clients", func(ctx SpecContext) {
 		viper.Set(start.FlagMem, false)
 		createData(ctx, data)
@@ -214,6 +228,34 @@ var _ = Describe("Core", func() {
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 				Should(HaveField("Phase", installation.PhaseStopping))
+		}, SpecTimeout(startTimeout+time.Minute))
+
+		It("Should serve the profiler only on the port of its own flag", func(
+			ctx SpecContext,
+		) {
+			profilerPort := FreePort()
+			viper.Set(instrumentation.FlagDebug, true)
+			viper.Set(start.FlagProfilerPort, profilerPort)
+			core := newCore(start.CoreConfig{Reporter: reporter})
+			errs := runCore(ctx, core)
+			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			index := func(port uint16) string {
+				GinkgoHelper()
+				url := fmt.Sprintf("http://127.0.0.1:%d/debug/pprof/", port)
+				req := MustSucceed(
+					http.NewRequestWithContext(ctx, http.MethodGet, url, nil),
+				)
+				return string(MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, req),
+				).Body)
+			}
+			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
+				Should(HaveField("Phase", installation.PhaseRunning))
+			state := MustSucceed(installation.ReadState(dir))
+			Expect(index(state.Addresses[0].Port)).ToNot(ContainSubstring("goroutine"))
+			Expect(index(profilerPort)).To(ContainSubstring("goroutine"))
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 		}, SpecTimeout(startTimeout+time.Minute))
 
 		It("Should name the computer in an address that others connect to", func(

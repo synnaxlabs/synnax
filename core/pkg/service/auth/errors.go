@@ -23,6 +23,9 @@ var (
 	ErrInvalidCredentials = errors.Wrap(ErrAuth, "invalid credentials")
 	// errUserDisabled is returned when a right proof belongs to a disabled user.
 	errUserDisabled = errors.Wrap(ErrAuth, "the user is disabled")
+	// ErrAccountUnlinked is returned when a provider proves an account that no user has
+	// linked, and the login may not create a user.
+	ErrAccountUnlinked = errors.Wrap(ErrAuth, "no user is linked to the account")
 	// ErrMissingCredentials is returned when a request carries no token or cookie.
 	ErrMissingCredentials = errors.Wrap(ErrAuth, "missing credentials")
 	// ErrRepeatedUsername is returned when a username is already taken.
@@ -55,6 +58,7 @@ const (
 	errorType              = "sy.auth"
 	invalidCredentialsType = errorType + ".invalid-credentials"
 	userDisabledType       = errorType + ".user_disabled"
+	accountUnlinkedType    = errorType + ".account_unlinked"
 	missingCredentialsType = errorType + ".missing_credentials"
 	invalidTokenType       = errorType + ".invalid_token"
 	sessionRevokedType     = invalidTokenType + ".session_revoked"
@@ -109,6 +113,12 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 			Data: err.Error(),
 		}, true
 	}
+	if errors.CheapIs(err, ErrAccountUnlinked) {
+		return errors.Payload{
+			Type: accountUnlinkedType,
+			Data: err.Error(),
+		}, true
+	}
 	if errors.CheapIs(err, ErrMissingCredentials) {
 		return errors.Payload{
 			Type: missingCredentialsType,
@@ -154,6 +164,8 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 		return wrap(ErrInvalidCredentials, p.Data), true
 	case userDisabledType:
 		return wrap(errUserDisabled, p.Data), true
+	case accountUnlinkedType:
+		return wrap(ErrAccountUnlinked, p.Data), true
 	case missingCredentialsType:
 		return wrap(ErrMissingCredentials, p.Data), true
 	case invalidTokenType:
