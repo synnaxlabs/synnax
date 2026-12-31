@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { color } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type color, compare, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { type color as xcolor, compare, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { type LineSpec, useContext } from "@/lineplot/Frame";
@@ -26,7 +27,9 @@ export interface LegendRange {
   key: string;
   name: string;
   /** The color of each line of the range. With none, each line shows its own color. */
-  color?: color.Crude;
+  color?: xcolor.Crude;
+  /** The stored reference that color comes from. */
+  pickedColor?: color.Ref;
   /** The time that the range draws at zero. A range with none does not draw. */
   zero?: TimeStamp;
   /**
@@ -46,7 +49,7 @@ export interface LegendProps extends Omit<
   ranges?: LegendRange[];
   hiddenRanges?: Set<string>;
   onRangeVisibleChange?: Base.EntriesProps["onVisibleChange"];
-  onRangeColorChange?: (key: string, color: color.Color) => void;
+  onRangeColorChange?: Base.GroupedProps["onGroupColorChange"];
   /** Returns whether the entry of the key fades. */
   isFaded?: (key: string) => boolean;
   /** Called with the key of the line or range the pointer is on, or null. */
@@ -95,21 +98,20 @@ const groupRanges = (
   isFaded: IsFaded,
 ): Base.GroupData[] => {
   const axisNamed = new Set(lines.map((l) => l.axis)).size > 1;
-  return ranges.map(({ key, name, color, zero, start }) => ({
+  return ranges.map(({ key, name, color, pickedColor, zero, start }) => ({
     key,
     name,
     color,
+    pickedColor,
     visible: zero == null ? undefined : hidden?.has(key) !== true,
     badge: zero != null && start != null ? zeroBadge(zero, start) : undefined,
     note: zero == null ? ABSOLUTE_ONLY : undefined,
     data: lines
       .filter((l) => l.legendGroup === key)
-      .map(({ key, label, visible, axis, color: lineColor }) => ({
-        key,
-        label,
-        visible,
-        color: color == null ? lineColor : undefined,
-        ...problemProps(key, isFaded),
+      .map(({ axis, ...line }) => ({
+        ...line,
+        color: color == null ? line.color : undefined,
+        ...problemProps(line.key, isFaded),
         start:
           !axisNamed || axis == null ? undefined : (
             <Text.Text level="small" color={9} weight={500}>

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { deep, id, strings, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import {
   type Config,
@@ -120,7 +120,7 @@ const enterError = (
   ...prev,
   variant: "error",
   message,
-  description,
+  description: strings.startSentence(description),
   details: { ...prev.details, ...details },
 });
 
@@ -315,6 +315,14 @@ const reduceStreamLive = (prev: Status): Status => {
   });
 };
 
+const reduceStreamDenied = (prev: Status): Status => {
+  // The denial can come before the first check answers. The connection settles when a
+  // check tells which cluster this is.
+  if (prev.details.clusterKey === "")
+    return update(prev, { streamDenied: true, streamLive: false });
+  return enterStreamDenied(prev);
+};
+
 const reduceStreamDrop = (prev: Status, error?: Error): Status => {
   if (prev.variant !== "success") return update(prev, { streamLive: false });
   return enter(prev, "loading", RECONNECTING, { streamLive: false, error });
@@ -348,7 +356,7 @@ export const reduce = (prev: Status, event: Event, config: Config): Status => {
     case "stream.drop":
       return reduceStreamDrop(prev, event.error);
     case "stream.denied":
-      return enterStreamDenied(prev);
+      return reduceStreamDenied(prev);
     case "auth.success":
       // a login after a rejected one brings the connection back up
       if (prev.variant === "error" && prev.details.reason === "auth")

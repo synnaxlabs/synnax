@@ -21,6 +21,6 @@ export const SetpointForm = (props: FormProps): ReactElement => (
   <Form.Command
     {...props}
     stateSection={<Command.StateSection />}
-    appearance={<Form.UnitsField />}
+    appearance={<Command.UnitsField />}
   />
 );

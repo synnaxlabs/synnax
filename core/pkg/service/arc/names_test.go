@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -29,11 +29,11 @@ var _ = Describe("NumberDuplicateNames", func() {
 	high := uuid.MustParse("00000000-0000-4000-8000-000000000002")
 	var (
 		tx   gorp.Tx
-		root directory.Key
+		root folder.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
 		tx = DeferClose(db.OpenTx())
-		root = rootDirectory(ctx, tx).Key
+		root = rootFolder(ctx, tx).Key
 	})
 	// store writes Arcs as a migration does, with no check of their names.
 	store := func(ctx SpecContext, arcs ...arc.Arc) {
@@ -44,11 +44,11 @@ var _ = Describe("NumberDuplicateNames", func() {
 	}
 	base := func(key arc.Key, name string, p *project.Key) arc.Base {
 		return arc.Base{
-			Key:       key,
-			Name:      name,
-			Directory: &root,
-			Project:   p,
-			Source:    arc.Source{Variant: arc.TextSource{}},
+			Key:     key,
+			Name:    name,
+			Folder:  &root,
+			Project: p,
+			Source:  arc.Source{Variant: arc.TextSource{}},
 		}
 	}
 	nameOf := func(ctx SpecContext, key arc.Key) string {
@@ -112,9 +112,9 @@ var _ = Describe("NumberDuplicateNames", func() {
 		Expect(nameOf(ctx, high)).To(Equal("pump"))
 	})
 
-	It("Should keep the name of a directory", func(ctx SpecContext) {
-		d := directory.Directory{Key: uuid.New(), Name: "pumps", Parent: &root}
-		Expect(gorp.WrapWriter[directory.Key, *directory.Directory](tx).Set(ctx, &d)).
+	It("Should keep the name of a folder", func(ctx SpecContext) {
+		d := folder.Folder{Key: uuid.New(), Name: "pumps", Parent: &root}
+		Expect(gorp.WrapWriter[folder.Key, *folder.Folder](tx).Set(ctx, &d)).
 			To(Succeed())
 		store(ctx, newAutomation(base(low, "pumps", nil)))
 		MustSucceed(svc.NumberDuplicateNames(ctx, tx))

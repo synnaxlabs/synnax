@@ -3111,13 +3111,15 @@ sequence main() {
 			},
 		)
 
-		It("Should allow standalone expression in stage", func(bCtx SpecContext) {
+		It("Should allow a standalone expression in a stage of a v0.62 text", func(
+			bCtx SpecContext,
+		) {
 			ast := MustSucceed(parser.Parse(`
 			sequence main() {
 			    stage start {
 			        1 + 1
 			    }
-			}`))
+			}`, parser.Config{FreeLines: true}))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
@@ -4371,5 +4373,82 @@ x => press(target=1) -> {
 {
 	x: y
 } => press(target=1)`, protocol.Position{Line: 3, Character: 0}),
+	)
+})
+
+var _ = Describe("Series triggers", func() {
+	DescribeTable("Should refuse a trigger that does not take the value of the edge",
+		func(bCtx SpecContext, chain, message string) {
+			ctx := analyzeProgram(bCtx, `
+func pair() {v f64} series f64 { return [v, v] }
+func scale() {v f64} f64 { return v * 2.0 }
+func peak() {s series f64} f64 { return s[0] }
+func ints() {s series i32} i32 { return s[0] }
+func ms() {v f64} series f64 ms { return [1ms] }
+func secs() {s series f64 s} i64 { return len(s) }
+x -> `+chain, NewRoot(nil, symbol.Symbol{
+				Name: "x",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   1,
+			}))
+			Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
+		},
+		Entry("a function that takes one item", "pair() -> scale()",
+			"upstream value type series f64 does not match func 'scale' trigger "+
+				"parameter 'v' type f64\n  note: the function gets the whole series"),
+		Entry("a scalar for a function that takes a series", "peak()",
+			"upstream value type f64 does not match func 'peak' trigger parameter "+
+				"'s' type series f64\n  note: the edge gives one value at a time"),
+		Entry("another element type", "pair() -> ints()",
+			"upstream value type series f64 does not match func 'ints'"),
+		Entry("another unit", "ms() -> secs()",
+			"upstream value type series f64 ms does not match func 'secs'"),
+	)
+})
+
+var _ = Describe("Series sinks", func() {
+	const functions = `
+func pair() {v f64} series f64 { return [v, v] }
+func small() {v f64} series f32 { return [f32(v)] }
+func names() {v f64} series str { return ["a"] }
+`
+	analyze := func(
+		bCtx SpecContext,
+		source string,
+	) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		return analyzeProgram(bCtx, functions+source, NewRoot(nil,
+			symbol.Symbol{
+				Name: "x",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   1,
+			},
+			symbol.Symbol{
+				Name: "out",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   2,
+			},
+		))
+	}
+
+	It("Should write a series to a channel of its elements", func(bCtx SpecContext) {
+		ctx := analyze(bCtx, "x -> pair() -> out")
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+	})
+
+	DescribeTable("Should refuse a channel of another type",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
+		},
+		Entry("text", "x -> names() -> out",
+			"func names output type series str does not match channel out value type "+
+				"f64"),
+		Entry("another number type", "x -> small() -> out",
+			"func small output type series f32 does not match channel out value type "+
+				"f64"),
 	)
 })

@@ -21,10 +21,13 @@ import (
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is the key of a text style.
 type Key = uuid.UUID
@@ -33,6 +36,9 @@ type Key = uuid.UUID
 type Style struct {
 	// Key is the key of the text style.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the text style in files, links, and scripts. It is unique in its
+	// project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is the name of the text style.
 	Name resource.Name `json:"name" msgpack:"name"`
 	// Size is the font size in pixels.
@@ -53,9 +59,11 @@ type Style struct {
 // schema constraints.
 func (s Style) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", s.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
 	if s.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
+		v.Ternary("name", !validatePattern1.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
 	}
 	v.GreaterThanEq("size", s.Size, 8)
 	v.LessThanEq("size", s.Size, 120)

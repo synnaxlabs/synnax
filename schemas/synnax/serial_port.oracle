@@ -13,6 +13,7 @@ import "schemas/synnax/rack"
 import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
 @cpp output "client/cpp/serial/port"
@@ -120,6 +121,16 @@ Port struct {
         @doc value "uniquely identifies the port."
         @key
     }
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the port in files, links, and scripts. It is unique among the devices
+            of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
     rack    rack.Key      {
         @doc value         "is the key of the rack whose Driver opens the port."
         @patch
@@ -201,6 +212,7 @@ Port struct {
 
 Where filter Port {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

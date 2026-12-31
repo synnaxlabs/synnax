@@ -15,6 +15,7 @@ import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/net"
 import "schemas/x/patch"
 
@@ -60,6 +61,16 @@ Environment struct {
     key       Key = create {
         @doc value "uniquely identifies the environment."
         @key
+    }
+    handle    handle.Handle = "" {
+        @doc value     """
+            names the environment in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
     }
     rack      rack.Key      {
         @doc value     "is the key of the rack that connects to the environment."
@@ -143,6 +154,7 @@ Environment struct {
 
 Where filter Environment {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

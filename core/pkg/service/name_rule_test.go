@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -216,18 +216,18 @@ var written = map[resource.Type]func(
 	tx gorp.Tx,
 	name string,
 ) error{
-	resource.TypeArcDirectory: func(
+	resource.TypeArcFolder: func(
 		ctx context.Context, l *service.Layer, tx gorp.Tx, name string,
 	) error {
-		var root directory.Directory
-		if err := l.Arc.NewDirectoryRetrieve().
-			Where(directory.MatchNested(false)).
+		var root folder.Folder
+		if err := l.Arc.NewFolderRetrieve().
+			Where(folder.MatchNested(false)).
 			Entry(&root).
 			Exec(ctx, tx); err != nil {
 			return err
 		}
 		return l.Arc.NewWriter(tx).
-			CreateDirectory(ctx, &directory.Directory{Name: name}, root.Key)
+			CreateFolder(ctx, &folder.Folder{Name: name}, root.Key)
 	},
 	resource.TypeChannel: func(
 		ctx context.Context, l *service.Layer, tx gorp.Tx, name string,
