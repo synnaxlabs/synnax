@@ -213,6 +213,19 @@ type readSource struct {
 
 var _ driver.Source = (*readSource)(nil)
 
+// unseen returns each field that the task skips and that had no valid value yet, with
+// its topic.
+func (s *readSource) unseen() []string {
+	var fields []string
+	for name, t := range s.topics {
+		for _, field := range t.source.Unseen() {
+			fields = append(fields, field+" ("+name+")")
+		}
+	}
+	slices.Sort(fields)
+	return fields
+}
+
 // Open implements driver.Source.
 func (s *readSource) Open(ctx context.Context) (driver.Reader, error) {
 	if err := s.seed(ctx); err != nil {

@@ -433,6 +433,33 @@ var _ = Describe("Read task", func() {
 		},
 	)
 
+	It("Should skip the invalid values of a field that skips them with no warning",
+		func(ctx SpecContext) {
+			data := createChannel(ctx, telem.Float64T)
+			dev := createCluster(ctx, clusterProperties())
+			topic := newTopic()
+			records := unstampedRecords(ctx, data)
+			records[0].Messages[0].Bindings[0].InvalidSkipped = true
+			dt, t := configure(ctx, kafka.ReadConfig{
+				Device: new(dev.Key), Topics: oneTopic(topic, records),
+			})
+			start(ctx, dt, t)
+			described := func(description string) {
+				GinkgoHelper()
+				Eventually(func() task.Status { return taskStatus(ctx, t) }).
+					WithTimeout(15 * time.Second).Should(And(
+					HaveField("Variant", status.VariantSuccess),
+					HaveField("Description", description),
+				))
+			}
+			produceAt(ctx, topic, 10_000, map[string]any{"v": nil})
+			described("Waiting for the first valid value of v (" + topic + ")")
+			produceAt(ctx, topic, 11_000, map[string]any{"v": 2.0})
+			Expect(floats(expectStored(ctx, data.Key(), 1))).To(Equal([]float64{2}))
+			described("")
+		},
+	)
+
 	It("Should write records after the start command's context ends",
 		func(ctx SpecContext) {
 			data := createChannel(ctx, telem.Float64T)

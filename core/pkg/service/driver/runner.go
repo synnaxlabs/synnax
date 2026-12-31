@@ -11,6 +11,7 @@ package driver
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"uuid"
 
@@ -487,6 +488,19 @@ func (r *Runner) ShowScaling(ctx context.Context, scaler *scale.Scaler) {
 	r.SetBackground(
 		ctx, BackgroundScaling, Warning{Message: message, Description: description},
 	)
+}
+
+// ShowUnseen names fields, which the task skips and which had no valid value yet, in
+// the status of a task that runs well. No fields clears the text. Any goroutine of a
+// run can call it.
+func (r *Runner) ShowUnseen(ctx context.Context, fields []string) {
+	var note string
+	if len(fields) > 0 {
+		note = "Waiting for the first valid value of " + strings.Join(fields, ", ")
+	}
+	if err := r.status.SetNote(ctx, note); err != nil {
+		r.cfg.L.Error("failed to write task status note", zap.Error(err))
+	}
 }
 
 // describe returns the text of err for a status: the description of a Failure, or err

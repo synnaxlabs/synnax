@@ -527,6 +527,7 @@ func (f *Factory) openRead(
 		TimeGroups:      w.timeGroups,
 		Task:            t,
 		Scaler:          scaler,
+		Unseen:          src.unseen,
 		Mode:            mode,
 	})
 	if err != nil {

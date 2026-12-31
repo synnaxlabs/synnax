@@ -307,6 +307,53 @@ var _ = Describe("StatusHandler", func() {
 		})
 	})
 
+	Describe("SetNote", func() {
+		const note = "Waiting for the first valid value of temp"
+
+		BeforeEach(func(ctx SpecContext) {
+			Expect(handler.Send(
+				ctx, "cmd-1", status.VariantSuccess, true, "Started task", "",
+			)).To(Succeed())
+		})
+
+		It("Should describe a running status until it is cleared", func(
+			ctx SpecContext,
+		) {
+			Expect(handler.SetNote(ctx, note)).To(Succeed())
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantSuccess))
+			Expect(stat.Message).To(Equal("Started task"))
+			Expect(stat.Description).To(Equal(note))
+			Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
+			Expect(handler.SetNote(ctx, "")).To(Succeed())
+			Expect(retrieve(ctx).Description).To(BeEmpty())
+		})
+
+		It("Should hide behind a background warning", func(ctx SpecContext) {
+			w := driver.Warning{Message: "Writes blocked", Description: "why"}
+			Expect(handler.SetBackground(ctx, driver.BackgroundGaps, w)).To(Succeed())
+			Expect(handler.SetNote(ctx, note)).To(Succeed())
+			Expect(retrieve(ctx).Description).To(Equal("why"))
+			Expect(handler.SetBackground(
+				ctx, driver.BackgroundGaps, driver.Warning{},
+			)).To(Succeed())
+			Expect(retrieve(ctx).Description).To(Equal(note))
+		})
+
+		It("Should clear when the instance stops", func(ctx SpecContext) {
+			Expect(handler.SetNote(ctx, note)).To(Succeed())
+			Expect(handler.Send(
+				ctx, "cmd-2", status.VariantSuccess, false, "Stopped task", "",
+			)).To(Succeed())
+			Expect(handler.SetNote(ctx, note)).To(Succeed())
+			Expect(retrieve(ctx).Description).To(BeEmpty())
+			Expect(handler.Send(
+				ctx, "cmd-3", status.VariantSuccess, true, "Started task", "",
+			)).To(Succeed())
+			Expect(retrieve(ctx).Description).To(BeEmpty())
+		})
+	})
+
 	Describe("SetBackground", func() {
 		blocked := driver.Warning{
 			Message:     "Writes blocked",

@@ -11,6 +11,7 @@ package read
 
 import (
 	"bytes"
+	"math"
 	"slices"
 	"strconv"
 
@@ -28,7 +29,8 @@ import (
 )
 
 // Group is the channels of a read that a document writes or drops together: the stored
-// channels that the same multiplexor values select, or one virtual channel.
+// channels that the same multiplexor values select, the stored channels of one field
+// that skips its invalid values, or one virtual channel.
 type Group struct {
 	// Read is the position of the read message of the group in the messages of its
 	// Read.
@@ -112,12 +114,25 @@ type group struct {
 	Group
 	// selection selects each field of the group.
 	selection selection
+	// skips is the skip of the one field of the group, or nil for a group whose fields
+	// report their invalid values.
+	skips *skip
 	// stamp is the position in the codec bindings of the field that times the group, or
 	// -1.
 	stamp int
 	// bindings holds the position in the codec bindings of each channel of the group.
 	bindings []int
 	data     [][]byte
+}
+
+// skip is a field whose invalid values a read skips with no error.
+type skip struct {
+	// name is the name of the field.
+	name string
+	// missed is true once a payload held no valid value for the field.
+	missed bool
+	// valid is true once a payload held a valid value for the field.
+	valid bool
 }
 
 type sourceRead struct {
@@ -127,6 +142,8 @@ type sourceRead struct {
 	// converters holds the converter of each codec binding, or nil for a binding with
 	// no scale.
 	converters []*scale.Converter
+	// dataTypes holds the data type that each codec binding decodes as.
+	dataTypes []telem.DataType
 	// first and end bound the positions in Source.groups of the groups of the read.
 	first, end int
 }
@@ -135,9 +152,10 @@ type sourceRead struct {
 // holds the channels of the bindings, enumerations the enumerations that the fields of
 // ic link, and scaler the scales of the bindings. The fields of a message on stored
 // channels make one group for each selection of multiplexor values, since a payload
-// holds only the fields that its values select. The time field of a read times each of
-// these groups. Each field on a virtual channel is a group of its own, with no time. A
-// binding that saves its raw readings reads its field a second time, with no scale.
+// holds only the fields that its values select. A field that skips its invalid values
+// makes a group of its own. The time field of a read times each of these groups. Each
+// field on a virtual channel is a group of its own, with no time. A binding that saves
+// its raw readings reads its field a second time, with no scale.
 func newSource(
 	rd Read,
 	ic icd.ICD,
@@ -264,12 +282,18 @@ func (s *Source) add(
 		if timeAt < 0 && rm.Time != nil && *rm.Time == b.Field {
 			timeAt = len(bindings)
 		}
+		// An invalid time drops each group that it times, so it is never skipped.
+		var sk *skip
+		if b.InvalidSkipped && (rm.Time == nil || *rm.Time != b.Field) {
+			sk = &skip{name: fields[b.Field].name}
+		}
 		for _, o := range outputs {
 			g := s.groupOf(rd.first, group{
 				Read:      r,
 				Message:   msg.Name,
 				Virtual:   o.channel.Virtual,
 				selection: selectionIn(msg.Payload, b.Field),
+				skips:     sk,
 				stamp:     -1,
 			})
 			grp := &s.groups[g]
@@ -278,6 +302,7 @@ func (s *Source) add(
 			grp.bindings = append(grp.bindings, len(bindings))
 			rd.groups = append(rd.groups, g)
 			rd.converters = append(rd.converters, o.converter)
+			rd.dataTypes = append(rd.dataTypes, o.dataType)
 			bindings = append(
 				bindings, codec.Binding{Field: b.Field, DataType: o.dataType},
 			)
@@ -384,11 +409,12 @@ func boundChannel(
 }
 
 // groupOf returns the index of the group from first on that holds the stored channels
-// of the selection of g. It adds g when there is none, or when g is virtual.
+// of the selection and the skip of g. It adds g when there is none, or when g is
+// virtual.
 func (s *Source) groupOf(first int, g group) int {
 	if !g.Virtual {
 		if k := slices.IndexFunc(s.groups[first:], func(o group) bool {
-			return !o.Virtual && o.selection.equal(g.selection)
+			return !o.Virtual && o.skips == g.skips && o.selection.equal(g.selection)
 		}); k >= 0 {
 			return first + k
 		}
@@ -407,7 +433,8 @@ func (s *Source) Groups() []Group {
 // meets no match rule. err is not nil when data does not decode as a whole, such as a
 // document that is not JSON, meets two match rules, or holds a field that does not
 // decode, which err names. samples can hold the other groups of the payload along with
-// that err. samples is valid until the next Decode.
+// that err. A field that skips its invalid values drops its group with no err when it
+// does not decode or decodes as NaN. samples is valid until the next Decode.
 func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 	if s.last >= 0 {
 		for i := range s.samples[s.last] {
@@ -425,6 +452,13 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 	for _, f := range failures {
 		if g := rd.groups[f.Binding]; g >= 0 {
 			dropped[g-rd.first] = true
+			if sk := s.groups[g].skips; sk != nil {
+				sk.missed = true
+				continue
+			}
+		}
+		if err == nil {
+			err = f.Err
 		}
 		for g := rd.first; g < rd.end; g++ {
 			if s.groups[g].stamp == f.Binding {
@@ -447,6 +481,10 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 				unselected = true
 				break
 			}
+			if grp.skips != nil && isNaN(rd.dataTypes[b], data) {
+				grp.skips.missed, unselected = true, true
+				break
+			}
 			if converter := rd.converters[b]; converter != nil {
 				data = converter.Convert(data)
 				s.samples[r][b] = data
@@ -456,6 +494,9 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 		if unselected {
 			continue
 		}
+		if grp.skips != nil {
+			grp.skips.valid = true
+		}
 		sample := Sample{Group: g, Data: grp.data}
 		if grp.stamp >= 0 {
 			sample.Stamp = telem.TimeStamp(
@@ -464,8 +505,33 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 		}
 		s.out = append(s.out, sample)
 	}
-	if len(failures) > 0 {
-		err = failures[0].Err
-	}
 	return s.out, true, err
+}
+
+// Unseen returns the name of each field that skips its invalid values and that had no
+// valid value since Bind, in binding order. It leaves out a field that no payload has
+// missed.
+func (s *Source) Unseen() []string {
+	var names []string
+	for _, g := range s.groups {
+		if sk := g.skips; sk != nil && sk.missed && !sk.valid &&
+			!slices.Contains(names, sk.name) {
+			names = append(names, sk.name)
+		}
+	}
+	return names
+}
+
+// isNaN reports whether data, one sample of the data type dt, is a float NaN.
+func isNaN(dt telem.DataType, data []byte) bool {
+	switch dt {
+	case telem.Float64T:
+		return math.IsNaN(math.Float64frombits(telem.ByteOrder.Uint64(data)))
+	case telem.Float32T:
+		return math.IsNaN(
+			float64(math.Float32frombits(telem.ByteOrder.Uint32(data))),
+		)
+	default:
+		return false
+	}
 }

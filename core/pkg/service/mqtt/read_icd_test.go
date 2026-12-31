@@ -629,6 +629,41 @@ var _ = Describe("Read task ICD messages", func() {
 			Expect(stored(ctx, data[0]).Len()).To(BeZero())
 		})
 
+		It("Should skip the invalid values of a field that skips them with no warning",
+			func(ctx SpecContext) {
+				m := jsonMessage("Status", nil,
+					jsonField("temp", "/temp", icd.FloatJSONField{}),
+					jsonField("level", "/level", icd.FloatJSONField{}),
+				)
+				ic := createICD(ctx, m)
+				data := createChannels(ctx, telem.Float64T, telem.Float64T)
+				skipping := binding(m, 0, data[0])
+				skipping["invalid_skipped"] = true
+				t := start(ctx, readConfig(ctx, dev, icdEntry(
+					"plant/status",
+					ic,
+					readMessage(m, skipping, binding(m, 1, data[1])),
+				)))
+				described := func(description string) {
+					GinkgoHelper()
+					Eventually(func(g Gomega) {
+						stat := taskStatus(ctx, t)
+						g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
+						g.Expect(stat.Description).To(Equal(description))
+					}).Should(Succeed())
+				}
+				broker.publish("plant/status", `{"temp":null,"level":1}`, false)
+				described("Waiting for the first valid value of temp (plant/status)")
+				Eventually(func() telem.Series { return stored(ctx, data[1]) }).
+					Should(MatchSeriesData(telem.NewSeriesV(1.0)))
+				Expect(stored(ctx, data[0]).Len()).To(BeZero())
+				broker.publish("plant/status", `{"temp":20,"level":2}`, false)
+				described("")
+				Eventually(func() telem.Series { return stored(ctx, data[0]) }).
+					Should(MatchSeriesData(telem.NewSeriesV(20.0)))
+			},
+		)
+
 		It("Should warn and write nothing for a value that does not decode",
 			func(ctx SpecContext) {
 				m := jsonMessage("Status", nil,

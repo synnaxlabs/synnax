@@ -282,6 +282,111 @@ var _ = Describe("Source", func() {
 		),
 	)
 
+	Describe("Skipped invalid values", func() {
+		skipping := func(b icd.ReadBinding) icd.ReadBinding {
+			b.InvalidSkipped = true
+			return b
+		}
+		// skippingRead reads a field that skips its invalid values beside one that does
+		// not, both on stored channels, and one on a virtual channel that skips them.
+		skippingRead := func(ctx context.Context) *read.Source {
+			GinkgoHelper()
+			return newSource(ctx, timed(atField, readOf(
+				mixed,
+				skipping(bind(tempField, tempCh)),
+				bind(levelField, levelCh),
+				skipping(bind(flowField, flowCh)),
+			)))
+		}
+
+		It("Should group the stored field alone", func(ctx SpecContext) {
+			Expect(lo.Map(skippingRead(ctx).Groups(), func(
+				g read.Group, _ int,
+			) channel.Keys {
+				return g.Channels
+			})).To(Equal([]channel.Keys{{tempCh}, {levelCh}, {flowCh}}))
+		})
+
+		DescribeTable("Should drop only the field, with no error",
+			func(ctx SpecContext, doc string, groups []int, unseen []string) {
+				s := skippingRead(ctx)
+				samples, ok := MustSucceed2(s.Decode([]byte(doc)))
+				Expect(ok).To(BeTrue())
+				Expect(groupsOf(samples)).To(Equal(groups))
+				Expect(s.Unseen()).To(Equal(unseen))
+			},
+			Entry("no value",
+				`{"at":5,"level":2.5,"flow":3.5}`, []int{1, 2}, []string{"temp"},
+			),
+			Entry("null",
+				`{"at":5,"temp":null,"level":2.5,"flow":3.5}`,
+				[]int{1, 2}, []string{"temp"},
+			),
+			Entry("text",
+				`{"at":5,"temp":"off","level":2.5,"flow":3.5}`,
+				[]int{1, 2}, []string{"temp"},
+			),
+			Entry("a NaN",
+				`{"at":5,"temp":"NaN","level":2.5,"flow":3.5}`,
+				[]int{1, 2}, []string{"temp"},
+			),
+			Entry("no value on a virtual channel",
+				`{"at":5,"temp":1.5,"level":2.5}`, []int{0, 1}, []string{"flow"},
+			),
+		)
+
+		It("Should skip a NaN on a 32-bit float channel", func(ctx SpecContext) {
+			const narrowCh channel.Key = 6
+			channels[narrowCh] = icdv0.Channel{
+				Name: "narrow", DataType: telem.Float32T,
+			}
+			DeferCleanup(func() { delete(channels, narrowCh) })
+			s := newSource(ctx, readOf(mixed, skipping(bind(tempField, narrowCh))))
+			samples, _ := MustSucceed2(s.Decode([]byte(`{"temp":"NaN"}`)))
+			Expect(samples).To(BeEmpty())
+			samples, _ = MustSucceed2(s.Decode([]byte(`{"temp":1.5}`)))
+			Expect(samples).To(HaveLen(1))
+		})
+
+		It("Should name no field once it had a valid value", func(ctx SpecContext) {
+			s := skippingRead(ctx)
+			Expect(s.Unseen()).To(BeEmpty())
+			for _, doc := range []string{
+				`{"at":5,"level":2.5}`,
+				`{"at":6,"temp":1.5,"level":2.5,"flow":3.5}`,
+				`{"at":7,"level":2.5}`,
+			} {
+				MustSucceed2(s.Decode([]byte(doc)))
+			}
+			Expect(s.Unseen()).To(BeEmpty())
+		})
+
+		It("Should still report the invalid value of another field", func(
+			ctx SpecContext,
+		) {
+			samples, ok, err := skippingRead(ctx).
+				Decode([]byte(`{"at":5,"level":"high","flow":3.5}`))
+			Expect(ok).To(BeTrue())
+			Expect(err).To(MatchError(
+				`field level: invalid number "high": validation error`,
+			))
+			Expect(groupsOf(samples)).To(Equal([]int{2}))
+		})
+
+		It("Should still report an invalid time", func(ctx SpecContext) {
+			s := newSource(ctx, timed(atField, readOf(
+				mixed, skipping(bind(atField, stampCh)), bind(tempField, tempCh),
+			)))
+			samples, ok, err := s.Decode([]byte(`{"at":"noon","temp":1.5}`))
+			Expect(ok).To(BeTrue())
+			Expect(err).To(MatchError(
+				`field at: invalid number "noon": validation error`,
+			))
+			Expect(samples).To(BeEmpty())
+			Expect(s.Unseen()).To(BeEmpty())
+		})
+	})
+
 	Describe("Scales", func() {
 		const wholeCh channel.Key = 6
 		var volts scale.Key

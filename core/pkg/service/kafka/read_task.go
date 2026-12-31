@@ -90,6 +90,21 @@ type readRecords struct {
 	groups []*readGroup
 }
 
+// unseen returns each field that the task skips and that had no valid value yet, with
+// its topic.
+func (rs *readRecords) unseen() []string {
+	var fields []string
+	for topic, records := range rs.records {
+		for _, rd := range records {
+			for _, field := range rd.source.Unseen() {
+				fields = append(fields, field+" ("+topic+")")
+			}
+		}
+	}
+	slices.Sort(fields)
+	return fields
+}
+
 // recordID locates a record.
 type recordID struct {
 	topic     string
@@ -640,6 +655,7 @@ func (t *readTask) process(ctx context.Context, fetches kgo.Fetches) error {
 	keys, size := t.keepGroups()
 	t.reportSkips(ctx, time.Now())
 	t.ShowScaling(ctx, t.scaler)
+	t.ShowUnseen(ctx, t.unseen())
 	if keys > 0 {
 		if _, err := t.writer.Write(t.frame(keys, size)); err != nil {
 			// A failed write closes the writer, and err holds its close error.
