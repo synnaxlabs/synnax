@@ -66,7 +66,7 @@ const STATE_WEIGHT = 450;
 export const MIN_WIDTHS = {
   button: 100,
   switch: 100,
-  // Holds a typed number such as 1000.5 whole, with Set and the state beside it.
+  // Holds a typed 1000.5 whole at the default size, with Set and the state beside it.
   setpoint: 240,
   select: 180,
 } as const satisfies Record<Variant, number>;
