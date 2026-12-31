@@ -6214,13 +6214,13 @@ TEST_F(OutageTest, StampsAnAverageOfTwoClocksByThePrimary) {
 TEST_F(OutageTest, ReadsTheValueOfTheSampleWhoseTimeFiredIt) {
     using Publish = std::function<
         void(const std::vector<double> &, const std::vector<x::telem::Timestamp> &)>;
-    // A quoted calculation has a space in its name.
+    // A quoted calculation has a dash in its handle.
     const auto check = [&](const bool quoted,
                            const synnax::channel::Channel &base,
                            const Publish &publish,
                            const std::shared_ptr<CoreFeed> &core = nullptr) {
         const auto value = this->create_calculated(
-            quoted ? "temp f" : "temp_f",
+            quoted ? "temp-f" : "temp_f",
             base.name + " * 2"
         );
         const auto read = quoted ? "'" + value.name + "'" : value.name;

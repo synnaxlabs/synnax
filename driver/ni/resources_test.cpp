@@ -297,7 +297,7 @@ TEST(Resources, SkipsUnparsableSetSignal) {
     for (const auto &name:
          {synnax::ni::device::SET_CHANNEL, synnax::ni::chassis::SET_CHANNEL}) {
         synnax::channel::Channel ch;
-        ch.name = name;
+        ch.handle = name;
         ASSERT_NO_THROW(resources->on_signal(ch, x::telem::Series(std::string("{}"))));
     }
 }
