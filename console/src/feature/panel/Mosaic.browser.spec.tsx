@@ -433,7 +433,7 @@ describe("Panel.Mosaic tab names", () => {
       message: "Failed to restore resource",
       description: "The resource is larger than the Core takes.",
     });
-    expect(JSON.stringify(statuses[0])).not.toContain("http");
+    expect(statuses[0]).not.toHaveProperty("details");
   });
 
   it("should say that a component with no document is not found", async () => {
