@@ -12,9 +12,10 @@ import pathlib
 import pickle
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from types import MappingProxyType
 from typing import Any
+from uuid import UUID, uuid4
 
 import numpy as np
 import pandas as pd
@@ -44,6 +45,15 @@ def _values(
         alignment=sy.Alignment(stretch, at),
         alignment_multiple=step,
         clock=clock,
+    )
+
+
+def _channel(
+    key: int, name: str, *, group: UUID | None = None, path: str | None = None
+) -> sy.Channel:
+    """Returns a channel as a retrieve gives it."""
+    return sy.Channel(
+        key=key, name=name, data_type=sy.DataType.INT64, group=group, path=path
     )
 
 
@@ -155,6 +165,61 @@ class TestFrame:
         assert list(frame[2]) == [3, 4]
         frame.channels = [1, "big"]
         assert list(frame[1]) == [1, 2]
+
+    def test_channel_object(self) -> None:
+        """Should find a column by a channel object: by its key, by the text that a read
+        gave it, or by its path in a frame built from names."""
+        in_folder = _channel(1, "data", group=uuid4())
+        placed = _channel(1, "data", group=in_folder.group, path="folder.data")
+        at_top = _channel(2, "other")
+        accented = _channel(1, "data", group=in_folder.group, path="Caf\u00e9.data")
+        one, two = sy.Series([1, 2]), sy.Series([3, 4])
+        by_read = sy.Frame(["any text", "other"], [one, two])
+        by_read._paths = {1: "any text", 2: "other"}
+        for frame, ch, want in (
+            (sy.Frame([1, 2], [one, two]), in_folder, [1, 2]),
+            (by_read, in_folder, [1, 2]),
+            (by_read, at_top, [3, 4]),
+            (sy.Frame(["folder.data", "data"], [one, two]), placed, [1, 2]),
+            (sy.Frame(["folder.data", "other"], [one, two]), at_top, [3, 4]),
+            (sy.Frame(["Cafe\u0301.data", "data"], [one, two]), accented, [1, 2]),
+            (sy.Frame([1, "other"], [one, two]), in_folder, [1, 2]),
+        ):
+            assert ch in frame
+            assert list(frame[ch]) == want
+            got = frame.get(ch)
+            assert got is not None
+            assert list(got) == want
+        missing = _channel(3, "missing", group=uuid4())
+        assert missing not in by_read
+        assert by_read.get(missing) is None
+        assert len(by_read[missing]) == 0
+
+    @pytest.mark.parametrize(
+        ("ch", "match"),
+        [
+            (sy.Channel(name="data", data_type=sy.DataType.INT64), "has no key"),
+            (
+                sy.Channel(
+                    key=1, name="data", data_type=sy.DataType.INT64, group=uuid4()
+                ),
+                "Retrieve the channel with include_path",
+            ),
+        ],
+    )
+    def test_refuse_channel_object(self, ch: sy.Channel, match: str) -> None:
+        """Should refuse a channel with no key, and one in a folder with no path in a
+        frame built from names, which can hold another channel of its name."""
+        frame = sy.Frame(["data"], [sy.Series([1, 2])])
+        lookups: list[Callable[[], object]] = [
+            lambda: frame[ch],
+            lambda: frame.get(ch),
+            lambda: frame.time(ch),
+            lambda: ch in frame,
+        ]
+        for lookup in lookups:
+            with pytest.raises(sy.ValidationError, match=match):
+                lookup()
 
 
 class TestToDF:
@@ -510,6 +575,7 @@ class TestTime:
     def expect(frame: sy.Frame, want: list[list[int]]) -> None:
         """Expects the time of each sample, by channel and by series."""
         assert [list(s) for s in frame.time(3).series] == want
+        assert [list(s) for s in frame.time(_channel(3, "d")).series] == want
         for series, stamps in zip(frame[3].series, want, strict=True):
             time = frame.time(series)
             assert list(time) == stamps

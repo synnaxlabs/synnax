@@ -296,9 +296,13 @@ export class Frame {
     if (typeof ch !== "object") return ch;
     const [key] = channel.lookups(ch);
     if (this.colType !== "name") return key;
-    if (ch.path != null) return ch.path;
     // The Core sends the group of a channel even when it hides the path.
-    if (ch.group == null) return ch.name;
+    const path = ch.path ?? (ch.group == null ? ch.name : undefined);
+    if (path != null) {
+      // A read keeps the text that the caller gave, in any Unicode form.
+      const nfc = path.normalize("NFC");
+      return this.names.find((name) => name.normalize("NFC") === nfc) ?? path;
+    }
     throw new ValidationError(
       `Channel "${ch.name}" is in a folder and holds no path, and the frame names its ` +
         "columns by path. Retrieve the channel with includePath, use the name that " +

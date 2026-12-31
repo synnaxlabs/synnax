@@ -230,6 +230,16 @@ describe("framer.Frame", () => {
       expect(Array.from(byName().get(OTHER))).toEqual([4, 5, 6]);
     });
 
+    it("should find a column whose name is in another Unicode form", () => {
+      const ch = { ...DATA, path: "Caf\u00E9.data" };
+      const frame = new framer.Frame({
+        "Cafe\u0301.data": seriesOf([1, 2, 3], [40, 50000]),
+      });
+      expect(frame.has(ch)).toBe(true);
+      expect(Array.from(frame.get(ch))).toEqual([1, 2, 3]);
+      expect(frame.get([ch]).columns).toEqual(["Cafe\u0301.data"]);
+    });
+
     it("should key an empty frame by key", () => {
       const frame = new framer.Frame();
       frame.push(PATHLESS, seriesOf([1], [0, 1]));

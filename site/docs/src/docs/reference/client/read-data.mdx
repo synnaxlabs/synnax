@@ -61,6 +61,14 @@ channel = client.channels.retrieve("temperature")
 temperature = channel.read(tr)
 ```
 
+A `Channel` works in place of a key or a name, also in the `Frame`:
+
+```python
+frame = client.read(tr, [channel])
+temperature = frame[channel]
+stamps = frame.time(channel)
+```
+
   </Fragment>
 
   <Fragment slot="typescript">
