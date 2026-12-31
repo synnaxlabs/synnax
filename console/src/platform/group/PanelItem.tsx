@@ -42,8 +42,7 @@ const PanelName = ({ panelKey }: { panelKey: panel.Key }): ReactElement => {
   Panel.useEnsure({ key: panelKey });
   const name = Panel.useName({ key: panelKey });
   const icon = Panel.useIcon({ key: panelKey });
-  const resolve = Color.useResolve();
-  const color = resolve(Panel.useColor({ key: panelKey }));
+  const [color] = Color.useValues([Panel.useColor({ key: panelKey })]);
   return (
     <>
       {Appearance.renderIcon({ icon, color, fallback: Icon.Panel })}

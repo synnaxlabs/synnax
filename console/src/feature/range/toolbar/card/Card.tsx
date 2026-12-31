@@ -78,7 +78,9 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
   const path = usePath(range);
   const { children, complete } = useChildren(range);
   const labels = Ranger.useLabels(range.key) ?? [];
-  const resolve = Color.useResolve();
+  const [own] = Color.useValues([range.color]);
+  const childColors = Color.useValues(children.map((c) => c.color));
+  const labelColors = Color.useValues(labels.map((l) => l.color));
   const tr = range.timeRange.makeValid();
   const stage = Ranger.getStage(range.timeRange, now);
   const StageIcon = Ranger.STAGE_ICONS[stage];
@@ -88,13 +90,13 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
   const total = Math.max(1, end.nanoseconds - tr.start.nanoseconds);
   const sameDay =
     Telem.Text.describeDay(tr.start, now) === Telem.Text.describeDay(end, now);
-  const position = (r: ranger.Range): CSSProperties => {
+  const position = (r: ranger.Range, i: number): CSSProperties => {
     const v = r.timeRange.makeValid();
     const e = Ranger.getStage(r.timeRange, now) === "in_progress" ? now : v.end;
     const left = (v.start.nanoseconds - tr.start.nanoseconds) / total;
     const width = (e.nanoseconds - v.start.nanoseconds) / total;
     return {
-      ...colorStyle(resolve(r.color)),
+      ...colorStyle(childColors[i]),
       left: `${Math.max(0, left) * 100}%`,
       width: `${Math.max(0.006, Math.min(1, width)) * 100}%`,
     };
@@ -102,7 +104,7 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
   return (
     <Toolbar.Card
       className={CSS.B(B)}
-      style={colorStyle(resolve(range.color))}
+      style={colorStyle(own)}
       glyph={<span className={CSS.BE(B, "mark")} />}
       name={range.name}
       fact={
@@ -145,13 +147,13 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
           {/* A strip needs both ends and every child to place them in time. */}
           {complete && !openEnd && (
             <div className={CSS.BE(B, "strip")}>
-              {children.map((c) => (
-                <span key={c.key} style={position(c)} />
+              {children.map((c, i) => (
+                <span key={c.key} style={position(c, i)} />
               ))}
             </div>
           )}
           <div className={CSS.BE(B, "children")}>
-            {children.slice(0, CHILD_LIMIT).map((c) => {
+            {children.slice(0, CHILD_LIMIT).map((c, i) => {
               const v = c.timeRange.makeValid();
               const running = Ranger.getStage(c.timeRange, now) === "in_progress";
               return (
@@ -161,7 +163,7 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
                     CSS.BE(B, "child"),
                     running && CSS.BEM(B, "child", "live"),
                   )}
-                  style={colorStyle(resolve(c.color))}
+                  style={colorStyle(childColors[i])}
                 >
                   <span className={CSS.BE(B, "mark")} />
                   <span className={CSS.BE(B, "child-name")}>{c.name}</span>
@@ -184,8 +186,8 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
       )}
       {labels.length > 0 && (
         <div className={CSS.BE(B, "labels")}>
-          {labels.map((l) => (
-            <Tag.Tag key={l.key} color={resolve(l.color)} size="tiny">
+          {labels.map((l, i) => (
+            <Tag.Tag key={l.key} color={labelColors[i]} size="tiny">
               {l.name}
             </Tag.Tag>
           ))}
