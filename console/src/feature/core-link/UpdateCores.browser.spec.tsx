@@ -20,7 +20,11 @@ import {
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
-import { createLinkToItself, deleteMade } from "@/platform/core-link/testutil";
+import {
+  createIdleLink,
+  createLinkToItself,
+  deleteMade,
+} from "@/platform/core-link/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { createConsoleWrapper } from "@/testutil";
@@ -37,6 +41,13 @@ const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), {
     headers: { "Content-Type": "application/json" },
   });
+
+interface LinksAnswer {
+  links?: {
+    name: string;
+    status?: { details?: { cluster?: string; version?: string } };
+  }[];
+}
 
 /** A Core that runs as a service, which no test Core does. */
 interface Scripted {
@@ -130,10 +141,15 @@ const renderCores = async (
     }
     const res = await real(input, init);
     if (!path.endsWith("/api/v1/link/retrieve")) return res;
-    const text = (await res.text())
-      .replaceAll(/"cluster":"[^"]*",|,"cluster":"[^"]*"/g, "")
-      .replaceAll(/"version":"[^"]*"/g, `"version":"${there.version}"`);
-    return new Response(text, { headers: { "Content-Type": "application/json" } });
+    const { links, ...rest } = (await res.json()) as LinksAnswer;
+    // Another spec file can make links on the same Core.
+    const own = links?.filter(({ name }) => names.includes(name));
+    own?.forEach(({ status }) => {
+      if (status?.details == null) return;
+      delete status.details.cluster;
+      status.details.version = there.version;
+    });
+    return json({ ...rest, links: own });
   });
   const { wrapper } = await createConsoleWrapper({
     client,
@@ -198,6 +214,26 @@ describe("the update of every Core", () => {
     expect(screen.queryByRole("button", { name: "Update Cores" })).toBeNull();
     answer("999.0.0");
     within(await openUpdate()).getByText("Update your Cores to v999.0.0?");
+  });
+
+  it("should offer the update in the details of a Core that needs one", async () => {
+    await renderCores(createScripted(), createScripted());
+    const { key, name } = await createIdleLink(client, uniqueName("Valves"));
+    names.push(name);
+    const { status } = await client.links.retrieve({ key, includeStatus: true });
+    assert(status != null);
+    await client.statuses.set({
+      ...status,
+      variant: "warning",
+      message: "Needs an update",
+      details: { ...status.details, state: "other_release", version: "0.0.5" },
+    });
+    const line = await screen.findByRole("option", { name });
+    await within(line).findByText("Needs an update");
+    fireEvent.click(line);
+    const details = within(await screen.findByLabelText(`${name} details`));
+    fireEvent.click(await details.findByRole("button", { name: "Update Cores" }));
+    await screen.findByText(`Update your Cores to v${NEW}?`);
   });
 
   it("should list this Core last, with what the update interrupts", async () => {

@@ -14,7 +14,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Rack } from "@synnaxlabs/pluto";
 import type { TimeStamp } from "@synnaxlabs/x";
-import type { PropsWithChildren, ReactElement } from "react";
+import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import type { Problem } from "@/feature/core-link/problems";
 import { formatAgo, formatSince, nextMinute } from "@/feature/core-link/since";
@@ -27,6 +27,8 @@ interface StateEntryProps extends Pick<
   "name" | "variant" | "message" | "description"
 > {
   time?: TimeStamp;
+  /** What the person can do about it. */
+  action?: ReactNode;
 }
 
 /** One Driver or task. It says why and since when only while something is wrong. */
@@ -36,6 +38,7 @@ const StateEntry = ({
   message,
   description,
   time,
+  action,
 }: StateEntryProps): ReactElement => {
   const now = useNow(nextMinute);
   const wrong = variant === "error" || variant === "warning";
@@ -55,6 +58,7 @@ const StateEntry = ({
         {wrong && time != null && (
           <Text.Text color={9}>since {formatSince(time, now)}</Text.Text>
         )}
+        {action}
       </Flex.Box>
     </Settings.Entry>
   );

@@ -203,6 +203,39 @@ const linkedStateOf = (
   };
 };
 
+interface UpdateButtonProps {
+  /** The versions of the linked Cores. */
+  versions: string[];
+}
+
+interface UpdateFromProps extends UpdateButtonProps {
+  /** The version of this Core. */
+  current: string;
+}
+
+const UpdateFrom = ({ current, versions }: UpdateFromProps): ReactElement | null => {
+  const { version: newer, pending } = Version.useNewerCore(current);
+  const version = newer ?? current;
+  const canUpdate = Access.useUpdateGranted(installation.RESOURCE_ID);
+  const open = useUpdateModal();
+  const isOld = [current, ...versions].some((v) => semver.older(v, version));
+  // Before the answer, an update could open for a release that is not the newest.
+  if (pending || !isOld || !canUpdate) return null;
+  return (
+    <Button.Button variant="outlined" onClick={() => open({ version })}>
+      <Icon.Download />
+      Update Cores
+    </Button.Button>
+  );
+};
+
+/** Opens the update of every Core. Shows nothing while no Core has an old release. */
+const UpdateButton = (props: UpdateButtonProps): ReactElement | null => {
+  const { nodeVersion } = Synnax.useConnectionStatus().details;
+  if (primitive.isZero(nodeVersion)) return null;
+  return <UpdateFrom {...props} current={nodeVersion} />;
+};
+
 const LinkItem = ({ reading, service, ...props }: ItemProps): ReactElement | null => {
   const { itemKey } = props;
   const item = List.useItem<link.Key, link.Link>(itemKey);
@@ -238,6 +271,12 @@ const LinkItem = ({ reading, service, ...props }: ItemProps): ReactElement | nul
         description={status.description}
         // The time of any other status starts again at each connect.
         time={isDown(status) ? status.time : undefined}
+        action={
+          status.details.state === "other_release" &&
+          status.details.version != null && (
+            <UpdateButton versions={[status.details.version]} />
+          )
+        }
       />
     );
   return (
@@ -329,33 +368,6 @@ const useLines = (): Collection.TableData<link.Key, Line> => {
   };
 };
 
-interface UpdateButtonProps {
-  /** The version of this Core. */
-  current: string;
-  /** The versions of the linked Cores. */
-  versions: string[];
-}
-
-/** Opens the update of every Core. Shows nothing while no Core has an old release. */
-const UpdateButton = ({
-  current,
-  versions,
-}: UpdateButtonProps): ReactElement | null => {
-  const { version: newer, pending } = Version.useNewerCore(current);
-  const version = newer ?? current;
-  const canUpdate = Access.useUpdateGranted(installation.RESOURCE_ID);
-  const open = useUpdateModal();
-  const isOld = [current, ...versions].some((v) => semver.older(v, version));
-  // Before the answer, an update could open for a release that is not the newest.
-  if (pending || !isOld || !canUpdate) return null;
-  return (
-    <Button.Button variant="outlined" onClick={() => open({ version })}>
-      <Icon.Download />
-      Update Cores
-    </Button.Button>
-  );
-};
-
 export interface CoresProps {
   /** Shows the service that runs the Core around it. */
   service: ReactNode;
@@ -373,7 +385,6 @@ const CoresTable = ({ service }: CoresProps): ReactElement => {
   const read = (key: link.Key, reading: Reading | null): void =>
     setReadings((prev) => ({ ...prev, [key]: reading ?? undefined }));
   const isOpen = opened != null && list.data.includes(opened);
-  const { nodeVersion } = Synnax.useConnectionStatus().details;
   const versions = Object.values(readings)
     .map((reading) => reading?.status?.details.version)
     .filter((version) => version != null);
@@ -392,9 +403,7 @@ const CoresTable = ({ service }: CoresProps): ReactElement => {
     >
       <Flex.Box x align="center" justify="between">
         <Text.Text level="h5">Cores</Text.Text>
-        {primitive.isNonZero(nodeVersion) && (
-          <UpdateButton current={nodeVersion} versions={versions} />
-        )}
+        <UpdateButton versions={versions} />
       </Flex.Box>
       {list.data.map((key) =>
         key === HERE ? (
