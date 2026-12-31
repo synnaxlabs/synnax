@@ -156,6 +156,24 @@ describe("createStore", () => {
     expect(reloaded.getState().core.selected).toBe(REMOTE_KEY);
   });
 
+  it("should keep what another tab saved in a slice this tab did not change", async () => {
+    await Session.Persist.flush((await createStore()).dispatch);
+    const first = await createStore();
+    const second = await createStore();
+    first.dispatch(Session.Core.set(REMOTE));
+    await Session.Persist.flush(first.dispatch);
+    second.dispatch(
+      Session.Shortcut.setKeys({ command: "palette", keys: ["Control+K"] }),
+    );
+    await Session.Persist.flush(second.dispatch);
+    // A later save of the first tab must not undo the second tab's change either.
+    first.dispatch(Session.Core.rename({ key: REMOTE_KEY, name: "Renamed" }));
+    await Session.Persist.flush(first.dispatch);
+    const state = (await createStore()).getState();
+    expect(state[Session.Core.SLICE_NAME].cores[REMOTE_KEY]?.name).toBe("Renamed");
+    expect(state[Session.Shortcut.SLICE_NAME].keys).toEqual({ palette: ["Control+K"] });
+  });
+
   it("should keep the account link and analytics choice across launches", async () => {
     const store = await createStore();
     const link = { secret: "shh", email: "someone@example.com", user: "user_a" };
