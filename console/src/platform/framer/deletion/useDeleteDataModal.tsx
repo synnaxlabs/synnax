@@ -10,6 +10,7 @@
 import "@/platform/framer/deletion/DeleteData.css";
 
 import {
+  AuthError,
   type channel,
   DisconnectedError,
   type group,
@@ -63,6 +64,9 @@ export interface DeleteDataModalParams {
 const STORED: PChannel.ListQuery = { where: { virtual: false } };
 
 const NO_KEYS: channel.Key[] = [];
+
+/** What to do after a delete that failed on its way. */
+const PARTIAL = "Some of it may be gone. Delete it again to take the rest.";
 
 /** @returns the channels that the dialog starts with, once the choices load. */
 const startingKeys = (
@@ -135,19 +139,23 @@ const DeleteData = ({
   const handleDelete = (): void => {
     if (timeRange == null) return;
     const name = root == null ? "" : Channel.nameChoices(root, channels);
+    const failed = { message: "Failed to delete saved data", name };
     close();
-    handleError(
-      async () => {
-        if (client == null) throw new DisconnectedError();
+    handleError(async () => {
+      if (client == null) throw new DisconnectedError();
+      try {
         await client.delete(channels, timeRange, { keepRanges });
-        addStatus({
-          variant: "success",
-          name,
-          message: `Deleted ${size} of saved data`,
-        });
-      },
-      { message: "Failed to delete saved data", name },
-    );
+      } catch (e) {
+        // The Core checks permissions before it deletes anything.
+        const description = AuthError.matches(e) ? undefined : PARTIAL;
+        return handleError(e, { ...failed, description });
+      }
+      addStatus({
+        variant: "success",
+        name,
+        message: `Deleted ${size} of saved data`,
+      });
+    }, failed);
   };
 
   const { value: saved } = source;

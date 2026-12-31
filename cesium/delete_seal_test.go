@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -254,19 +253,11 @@ var _ = Describe("Deletes on a full disk", func() {
 		stop := StartRun(db.Run)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		open := func(start telem.TimeStamp) *cesium.Writer {
-			GinkgoHelper()
-			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
-				Channels: keys,
-				Clock:    idx,
-				Start:    start * telem.SecondTS,
-			}))
-		}
-		first := open(1)
+		chs := withIndex(idx, data, telem.Int64T)
+		first := openFrom(ctx, db, idx, 1, chs, keys...)
 		Expect(commitSeconds(ctx, first, keys, 1)).To(Succeed())
 		Expect(first.Close(ctx)).To(Succeed())
-		next := open(2)
+		next := openFrom(ctx, db, idx, 2, chs, keys...)
 		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.NewRangeSeconds(1, 2))).
 			To(Succeed())
 		// The first entry write fails, and the second one, which holds a Seal that the
@@ -278,7 +269,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		Eventually(closed).Should(Receive(MatchError(syscall.ENOSPC)))
 		Eventually(retried.Held).Should(BeClosed())
 		retried.Release()
-		last := open(5)
+		last := openFrom(ctx, db, idx, 5, chs, keys...)
 		Expect(commitSeconds(ctx, last, keys, 5)).To(Succeed())
 		Expect(last.Close(ctx)).To(Succeed())
 		stop()
@@ -304,15 +295,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			stop := StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
-			open := func(start telem.TimeStamp) *cesium.Writer {
-				GinkgoHelper()
-				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
-					Channels: keys,
-					Clock:    idx,
-					Start:    start * telem.SecondTS,
-				}))
-			}
+			chs := withIndex(idx, data, telem.Int64T)
 			expectEmpty := func() {
 				GinkgoHelper()
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
@@ -320,14 +303,14 @@ var _ = Describe("Deletes on a full disk", func() {
 					Expect(fr.Get(key).Len()).To(BeZero(), "key %d", key)
 				}
 			}
-			first := open(1)
+			first := openFrom(ctx, db, idx, 1, chs, keys...)
 			Expect(commitSeconds(ctx, first, keys, 1)).To(Succeed())
 			Expect(first.Close(ctx)).To(Succeed())
 			if logFull {
 				fillToCommitLimit(ctx, db)
 			}
 			// next takes over the segments of first, which the delete then empties.
-			next := open(2)
+			next := openFrom(ctx, db, idx, 2, chs, keys...)
 			Expect(db.DeleteTimeRange(ctx, keys, nil, telem.NewRangeSeconds(1, 2))).
 				To(Succeed())
 			expectEmpty()
