@@ -677,12 +677,14 @@ change:
   as stored, and the skip rule keeps it writable (§4.1). A built-in is never renamed.
   The same pass runs on channel folders in the channel chain, with a frozen copy of the
   rule, in key order, and the group chain trims the names of other folders, where a
-  blank name becomes `Folder <key>` and a taken one gets a number such as `Rigs (1)`;
-  after both tables open, in a clash of a folder and a sibling channel, the name that a
-  pass rewrote takes a suffix, and the folder does when both or neither were rewritten.
-  A folder that the Core makes by name (`Metrics`) never takes the suffix; the clashing
-  item does. Duplicates in different folders stay. Each rename writes a warning status
-  (`core/pkg/service/migrate.go:62`). _(Amended by RFC 0135 §4.2: one migration gives
+  blank name becomes `Folder` or, for colors, `Palette`, with the first eight characters
+  of the key, and a taken one gets a number such as `Rigs (1)`; after both tables open,
+  in a clash of a folder and a sibling channel, the name that a pass rewrote takes a
+  suffix, and the folder does when both or neither were rewritten. A folder that the
+  Core makes by name (`Metrics`) never takes the suffix; the clashing item does.
+  Duplicates in different folders stay. Each rename of a channel or a channel folder
+  writes a warning status (`core/pkg/service/migrate.go:62`). For another folder, the
+  upgrade reports only a new number. _(Amended by RFC 0135 §4.2: one migration gives
   each channel and folder a handle, in place of the renames of this pass. A name that
   does not fit the rule of a handle stays as the name.)_
 - **Phase 7: Text.** The name pass writes each change under a staging prefix in its own
