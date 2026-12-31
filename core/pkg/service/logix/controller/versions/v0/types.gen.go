@@ -18,18 +18,21 @@ import (
 	"regexp"
 	"uuid"
 
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("[^[:space:]]")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
-var validatePattern1 = regexp.MustCompile("^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$")
+var validatePattern1 = regexp.MustCompile("[^[:space:]]")
+
+var validatePattern2 = regexp.MustCompile("^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$")
 
 // Key uniquely identifies a Logix controller.
 type Key = uuid.UUID
@@ -52,6 +55,9 @@ type Status = status.Status[StatusDetails]
 type Controller struct {
 	// Key uniquely identifies the controller.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the controller in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack whose Driver connects to the controller.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the controller.
@@ -99,12 +105,14 @@ func (c *Controller) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (c Controller) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", c.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NonZero("rack", c.Rack)
 	v.NotEmptyString("name", c.Name)
 	if c.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(c.Name)), "Name must contain a character that is not a space")
+		v.Ternary("name", !validatePattern1.MatchString(string(c.Name)), "Name must contain a character that is not a space")
 	}
-	v.Ternary("path", !validatePattern1.MatchString(string(c.Path)), "Path must be pairs of a port and an address separated by commas, such as 1,0")
+	v.Ternary("path", !validatePattern2.MatchString(string(c.Path)), "Path must be pairs of a port and an address separated by commas, such as 1,0")
 	v.Exec(func() error { return validate.PathedError(c.Address.Validate(), "address") })
 	return v.Error()
 }

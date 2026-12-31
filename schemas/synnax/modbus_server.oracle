@@ -12,6 +12,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/net"
 import "schemas/x/patch"
 import "schemas/x/telem"
@@ -259,6 +260,16 @@ Server struct {
         @doc value "uniquely identifies the server."
         @key
     }
+    handle         handle.Handle = "" {
+        @doc value     """
+            names the server in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
     rack           rack.Key      {
         @doc value     "is the key of the rack whose Driver connects to the server."
         @patch
@@ -337,6 +348,7 @@ Server struct {
 
 Where filter Server {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

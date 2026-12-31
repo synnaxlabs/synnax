@@ -26,13 +26,8 @@ import (
 	"go.uber.org/zap"
 )
 
-const (
-	// interval is the time between two passes.
-	interval = telem.Hour
-	// deleteSize is the most channels that one delete takes, so that a delete never
-	// holds up a writer for long.
-	deleteSize = 500
-)
+// interval is the time between two passes.
+const interval = telem.Hour
 
 // Run makes a pass at once and then each hour until ctx ends, then returns nil. A pass
 // that fails logs its error, and the next one tries again.
@@ -378,7 +373,11 @@ func (s *Service) deleteAll(
 			return err
 		}
 		res.waitsFor = lo.Uniq(append(res.waitsFor, waitsFor...))
-		for _, chunk := range lo.Chunk(b.channels, deleteSize) {
+		chunks, err := s.cfg.Framer.SplitDelete(ctx, b.channels)
+		if err != nil {
+			return err
+		}
+		for _, chunk := range chunks {
 			chunk, deletes, err := s.left(ctx, res.plan, chunk, b.deletes, now)
 			if err != nil {
 				return err

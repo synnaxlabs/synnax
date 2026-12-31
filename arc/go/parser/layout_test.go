@@ -248,6 +248,19 @@ var _ = Describe("Lines", func() {
 		)).To(Equal([]string{"x*2", "y"}))
 	})
 
+	DescribeTable("Should report only a whole call as a call",
+		func(source string, want bool) {
+			expr := MustSucceed(parser.ParseExpression(source))
+			Expect(parser.IsCall(expr)).To(Equal(want))
+		},
+		Entry("a call", "f(x)", true),
+		Entry("a call of a member", "m.h()", true),
+		Entry("a call in parentheses", "(f())", false),
+		Entry("an index of a call", "f()[0]", false),
+		Entry("an operator on a call", "f() + 1", false),
+		Entry("a name", "f", false),
+	)
+
 	It("Should return the tree with the errors of the lines", func() {
 		program, diag := parser.Parse("func f() {\nti\n}")
 		Expect(*diag).To(HaveLen(1))

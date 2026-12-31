@@ -139,7 +139,7 @@ func (s *Service) AnalyzeText(
 		)
 		return func(int, int) *symbol.Symbol { return channels }, false, nil
 	}
-	root, _, err := s.checkedRoot(ctx, snap, lookups, a.Base(), unitView{})
+	scope, err := s.checkedRoot(ctx, snap, lookups, a.Base(), unitView{})
 	if err != nil {
 		return nil, false, err
 	}
@@ -147,7 +147,7 @@ func (s *Service) AnalyzeText(
 	if a.Type() == TypeModule {
 		analyze = arctext.AnalyzeModule
 	}
-	inter, diag := analyze(ctx, parsed, root)
+	inter, diag := analyze(ctx, parsed, scope.root)
 	if parseDiag != nil {
 		diag.Merge(*parseDiag)
 	}
