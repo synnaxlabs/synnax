@@ -11,10 +11,17 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, Self, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    field_validator,
+    model_validator,
+)
 
 from synnax import (
     channel as channel_,
@@ -24,6 +31,7 @@ from synnax import (
     resource,
     status as status_,
 )
+from synnax.exceptions import ValidationError
 from synnax.resource import ID
 from x import filter, handle as handle_, telem
 from x.filter import shorthand
@@ -370,7 +378,9 @@ class ReadConfig(PersistConfig):
 
     Attributes:
         sample_rate: Is the per-channel hardware sample rate, in Hertz.
-        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz.
+        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz. It
+            must be at most the sample rate. When only one of the two rates is set, the
+            default of the other one moves to fit it.
     """
 
     sample_rate: telem.Rate = Field(
@@ -383,6 +393,25 @@ class ReadConfig(PersistConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+    @model_validator(mode="after")
+    def _fit_stream_rate(self) -> Self:
+        if self.stream_rate > self.sample_rate:
+            if "stream_rate" not in self.model_fields_set:
+                self.stream_rate = self.sample_rate
+            elif "sample_rate" not in self.model_fields_set:
+                self.sample_rate = self.stream_rate
+        return self
+
+    def validate_save(self) -> None:
+        """Checks the rules that a stored value can break.
+
+        :raises ValidationError: If a field is above the field that bounds it.
+        """
+        if self.stream_rate > self.sample_rate:
+            raise ValidationError(
+                "stream_rate: must be less than or equal to the sample rate"
+            )
 
 
 Where.model_rebuild()

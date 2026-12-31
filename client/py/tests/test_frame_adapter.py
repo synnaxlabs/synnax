@@ -306,6 +306,12 @@ class TestWriteFrameAdapter:
             with pytest.raises(sy.ValidationError, match="was not provided"):
                 adapter.adapt(_frame({column: [1.0]}))
 
+    def test_refuses_channel_with_no_key(self) -> None:
+        """Should refuse samples for a channel that was not created."""
+        ch = Payload(name="new", data_type=sy.DataType.FLOAT64)
+        with pytest.raises(sy.ValidationError, match="channel 'new' has no key"):
+            _writer([1], [_stored(1)]).adapt(ch, [1.5])
+
 
 # Digits that are the name of one channel, and also read as a key.
 _NAMED = _virtual(65538, "65539")

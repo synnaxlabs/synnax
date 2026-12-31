@@ -237,7 +237,7 @@ Rule struct {
         @doc value "is the value-space position of the rule along its anchored axis."
     }
 
-    @doc value  "is a horizontal or vertical annotation line drawn over the plot."
+    @doc value  "is a horizontal or vertical line drawn over the plot."
     @go marshal
 }
 
@@ -286,7 +286,7 @@ LinePlot struct {
         """
     }
     rules    Rule[]        {
-        @doc value "holds annotation rules drawn over the plot."
+        @doc value "holds the rules drawn over the plot."
     }
     group    group.Key?    {
         @doc value     "is the group the line plot sits in, if any."

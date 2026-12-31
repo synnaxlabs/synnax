@@ -146,4 +146,6 @@ message Where {
   // Tasks the caller cannot retrieve count. A device the caller cannot retrieve matches
   // no channel.
   ResourceIdList devices = 17;
+  // global matches the channels in no project, or the channels in a project when false.
+  optional bool global = 18;
 }
