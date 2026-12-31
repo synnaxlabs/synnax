@@ -9,8 +9,10 @@
 
 import { actions, rack, resource, websocket } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid } from "@synnaxlabs/x";
 import * as z from "zod";
+
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "WebSocket server";
 
@@ -18,62 +20,18 @@ const BASE_QUERY = { includeStatus: true } as const;
 
 export type RetrieveQuery = websocket.server.RetrieveSingleParams;
 
-/**
- * The WebSocket server with the key, with its status, from the typed server table.
- * `use` suspends until it loads.
- */
-export const { use, useResult: useRetrieve } = Flux.createRetrieve<
-  RetrieveQuery,
-  websocket.server.Server
->({
-  name: RESOURCE_NAME,
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) => await client.websocket.servers.retrieve(query),
-  onChange: ({ client, query }, handler) =>
-    client.websocket.servers.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.websocket.servers.watch(query).getCached(),
-});
-
-export const { useUpdate: useRename } = Flux.createUpdate<
-  record.KeyedNamed<websocket.server.Key>
->({
-  name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    await client.websocket.servers.dispatch(
-      key,
-      websocket.server.set({ path: ["name"], value: name }),
-    );
-    return data;
-  },
-});
-
-/** The WebSocket servers that match the query, with their statuses. */
-export const { use: useMultiple } = Flux.createRetrieve<
-  websocket.server.RetrieveRequest,
-  websocket.server.Server[]
->({
-  name: "WebSocket servers",
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) =>
-    (await client.websocket.servers.watch(query).retrieve()).records,
-  onChange: ({ client, query }, handler) =>
-    client.websocket.servers.watch(query).onChange((w) => handler(w?.records)),
-  getCached: ({ client, query }) =>
-    client.websocket.servers.watch(query).getCached()?.records,
-});
-
-export type DeleteParams = websocket.server.Key | websocket.server.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data }) => {
-    await client.websocket.servers.delete(data);
-    return data;
-  },
-});
+/** The WebSocket servers, with their statuses. `use` suspends until one loads. */
+export const { use, useRetrieve, useMultiple, useRename, useDelete } =
+  Device.createQueries<
+    websocket.server.Server,
+    websocket.server.RetrieveRequest,
+    websocket.server.Action
+  >({
+    name: RESOURCE_NAME,
+    pluralName: "WebSocket servers",
+    table: (client) => client.websocket.servers,
+    set: websocket.server.set,
+  });
 
 const IDENTITY_FIELDS = [
   "rack",
@@ -111,7 +69,14 @@ export type FormValues = z.infer<typeof formSchema>;
 export const formPath = deep.path<FormValues>();
 
 const DEFAULTS = websocket.server.serverZ
-  .pick({ path: true, query: true, headers: true, maxMessageSize: true })
+  .pick({
+    transport: true,
+    path: true,
+    query: true,
+    auth: true,
+    headers: true,
+    maxMessageSize: true,
+  })
   .parse({});
 
 export const INITIAL_VALUES: FormValues = {
@@ -119,9 +84,7 @@ export const INITIAL_VALUES: FormValues = {
   key: "",
   rack: 0,
   name: "",
-  transport: { type: "tls", serverTrust: { type: "system_roots" } },
   address: { host: "" },
-  auth: { type: "none" },
 };
 
 /**

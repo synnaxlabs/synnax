@@ -507,6 +507,50 @@ class TestSeries:
         s1 = telem.Series([1, 2], data_type=telem.DataType.INT8, clock=5)
         assert telem.Series(s1, clock=7).clock == 7
 
+    def test_unit_defaults_to_none(self) -> None:
+        """Should give a series no unit unless one is set"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8)
+        assert (s.unit_key, s.unit, s.target_unit) == (0, "", None)
+
+    def test_unit_kept_by_derived_series(self) -> None:
+        """Should carry the unit into a copy, a slice, a conversion, and a payload"""
+        s1 = telem.Series(
+            [1, 2, 3],
+            data_type=telem.DataType.INT8,
+            unit_key=5,
+            unit="V",
+            target_unit="psi",
+        )
+        multi = telem.MultiSeries([s1])
+        adapter = TypeAdapter(telem.Series)
+        derived = [
+            telem.Series(s1),
+            telem.Series(multi),
+            s1[1:],
+            s1.astype(telem.DataType.FLOAT64),
+            adapter.validate_python(adapter.dump_python(s1)),
+        ]
+        assert [d.unit_key for d in derived] == [5] * len(derived)
+        # A payload holds only the key.
+        shown = [(d.unit, d.target_unit) for d in derived]
+        assert shown == [("V", "psi")] * 4 + [("", None)]
+
+    def test_unit_left_out_when_zero(self) -> None:
+        """Should leave the unit out of a payload when it is zero"""
+        adapter = TypeAdapter(telem.Series)
+        plain = telem.Series([1], data_type=telem.DataType.INT8)
+        assert "unit_key" not in adapter.dump_python(plain, mode="json")
+        united = telem.Series([1], data_type=telem.DataType.INT8, unit_key=5, unit="V")
+        dumped = adapter.dump_python(united, mode="json")
+        assert dumped["unit_key"] == 5
+        assert "unit" not in dumped
+
+    def test_unit_argument_wins(self) -> None:
+        """Should prefer an explicit unit to the source's unit"""
+        s1 = telem.Series([1, 2], data_type=telem.DataType.INT8, unit_key=5, unit="V")
+        s2 = telem.Series(s1, unit_key=7, unit="bar")
+        assert (s2.unit_key, s2.unit) == (7, "bar")
+
     def test_alignment_preserved_from_series(self) -> None:
         """Should preserve alignment when constructing from another telem.Series"""
         s1 = telem.Series(
@@ -1099,6 +1143,58 @@ class TestMultiSeries:
     def test_empty_data_type(self) -> None:
         """Should have no data type when it holds no series"""
         assert telem.MultiSeries([]).data_type is None
+
+    @staticmethod
+    def _in_unit(unit: str, target_unit: str | None = None) -> telem.Series:
+        return telem.Series(
+            [1, 2],
+            data_type=telem.DataType.FLOAT32,
+            unit=unit,
+            target_unit=target_unit,
+        )
+
+    def test_unit(self) -> None:
+        """Should return the one unit of the series"""
+        s = telem.MultiSeries([self._in_unit("psi"), self._in_unit("psi")])
+        assert s.unit == "psi"
+        assert s.to_numpy().tolist() == [1, 2, 1, 2]
+
+    def test_unit_empty(self) -> None:
+        """Should have no unit when it holds no series"""
+        assert telem.MultiSeries([]).unit == ""
+
+    def test_unit_missing(self) -> None:
+        """Should have no unit when a series has none"""
+        s = telem.MultiSeries([self._in_unit("psi"), self._in_unit("")])
+        assert s.unit == ""
+        assert len(s.to_numpy()) == 4
+
+    def test_two_units_refused_as_one_array(self) -> None:
+        """Should refuse to join the samples of two units"""
+        s = telem.MultiSeries(
+            [self._in_unit("psi"), self._in_unit(""), self._in_unit("V")]
+        )
+        message = (
+            r"cannot read samples in V and in psi as one array: read them in V, or "
+            r"read each series on its own"
+        )
+        with pytest.raises(ValueError, match=message):
+            s.to_numpy()
+        with pytest.raises(ValueError, match=message):
+            _ = s.unit
+
+    def test_target_unit_refused_as_one_array(self) -> None:
+        """Should refuse the array of one series that does not convert to the unit of
+        the read"""
+        s = telem.MultiSeries([self._in_unit("V", "psi")])
+        with pytest.raises(ValueError, match="cannot read samples in V and in psi"):
+            s.to_numpy()
+
+    def test_two_units_read_by_sample(self) -> None:
+        """Should read single samples in two units"""
+        s = telem.MultiSeries([self._in_unit("psi"), self._in_unit("V", "psi")])
+        assert s[3] == 2
+        assert list(s) == [1, 2, 1, 2]
 
     def test_construction_from_tuple(self) -> None:
         """Should accept a tuple and keep the series in order"""

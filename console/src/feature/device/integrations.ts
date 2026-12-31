@@ -41,6 +41,8 @@ export interface Network extends Device.Network, Menus {}
 
 /** Hardware that the connect picker finds, configures, and creates tasks for. */
 export interface Findable extends Device.Hardware {
+  /** Other words that find the command that connects it. */
+  aliases?: string[];
   useCreateRead: Task.UseCreate;
   /** Creates a write task, for an integration whose devices can have outputs. */
   useCreateWrite?: Task.UseCreate;
@@ -83,7 +85,15 @@ export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
 
 /** The hardware that the connect picker finds and configures. */
 export const FIND_HARDWARE: Findable[] = [
-  { ...NI.Device.HARDWARE, useCreateRead: NI.Task.useCreateAnalogRead },
-  { ...LabJack.Device.HARDWARE, useCreateRead: LabJack.Task.useCreateRead },
+  {
+    ...NI.Device.HARDWARE,
+    aliases: ["DAQ", "National Instruments"],
+    useCreateRead: NI.Task.useCreateAnalogRead,
+  },
+  {
+    ...LabJack.Device.HARDWARE,
+    aliases: ["DAQ"],
+    useCreateRead: LabJack.Task.useCreateRead,
+  },
   ETHERCAT_HARDWARE,
 ];

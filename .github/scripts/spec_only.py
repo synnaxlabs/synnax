@@ -13,8 +13,8 @@
 
 Compares the base commit with HEAD and prints true when every changed file is a unit
 test outside integration/, else false. No unit test is part of a build, so a merge
-group that changes only unit tests skips integration. An empty base or an empty diff
-prints false.
+group that changes only unit tests skips integration. A spec that integration runs does
+not count as a unit test. An empty base or an empty diff prints false.
 """
 
 import sys
@@ -23,11 +23,13 @@ from pathlib import PurePosixPath
 import git
 
 SUFFIXES = ("_test.go", "_test.cpp", ".spec.ts", ".spec.tsx")
+# The Console spec that test.integration.yaml runs against a Core with its Driver.
+INTEGRATION_SPEC = "console/src/feature/project/sample.desktop.browser.spec.ts"
 
 
 def is_spec(path: str) -> bool:
-    """Returns True if path is a unit test outside integration/."""
-    if path.startswith("integration/"):
+    """Returns True if path is a unit test that integration does not run."""
+    if path.startswith("integration/") or path == INTEGRATION_SPEC:
         return False
     name = PurePosixPath(path).name
     return name.endswith(SUFFIXES) or (

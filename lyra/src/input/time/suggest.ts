@@ -18,6 +18,7 @@ import {
 import { parseAmount } from "@/input/time/amounts";
 import {
   type Anchors,
+  isHeld,
   parseTimeSpan,
   parseTimeStamp,
   type Reading,
@@ -70,13 +71,13 @@ const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
   return new TimeStamp(moved).add(new TimeSpan(value.valueOf() % 1000000n));
 };
 
-/** Keeps the first reading of each distinct value, up to the cap. */
-const distinct = <S extends { value: { valueOf(): bigint } }>(items: S[]): S[] => {
+/** Keeps the first reading of each distinct value a timestamp holds, up to the cap. */
+const distinct = (items: Suggestion<TimeStamp>[]): Suggestion<TimeStamp>[] => {
   const seen = new Set<bigint>();
-  const out: S[] = [];
+  const out: Suggestion<TimeStamp>[] = [];
   for (const item of items) {
     const ns = item.value.valueOf();
-    if (seen.has(ns)) continue;
+    if (seen.has(ns) || !isHeld(item.value)) continue;
     seen.add(ns);
     out.push(item);
     if (out.length === MAX_SUGGESTIONS) break;
@@ -236,8 +237,10 @@ const INSTANT_LENGTH = TimeSpan.HOUR;
  * Reads the text as one time range. It reads a start and a length (`2h ago for 1h`),
  * a start until now (`since 8am`), two ends (`3h ago to 1h ago`, `13:00 to 14:00
  * yesterday`), and phrases (`yesterday from 1pm to 2pm`, `nov 17 9am-10am`). A day,
- * week, or month covers all of it. A time of day alone is the last one before now. An
- * instant alone (`1h ago`) starts an hour that ends at now at the latest.
+ * week, or month covers all of it. A time of day alone, a day of the week (`monday`),
+ * and a date with no year (`dec 30`, `june`, `q4`, `christmas`) are the last one that
+ * started before now. A day of the week with a date (`friday aug 21`) can be to come.
+ * An instant alone (`1h ago`) starts an hour that ends at now at the latest.
  * @returns the range, or null when the whole text is not one range of positive length.
  */
 export const suggestTimeRange = (
@@ -245,7 +248,7 @@ export const suggestTimeRange = (
   crudeNow: CrudeTimeStamp,
 ): TimeRange | null => {
   const now = Text.toLocal(crudeNow);
-  const phrase = parsePhrase(text, now, { pastTimes: true });
+  const phrase = parsePhrase(text, now, { past: true });
   if (phrase == null) return null;
   const { start } = phrase;
   let { end } = phrase;
@@ -253,5 +256,6 @@ export const suggestTimeRange = (
     end = start.add(INSTANT_LENGTH);
     if (end.after(now)) end = now;
   }
+  if (!isHeld(start) || !isHeld(end)) return null;
   return end.after(start) ? new TimeRange(start, end) : null;
 };

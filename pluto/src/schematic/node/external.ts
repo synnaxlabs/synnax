@@ -46,6 +46,7 @@ export {
   measurementsOf,
 } from "@/schematic/node/symbol/measurements";
 export * from "@/schematic/node/Thumbnail";
+export * from "@/schematic/node/useCommandChannels";
 export * from "@/schematic/node/valves";
 export { Coil } from "@/schematic/node/vessels/coil";
 export { Junction, JUNCTION_SIZE } from "@/schematic/node/vessels/Junction";

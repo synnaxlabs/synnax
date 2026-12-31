@@ -127,3 +127,40 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "flow_series_test",
+    srcs = ["flow_series_test.cpp"],
+    data = ["//arc/testdata:flow_series"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        "//arc/cpp/runtime/testutil:compile",
+        "//arc/cpp/runtime/testutil:harness",
+        "//client/cpp/testutil",
+        "//x/cpp/telem",
+        "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "host_functions_test",
+    srcs = ["host_functions_test.cpp"],
+    data = ["//arc/testdata:host_functions"],
+    deps = [
+        "//arc/cpp/runtime/errors",
+        "//arc/cpp/stl/channels",
+        "//arc/cpp/stl/error",
+        "//arc/cpp/stl/math",
+        "//arc/cpp/stl/series",
+        "//arc/cpp/stl/stateful",
+        "//arc/cpp/stl/strings",
+        "//arc/cpp/stl/time",
+        "//vendor/wasmtime",
+        "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
+    ],
+)

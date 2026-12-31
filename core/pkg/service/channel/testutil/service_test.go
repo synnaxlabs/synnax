@@ -79,3 +79,24 @@ var _ = Describe("Create", func() {
 		Expect(res.Name).To(Equal(ch.Name))
 	})
 })
+
+var _ = Describe("CreateFolder", func() {
+	It("Should create and return a top-level channel folder", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := OpenGroups(ctx, node.DB)
+		name := UniqueChannelName()
+		g := CreateFolder(ctx, node.DB, svc, name)
+		Expect(g.Key).ToNot(BeZero())
+		Expect(g.Name).To(Equal(name))
+		Expect(g.Scope).To(Equal(resource.TypeChannel))
+		Expect(g.Parent).To(BeNil())
+		var res group.Group
+		Expect(svc.NewRetrieve().
+			Where(group.MatchKeys(g.Key)).
+			Entry(&res).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(res.Name).To(Equal(name))
+		Expect(res.Scope).To(Equal(resource.TypeChannel))
+		Expect(res.Parent).To(BeNil())
+	})
+})

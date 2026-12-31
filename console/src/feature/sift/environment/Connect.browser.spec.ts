@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -15,7 +15,6 @@ import { describe, expect, it } from "vitest";
 import { Sift } from "@/feature/sift";
 import { createAPIKey, createEnvironment } from "@/feature/sift/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { selectFromDropdown } from "@/platform/task/testutil";
@@ -162,7 +161,7 @@ describe("Sift.Environment.useConnectModal", () => {
       },
     );
     await screen.findByDisplayValue(env.name);
-    await selectFromDropdown("TLS", "Plaintext");
+    fireEvent.click(screen.getByRole("button", { name: "None" }));
     pressSubmit();
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
@@ -185,7 +184,7 @@ describe("Sift.Environment.useConnectModal", () => {
       },
     );
     await screen.findByDisplayValue(env.name);
-    await selectFromDropdown("System roots", "No validation");
+    await selectFromDropdown("System roots", "Any server");
     pressSubmit();
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({

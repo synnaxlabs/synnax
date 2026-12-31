@@ -138,7 +138,7 @@ export const TOOLBAR: Nav.Toolbar = {
   key: "task",
   icon: <Icon.Task />,
   content: <Content />,
-  keys: ["T"],
+  keys: ["Alt+T"],
   tooltip: "Tasks",
   name: "tasks",
   initialSize: 300,

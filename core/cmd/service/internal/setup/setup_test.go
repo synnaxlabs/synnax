@@ -352,13 +352,13 @@ var _ = Describe("Finish", func() {
 		ctx SpecContext,
 	) {
 		serve(ctx, httptest.NewServer(router), "")
-		Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
+		Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
 		Expect(file).ToNot(BeAnExistingFile())
 		var sessions []auth.Session
 		Expect(core.Auth.NewRetrieve().Entries(&sessions).
 			Exec(ctx, db)).To(Succeed())
 		Expect(sessions).To(BeEmpty())
-		Expect(logIn(ctx, "mine")).To(Succeed())
+		Expect(logIn(ctx, "my-long-password")).To(Succeed())
 		Expect(logIn(ctx, made)).To(MatchError(auth.ErrInvalidCredentials))
 	}, SpecTimeout(time.Minute))
 
@@ -476,8 +476,8 @@ var _ = Describe("Finish", func() {
 				"another program with its port",
 			func(ctx SpecContext, ip func() string) {
 				asked := listen(ctx, ip())
-				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
-				Expect(logIn(ctx, "mine")).To(Succeed())
+				Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
+				Expect(logIn(ctx, "my-long-password")).To(Succeed())
 				Expect(asked.Load()).To(BeFalse())
 			},
 			Entry("on a network", network, SpecTimeout(time.Minute)),
@@ -488,8 +488,8 @@ var _ = Describe("Finish", func() {
 		DescribeTable("Should set the password on the loopback interface",
 			func(ctx SpecContext, host string) {
 				serve(ctx, httptest.NewServer(router), host)
-				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
-				Expect(logIn(ctx, "mine")).To(Succeed())
+				Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
+				Expect(logIn(ctx, "my-long-password")).To(Succeed())
 			},
 			Entry("for the name localhost", "localhost", SpecTimeout(time.Minute)),
 			Entry("for its address", "127.0.0.1", SpecTimeout(time.Minute)),
@@ -532,8 +532,8 @@ var _ = Describe("Finish", func() {
 				}), nil
 			}
 			serve(ctx, server, "127.0.0.1")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
-			Expect(logIn(ctx, "mine")).To(Succeed())
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
+			Expect(logIn(ctx, "my-long-password")).To(Succeed())
 		}, SpecTimeout(time.Minute))
 
 		It("Should send nothing to a server with a certificate from another CA", func(
@@ -546,7 +546,7 @@ var _ = Describe("Finish", func() {
 			)
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
 			serve(ctx, server, "127.0.0.1")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(MatchError(And(
 				ContainSubstring("so it got no password"),
 				ContainSubstring(start.RootPasswordFilename),
 			)))
@@ -576,11 +576,12 @@ var _ = Describe("Finish", func() {
 				cfg.TrustAnchorsPEM = MustSucceed(cert.NewLoader(fc.LoaderConfig)).
 					TrustAnchorsPEM
 				serve(ctx, server, "127.0.0.1")
-				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
-					ContainSubstring("so it got no password"),
-					ContainSubstring("Check the date and time of this computer"),
-					ContainSubstring("tls#replace-the-ca"),
-				)))
+				Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).
+					To(MatchError(And(
+						ContainSubstring("so it got no password"),
+						ContainSubstring("Check the date and time of this computer"),
+						ContainSubstring("tls#replace-the-ca"),
+					)))
 				Expect(file).To(BeAnExistingFile())
 			},
 			Entry(
@@ -600,7 +601,7 @@ var _ = Describe("Finish", func() {
 		) {
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return nil, nil }
 			serve(ctx, server, "127.0.0.1")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(MatchError(
 				ContainSubstring(
 					"the certificate folder of the Core holds no certificate",
 				),
@@ -637,7 +638,7 @@ var _ = Describe("Finish", func() {
 			Eventually(installation.ReadState).WithContext(ctx).
 				WithArguments(cfg.StateDir).
 				Should(HaveField("Phase", installation.PhaseRunning))
-			Expect(setup.Finish(finishing, cfg, ask("mine"))).
+			Expect(setup.Finish(finishing, cfg, ask("my-long-password"))).
 				To(MatchError(context.Canceled))
 			var hello []byte
 			Eventually(ctx, got).Should(Receive(&hello))
@@ -645,7 +646,7 @@ var _ = Describe("Finish", func() {
 			Expect(hello[0]).To(Equal(byte(22)))
 			Expect(string(hello)).ToNot(Or(
 				ContainSubstring(made),
-				ContainSubstring("mine"),
+				ContainSubstring("my-long-password"),
 				ContainSubstring(username),
 				ContainSubstring("HTTP"),
 			))
@@ -662,7 +663,7 @@ var _ = Describe("Finish", func() {
 			other.URL,
 			http.StatusTemporaryRedirect,
 		)), "")
-		Expect(setup.Finish(ctx, cfg, ask("mine"))).
+		Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).
 			To(MatchError(ContainSubstring("the Core answered with status 307")))
 		Expect(reached.Load()).To(BeFalse())
 	}, SpecTimeout(time.Minute))
@@ -680,20 +681,22 @@ var _ = Describe("Finish", func() {
 			ctx SpecContext,
 		) {
 			serve(ctx, httptest.NewServer(router), "")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
 			Expect(os.WriteFile(file, []byte(made), 0o600)).To(Succeed())
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
 			Expect(file).ToNot(BeAnExistingFile())
-			Expect(logIn(ctx, "mine")).To(Succeed())
+			Expect(logIn(ctx, "my-long-password")).To(Succeed())
 		}, SpecTimeout(time.Minute))
 
 		It("Should keep the password that someone else set", func(ctx SpecContext) {
 			serve(ctx, httptest.NewServer(router), "")
-			Expect(setup.Finish(ctx, cfg, ask("theirs"))).To(Succeed())
+			Expect(setup.Finish(ctx, cfg, ask("their-long-password"))).To(Succeed())
 			Expect(os.WriteFile(file, []byte(made), 0o600)).To(Succeed())
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(done))
-			Expect(logIn(ctx, "theirs")).To(Succeed())
-			Expect(logIn(ctx, "mine")).To(MatchError(auth.ErrInvalidCredentials))
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(MatchError(done))
+			Expect(logIn(ctx, "their-long-password")).To(Succeed())
+			Expect(
+				logIn(ctx, "my-long-password"),
+			).To(MatchError(auth.ErrInvalidCredentials))
 		}, SpecTimeout(time.Minute))
 
 		It("Should say so when someone else finishes after it logged in", func(
@@ -707,13 +710,17 @@ var _ = Describe("Finish", func() {
 				defer GinkgoRecover()
 				if r.URL.Path == "/api/v1/auth/password/set" &&
 					theirs.CompareAndSwap(false, true) {
-					Expect(setup.Finish(ctx, cfg, ask("theirs"))).To(Succeed())
+					Expect(
+						setup.Finish(ctx, cfg, ask("their-long-password")),
+					).To(Succeed())
 				}
 				router.ServeHTTP(w, r)
 			})), "")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(done))
-			Expect(logIn(ctx, "theirs")).To(Succeed())
-			Expect(logIn(ctx, "mine")).To(MatchError(auth.ErrInvalidCredentials))
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(MatchError(done))
+			Expect(logIn(ctx, "their-long-password")).To(Succeed())
+			Expect(
+				logIn(ctx, "my-long-password"),
+			).To(MatchError(auth.ErrInvalidCredentials))
 			Expect(file).ToNot(BeAnExistingFile())
 		}, SpecTimeout(time.Minute))
 
@@ -726,7 +733,10 @@ var _ = Describe("Finish", func() {
 				waiting sync.WaitGroup
 			)
 			waiting.Add(2)
-			for _, password := range []string{"first", "second"} {
+			for _, password := range []string{
+				"first-long-password",
+				"second-long-password",
+			} {
 				go func() {
 					defer GinkgoRecover()
 					errs <- setup.Finish(ctx, cfg, func() (string, error) {
@@ -740,7 +750,8 @@ var _ = Describe("Finish", func() {
 			Eventually(errs).Should(Receive(&a))
 			Eventually(errs).Should(Receive(&b))
 			Expect([]error{a, b}).To(ConsistOf(BeNil(), MatchError(done)))
-			first, second := logIn(ctx, "first"), logIn(ctx, "second")
+			first := logIn(ctx, "first-long-password")
+			second := logIn(ctx, "second-long-password")
 			Expect([]error{first, second}).To(ConsistOf(
 				BeNil(),
 				MatchError(auth.ErrInvalidCredentials),
@@ -761,8 +772,14 @@ var _ = Describe("Finish", func() {
 			Expect(logIn(ctx, made)).To(Succeed())
 		},
 		Entry("an empty password, by the Core",
-			func() string { return "" }, "password: required",
+			func() string { return "" }, "password: must be at least 15 characters",
 			SpecTimeout(time.Minute)),
+		Entry(
+			"a short password, by the Core",
+			func() string { return "short" },
+			"password: must be at least 15 characters",
+			SpecTimeout(time.Minute),
+		),
 		Entry("the password that the Core made",
 			func() string { return made }, "Choose a password that is not the one",
 			SpecTimeout(time.Minute)),
@@ -800,7 +817,7 @@ var _ = Describe("Finish", func() {
 			server := httptest.NewServer(router)
 			serve(ctx, server, "")
 			server.Close()
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).
 				To(MatchError(ContainSubstring("failed to reach the Core")))
 		}, SpecTimeout(time.Minute))
 	})

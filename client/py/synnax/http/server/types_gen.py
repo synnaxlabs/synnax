@@ -14,12 +14,10 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
-    channel as channel_,
     group as group_,
-    icd,
     project as project_,
     rack as rack_,
     status as status_,
@@ -27,7 +25,7 @@ from synnax import (
 )
 from synnax.http import auth as auth_
 from synnax.resource import ID
-from x import filter, http, net, payload, telem, validate
+from x import filter, http, net, payload, telem
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -46,34 +44,6 @@ class BaseResponse(BaseModel):
     """
 
     pointer: payload.Pointer
-
-
-class Request(BaseModel):
-    """Identifies the request that a write task sends.
-
-    Attributes:
-        method: Is the method of the request.
-        path: Is the path appended to the base URL. Empty requests the base URL.
-        query: Are the query parameters of the request, in sorted order.
-    """
-
-    method: http.Method = "POST"
-    path: http.Path = ""
-    query: list[http.QueryParam] = Field(default_factory=list)
-
-
-class ReadRequest(BaseModel):
-    """Identifies the request that a read task polls.
-
-    Attributes:
-        method: Is the method of the request.
-        path: Is the path appended to the base URL. Empty requests the base URL.
-        query: Are the query parameters of the request, in sorted order.
-    """
-
-    method: http.Method = "GET"
-    path: http.Path = ""
-    query: list[http.QueryParam] = Field(default_factory=list)
 
 
 class Order(BaseModel):
@@ -199,39 +169,6 @@ Response = Annotated[
     Field(discriminator="expected_value_type"),
 ]
 
-
-class Write(BaseModel):
-    """Binds a request to the channel whose commands send it.
-
-    Attributes:
-        key: Uniquely identifies the binding within the server.
-        request: Is the request that commands send.
-        channel: Is the channel whose commands send the request.
-        field: Is the ICD field whose values the commands of the channel set, if any.
-    """
-
-    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
-    request: Request
-    channel: channel_.Key = Field(gt=0, le=4294967295)
-    field: icd.FieldKey | None = None
-
-
-class Read(BaseModel):
-    """Binds a value in the responses of a request to a channel.
-
-    Attributes:
-        key: Uniquely identifies the binding within the server.
-        request: Is the request whose responses hold the value.
-        pointer: Is the JSON Pointer to the value in the response body.
-        channel: Is the channel that holds the samples of the value.
-    """
-
-    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
-    request: ReadRequest
-    pointer: payload.Pointer = ""
-    channel: channel_.Key = Field(gt=0, le=4294967295)
-
-
 Status: TypeAlias = status_.Status[StatusDetails]
 
 
@@ -294,8 +231,6 @@ class Server(BaseModel):
             server.
         auth: Holds the credentials that the Driver sends with each request.
         health_check: Is the request that the Driver checks the server with.
-        reads: Bind the values that read tasks poll to channels.
-        writes: Bind the requests that write tasks send to channels.
         status: Is the current connection status of the server.
         group: Is the group the server sits in, if any.
         project: Is the project that holds the server. Absent when the server is global.
@@ -315,16 +250,6 @@ class Server(BaseModel):
     max_concurrent_requests: int = Field(default=6, ge=1, le=64)
     auth: auth_.Auth = Field(default_factory=lambda: auth_.NoneAuth(type="none"))
     health_check: HealthCheck = Field(default_factory=lambda: HealthCheck())
-    reads: Annotated[
-        list[Read],
-        AfterValidator(validate.unique("channel")),
-        AfterValidator(validate.unique("key")),
-    ] = Field(default_factory=list)
-    writes: Annotated[
-        list[Write],
-        AfterValidator(validate.unique("channel")),
-        AfterValidator(validate.unique("key")),
-    ] = Field(default_factory=list)
     status: Status | None = None
     group: group_.Key | None = None
     project: project_.Key | None = None

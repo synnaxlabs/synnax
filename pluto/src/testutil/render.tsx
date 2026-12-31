@@ -120,7 +120,7 @@ export const renderHookSuspended = async <Result, Props>(
 };
 
 /** The hooks of a record that {@link expectRename} renames. */
-export interface Renamable<K> {
+export interface Renameable<K> {
   use: (params: { key: K }) => { name: string } | null | undefined;
   useRename: () => {
     updateAsync: (params: { key: K; name: string }) => Promise<unknown>;
@@ -132,7 +132,7 @@ export interface Renamable<K> {
  * until the record that use reads holds the new name.
  */
 export const expectRename = async <K,>(
-  { use, useRename }: Renamable<K>,
+  { use, useRename }: Renameable<K>,
   wrapper: FC<PropsWithChildren>,
   key: K,
   from: string,
@@ -186,7 +186,7 @@ export const renderSuspendable = async (
  * the record at once, without suspending.
  */
 export const expectCachedRender = async <K,>(
-  use: Renamable<K>["use"],
+  use: Renameable<K>["use"],
   wrapper: FC<PropsWithChildren>,
   key: K,
   name: string,

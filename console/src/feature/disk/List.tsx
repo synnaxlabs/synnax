@@ -10,10 +10,12 @@
 import "@/feature/disk/List.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { Caret } from "@synnaxlabs/lyra/caret";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Tree } from "@synnaxlabs/lyra/tree";
 import { math } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import {
@@ -23,8 +25,8 @@ import {
   useState,
 } from "react";
 
-import { type Disk, type Item, OTHER_COLOR, type Top } from "@/feature/disk/data";
-import { colored, indented, type LightProps, OTHER } from "@/feature/disk/marks";
+import { DELETED, type Disk, type Item, type Top } from "@/feature/disk/data";
+import { colored, indented, type LightProps } from "@/feature/disk/marks";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Framer } from "@/platform/framer";
@@ -49,9 +51,9 @@ export interface ListProps extends LightProps {
   tree: Retention.Tree;
 }
 
-/** Lists what fills the disk, the largest first, with when its data is deleted. */
+/** Lists what holds the saved data, the largest first, with when it is deleted. */
 export const List = ({ disk, tree, lit, onLight }: ListProps): ReactElement => {
-  const { tops, total, deleted, space } = disk;
+  const { tops, total, deleted } = disk;
   const most = Math.max(...tops.map(({ size }) => size));
   const menuProps = Menu.useContextMenu();
   const menu = ({ keys: [key] }: Menu.ContextMenuMenuProps): ReactElement | null => {
@@ -71,7 +73,12 @@ export const List = ({ disk, tree, lit, onLight }: ListProps): ReactElement => {
   return (
     <>
       <Menu.ContextMenu menu={menu} {...menuProps} />
-      <div role="treegrid" aria-label="Folders by size" onContextMenu={menuProps.open}>
+      <div
+        role="treegrid"
+        aria-label="Folders by size"
+        className={Tree.RULED_CLASS}
+        onContextMenu={menuProps.open}
+      >
         <Line head>
           <Text.Text role="columnheader" level="small" color={9}>
             Name
@@ -110,13 +117,10 @@ export const List = ({ disk, tree, lit, onLight }: ListProps): ReactElement => {
           />
         ))}
         {deleted > 0 && (
-          <Extra name="Deleted data, space not free yet" size={deleted} />
-        )}
-        {space != null && (
-          <Extra
-            name="Other files on this disk"
-            size={space.other}
-            onLight={(on) => onLight(on ? OTHER : undefined)}
+          <Deleted
+            size={deleted}
+            lit={lit === DELETED.key}
+            onLight={(on) => onLight(on ? DELETED.key : undefined)}
           />
         )}
       </div>
@@ -163,6 +167,7 @@ const Line = ({
     onPointerLeave={() => onLight?.(false)}
   >
     {children}
+    <Tree.Rules depth={level - 1} />
   </div>
 );
 
@@ -204,7 +209,7 @@ const Branch = ({ item, depth, ...rest }: BranchProps): ReactElement => {
             onClick={opens ? () => setOpen(!open) : undefined}
           >
             <span className={CSS.BE(B, "caret")}>
-              {opens && (open ? <Icon.Caret.Down /> : <Icon.Caret.Right />)}
+              {opens && <Caret.Disclosure open={open} />}
             </span>
             {depth === 0 && <i className={CSS.BE(B, "swatch")} />}
             <Text.Text overflow="fade">{name}</Text.Text>
@@ -253,15 +258,13 @@ const Branch = ({ item, depth, ...rest }: BranchProps): ReactElement => {
   );
 };
 
-interface ExtraProps {
-  name: string;
+interface DeletedProps extends Pick<LineProps, "lit" | "onLight"> {
   size: number;
-  onLight?: (on: boolean) => void;
 }
 
-/** A line for what uses the disk and is in no folder. */
-const Extra = ({ name, size, onLight }: ExtraProps): ReactElement => (
-  <Line style={colored(OTHER_COLOR)} onLight={onLight}>
+/** The line of the deleted samples, which are in no folder. */
+const Deleted = ({ size, ...rest }: DeletedProps): ReactElement => (
+  <Line style={colored(DELETED.color)} {...rest}>
     <Flex.Box
       x
       align="center"
@@ -272,7 +275,7 @@ const Extra = ({ name, size, onLight }: ExtraProps): ReactElement => (
       <span className={CSS.BE(B, "caret")} />
       <i className={CSS.BE(B, "swatch")} />
       <Text.Text color={9} overflow="fade">
-        {name}
+        {DELETED.name}
       </Text.Text>
     </Flex.Box>
     <Text.Text role="gridcell" color={9} className={CSS.BE(B, "size")}>

@@ -74,7 +74,6 @@ const (
 	TypeNIChassis      Type = versions.TypeNIChassis
 	TypeNIDevice       Type = versions.TypeNIDevice
 	TypeOPCUAServer    Type = versions.TypeOPCUAServer
-	TypeArcDirectory   Type = versions.TypeArcDirectory
 	// TypeSecret identifies a secret.
 	TypeSecret Type = versions.TypeSecret
 	// TypeCertificate identifies a certificate.
@@ -117,6 +116,10 @@ const (
 	TypeGitRemote Type = versions.TypeGitRemote
 	// TypeRetentionRule identifies a retention rule.
 	TypeRetentionRule Type = versions.TypeRetentionRule
+	// TypeTextStyle identifies a text style.
+	TypeTextStyle Type = versions.TypeTextStyle
+	// TypeArcFolder identifies a folder of Arcs.
+	TypeArcFolder Type = versions.TypeArcFolder
 )
 
 // ID is a unique identifier for a Resource. An example:

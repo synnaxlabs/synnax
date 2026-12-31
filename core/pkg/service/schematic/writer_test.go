@@ -267,19 +267,19 @@ var _ = Describe("Writer", func() {
 				"a node and an edge",
 				[]string{"a", "b"},
 				[]string{"b"},
-				"edges.0.key: b is the key of another element of the schematic",
+				"the key \"b\" of edges.0 is the key of another element",
 			),
 			Entry(
 				"two nodes",
 				[]string{"a", "b", "a"},
 				nil,
-				"nodes.2.key: a is the key of another element of the schematic",
+				"the key \"a\" of nodes.2 is the key of another element",
 			),
 			Entry(
 				"two edges",
 				[]string{"a", "b"},
 				[]string{"e1", "e2", "e1"},
-				"edges.2.key: e1 is the key of another element of the schematic",
+				"the key \"e1\" of edges.2 is the key of another element",
 			),
 		)
 
@@ -519,10 +519,12 @@ var _ = Describe("Writer", func() {
 				Entry(
 					"sets a value that fails the config's schema",
 					schematic.NewSetAction(schematic.SetPayload{
-						Path:  []string{"nodes", "v0", "config", "level"},
-						Value: "h9",
+						Path: []string{"nodes", "v0", "config", "text_style"},
+						Value: map[string]any{
+							"type": "fixed", "size": 7, "weight": 400,
+						},
 					}),
-					"nodes.0.config.level: invalid level: h9",
+					"nodes.0.config.text_style.size: must be greater than or equal to 8",
 				),
 			)
 		})
@@ -580,7 +582,7 @@ var _ = Describe("Writer", func() {
 					schematic.NewSetNodeAction(schematic.SetNodePayload{
 						Node: schematic.Node{Key: "e1", Config: groupCfg()},
 					}),
-					"edges.0.key: e1 is the key of another element of the schematic",
+					"the key \"e1\" of edges.0 is the key of another element",
 				),
 				Entry(
 					"in an edge added with the key of a node",
@@ -592,7 +594,7 @@ var _ = Describe("Writer", func() {
 							Config: electricCfg(),
 						},
 					}),
-					"edges.1.key: a is the key of another element of the schematic",
+					"the key \"a\" of edges.1 is the key of another element",
 				),
 			)
 

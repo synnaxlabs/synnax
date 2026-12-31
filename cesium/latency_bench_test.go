@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"os"
 	"slices"
 	"strconv"
@@ -42,6 +43,11 @@ const (
 // atRate returns the option of a background read rate, the default one for zero.
 func atRate(rate telem.Size) cesium.Option {
 	return cesium.WithGCConfig(rewrite.GCConfig{Rate: rate})
+}
+
+// noRoom leaves no space for encodings, so the background work only frees space.
+func noRoom() cesium.Option {
+	return cesium.WithRewriteRoom(func() telem.Size { return 0 })
 }
 
 // sealAfter writes one sample past the span bound of the segments of keys that end at
@@ -134,9 +140,9 @@ func openCompactBench(b *testing.B, opts ...cesium.Option) *compactBench {
 }
 
 // prepare stores a sealed segment of size bytes of int64 samples at stretch i, and
-// returns the middle half of its stamps and its whole stretch. It waits until the
-// compactor stores the clock as progressions, so that a rewrite of the data is the only
-// one in progress, and watches the file of the data.
+// returns the middle half of its stamps and its whole stretch. It watches the file of
+// the data. Open the database with noRoom, so that a rewrite of the data is the only
+// one in progress.
 func (c *compactBench) prepare(i, size int) (middle, whole telem.TimeRange) {
 	c.b.Helper()
 	n := size / 8
@@ -150,10 +156,6 @@ func (c *compactBench) prepare(i, size int) (middle, whole telem.TimeRange) {
 		benchStamps(1, last, 0),
 		telem.MakeSeries(telem.Int64T, 1),
 	)
-	waitUntil(c.b, "encoding of the clock", func() (bool, error) {
-		_, held := largest(c.b, c.fs, benchKeys[0])
-		return held < int64(size), nil
-	})
 	name, _ := largest(c.b, c.fs, benchKeys[1])
 	c.fs.watch(name)
 	return stamps[n/4].Range(stamps[3*n/4]), stamps[0].Range(last + 1)
@@ -173,7 +175,7 @@ func (c *compactBench) delete(keys []cesium.ChannelKey, tr telem.TimeRange) {
 func BenchmarkCompact(b *testing.B) {
 	for _, size := range []int{1 << 20, 64 << 20} {
 		b.Run(fmt.Sprintf("size=%dMiB", size>>20), func(b *testing.B) {
-			c := openCompactBench(b, atRate(fastRate))
+			c := openCompactBench(b, atRate(fastRate), noRoom())
 			b.SetBytes(int64(size / 2))
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -226,10 +228,11 @@ func BenchmarkEncode(b *testing.B) {
 
 // BenchmarkWriteLatency measures each auto-commit Write of a live writer on disk, once
 // a millisecond, beside background work: none; the roll of a file about every 50
-// writes; the encoding of a clock of 64 MiB at the default rate; the delete of the
-// middle half of a 64 MiB segment; or that delete and the rewrite that follows it, at a
-// rate. A window of an iteration lasts a second, or as long as its work. It reports the
-// p50, p99, and max of the times of the Writes in the windows, and their count.
+// writes; the encoding of a clock of 64 MiB at the default rate; the packing of a
+// sensor of 64 MiB, at a rate; the delete of the middle half of a 64 MiB segment; or
+// that delete and the rewrite that follows it, at a rate. A window of an iteration
+// lasts a second, or as long as its work. It reports the p50, p99, and max of the times
+// of the Writes in the windows, and their count.
 func BenchmarkWriteLatency(b *testing.B) {
 	for _, shape := range []struct {
 		name              string
@@ -240,30 +243,34 @@ func BenchmarkWriteLatency(b *testing.B) {
 	} {
 		for _, c := range []struct {
 			beside string
-			opt    cesium.Option
 			window latencyWindow
+			opts   []cesium.Option
 		}{
-			{"none", atRate(0), idleWindow},
-			{
-				"roll",
+			{"none", idleWindow, nil},
+			{"roll", idleWindow, []cesium.Option{
 				cesium.WithFileSizeCap(telem.Size(50 * 8 * shape.samples)),
-				idleWindow,
-			},
-			{"encode", atRate(0), encodeWindow},
-			{
-				// No dead share is above 1, so no segment is due for a rewrite.
-				"delete",
-				cesium.WithGCConfig(rewrite.GCConfig{Threshold: 1}),
-				deleteWindow,
-			},
-			{"rewrite-16MiB", atRate(16 << 20), rewriteWindow},
-			{"rewrite-64MiB", atRate(64 << 20), rewriteWindow},
-			{"rewrite-256MiB", atRate(256 << 20), rewriteWindow},
+			}},
+			{"encode", encodeWindow, nil},
+			{"pack-16MiB", packWindow, []cesium.Option{atRate(16 << 20)}},
+			{"pack-64MiB", packWindow, []cesium.Option{atRate(64 << 20)}},
+			// No dead share is above 1, so no segment is due for a rewrite.
+			{"delete", deleteWindow, []cesium.Option{
+				cesium.WithGCConfig(rewrite.GCConfig{Threshold: 1}), noRoom(),
+			}},
+			{"rewrite-16MiB", rewriteWindow, []cesium.Option{
+				atRate(16 << 20), noRoom(),
+			}},
+			{"rewrite-64MiB", rewriteWindow, []cesium.Option{
+				atRate(64 << 20), noRoom(),
+			}},
+			{"rewrite-256MiB", rewriteWindow, []cesium.Option{
+				atRate(256 << 20), noRoom(),
+			}},
 		} {
 			b.Run(fmt.Sprintf("shape=%s/beside=%s", shape.name, c.beside), func(
 				b *testing.B,
 			) {
-				bench := openCompactBench(b, c.opt)
+				bench := openCompactBench(b, c.opts...)
 				l := openLive(b, bench.db, shape.channels, shape.samples)
 				took := make([]time.Duration, 0, 1_000*b.N)
 				b.ResetTimer()
@@ -313,6 +320,32 @@ func encodeWindow(c *compactBench, i int) (work, after func()) {
 		time.Sleep(8 * time.Second)
 		awaitEncoded(c.b, c.fs, clock...)
 	}, func() {}
+}
+
+func packWindow(c *compactBench, i int) (work, after func()) {
+	c.b.Helper()
+	const n = 1 << 18
+	r := rand.New(rand.NewPCG(3, 4))
+	samples := packedSamples(n, func(i int) float32 { return sensorSample(r, i) })
+	cfg := benchConfig(benchKeys, telem.Float32T)
+	cfg.Start = telem.TimeStamp(i+1) * 2 * sealGap
+	w := openBenchWriter(c.b, c.db, cfg)
+	next := cfg.Start
+	for range 64 {
+		stamps := benchStamps(n, next, telem.MillisecondTS)
+		writeAndCommit(c.b, w, benchFrame(benchKeys, stamps, samples))
+		next = stamps[n-1] + telem.MillisecondTS
+	}
+	closeWriters(c.b, w)
+	_, raw := largest(c.b, c.fs, benchKeys[1])
+	return func() {
+			sealAfter(c.b, c.db, benchKeys, next)
+			for held := raw; held > raw*4/5; _, held = largest(c.b, c.fs, benchKeys[1]) {
+				time.Sleep(20 * time.Millisecond)
+			}
+		}, func() {
+			c.delete(benchKeys, cfg.Start.Range(next+sealGap+1))
+		}
 }
 
 func rewriteWindow(c *compactBench, i int) (work, after func()) {

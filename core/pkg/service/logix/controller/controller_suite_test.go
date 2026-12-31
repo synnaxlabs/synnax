@@ -18,12 +18,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/net"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -65,34 +62,4 @@ func newController(r rack.Key) controller.Controller {
 		Address: net.Address{Host: "boiler"},
 		Path:    "1,0",
 	}
-}
-
-// read binds tag to channel.
-func read(tag string, ch channel.Key) controller.Read {
-	return controller.Read{Key: ch.String(), Tag: tag, Channel: ch}
-}
-
-// write binds tag to channel.
-func write(tag string, ch channel.Key) controller.Write {
-	return controller.Write{Key: ch.String(), Tag: tag, Channel: ch}
-}
-
-// createChannels creates count virtual float64 channels in tx and returns their keys.
-func createChannels(
-	ctx context.Context,
-	svc *channel.Service,
-	tx gorp.Tx,
-	count int,
-) channel.Keys {
-	GinkgoHelper()
-	channels := make([]channel.Channel, count)
-	for i := range channels {
-		channels[i] = channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.Float64T,
-			Virtual:  true,
-		}
-	}
-	Expect(svc.NewWriter(tx).CreateMany(ctx, &channels)).To(Succeed())
-	return channel.KeysFromChannels(channels)
 }

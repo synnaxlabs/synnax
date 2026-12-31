@@ -196,7 +196,8 @@ const LabelField = ({
         allowEmpty
         allowDoubleClick={false}
         outline={false}
-        style={{ fontSize: copy.size, minWidth: Lines.spanOf(copy) }}
+        weight={copy.look.weight}
+        style={{ fontSize: copy.look.size, minWidth: Lines.spanOf(copy) }}
       />
     </div>
   );
@@ -508,7 +509,7 @@ export const Edge = ({
                 ? undefined
                 : `rotate(${copy.angle} ${copy.at.x} ${copy.at.y})`
             }
-            style={{ fontSize: copy.size }}
+            style={{ fontSize: copy.look.size, fontWeight: copy.look.weight }}
             className={CSS.cls(CSS.BE("diagram-edge", "label"), Cursor.DRAG_CLASS)}
             {...{ [LABEL_ATTRIBUTE]: i }}
             onPointerDown={slideStart}

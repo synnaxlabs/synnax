@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -44,14 +43,12 @@ var _ = Describe("Arc paths", Ordered, func() {
 			Virtual:  true,
 			Group:    &stand,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		return ch
 	}
 	analyze := func(
 		ctx SpecContext,
-		symbols func(reader *project.Key) arc.SymbolResolver,
+		symbols resolver.Source,
 		expression string,
 	) (compiler.AnalysisResult, error) {
 		return compiler.NewAnalyzer(symbols, db).AnalyzeExpression(
@@ -59,6 +56,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 			channel.Channel{Name: UniqueChannelName(), Virtual: true},
 			expression,
 			false,
+			nil,
 		)
 	}
 	// analyzeError returns only the error, since a refused analysis has a result too.
@@ -90,10 +88,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 		db = node.DB
 		var groups *group.Service
 		svc, groups = openService(ctx, node)
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groups.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
+		g := CreateFolder(ctx, db, groups, UniqueChannelName())
 		stand, standDir = g.Key, g.Name
 	})
 
@@ -199,6 +194,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 				first,
 				"return 1.0",
 				false,
+				nil,
 			); err != nil {
 				return err
 			}
@@ -211,6 +207,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 				},
 				"return "+reads(first.Name)+" * 2",
 				false,
+				nil,
 			)
 			return err
 		}

@@ -63,6 +63,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Mirrors:     channel.MirrorTables(),
 		Compound:    apicalculation.CompoundTables(),
 		Vouched:     apisecret.Vouched(svc.Certificate),
+		Redirects:   MustSucceed(svc.SecretRedirects(db)),
 	}))
 })
 

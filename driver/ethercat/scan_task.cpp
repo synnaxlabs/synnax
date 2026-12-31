@@ -23,6 +23,7 @@
 #include "absl/log/log.h"
 #include "absl/log/vlog_is_on.h"
 
+#include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -208,8 +209,9 @@ bool set_setup_status(
 void add_settings_error(const std::string &error, SlaveStatus &status) {
     if (error.empty()) return;
     if (!status.description.empty()) status.description += ' ';
-    status.description += "Failed to read the settings: " + error +
-                          ". The Driver tries again while no task uses the port.";
+    status.description += "Failed to read the settings: " + error;
+    if (!error.ends_with('.')) status.description += '.';
+    status.description += " The Driver tries again while no task uses the port.";
     status.variant = synnax::status::VARIANT_WARNING;
 }
 
@@ -257,6 +259,7 @@ std::pair<SlaveResource, std::string> to_slave(
     auto [s, err] = from_properties(p);
     s.rack = rack;
     s.master = master;
+    s.name = std::string(x::strings::trim_unicode(s.name));
     if (s.name.empty()) s.name = "EtherCAT module " + std::to_string(p.position);
     auto settings_error = found.status.settings_error;
     if (err && settings_error.empty())
@@ -503,13 +506,15 @@ x::errors::Error Scanner::scan(const common::ScannerContext &scan_ctx) {
 
     std::vector<MasterResource> found_masters;
     found_masters.reserve(buses.size());
-    for (const auto &bus: buses)
+    for (const auto &bus: buses) {
+        const auto name = x::strings::trim_unicode(bus.name);
         found_masters.push_back({
             .rack = rack,
-            .name = bus.name.empty() ? bus.interface : bus.name,
+            .name = name.empty() ? bus.interface : std::string(name),
             .interface = bus.interface,
             .network_name = bus.name,
         });
+    }
     // The slaves of a refused master wait for the Core to accept it.
     if (const auto err = this->masters.sync(found_masters)) {
         if (!err.matches(common::REFUSED_ERROR)) return fail(err);
@@ -772,7 +777,6 @@ Scanner::Found Scanner::found_slaves(
         out.positions.emplace_back(out.slaves.size());
         out.slaves.push_back(std::move(s));
     }
-    keep_bound_pdos(out.slaves, on_master);
     return out;
 }
 

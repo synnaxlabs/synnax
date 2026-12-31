@@ -197,11 +197,18 @@ var _ = Describe("Tare", func() {
 		Expect(retrieve(ctx, copied.Key).Tares).To(BeEmpty())
 	})
 
-	It("Should drop the tare of a deleted channel", func(ctx SpecContext) {
+	It("Should drop the tare of a deleted channel, and send that", func(
+		ctx SpecContext,
+	) {
+		frames := collect()
 		Expect(channels.NewDelete().
 			Where(gorp.MatchKeys[channel.Key, *channel.Channel](1)).
 			Exec(ctx, db)).To(Succeed())
-		Expect(retrieve(ctx, alerts.Key).Tares).To(Equal([]task.Tare{tareOf(2, 2)}))
+		left := []task.Tare{tareOf(2, 2)}
+		Expect(retrieve(ctx, alerts.Key).Tares).To(Equal(left))
+		Expect(*frames).To(HaveLen(1))
+		Expect((*frames)[0].Key).To(Equal(alerts.Key))
+		Expect((*frames)[0].Actions).To(ContainElement(set([]string{"tares"}, left)))
 	})
 
 	It("Should refuse the tare of a channel that does not exist", func(

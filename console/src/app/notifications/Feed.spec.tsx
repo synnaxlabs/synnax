@@ -304,7 +304,6 @@ describe("Notifications.useForward", () => {
       serial: Math.floor(Math.random() * 0xfffffffe) + 1,
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
       identifier: "dev1",
     });
     await settleWrites(client);

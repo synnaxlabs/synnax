@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { auth } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -22,6 +23,7 @@ export const Setup = (): ReactElement => {
   const core = Native.useCore();
   const [password, setPassword] = useState("");
   const [shown, setShown] = useState(false);
+  const refused = !auth.password.plaintextZ.safeParse({ password }).success;
   const toggle = shown ? "Hide password" : "Show password";
   // The state above names the user, unless a full disk takes its place.
   const label = Core.isDiskFull(core)
@@ -35,7 +37,11 @@ export const Setup = (): ReactElement => {
         e.preventDefault();
       }}
     >
-      <Input.Item label={label} className={CSS.BE("window", "password")}>
+      <Input.Item
+        label={label}
+        helpText="Use 15 to 256 characters"
+        className={CSS.BE("window", "password")}
+      >
         <Input.Text
           type={shown ? "text" : "password"}
           autoComplete="new-password"
@@ -60,7 +66,7 @@ export const Setup = (): ReactElement => {
         change={{ type: "setup" }}
         password={password}
         variant="filled"
-        disabled={password.length === 0}
+        disabled={refused}
       >
         Finish setup
       </Change.Button>

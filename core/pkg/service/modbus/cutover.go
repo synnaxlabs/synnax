@@ -88,40 +88,23 @@ func newLegacyProperties() legacyProperties {
 }
 
 // legacyMigration moves each Modbus device of the legacy device table into the server
-// table, under device.TypedKey of its key, and its channels into bindings. Each moved
-// device keeps its status. A limit that is out of its range takes the nearest value,
-// with a report. A device whose properties do not decode or whose server is invalid is
-// dropped. Every Modbus device leaves the legacy table.
+// table, under device.TypedKey of its key. Its channels fill the entries of its tasks.
+// Each moved device keeps its status. A limit that is out of its range takes the
+// nearest value, with a report. A device whose properties do not decode or whose server
+// is invalid is dropped. Every Modbus device leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_modbus_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := gorp.BindValues(
-				cfg.Legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, legacyMake), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
-				return err
-			}
-			overrides, err := taskOverrides(ctx, tx)
+			rows, err := cfg.Legacy.RetrieveMake(ctx, tx, legacyMake)
 			if err != nil {
 				return err
 			}
-			var renames device.Renames
-			m := move{
-				cfg:       cfg,
-				svc:       s,
-				tx:        tx,
-				ins:       ins,
-				overrides: overrides,
-				renames:   &renames,
+			if err := fillFromLocations(ctx, tx, cfg.Channel, rows); err != nil {
+				return err
 			}
+			var renames device.Renames
+			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, renames: &renames}
 			for _, d := range rows {
 				if err := m.run(ctx, d); err != nil {
 					return err
@@ -136,23 +119,22 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 }
 
 type move struct {
-	cfg       ServiceConfig
-	svc       *Service
-	tx        gorp.Tx
-	ins       alamos.Instrumentation
-	overrides map[server.Key]map[location]overrideSet
-	renames   *device.Renames
+	cfg     ServiceConfig
+	svc     *Service
+	tx      gorp.Tx
+	ins     alamos.Instrumentation
+	renames *device.Renames
 }
 
 func (m move) run(ctx context.Context, d device.Device) error {
 	p := newLegacyProperties()
 	err := device.Decode(d, &p)
 	if err != nil {
-		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
+		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err)
 	}
 	changes := clampLimits(&p)
 	next, reason := newServer(d, p)
-	if reason == "" {
+	if reason == nil {
 		if next.Group, err = device.KeepGroup(
 			ctx, m.tx, m.ins, d, resource.TypeModbusServer, next.Rack.ResourceID(),
 		); err != nil {
@@ -164,11 +146,9 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		if err != nil {
-			reason = err.Error()
-		}
+		reason = err
 	}
-	if reason != "" {
+	if reason != nil {
 		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, reason)
 	}
 	m.renames.Add(next.ResourceID(), d.Name, next.Name)
@@ -183,12 +163,9 @@ func (m move) run(ctx context.Context, d device.Device) error {
 			return err
 		}
 	}
-	if err := device.CarryStatus[server.StatusDetails](
+	return device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, server.ResourceID(next.Key),
-	); err != nil {
-		return err
-	}
-	return m.bind(ctx, d, p, next.Key)
+	)
 }
 
 // clampLimits sets each timeout, retry, and request limit of p that is out of its range
@@ -210,8 +187,8 @@ func clampLimits(p *legacyProperties) []string {
 }
 
 // newServer converts the legacy device d with properties p into a server with no
-// bindings. It returns a reason when d has no address to connect to.
-func newServer(d device.Device, p legacyProperties) (server.Server, string) {
+// bindings. It returns an error when d has no address to connect to.
+func newServer(d device.Device, p legacyProperties) (server.Server, error) {
 	c, r := p.Connection, p.Requests
 	next := server.Server{Key: device.TypedKey(d.Key), Rack: d.Rack, Name: d.Name}
 	next.RequestPolicy.SetDefaults()
@@ -229,11 +206,11 @@ func newServer(d device.Device, p legacyProperties) (server.Server, string) {
 	switch c.Transport {
 	case "", "tcp":
 		if c.Host == "" || c.Port == 0 {
-			return next, "the device has no host or port"
+			return server.Server{}, errors.New("the device has no host or port")
 		}
 		host, err := device.NormalHost(c.Host)
 		if err != nil {
-			return next, err.Error()
+			return server.Server{}, err
 		}
 		tcp := server.TCPConnection{
 			BaseConnection: base,
@@ -254,7 +231,7 @@ func newServer(d device.Device, p legacyProperties) (server.Server, string) {
 			UnitID:         lo.FromPtrOr(c.UnitID, 1),
 		}
 	default:
-		return next, "the transport is unknown"
+		return server.Server{}, errors.New("the transport is unknown")
 	}
-	return next, ""
+	return next, nil
 }

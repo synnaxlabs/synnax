@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 	"go.uber.org/zap"
@@ -43,10 +44,10 @@ var _ = Describe("Secrets key reset", func() {
 		store  *hookkv.DB
 		oldKey = secret.EncryptionKey{1}
 		newKey = secret.EncryptionKey{2}
-		root   = auth.Credentials{Username: "root", Password: "seldon"}
+		root   = auth.Credentials{Username: "root", Password: "synnax-password"}
 		// newRoot is the root password in the start settings of the reset.
-		newRoot = auth.Credentials{Username: "root", Password: "empire"}
-		alice   = auth.Credentials{Username: "alice", Password: "terminus"}
+		newRoot = auth.Credentials{Username: "root", Password: "another-password"}
+		alice   = auth.Credentials{Username: "alice", Password: "their-long-password"}
 		// stored is the secret that the broker names.
 		stored secret.Secret
 		b      broker.Broker
@@ -141,7 +142,7 @@ var _ = Describe("Secrets key reset", func() {
 			Where(user.MatchRootUser(true)).
 			Entry(&rootUser).
 			Exec(ctx, n.DB)).To(Succeed())
-		h := MustSucceed(l.Password.Hash(alice.Password))
+		h := MustSucceed(l.Password.Hash(ctx, alice.Password))
 		rk := rack.Rack{
 			Name:         "Plant rack",
 			Integrations: []rack.Integration{broker.Integration},
@@ -166,7 +167,9 @@ var _ = Describe("Secrets key reset", func() {
 			}
 			return l.Secret.NewWriter(tx).Create(ctx, &stored, []byte("hunter2"))
 		})).To(Succeed())
-		b = newBroker(rk.Key)
+		b.SetDefaults()
+		b.Rack, b.Name = rk.Key, "Plant broker"
+		b.Address = net.Address{Host: "localhost"}
 		b.Auth = broker.Auth{Variant: broker.UsernameAuth{
 			Username: "plant",
 			Password: new(stored.Base().Key),

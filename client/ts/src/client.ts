@@ -74,6 +74,7 @@ import { project } from "@/project";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { ranger } from "@/ranger";
+import { reference } from "@/reference";
 import { resource } from "@/resource";
 import { retention } from "@/retention";
 import { rtsp } from "@/rtsp";
@@ -85,7 +86,9 @@ import { sift } from "@/sift";
 import { status } from "@/status";
 import { table } from "@/table";
 import { task } from "@/task";
+import { createMismatchFinder } from "@/task/hold";
 import { tcp } from "@/tcp";
+import { text } from "@/text";
 import { Transport } from "@/transport";
 import { udp } from "@/udp";
 import { user } from "@/user";
@@ -308,10 +311,7 @@ const changes = (set: string, del: string): resource.Channels => ({ set, delete:
 // A null entry is a type with no change channels, whose searches do not stay current.
 const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   arc: changes(arc.SET_CHANNEL_NAME, arc.DELETE_CHANNEL_NAME),
-  arc_directory: changes(
-    arc.directory.ACTION_CHANNEL_NAME,
-    arc.directory.DELETE_CHANNEL_NAME,
-  ),
+  arc_folder: changes(arc.folder.ACTION_CHANNEL_NAME, arc.folder.DELETE_CHANNEL_NAME),
   builtin: null,
   calculation: changes(calculation.SET_CHANNEL_NAME, calculation.DELETE_CHANNEL_NAME),
   can_bus: changes(can.bus.SET_CHANNEL_NAME, can.bus.DELETE_CHANNEL_NAME),
@@ -391,6 +391,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   table: changes(table.SET_CHANNEL_NAME, table.DELETE_CHANNEL_NAME),
   task: changes(task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME),
   tcp_server: changes(tcp.server.SET_CHANNEL_NAME, tcp.server.DELETE_CHANNEL_NAME),
+  text_style: changes(text.ACTION_CHANNEL_NAME, text.DELETE_CHANNEL_NAME),
   udp_socket: changes(udp.socket.SET_CHANNEL_NAME, udp.socket.DELETE_CHANNEL_NAME),
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
   video: changes(video.SET_CHANNEL_NAME, video.DELETE_CHANNEL_NAME),
@@ -433,6 +434,7 @@ export default class Synnax extends framer.Client {
   readonly colors: color.Client;
   readonly enumerations: enumeration.Client;
   readonly scales: scale.Client;
+  readonly textStyles: text.Client;
   readonly license: license.Client;
   readonly installation: installation.Client;
   readonly statuses: status.Client;
@@ -470,6 +472,11 @@ export default class Synnax extends framer.Client {
   readonly groups: group.Client;
   readonly batch: batch.Client;
   readonly imex: imex.Client;
+  /**
+   * Carries the items of a document into another one, of any project and Core.
+   * @internal
+   */
+  readonly references: reference.Client;
   private readonly cache: query.Cache;
   private readonly transport: Transport;
   private readonly conn: connection.Client;
@@ -573,6 +580,7 @@ export default class Synnax extends framer.Client {
       onRetry: parsedParams.onRetry,
       // The arrow reads this.conn only when called, after construction completes.
       replayable: (target, error, params) => this.conn.retries(target, error, params),
+      sizeLimit: (target) => this.conn.sizeLimit(target),
       connector,
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
@@ -581,11 +589,11 @@ export default class Synnax extends framer.Client {
     const tokenless = new Transport({ url: address, insecure, connector });
     tokenless.use(createErrorsMiddleware(address));
     // The arrow reads this.channels only when called, after construction completes.
-    const retrieveChannels: framer.ChannelRetriever = async (lookups, project) =>
+    const retrieveChannels: framer.ChannelRetriever = async (lookups, options) =>
       (
         await this.channels.lookUp(lookups, {
+          ...options,
           includePath: lookups.some((l) => typeof l === "string"),
-          project,
         })
       ).map((ch) => ({
         ...ch.payload,
@@ -687,6 +695,7 @@ export default class Synnax extends framer.Client {
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({ unary, cache });
     this.scales = new scale.Client({ unary, cache });
+    this.textStyles = new text.Client({ unary, cache });
     this.statuses = new status.Client({ unary, cache });
     this.ranges = new ranger.Client({
       framer: this,
@@ -775,8 +784,17 @@ export default class Synnax extends framer.Client {
       unary,
       framer: this,
       cache,
+      channels: this.channels.store,
       statuses: this.statuses,
+      lookUpChannels: async (lookups, project) =>
+        await this.channels.lookUp(lookups, { project }),
       closing: this.closing.signal,
+      findMismatch: createMismatchFinder({
+        connection: this.conn,
+        cache,
+        // The arrow reads this.racks only when called, after construction completes.
+        racks: () => this.racks.store,
+      }),
       onConfigChange: (tasks) => this.channels.refreshTaskUses(tasks),
     });
     this.impact = new impact.Client({
@@ -791,10 +809,22 @@ export default class Synnax extends framer.Client {
       cache,
       statuses: this.statuses,
     });
+    const refit: task.RefitConfig = {
+      lookUpChannels: async (lookups, project) =>
+        await this.channels.lookUp(lookups, { project }),
+      refreshTasks: async (device) => {
+        await this.tasks.retrieve({ where: { devices: [device] } });
+      },
+    };
     this.ethercat = new ethercat.Client({ unary, cache, statuses: this.statuses });
     this.http = new http.Client({ unary, cache, statuses: this.statuses });
     this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
-    this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
+    this.labjack = new labjack.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      ...refit,
+    });
     this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
     this.sift = new sift.Client({
       unary,
@@ -802,7 +832,12 @@ export default class Synnax extends framer.Client {
       statuses: this.statuses,
       tasks: this.tasks,
     });
-    this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
+    this.ni = new ni.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      ...refit,
+    });
     this.logix = new logix.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
@@ -853,6 +888,19 @@ export default class Synnax extends framer.Client {
     this.videos = new video.Client({ unary, cache });
     this.tables = new table.Client({ unary, cache });
     this.imex = new imex.Client({ file: this.transport.file });
+    this.references = new reference.Client({
+      named: cache,
+      connection: this.conn,
+      channels: this.channels,
+      enumerations: this.enumerations,
+      symbols: this.schematics.symbols,
+      pages: {
+        schematic: this.schematics,
+        lineplot: this.linePlots,
+        log: this.logs,
+        table: this.tables,
+      },
+    });
   }
 
   /**

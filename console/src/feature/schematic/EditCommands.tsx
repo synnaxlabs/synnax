@@ -27,7 +27,7 @@ const ENTRIES = record.keys(ARRANGE_COMMANDS);
 /**
  * Provides the editing commands of a schematic that the Console adds: the arrange
  * commands, and Copy properties and Paste properties. The palette runs them at any
- * time, and their keys act only while the canvas has the focus, so R opens the Ranges
+ * time, and their keys act only while the canvas has the focus, so Alt+A opens the Arcs
  * toolbar everywhere else. The symbol under the pointer stays still. Render inside the
  * schematic in edit mode.
  */

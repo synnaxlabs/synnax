@@ -17,12 +17,14 @@ import type { CSSProperties, ReactElement } from "react";
 import { CSS } from "@/css";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Text as PText } from "@/text";
+import type { text } from "@/text/aether";
 
 interface RenderProps extends Omit<
   schematic.TextBoxNodeConfig,
-  "variant" | "label" | "places" | "scale" | "textColor"
+  "variant" | "label" | "places" | "scale" | "textStyle" | "textColor"
 > {
-  textColor?: color.Crude;
+  look: text.Look;
   className?: string;
   onChange?: (value: string) => void;
 }
@@ -31,18 +33,19 @@ export const TextBox = ({
   className,
   orientation = "left",
   inlineSize,
-  textColor,
-  level,
+  look,
   autoFitDisabled,
   align = "center",
   value,
   onChange,
 }: RenderProps): ReactElement => {
   const isVertical = direction.construct(orientation) === "y";
+  // The box gives the text its color.
+  const text = PText.usePageProps({ ...look, color: undefined });
   const size = autoFitDisabled ? inlineSize : "fit-content";
   const style: CSSProperties = {
     textAlign: align as CSSProperties["textAlign"],
-    [Primitive.SYMBOL_COLOR]: color.rgbaString(textColor),
+    [Primitive.SYMBOL_COLOR]: color.rgbaString(look.color),
     ...(isVertical ? { height: size } : { width: size }),
   };
 
@@ -66,7 +69,7 @@ export const TextBox = ({
       />
       <Text.MaybeEditable
         className={CSS.BE("symbol", "label")}
-        level={level}
+        {...text}
         value={value ?? ""}
         onChange={onChange}
       />

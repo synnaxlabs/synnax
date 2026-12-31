@@ -11,6 +11,8 @@ package grpc
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -44,15 +46,79 @@ func (*UnaryServer[RQ, RQT, RS, RST]) Report() alamos.Report {
 	return report()
 }
 
-// BindTo implements the BindableTransport interface.
+// BindTo implements BindableTransport. The handler that protoc generates for a method
+// decodes the request first, so BindTo registers a handler that decodes it after the
+// middleware passes.
 func (u *UnaryServer[RQ, RQT, RS, RST]) BindTo(reg grpc.ServiceRegistrar) {
-	reg.RegisterService(u.ServiceDesc, u)
+	desc := *u.ServiceDesc
+	desc.Methods = slices.Clone(desc.Methods)
+	for i, m := range desc.Methods {
+		desc.Methods[i].Handler = u.methodHandler(
+			fmt.Sprintf("/%s/%s", desc.ServiceName, m.MethodName),
+			m.Handler,
+		)
+	}
+	reg.RegisterService(&desc, u)
 }
 
-// Exec implements the gRPC service interface.
+// requestCapture is a server whose Exec keeps the request that a generated method
+// handler decodes.
+type requestCapture[RQT, RST freighter.Payload] struct{ req RQT }
+
+// Exec keeps req.
+func (c *requestCapture[RQT, RST]) Exec(_ context.Context, req RQT) (RST, error) {
+	c.req = req
+	var zero RST
+	return zero, nil
+}
+
+// methodHandler returns a handler that decodes the request through generated, the
+// generated handler of the method, once the middleware passes. The interceptor of the
+// server wraps the whole call, so it gets a nil request.
+func (u *UnaryServer[RQ, RQT, RS, RST]) methodHandler(
+	fullMethod string,
+	generated grpc.MethodHandler,
+) grpc.MethodHandler {
+	return func(
+		srv any,
+		ctx context.Context,
+		decode func(any) error,
+		interceptor grpc.UnaryServerInterceptor,
+	) (any, error) {
+		handle := func(ctx context.Context, _ any) (any, error) {
+			var decodeErr error
+			res, err := u.exec(ctx, func() (RQT, error) {
+				var c requestCapture[RQT, RST]
+				_, decodeErr = generated(&c, ctx, limitDecode(ctx, decode), nil)
+				return c.req, decodeErr
+			})
+			// The error of a decode has a gRPC status, which Errors does not keep.
+			if decodeErr != nil {
+				return nil, decodeErr
+			}
+			return res, err
+		}
+		if interceptor == nil {
+			return handle(ctx, nil)
+		}
+		info := &grpc.UnaryServerInfo{Server: srv, FullMethod: fullMethod}
+		return interceptor(ctx, nil, info, handle)
+	}
+}
+
+// Exec runs the middleware and the handler for tReq. It implements the generated server
+// interface of the service.
 func (u *UnaryServer[RQ, RQT, RS, RST]) Exec(
 	ctx context.Context,
 	tReq RQT,
+) (RST, error) {
+	return u.exec(ctx, func() (RQT, error) { return tReq, nil })
+}
+
+// exec runs the middleware, and then the handler for the request that decode returns.
+func (u *UnaryServer[RQ, RQT, RS, RST]) exec(
+	ctx context.Context,
+	decode func() (RQT, error),
 ) (tRes RST, err error) {
 	_, err = u.MiddlewareCollector.Exec(
 		parseServerContext(ctx, u.ServiceDesc.ServiceName, freighter.VariantUnary),
@@ -67,6 +133,10 @@ func (u *UnaryServer[RQ, RQT, RS, RST]) Exec(
 			}
 			if u.handler == nil {
 				return oCtx, errors.New("[freighter] - no handler registered")
+			}
+			tReq, err := decode()
+			if err != nil {
+				return oCtx, err
 			}
 			req, err := u.RequestTranslator.Backward(ctx, tReq)
 			if err != nil {

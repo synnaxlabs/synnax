@@ -14,7 +14,7 @@ import { type channel, connection, DataType, schematic } from "@synnaxlabs/clien
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { box, id, TimeSpan, uuid, type xy } from "@synnaxlabs/x";
+import { box, id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { type ReactElement, useEffect } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -23,7 +23,9 @@ import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { button } from "@/vis/button/aether";
 import { diagram } from "@/vis/diagram/aether";
+import { Problem } from "@/vis/problem";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -122,7 +124,7 @@ interface FocusProps {
 }
 
 const Focus = ({ parts }: FocusProps): null => {
-  Schematic.Lens.useFocus(parts, { fadesLost: true });
+  Problem.useFocus(parts);
   return null;
 };
 
@@ -131,7 +133,7 @@ interface CausesProps {
 }
 
 const Causes = ({ onChange }: CausesProps): null => {
-  const { length } = Schematic.Problem.useCauses();
+  const { length } = Problem.useCauses();
   useEffect(() => onChange(length), [length]);
   return null;
 };
@@ -157,7 +159,11 @@ const draw = async (
     client,
     connectionStatus: CONNECTED,
     controlled: true,
-    additionalRegistry: { ...diagram.REGISTRY, ...symbolNode.REGISTRY },
+    additionalRegistry: {
+      ...button.REGISTRY,
+      ...diagram.REGISTRY,
+      ...symbolNode.REGISTRY,
+    },
     renderContext: canvasTest.record(),
     telemFactories: [factory],
   });
@@ -296,18 +302,47 @@ describe("PipeIndicators", () => {
     expect(indicator.querySelector('[aria-label="Unknown"]')).toBeNull();
   });
 
-  it("should say that a channel was deleted", async () => {
-    const [gone] = await client.channels.create([
-      { name: `gone_${id.create()}`, dataType: DataType.FLOAT64, virtual: true },
-    ]);
-    await client.channels.delete(gone.key);
-    const { nodes } = inline("check_valve");
-    const { find } = await draw({
-      nodes,
-      edges: [line("long", ["middle", "2"], ["right", "1"], gone.key)],
+  describe("deleted channel", () => {
+    const createDeleted = async (): Promise<channel.Key> => {
+      const { key } = await client.channels.create({
+        name: `gone_${id.create()}`,
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      });
+      await client.channels.delete(key);
+      return key;
+    };
+
+    const badgesOf = (indicator: Element): Array<string | null> =>
+      [...indicator.querySelectorAll('[role="img"]')].map((el) =>
+        el.getAttribute("aria-label"),
+      );
+
+    it("should show one badge, and no text", async () => {
+      const { nodes } = inline("check_valve");
+      const { find } = await draw({
+        nodes,
+        edges: [line("long", ["middle", "2"], ["right", "1"], await createDeleted())],
+      });
+      const [indicator] = await find(1);
+      expect(badgesOf(indicator)).toEqual(["Deleted channel"]);
+      expect(indicator.textContent).toBe("");
     });
-    const [indicator] = await find(1);
-    expect(indicator.textContent).toBe("Deleted channel");
+
+    it("should show beside the problem of another line of the pipe", async () => {
+      const { nodes } = inline("check_valve");
+      const { find } = await draw({
+        nodes,
+        edges: [
+          line("short", ["left", "2"], ["middle", "1"], flows[0]),
+          line("long", ["middle", "2"], ["right", "1"], await createDeleted()),
+        ],
+      });
+      const [indicator] = await find(1);
+      await expect
+        .poll(() => badgesOf(indicator))
+        .toEqual(["Deleted channel", "Unknown"]);
+    });
   });
 
   describe("beside a symbol that lost data", () => {
@@ -343,6 +378,23 @@ describe("PipeIndicators", () => {
       });
       await find(1);
     });
+  });
+
+  it("should show the indicator of a short pipe beside a control with no channel", async () => {
+    const { container, find } = await draw({
+      nodes: [
+        {
+          key: "left",
+          name: "Abort",
+          position: xy.ZERO,
+          config: { variant: "button" },
+        },
+        symbol("right", "valve", 90, 0),
+      ],
+      edges: [line("stub", ["left", "2"], ["right", "1"], flows[0])],
+    });
+    await find(1);
+    expect(container.querySelector('[aria-label="No channel set"]')).not.toBeNull();
   });
 
   it("should show the indicator of a short pipe between symbols with no problem", async () => {

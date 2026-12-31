@@ -30,8 +30,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
-	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/content"
 	xio "github.com/synnaxlabs/x/io"
@@ -136,17 +134,13 @@ const ScanTaskType = "modbus_scan"
 const danglingServers = "v63_modbus_config_dangling_servers"
 
 // cutover moves the legacy devices into the server table. It first brings the stored
-// read and write configs to their current shape, and the stored tasks to the shape
-// that holds configs inline, since the move reads them before their tables open. The
-// tables then skip those migrations, and clear the references to servers that did not
-// move.
+// read and write configs to their current shape, since the move fills their channels
+// before their tables open. The tables then skip those migrations, and clear the
+// references to servers that did not move.
 func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 	for ns, migrations := range map[string][]gorp.Migration{
 		types.Name[ReadConfig]():  readMigrations,
 		types.Name[WriteConfig](): writeMigrations,
-		types.Name[taskv2.Task](): taskversions.NewInlineMigrations(
-			taskversions.MigrationsConfig{Status: cfg.Status},
-		),
 	} {
 		if err := gorp.Migrate(ctx, gorp.MigrateConfig{
 			Instrumentation: cfg.Instrumentation,
@@ -190,12 +184,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	if s.Read, err = config.OpenService(
-		ctx, readServiceConfig(cfg, s.Servers),
+		ctx, s.readServiceConfig(cfg),
 	); !ok(err, s.Read) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, writeServiceConfig(cfg, s.Servers),
+		ctx, s.writeServiceConfig(cfg),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -219,16 +213,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// readServiceConfig returns the config of the store of read tasks, whose devices
-// servers holds.
-func readServiceConfig(
+// readServiceConfig returns the config of the store of read tasks.
+func (s *Service) readServiceConfig(
 	cfg ServiceConfig,
-	servers *server.Service,
 ) config.ServiceConfig[ReadConfig, *ReadConfig] {
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
 		Points:          readPoints,
+		Placement:       &config.Placement[*ReadConfig]{Place: placeRead},
+		Slots:           s.readSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "modbus_read",
 		Rates:           readRates,
@@ -249,7 +243,7 @@ func readServiceConfig(
 			c *ReadConfig,
 			h *content.Hash,
 		) error {
-			if err := servers.Hash(ctx, snap, h, c.Device); err != nil {
+			if err := s.Servers.Hash(ctx, snap, h, c.Device); err != nil {
 				return err
 			}
 			return cfg.Scale.Hash(ctx, snap, h, scalesOf(c)...)
@@ -257,19 +251,22 @@ func readServiceConfig(
 		HashedTables:  append(server.HashedTables(), scale.HashedTables()...),
 		UpgradeEntry:  fitRead,
 		ValidateEntry: validateReadConfig,
+		ValidateSave:  (*ReadConfig).ValidateSave,
 	}
 }
 
-// writeServiceConfig returns the config of the store of write tasks, whose devices
-// servers holds.
-func writeServiceConfig(
+// writeServiceConfig returns the config of the store of write tasks.
+func (s *Service) writeServiceConfig(
 	cfg ServiceConfig,
-	servers *server.Service,
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
-		DB:              cfg.DB,
-		References:      writeConfigReferences(),
-		Points:          writePoints,
+		DB:         cfg.DB,
+		References: writeConfigReferences(),
+		Points:     writePoints,
+		Placement: &config.Placement[*WriteConfig]{
+			Place: placeWrite, Sharing: config.NotShared,
+		},
+		Slots:           s.writeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "modbus_write",
 		LegacyVersion:   legacy.LastVersion,
@@ -288,7 +285,7 @@ func writeServiceConfig(
 			c *WriteConfig,
 			h *content.Hash,
 		) error {
-			return servers.Hash(ctx, snap, h, c.Device)
+			return s.Servers.Hash(ctx, snap, h, c.Device)
 		},
 		HashedTables:  server.HashedTables(),
 		ValidateEntry: validateWriteConfig,

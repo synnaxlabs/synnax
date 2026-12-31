@@ -364,12 +364,6 @@ func writerOn(
 	})
 }
 
-// markerOf returns the bytes of a Tombstone record that hold its time range.
-func markerOf(start, end telem.TimeStamp) []byte {
-	b := binary.LittleEndian.AppendUint64(nil, uint64(start))
-	return binary.LittleEndian.AppendUint64(b, uint64(end))
-}
-
 // setStamps writes stamps, in seconds, at their samples of the index of the old root of
 // writePassRoot on fs. The index holds 10 samples in each pointer.
 func setStamps(fs xfs.FS, stamps map[int]int64) {
@@ -499,6 +493,8 @@ func holdPassAt(
 		cesium.WithClock(fake),
 		cesium.WithGCConfig(rewrite.GCConfig{Rate: unpaced, TryInterval: tryInterval}),
 	}, opts...)...)
+	// Hold came before the open, so its own cleanup runs after the close of the DB.
+	DeferCleanup(gate.Release)
 	Eventually(gate.Held).Should(BeClosed())
 	awaitSwitchArmed(fake)
 	return heldPass{pass: p, fake: fake, release: gate.Release, base: fake.Pending()}
@@ -538,7 +534,7 @@ func nth(n int64, match fstestutil.Match) fstestutil.Match {
 	return func(c *fstestutil.Call) bool { return match(c) && calls.Add(1) == n }
 }
 
-// flipReads changes the first byte of read i at each offset of each file that match
+// flipReads changes every byte of read i at each offset of each file that match
 // accepts by masks[i]. The bytes on the disk do not change. Each plain Read counts as
 // one at offset 0, so a file that it flips must fit in one Read. The spec fails when no
 // offset gets a read for each of masks.
@@ -559,7 +555,9 @@ func flipReads(
 		defer mu.Unlock()
 		id := c.Path + "@" + strconv.FormatInt(c.Offset, 10)
 		if n := reads[id]; n < len(masks) && len(c.Data) > 0 {
-			c.Data[0] ^= masks[n]
+			for j := range c.Data {
+				c.Data[j] ^= masks[n]
+			}
 			reads[id]++
 			most = max(most, reads[id])
 		}

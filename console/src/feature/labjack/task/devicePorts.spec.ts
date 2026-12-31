@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Task } from "@/feature/labjack/task";
@@ -15,11 +14,9 @@ import { Device } from "@/platform/device";
 
 const T4 = {
   model: "t4",
-  ports: labjack.device.portsZ.parse({ model: "t4" }),
 } as const;
 const T7 = {
   model: "t7",
-  ports: labjack.device.portsZ.parse({ model: "t7" }),
 } as const;
 
 const read = (...channels: object[]) => ({
@@ -116,12 +113,6 @@ describe("devicePorts", () => {
     it("should count its address lines", () => {
       const { used } = portsOf(T7, [read({ type: "analog", port: "AIN48" })]);
       expect(used).toEqual(new Set(["AIN48", "MIO0", "MIO1", "MIO2"]));
-    });
-    it("should count its address lines when the device names one", () => {
-      const ports = labjack.device.portsZ.parse({ model: "t7", mux80Attached: true });
-      expect(portsOf({ model: "t7", ports }, []).used).toEqual(
-        new Set(["MIO0", "MIO1", "MIO2"]),
-      );
     });
   });
 

@@ -7,12 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { bounds, MultiSeries } from "@synnaxlabs/x";
+
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { control } from "@/telem/control/aether";
 
 const CHANNEL_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
 const CHANNEL_TEXT_TYPE = telem.streamChannelStringValue({ channel: 0 }).type;
+const CHANNEL_POINTS_TYPE = telem.channelPoints({
+  channel: 0,
+  window: { variant: "dynamic" },
+  aggregation: "average",
+}).type;
 
 // A reader of a channel hears of the sample that the channel already has soon after it
 // subscribes.
@@ -25,7 +32,7 @@ const arrive = <V>(source: telemTest.TestSource<V>, value: V | undefined): void 
  * replaces the remote factory. Each channel reads its value in values, or no data, from
  * one test source kept in sources, which every reader of the channel shares. A text
  * channel does the same with texts and textSources. Each command sink is a test sink
- * kept in sinks. All are by channel.
+ * kept in sinks. All are by channel. A read of the points of a channel finds none.
  */
 export const createChannels = (
   values: Record<number, number> = {},
@@ -50,6 +57,11 @@ export const createChannels = (
         arrive(source, texts[channel]);
         return source;
       }
+      if (spec.type === CHANNEL_POINTS_TYPE)
+        return telemTest.source<[bounds.Bounds, MultiSeries]>([
+          bounds.construct(0, 0),
+          new MultiSeries([]),
+        ]);
       if (spec.type !== CHANNEL_VALUE_TYPE) return null;
       const source = sources.get(channel) ?? telemTest.source(values[channel] ?? NaN);
       sources.set(channel, source);

@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -164,6 +165,47 @@ var _ = Describe("Time groups", func() {
 			Expect(stamps(ctx, b)).To(Equal([]telem.TimeStamp{20 * telem.SecondTS}))
 		})
 
+		It(
+			"Should let a writer that only persists store two groups behind a live writer "+
+				"of both",
+			func(ctx SpecContext) {
+				a, b := data(ctx), data(ctx)
+				cfg := writer.Config{
+					Keys:       channel.Keys{a, b},
+					Start:      20 * telem.SecondTS,
+					TimeGroups: []channel.Keys{{a}, {b}},
+				}
+				// write writes the seconds of each group at its own times.
+				write := func(w *writer.Writer, ofA, ofB []telem.TimeStamp) {
+					GinkgoHelper()
+					Expect(w.Write(frameOf(
+						channel.Keys{w.Clocks()[a], w.Clocks()[b], a, b},
+						telem.NewSeriesSecondsTSV(ofA...),
+						telem.NewSeriesSecondsTSV(ofB...),
+						values(len(ofA)),
+						values(len(ofB)),
+					))).To(BeTrue())
+					commit(w)
+				}
+				live := mustOpen(ctx, cfg)
+				write(live, []telem.TimeStamp{20, 21}, []telem.TimeStamp{25})
+				cfg.ControlSubject = control.Subject{Key: "fill", Name: "fill"}
+				cfg.Start, cfg.Mode = 10*telem.SecondTS, writer.ModePersistOnly
+				fill := MustSucceed(open(ctx, cfg))
+				write(fill, []telem.TimeStamp{10}, []telem.TimeStamp{11, 12})
+				write(live, []telem.TimeStamp{22}, []telem.TimeStamp{26, 27})
+				write(fill, []telem.TimeStamp{13, 14}, []telem.TimeStamp{15})
+				Expect(fill.Close()).To(Succeed())
+				seconds := func(s ...telem.TimeStamp) []telem.TimeStamp {
+					return lo.Map(s, func(t telem.TimeStamp, _ int) telem.TimeStamp {
+						return t * telem.SecondTS
+					})
+				}
+				Expect(stamps(ctx, a)).To(Equal(seconds(10, 13, 14, 20, 21, 22)))
+				Expect(stamps(ctx, b)).To(Equal(seconds(11, 12, 15, 25, 26, 27)))
+			},
+		)
+
 		It("Should fail a write that holds part of a group, and fail each later write",
 			func(ctx SpecContext) {
 				a, b := data(ctx), data(ctx)
@@ -177,7 +219,7 @@ var _ = Describe("Time groups", func() {
 					MatchError(ContainSubstring(text(
 						"channel <%d>: is in the write: channel <%d>: is not in the "+
 							"write. A write holds all or none of the channels of a "+
-							"time group",
+							"time group.",
 						a, b,
 					))),
 				)
@@ -218,7 +260,7 @@ var _ = Describe("Time groups", func() {
 				MatchError(ContainSubstring(text(
 					"channel <%d>: is in the write: channel <%d>: is not in the "+
 						"write. A write holds all or none of the channels of a "+
-						"time group",
+						"time group.",
 					a, b,
 				))),
 			)
@@ -247,7 +289,7 @@ var _ = Describe("Time groups", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(text(
 					`channel <%d>: has no time in the write. Add "time", or open `+
-						`the writer with arrival_timed`,
+						`the writer with arrival_timed.`,
 					a,
 				))),
 			))
@@ -288,7 +330,7 @@ var _ = Describe("Time groups", func() {
 			Expect(w.Write(timed(w, channel.Keys{a}, 11))).Error().
 				To(MatchError(ContainSubstring(text(
 					"channel <%d>: is in the write: channel <%d>: is not in the write. "+
-						"A write holds all or none of the channels of a time group",
+						"A write holds all or none of the channels of a time group.",
 					a,
 					b,
 				))))
@@ -515,9 +557,10 @@ var _ = Describe("Time groups", func() {
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(text(
 					"time_of: channel <%d>: has no stored sample at the start. A "+
-						"writer with time_of starts at a stored sample of that channel",
+						"writer with time_of starts at a stored sample of that channel.",
 					src,
 				))),
+				MatchError(Not(ContainSubstring("validation error"))),
 			))
 		})
 

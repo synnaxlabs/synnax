@@ -250,7 +250,6 @@ const Form: FC = () => {
           </Menu.ContextMenu>
           {!isPreview && (
             <Button.CreateListItem
-              size="small"
               onClick={handleAdd}
               className={CSS.BE("panes", "create")}
             >

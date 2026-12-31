@@ -46,7 +46,7 @@ const type = async (session: capture.CaptureSession, text: string): Promise<void
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
   await openProject(session);
-  // V toggles the toolbar, so it starts closed.
+  // Alt+B toggles the toolbar, so it starts closed.
   await capture.hideBottomToolbar(session);
   await session.moveTo({ x: 800, y: 450 });
   const modal = page.locator(capture.MODAL).first();
@@ -107,7 +107,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const plot = page.locator(".pluto-mosaic__leaf:visible .pluto-line-plot").first();
   await session.waitFor(plot);
   await session.hold(600);
-  await session.press("v");
+  await session.press("Alt+KeyB");
   await session.waitFor(page.locator("label").filter({ hasText: "Y1" }).first());
   await session.hold(400);
   const drawer = page.locator(".console-nav__drawer.lyra--location-bottom").first();

@@ -20,8 +20,8 @@ from console.schematic import (
 from framework.utils import create_channels
 from x import random_name
 
-# The default stale timeout is 5 s, and the sweep reports a transition up to 1 s late.
-STALE_WAIT = 15 * sy.TimeSpan.SECOND
+# The default stale timeout is 30 s, and the sweep reports a transition up to 1 s late.
+STALE_WAIT = 45 * sy.TimeSpan.SECOND
 
 
 class StaleIndicator(ConsoleCase):
