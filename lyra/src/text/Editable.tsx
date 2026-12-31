@@ -229,10 +229,7 @@ export const Editable = ({
   }, [value, maxInlineSize]);
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLDivElement>): void => {
-    if (allowDoubleClick) {
-      setEditable(true);
-      triggerReflow(ref.current as HTMLElement);
-    }
+    if (allowDoubleClick) setEditable(true);
     onDoubleClick?.(e);
   };
 

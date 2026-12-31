@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { fireEvent } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -159,6 +160,46 @@ describe("Editable", () => {
         expect(parent.scrollLeft).toBe(5);
       },
     );
+
+    it("should go back to where it was after an edit of vertical text", async () => {
+      const { getByText } = await renderThemed(
+        <div style={{ height: "8rem", overflow: "hidden" }}>
+          <Text.Editable
+            value={LONG_NAME}
+            overflow="nowrap"
+            style={{ writingMode: "vertical-rl" }}
+            onChange={() => {}}
+          />
+        </div>,
+      );
+      const el = getByText(LONG_NAME).element() as HTMLElement;
+      const parent = el.parentElement as HTMLElement;
+      parent.scrollTop = 5;
+      fireEvent.doubleClick(el);
+      await expect.poll(() => document.activeElement).toBe(el);
+      await userEvent.keyboard(`${LONG_NAME}${LONG_NAME}`);
+      expect(parent.scrollTop).toBeGreaterThan(5);
+      el.blur();
+      await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
+      expect(parent.scrollTop).toBe(5);
+    });
+
+    it("should keep its place when a double click selects a word", async () => {
+      const { getByText } = await renderThemed(
+        <div style={{ width: "8rem", overflow: "hidden" }}>
+          <Text.Editable value={LONG_NAME} overflow="nowrap" onChange={() => {}} />
+        </div>,
+      );
+      const el = getByText(LONG_NAME).element() as HTMLElement;
+      const parent = el.parentElement as HTMLElement;
+      fireEvent.doubleClick(el);
+      await expect.poll(() => document.activeElement).toBe(el);
+      await userEvent.keyboard(`${LONG_NAME}${LONG_NAME}`);
+      const place = parent.scrollLeft;
+      expect(place).toBeGreaterThan(0);
+      fireEvent.doubleClick(el);
+      expect(parent.scrollLeft).toBe(place);
+    });
 
     it("should stay where the user scrolled it on the side that scrolls", async () => {
       const { getByText } = await renderThemed(
