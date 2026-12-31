@@ -388,12 +388,23 @@ pub(crate) mod testutil {
         /// Signs a certificate for the hosts that is valid in the years between first
         /// and last. The identity sends the CA with it, as a Core does.
         pub(crate) fn sign_for(&self, hosts: &[&str], first: i32, last: i32) -> Identity {
+            self.sign_with(hosts, first, last, ExtendedKeyUsagePurpose::ServerAuth)
+        }
+
+        /// Signs a certificate as sign_for does, for the usage.
+        pub(crate) fn sign_with(
+            &self,
+            hosts: &[&str],
+            first: i32,
+            last: i32,
+            usage: ExtendedKeyUsagePurpose,
+        ) -> Identity {
             let key = KeyPair::generate_for(self.algorithm).unwrap();
             let names: Vec<String> = hosts.iter().map(ToString::to_string).collect();
             let mut params = CertificateParams::new(names).unwrap();
             params.not_before = date_time_ymd(first, 1, 1);
             params.not_after = date_time_ymd(last, 1, 1);
-            params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+            params.extended_key_usages = vec![usage];
             let leaf = params.signed_by(&key, &self.issuer).unwrap().der().clone();
             Identity {
                 chain: vec![leaf, self.certificate.clone()],

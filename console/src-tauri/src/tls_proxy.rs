@@ -45,7 +45,6 @@ use rustls::client::danger::ServerCertVerifier;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::{self, PemObject};
 use rustls::pki_types::{CertificateDer, ServerName};
-use rustls_platform_verifier::Verifier;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
 use tokio::task::JoinSet;
@@ -55,6 +54,7 @@ use crate::background::Background;
 use crate::certificate::{self, Fingerprint};
 use crate::crypto::cnsa2_provider;
 use crate::failure::{self, FileError};
+use crate::trust;
 
 type Body = BoxBody<Bytes, hyper::Error>;
 
@@ -124,7 +124,7 @@ fn extra_roots(ca: Option<&OsStr>) -> io::Result<Vec<CertificateDer<'static>>> {
 fn config_trusting(roots: Vec<CertificateDer<'static>>) -> io::Result<ClientConfig> {
     let provider = Arc::new(cnsa2_provider());
     let verifier =
-        Verifier::new_with_extra_roots(roots, provider.clone()).map_err(io::Error::other)?;
+        trust::Verifier::new_with_extra_roots(roots, provider.clone()).map_err(io::Error::other)?;
     config_with(provider, Arc::new(verifier)).map_err(io::Error::other)
 }
 

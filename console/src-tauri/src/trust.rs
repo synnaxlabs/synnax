@@ -1,0 +1,246 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+//! The check of a Core's certificate against the certificates that the operating system
+//! trusts and the CA certificates that a person adds.
+
+#[cfg(not(target_os = "macos"))]
+pub use rustls_platform_verifier::Verifier;
+
+#[cfg(target_os = "macos")]
+pub use macos::Verifier;
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::sync::Arc;
+
+    use openssl::pkey::KeyType;
+    use openssl::x509::X509;
+    use rustls::client::WebPkiServerVerifier;
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::crypto::CryptoProvider;
+    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+    use rustls::{DigitallySignedStruct, Error, RootCertStore, SignatureScheme};
+
+    /// The check of the operating system. macOS refuses each ML-DSA key, so a
+    /// certificate with one is also valid when an extra root signed it.
+    #[derive(Debug)]
+    pub struct Verifier {
+        system: rustls_platform_verifier::Verifier,
+        /// Trusts the extra roots alone. None when there are none.
+        extra: Option<Arc<WebPkiServerVerifier>>,
+    }
+
+    impl Verifier {
+        /// Returns a verifier that trusts the certificates that macOS trusts, and roots.
+        pub fn new_with_extra_roots(
+            roots: Vec<CertificateDer<'static>>,
+            provider: Arc<CryptoProvider>,
+        ) -> Result<Self, Error> {
+            let mut store = RootCertStore::empty();
+            for root in &roots {
+                store.add(root.clone())?;
+            }
+            let extra = if store.is_empty() {
+                None
+            } else {
+                let builder =
+                    WebPkiServerVerifier::builder_with_provider(Arc::new(store), provider.clone());
+                Some(builder.build().map_err(|e| Error::General(e.to_string()))?)
+            };
+            let system = rustls_platform_verifier::Verifier::new_with_extra_roots(roots, provider)?;
+            Ok(Self { system, extra })
+        }
+    }
+
+    /// Returns true when the certificate has an ML-DSA key.
+    fn has_ml_dsa_key(certificate: &CertificateDer<'_>) -> bool {
+        X509::from_der(certificate)
+            .and_then(|certificate| certificate.public_key())
+            .is_ok_and(|key| {
+                [KeyType::ML_DSA_44, KeyType::ML_DSA_65, KeyType::ML_DSA_87]
+                    .into_iter()
+                    .any(|kind| key.is_a(kind))
+            })
+    }
+
+    impl ServerCertVerifier for Verifier {
+        fn verify_server_cert(
+            &self,
+            end_entity: &CertificateDer<'_>,
+            intermediates: &[CertificateDer<'_>],
+            server_name: &ServerName<'_>,
+            ocsp_response: &[u8],
+            now: UnixTime,
+        ) -> Result<ServerCertVerified, Error> {
+            let check = |verifier: &dyn ServerCertVerifier| {
+                verifier.verify_server_cert(
+                    end_entity,
+                    intermediates,
+                    server_name,
+                    ocsp_response,
+                    now,
+                )
+            };
+            match &self.extra {
+                // macOS gives the same error for each ML-DSA key, so the error of the
+                // extra roots says more.
+                Some(extra) if has_ml_dsa_key(end_entity) => {
+                    check(extra.as_ref()).or_else(|e| check(&self.system).map_err(|_| e))
+                }
+                _ => check(&self.system),
+            }
+        }
+
+        fn verify_tls12_signature(
+            &self,
+            message: &[u8],
+            cert: &CertificateDer<'_>,
+            dss: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, Error> {
+            self.system.verify_tls12_signature(message, cert, dss)
+        }
+
+        fn verify_tls13_signature(
+            &self,
+            message: &[u8],
+            cert: &CertificateDer<'_>,
+            dss: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, Error> {
+            self.system.verify_tls13_signature(message, cert, dss)
+        }
+
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            self.system.supported_verify_schemes()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::net::Ipv4Addr;
+    use std::sync::Arc;
+
+    use openssl::x509::X509;
+    use rcgen::{ExtendedKeyUsagePurpose, PKCS_ECDSA_P384_SHA384, PKCS_ML_DSA_87};
+    use rustls::crypto::aws_lc_rs;
+    use rustls::{CertificateError, Error, ServerConfig};
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio_rustls::{TlsAcceptor, TlsConnector};
+
+    use crate::certificate::testutil::{Authority, Identity};
+    use crate::tls_proxy;
+
+    const HOST: &str = "127.0.0.1";
+
+    /// Connects to a Core with the identity, with the CNSA 2.0 TLS of the proxy and the
+    /// CA in the file that `SYNNAX_CLIENT_CA_CERT` names.
+    async fn connect(ca: Option<&Authority>, Identity { chain, key }: Identity) -> io::Result<()> {
+        let config = ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(chain, key)
+            .unwrap();
+        let acceptor = TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let _ = acceptor.accept(tcp).await;
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ca.crt");
+        if let Some(ca) = ca {
+            let pem = X509::from_der(&ca.certificate).unwrap().to_pem().unwrap();
+            std::fs::write(&path, pem).unwrap();
+        }
+        let config = tls_proxy::config(ca.map(|_| path.as_os_str())).unwrap();
+        let tcp = TcpStream::connect(addr).await.unwrap();
+        TlsConnector::from(Arc::new(config))
+            .connect(HOST.try_into().unwrap(), tcp)
+            .await
+            .map(|_| ())
+    }
+
+    /// Returns why the connection refused the certificate.
+    async fn refusal(ca: Option<&Authority>, identity: Identity) -> CertificateError {
+        let err = connect(ca, identity).await.unwrap_err();
+        match err.get_ref().and_then(|e| e.downcast_ref()) {
+            Some(Error::InvalidCertificate(reason)) => reason.clone(),
+            _ => panic!("{err}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn trusts_an_ml_dsa_87_certificate_of_the_extra_ca() {
+        let ca = Authority::with(&PKCS_ML_DSA_87);
+        connect(Some(&ca), ca.sign()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn trusts_a_p384_certificate_of_the_extra_ca() {
+        let ca = Authority::with(&PKCS_ECDSA_P384_SHA384);
+        // macOS limits the life of a certificate that is valid from July 2019 or later.
+        let identity = ca.sign_for(&[HOST], 2019, 2120);
+        connect(Some(&ca), identity).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn refuses_an_ml_dsa_87_certificate_of_another_ca() {
+        let (ca, other) = (
+            Authority::with(&PKCS_ML_DSA_87),
+            Authority::with(&PKCS_ML_DSA_87),
+        );
+        refusal(Some(&ca), other.sign()).await;
+        refusal(None, other.sign()).await;
+    }
+
+    #[tokio::test]
+    async fn refuses_a_p384_certificate_of_another_ca() {
+        let ca = Authority::with(&PKCS_ML_DSA_87);
+        let other = Authority::with(&PKCS_ECDSA_P384_SHA384);
+        let identity = other.sign_for(&[HOST], 2019, 2120);
+        refusal(Some(&ca), identity).await;
+    }
+
+    #[tokio::test]
+    async fn refuses_an_ml_dsa_87_certificate_for_another_host() {
+        let ca = Authority::with(&PKCS_ML_DSA_87);
+        let reason = refusal(Some(&ca), ca.sign_for(&["10.0.0.5"], 2020, 2120)).await;
+        assert!(
+            matches!(
+                reason,
+                CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. }
+            ),
+            "{reason:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_an_expired_ml_dsa_87_certificate() {
+        let ca = Authority::with(&PKCS_ML_DSA_87);
+        let reason = refusal(Some(&ca), ca.sign_for(&[HOST], 2020, 2021)).await;
+        assert!(
+            matches!(
+                reason,
+                CertificateError::Expired | CertificateError::ExpiredContext { .. }
+            ),
+            "{reason:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_an_ml_dsa_87_certificate_that_is_not_for_a_server() {
+        let ca = Authority::with(&PKCS_ML_DSA_87);
+        let identity = ca.sign_with(&[HOST], 2020, 2120, ExtendedKeyUsagePurpose::ClientAuth);
+        refusal(Some(&ca), identity).await;
+    }
+}
