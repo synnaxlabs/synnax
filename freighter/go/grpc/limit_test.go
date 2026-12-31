@@ -145,7 +145,7 @@ var _ = Describe("LimitMessages", func() {
 		stream := MustSucceed(v1.NewTestStreamServiceClient(conn).Exec(ctx))
 		send := func(size int) {
 			GinkgoHelper()
-			Expect(stream.Send(ctx,
+			Expect(stream.Send(
 				&v1.Request{Message: strings.Repeat("a", size-3)},
 			)).To(Succeed())
 		}

@@ -957,11 +957,11 @@ var _ = Describe("Router", func() {
 					(&plainStreamClient{}).Stream(specCtx, addr+"/stream"),
 				)
 				Expect(
-					stream.Send(ctx, testutil.Request{ID: 7, Message: "hello"}),
+					stream.Send(specCtx, testutil.Request{ID: 7, Message: "hello"}),
 				).To(Succeed())
-				Expect(MustSucceed(stream.Receive(ctx))).
+				Expect(MustSucceed(stream.Receive(specCtx))).
 					To(Equal(testutil.Response{ID: 7, Message: "hello"}))
-				Expect(stream.Receive(ctx)).Error().To(MatchError(io.EOF))
+				Expect(stream.Receive(specCtx)).Error().To(MatchError(io.EOF))
 			},
 		)
 
@@ -997,7 +997,7 @@ var _ = Describe("Router", func() {
 				Eventually(handlerEntered).Should(BeClosed())
 				close(endSession)
 				Eventually(received).Should(Receive())
-				Expect(stream.Receive(ctx)).Error().
+				Expect(stream.Receive(specCtx)).Error().
 					To(MatchError(ContainSubstring("session ended")))
 			},
 		)
@@ -1033,7 +1033,7 @@ var _ = Describe("Router", func() {
 
 				client := newUnaryClient(json.Codec)
 				MustSucceed(
-					client.Send(ctx,
+					client.Send(
 						specCtx,
 						addr+"/echo",
 						testutil.Request{ID: 1, Message: "hi"},
@@ -1072,7 +1072,7 @@ var _ = Describe("Router", func() {
 
 				client := newUnaryClient(json.Codec)
 				Expect(
-					client.Send(ctx,
+					client.Send(
 						specCtx,
 						addr+"/echo",
 						testutil.Request{ID: 1, Message: "hi"},
@@ -1124,7 +1124,7 @@ var _ = Describe("Router", func() {
 
 				client := newUnaryClient(json.Codec)
 				Expect(
-					client.Send(ctx,
+					client.Send(
 						specCtx,
 						addr+"/echo",
 						testutil.Request{ID: 1, Message: "hi"},
