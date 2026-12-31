@@ -60,7 +60,7 @@ class _Restart(TasksCase):
 
     def setup(self) -> None:
         super().setup()
-        self.rack = self.client.racks.retrieve_embedded_rack()
+        self.rack = self.client.racks.retrieve_embedded()
         self.slaves = prepare_bus(self)
 
     def _create_task(

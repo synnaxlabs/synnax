@@ -12,15 +12,18 @@ package link
 import (
 	"context"
 	"crypto/tls"
+	"maps"
 	"net"
 	nethttp "net/http"
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 	"uuid"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -45,7 +48,8 @@ import (
 const (
 	// defaultPort is the port of a Core whose address names none.
 	defaultPort = 9090
-	// maxRetryInterval is the longest wait before a Core dials again.
+	// maxRetryInterval is the longest wait before a Core dials again, and the wait
+	// before it writes a status again.
 	maxRetryInterval = 10 * time.Second
 	// settleTime is how long a link must live before the wait starts again at its
 	// shortest. A Core that accepts and ends at once would get a try each second.
@@ -75,9 +79,12 @@ type peer struct {
 	// the goroutine that dials uses it. A login for each try would store a session on
 	// the other Core each time.
 	token string
-	// reported is the last status that is stored for the link. Reports of a peer never
-	// overlap.
+	// reporting guards reported and isUnstored.
+	reporting sync.Mutex
+	// reported is the last status of the link.
 	reported Status
+	// isUnstored is true when the last write of reported failed.
+	isUnstored bool
 	// version and cluster are the version and the cluster key of the other Core at the
 	// last contact, or nil. Only the goroutine that reports uses them.
 	version *string
@@ -96,19 +103,12 @@ func (p *peer) canHold(l Link) bool {
 
 // Run keeps each stored link connected until ctx ends. Call it once.
 func (s *Service) Run(ctx context.Context) error {
-	changed := make(chan struct{}, 1)
-	notify := func() {
-		select {
-		case changed <- struct{}{}:
-		default:
-		}
-	}
-	notify()
+	s.notify()
 	defer s.table.Observe().OnChange(func(
 		context.Context,
 		gorp.TxReader[Key, *Link],
 	) {
-		notify()
+		s.notify()
 	})()
 	retry, err := s.newRetry()
 	if err != nil {
@@ -117,11 +117,14 @@ func (s *Service) Run(ctx context.Context) error {
 	var dialing sync.WaitGroup
 	defer dialing.Wait()
 	defer s.keep(ctx, &dialing, nil)
+	stop := func() bool { return false }
+	defer func() { stop() }()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-changed:
+		case <-s.changed:
+			stop()
 		}
 		var links []Link
 		if err := s.NewRetrieve().Entries(&links).Exec(ctx, s.cfg.DB); err != nil {
@@ -132,11 +135,26 @@ func (s *Service) Run(ctx context.Context) error {
 			if !retry.Wait(ctx) {
 				return nil
 			}
-			notify()
+			s.notify()
 			continue
 		}
 		retry.Reset()
 		s.keep(ctx, &dialing, links)
+		if err := s.storeStatuses(); err != nil {
+			s.cfg.L.Error("failed to set the status of a link again", zap.Error(err))
+			// A wait here would hold up the next change of the links.
+			stop = s.cfg.Clock.RunAt(
+				s.cfg.Clock.Now().Add(maxRetryInterval), s.notify,
+			).Stop
+		}
+	}
+}
+
+// notify makes Run read the links and store each status that is not stored.
+func (s *Service) notify() {
+	select {
+	case s.changed <- struct{}{}:
+	default:
 	}
 }
 
@@ -434,8 +452,9 @@ func only(u user.Key) func(context.Context) context.Context {
 // true. This Core then calls the other one, which it allows only for a link that names
 // u. Accept returns a validation error when another connection of u that calls the same
 // way does not end soon: with one key on two Cores, each would end the connection of
-// the other. It also returns one for calls to this Core over a connection without TLS,
-// unless ServiceConfig.PlaintextServed is true: this Core would close each of them.
+// the other. It returns freighter.ErrRequiresTLS for calls to this Core over a
+// connection without TLS, unless ServiceConfig.PlaintextServed is true: this Core would
+// close each of them.
 // After Leave, Accept only says on each connection that this Core shuts down.
 func (s *Service) Accept(
 	w nethttp.ResponseWriter,
@@ -444,11 +463,7 @@ func (s *Service) Accept(
 ) error {
 	isServed := r.URL.Query().Get(serveParam) == "true"
 	if !isServed && !*s.cfg.PlaintextServed && !http.UsesTLS(r) {
-		return errors.Wrap(
-			validate.ErrValidation,
-			"the Core that was dialed serves its API only over TLS, so the link must "+
-				"use TLS",
-		)
+		return freighter.ErrRequiresTLS
 	}
 	if s.listener.IsLeaving() {
 		// The last connection of u can still be on its way out.
@@ -631,13 +646,15 @@ func (p *peer) explain(err error) error {
 }
 
 // report sets the status of the link of p: connected, limited to an update, or why it
-// is not connected. It leaves a status that says the same, so the time of a status says
-// since when it holds. A Core that said that it shuts down does not answer, so its link
-// stays shut down.
+// is not connected. The time of a status says since when its state holds, so it stays
+// when only the reason changes. A Core that said that it shuts down does not answer, so
+// its link stays shut down.
 func (s *Service) report(p *peer, cause error) {
 	if p.ctx.Err() != nil {
 		return
 	}
+	p.reporting.Lock()
+	defer p.reporting.Unlock()
 	if refusal := p.refusal.Load(); refusal != nil {
 		switch {
 		case cause == nil:
@@ -646,10 +663,15 @@ func (s *Service) report(p *peer, cause error) {
 			errors.IsAny(cause, conn.ErrShutDown, auth.ErrAuth):
 			p.refusal.Store(nil)
 		default:
-			// The releases differ, which can explain any other failure.
-			cause = releaseError{unsentError(
-				(*refusal).Error() + " " + describe(cause, *p.link.Load()),
-			)}
+			variant, description := describe(cause, *p.link.Load())
+			if variant == status.VariantError {
+				p.refusal.Store(nil)
+			} else {
+				// The releases differ, which can explain any other failure.
+				cause = releaseError{unsentError(
+					(*refusal).Error() + " " + description,
+				)}
+			}
 		}
 	}
 	if p.reported.Details.State == StateShutDown && isUnanswered(cause) {
@@ -657,12 +679,14 @@ func (s *Service) report(p *peer, cause error) {
 	}
 	st := newStatus(*p.link.Load(), telem.NewTimeStamp(s.cfg.Clock.Now()), cause)
 	st.Details.Version, st.Details.Cluster = p.version, p.cluster
-	if st.Variant == p.reported.Variant && st.Message == p.reported.Message &&
-		st.Description == p.reported.Description {
-		if reflect.DeepEqual(st.Details, p.reported.Details) {
+	if st.Details.State == p.reported.Details.State {
+		if !p.isUnstored &&
+			st.Variant == p.reported.Variant && st.Message == p.reported.Message &&
+			st.Description == p.reported.Description &&
+			reflect.DeepEqual(st.Details, p.reported.Details) {
 			return
 		}
-		// Only the last contact is new, so the state holds since the same time.
+		// Only the text or the last contact is new.
 		st.Time = p.reported.Time
 	}
 	if cause != nil {
@@ -676,24 +700,49 @@ func (s *Service) report(p *peer, cause error) {
 			zap.Error(cause),
 		)
 	}
-	if err := s.cfg.DB.WithTx(p.ctx, func(tx gorp.Tx) error {
+	p.reported = st
+	if err := s.store(p); err != nil {
+		s.cfg.L.Error("failed to set the status of a link", zap.Error(err))
+		s.notify()
+	}
+}
+
+// store writes the status that p reported last. The caller holds p.reporting.
+func (s *Service) store(p *peer) error {
+	err := s.cfg.DB.WithTx(p.ctx, func(tx gorp.Tx) error {
 		// A rename can commit before p holds the new name.
 		var stored Link
 		if err := s.NewRetrieve().
-			Where(MatchKeys(st.Details.Link)).
+			Where(MatchKeys(p.reported.Details.Link)).
 			Entry(&stored).
 			Exec(p.ctx, tx); err != nil {
 			return err
 		}
-		st.Name = stored.Name
-		return s.cfg.Status.NewWriter(tx).Set(p.ctx, &st)
-	}); err != nil {
-		if p.ctx.Err() == nil {
-			s.cfg.L.Error("failed to set the status of a link", zap.Error(err))
-		}
-		return
+		p.reported.Name = stored.Name
+		return s.cfg.Status.NewWriter(tx).Set(p.ctx, &p.reported)
+	})
+	if p.ctx.Err() != nil {
+		// Nobody needs the status of a peer that ended.
+		err = nil
 	}
-	p.reported = st
+	p.isUnstored = err != nil
+	return err
+}
+
+// storeStatuses writes the status of each peer whose last write failed.
+func (s *Service) storeStatuses() error {
+	s.peers.Lock()
+	peers := slices.Collect(maps.Values(s.peers.byKey))
+	s.peers.Unlock()
+	var err error
+	for _, p := range peers {
+		p.reporting.Lock()
+		if p.isUnstored {
+			err = errors.Combine(err, s.store(p))
+		}
+		p.reporting.Unlock()
+	}
+	return err
 }
 
 // stateAfter returns the state of a link that cause ended or limits, or that is up when
@@ -728,16 +777,16 @@ func newStatus(l Link, at telem.TimeStamp, cause error) Status {
 	case StateConnecting:
 		st.Variant, st.Message = status.VariantLoading, "Connecting"
 	case StateOtherRelease:
-		st.Variant, st.Message = status.VariantWarning, "Needs an update"
-		st.Description = describe(cause, l)
+		st.Message = "Needs an update"
+		st.Variant, st.Description = describe(cause, l)
 	case StateShutDown:
-		st.Variant, st.Message = status.VariantDisabled, "Shut down"
-		st.Description = describe(cause, l)
+		st.Message = "Shut down"
+		st.Variant, st.Description = describe(cause, l)
 	case StateDisconnected:
 		fallthrough
 	default:
-		st.Variant, st.Message = status.VariantWarning, "Not connected"
-		st.Description = describe(cause, l)
+		st.Message = "Not connected"
+		st.Variant, st.Description = describe(cause, l)
 	}
 	return st
 }

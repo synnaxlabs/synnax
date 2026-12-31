@@ -42,12 +42,12 @@ type Target = Session.Core.Reach;
  * Reports whether the desktop Console can read the certificate of the Core. A browser
  * checks a certificate itself, and the CNSA 2.0 proxy trusts one CA file. A Core on
  * another computer can have one although its record says no TLS: the person who added
- * the Core did not know. On this computer, a Core with one also serves without TLS.
+ * the Core did not know. On this computer, a Core with one also serves without TLS, and
+ * the Core that Synnax Desktop runs has none.
  */
 const isReadable = (core?: Target): core is Target =>
   core != null &&
   Session.Runtime.ENGINE === "tauri" &&
-  !Session.Runtime.CORE_EMBEDDED &&
   core.cnsa2 !== true &&
   !(core.insecure && Address.isLoopback(core.host));
 

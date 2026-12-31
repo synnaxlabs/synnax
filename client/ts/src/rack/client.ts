@@ -13,6 +13,7 @@ import * as z from "zod";
 
 import type { role } from "@/access/role";
 import { actions } from "@/actions";
+import { NotFoundError } from "@/errors";
 import { group } from "@/group";
 import { installation } from "@/installation";
 import { query } from "@/query";
@@ -26,6 +27,7 @@ import {
 } from "@/rack/actions.gen";
 import {
   type Integration,
+  integrationZ,
   type Key,
   keyZ,
   type New,
@@ -337,6 +339,31 @@ export class Client extends query.Retriever<
     this.store.set(res.racks.map(stripStatus));
     const sugared = this.sugar(res.racks);
     return isSingle ? sugared[0] : sugared;
+  }
+
+  /**
+   * Retrieves a rack embedded in the Core.
+   * @param integration - Keeps only an embedded rack that runs this integration.
+   * @returns The embedded rack with the lowest key that matches.
+   * @throws {NotFoundError} if no embedded rack matches.
+   */
+  async retrieveEmbedded(integration?: Integration): Promise<Rack> {
+    let racks: Rack[] = [];
+    if (integration == null) racks = await this.retrieve({ embedded: true, limit: 1 });
+    // An unknown name fails request validation, so it never reaches the Core.
+    else if (integrationZ.safeParse(integration).success)
+      racks = await this.retrieve({
+        embedded: true,
+        integrations: integration,
+        limit: 1,
+      });
+    if (racks.length === 0)
+      throw new NotFoundError(
+        integration == null
+          ? "Embedded rack not found"
+          : `No embedded rack runs the ${integration} integration`,
+      );
+    return racks[0];
   }
 
   sugar(payload: Payload): Rack;

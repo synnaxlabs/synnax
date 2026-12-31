@@ -10,17 +10,23 @@
 import { Task } from "@/feature/core-link/task";
 import type { Notifications } from "@/platform/notifications";
 
-/**
- * The notification rule of a link to another Core and of a copy to it. Both notify only
- * on a problem, and on a warning only if it lasts 5 s.
- */
-export const NOTIFICATION_RULE: Notifications.Rule = {
+/** A copy notifies only on a problem, and on a warning only if it lasts 5 s. */
+const COPY_RULE: Notifications.Rule = {
   kind: () => "state",
   warningsDelayed: true,
 };
 
+/**
+ * The notification rule of a link to another Core. It notifies as a copy does, but one
+ * outage notifies once, however often its reason changes.
+ */
+export const NOTIFICATION_RULE: Notifications.Rule = {
+  ...COPY_RULE,
+  descriptionsSilent: true,
+};
+
 /** The notification rules of the progress of a copy, which no thing owns. */
 export const NOTIFICATION_KEY_RULES: Notifications.KeyRules = {
-  [Task.PROGRESS_KEY_PREFIX]: NOTIFICATION_RULE,
-  [Task.RANGES_PROGRESS_KEY_PREFIX]: NOTIFICATION_RULE,
+  [Task.PROGRESS_KEY_PREFIX]: COPY_RULE,
+  [Task.RANGES_PROGRESS_KEY_PREFIX]: COPY_RULE,
 };

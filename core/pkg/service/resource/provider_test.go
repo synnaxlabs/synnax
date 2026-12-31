@@ -27,11 +27,13 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-type channelEntry struct{ Key, Name string }
+type channelEntry struct{ Key, Name, Description string }
 
 func (e channelEntry) GorpKey() string { return e.Key }
 
 func (e channelEntry) name() string { return e.Name }
+
+func (e channelEntry) description() string { return e.Description }
 
 type rackEntry struct{ Key, Name string }
 
@@ -39,9 +41,12 @@ func (e rackEntry) GorpKey() string { return e.Key }
 
 func (e rackEntry) name() string { return e.Name }
 
+func (rackEntry) description() string { return "" }
+
 type entry interface {
 	gorp.Entry[string]
 	name() string
+	description() string
 }
 
 // laggingKV drops the OnApplied option and calls applied once each commit applies,
@@ -93,9 +98,11 @@ func openFixture[E entry](
 	typ resource.Type,
 ) fixture[E] {
 	GinkgoHelper()
-	idx := gorp.NewSearchIndex("name", func(e E) []string {
-		return []string{e.name()}
-	})
+	idx := gorp.NewWeightedSearchIndex(
+		"name",
+		func(e E) []string { return []string{e.name()} },
+		func(e E) []string { return []string{e.description()} },
+	)
 	table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, E]{
 		DB:      db,
 		Indexes: []gorp.Index[string, E]{idx},

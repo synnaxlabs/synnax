@@ -9,6 +9,7 @@
 
 from synnax.util.backup import check_backup_path
 from synnax.util.key import parse_key
+from synnax.util.record import key_of
 from synnax.util.request import (
     DeleteRequest,
     DispatchRequest,
@@ -23,6 +24,7 @@ __all__ = [
     "ReplaceRequest",
     "SetAction",
     "check_backup_path",
+    "key_of",
     "parse_key",
     "request_where",
     "returns_one",
