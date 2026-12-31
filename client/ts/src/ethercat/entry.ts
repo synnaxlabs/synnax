@@ -77,12 +77,12 @@ export const findEntry = (
   }
   const target =
     pdoName == null ? `entry "${name}"` : `entry "${name}" in PDO "${pdoName}"`;
-  if (matches.size === 0) throw new NotFoundError(`no ${target}`);
+  const [entry] = matches.values();
+  if (entry == null) throw new NotFoundError(`no ${target}`);
   if (matches.size > 1) {
     const found = Array.from(matches.values(), formatEntry).join(", ");
     const hint = pdoName == null ? ". Pass pdoName to pick one" : "";
     throw new MultipleFoundError(`${target} matches ${found}${hint}`);
   }
-  const [entry] = matches.values();
   return entry;
 };

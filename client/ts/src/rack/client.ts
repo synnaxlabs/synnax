@@ -267,7 +267,7 @@ export class Client extends query.Retriever<
     });
     this.store.set(res.racks.map(stripStatus));
     const sugared = this.sugar(res.racks);
-    return isSingle ? sugared[0] : sugared;
+    return isSingle ? util.requireFirst("rack", sugared) : sugared;
   }
 
   /**
@@ -286,36 +286,41 @@ export class Client extends query.Retriever<
         integrations: integration,
         limit: 1,
       });
-    if (racks.length === 0)
+    const [rack] = racks;
+    if (rack == null)
       throw new NotFoundError(
         integration == null
           ? "Embedded rack not found"
           : `No embedded rack runs the ${integration} integration`,
       );
-    return racks[0];
+    return rack;
   }
 
   sugar(payload: Payload): Rack;
   sugar(payloads: Payload[]): Rack[];
   sugar(payloads: Payload | Payload[]): Rack | Rack[] {
-    const isSingle = !Array.isArray(payloads);
-    const sugared = array
-      .toArray(payloads)
-      .map(
-        ({ key, name, role, status, integrations, embedded, version, group: g }) =>
-          new Rack(
-            key,
-            name,
-            role,
-            this.cfg.tasks,
-            status,
-            integrations,
-            embedded,
-            version,
-            g,
-          ),
+    const create = ({
+      key,
+      name,
+      role,
+      status,
+      integrations,
+      embedded,
+      version,
+      group: g,
+    }: Payload): Rack =>
+      new Rack(
+        key,
+        name,
+        role,
+        this.cfg.tasks,
+        status,
+        integrations,
+        embedded,
+        version,
+        g,
       );
-    return isSingle ? sugared[0] : sugared;
+    return Array.isArray(payloads) ? payloads.map(create) : create(payloads);
   }
 
   private compose(cached: Omit<Payload, "status">, includeStatus: boolean): Rack {
@@ -369,12 +374,12 @@ export class Client extends query.Retriever<
         racks,
         true,
       );
-      return this.sugar(racks[0]);
+      return this.sugar(util.requireFirst("rack", racks));
     }
     const { records: racks } = await this.fetchThrough(q);
     const where = "key" in q ? { key: { eq: q.key } } : { name: { eq: q.name } };
     util.checkForMultipleOrNoResults("rack", { where }, racks, true);
-    return this.sugar(racks[0]);
+    return this.sugar(util.requireFirst("rack", racks));
   }
 }
 

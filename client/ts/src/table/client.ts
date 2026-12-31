@@ -155,7 +155,7 @@ export class Client extends actions.Retriever<
           )
         ).tables,
     );
-    return isMany ? created : created[0];
+    return isMany ? created : util.requireFirst("table", created);
   }
 
   async rename(key: Key, name: string): Promise<void> {

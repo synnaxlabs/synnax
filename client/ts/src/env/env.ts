@@ -309,7 +309,7 @@ const readDesktopFile = (system: System, env: Env): [string, string] => {
   if (failed.length === 0) throw new ValidationError(NO_HOST_MSG);
   throw new ValidationError(
     failed.map(([path, err]) => `Cannot read ${path}: ${err.message}`).join(". "),
-    { cause: failed[failed.length - 1][1] },
+    { cause: failed.at(-1)?.[1] },
   );
 };
 

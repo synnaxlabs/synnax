@@ -193,7 +193,7 @@ export class Client extends query.Retriever<
         ),
     );
     this.store.set(res.symbols);
-    return isMany ? res.symbols : res.symbols[0];
+    return isMany ? res.symbols : util.requireFirst("schematic symbol", res.symbols);
   }
 
   async rename(key: Key, name: string): Promise<void> {

@@ -162,7 +162,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ru
         ),
     );
     this.store.set(res.rules);
-    return isMany ? res.rules : res.rules[0];
+    return isMany ? res.rules : util.requireFirst("retention rule", res.rules);
   }
 
   /**

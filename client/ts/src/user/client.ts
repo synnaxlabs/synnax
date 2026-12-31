@@ -182,7 +182,7 @@ export class Client extends query.Retriever<
         ),
     );
     this.store.set(res.users);
-    return isMany ? res.users : res.users[0];
+    return isMany ? res.users : util.requireFirst("user", res.users);
   }
 
   /**
@@ -217,7 +217,8 @@ export class Client extends query.Retriever<
     const keysArr = array.toArray(keys);
     const action = set({ path: ["role"], value: role });
     // A batch prefixes its errors with the request index, so one user skips it.
-    if (keysArr.length === 1) return await this.dispatch(keysArr[0], action);
+    const [first, ...rest] = keysArr;
+    if (first != null && rest.length === 0) return await this.dispatch(first, action);
     await this.cfg.batch.send(
       keysArr.map((key) => ({
         endpoint: "/user/dispatch",

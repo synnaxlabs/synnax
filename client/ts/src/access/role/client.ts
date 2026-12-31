@@ -131,7 +131,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
         ),
     );
     this.store.set(res.roles);
-    return isMany ? res.roles : res.roles[0];
+    return isMany ? res.roles : util.requireFirst("role", res.roles);
   }
 
   async delete(params: DeleteParams, opts: query.WriteOptions = {}): Promise<void> {

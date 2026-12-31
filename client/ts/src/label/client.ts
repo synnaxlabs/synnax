@@ -135,7 +135,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
           )
         ).labels,
     );
-    return isMany ? created : created[0];
+    return isMany ? created : util.requireFirst("label", created);
   }
 
   async rename(key: Key, name: string): Promise<void> {

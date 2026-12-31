@@ -209,13 +209,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
    */
   async create(params: CreateParams): Promise<Group> {
     const { endpoint, payload, apply } = this.createRequest(params);
-    const {
-      groups: [group],
-    } = await query.optimistic({
+    const { groups } = await query.optimistic({
       rollbacks: apply == null ? [] : [apply()],
       commit: async () =>
         await this.cfg.unary.send(endpoint, payload, createReqZ, createResZ),
     });
+    const group = util.requireFirst("group", groups);
     this.store.set(group);
     return group;
   }

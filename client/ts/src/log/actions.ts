@@ -67,8 +67,9 @@ const handlers: Handlers = {
 
   removeChannel: (state, payload) => {
     const idx = state.channels.findIndex((e) => e.channel === payload.channel);
-    if (idx === -1) return actions.NO_OP_RESULT;
-    const oldEntry = actions.snapshotDraft(state.channels[idx]);
+    const entry = state.channels[idx];
+    if (entry == null) return actions.NO_OP_RESULT;
+    const oldEntry = actions.snapshotDraft(entry);
     state.channels.splice(idx, 1);
     return {
       inverse: [
@@ -81,14 +82,15 @@ const handlers: Handlers = {
 
   setChannelEntry: (state, payload) => {
     const idx = state.channels.findIndex((e) => e.channel === payload.entry.channel);
-    if (idx === -1) {
+    const entry = state.channels[idx];
+    if (entry == null) {
       state.channels.push(payload.entry);
       return {
         inverse: [removeChannel({ channel: payload.entry.channel })],
         targets: [`channel:${payload.entry.channel}`],
       };
     }
-    const oldEntry = actions.snapshotDraft(state.channels[idx]);
+    const oldEntry = actions.snapshotDraft(entry);
     state.channels[idx] = payload.entry;
     return {
       inverse: [setChannelEntry({ entry: oldEntry })],
@@ -164,10 +166,10 @@ const handlers: Handlers = {
   },
 
   swapChannel: (state, payload) => {
-    const idx = state.channels.findIndex((e) => e.channel === payload.from);
-    if (idx === -1 || state.channels.some((e) => e.channel === payload.to))
+    const entry = state.channels.find((e) => e.channel === payload.from);
+    if (entry == null || state.channels.some((e) => e.channel === payload.to))
       return actions.NO_OP_RESULT;
-    state.channels[idx].channel = payload.to;
+    entry.channel = payload.to;
     return {
       inverse: [swapChannel({ from: payload.to, to: payload.from })],
       targets: [`channel:${payload.from}`, `channel:${payload.to}`],
@@ -234,9 +236,9 @@ export const createOf = (action: Action) =>
 // Log-level edits (name, precision, flags) key by their action type; multi-action
 // batches collapse into one "transaction" undoable.
 export const kindOf = (actions: Action[]): string => {
-  if (actions.length === 0) return "default";
+  const [a] = actions;
+  if (a == null) return "default";
   if (actions.length > 1) return "transaction";
-  const a = actions[0];
   switch (a.type) {
     case "add_channel":
       return `channel:${a.addChannel.channel}`;

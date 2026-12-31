@@ -114,7 +114,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Re
       createResZ,
     );
     this.store.set(res.remotes);
-    return res.remotes[0];
+    return util.requireFirst("remote", res.remotes);
   }
 
   /**
