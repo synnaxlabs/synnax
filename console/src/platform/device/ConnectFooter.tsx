@@ -24,7 +24,11 @@ export interface ConnectFooterProps {
   reason: Rack.BlockedReason | null;
   variant: status.Variant;
   message?: string;
+  /** Whether a connection test runs. Cancel and Back stop it. */
+  testing?: boolean;
   onConnect: () => void;
+  /** Saves the device after a failed test. Adds a "Save anyway" action. */
+  onSaveAnyway?: () => void;
   onCancel: () => void;
   onBack?: () => void;
 }
@@ -33,11 +37,13 @@ export const ConnectFooter = ({
   reason,
   variant,
   message,
+  testing = false,
   onConnect,
+  onSaveAnyway,
   onCancel,
   onBack,
 }: ConnectFooterProps): ReactElement => {
-  const busy = variant === "loading";
+  const busy = variant === "loading" && !testing;
   Modals.useBusy(busy);
   let summary: ReactElement | null = null;
   if (reason != null)
@@ -70,6 +76,15 @@ export const ConnectFooter = ({
         >
           Cancel
         </Button.Button>
+        {onSaveAnyway != null && (
+          <Button.Button
+            variant="outlined"
+            onClick={onSaveAnyway}
+            disabled={reason != null}
+          >
+            Save anyway
+          </Button.Button>
+        )}
         <Button.Button
           status={status.keepVariants(variant, "loading")}
           onClick={onConnect}

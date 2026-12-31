@@ -51,7 +51,7 @@ import {
 
 const client = createTestClient();
 
-const TEST_CONNECTION = { type: OPCUA.Device.TEST_CONNECTION_COMMAND_TYPE };
+const TEST_CONNECTION = { type: Device.TEST_CONNECTION_COMMAND_TYPE };
 
 const DEPRECATED_POLICY_WARNING =
   "This policy uses SHA-1, which is not safe. Select a SHA-256 policy if the server supports one.";
@@ -526,7 +526,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       const cmd = await awaitCommand(
         streamer,
         scan.key,
-        OPCUA.Device.TEST_CONNECTION_COMMAND_TYPE,
+        Device.TEST_CONNECTION_COMMAND_TYPE,
       );
       fireEvent.change(screen.getByLabelText(/^Endpoint/), {
         target: { value: "opc.tcp://other:4840" },

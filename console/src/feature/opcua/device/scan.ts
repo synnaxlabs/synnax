@@ -117,8 +117,6 @@ export interface Endpoint extends z.infer<typeof endpointZ> {}
 
 export const endpointsResponseZ = z.object({ endpoints: z.array(endpointZ) });
 
-export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
-
 export const READ_NODE_COMMAND_TYPE = "read_node";
 
 export const GET_ENDPOINTS_COMMAND_TYPE = "get_endpoints";

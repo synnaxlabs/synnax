@@ -40,6 +40,7 @@ export * from "@/platform/device/ports";
 export * from "@/platform/device/RackField";
 export * from "@/platform/device/ReplaceMenuItem";
 export * from "@/platform/device/scan";
+export * from "@/platform/device/scanCommand";
 export * from "@/platform/device/scope";
 export * from "@/platform/device/Select";
 export * from "@/platform/device/sourceConfig";

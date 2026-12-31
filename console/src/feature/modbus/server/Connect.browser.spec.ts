@@ -26,7 +26,7 @@ import { openSection } from "@/testutil";
 
 const client = createTestClient();
 
-const TEST_CONNECTION = { type: Modbus.Device.TEST_CONNECTION_COMMAND_TYPE };
+const TEST_CONNECTION = { type: Device.TEST_CONNECTION_COMMAND_TYPE };
 
 /** Creates a running rack with a Modbus scan task. */
 const createScanRack = async () => {

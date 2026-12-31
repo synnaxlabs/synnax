@@ -54,8 +54,8 @@ Synnax, an HTTP server is one base address with its authentication and health ch
 9. Click **Connect**.
 
 Before it saves, the Console has the Driver send the health check once. If the check
-fails, the Console still saves the server and shows the warning "Failed to connect to
-server" with the reason. The status of the server in the devices toolbar then shows the
+fails, the dialog shows the reason and keeps your entries. To save a server that is off,
+click **Save anyway**. The status of the server in the devices toolbar then shows the
 result of each health check.
 
 <Video
@@ -247,9 +247,8 @@ than the **Timeout** (1 s by default) can cause it.
 <Problem.Item message={"Failed to connect to server"}>
 <Problem.Cause>
 
-The health check that the Console sends before it saves the server failed. The
-description shows the reason, such as an address that the Driver cannot reach or an
-HTTP 401.
+The health check that the Console sends before it saves the server failed. The dialog
+shows the reason, such as an address that the Driver cannot reach or an HTTP 401.
 
 </Problem.Cause>
 <Problem.Fix>
