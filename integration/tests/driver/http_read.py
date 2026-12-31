@@ -21,6 +21,7 @@ from tests.driver.http_task import (
     read_channel_keys,
 )
 from tests.driver.task import assert_streamed_values, create_states
+from x import payload
 
 
 class HTTPReadFloat(HTTPReadTaskCase):
@@ -230,7 +231,7 @@ class HTTPReadParameters(HTTPReadTaskCase):
                 body=sy.icd.JSONPayload(
                     fields=[
                         sy.icd.FloatJSONField(
-                            name="value", pointer="/value", default=3.0
+                            name="value", pointer="/value", default=payload.Float(3.0)
                         )
                     ]
                 ),
