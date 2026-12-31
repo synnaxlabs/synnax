@@ -353,6 +353,7 @@ var _ = Describe("Migrations", func() {
 			"v62_require_name",
 			"v63_color_ref",
 			"v63_strip_range_alias_tabs",
+			"v63_rename_arc_directory_tabs",
 			"v63_trim_names",
 		}))
 	})

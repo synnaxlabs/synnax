@@ -82,7 +82,7 @@ const PaletteEntry = ({ onCreated, onCancel }: PaletteEntryProps): ReactElement 
         >
           {(p) => (
             <Input.Text
-              placeholder="Palette name"
+              placeholder="Name"
               aria-label="Palette name"
               autoFocus
               full="x"
@@ -146,6 +146,7 @@ const CreateView = ({ palette: initialPalette }: CreateViewProps): ReactElement 
   const methods = Form.use<typeof createFormSchema>({
     schema: createFormSchema,
     values: {
+      handle: "",
       name: "",
       light: xcolor.construct(linked?.light ?? value),
       dark: !dark

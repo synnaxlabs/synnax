@@ -24,7 +24,7 @@ from synnax import (
     status as status_,
 )
 from synnax.resource import ID
-from x import filter
+from x import filter, handle as handle_
 from x.filter import shorthand
 
 CONNECTION_USB: Literal["LJM_ctUSB"] = "LJM_ctUSB"
@@ -87,6 +87,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         serial: Selects by serial.
         model: Selects by model.
@@ -102,6 +103,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     serial: filter.Ordered[int] | None = None
     model: filter.Set[Model] | None = None
@@ -125,6 +127,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "serial": filter.OrderedInput[int],
         "model": filter.SetInput[Model],
@@ -179,6 +182,8 @@ class Device(BaseModel):
 
     Attributes:
         key: Uniquely identifies the device.
+        handle: Names the device in files, links, and scripts. It is unique among the
+            devices of its project.
         rack: Is the key of the rack the device is connected to.
         name: Is a human-readable name for the device.
         serial: Is the serial number of the device.
@@ -192,6 +197,9 @@ class Device(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: resource.Name = Field(min_length=1)
     serial: int = Field(gt=0, le=4294967295)

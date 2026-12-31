@@ -29,9 +29,15 @@ free_kb() {
     df -Pk "$home" | awk 'NR == 2 {print $4}'
 }
 
-# A Worker runs only during a job, which can use what this deletes.
+# A Worker runs only during a job, which can use what this deletes. pgrep exits with 1
+# when it finds none, and with more when it cannot look, so a job can still run.
 worker_running() {
-    pgrep -f "$runner/bin[^ ]*/Runner.Worker" > /dev/null
+    local code=0
+    pgrep -f "$runner/bin[^ ]*/Runner.Worker" > /dev/null || code=$?
+    if ((code > 1)); then
+        echo "pgrep failed with exit code $code, so nothing more is removed"
+    fi
+    ((code != 1))
 }
 
 before=$(free_kb)

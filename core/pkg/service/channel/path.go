@@ -524,12 +524,12 @@ func (s *Service) notFound(
 		return err
 	}
 	if len(seen) == 0 {
-		return query.Newf(query.ErrNotFound, "%s does not exist", path)
+		return query.Newf(query.ErrNotFound, "channel %s does not exist", path)
 	}
 	slices.Sort(seen)
 	return query.Newf(
 		query.ErrNotFound,
-		"%s does not exist. Did you mean %s?",
+		"channel %s does not exist. Did you mean %s?",
 		path,
 		strings.Join(seen, ", "),
 	)

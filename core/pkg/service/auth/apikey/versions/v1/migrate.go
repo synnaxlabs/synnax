@@ -23,9 +23,10 @@ import (
 // unnamed is the name that Migration gives a v0 key with a blank name.
 const unnamed = "Unnamed key"
 
-// Migration lifts stored API keys from v0 to v1. A v0 key never expires. The migration
-// removes the whitespace at the ends of its name, and names a v0 key with a blank name
-// "Unnamed key".
+// Migration lifts stored API keys from v0 to v1. A v0 key never expires, and an earlier
+// release rotated no keys. The migration removes the whitespace at the ends of the
+// name,
+// and names a v0 key with a blank name "Unnamed key".
 var Migration = migrate.NewEntry(
 	"v63_api_key_expires",
 	func(ctx context.Context, old v0.APIKey) (APIKey, error) {
@@ -34,6 +35,7 @@ var Migration = migrate.NewEntry(
 			return APIKey{}, err
 		}
 		k.Expires = telem.TimeStampMax
+		k.Rotated = old.Created
 		if k.Name = strings.TrimSpace(k.Name); k.Name == "" {
 			k.Name = unnamed
 		}

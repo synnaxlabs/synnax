@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, schematic } from "@synnaxlabs/client";
-import { Schematic } from "@synnaxlabs/pluto";
+import { Schematic, Unit } from "@synnaxlabs/pluto";
 import { type closedBounds, type DataType, primitive } from "@synnaxlabs/x";
 
 import { MultiEdit } from "@/platform/multiedit";
@@ -111,10 +111,16 @@ export type DataTypeOf = (key: channel.Key) => DataType | undefined;
 /** Reads the records that a config names by key. */
 export interface Lookup {
   dataTypeOf: DataTypeOf;
+  /** Reads the unit of a channel. Returns empty text when it has none. */
+  unitOf: (key: channel.Key) => string;
   specOf: Schematic.Node.SpecOf;
 }
 
-const UNKNOWN: Lookup = { dataTypeOf: () => undefined, specOf: () => undefined };
+const UNKNOWN: Lookup = {
+  dataTypeOf: () => undefined,
+  unitOf: () => "",
+  specOf: () => undefined,
+};
 
 const rateStateOf = (config: Config) => {
   const state = Schematic.Edge.isConfig(config)
@@ -155,6 +161,8 @@ export const rateOf = (config: Config, dataTypeOf: DataTypeOf) => {
   return {
     key: state.key,
     name: state.name,
+    channel,
+    units: binding.units,
     bounds: binding.bounds ?? state.bounds,
     withBounds: (bounds: closedBounds.ClosedBounds) =>
       Schematic.Node.Form.upsert(states, { ...binding, bounds }),
@@ -216,8 +224,16 @@ const writes = (
   if (category === "telemetry") {
     const src = rateOf(source, lookup.dataTypeOf);
     const dst = rateOf(target, lookup.dataTypeOf);
-    if (src != null && src.key === dst?.key && src.bounds.upper !== dst.bounds.upper)
-      out.push(["states", dst.withBounds(src.bounds)]);
+    if (src != null && src.key === dst?.key) {
+      const recordedOf = ({ channel = 0 }: typeof src) =>
+        primitive.isZero(channel) ? "" : lookup.unitOf(channel);
+      const { bounds } = Unit.carry(src, recordedOf(src), {
+        recorded: recordedOf(dst),
+        units: dst.units,
+      });
+      if (bounds.upper !== dst.bounds.upper)
+        out.push(["states", dst.withBounds(bounds)]);
+    }
   }
   if (category === "label") {
     const from = labelOf(source);

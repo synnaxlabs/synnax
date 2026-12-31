@@ -343,11 +343,14 @@ export class Tooltip
 
 const MILLISECOND = 1e6;
 
-const formatValue = ({ value: { y }, bounds }: line.FindResult): string => {
+const formatNumber = ({ value: { y }, bounds }: line.FindResult): string => {
   if (y === Infinity) return "∞";
   if (y === -Infinity) return "-∞";
   return math.smartRound(y, bounds).toString();
 };
+
+const formatValue = (result: line.FindResult): string =>
+  `${formatNumber(result)} ${result.units}`.trimEnd();
 
 export const REGISTRY: aether.ComponentRegistry = {
   [Tooltip.TYPE]: Tooltip,
