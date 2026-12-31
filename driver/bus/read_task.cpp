@@ -67,6 +67,7 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
     }
     auto res = this->receiver.read(*t, fr);
     if (res.error) guard.fail(res.error);
+    res.note = this->receiver.unseen();
     return res;
 }
 

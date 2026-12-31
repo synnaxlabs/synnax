@@ -113,9 +113,11 @@ protected:
         return [devices = this->devices, dev] { return devices->acquire(dev); };
     }
 
-    /// @brief creates a read task of lines whose field v writes to float64 channel 2.
-    void create_read() {
-        const bus::testutil::Lines lines;
+    /// @brief creates a read task of lines whose field v writes to float64 channel 2,
+    /// and skips its invalid values when invalid_skipped is true.
+    void create_read(const bool invalid_skipped = false) {
+        bus::testutil::Lines lines;
+        lines.entry.messages[0].bindings[0].invalid_skipped = invalid_skipped;
         this->reader = bus::testutil::read_task(
             this->ctx,
             "udp read",
@@ -149,6 +151,19 @@ TEST_F(UDPTasks, ReadsMessageOfEachDatagram) {
     ASSERT_EVENTUALLY_GE(this->writes->writes->size(), 2);
     ASSERT_EQ(this->writes->writes->at(0).at<double>(2, 0), 12.5);
     ASSERT_EQ(this->writes->writes->at(1).at<double>(2, 0), 7);
+}
+
+/// @brief it should note a field that skips its invalid values and had no valid one
+/// yet, with no warning.
+TEST_F(UDPTasks, NotesSkippedFieldWithNoValidValueYet) {
+    this->create_read(true);
+    ASSERT_TRUE(this->reader->start("start", this->cancel));
+    this->peer.send("T,off\n", this->port);
+    ASSERT_EVENTUALLY_EQ(
+        this->ctx->last_status().description,
+        "No valid value yet for v, so the task skips it"
+    );
+    ASSERT_EQ(this->ctx->last_status().variant, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should send the message of a command to the remote.

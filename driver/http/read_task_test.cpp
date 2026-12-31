@@ -1836,11 +1836,13 @@ struct Pressures {
     common::ReadResult result;
 };
 
-/// @brief reads body once from /api/pressures, where p2 is the field beside it.
+/// @brief reads body once from /api/pressures, where p2 is the field beside /p3, which
+/// skips its invalid values when invalid_skipped is true.
 Pressures read_pressures(
     const std::string &body,
     const std::pair<synnax::icd::JSONField, x::telem::DataType> &p2,
-    const bool nan_filled
+    const bool nan_filled,
+    const bool invalid_skipped = false
 ) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/pressures", body)}}
@@ -1855,6 +1857,7 @@ Pressures read_pressures(
     );
     auto cfg = create_config({ep});
     cfg.nan_fill_enabled = nan_filled;
+    cfg.endpoints[0].messages[0].bindings[0].invalid_skipped = invalid_skipped;
     auto [fr, res] = read_once(client, std::move(cfg), server.base_url());
     return {
         .endpoint = std::move(ep),
@@ -1948,6 +1951,40 @@ TEST(HTTPReadTask, InvalidIntegerDropsGroupWhenFilled) {
             R"(: field p2: invalid number "INVALID")"
     );
     EXPECT_EQ(p.frame.size(), 0);
+}
+
+/// @brief it should write nothing and send no warning for an invalid value of a field
+/// that skips them, write the other field, and note that the field had no value yet.
+TEST(HTTPReadTask, SkipsInvalidValueWithNoWarning) {
+    for (const std::string body:
+         {R"({"p3": 1.5})",
+          R"({"p2": null, "p3": 1.5})",
+          R"({"p2": {}, "p3": 1.5})",
+          R"({"p2": "INVALID", "p3": 1.5})",
+          R"({"p2": "NaN", "p3": 1.5})"})
+        for (const bool nan_filled: {false, true}) {
+            SCOPED_TRACE(body + (nan_filled ? " with NaN fill" : ""));
+            const auto p = read_pressures(body, float_p2(), nan_filled, true);
+            ASSERT_NIL(p.result.error);
+            EXPECT_TRUE(p.result.warning.empty()) << p.result.warning.description;
+            EXPECT_EQ(
+                p.result.note,
+                "No valid value yet for /p2, so the task skips it (/api/pressures)"
+            );
+            ASSERT_EQ(p.frame.size(), 1);
+            EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[1].key, 0), 1.5);
+        }
+}
+
+/// @brief it should write a valid value of a field that skips invalid ones, with no
+/// note.
+TEST(HTTPReadTask, WritesValidValueOfSkippingField) {
+    const auto p = read_pressures(R"({"p2": 2.5, "p3": 1.5})", float_p2(), false, true);
+    ASSERT_NIL(p.result.error);
+    EXPECT_TRUE(p.result.warning.empty());
+    EXPECT_EQ(p.result.note, "");
+    EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[0].key, 0), 2.5);
+    EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[1].key, 0), 1.5);
 }
 
 /// @brief it should write no NaN when a request fails, so an outage can never look

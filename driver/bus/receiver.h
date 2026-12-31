@@ -192,6 +192,10 @@ public:
     /// icd::Reader::time_groups does.
     [[nodiscard]] std::vector<std::vector<synnax::channel::Key>> time_groups() const;
 
+    /// @brief names the skipped fields that had no valid value, as icd::Reader::unseen
+    /// does.
+    [[nodiscard]] std::string unseen() const { return this->reader.unseen(); }
+
     /// @brief tells the receiver that the transport reopened. It drops the bytes that
     /// it holds, including frames that no read has decoded yet, and sends each start
     /// request again at its next read.
