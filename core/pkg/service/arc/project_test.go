@@ -366,7 +366,7 @@ var _ = Describe("Projects", func() {
 					return w.Create(ctx, &a)
 				})).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
+					MatchError(HaveSuffix(message)),
 				))
 			},
 			Entry(
@@ -379,7 +379,7 @@ var _ = Describe("Projects", func() {
 				"in a project, held Core-wide",
 				func() *project.Key { return nil },
 				func() *project.Key { return stand3 },
-				"name: an Arc with this name already exists in Global",
+				"name: an Arc with this name already exists",
 			),
 			Entry(
 				"Core-wide, held in a project",
@@ -396,8 +396,8 @@ var _ = Describe("Projects", func() {
 			d := directory.Directory{Name: "limits", Project: stand3}
 			Expect(write(ctx, func(w arc.Writer) error {
 				return w.CreateDirectory(ctx, &d, root)
-			})).To(MatchError(ContainSubstring(
-				"name: an Arc with this name already exists in Global",
+			})).To(MatchError(HaveSuffix(
+				"name: an Arc with this name already exists",
 			)))
 		})
 
@@ -494,7 +494,7 @@ var _ = Describe("Projects", func() {
 					To(Equal(validate.ErrValidation))
 				createArc(ctx, arc.TypeModule, nil, "limits", moduleF)
 				err := create(ctx, stand3)
-				Expect(err).To(MatchError(ContainSubstring("in Global")))
+				Expect(err).To(MatchError(HaveSuffix("already exists")))
 				Expect(arc.NameProject(err, unnamed)).To(Equal(err))
 				Expect(asked).To(BeFalse())
 			})

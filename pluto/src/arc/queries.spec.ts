@@ -231,7 +231,7 @@ describe("Arc queries", () => {
         expect(await result.current.updateAsync(taken)).toBe(false);
       });
       expect(result.current.status.description).toBe(
-        "An Arc with this name already exists in Global",
+        "An Arc with this name already exists",
       );
     });
 
@@ -500,7 +500,7 @@ describe("Arc queries", () => {
         expect(await result.current.updateAsync(data)).toBe(false);
       });
       expect(result.current.status.description).toBe(
-        "An Arc with this name already exists in Global",
+        "An Arc with this name already exists",
       );
     });
   });

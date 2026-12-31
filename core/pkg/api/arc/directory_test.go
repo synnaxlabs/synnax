@@ -227,9 +227,9 @@ var _ = Describe("Directories", func() {
 				}},
 			)).Error().To(And(
 				MatchError(validate.ErrValidation),
-				MatchError(HavePrefix(
-					"directories.1.name: a folder with this name already exists in Global",
-				)),
+				MatchError(
+					"directories.1.name: a folder with this name already exists",
+				),
 			))
 		})
 		It("Should reject a directory without a parent", func(ctx SpecContext) {

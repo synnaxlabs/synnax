@@ -115,8 +115,8 @@ var _ = Describe("Directories", func() {
 			createArc(ctx, "shared", arc.TypeModule)
 			d := directory.Directory{Name: "shared"}
 			Expect(w.CreateDirectory(ctx, &d, root)).
-				To(MatchError(ContainSubstring(
-					"name: an Arc with this name already exists in Global",
+				To(MatchError(HaveSuffix(
+					"name: an Arc with this name already exists",
 				)))
 		})
 		It("Should allow one name in two directories", func(ctx SpecContext) {
@@ -154,8 +154,8 @@ var _ = Describe("Directories", func() {
 			createDirectory(ctx, "taken", root)
 			lib := createDirectory(ctx, "lib", root)
 			Expect(w.RenameDirectory(ctx, lib.Key, "taken")).
-				To(MatchError(ContainSubstring(
-					"name: a folder with this name already exists in Global",
+				To(MatchError(HaveSuffix(
+					"name: a folder with this name already exists",
 				)))
 		})
 	})
@@ -392,8 +392,8 @@ var _ = Describe("Directories", func() {
 				arc.Base{Name: "lib", Source: arc.Source{Variant: arc.TextSource{}}},
 			)
 			Expect(w.Create(ctx, &a)).
-				To(MatchError(ContainSubstring(
-					"name: a folder with this name already exists in Global",
+				To(MatchError(HaveSuffix(
+					"name: a folder with this name already exists",
 				)))
 		})
 		It("Should reject a rename by upsert that duplicates a name", func(
@@ -404,8 +404,8 @@ var _ = Describe("Directories", func() {
 			b := a.Base()
 			b.Name = "taken"
 			a.SetBase(b)
-			Expect(w.Create(ctx, &a)).To(MatchError(ContainSubstring(
-				"name: an Arc with this name already exists in Global",
+			Expect(w.Create(ctx, &a)).To(MatchError(HaveSuffix(
+				"name: an Arc with this name already exists",
 			)))
 		})
 		It("Should reject a rename to a name used in the directory", func(
@@ -415,8 +415,8 @@ var _ = Describe("Directories", func() {
 			a := createArc(ctx, "free", arc.TypeAutomation)
 			Expect(w.Apply(ctx, a.Base().Key, arc.NewSetAction(
 				arc.SetPayload{Path: []string{"name"}, Value: "taken"},
-			))).To(MatchError(HavePrefix(
-				"name: an Arc with this name already exists in Global",
+			))).To(MatchError(HaveSuffix(
+				"name: an Arc with this name already exists",
 			)))
 		})
 	})
@@ -465,8 +465,8 @@ var _ = Describe("Dispatched Arc names", func() {
 			arc.NewSetAction(
 				arc.SetPayload{Path: []string{"name"}, Value: "dispatch_taken"},
 			),
-		})).To(MatchError(ContainSubstring(
-			"name: an Arc with this name already exists in Global",
+		})).To(MatchError(HaveSuffix(
+			"name: an Arc with this name already exists",
 		)))
 	})
 })

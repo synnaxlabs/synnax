@@ -1073,9 +1073,9 @@ var _ = Describe("Import", func() {
 		Expect(err).To(MatchError(validate.ErrValidation))
 		// A client reads the encoded error, which drops the path of the file.
 		codec := errors.NewCodec(validate.ErrorProvider())
-		Expect(codec.Decode(codec.Encode(err, false))).To(MatchError(HavePrefix(
-			`name: an Arc named "Startup" already exists in Global`,
-		)))
+		Expect(codec.Decode(codec.Encode(err, false))).To(MatchError(
+			`name: an Arc named "Startup" already exists`,
+		))
 	})
 
 	It("Should ignore files that are not members", func(ctx SpecContext) {

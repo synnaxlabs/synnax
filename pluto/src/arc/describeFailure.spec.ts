@@ -43,10 +43,10 @@ describe("Arc.describeFailure", () => {
   });
 
   it("should throw the converted error of a request", async () => {
-    const e = refusal(["name"], "a folder with this name already exists in Global");
+    const e = refusal(["name"], "a folder with this name already exists");
     await expect(
       Arc.describeFailure(async () => await Promise.reject(e)),
-    ).rejects.toThrow("A folder with this name already exists in Global");
+    ).rejects.toMatchObject({ message: "A folder with this name already exists" });
   });
 
   it("should leave an error at a path as it is for a form", async () => {

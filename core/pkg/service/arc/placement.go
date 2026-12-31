@@ -265,8 +265,9 @@ func (w Writer) validateEntry(
 }
 
 // errNameHeld returns the error for a name that an entry of the project owner holds at
-// at: text, then the place of the holder. The error does not name a project, as the
-// caller may not be able to retrieve it (NameProject).
+// at: text, then the directory or project of the holder. A global holder at the root
+// has neither. The error does not name a project, as the caller may not be able to
+// retrieve it (NameProject).
 func (w Writer) errNameHeld(
 	ctx context.Context,
 	at placement,
@@ -284,7 +285,7 @@ func (w Writer) errNameHeld(
 		return errName("%s in the folder %q", text, d.Name)
 	}
 	if owner == nil {
-		return errName("%s in Global", text)
+		return errName("%s", text)
 	}
 	where := "a project"
 	if at.project != nil {

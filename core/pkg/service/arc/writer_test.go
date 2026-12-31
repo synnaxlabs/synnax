@@ -244,12 +244,12 @@ var _ = Describe("Writer", func() {
 			Expect(err).To(MatchError(validate.ErrValidation))
 			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
-			Expect(pathErr.Err).To(MatchError(HavePrefix(msg)))
+			Expect(pathErr.Err).To(MatchError(msg))
 		},
 			Entry("that another Arc has", newAutomation(arc.Base{
 				Name:   "taken",
 				Source: arc.Source{Variant: arc.TextSource{}},
-			}), "an Arc with this name already exists in Global"),
+			}), "an Arc with this name already exists"),
 			Entry("that is not an identifier", newModule(arc.Base{
 				Name:   "bad name",
 				Source: arc.Source{Variant: arc.TextSource{}},
@@ -257,7 +257,7 @@ var _ = Describe("Writer", func() {
 			Entry("of a standard module", newModule(arc.Base{
 				Name:   "time",
 				Source: arc.Source{Variant: arc.TextSource{}},
-			}), `"time" is a standard module name`),
+			}), `"time" is a standard module name and cannot go directly under Arcs`),
 			Entry("that is empty", newAutomation(arc.Base{
 				Source: arc.Source{Variant: arc.TextSource{}},
 			}), "required"),

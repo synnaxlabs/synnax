@@ -284,7 +284,7 @@ describe("arc/Toolbar", () => {
         expect(onStatuses).toHaveBeenLastCalledWith([
           expect.objectContaining({
             message: "Failed to create folder",
-            description: "A folder with this name already exists in Global",
+            description: "A folder with this name already exists",
           }),
         ]),
       );

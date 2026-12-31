@@ -60,7 +60,7 @@ describe("Arc.TABS restore", () => {
     await expect(
       restore({ client, resource: arc.resourceID(a.key) }),
     ).rejects.toMatchObject({
-      message: "An Arc with this name already exists in Global",
+      message: "An Arc with this name already exists",
     });
   });
 });
