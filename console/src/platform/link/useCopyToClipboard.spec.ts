@@ -18,6 +18,10 @@ import { renderHookWithConsole } from "@/testutil";
 
 const CORE = createCore("My Core");
 
+const LOCAL_ONLY =
+  "This Core's address works only on this computer. To share links, connect to the " +
+  "Core with an address that others can reach.";
+
 describe("Link.useCopyToClipboard", () => {
   let writeText: Mock;
   beforeEach(() => {
@@ -47,9 +51,9 @@ describe("Link.useCopyToClipboard", () => {
   });
 
   it.each([
-    ["localhost", "warning", "This Core's address works only on this computer."],
-    ["127.0.0.2", "warning", "This Core's address works only on this computer."],
-    ["::1", "warning", "This Core's address works only on this computer."],
+    ["localhost", "warning", LOCAL_ONLY],
+    ["127.0.0.2", "warning", LOCAL_ONLY],
+    ["::1", "warning", LOCAL_ONLY],
     ["10.0.0.4", "success", ""],
     ["core.example.com", "success", ""],
   ])("copies a link to %s with a %s", async (host, variant, description) => {
