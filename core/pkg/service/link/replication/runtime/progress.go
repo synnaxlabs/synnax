@@ -27,7 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/coverage"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/cover"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -277,7 +277,7 @@ type progress struct {
 	fills    *late.Fills
 	deletes  *engine.Deletes
 	// coverage puts what leaves this Core in deletes.
-	coverage *coverage.Coverage
+	coverage *cover.Coverage
 	// sinceAsk holds the deletes here since a person asked for a read-back, while the
 	// other Core keeps what is deleted here. It makes none of them, and no save holds
 	// them.
@@ -285,8 +285,7 @@ type progress struct {
 	// unsaved is set while a change waits for the next save of the registry.
 	unsaved atomic.Bool
 	// mu is taken before a transaction or a snapshot of the DB, never inside one, nor
-	// in
-	// a call for a commit.
+	// in a call for a commit.
 	mu sync.Mutex
 	// memory holds the link, the start, the store, and the pairs of projects. The other
 	// fields hold the rest.
@@ -325,7 +324,7 @@ func newProgress(
 		memory:    Memory{Core: there},
 		fills:     late.NewFills(maxFills),
 		deletes:   deletes,
-		coverage:  coverage.New(deletes),
+		coverage:  cover.New(deletes),
 		sinceAsk:  engine.NewDeletes(),
 		positions: make(map[channel.Key]telem.TimeStamp),
 		deleted:   make(set.Set[channel.Key]),

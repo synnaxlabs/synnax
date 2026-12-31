@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package coverage tells which deletes on this Core go to another Core.
-package coverage
+// Package cover tells which deletes on this Core go to another Core.
+package cover
 
 import (
 	"maps"
