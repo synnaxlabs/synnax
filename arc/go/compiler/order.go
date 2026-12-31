@@ -70,11 +70,6 @@ func compileOrderFunction(
 	rootCtx context.Context[antlr.ParserRuleContext],
 	o resolve.Order,
 ) compiledFunction {
-	const factor, lower, upper, scaled = 2, 3, 4, 3
-	larger, above := 0, int32(1)
-	if o.LargerRight {
-		larger, above = 1, -1
-	}
 	var (
 		ctx    = rootCtx.WithNewWriter()
 		w      = ctx.Writer
@@ -85,6 +80,35 @@ func compileOrderFunction(
 	)
 	for _, p := range inputs {
 		params = append(params, wasm.ConvertType(p.Type))
+	}
+	if !o.Whole {
+		locals = append(locals, wasm.F64)
+	}
+	emitOrderConversion(w, o, ops)
+	w.WriteLocalGet(0)
+	w.WriteLocalGet(1)
+	w.WriteOpcode(ops.greater)
+	w.WriteLocalGet(0)
+	w.WriteLocalGet(1)
+	w.WriteOpcode(ops.less)
+	w.WriteOpcode(wasm.OpI32Sub)
+	return compiledFunction{
+		scopeName: o.Name(),
+		typeIdx: ctx.Module.AddType(wasm.FunctionType{
+			Params: params, Results: []wasm.ValueType{wasm.I32},
+		}),
+		locals: locals,
+		writer: w,
+	}
+}
+
+// emitOrderConversion converts the integer in the larger unit to the smaller one, in
+// its own local. It returns the order from the function when the result does not fit.
+func emitOrderConversion(w *wasm.Writer, o resolve.Order, ops orderOpcodes) {
+	const factor, lower, upper, scaled = 2, 3, 4, 3
+	larger, above := 0, int32(1)
+	if o.LargerRight {
+		larger, above = 1, -1
 	}
 	returnWhen := func(op wasm.Opcode, result int32) {
 		w.WriteOpcode(op)
@@ -104,7 +128,6 @@ func compileOrderFunction(
 		w.WriteLocalGet(factor)
 		w.WriteOpcode(wasm.OpI64Mul)
 	} else {
-		locals = append(locals, wasm.F64)
 		w.WriteOpcode(ops.toFloat)
 		w.WriteLocalGet(factor)
 		w.WriteOpcode(wasm.OpF64Mul)
@@ -119,19 +142,4 @@ func compileOrderFunction(
 		w.WriteTruncSat(ops.fromFloat)
 	}
 	w.WriteLocalSet(larger)
-	w.WriteLocalGet(0)
-	w.WriteLocalGet(1)
-	w.WriteOpcode(ops.greater)
-	w.WriteLocalGet(0)
-	w.WriteLocalGet(1)
-	w.WriteOpcode(ops.less)
-	w.WriteOpcode(wasm.OpI32Sub)
-	return compiledFunction{
-		scopeName: o.Name(),
-		typeIdx: ctx.Module.AddType(wasm.FunctionType{
-			Params: params, Results: []wasm.ValueType{wasm.I32},
-		}),
-		locals: locals,
-		writer: w,
-	}
 }
