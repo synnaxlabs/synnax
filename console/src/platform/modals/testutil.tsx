@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { connection, Synnax as Client } from "@synnaxlabs/client";
+import type { connection, Synnax } from "@synnaxlabs/client";
 import { type Clock, ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { aether } from "@synnaxlabs/pluto/ether";
@@ -143,6 +143,15 @@ export const pressEscape = async (): Promise<void> => {
   });
 };
 
+/** Focuses the field and presses Enter through the browser driver, as a user does. */
+export const pressEnterIn = async (field: HTMLElement): Promise<void> => {
+  await act(async () => {
+    const { userEvent } = await import("vitest/browser");
+    field.focus();
+    await userEvent.keyboard("{Enter}");
+  });
+};
+
 /**
  * Pulls the close callback the store bound into the topmost modal's rendered content.
  */
@@ -154,7 +163,7 @@ export const closeOf = (
 
 export interface RenderModalOpenerOptions extends Pick<RenderOptions, "onCaughtError"> {
   /** Client backing the Console wrapper; null (default) for Core-free specs. */
-  client?: Client | null;
+  client?: Synnax | null;
   preloadedState?: ConsolePreloadedState;
   store?: TestStore;
   /** Extra Aether components merged over the default Console test registry. */
@@ -254,7 +263,7 @@ export interface OpenModalOptions<P> extends Pick<
   RenderModalOpenerOptions,
   "extra" | "createWrapper" | "clock"
 > {
-  client?: Client | null;
+  client?: Synnax | null;
   params?: P;
 }
 
@@ -291,12 +300,12 @@ export const pressSubmit = (): void => {
  * Finds the rendered button whose subtree contains the given text. Pluto buttons nest
  * their label, so role-name queries often miss them.
  */
-export const findButton = (text: string): HTMLButtonElement => {
+export const findButton = (text: string | RegExp): HTMLButtonElement => {
   const btn = screen
     .getAllByText(text)
     .map((el) => el.closest<HTMLButtonElement>("button"))
     .find((b) => b != null);
-  if (btn == null) throw new Error(`button with text ${text} not found`);
+  if (btn == null) throw new Error(`button with text ${String(text)} not found`);
   return btn;
 };
 

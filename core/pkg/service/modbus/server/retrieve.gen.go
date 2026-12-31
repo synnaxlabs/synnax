@@ -13,11 +13,8 @@ package server
 
 import (
 	"context"
-	"slices"
-	"strconv"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -41,14 +38,12 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name          *gorp.SortedIndex[Key, *Server, string]
-	rack          *gorp.KeyReference[Key, *Server, rack.Key]
-	group         *gorp.KeyReference[Key, *Server, group.Key]
-	project       *gorp.KeyReference[Key, *Server, project.Key]
-	readsChannel  *gorp.KeyReference[Key, *Server, channel.Key]
-	writesChannel *gorp.KeyReference[Key, *Server, channel.Key]
-	search        *gorp.SearchIndex[Key, *Server]
-	sibling       *gorp.UniqueIndex[Key, *Server, group.Sibling]
+	name    *gorp.SortedIndex[Key, *Server, string]
+	rack    *gorp.KeyReference[Key, *Server, rack.Key]
+	group   *gorp.KeyReference[Key, *Server, group.Key]
+	project *gorp.KeyReference[Key, *Server, project.Key]
+	search  *gorp.SearchIndex[Key, *Server]
+	sibling *gorp.UniqueIndex[Key, *Server, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -111,6 +106,7 @@ func newIndexes() indexes {
 			Table:    "project",
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
+			Owner:    true,
 			Targets: func(e *Server) []project.Key {
 				if e.Project == nil {
 					return nil
@@ -126,98 +122,6 @@ func newIndexes() indexes {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
-					}
-				}
-				return nil
-			},
-		}),
-		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
-			Name:     "reads.channel",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Server) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Reads {
-					if targets == nil {
-						targets = make([]channel.Key, 0, len(e.Reads))
-					}
-					targets = append(targets, v1.Channel)
-				}
-				return targets
-			},
-			Locate: func(e *Server, t channel.Key) []string {
-				for i4, v5 := range e.Reads {
-					if v5.Channel == t {
-						return []string{"reads", strconv.Itoa(i4), "channel"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Server, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v2 Read) bool {
-					if v2.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Server,
-				to map[channel.Key]channel.Key,
-			) error {
-				for i3 := range e.Reads {
-					if t, ok := to[e.Reads[i3].Channel]; ok {
-						e.Reads[i3].Channel = t
-					}
-				}
-				return nil
-			},
-		}),
-		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
-			Name:     "writes.channel",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *Server) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Writes {
-					if targets == nil {
-						targets = make([]channel.Key, 0, len(e.Writes))
-					}
-					targets = append(targets, v1.Channel)
-				}
-				return targets
-			},
-			Locate: func(e *Server, t channel.Key) []string {
-				for i4, v5 := range e.Writes {
-					if v5.Channel == t {
-						return []string{"writes", strconv.Itoa(i4), "channel"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Server, t channel.Key) {
-				e.Writes = slices.DeleteFunc(e.Writes, func(v2 Write) bool {
-					if v2.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Server,
-				to map[channel.Key]channel.Key,
-			) error {
-				for i3 := range e.Writes {
-					if t, ok := to[e.Writes[i3].Channel]; ok {
-						e.Writes[i3].Channel = t
 					}
 				}
 				return nil
@@ -272,8 +176,6 @@ func (i indexes) references() []gorp.Reference[Key, *Server] {
 		i.rack,
 		i.group,
 		i.project,
-		i.readsChannel,
-		i.writesChannel,
 	}
 }
 

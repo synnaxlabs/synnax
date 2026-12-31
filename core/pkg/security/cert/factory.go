@@ -43,16 +43,29 @@ const nextSuffix = ".next"
 // FactoryConfig is the configuration for creating a new Factory.
 type FactoryConfig struct {
 	// AllowKeyReuse allows the CA key to be reused if it already exists.
+	//
+	// [OPTIONAL] - Defaults to false.
 	AllowKeyReuse *bool
+	// LoaderConfig sets where the Factory writes the certificates and keys.
+	//
+	// [OPTIONAL] - Defaults to DefaultLoaderConfig.
 	LoaderConfig
 	// Hosts is the hostnames and IP addresses, without ports, that the node certificate
 	// covers.
+	//
+	// [OPTIONAL]
 	Hosts []string
 	// KeySize is the size of the private key to generate. It sizes RSA keys only.
+	//
+	// [OPTIONAL] - Defaults to 3072.
 	KeySize int
 	// KeyAlgorithm is the algorithm the generated private keys use.
+	//
+	// [OPTIONAL] - Defaults to RSA.
 	KeyAlgorithm KeyAlgorithm
 	// Now is the clock that dates the certificates.
+	//
+	// [OPTIONAL] - Defaults to time.Now.
 	Now func() time.Time
 }
 
@@ -145,6 +158,7 @@ func (f *Factory) signCACert(key crypto.Signer) ([]byte, error) {
 	base.MaxPathLen = 1
 	base.KeyUsage |= x509.KeyUsageCertSign
 	base.KeyUsage |= x509.KeyUsageContentCommitment
+	base.SignatureAlgorithm = signatureAlgorithm(key)
 	return x509.CreateCertificate(rand.Reader, base, base, key.Public(), key)
 }
 
@@ -395,19 +409,19 @@ func (f *Factory) replacePair(
 	write func(certPath, keyPath string) error,
 ) error {
 	nextCert, nextKey := certPath+nextSuffix, keyPath+nextSuffix
-	if err := f.cfg.FS.Remove(nextCert); err != nil {
+	if err := xfs.Remove(f.cfg.FS, nextCert); err != nil {
 		return err
 	}
-	if err := f.cfg.FS.Remove(nextKey); err != nil {
+	if err := xfs.Remove(f.cfg.FS, nextKey); err != nil {
 		return err
 	}
 	if err := write(nextCert, nextKey); err != nil {
 		return err
 	}
-	if err := f.cfg.FS.Rename(nextKey, keyPath); err != nil {
+	if err := xfs.Replace(f.cfg.FS, nextKey, keyPath); err != nil {
 		return err
 	}
-	return f.cfg.FS.Rename(nextCert, certPath)
+	return xfs.Replace(f.cfg.FS, nextCert, certPath)
 }
 
 // uncoveredHosts returns the hosts in Hosts that c is not valid for, using the same
@@ -510,6 +524,7 @@ func (f *Factory) signNodeCert(
 	}
 	base.NotAfter = now.Add(nodeLifetime)
 	base.Subject = pkix.Name{CommonName: "Synnax Node"}
+	base.SignatureAlgorithm = signatureAlgorithm(caPrivate)
 	base.ExtKeyUsage = []x509.ExtKeyUsage{
 		x509.ExtKeyUsageServerAuth,
 		x509.ExtKeyUsageClientAuth,
@@ -558,7 +573,7 @@ func (f *Factory) writePEM(p string, multi bool, blocks ...*pem.Block) error {
 // the blocks p already holds.
 func (f *Factory) replacePEM(p string, blocks []*pem.Block) error {
 	next := p + nextSuffix
-	if err := f.cfg.FS.Remove(next); err != nil {
+	if err := xfs.Remove(f.cfg.FS, next); err != nil {
 		return err
 	}
 	if err := f.withFile(next, f.writeFlag(), func(file xfs.File) error {
@@ -569,7 +584,7 @@ func (f *Factory) replacePEM(p string, blocks []*pem.Block) error {
 	}); err != nil {
 		return err
 	}
-	return f.cfg.FS.Rename(next, p)
+	return xfs.Replace(f.cfg.FS, next, p)
 }
 
 func (f *Factory) withFile(p string, flag int, fn func(fs xfs.File) error) (err error) {

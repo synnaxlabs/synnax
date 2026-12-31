@@ -53,6 +53,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:                db,
 		RBAC:              svc.RBAC,
 		Held:              apiauth.HeldTables(),
+		Credentials:       apiauth.CredentialTables(),
 		Owned: append(
 			apipanel.OwnedTables(),
 			apicertificate.OwnedTables()...,
@@ -62,6 +63,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Mirrors:     channel.MirrorTables(),
 		Compound:    apicalculation.CompoundTables(),
 		Vouched:     apisecret.Vouched(svc.Certificate),
+		Redirects:   MustSucceed(svc.SecretRedirects(db)),
 	}))
 })
 

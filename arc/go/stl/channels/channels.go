@@ -203,13 +203,18 @@ func newSink(cfg node.Config, ps *ProgramState) (node.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &sink{
+	s := &sink{
 		State:      cfg.State,
 		state:      ps,
 		key:        key,
 		inputIdx:   inputIdx,
 		channelIdx: channelIdx,
-	}, nil
+	}
+	in, ok := cfg.Node.Inputs.Get(ir.DefaultInputParam)
+	if ok && in.Type.Kind == types.KindSeries {
+		s.element, _ = in.Type.Unwrap().ToTelem()
+	}
+	return s, nil
 }
 
 // An unbound source or sink requires its channel key as an input value.
@@ -287,6 +292,7 @@ func tail(s telem.Series, from int) telem.Series {
 		Alignment:         s.Alignment + telem.Alignment(uint32(from)*s.Multiple()),
 		AlignmentMultiple: s.AlignmentMultiple,
 		Clock:             s.Clock,
+		Unit:              s.Unit,
 	}
 }
 
@@ -465,17 +471,20 @@ func (s *source) Next(ctx node.Context) {
 		}
 		if err != nil {
 			ctx.ReportError(s.state.readError(s.currKey, err))
-			s.take(number, ser, ab)
-			continue
+		} else {
+			given.add(out, timeSeries)
 		}
-		given.add(out, timeSeries)
 		s.take(number, ser, ab)
 	}
-	if given.series == 0 {
-		return
+	if given.series > 0 {
+		s.emit(ctx, &given)
 	}
-	*s.Output(0) = given.data
-	*s.OutputTime(0) = given.time
+}
+
+// emit outputs the samples of g with their time.
+func (s *source) emit(ctx node.Context, g *gathered) {
+	*s.Output(0) = g.data
+	*s.OutputTime(0) = g.time
 	s.Emit(ctx, 0)
 }
 
@@ -514,6 +523,29 @@ type sink struct {
 	inputIdx int
 	// channelIdx is the channel ref input's index; -1 when not alias-bound.
 	channelIdx int
+	// element is the data type of the elements when the input carries series, else
+	// empty.
+	element telem.DataType
+	// elements holds the elements of every series of the cycle. It is reused.
+	elements []byte
+}
+
+// write buffers data for the channel of key. The elements of a series have no time of
+// their own, so they get stamps as the writes of a function body do.
+func (s *sink) write(key uint32, data, time telem.Series) error {
+	if s.element == "" {
+		return s.state.writeChannel(key, data, time)
+	}
+	// One write converts all of the elements or none.
+	s.elements = s.elements[:0]
+	for sample := range data.Samples() {
+		s.elements = append(s.elements, sample...)
+	}
+	if len(s.elements) == 0 {
+		return nil
+	}
+	s.state.writeValue(key, telem.Series{DataType: s.element, Data: s.elements})
+	return s.state.TakeWriteError()
 }
 
 func (s *sink) Next(ctx node.Context) {
@@ -537,7 +569,7 @@ func (s *sink) Next(ctx node.Context) {
 		))
 		return
 	}
-	if err := s.state.writeChannel(key, data, time); err != nil {
+	if err := s.write(key, data, time); err != nil {
 		ctx.ReportError(err)
 		return
 	}

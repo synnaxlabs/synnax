@@ -48,7 +48,38 @@ CHECK_READ_TYPE = (
 """,
 )
 
-PATCHES = {"eip_cip.c": [INCLUDE_STRING, CHECK_READ_TYPE]}
+# The session notes that the controller closed an idle connection, and reads the note on
+# its next pass. When a request starts in between, that request fails first and the note
+# stays, so the session drops the next connection after its first reply and waits up to
+# connection_retry_max_delay_ms again. The patch forgets the note with the socket.
+FORGET_PEER_CLOSED = (
+    """    session_close_socket(session);
+
+    /* a refusal waits""",
+    """    session_close_socket(session);
+    sm->peer_closed = false;
+
+    /* a refusal waits""",
+)
+
+# The first read of a tag can fail before plc_tag_create_ex returns, such as when the
+# controller refuses the path. The library then destroys the tag and returns only the
+# error, so the state of the connection, which tells a wrong path from a missing tag, is
+# lost. The patch returns the tag to a caller that does not wait, and the callback gets
+# the error, as for a read that fails a moment later.
+KEEP_FAILED_TAG = (
+    """    /* check to see if there was an error during tag creation. */
+    if(rc != PLCTAG_STATUS_OK && rc != PLCTAG_STATUS_PENDING) {""",
+    """    /* check to see if there was an error during tag creation. */
+    if((timeout > 0 || !tag_callback_func) && rc != PLCTAG_STATUS_OK
+       && rc != PLCTAG_STATUS_PENDING) {""",
+)
+
+PATCHES = {
+    "eip_cip.c": [INCLUDE_STRING, CHECK_READ_TYPE],
+    "lib.c": [KEEP_FAILED_TAG],
+    "session.c": [FORGET_PEER_CLOSED],
+}
 
 source, output = sys.argv[1:]
 with open(source) as f:

@@ -8,11 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { box, dimensions, location, xy } from "@synnaxlabs/x";
-import type {
-  InternalNode,
-  NodeChange as RFNodeChange,
-  ViewportStore,
-} from "@xyflow/react";
+import type { InternalNode, NodeChange, ViewportStore } from "@xyflow/react";
 
 import type { diagram } from "@/vis/diagram/aether";
 import type { snap } from "@/vis/diagram/snap";
@@ -260,7 +256,7 @@ export interface PartitionedNodeChanges {
  * React Flow reports before it lays out a node.
  */
 export const partitionNodeChanges = (
-  changes: Iterable<RFNodeChange>,
+  changes: Iterable<NodeChange>,
 ): PartitionedNodeChanges => {
   const moves: diagram.Move[] = [];
   const sizes: [string, dimensions.Dimensions][] = [];

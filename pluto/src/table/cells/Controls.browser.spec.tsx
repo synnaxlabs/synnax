@@ -9,12 +9,27 @@
 
 import "@/table/Table.css";
 
-import { type channel, DataType, type Synnax, type table } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { type channel, DataType, type Synnax, table } from "@synnaxlabs/client";
+import { createTestClient, SyntheticCore } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
+import {
+  createRenderCounter,
+  preloadMath,
+  settleMath,
+} from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, id, scale, scheduler, TimeSpan, xy } from "@synnaxlabs/x";
+import {
+  box,
+  color,
+  id,
+  Rate,
+  scale,
+  scheduler,
+  text,
+  TimeSpan,
+  TimeStamp,
+  xy,
+} from "@synnaxlabs/x";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -23,6 +38,7 @@ import type { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
 import { TestCell } from "@/table/cells/testutil";
+import { telemTest } from "@/telem/aether/testutil";
 import {
   click,
   createControl,
@@ -71,10 +87,13 @@ interface Options {
   values?: Record<number, number>;
   held?: Held[];
   width?: number;
+  height?: number;
   editable?: boolean;
   fill?: color.Color;
   borderRadius?: number;
   client?: Synnax | null;
+  /** core serves the samples in place of values. */
+  core?: SyntheticCore;
 }
 
 const setup = async (
@@ -83,17 +102,25 @@ const setup = async (
     values,
     held = [],
     width = 240,
+    height = 36,
     editable = false,
     fill,
     borderRadius,
     client = null,
+    core,
   }: Options = {},
 ) => {
   const onClick = vi.fn();
+  let copied: string | undefined;
+  const publish: Cell.PublishText = (_, text) => {
+    copied = text;
+    return () => (copied = undefined);
+  };
   const control = createControl();
   const { factory, sources, sinks } = TelemTest.createChannels(values);
   const { Counted, counts, reset } = createRenderCounter();
   let number: () => string | undefined = () => undefined;
+  let commandUnits: string | undefined;
   // Reads the number that a cell draws on the canvas.
   class NumberProbe extends value.Value {
     override afterUpdate(ctx: aether.Context): void {
@@ -105,16 +132,22 @@ const setup = async (
       number = () => undefined;
     }
   }
+  class SetpointProbe extends setpoint.Setpoint {
+    override afterUpdate(ctx: aether.Context): void {
+      super.afterUpdate(ctx);
+      commandUnits = this.state.sink.props.units;
+    }
+  }
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
       [value.Value.TYPE]: NumberProbe,
-      ...setpoint.REGISTRY,
+      [setpoint.Setpoint.TYPE]: SetpointProbe,
       ...button.REGISTRY,
       ...stateIndicator.REGISTRY,
       ...control.registry,
     },
-    telemFactories: [factory],
+    telemFactories: [core == null ? factory : telemTest.createRemoteFactory(core)],
     renderContext: canvasTest.record(),
   });
   const { container, unmount } = await renderThemed(
@@ -124,15 +157,17 @@ const setup = async (
           <table className="pluto-table" onClick={onClick}>
             <tbody>
               <tr className="pluto-table__row">
-                <Counted id="c1">
-                  <TestCell
-                    config={{ commandChannel: COMMAND, ...config }}
-                    box={box.construct(0, 0, width, 36)}
-                    fill={fill}
-                    borderRadius={borderRadius}
-                    editable={editable}
-                  />
-                </Counted>
+                <Cell.ShownText value={publish}>
+                  <Counted id="c1">
+                    <TestCell
+                      config={{ commandChannel: COMMAND, ...config }}
+                      box={box.construct(0, 0, width, height)}
+                      fill={fill}
+                      borderRadius={borderRadius}
+                      editable={editable}
+                    />
+                  </Counted>
+                </Cell.ShownText>
               </tr>
             </tbody>
           </table>
@@ -155,9 +190,13 @@ const setup = async (
     },
     /** Every value that the cell sent, in order. */
     sent: () => sinks.get(config.commandChannel ?? COMMAND)?.values ?? [],
+    /** The unit that the cell sends its values in. */
+    commandUnits: () => commandUnits,
     receive: async (channel: number, sample: number) =>
       await act(async () => sources.get(channel)?.setValue(sample)),
     number: () => number(),
+    /** What the page gives a copy of the cell. */
+    copied: () => copied,
     renders: () => counts.get("c1") ?? 0,
     resetRenders: reset,
   };
@@ -213,6 +252,43 @@ describe("Cell.Switch", () => {
     await click(s.getByRole("checkbox"));
     expect(s.sent()).toEqual([]);
     expect(choices(s)).toEqual(["Off", "On"]);
+  });
+
+  it("should ask on a second press before the first command comes back", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    await click(s.getByRole("checkbox"));
+    expect(shown(s)).toBe("off");
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1]);
+    expect(choices(s)).toEqual(["Off", "On"]);
+  });
+
+  it("should not render for a sent command", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    s.resetRenders();
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1]);
+    expect(s.renders()).toBe(0);
+  });
+
+  it("should send the other value once the device follows the command", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 } });
+    await click(s.getByRole("checkbox"));
+    await s.receive(COMMAND, 1);
+    await s.receive(STATE, 1);
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1, 0]);
+    expect(choices(s)).toEqual([]);
+  });
+
+  it("should not remember a press that another's control blocked", async () => {
+    const s = await setup(SWITCH, { values: { [STATE]: 0 }, held: [SEQUENCE] });
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([]);
+    await s.control.hold({ channel: COMMAND, key: SELF });
+    await click(s.getByRole("checkbox"));
+    expect(s.sent()).toEqual([1]);
+    expect(choices(s)).toEqual([]);
   });
 
   it.each([240, 100])(
@@ -324,7 +400,11 @@ describe("Cell.Button", () => {
   });
 });
 
+// The least widths of a setpoint whose text has the default size.
+const WIDTHS = Cell.SETPOINT_WIDTHS[Cell.defaultConfig("setpoint").level];
+
 describe("Cell.Setpoint", () => {
+  preloadMath();
   const SETPOINT = { variant: "setpoint", stateChannel: STATE, units: "psi" } as const;
 
   it("should hold the last commanded number", async () => {
@@ -335,6 +415,21 @@ describe("Cell.Setpoint", () => {
     expect(input.value).toBe("70");
     await s.receive(COMMAND, 80);
     expect(input.value).toBe("80");
+  });
+
+  it("should show a float32 command as the number that a person sent", async () => {
+    const now = TimeStamp.now();
+    const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
+    const [{ key: commandChannel }] = core.data;
+    const s = await setup({ ...SETPOINT, commandChannel }, { core });
+    await expect.poll(() => core.streams(commandChannel)).toBe(true);
+    await act(async () => core.advance(TimeSpan.SECOND));
+    const [command] = core.readLatest([commandChannel], 1).get(commandChannel).series;
+    const number = command.asString(-1, true);
+    expect(number).not.toBe(String(command.at(-1)));
+    await expect
+      .poll(() => s.getByRole<HTMLInputElement>("textbox").value)
+      .toBe(number);
   });
 
   it("should show a badge in the corner while its state is stale", async () => {
@@ -376,6 +471,58 @@ describe("Cell.Setpoint", () => {
     return set;
   };
 
+  // A row can be as low as the smallest one, and a new one has the default height.
+  it.each([table.MIN_CELL_DIM, table.rowZ.parse({}).size])(
+    "should show the whole field of the largest size in a row of %i px",
+    async (height) => {
+      const s = await setup({ ...SETPOINT, level: "h1" }, { height });
+      await typeAndPressSet(s, "90");
+      const cell = box.construct(s.find(".pluto-table__cell"));
+      expect(box.height(cell)).toBe(height);
+      const ring = parseFloat(
+        resolve("calc(var(--pluto-focus-ring-offset) + 1px)", "width"),
+      );
+      for (const selector of ["control", "set"]) {
+        const part = box.construct(s.find(`.pluto-command-field__${selector}`));
+        expect(box.top(part)).toBeGreaterThanOrEqual(box.top(cell) + ring);
+        expect(box.bottom(part)).toBeLessThanOrEqual(box.bottom(cell) - ring);
+      }
+    },
+  );
+
+  const LEVELS = text.levelZ.options;
+
+  it.each(LEVELS)(
+    "should show a typed number whole beside the state in a narrow cell of size %s",
+    async (level) => {
+      const s = await setup(
+        { ...SETPOINT, level },
+        {
+          values: { [COMMAND]: 70, [STATE]: 68 },
+          width: Cell.SETPOINT_WIDTHS[level].state,
+        },
+      );
+      await typeAndPressSet(s, "1000.5");
+      const { scrollWidth, clientWidth } = s.getByRole("textbox");
+      expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+      expect(s.find(".pluto-table__control-state")).toBeTruthy();
+    },
+  );
+
+  it.each(LEVELS)(
+    "should show a number whole beside its units in a narrow cell of size %s",
+    async (level) => {
+      const s = await setup(
+        { ...SETPOINT, level },
+        { values: { [COMMAND]: 1000.5 }, width: Cell.SETPOINT_WIDTHS[level].units },
+      );
+      const input = s.getByRole<HTMLInputElement>("textbox");
+      await expect.poll(() => input.value).toBe("1000.5");
+      expect(input.scrollWidth).toBeLessThanOrEqual(input.clientWidth);
+      expect(s.queryByText("psi")).not.toBeNull();
+    },
+  );
+
   it("should send the last commanded number again", async () => {
     const s = await setup(SETPOINT, { values: { [COMMAND]: 70, [STATE]: 68 } });
     const set = await typeAndPressSet(s, "7", "70");
@@ -389,7 +536,8 @@ describe("Cell.Setpoint", () => {
   it("should send the result of a typed expression", async () => {
     const s = await setup(SETPOINT, { values: { [COMMAND]: 70 } });
     const set = await typeAndPressSet(s, "2 * 40");
-    await expect.poll(() => s.getByRole<HTMLInputElement>("textbox").value).toBe("80");
+    await settleMath();
+    expect(s.getByRole<HTMLInputElement>("textbox").value).toBe("80");
     expect(set.isConnected).toBe(true);
     await click(set);
     expect(s.sent()).toEqual([80]);
@@ -429,13 +577,45 @@ describe("Cell.Setpoint", () => {
     await expect.poll(s.number).toBe("68.00");
   });
 
-  it("should leave out the state and the units in a narrow cell", async () => {
-    const wide = await setup(SETPOINT, { width: Cell.MIN_WIDTHS.setpoint });
-    expect(wide.container.querySelector(".pluto-table__control-state")).not.toBeNull();
-    await wide.unmount();
-    const narrow = await setup(SETPOINT, { width: Cell.MIN_WIDTHS.setpoint - 1 });
-    expect(narrow.container.querySelector(".pluto-table__control-state")).toBeNull();
-    expect(narrow.queryByText("psi")).toBeNull();
+  it.each([
+    ["both", WIDTHS.state, true, true],
+    ["only the units", WIDTHS.state - 1, false, true],
+    ["neither", WIDTHS.units - 1, false, false],
+  ])("should show %s in a cell of %d px", async (_, width, hasState, hasUnits) => {
+    const s = await setup(SETPOINT, { width });
+    const state = s.container.querySelector(".pluto-table__control-state");
+    expect(state != null).toBe(hasState);
+    expect(s.queryByText("psi") != null).toBe(hasUnits);
+  });
+
+  const createPSI = async (): Promise<channel.Key> => {
+    const { key } = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+      unit: "psi",
+    });
+    return key;
+  };
+
+  it.each([
+    ["its own unit", "bar", "bar"],
+    ["the unit of its channel when it names none", "", "psi"],
+    ["the unit of its channel when its own does not convert", "°C", "psi"],
+  ])("should show and send its command in %s", async (_, units, expected) => {
+    const commandChannel = await createPSI();
+    const s = await setup({ variant: "setpoint", commandChannel, units }, { client });
+    await expect.poll(s.commandUnits).toBe(expected);
+    await expect.poll(() => s.queryByText(expected)).not.toBeNull();
+  });
+
+  it("should keep the units in a narrow cell that converts its number", async () => {
+    const commandChannel = await createPSI();
+    const s = await setup(
+      { variant: "setpoint", commandChannel, units: "bar" },
+      { client, width: WIDTHS.units - 1 },
+    );
+    await expect.poll(() => s.queryByText("bar")).not.toBeNull();
   });
 });
 
@@ -462,6 +642,19 @@ describe("Cell.Select", () => {
     expect(state()).toBe("Slow");
     await s.receive(stateChannel, 2);
     await expect.poll(state).toBe("Fast");
+  });
+
+  it("should show the option whose nearest float32 the channel holds", async () => {
+    const [stateChannel, commandChannel] = await createChannels(2);
+    const { key } = await createEnumeration(client, [createEntry("Slow", 4.2)]);
+    const sample = Math.fround(4.2);
+    const s = await setup(
+      { variant: "select", stateChannel, commandChannel, enumeration: key },
+      { client, values: { [stateChannel]: sample, [commandChannel]: sample } },
+    );
+    const textOf = (part: string) => s.find(`.pluto-table__${part}`).textContent;
+    await expect.poll(() => textOf("control-state")).toBe("Slow");
+    await expect.poll(() => textOf("field")).toBe("Slow");
   });
 
   it("should send the last commanded option again", async () => {
@@ -588,6 +781,41 @@ describe("control cells", () => {
     },
   );
 
+  // The worker gives the number that shows before a setpoint.
+  it.each([
+    ["switch", Cell.MIN_WIDTHS.switch, "On"],
+    ["setpoint", WIDTHS.state, undefined],
+    ["setpoint", WIDTHS.state - 1, "70"],
+    ["button", Cell.MIN_WIDTHS.button, undefined],
+  ] as const)(
+    "should give a copy of a %s %d px wide the text %s",
+    async (variant, width, text) => {
+      const config = { variant, stateChannel: STATE };
+      const s = await setup(config, { width, values: { [COMMAND]: 70, [STATE]: 1 } });
+      await expect.poll(s.copied).toBe(text);
+    },
+  );
+
+  it.each([
+    [0, "Slow"],
+    [1, "Fast"],
+  ])("should give a copy of a select the option it shows", async (below, text) => {
+    const [stateChannel, commandChannel] = await createChannels(2);
+    const { key: enumeration } = await createEnumeration(client, [
+      createEntry("Slow", 1),
+      createEntry("Fast", 2),
+    ]);
+    const s = await setup(
+      { variant: "select", stateChannel, commandChannel, enumeration },
+      {
+        client,
+        width: Cell.MIN_WIDTHS.select - below,
+        values: { [stateChannel]: 1, [commandChannel]: 2 },
+      },
+    );
+    await expect.poll(s.copied).toBe(text);
+  });
+
   it.each([
     ["button", "button"],
     ["switch", "checkbox"],
@@ -610,8 +838,10 @@ describe("control cells", () => {
       const [command, state] = await createChannels(2);
       await client.channels.delete(deleted === "command" ? command : state);
       const config = { variant, commandChannel: command, stateChannel: state };
-      const s = await setup(config, { client });
+      const values = { [command]: 1, [state]: 1 };
+      const s = await setup(config, { client, values });
       await expect.poll(() => s.find("td").textContent).toBe("Deleted channel");
+      expect(s.copied()).toBeUndefined();
       expect(s.queryByRole("textbox")).toBeNull();
       expect(s.queryByRole("checkbox")).toBeNull();
     },
@@ -652,7 +882,7 @@ describe("control cells", () => {
   );
 
   it.each([
-    ["setpoint", Cell.MIN_WIDTHS.setpoint],
+    ["setpoint", WIDTHS.state],
     ["setpoint", 400],
     ["select", Cell.MIN_WIDTHS.select],
     ["select", 400],

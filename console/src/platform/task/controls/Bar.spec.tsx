@@ -147,9 +147,9 @@ describe("Controls.Bar", () => {
       await renderWithConsole(
         <Task.Controls.Bar status={stat} running={false} onDeploy={vi.fn()} />,
       );
-      expect(screen.getByText("Dev1/ai0").tagName).toBe("CODE");
+      expect(screen.getByRole("code").textContent).toBe("Dev1/ai0");
       fireEvent.click(screen.getByText("Running smoothly"));
-      expect(screen.getByText("Dev1/ai0").tagName).toBe("CODE");
+      expect(screen.getByRole("code").textContent).toBe("Dev1/ai0");
     });
 
     it("should fall back to fallbackMessage when the status message is empty", async () => {

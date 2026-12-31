@@ -157,7 +157,7 @@ describe("range/search", () => {
       });
       const store = await renderRangePane(rng);
       await act(async () => {
-        await focusResource(client, store, lineplot.resourceID(plot.key));
+        await focusResource(client, store, lineplot.resourceID(plot.key), plot.project);
       });
       fireEvent.click(await screen.findByText("Add to plot"));
       await waitFor(async () =>

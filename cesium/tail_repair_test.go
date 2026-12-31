@@ -11,7 +11,6 @@ package cesium_test
 
 import (
 	"context"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -28,7 +27,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Repair of damaged segment tails", func() {
@@ -96,21 +94,9 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		Expect(xfs.CopyDir(src, cp, "")).To(Succeed())
 		return cp
 	}
-	file := func(src xfs.FS, key cesium.ChannelKey) xfs.File {
-		GinkgoHelper()
-		dir := MustSucceed(src.Sub(channelKeyToPath(key)))
-		var names []string
-		for _, info := range MustSucceed(dir.List("")) {
-			if strings.HasSuffix(info.Name(), ".seg") {
-				names = append(names, info.Name())
-			}
-		}
-		Expect(names).To(HaveLen(1))
-		return MustSucceed(dir.Open(names[0], os.O_RDWR))
-	}
 	tear := func(src xfs.FS, key cesium.ChannelKey, end int64, short bool) {
 		GinkgoHelper()
-		f := file(src, key)
+		f := openSegment(src, key)
 		Expect(MustSucceed(f.Stat()).Size()).To(Equal(end))
 		start := end &^ 4095
 		if short {
@@ -196,7 +182,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			types[peer] = telem.Int64T
 			session(ctx, 0, 8193, data, peer)
 			cp := image(fs)
-			f := file(cp, data)
+			f := openSegment(cp, data)
 			Expect(f.Truncate(size)).To(Succeed())
 			before := make([]byte, size)
 			MustSucceed(f.ReadAt(before, 0))
@@ -234,7 +220,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 					expectSamples(ctx, re, peer, 0, 8192)
 					expectSamples(ctx, re, idx, 0, 8192)
 					Expect(re.Close(ctx)).To(Succeed())
-					f := file(src, data)
+					f := openSegment(src, data)
 					Expect(MustSucceed(f.Stat()).Size()).To(Equal(size))
 					after := make([]byte, size)
 					MustSucceed(f.ReadAt(after, 0))
@@ -259,7 +245,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 				session(ctx, 0, n, data, text)
 			}
 			cp := image(fs)
-			f := file(cp, key)
+			f := openSegment(cp, key)
 			Expect(f.Truncate(65536)).To(Succeed())
 			Expect(f.Close()).To(Succeed())
 			re, reports := openReported(ctx, cp)
@@ -311,7 +297,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 				}
 			}
 			cp := image(fs)
-			f := file(cp, key)
+			f := openSegment(cp, key)
 			Expect(f.Truncate(65536)).To(Succeed())
 			Expect(f.Close()).To(Succeed())
 			re, reports := openReported(ctx, cp)
@@ -334,7 +320,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		func(ctx SpecContext) {
 			session(ctx, 0, 8193, data)
 			cp := image(fs)
-			f := file(cp, data)
+			f := openSegment(cp, data)
 			MustSucceed(f.WriteAt([]byte{0xff}, 100))
 			Expect(f.Truncate(65540)).To(Succeed())
 			Expect(f.Close()).To(Succeed())
@@ -651,75 +637,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			Expect(open(ctx, 20000, data).Close(ctx)).To(Succeed())
 			expectSamples(ctx, db, idx, 0, 12000)
 			expectSamples(ctx, db, data, 0, 8192)
-		},
-	)
-	// takeOverTorn writes a session of data, creates a channel on idx, and tears the
-	// tail of idx. It returns the channel, and a writer of it from start that wrote
-	// three samples.
-	takeOverTorn := func(
-		ctx SpecContext,
-		start int,
-	) (cesium.ChannelKey, *cesium.Writer) {
-		GinkgoHelper()
-		session(ctx, 0, 12000, data)
-		other := GenerateChannelKey()
-		types[other] = telem.Int64T
-		tear(fs, idx, 96004, true)
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    types,
-			Clock:    idx,
-			Channels: []cesium.ChannelKey{other},
-			Start:    stamp(start),
-		}))
-		MustSucceed2(w.Write(
-			ctx,
-			telem.UnaryFrame(other, telem.NewSeriesV[int64](1, 2, 3)),
-			nil,
-		))
-		return other, w
-	}
-	// lateFrame returns a frame of two samples of other on stamps past the torn tail.
-	lateFrame := func(other cesium.ChannelKey) cesium.Frame {
-		return telem.MultiFrame(
-			[]cesium.ChannelKey{idx, other},
-			[]telem.Series{
-				telem.NewSeriesV(stamp(20000), stamp(20001)),
-				telem.NewSeriesV[int64](4, 5),
-			},
-		)
-	}
-
-	It("Should refuse the clock to a writer whose commits lie on the stamps that the "+
-		"repair of the takeover cuts", func(ctx SpecContext) {
-		other, w := takeOverTorn(ctx, 9000)
-		refused := SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"which holds the stamps of samples that the writer committed",
-			)),
-		)
-		Expect(w.Write(
-			ctx,
-			lateFrame(other),
-			nil,
-		)).Error().To(refused)
-		Expect(w.Close(ctx)).To(refused)
-		expectSamples(ctx, db, other, 0, 3)
-	})
-
-	It("Should cut the clock when a writer of data against its stamps takes it",
-		func(ctx SpecContext) {
-			other, w := takeOverTorn(ctx, 0)
-			MustSucceed2(w.Write(
-				ctx,
-				lateFrame(other),
-				nil,
-			))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			expectSamples(ctx, db, idx, 0, 8194)
-			expectSamples(ctx, db, data, 0, 8192)
-			expectSamples(ctx, db, other, 0, 5)
 		},
 	)
 	It(

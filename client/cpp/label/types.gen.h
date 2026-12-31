@@ -17,6 +17,7 @@
 #include "client/cpp/color/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -36,6 +37,9 @@ using Key = x::uuid::UUID;
 struct Label {
     /// @brief key is the unique identifier for this label.
     Key key;
+    /// @brief handle names the label in files, links, and scripts. It is unique in the
+    /// Core.
+    ::x::handle::Handle handle = "";
     /// @brief name is a human-readable name for the label.
     std::string name;
     /// @brief color is the display color for visual identification of the label, a

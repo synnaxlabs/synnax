@@ -53,11 +53,14 @@ export const extentAt = (
   const { direction, own, before, after } = distanceOf(x) > distanceOf(y) ? x : y;
   const all = sizes[direction];
   if (before > after) {
-    const count = reach([...all.slice(0, start[direction])].reverse(), before);
+    const count = reach(all.slice(0, start[direction]).reverse(), before);
     return { direction, count: -Math.min(count, start[direction]) };
   }
   const rest = all.slice(end[direction] + 1);
   const covered = math.sum(rest);
   if (after <= covered + SLACK) return { direction, count: reach(rest, after) };
-  return { direction, count: rest.length + reach(own, after - covered) };
+  // The fill repeats the block from its start, through the rest and on into new ones.
+  const shift = rest.length % own.length;
+  const cycle = [...own.slice(shift), ...own.slice(0, shift)];
+  return { direction, count: rest.length + reach(cycle, after - covered) };
 };

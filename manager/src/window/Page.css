@@ -1,0 +1,194 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Its parts stand in the window itself, so the spaces around them get smaller when the
+   cards need the room. */
+.manager-page__hero {
+    display: contents;
+
+    &::before,
+    &::after {
+        content: "";
+        flex: 0 9999 5rem;
+        min-height: 1.5rem;
+    }
+
+    & > * {
+        flex-shrink: 0;
+        align-self: center;
+        max-width: calc(100% - 6rem);
+    }
+
+    & > :where(:not(:first-child)) {
+        margin-top: 3rem;
+    }
+}
+
+.manager-page__cards {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    min-height: 0;
+    padding: 0 calc(1.5rem - var(--pluto-scrollbar-width)) 1.5rem 1.5rem;
+    overflow-y: var(--pluto-scrollbar-overflow);
+
+    /* What scrolls fades out above the buttons. */
+    mask-image: linear-gradient(to top, transparent, black 1.5rem);
+}
+
+.manager-page__card {
+    flex-shrink: 0;
+    padding: 0 2rem;
+}
+
+/* At its smallest, a line cut in half shows that more follow. */
+.manager-page__card--scrolls {
+    flex-shrink: 1;
+    min-height: 10rem;
+    padding-right: calc(2rem - var(--pluto-scrollbar-width));
+    overflow-y: var(--pluto-scrollbar-overflow);
+}
+
+.manager-page__line {
+    display: flex;
+    gap: 2rem;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 6rem;
+
+    & + & {
+        border-top: var(--pluto-border);
+    }
+}
+
+.manager-page__label {
+    flex-shrink: 0;
+}
+
+/* The tools stand before the value, so each value ends on the edge of the card. */
+.manager-page__values {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    min-width: 0;
+}
+
+.manager-page__message {
+    padding: 2rem 0;
+}
+
+.manager-page__error {
+    padding-bottom: 2rem;
+    overflow-wrap: anywhere;
+    user-select: text;
+    cursor: text;
+}
+
+.manager-page__value {
+    user-select: text;
+    cursor: text;
+}
+
+.manager-page__list {
+    padding: 1.25rem 0;
+}
+
+.manager-page__list-title {
+    height: 4rem;
+}
+
+.manager-page__foot {
+    display: flex;
+    margin-top: auto;
+    flex-shrink: 0;
+    align-items: center;
+    padding: 0 1.5rem 1.5rem;
+}
+
+.manager-page__heading {
+    width: 100%;
+    user-select: text;
+    cursor: text;
+}
+
+.manager-page__stop > svg {
+    color: var(--pluto-error-z);
+}
+
+.manager-page__notice-icon {
+    color: var(--pluto-secondary-z);
+}
+
+.manager-page__notice {
+    min-height: 7.5rem;
+    padding: 1.5rem 0;
+}
+
+.manager-page__notice-text {
+    min-width: 0;
+}
+
+.manager-page__notice-actions {
+    flex-shrink: 0;
+}
+
+.manager-page__data {
+    padding: 1.5rem 0 1rem;
+}
+
+.manager-page__move {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.5rem 0;
+}
+
+.manager-page__sizes {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+}
+
+.manager-page__disk {
+    display: flex;
+    gap: 1px;
+    height: 1rem;
+    margin: 1rem 0;
+    overflow: hidden;
+    background: var(--pluto-gray-l4);
+    border-radius: 0.5rem;
+
+    & > :first-child {
+        min-width: 0.5rem;
+        background: var(--pluto-primary-z);
+    }
+
+    & > :last-child {
+        background: var(--pluto-gray-l7);
+    }
+}
+
+.manager-page__disk--full > :first-child {
+    background: var(--pluto-error-z);
+}
+
+.manager-page__folder {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    justify-content: space-between;
+}
+
+/* The icon starts where the text above starts. */
+.manager-page__path {
+    min-width: 0;
+    margin-left: -1.5rem;
+}

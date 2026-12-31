@@ -17,7 +17,9 @@ import (
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	. "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -28,7 +30,9 @@ var _ = Describe("OpenServices", func() {
 	) {
 		node := testutil.NewNode(ctx)
 		svcs := OpenServices(ctx, node)
+		Expect(svcs.Label).ToNot(BeNil())
 		Expect(svcs.Status).ToNot(BeNil())
+		Expect(svcs.Group).ToNot(BeNil())
 		Expect(svcs.ChannelGraph).ToNot(BeNil())
 		input := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
@@ -50,5 +54,29 @@ var _ = Describe("OpenServices", func() {
 		calc := MustSucceed(creator.CalculationOf(ctx, out.Key()))
 		Expect(calc.Expression).To(Equal("return " + input.Name))
 		Expect(MustSucceed(svcs.ChannelGraph.Failed(ctx, out.Key()))).To(BeFalse())
+	})
+})
+
+var _ = Describe("OpenFramer", func() {
+	It("Should open a framer that writes to a channel of the services", func(
+		ctx SpecContext,
+	) {
+		node := testutil.NewNode(ctx)
+		svcs := OpenServices(ctx, node)
+		fr := svcs.OpenFramer(ctx, node)
+		ch := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svcs.Channel.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		w := MustSucceed(fr.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.SecondTS,
+			ControlSubject: control.Subject{Name: "test_writer"},
+		}))
+		Expect(w.Close()).To(Succeed())
 	})
 })

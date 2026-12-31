@@ -13,9 +13,9 @@ import type { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 
 export const useLink = (): Link.Handler => {
-  const openTab = Panel.useOpenTab();
+  const openInProject = Panel.useOpenInProject();
   return async ({ client, key }) => {
     const ch = await client.channels.retrieve(Number(key));
-    openTab({ variant: "resource", resource: channel.resourceID(ch.key) });
+    openInProject({ resource: channel.resourceID(ch.key), project: ch.project });
   };
 };

@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -32,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -51,16 +49,11 @@ var _ = Describe(
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
-			node := testutil.NewNode(ctx)
-			db = node.DB
-			layer = MustOpenContext(svclayer.Open(ctx, node))
+			layer, db = openLayer(ctx)
 			svc, binder := openRoutes(db, layer)
 			plan = svc.PlanHandler(binder)
 			apply = svc.ApplyHandler(binder)
-			proj = project.Project{Name: "refusals"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Project.NewWriter(tx).Create(ctx, &proj)
-			})).To(Succeed())
+			proj = createProject(ctx, db, layer, "refusals")
 			*r = records{db: db, layer: layer, proj: proj.Key}
 		})
 
@@ -463,6 +456,16 @@ var _ = Describe(
 							opts,
 						),
 					)
+				case apiimpact.MoveToTierChange:
+					p = MustSucceed(
+						layer.Tree.Plan(
+							ctx,
+							db,
+							layer.Tree.MoveToTier(v.Channels, v.Groups, v.Project),
+							nil,
+							opts,
+						),
+					)
 				case apiimpact.UngroupGroupsChange:
 					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups, nil, nil))
 				case apiimpact.DeleteGroupsChange:
@@ -546,6 +549,20 @@ var _ = Describe(
 						return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
 							Groups: []group.Key{x.f.Key},
 							Parent: &x.g.Key,
+						}}
+					},
+				),
+				Entry("for a move of a channel out of the folder to Global",
+					func(x fixture) apiimpact.Change {
+						return apiimpact.Change{Variant: apiimpact.MoveToTierChange{
+							Channels: []channel.Key{x.ch.Key()},
+						}}
+					},
+				),
+				Entry("for a move of a folder out of the folder to Global",
+					func(x fixture) apiimpact.Change {
+						return apiimpact.Change{Variant: apiimpact.MoveToTierChange{
+							Groups: []group.Key{x.g.Key},
 						}}
 					},
 				),

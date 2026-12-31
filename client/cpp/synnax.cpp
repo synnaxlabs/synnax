@@ -39,6 +39,8 @@ std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg) {
 }
 
 std::shared_ptr<auth::Middleware> new_auth(Transport &t, const Config &cfg) {
+    if (const auto err = cfg.check_credentials())
+        return std::make_shared<auth::Middleware>(err);
     return std::make_shared<auth::Middleware>(
         std::move(t.auth_session_create),
         std::move(t.auth_session_delete),

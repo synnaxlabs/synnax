@@ -14,15 +14,14 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { NotFoundError, ValidationError } from "@/index";
 import { ni } from "@/ni";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   countRequests,
   createTestClient,
   expectGroupMove,
   expectLive,
   expectProjectMove,
+  expectSearchRename,
   RECONCILE_RETRY,
-  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -373,6 +372,78 @@ describe("NI device", async () => {
     });
   });
 
+  describe("replace", () => {
+    it("should move the hardware of the replacement and delete it", async () => {
+      const [old, next] = [await create(), await create()];
+      await client.ni.devices.replace(old.key, next.key);
+      const replaced = await client.ni.devices.retrieve({ key: old.key });
+      expect(replaced.name).toBe(old.name);
+      expect(replaced.resourceName).toBe(next.resourceName);
+      await expect(client.ni.devices.retrieve({ key: next.key })).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    it("should reach another client", async () => {
+      await waitForStreamLive(other.connection);
+      const [old, next] = [await create(), await create()];
+      await other.ni.devices.retrieve({ key: old.key });
+      await client.ni.devices.replace(old.key, next.key);
+      await expect
+        .poll(
+          async () => (await other.ni.devices.retrieve({ key: old.key })).resourceName,
+        )
+        .toBe(next.resourceName);
+    });
+
+    it("should move the channel of a port that another model does not have", async () => {
+      const createModel = async (model: string, ports: number) =>
+        await client.ni.devices.create({
+          rack: rack.key,
+          name: uniqueName("card"),
+          resourceName: id.create(),
+          model,
+          hardware: ni.device.hardwareZ.parse({
+            analogInputs: Array.from({ length: ports }, (_, port) => ({ port })),
+          }),
+        });
+      const old = await createModel("PXIe-6363", 32);
+      const next = await createModel("PXIe-6341", 16);
+      const ch = await client.channels.create({
+        name: uniqueName("c").replaceAll("-", "_"),
+        dataType: "float32",
+        virtual: true,
+      });
+      const { key } = await rack.createTask({
+        name: uniqueName("read"),
+        type: "ni_analog_read",
+        config: {
+          channels: [
+            {
+              key: "a",
+              type: "ai_voltage",
+              device: old.key,
+              port: 20,
+              channel: ch.key,
+            },
+          ],
+        },
+      });
+      const { unfit } = await client.ni.devices.replace(old.key, next.key, {
+        dryRun: true,
+      });
+      expect(unfit).toMatchObject([{ address: "ai20", noAddress: false }]);
+      await client.ni.devices.replace(old.key, next.key, {
+        ports: [{ channel: ch.key, port: "ai3" }],
+      });
+      const { config } = await client.tasks.retrieve({ key });
+      expect(config).toMatchObject({ channels: [{ port: 3, disabled: false }] });
+      expect((await client.ni.devices.retrieve({ key: old.key })).model).toBe(
+        "PXIe-6341",
+      );
+    });
+  });
+
   describe("delete", () => {
     it("should delete the device", async () => {
       const d = await create();
@@ -460,18 +531,12 @@ describe("NI device", async () => {
     it("should rename a device in a subscribed search", async () => {
       const token = `nidev${Math.random().toString(36).slice(2)}`;
       const d = await create(token);
-      expect(
-        await client.resources.search({ searchTerm: token, types: ["ni_device"] }),
-      ).toHaveLength(1);
-      const list = await subscribeSearch(client, {
-        searchTerm: token,
-        types: ["ni_device"],
-      });
-      await client.ni.devices.dispatch(d.key, rename(`${token} renamed`));
-      const key = resource.idToString(ni.device.resourceID(d.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
+      await expectSearchRename(
+        client,
+        ni.device.resourceID(d.key),
+        token,
+        async (to) => await client.ni.devices.dispatch(d.key, rename(to)),
+      );
     });
   });
 

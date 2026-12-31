@@ -263,10 +263,19 @@ func utf16Range(lines []string, r protocol.Range) protocol.Range {
 	}
 }
 
+// utf16Position keeps the distance of a position past the end of its line, as an error
+// at the end of the text has.
 func utf16Position(lines []string, pos protocol.Position) protocol.Position {
 	if int(pos.Line) < len(lines) {
-		runes := []rune(lines[pos.Line])
-		pos.Character = utf16Len(runes[:min(int(pos.Character), len(runes))])
+		var extra uint32
+		for i, r := range []rune(lines[pos.Line]) {
+			if i >= int(pos.Character) {
+				break
+			}
+			// Only a rune of two units moves the position.
+			extra += uint32(utf16.RuneLen(r) - 1)
+		}
+		pos.Character += extra
 	}
 	return pos
 }

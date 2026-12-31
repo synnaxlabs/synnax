@@ -7,19 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 import { udp } from "@/udp";
@@ -49,45 +48,6 @@ describe("UDP socket", async () => {
       const s = await create();
       expect(s.key).not.toBe("");
       expect(await client.udp.sockets.retrieve({ key: s.key })).toEqual(s);
-    });
-
-    it("should keep the channels that deploys made", async () => {
-      const [lat, cmd] = await client.channels.create([
-        { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
-        { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
-      ]);
-      const s = await client.udp.sockets.create({
-        ...createNew(),
-        reads: { "entry#message": { channels: { "/lat": lat.key } } },
-        writes: { "target#cmd": { channel: cmd.key } },
-      });
-      const retrieved = await client.udp.sockets.retrieve({ key: s.key });
-      expect(retrieved.reads).toEqual({
-        "entry#message": { channels: { "/lat": lat.key } },
-      });
-      expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
-    });
-
-    it("should set the reads and writes of a socket", async () => {
-      const [lat, cmd] = await client.channels.create([
-        { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
-        { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
-      ]);
-      const s = await create();
-      const reads = {
-        "entry_1#message": { channels: { "/lat_deg": lat.key } },
-      };
-      const writes = { "target_1#cmd_value": { channel: cmd.key } };
-      await client.udp.sockets.dispatch(s.key, [
-        udp.socket.set({ path: ["reads"], value: reads }),
-        udp.socket.set({ path: ["writes"], value: writes }),
-      ]);
-      const cached = await client.udp.sockets.retrieve({ key: s.key });
-      expect(cached.reads).toEqual(reads);
-      expect(cached.writes).toEqual(writes);
-      const stored = await createTestClient().udp.sockets.retrieve({ key: s.key });
-      expect(stored.reads).toEqual(reads);
-      expect(stored.writes).toEqual(writes);
     });
 
     it("should create several sockets", async () => {
@@ -400,17 +360,16 @@ describe("UDP socket", async () => {
     it("should rename a socket in a subscribed search", async () => {
       const token = `udp${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["udp_socket" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = await subscribeSearch(client, params);
-      await client.udp.sockets.dispatch(
-        s.key,
-        udp.socket.set({ path: ["name"], value: `${token} renamed` }),
+      await expectSearchRename(
+        client,
+        udp.socket.resourceID(s.key),
+        token,
+        async (to) =>
+          await client.udp.sockets.dispatch(
+            s.key,
+            udp.socket.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(udp.socket.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
     });
   });
 

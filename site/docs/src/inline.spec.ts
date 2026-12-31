@@ -11,7 +11,7 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { hash, LOADER } from "@synnaxlabs/site-common/csp";
-import type { experimental_AstroContainer as AstroContainer } from "astro/container";
+import type { experimental_AstroContainer } from "astro/container";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 
@@ -24,7 +24,7 @@ import { createContainer } from "@/testutil/container";
 
 /** inlineHashes renders a component and hashes each of its inline scripts. */
 const inlineHashes = async (
-  render: (container: AstroContainer) => Promise<string>,
+  render: (container: experimental_AstroContainer) => Promise<string>,
 ): Promise<string[]> => {
   const container = await createContainer("https://docs.synnaxlabs.com");
   const { document } = new JSDOM(await render(container)).window;

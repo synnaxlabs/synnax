@@ -157,9 +157,7 @@ var _ = Describe("OpenCipher", func() {
 		MustSucceed(secret.OpenCipher(ctx, db, k, "sy_a_data_key"))
 		Expect(secret.OpenCipher(ctx, db, secret.NewEncryptionKey(), "sy_a_data_key")).
 			Error().
-			To(MatchError(ContainSubstring(
-				"the secrets key does not match the key that encrypted",
-			)))
+			To(MatchError(secret.ErrKeyMismatch))
 	})
 })
 
@@ -182,9 +180,7 @@ var _ = Describe("CheckEncryptionKey", func() {
 	) {
 		secrettestutil.OpenService(ctx, db, secret.ServiceConfig{EncryptionKey: k})
 		Expect(secret.CheckEncryptionKey(ctx, db, secret.NewEncryptionKey())).
-			To(MatchError(ContainSubstring(
-				"the secrets key does not match the key that encrypted",
-			)))
+			To(MatchError(secret.ErrKeyMismatch))
 		Expect(secret.CheckEncryptionKey(ctx, db, k)).To(Succeed())
 	})
 })

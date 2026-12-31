@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
-	"github.com/synnaxlabs/cesium/internal/migrate"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -549,36 +548,33 @@ func (r *reader) channel(
 			meta.ErrInvalid,
 		)
 	}
-	sub, err := r.FS.Sub(names.Dir(key))
-	if err != nil {
-		return channel.Channel{}, "", false, err
-	}
-	s := migrate.Migrate(migrate.DBState{Channel: ch, FS: sub})
-	if s.ShouldIgnoreChannel || s.Channel.Virtual {
+	// Before version 2, a data channel could store a rate in place of a clock.
+	if ch.Virtual || ch.Version < channel.Version2 && !ch.IsIndex && ch.Index == 0 {
 		return channel.Channel{}, "", false, nil
 	}
-	switch err = s.Channel.Validate(); {
+	ch.Version = max(ch.Version, channel.Version3)
+	switch err = ch.Validate(); {
 	case err != nil:
 		return channel.Channel{}, "", false, errors.Mark(
 			errors.Wrapf(err, "%s", name),
 			meta.ErrInvalid,
 		)
-	case s.Channel.Key != key:
+	case ch.Key != key:
 		return channel.Channel{}, "", false, errors.Mark(
-			errors.Newf("%s holds key %d", name, s.Channel.Key),
+			errors.Newf("%s holds key %d", name, ch.Key),
 			meta.ErrInvalid,
 		)
-	case telem.CodeOf(s.Channel.DataType) == telem.DataTypeCodeUnknown:
+	case telem.CodeOf(ch.DataType) == telem.DataTypeCodeUnknown:
 		return channel.Channel{}, "", false, errors.Mark(
 			errors.Newf(
 				"%s has data type %s, which has no type code",
 				name,
-				s.Channel.DataType,
+				ch.DataType,
 			),
 			meta.ErrInvalid,
 		)
 	}
-	return s.Channel, n.Name, true, nil
+	return ch, n.Name, true, nil
 }
 
 // pointerSize is the size of a pointer in an old index.domain file.
@@ -736,10 +732,10 @@ func decodePointer(b []byte) pointer {
 	}
 }
 
-// size returns the length of old data file n of key, as OldFS opens it. A missing file
-// has length zero.
+// size returns the length of old data file n of key, as names.OldFS opens it. A missing
+// file has length zero.
 func (h *handle) size(key uint32, n uint16) (int64, error) {
-	info, err := OldFS{FS: h.fs}.Stat(fileName(key, n))
+	info, err := names.OldFS{FS: h.fs}.Stat(fileName(key, n))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
@@ -754,7 +750,7 @@ func (h *handle) size(key uint32, n uint16) (int64, error) {
 // can match either file.
 func (h *handle) warnBoth(key uint32, n uint16) error {
 	name := fileName(key, n)
-	for _, f := range []string{name, name + TempSuffix} {
+	for _, f := range []string{name, name + names.TempSuffix} {
 		if ok, err := h.fs.Exists(f); err != nil || !ok {
 			return err
 		}
@@ -764,7 +760,7 @@ func (h *handle) warnBoth(key uint32, n uint16) error {
 		"read a data file that an old compaction did not finish; its values can be "+
 			"wrong",
 		zap.String("file", name),
-		zap.String("copy", name+TempSuffix),
+		zap.String("copy", name+names.TempSuffix),
 	)
 	return nil
 }
@@ -809,8 +805,8 @@ func (r *reader) unreadFiles() []UnreadFile {
 	return files
 }
 
-// handle reads old data files of fs as OldFS opens them, and keeps the last file it
-// read open until the next one or close. It adds each cut to w. A handle serves one
+// handle reads old data files of fs as names.OldFS opens them, and keeps the last file
+// it read open until the next one or close. It adds each cut to w. A handle serves one
 // goroutine.
 type handle struct {
 	fs xfs.FS
@@ -874,7 +870,7 @@ func (h *handle) read(key uint32, file uint16, off int64, n int) ([]byte, error)
 		if err := h.close(); err != nil {
 			return nil, err
 		}
-		f, err := OldFS{FS: h.fs}.Open(fileName(key, file), os.O_RDONLY)
+		f, err := names.OldFS{FS: h.fs}.Open(fileName(key, file), os.O_RDONLY)
 		if err != nil {
 			return nil, err
 		}

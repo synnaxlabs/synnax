@@ -514,8 +514,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			"Arc \"sink\" in input \"channel\" of a node of type \"write\"",
 			"schematic \"pid\" (nodes.config.command channel)",
 			"table \"heaters\" (rows.cells.config.command channel)",
-			"task \"deployed\" (reads)",
-			"task \"deployed\" (writes)",
+			"task \"deployed\" (reads, writes)",
 		} {
 			Expect(description).To(ContainSubstring(use))
 		}
@@ -1069,6 +1068,38 @@ var _ = Describe("Calculation clock upgrade", func() {
 		))
 	})
 
+	It("Should name a task once that holds a kept index in two places", func(
+		ctx SpecContext,
+	) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		_, oneTime := calculated(ctx, "one", "return temperature", &primary)
+		uno, _ := calculated(ctx, "uno", "return temperature * 2", &primary)
+		share(ctx, uno, oneTime)
+		write(ctx, func(tx gorp.Tx) error {
+			return old.layer.Task.NewWriter(tx).Create(ctx, &task.Task{
+				Name: "valves",
+				Type: "ethercat_write",
+				Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+					"type":          "unresolved",
+					"key":           "valve",
+					"pdo":           "Output",
+					"cmd_channel":   oneTime.Key(),
+					"state_channel": oneTime.Key(),
+				}}},
+			})
+		})
+
+		l := upgrade(ctx, timeStep)
+
+		ws := told(l, ctx, deletedMessage)
+		Expect(ws).To(HaveLen(1))
+		Expect(ws[0].Description).To(ContainSubstring(
+			"These use it: task \"valves\" (channels.cmd channel, " +
+				"channels.state channel).",
+		))
+	})
+
 	It("Should take each time channel out of a Sift stream and keep the stream", func(
 		ctx SpecContext,
 	) {
@@ -1192,15 +1223,21 @@ var _ = Describe("Calculation clock upgrade", func() {
 		func(ctx SpecContext, expression, want string) {
 			virtual(ctx, "live")
 			inputs := map[string]channel.Channel{"empty": stored(ctx, "empty")}
-			for name, span := range map[string]telem.TimeSpan{
-				"slow": telem.Second,
-				"fast": 100 * telem.Millisecond,
+			other := stored(ctx, "other").Key()
+			calculated(ctx, "derived", "return other * 2", &other)
+			for name, spans := range map[string][]telem.TimeSpan{
+				// slow was the fastest one before its newest samples.
+				"slow": {telem.Millisecond, telem.Second},
+				"fast": {100 * telem.Millisecond},
 			} {
 				ch := stored(ctx, name)
 				inputs[name] = ch
-				stamps := make([]telem.TimeStamp, 17)
-				for i := range stamps {
-					stamps[i] = telem.SecondTS.Add(telem.TimeSpan(i) * span)
+				stamps := make([]telem.TimeStamp, 1, 1+17*len(spans))
+				stamps[0] = telem.SecondTS
+				for _, span := range spans {
+					for range 17 {
+						stamps = append(stamps, stamps[len(stamps)-1].Add(span))
+					}
 				}
 				// A v0.62 Core stored the samples on the clock of their index.
 				index, key := uint32(indexOf(old, ctx, ch.Key())), uint32(ch.Key())
@@ -1246,6 +1283,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 		},
 		Entry("the fastest one", "return slow + fast", "fast"),
 		Entry("the stored one when none has data", "return live + empty", "empty"),
+		Entry("the stored one when none has data, after a calculated one",
+			"return derived + empty", "empty"),
 	)
 
 	It("Should take the clock of the stored channel at the end of a chain of "+

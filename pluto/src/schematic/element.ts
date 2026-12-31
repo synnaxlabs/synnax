@@ -24,7 +24,7 @@ export const ELEMENT_REGISTRY = { ...Node.REGISTRY, ...Edge.REGISTRY };
 const DEFAULT_COLOR_FALLBACKS: Required<Node.ColorFallbacks> = {
   fillColor: Node.Form.noFillFallback,
   strokeColor: Node.Form.defaultFallback,
-  textColor: Node.Form.defaultFallback,
+  textColor: Node.Form.textFallback,
 };
 
 /**
@@ -176,7 +176,7 @@ export const TAB_FIELDS = {
       "shape",
       "heads",
       "supports",
-      "level",
+      "textStyle",
       "size",
       "barWidth",
       "caretHidden",

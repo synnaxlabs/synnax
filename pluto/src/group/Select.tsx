@@ -59,19 +59,33 @@ const Parents = ({ itemKey }: { itemKey: group.Key }): ReactElement | null => {
   );
 };
 
-const ListItem = ({
+export interface ListItemProps extends Omit<
+  Select.ItemProps<group.Key>,
+  "children" | "textValue"
+> {
+  /** Shows at the end of the item. */
+  endContent?: ReactNode;
+}
+
+/**
+ * One group in a select: its name, then the names of the groups above it, which
+ * {@link useResultAncestors} reads.
+ */
+export const ListItem = ({
   itemKey,
+  endContent,
   ...rest
-}: List.ItemRenderProps<group.Key>): ReactElement | null => {
+}: ListItemProps): ReactElement | null => {
   const item = List.useItem<group.Key, group.Group>(itemKey);
   if (item == null) return null;
   return (
-    <Select.Item itemKey={itemKey} {...rest}>
+    <Select.Item itemKey={itemKey} textValue={item.name} {...rest}>
       <Icon.Group />
       <Text.Text el="span" overflow="fade" className={CSS.BE("group", "name")}>
         {item.name}
       </Text.Text>
       <Parents itemKey={itemKey} />
+      {endContent}
     </Select.Item>
   );
 };
@@ -91,7 +105,10 @@ export interface SelectSingleProps
       "data" | "resourceName" | "subscribe" | "children"
     >,
     Partial<
-      Pick<Select.SingleProps<group.Key, group.Group | undefined>, "resourceName">
+      Pick<
+        Select.SingleProps<group.Key, group.Group | undefined>,
+        "resourceName" | "children"
+      >
     >,
     Omit<Flux.UseListParams<group.RetrieveMultipleParams, group.Group>, "name"> {}
 
@@ -104,12 +121,13 @@ export const SelectSingle = ({
   query,
   triggerProps,
   value,
-  resourceName = "group",
+  resourceName = "folder",
+  children = listItemRenderProp,
   ...rest
 }: SelectSingleProps): ReactElement => {
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (client: Client) => client.groups,
-    { name: "groups", query, filter },
+    { name: "folders", query, filter },
   );
   // Reads the groups above each listed group and the selected one, which name them.
   useResultAncestors({
@@ -132,7 +150,7 @@ export const SelectSingle = ({
       resourceName={resourceName}
       subscribe={subscribe}
     >
-      {listItemRenderProp}
+      {children}
     </Select.Single>
   );
 };

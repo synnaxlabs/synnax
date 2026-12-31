@@ -7,11 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, schematic } from "@synnaxlabs/client";
-import type { Component } from "@synnaxlabs/lyra/component";
+import type { schematic } from "@synnaxlabs/client";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import type { xy } from "@synnaxlabs/x";
-import type { ReactElement, RefCallback } from "react";
+import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
@@ -21,23 +20,9 @@ import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/input/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
-import { control as aetherControl } from "@/telem/control/aether";
-import { Input as InputTelem } from "@/vis/input";
+import { control } from "@/telem/control/aether";
+import { Input } from "@/vis/input";
 import { StringValue } from "@/vis/stringValue";
-
-interface UseReadbackProps {
-  nodeKey: string;
-  position?: xy.XY;
-  channel: channel.Key;
-  size: Component.Size;
-  stalenessTimeout?: number;
-}
-
-interface UseReadbackReturn {
-  stale: boolean;
-  received: boolean;
-  valueRef: RefCallback<HTMLParagraphElement>;
-}
 
 const useReadback = ({
   nodeKey,
@@ -45,8 +30,8 @@ const useReadback = ({
   channel,
   size,
   stalenessTimeout,
-}: UseReadbackProps): UseReadbackReturn => {
-  const theme = Theming.use();
+}: BasePrimitive.UseReadoutProps): BasePrimitive.UseReadoutReturn => {
+  const t = Theming.use();
   const cell = BasePrimitive.useCanvasBox<HTMLParagraphElement>(position);
   const faded = Lens.useFaded(nodeKey);
   const { stale, received } = StringValue.use({
@@ -54,8 +39,11 @@ const useReadback = ({
     faded,
     box: cell.box,
     telem: telem.streamChannelStringValue({ channel }),
-    level: BasePrimitive.READOUT_LEVELS[size],
-    color: theme.colors.gray.l10,
+    look: {
+      size: theme.fontSize(t, BasePrimitive.READOUT_LEVELS[size]),
+      weight: 400,
+      color: t.colors.gray.l10,
+    },
     stalenessTimeout,
   });
   return { stale, received, valueRef: cell.ref };
@@ -79,9 +67,9 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
     },
   } = props;
   const resolve = Color.useResolve();
-  const sink = aetherControl.setChannelStringValue({ channel: commandChannel });
+  const sink = control.setChannelStringValue({ channel: commandChannel });
   const source = telem.streamChannelStringValue({ channel: commandChannel });
-  const { set, value } = InputTelem.use({ aetherKey: nodeKey, sink, source });
+  const { set, value } = Input.use({ aetherKey: nodeKey, sink, source });
   const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,

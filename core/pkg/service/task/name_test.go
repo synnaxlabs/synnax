@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -32,6 +33,7 @@ func openNamed(ctx SpecContext) (*racktestutil.Services, *task.Service) {
 	lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 		DB:     env.DB,
 		Status: env.Status,
+		Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: env.DB})),
 	}))
 	return env, MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      env.DB,

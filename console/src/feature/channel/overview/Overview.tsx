@@ -11,19 +11,16 @@ import "@/feature/channel/overview/Overview.css";
 
 import { channel, framer } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import {
-  Access,
-  Channel as PChannel,
-  Panel as PlutoPanel,
-  Value,
-} from "@synnaxlabs/pluto";
+import { Menu } from "@synnaxlabs/lyra/menu";
+import { Access, Channel, Panel as PlutoPanel, Value } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Open } from "@/feature/channel/open";
+import { ContextMenu } from "@/feature/channel/overview/ContextMenu";
 import { Details } from "@/feature/channel/overview/Details";
 import { Header } from "@/feature/channel/overview/Header";
 import { CalculationSection, Records } from "@/feature/channel/overview/Source";
-import { split } from "@/feature/channel/overview/sources";
+import { split } from "@/feature/channel/sources";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
 import { RecordPage } from "@/platform/record-page";
@@ -56,7 +53,7 @@ interface UsesProps extends ChannelProps {
 }
 
 const Uses = ({ ch, children }: UsesProps): ReactElement => {
-  const uses = PChannel.useResultMultiple({
+  const uses = Channel.useResultMultiple({
     where: { key: { in: [ch.key] } },
     includeUses: true,
   }).data?.[0]?.uses;
@@ -76,7 +73,13 @@ const Uses = ({ ch, children }: UsesProps): ReactElement => {
       {children}
       {uses != null && (
         <RecordPage.Section title="Used by" icon={<Icon.UsedBy />}>
-          <div className={CSS.BE("channel-overview", "uses")}>
+          <div
+            className={CSS.cls(
+              CSS.BE("channel-overview", "uses"),
+              // A target with no key, so a right click opens no channel menu here.
+              rest.length > 0 && Menu.CONTEXT_TARGET,
+            )}
+          >
             <UsedBy.List
               kind="channel"
               uses={written ? rest : rest.map(withoutDirection)}
@@ -89,11 +92,14 @@ const Uses = ({ ch, children }: UsesProps): ReactElement => {
 };
 
 const Body = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
-  const ch = PChannel.use({ key: channelKey });
+  const ch = Channel.use({ key: channelKey });
   const canUpdate = Access.useUpdateGranted(channel.resourceID(channelKey));
   const canEdit = canUpdate && !ch.builtin;
   return (
-    <RecordPage.Page>
+    <RecordPage.Page
+      itemKey={String(channelKey)}
+      menu={({ keys }) => <ContextMenu keys={keys.map(Number)} />}
+    >
       <Header ch={ch} canEdit={canEdit} />
       <Newest ch={ch} />
       <Uses ch={ch}>

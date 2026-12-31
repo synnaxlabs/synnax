@@ -63,6 +63,7 @@ var nouns = map[Type]string{
 	TypeCANBus:          "CAN bus",
 	TypeEtherCATMaster:  "EtherCAT master",
 	TypeEtherCATSlave:   "EtherCAT slave",
+	TypeGitRemote:       "Git remote",
 	TypeHTTPServer:      "HTTP server",
 	TypeICD:             "ICD",
 	TypeKafkaCluster:    "Kafka cluster",
@@ -121,7 +122,7 @@ func targetIDs(targets []gorp.Target, err error) ([]ID, error) {
 	if err != nil {
 		return nil, err
 	}
-	return lo.Map(targets, func(t gorp.Target, _ int) ID {
-		return ID{Type: Type(t.Table), Key: t.Key}
-	}), nil
+	return lo.Map(targets, func(t gorp.Target, _ int) ID { return targetID(t) }), nil
 }
+
+func targetID(t gorp.Target) ID { return ID{Type: Type(t.Table), Key: t.Key} }

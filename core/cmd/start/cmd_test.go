@@ -51,6 +51,14 @@ var _ = Describe("AddFlags", func() {
 		Expect(flag.Hidden).To(BeTrue())
 	})
 
+	It("Should say in the insecure help that only TLS is off", func() {
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		flag := cmd.Flags().Lookup(start.FlagInsecure)
+		Expect(flag).ToNot(BeNil())
+		Expect(flag.Usage).To(HavePrefix("Turn off TLS. Users still log in."))
+	})
+
 	It("Should add the idempotency TTL flag with its default", func() {
 		cmd := &cobra.Command{}
 		start.AddFlags(cmd)
@@ -377,6 +385,51 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	Describe("Background disk work", func() {
+		DescribeTable("Should give the storage layer the settings",
+			func(ctx SpecContext, set func(), disabled bool, rate telem.Size) {
+				configureCore()
+				set()
+				core, logs := observer.New(zapcore.DebugLevel)
+				c := newCore(start.CoreConfig{
+					Instrumentation: alamos.New("start", alamos.WithLogger(MustSucceed(
+						alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+					))),
+				})
+				errs := runCore(ctx, c)
+				Eventually(c.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+				configs := logs.FilterFieldKey("compression_disabled").All()
+				Expect(configs).To(HaveLen(1))
+				Expect(configs[0].ContextMap()).To(And(
+					HaveKeyWithValue("compression_disabled", disabled),
+					HaveKeyWithValue("background_disk_rate", rate.String()),
+				))
+				c.Stop()
+				Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			},
+			Entry("by default", func() {}, false, 64*telem.Megabyte),
+			Entry("that the flags set", func() {
+				viper.Set(start.FlagNoCompression, true)
+				viper.Set(start.FlagBackgroundDiskRate, 20)
+			}, true, 20*telem.Megabyte),
+		)
+
+		DescribeTable("Should reject a rate that is not positive", func(rate int) {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagBackgroundDiskRate, rate)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(cfg.Validate()).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("background_disk_rate: must be positive")),
+			))
+		},
+			Entry("zero", 0),
+			Entry("negative", -1),
+		)
+	})
+
 	Describe("Disk reserve", func() {
 		It(
 			"Should leave the reserve to the storage layer when the flag is unset",
@@ -451,6 +504,26 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	DescribeTable("Should check the HSTS age",
+		func(age string, insecure bool, matcher OmegaMatcher) {
+			viper.Set(listener.FlagListen, "localhost:9090")
+			viper.Set(start.FlagInsecure, insecure)
+			viper.Set(start.FlagHSTSMaxAge, age)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(cfg.Validate()).To(matcher)
+		},
+		Entry("negative", "-3600000000000", false,
+			MatchError(ContainSubstring("hsts_max_age: must be zero or at least"))),
+		Entry("under a second", "500ms", false,
+			MatchError(ContainSubstring("hsts_max_age: must be zero or at least"))),
+		Entry("without TLS", "1h", true,
+			MatchError(ContainSubstring("hsts_max_age: must be zero with insecure"))),
+		Entry("one second with TLS", "1s", false,
+			Not(MatchError(ContainSubstring("hsts_max_age")))),
+	)
+
 	DescribeTable("Should reject a task worker count that does not fit a byte",
 		func(count int) {
 			viper.Set(start.FlagInsecure, true)
@@ -472,6 +545,19 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
 			ToNot(HaveOccurred())
 	})
+
+	DescribeTable("Should reject a profiler port that is not a port", func(port int) {
+		viper.Set(start.FlagInsecure, true)
+		viper.Set(start.FlagProfilerPort, port)
+		Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
+			To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("--profiler-port")),
+			))
+	},
+		Entry("negative", -1),
+		Entry("above the highest port", 65536),
+	)
 
 	Describe("Auth methods", func() {
 		validateConfig := func() error {
@@ -519,12 +605,12 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 	Describe("OIDC providers", func() {
 		It("Should map each setting to its provider field", func() {
 			viper.Set(start.FlagOIDCProviders, []any{map[string]any{
-				"name":                   "idp",
-				"issuer":                 "https://idp.example.com",
-				"client-id":              "synnax",
-				"client-secret":          "secret",
-				"user-creation-disabled": true,
-				"pictures-disabled":      true,
+				"name":                  "idp",
+				"issuer":                "https://idp.example.com",
+				"client-id":             "synnax",
+				"client-secret":         "secret",
+				"user-creation-enabled": true,
+				"pictures-disabled":     true,
 			}})
 			cfg := MustSucceed(
 				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
@@ -534,12 +620,12 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			Expect(fmt.Sprintf("%+v", cfg)).To(ContainSubstring(fmt.Sprintf(
 				"oidcProviders:[%+v]",
 				oidc.Provider{
-					Name:                 "idp",
-					Issuer:               "https://idp.example.com",
-					ClientID:             "synnax",
-					ClientSecret:         "secret",
-					UserCreationDisabled: true,
-					PicturesDisabled:     true,
+					Name:                "idp",
+					Issuer:              "https://idp.example.com",
+					ClientID:            "synnax",
+					ClientSecret:        "secret",
+					UserCreationEnabled: true,
+					PicturesDisabled:    true,
 				},
 			)))
 		})
@@ -586,12 +672,12 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 
 		It("Should reject a setting of the wrong type", func() {
 			viper.Set(start.FlagOIDCProviders, []any{map[string]any{
-				"name":                   "idp",
-				"user-creation-disabled": "true",
+				"name":                  "idp",
+				"user-creation-enabled": "true",
 			}})
 			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).Error().
 				To(MatchError(ContainSubstring(
-					"oidc-providers[0].user-creation-disabled must be a bool, not string",
+					"oidc-providers[0].user-creation-enabled must be a bool, not string",
 				)))
 		})
 

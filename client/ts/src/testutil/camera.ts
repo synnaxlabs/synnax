@@ -86,9 +86,8 @@ export class SyntheticCamera {
       removalDelay: TimeSpan.ZERO,
       batchDebounce: TimeSpan.ZERO,
       breaker: { baseInterval: TimeSpan.milliseconds(10) },
-      readRemote: async (tr) => await Promise.resolve(this.read(tr)),
-      readLatest: async (_, count, tr) =>
-        await Promise.resolve(this.readLatest(count, tr)),
+      readRemote: async (tr) => this.read(tr),
+      readLatest: async (_, count, tr) => this.readLatest(count, tr),
       retrieveChannels: async (lookups) => {
         if (lookups.every((l) => l !== this.key))
           return await core.retrieveChannels(lookups);

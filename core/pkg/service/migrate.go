@@ -172,6 +172,37 @@ var arcTextMigration = migrate.New(
 	},
 )
 
+// channelKeyMigration writes the path of a channel in place of its key in the text of
+// each automation (channelv1.ChannelKeys). It runs after newPathMigration, since a path
+// is the last name that the upgrade gives a channel, and before the migrations that
+// look for the names of index channels in the texts.
+var channelKeyMigration = migrate.New(
+	"v63_arc_channel_keys",
+	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		arcs, err := storedArcs(ctx, tx)
+		if err != nil || len(arcs) == 0 {
+			return err
+		}
+		var channels []channel.Channel
+		if err = gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel](), &channels).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
+		paths, err := channel.Paths(ctx, tx, channels)
+		if err != nil {
+			return err
+		}
+		w := channelv1.ChannelKeys{
+			Paths:   make(map[channel.Key]string, len(channels)),
+			Ambient: storedArcSymbols(),
+		}
+		for i, path := range channel.PathTexts(paths) {
+			w.Paths[channels[i].Key()] = path
+		}
+		return rewriteArcs(ctx, tx, w, arcs)
+	},
+)
+
 // storedChannels returns each channel of tx as the text passes read it, by key.
 func storedChannels(
 	ctx context.Context,
@@ -631,7 +662,7 @@ func splitStatus(name string, further []string) status.Status[any] {
 }
 
 // retiredChannelNames are the internal channels the Core announced ontology, range
-// alias, and legacy device changes on.
+// alias, legacy device, and calculation status changes on.
 var retiredChannelNames = []string{
 	"sy_ontology_resource_set",
 	"sy_ontology_resource_delete",
@@ -643,19 +674,37 @@ var retiredChannelNames = []string{
 	"sy_device_action_set",
 	"sy_device_set",
 	"sy_device_delete",
+	"sy_calculation_status",
+	"sy_calculation_state",
 }
 
 // deleteRetiredChannels deletes the retired channels an upgraded store still holds. It
-// does nothing when none exist.
+// keeps and logs one that another record references, such as a task.
 func deleteRetiredChannels(
 	ctx context.Context,
+	ins alamos.Instrumentation,
 	db *gorp.DB,
 	ch *channel.Service,
 ) error {
-	return db.WithTx(ctx, func(tx gorp.Tx) error {
-		return ch.NewWriter(tx).
-			DeleteManyByNames(ctx, retiredChannelNames, true)
-	})
+	for _, name := range retiredChannelNames {
+		err := db.WithTx(ctx, func(tx gorp.Tx) error {
+			return ch.NewWriter(tx).DeleteManyByNames(ctx, []string{name}, true)
+		})
+		if restricted, ok := errors.AsType[gorp.RestrictError](err); ok {
+			ins.L.Warn(
+				"kept a retired channel that another record references",
+				zap.String("name", name),
+				zap.String(
+					"holder", restricted.Holder.Table+" "+restricted.Holder.Key,
+				),
+			)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // everyRecord admits each resource. A start migration has no subject, so it reads every

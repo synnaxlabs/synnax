@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Color as Base } from "@synnaxlabs/lyra/color";
+import { Color } from "@synnaxlabs/lyra/color";
 import type { ReactElement } from "react";
 
 import { Aether } from "@/aether";
 import { color } from "@/color/aether";
 import { useSeriesValues } from "@/color/library";
 
-export interface ProviderProps extends Omit<Base.ProviderProps, "presets"> {}
+export interface ProviderProps extends Omit<Color.ProviderProps, "presets"> {}
 
 /**
  * The Lyra color provider with the series colors as picker presets. It also gives the
@@ -29,8 +29,8 @@ export const Provider = ({ children, ...rest }: ProviderProps): ReactElement => 
     state: { colors },
   });
   return (
-    <Base.Provider {...rest} presets={colors}>
+    <Color.Provider {...rest} presets={colors}>
       <Aether.Composite path={path}>{children}</Aether.Composite>
-    </Base.Provider>
+    </Color.Provider>
   );
 };

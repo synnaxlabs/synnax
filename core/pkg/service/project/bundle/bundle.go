@@ -19,6 +19,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -133,7 +134,9 @@ var sharedTypes = set.New(
 	resource.TypeColor,
 	resource.TypeEnumeration,
 	resource.TypeICD,
+	resource.TypeScale,
 	resource.TypeSchematicSymbol,
+	resource.TypeTextStyle,
 )
 
 // Export serializes the project identified by key, as snap holds it, and the groups and
@@ -284,11 +287,10 @@ func (w *bundleWalk) directory(
 			}
 		case !sharedTypes.Contains(child.ID.Type) &&
 			w.svc.cfg.ImEx.ExporterRegistered(child.ID.Type):
-			file, err := filename.Sanitize(child.Name, w.ext)
+			file, err := claims.File(child.Name, w.ext)
 			if err != nil {
 				return err
 			}
-			file = claims.Claim(file, w.ext)
 			w.visited.Add(child.ID)
 			w.refs[child.ID] = prefix + file
 		}
@@ -303,11 +305,10 @@ func (w *bundleWalk) group(
 	prefix string,
 	claims *imex.Claims,
 ) error {
-	dirName, err := filename.Sanitize(child.Name, "")
+	dirName, err := claims.Directory(child.Name)
 	if err != nil {
 		return err
 	}
-	dirName = claims.Claim(dirName, "")
 	w.visited.Add(child.ID)
 	before := len(w.refs) + len(w.panels)
 	err = w.directory(ctx, child.ID, prefix+dirName+"/", imex.NewClaims())
@@ -340,11 +341,10 @@ func (w *bundleWalk) panel(
 	if p.Owner != nil {
 		return nil
 	}
-	file, err := filename.Sanitize(child.Name, w.ext)
+	file, err := claims.File(child.Name, w.ext)
 	if err != nil {
 		return err
 	}
-	file = claims.Claim(file, w.ext)
 	w.panels = append(w.panels, bundlePanel{
 		panel: p,
 		path:  prefix + file,
@@ -471,12 +471,12 @@ func (w *bundleWalk) panelRefs(
 	}
 	imex.SortResources(members)
 	for _, m := range members {
-		file, err := filename.Sanitize(m.Name, w.ext)
+		file, err := claims.File(m.Name, w.ext)
 		if err != nil {
 			return err
 		}
 		w.visited.Add(m.ID)
-		w.refs[m.ID] = prefix + claims.Claim(file, w.ext)
+		w.refs[m.ID] = prefix + file
 	}
 	return nil
 }
@@ -569,7 +569,7 @@ func (s *Service) read(files zip.Files, file string) (Bundle, error) {
 			return Bundle{}, err
 		}
 		b := Bundle{
-			name:          filename.Stem(file),
+			name:          strings.TrimSpace(filename.Stem(file)),
 			layout:        layout,
 			legacyMembers: make([]legacyMember, len(members)),
 		}
@@ -586,10 +586,10 @@ func (s *Service) read(files zip.Files, file string) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, err
 	}
-	name := manifest.Name
-	if name == "" {
-		name = filename.Stem(file)
-	}
+	name := lo.CoalesceOrEmpty(
+		strings.TrimSpace(manifest.Name),
+		strings.TrimSpace(filename.Stem(file)),
+	)
 	members, err := s.bundleMembers(files)
 	if err != nil {
 		return Bundle{}, err
@@ -616,7 +616,7 @@ func (s *Service) decodeMembers(
 		}
 		write, err := imp.Decode(m.env, m.path)
 		if err != nil {
-			return errors.Wrap(err, m.path)
+			return errors.Wrapf(err, "%q", m.path)
 		}
 		b.legacyMembers[i].write = write
 	}
@@ -629,7 +629,7 @@ func (s *Service) decodeMembers(
 		}
 		write, err := imp.Decode(m.env, m.path)
 		if err != nil {
-			return errors.Wrap(err, m.path)
+			return errors.Wrapf(err, "%q", m.path)
 		}
 		b.members[i].write = write
 	}
@@ -672,7 +672,7 @@ func (s *Service) Import(
 			RenameIfTaken: true,
 		})
 		if err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 		refs[m.path] = id
 	}
@@ -683,17 +683,18 @@ func (s *Service) Import(
 		}
 		p, err := panel.DecodeBundle(ctx, m.env, refs)
 		if err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
-		if p.Name == "" {
-			p.Name = filename.Stem(m.path)
-		}
+		p.Name = lo.CoalesceOrEmpty(
+			strings.TrimSpace(p.Name),
+			strings.TrimSpace(filename.Stem(m.path)),
+		)
 		if err = s.cfg.Panel.DropDangling(ctx, tx, &p); err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 		p.Project = &proj.Key
 		if err = panelWriter.Create(ctx, &p); err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 	}
 	return proj, nil
@@ -722,7 +723,7 @@ func (s *Service) importLegacy(
 			RenameIfTaken: true,
 		})
 		if err != nil {
-			return project.Project{}, errors.Wrap(err, m.path)
+			return project.Project{}, errors.Wrapf(err, "%q", m.path)
 		}
 		refs[m.layoutKey] = id
 	}
@@ -747,7 +748,7 @@ type importMember struct {
 func decodeManifest(data []byte, file string) (imex.Manifest, error) {
 	var manifest imex.Manifest
 	if err := imex.Codec.Decode(data, &manifest); err != nil {
-		return imex.Manifest{}, errors.Wrap(err, file)
+		return imex.Manifest{}, errors.Wrapf(err, "%q", file)
 	}
 	if manifest.Type != manifestType {
 		return imex.Manifest{}, errors.Wrapf(
@@ -793,12 +794,12 @@ func (s *Service) bundleMembers(files zip.Files) ([]importMember, error) {
 	for _, path := range paths {
 		var env imex.Envelope
 		if err := imex.Codec.Decode(files[path], &env); err != nil {
-			return nil, errors.Wrap(err, path)
+			return nil, errors.Wrapf(err, "%q", path)
 		}
 		if env.Type != string(resource.TypePanel) {
 			typ, err := s.cfg.ImEx.ResolveType(env)
 			if err != nil {
-				return nil, errors.Wrap(err, path)
+				return nil, errors.Wrapf(err, "%q", path)
 			}
 			env.Type = typ
 		}
@@ -871,9 +872,15 @@ func (s *Service) createGroups(
 		if outer := groups[path.Dir(dir)]; outer != nil {
 			parent = group.ResourceID(*outer)
 		}
-		g := group.Group{Name: dir[strings.LastIndexByte(dir, '/')+1:], Parent: &parent}
+		g := group.Group{
+			Name: lo.CoalesceOrEmpty(
+				strings.TrimSpace(path.Base(dir)),
+				"Unnamed group",
+			),
+			Parent: &parent,
+		}
 		if err := writer.Create(ctx, &g); err != nil {
-			return nil, errors.Wrap(err, dir)
+			return nil, errors.Wrapf(err, "%q", dir)
 		}
 		groups[dir] = &g.Key
 	}

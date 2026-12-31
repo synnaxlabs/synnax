@@ -56,6 +56,8 @@ const TAB = {
     { useEnsure, useName, useRename, useIsNameFixed },
     <Icon.Channel />,
   ),
+  retrieveProject: async ({ client, key }) =>
+    (await client.channels.retrieve(Number(key))).project,
   Guard: Panel.createGuard({ useTombstone }),
 } satisfies Panel.Tab;
 

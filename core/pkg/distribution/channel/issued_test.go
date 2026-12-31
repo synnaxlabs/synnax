@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -84,7 +83,7 @@ var _ = Describe("Issued after a counter write", func() {
 	) {
 		next := allocate(ctx, svc, free) + 1
 		db.failing.Store(true)
-		Expect(svc.Allocate(ctx, []channel.Channel{free})).Error().
+		Expect(svc.Allocate(ctx, 1, free)).Error().
 			To(MatchError(errDiskFull))
 		db.failing.Store(false)
 		issued := svc.Issued(next)
@@ -143,11 +142,12 @@ var _ = Describe("IssuedAtFirstOpen", func() {
 	It("Should keep the answer of the first open on a later open", func(
 		ctx SpecContext,
 	) {
-		out := MustSucceed(open(ctx).Allocate(ctx, []channel.Channel{free, stored}))
+		svc := open(ctx)
+		keys := channel.Keys{allocate(ctx, svc, free), allocate(ctx, svc, stored)}
 		reopened := open(ctx)
-		for _, ch := range out {
-			Expect(reopened.Issued(ch.Key())).To(BeTrue())
-			Expect(reopened.IssuedAtFirstOpen(ch.Key())).To(BeFalse())
+		for _, k := range keys {
+			Expect(reopened.Issued(k)).To(BeTrue())
+			Expect(reopened.IssuedAtFirstOpen(k)).To(BeFalse())
 		}
 	})
 
@@ -156,10 +156,7 @@ var _ = Describe("IssuedAtFirstOpen", func() {
 		reserved := channel.NewKey(2, 7)
 		svc := open(ctx)
 		Expect(svc.Reserve(ctx, channel.Keys{reserved})).To(Succeed())
-		created := allocate(ctx, svc, channel.Channel{
-			Name:     "level",
-			DataType: telem.Float32T,
-		})
+		created := allocate(ctx, svc, stored)
 		Expect(created).To(Equal(reserved + 1))
 		for _, s := range []*channel.Service{svc, open(ctx)} {
 			Expect(s.Reserve(ctx, channel.Keys{reserved, created})).To(Succeed())

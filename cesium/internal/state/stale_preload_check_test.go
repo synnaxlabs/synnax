@@ -25,8 +25,7 @@ import (
 // record of the load before the owner runs the step that takes it, in the same head.
 var _ = Describe("Check: a preload that a delete makes stale in its head", func() {
 	var (
-		s      *state.State
-		record state.Segment
+		s *state.State
 		// loads counts the calls of Preload, and between runs once, after the next one
 		// and before the step that takes its records.
 		loads   int
@@ -47,53 +46,7 @@ var _ = Describe("Check: a preload that a delete makes stale in its head", func(
 	}
 	BeforeEach(func() {
 		loads, between = 0, nil
-		a := &appended{}
-		cfg := config(a)
-		cfg.Preload = func(
-			pre []state.Preload,
-			needs state.Needs,
-		) ([]state.Preload, error) {
-			loads++
-			pre = pre[:0]
-			for _, key := range needs.Keys {
-				ch := s.Channel(key)
-				p := state.Preload{Key: key, Parts: ch.Parts, Kills: ch.Kills}
-				if key == 6 && len(ch.Kills) == 0 {
-					p.Segments = []state.Segment{record}
-				}
-				// No key has key 6 as its clock, so the load has no users of it.
-				if slices.Contains(needs.Users, key) {
-					Expect(key).To(Equal(uint32(6)))
-					p.UserParts = s.Parts()
-				}
-				pre = append(pre, p)
-			}
-			if f := between; f != nil {
-				between = nil
-				f()
-			}
-			return pre, nil
-		}
-		s = MustSucceed(state.Open(cfg, sample()))
-		Expect(s.Replay(10, []log.Record{
-			&log.Seal{Segment: 3, Length: 12, TailCRC: 3},
-		})).To(Succeed())
-		a.s, a.seq = s, 10
-		run(s)
-		MustSucceed(s.Snapshot())
-		record = segments(s.Channel(6))[0]
-		Expect(s.Parted(
-			5,
-			[]state.Tag{{Part: 7, Segment: record}},
-			[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7, Size: 12}},
-			[]state.Part{{ID: 7}},
-			nil,
-			func(uint64) {},
-		)).To(Succeed())
-		MustSucceed(s.Snapshot())
-		// The state no longer holds the segment, so only a load can give the record.
-		Expect(s.Channel(6).Oldest).To(Equal(uint64(7)))
-		Expect(segments(s.Channel(6))).To(BeEmpty())
+		s = openParted(&loads, &between)
 	})
 	// left expects that the steps and the delete between them made n loads, and that
 	// the state holds one sample of key 6 at each of stamps, and no other sample.
@@ -146,3 +99,62 @@ var _ = Describe("Check: a preload that a delete makes stale in its head", func(
 			telem.TimeStamp(10), telem.TimeStamp(30)),
 	)
 })
+
+// openParted opens a state whose segment of key 6 is in part 7, so only a load gives
+// the record of the segment. Each call of Preload adds one to loads, and the next one
+// then runs between once, before the step that takes its records.
+func openParted(loads *int, between *func()) *state.State {
+	GinkgoHelper()
+	var (
+		s      *state.State
+		record state.Segment
+	)
+	a := &appended{}
+	cfg := config(a)
+	cfg.Preload = func(
+		pre []state.Preload,
+		needs state.Needs,
+	) ([]state.Preload, error) {
+		*loads++
+		pre = pre[:0]
+		for _, key := range needs.Keys {
+			ch := s.Channel(key)
+			p := state.Preload{Key: key, Parts: ch.Parts, Kills: ch.Kills}
+			if key == 6 && len(ch.Kills) == 0 {
+				p.Segments = []state.Segment{record}
+			}
+			// No key has key 6 as its clock, so the load has no users of it.
+			if slices.Contains(needs.Users, key) {
+				Expect(key).To(Equal(uint32(6)))
+				p.UserParts = s.Parts()
+			}
+			pre = append(pre, p)
+		}
+		if f := *between; f != nil {
+			*between = nil
+			f()
+		}
+		return pre, nil
+	}
+	s = MustSucceed(state.Open(cfg, sample()))
+	Expect(s.Replay(10, []log.Record{
+		&log.Seal{Segment: 3, Length: 12, TailCRC: 3},
+	})).To(Succeed())
+	a.s, a.seq = s, 10
+	run(s)
+	MustSucceed(s.Snapshot())
+	record = segments(s.Channel(6))[0]
+	Expect(s.Parted(
+		5,
+		[]state.Tag{{Part: 7, Segment: record}},
+		[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7, Size: 12}},
+		[]state.Part{{ID: 7}},
+		nil,
+		func(uint64) {},
+	)).To(Succeed())
+	MustSucceed(s.Snapshot())
+	// The state no longer holds the segment, so only a load can give the record.
+	Expect(s.Channel(6).Oldest).To(Equal(uint64(7)))
+	Expect(segments(s.Channel(6))).To(BeEmpty())
+	return s
+}

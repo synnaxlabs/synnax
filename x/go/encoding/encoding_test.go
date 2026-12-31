@@ -33,6 +33,16 @@ var _ = DescribeTable("TrimBOM",
 	Entry("Should keep the mark of UTF-16", "\xff\xfet\x00", "\xff\xfet\x00"),
 )
 
+var _ = DescribeTable("RemoveBOMs",
+	func(text, expected string) {
+		Expect(encoding.RemoveBOMs([]byte(text))).To(BeEquivalentTo(expected))
+	},
+	Entry("Should keep text with no mark", "text", "text"),
+	Entry("Should drop a mark at the start", "\ufefftext", "text"),
+	Entry("Should drop a mark in the middle", "a\n\ufeffb", "a\nb"),
+	Entry("Should keep part of a mark", "a\xef\xbbb", "a\xef\xbbb"),
+)
+
 var _ = Describe("SugarDecodingError", func() {
 	It("Should return nil for a nil base error", func() {
 		Expect(encoding.SugarDecodingError(new(int), nil)).To(Succeed())
@@ -90,15 +100,21 @@ var _ = Describe("SugarEncodingError", func() {
 		)
 	})
 
-	It("Should describe the value being encoded", func() {
+	It("Should name the type of the value", func() {
 		Expect(encoding.SugarEncodingError(make(chan int), errBase)).To(
-			MatchError(ContainSubstring("kind=chan, type=chan int")),
+			MatchError("failed to encode chan int: base failure"),
+		)
+	})
+
+	It("Should name the type that the value points to", func() {
+		Expect(encoding.SugarEncodingError(new(int), errBase)).To(
+			MatchError("failed to encode int: base failure"),
 		)
 	})
 
 	It("Should describe a nil value without panicking", func() {
 		Expect(encoding.SugarEncodingError(nil, errBase)).To(
-			MatchError(ContainSubstring("kind=invalid, type=<nil>")),
+			MatchError("failed to encode <nil>: base failure"),
 		)
 	})
 })

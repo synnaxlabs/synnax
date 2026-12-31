@@ -48,6 +48,9 @@ const scanTaskName = "Sift Scanner"
 
 // FactoryConfig is the configuration for the Sift driver factory.
 type FactoryConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// DB opens the transactions that status writes run in.
 	//

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { logix, type Synnax, TimeSpan } from "@synnaxlabs/client";
-import { strings } from "@synnaxlabs/x";
+import { map, strings } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { executeScanCommand, type ScanTarget } from "@/feature/logix/controller/scan";
@@ -125,9 +125,7 @@ const listTags = async (list: List): Promise<Device.BrowseResult<TagNode>> => {
     const dot = item.name.indexOf(".");
     const program = item.name.slice(0, dot);
     const tag = createTag(item.name, item.name.slice(dot + 1), item);
-    const held = programs.get(program);
-    if (held == null) programs.set(program, [tag]);
-    else held.push(tag);
+    map.getOrInsert(programs, program, () => []).push(tag);
   });
   return {
     nodes: [...tags, ...Array.from(programs.keys(), createProgram)],
@@ -180,13 +178,8 @@ export const findTags = async (
   const list = createList(client, target);
   // Each element of an array of structures has the same members.
   const listings = new Map<number | undefined, Promise<Listing>>();
-  const listOnce: List = (structure) => {
-    const held = listings.get(structure);
-    if (held != null) return held;
-    const listing = list(structure);
-    listings.set(structure, listing);
-    return listing;
-  };
+  const listOnce: List = (structure) =>
+    map.getOrInsert(listings, structure, () => list(structure));
   const found: TagNode[] = [];
   const unread: TagNode[] = [];
   let full = false;

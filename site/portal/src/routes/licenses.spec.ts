@@ -11,7 +11,7 @@ import { uuid } from "@synnaxlabs/x";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { OPTIONS as handoffPreflight, POST as handoffRoute } from "@/pages/api/handoff";
+import { OPTIONS, POST } from "@/pages/api/handoff";
 import { POST as activateRoute } from "@/pages/api/licenses/[key]/activate";
 import { POST as deleteRoute } from "@/pages/api/licenses/[key]/delete";
 import { POST as floatingRoute } from "@/pages/api/licenses/[key]/floating";
@@ -71,7 +71,7 @@ describe("license routes", () => {
   });
 
   const collect = async (code: string): Promise<Response> =>
-    await h.call(handoffRoute, { headers: { authorization: `Bearer ${code}` } });
+    await h.call(POST, { headers: { authorization: `Bearer ${code}` } });
 
   const licenses = async (): Promise<schema.License[]> =>
     await store.query.select().from(schema.license);
@@ -934,13 +934,13 @@ describe("license routes", () => {
     });
 
     it("should refuse a request without a bearer code", async () => {
-      const res = await h.call(handoffRoute);
+      const res = await h.call(POST);
       expect(res.status).toBe(401);
       expect(res.headers.get("access-control-allow-origin")).toBe("*");
     });
 
     it("should answer the preflight for any origin", async () => {
-      const res = await h.call(handoffPreflight, { method: "OPTIONS" });
+      const res = await h.call(OPTIONS, { method: "OPTIONS" });
       expect(res.status).toBe(204);
       expect(res.headers.get("access-control-allow-headers")).toBe("authorization");
     });

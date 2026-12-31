@@ -11,6 +11,7 @@ import { crdt, id, uuid } from "@synnaxlabs/x";
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { arc } from "@/arc";
+import { channel } from "@/channel";
 import { AccessDeniedError, NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { status } from "@/status";
@@ -335,7 +336,80 @@ describe("arc", () => {
     });
   });
 
+  describe("retrieveUnitChanges", () => {
+    // An automation that compares a channel in psi with 50psi.
+    const createReader = async (): Promise<[channel.Channel, arc.Arc]> => {
+      const [input, output] = await client.channels.create([
+        { name: `p_${id.create()}`, dataType: "float32", virtual: true, unit: "psi" },
+        { name: `high_${id.create()}`, dataType: "boolean", virtual: true },
+      ]);
+      const reader = await client.arcs.create({
+        name: `reader-${id.create()}`,
+        type: "automation",
+        source: {
+          mode: "text",
+          text: { raw: `${input.name} > 50psi -> ${output.name}` },
+        },
+      });
+      return [input, reader];
+    };
+
+    it("should name what a corrected label changes", async () => {
+      const [input, reader] = await createReader();
+      const labels = [{ key: channel.UNLABELED_UNIT, unit: "bar" }];
+      await expect
+        .poll(
+          async () =>
+            await client.arcs.retrieveUnitChanges({ channel: input.key, labels }),
+        )
+        .toEqual({
+          effects: [
+            {
+              record: arc.resourceID(reader.key),
+              name: reader.name,
+              changes: [{ line: 1, message: "50psi is 3.44738 bar", refused: false }],
+            },
+          ],
+          hidden: 0,
+        });
+      expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
+    });
+
+    it("should name nothing for an Arc that reads its channels in their units", async () => {
+      const [, reader] = await createReader();
+      expect(await client.arcs.retrieveUnitChanges({ arc: reader.key })).toEqual({
+        effects: [],
+        hidden: 0,
+      });
+    });
+  });
+
   describe("updateTask", () => {
+    it("should make the arc read its channels in their units", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const [input, output] = await client.channels.create([
+        { name: `p_${id.create()}`, dataType: "float32", virtual: true },
+        { name: `high_${id.create()}`, dataType: "boolean", virtual: true },
+      ]);
+      const { key } = await client.arcs.create({
+        name: `before-units-${id.create()}`,
+        type: "automation",
+        source: {
+          mode: "text",
+          text: { raw: `${input.name} > 50psi -> ${output.name}` },
+        },
+      });
+      await client.arcs.updateTask(key, { rack: rack.key });
+      await client.channels.dispatch(
+        input.key,
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "bar" }),
+      );
+      const read = async () => await createTestClient().arcs.retrieve(key);
+      expect(arc.ignoresUnits(await read())).toBe(true);
+      await client.arcs.updateTask(key, { useUnits: true });
+      expect(arc.ignoresUnits(await read())).toBe(false);
+    });
+
     it("creates the task stamped with the arc's hash", async () => {
       const rack = await client.racks.create({ name: `rack-${id.create()}` });
       const created = await client.arcs.create(newTextArc(`set-rack-${id.create()}`));
@@ -345,7 +419,7 @@ describe("arc", () => {
       expect(tsk?.type).toEqual("arc");
       expect(tsk?.config.arcKey).toEqual(created.key);
       expect(tsk?.config.hash).not.toEqual("");
-      expect(await client.arcs.task.retrieve(created.key)).not.toBeNull();
+      expect((await client.arcs.task.retrieve(created.key))?.key).toEqual(tsk?.key);
     });
 
     it("finds the task through the task client by its Arc", async () => {
@@ -566,7 +640,7 @@ describe("arc", () => {
       const deployed = await client.arcs.updateTask(created.key, { rack: rack.key });
       if (deployed == null) throw new Error("expected a deployment task");
       await expect(client.arcs.rename(created.key, taken.name)).rejects.toThrow(
-        "is already used in this directory",
+        "is already used in this folder",
       );
       const fresh = createTestClient();
       expect((await fresh.arcs.retrieve(created.key)).name).toEqual(created.name);

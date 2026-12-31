@@ -8,7 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, type lineplot, ranger } from "@synnaxlabs/client";
-import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  failRequests,
+  holdRequests,
+  newStoredChannel,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Ranger } from "@synnaxlabs/pluto";
 import {
@@ -22,14 +27,18 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type DragEvent, type ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { page } from "vitest/browser";
 
 import { client, renderLinePlot } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import {
   findDialogTriggerByText,
   findTagCloseButton,
   getInputItem,
+  openContextMenu,
+  pickOption,
   uniqueToken,
 } from "@/testutil";
 
@@ -178,11 +187,20 @@ describe("lineplot/toolbar/Data", () => {
   });
 
   describe("rolling window", () => {
+    it("names the dialog and the list of ranges", async () => {
+      await renderData();
+      openSearch();
+      const name = "Options for Ranges";
+      expect(screen.getByRole("dialog", { name })).toBeTruthy();
+      expect(screen.getByRole("listbox", { name })).toBeTruthy();
+    });
+
     it("lists the presets as a row, apart from the ranges", async () => {
       await renderData([]);
       openSearch();
       expect(screen.getByRole("button", { name: label(FIVE_MIN) })).toBeDefined();
-      expect(screen.queryAllByRole("option")).toHaveLength(0);
+      const ranges = within(screen.getByRole("listbox"));
+      expect(ranges.queryByText(label(FIVE_MIN))).toBeNull();
     });
 
     it("keeps one window, replacing it with the next preset picked", async () => {
@@ -248,6 +266,51 @@ describe("lineplot/toolbar/Data", () => {
       await expectRanges(key, [rolling(FORTY_FIVE_MIN)]);
     });
 
+    it("picks the range of the text on an Enter before it arrives", async () => {
+      const [first, second] = await Promise.all(
+        ["first", "second"].map(
+          async (name) =>
+            await createTestRange(client, { name: `${name}${uniqueToken()}` }),
+        ),
+      );
+      const { key } = await renderData([]);
+      const input = openSearch();
+      fireEvent.change(input, { target: { value: first.name } });
+      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+      const held = holdRequests(client, "/range/retrieve");
+      fireEvent.change(input, { target: { value: second.name } });
+      await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(screen.getByRole("option", { name: new RegExp(first.name) })).toBeTruthy();
+      held.release();
+      await expectRanges(key, [{ variant: "key", key: second.key }]);
+    });
+
+    it("picks nothing for a failed search, and the range of the next text", async () => {
+      const { name, key: range } = await createTestRange(client, {
+        name: `range${uniqueToken()}`,
+      });
+      const { key } = await renderData([]);
+      const input = openSearch();
+      let fails = true;
+      failRequests(
+        client,
+        (target) => fails && target === "/range/retrieve",
+        new Error("no answer"),
+      );
+      const enter = (value: string): void => {
+        fireEvent.change(input, { target: { value } });
+        fireEvent.keyDown(input, { key: "Enter" });
+        fireEvent.keyUp(input, { key: "Enter" });
+      };
+      enter(`failing${uniqueToken()}`);
+      await screen.findByText("No answer");
+      await expectRanges(key, []);
+      fails = false;
+      enter(name);
+      await expectRanges(key, [{ variant: "key", key: range }]);
+    });
+
     it("lists a live option for a duration typed into the search", async () => {
       await renderData([]);
       search("45m");
@@ -263,6 +326,19 @@ describe("lineplot/toolbar/Data", () => {
       fireEvent.change(input, { target: { value: "last 2 hours" } });
       expect(within(liveOption()).getByText(label(TimeSpan.hours(2)))).toBeDefined();
       fireEvent.change(input, { target: { value: "the past hour" } });
+      expect(within(liveOption()).getByText(label(TimeSpan.HOUR))).toBeDefined();
+      fireEvent.change(input, { target: { value: "last min" } });
+      expect(within(liveOption()).getByText(label(TimeSpan.MINUTE))).toBeDefined();
+    });
+
+    it.each([
+      "previous hour",
+      "this past hour",
+      "in the last hour",
+      "within the past hour",
+    ])("lists a live option for %s", async (term) => {
+      await renderData([]);
+      search(term);
       expect(within(liveOption()).getByText(label(TimeSpan.HOUR))).toBeDefined();
     });
 
@@ -334,6 +410,33 @@ describe("lineplot/toolbar/Data", () => {
   });
 
   describe("ranges", () => {
+    it("cuts the name of a range, never its time, in a narrow picker", async () => {
+      const start = new TimeStamp(new Date(2020, 11, 30, 18));
+      const range = await createTestRange(client, {
+        name: uniqueName("soak_of_the_oxidizer_tank_before_the_long_burn"),
+        timeRange: new TimeRange(start, start.add(TimeSpan.days(2))),
+      });
+      const { innerWidth, innerHeight } = window;
+      onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+      await page.viewport(440, 800);
+      await renderData([rolling(FIVE_MIN)]);
+      search(range.name);
+      const time = await screen.findByText(/^Dec 30, 2020 18:00:00/);
+      const option = time.closest<HTMLElement>("[role=option]");
+      assertDefined(option);
+      // The segment of the name fades out the part that does not fit.
+      const segment = within(option).getByText(range.name).parentElement;
+      assertDefined(segment);
+      const name = segment.getBoundingClientRect();
+      const box = time.getBoundingClientRect();
+      expect(name.width).toBeGreaterThan(0);
+      expect(name.width).toBeLessThan(segment.scrollWidth);
+      expect(name.right).toBeLessThan(box.left);
+      expect(box.right).toBeLessThan(option.getBoundingClientRect().right);
+      const line = parseFloat(getComputedStyle(time).lineHeight);
+      expect(box.height).toBeLessThan(line * 1.5);
+    });
+
     it("adds a range that no one starred as a key reference", async () => {
       const created = await createTestRange(client);
       const { key } = await renderData([]);
@@ -476,6 +579,90 @@ describe("lineplot/toolbar/Data", () => {
     });
   });
 
+  describe("range menu", () => {
+    const expectNoMenu = async (el: HTMLElement): Promise<void> => {
+      fireEvent.contextMenu(el);
+      await act(async () => {});
+      expect(screen.queryByRole("menu")).toBeNull();
+    };
+
+    // The menu key acts on the lit option, which the list lights after a search.
+    const pressMenuKeyOn = async (name: string | RegExp): Promise<void> => {
+      await waitFor(() =>
+        expect(screen.getByRole("option", { name }).className).toContain(
+          "lyra--hovered",
+        ),
+      );
+      fireEvent.keyDown(screen.getByPlaceholderText(SEARCH_PLACEHOLDER), {
+        key: "F10",
+        code: "F10",
+        shiftKey: true,
+      });
+    };
+
+    it("opens on a chosen range, and downloads it with the plot's channels", async () => {
+      const data = await newStoredChannel(client);
+      const created = await createTestRange(client);
+      await renderLinePlot(Toolbar, {
+        linePlot: {
+          channels: { y1: [data.key] },
+          ranges: [{ variant: "key", key: created.key }],
+        },
+      });
+      await screen.findByText(created.name);
+      await openContextMenu(created.name);
+      expect(await screen.findByRole("menuitem", { name: "Labels" })).toBeDefined();
+      fireEvent.click(await screen.findByText("Download data"));
+      const dialog = await findDownloadDialog();
+      expect(
+        await within(dialog).findByRole("button", { name: `Range ${created.name}` }),
+      ).toBeDefined();
+      fireEvent.click(await within(dialog).findByText("Show selected"));
+      expect(await within(dialog).findByText(data.name)).toBeDefined();
+    });
+
+    it("opens on a range in the list, and closes the list once an item acts", async () => {
+      const listed = await createLeadingRange(1);
+      await renderData([]);
+      openSearch();
+      await optionsShowing(listed);
+      await openContextMenu(listed.name);
+      const item = await screen.findByRole("menuitem", { name: "Favorite" });
+      expect(screen.getByRole("listbox")).toBeDefined();
+      fireEvent.click(item);
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    it("opens on the lit range of the list on Shift+F10", async () => {
+      const listed = await createTestRange(client);
+      await renderData([]);
+      search(listed.name);
+      await pressMenuKeyOn(new RegExp(listed.name));
+      fireEvent.click(await screen.findByText("Download data"));
+      const dialog = await findDownloadDialog();
+      expect(
+        await within(dialog).findByRole("button", { name: `Range ${listed.name}` }),
+      ).toBeDefined();
+    });
+
+    it("does not open on a window, chosen or typed", async () => {
+      await renderData([rolling(FIVE_MIN), fixed(9, 10)]);
+      await expectNoMenu(screen.getByText(label(FIVE_MIN)));
+      await expectNoMenu(screen.getByText(/09:00 → 10:00/));
+      search("45m");
+      await expectNoMenu(liveOption());
+      await pressMenuKeyOn(/Live window/);
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("does not open on a range the Core deleted", async () => {
+      const created = await createTestRange(client);
+      await client.ranges.delete(created.key);
+      await renderData([{ variant: "key", key: created.key }]);
+      await expectNoMenu(await screen.findByText("Deleted range"));
+    });
+  });
+
   it("marks a range the Core deleted and removes it when its tag is closed", async () => {
     const created = await createTestRange(client);
     await client.ranges.delete(created.key);
@@ -554,6 +741,13 @@ describe("lineplot/toolbar/Data", () => {
         fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
       });
       await expectRanges(key, [{ variant: "key", key: range.key }]);
+    });
+
+    it("lists the clock hour for this hour", async () => {
+      await renderAtNow([]);
+      search("this hour");
+      const option = await fixedOption();
+      expect(within(option).getByText("15:00 → 16:00")).toBeDefined();
     });
 
     it("keeps last week a fixed calendar week", async () => {
@@ -680,10 +874,7 @@ describe("lineplot/toolbar/Data", () => {
     ]);
     const { key } = await renderData();
     fireEvent.click(within(getInputItem("X1")).getByRole("button"));
-    fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
-      target: { value: data.name },
-    });
-    fireEvent.click(await screen.findByText(data.name));
+    await pickOption(data.name, "Search channels...");
     await waitFor(async () => {
       const plot = await reader.linePlots.retrieve(key);
       expect(plot.channels.x1).toBe(data.key);

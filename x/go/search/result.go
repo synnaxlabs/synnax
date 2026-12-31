@@ -78,21 +78,16 @@ func pack[K comparable](
 		keys, _ := r.matches(full)
 		total += len(keys)
 	}
-	packed = make([]uint64, 0, total)
+	packed, all = make([]uint64, 0, total), make([]K, 0, total)
 	for _, r := range results {
-		_, ranks := r.matches(full)
+		keys, ranks := r.matches(full)
 		for _, rank := range ranks {
 			packed = append(packed, uint64(rank)<<32|uint64(len(packed)))
 		}
-	}
-	slices.Sort(packed)
-	packed = packed[:limited(len(packed), limit)]
-	all = make([]K, 0, total)
-	for _, r := range results {
-		keys, _ := r.matches(full)
 		all = append(all, keys...)
 	}
-	return packed, all
+	slices.Sort(packed)
+	return packed[:limited(len(packed), limit)], all
 }
 
 // unpack returns the keys and ranks of packed, whose positions index all.

@@ -93,7 +93,7 @@ class TestStart:
             assert ports == [first_port + 1, first_port + 2]
             log = processes[0].core.log_path.read_text()
             assert f"-l localhost:{first_port + 1}" in log
-            assert "--username synnax --password seldon" in log
+            assert "--username synnax --password synnax-test-password" in log
             assert "--disable-integrations ni" in log
             secrets = processes[0]._data / "secrets"
             assert secrets.is_dir()

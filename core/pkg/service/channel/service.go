@@ -101,12 +101,31 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
 	DataTypeChanged func(ctx context.Context, tx gorp.Tx, key Key, dt telem.DataType) error
+	// UnitsLabeled runs in tx after the units of channels get other labels through
+	// Apply or AddUnits, so the records that show a unit beside a number of a channel
+	// change with it to keep the number. A heal also runs it, before it moves the links
+	// of deleted channels with no unit to channels with one. A holder that keep accepts
+	// does not change. Nil keep accepts none.
+	//
+	// [OPTIONAL] - Defaults to doing nothing.
+	UnitsLabeled func(
+		ctx context.Context,
+		tx gorp.Tx,
+		labels map[Key]UnitLabel,
+		keep func(holder gorp.Target) bool,
+	) error
 	// Outputs returns the keys of the channels that calculations write, as snap holds
 	// them, whether or not a subject can retrieve the calculations. MatchCalculated
 	// matches these channels.
 	//
 	// [OPTIONAL] - Defaults to none. A query with MatchCalculated then fails.
 	Outputs func(ctx context.Context, snap gorp.Snapshot) (Keys, error)
+	// DeviceChannels returns the keys of the channels that tasks read or write on any
+	// of devices, as snap holds them, whether or not a subject can retrieve the tasks.
+	// MatchDevices matches these channels.
+	//
+	// [OPTIONAL] - Defaults to none. A query with MatchDevices then fails.
+	DeviceChannels DeviceChannelsFunc
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -139,7 +158,9 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Computes = override.Nil(c.Computes, other.Computes)
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
+	c.UnitsLabeled = override.Nil(c.UnitsLabeled, other.UnitsLabeled)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
+	c.DeviceChannels = override.Nil(c.DeviceChannels, other.DeviceChannels)
 	return c
 }
 
@@ -149,7 +170,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // channels.
 type Service struct {
 	cfg    ServiceConfig
-	db     *gorp.DB
 	closer io.MultiCloser
 	drops  *drops
 	// guard orders Run against Close.
@@ -165,9 +185,7 @@ type Service struct {
 	// before its commit and takes it out again when the commit fails. Each change
 	// replaces the set under mu, so a read takes no lock.
 	builtins atomic.Pointer[builtinSet]
-	// builtinFilters holds the filters of MatchBuiltin.
-	builtinFilters builtinFilters
-	filters        queryFilters
+	filters  queryFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
 	// healing is true once Heal runs, so each create heals at once.
@@ -251,7 +269,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
-	cfg.Framer.SetClocks(clocks{db: s.db})
+	cfg.Framer.SetClocks(clocks{db: cfg.DB})
 	return s, nil
 }
 
@@ -259,12 +277,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 func newService(cfg ServiceConfig) *Service {
 	s := &Service{
 		cfg:     cfg,
-		db:      cfg.DB,
 		indexes: newIndexes(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}
 	s.builtins.Store(&builtinSet{})
-	s.builtinFilters = newBuiltinFilters(&s.builtins)
+	s.filters.builtin = newBuiltinFilters(&s.builtins)
 	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
 	return s
 }
@@ -319,10 +336,10 @@ func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
-		paths:   &pathAccess{},
-		builtin: &s.builtinFilters,
+		access:  &access{},
 		filters: &s.filters,
 		groups:  s.cfg.Group,
+		devices: s.cfg.DeviceChannels,
 		host:    s.cfg.HostKey,
 	}
 }
@@ -381,7 +398,7 @@ func (r distributionResolver) Resolve(
 		Where(MatchKeys(keys...)).
 		SkipMissingKeys().
 		Entries(&channels).
-		Exec(ctx, r.svc.db); err != nil {
+		Exec(ctx, r.svc.cfg.DB); err != nil {
 		return nil, err
 	}
 	records := make(map[Key]channel.Channel, len(channels))
@@ -394,7 +411,7 @@ func (r distributionResolver) Resolve(
 // clocks tells the distribution layer which clocks a delete of samples can cut.
 type clocks struct{ db *gorp.DB }
 
-// Unheld implements deleter.Clocks.
+// Unheld implements framer.Clocks.
 func (c clocks) Unheld(
 	ctx context.Context,
 	keys []cesium.ChannelKey,

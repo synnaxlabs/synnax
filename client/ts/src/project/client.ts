@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
-import { array, type destructor, record, zod } from "@synnaxlabs/x";
+import { array, type destructor, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -53,8 +53,11 @@ const retrieveMultiParamsZ = z.union([
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 
+// The key has no default, so a project with no key does not take a random one.
+const keyedProjectZ = projectZ.extend({ key: keyZ });
+
 /** Zod schema for {@link Lookup}. */
-export const lookupZ = z.union([z.string(), projectZ]);
+export const lookupZ = z.union([z.string(), keyedProjectZ]);
 
 /**
  * A project as a caller names it: its key, its name, or the project. A string in the
@@ -191,10 +194,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   /**
    * @returns the key of the project that lookup names. A key returns as it is, with no
    * check that a project has it.
+   * @throws {ValidationError} if lookup is a project with no key.
    * @throws {NotFoundError} if no project has the name.
    */
   async lookUpKey(lookup: Lookup): Promise<Key> {
-    if (typeof lookup === "object") return zod.parse(projectZ, lookup).key;
+    if (typeof lookup === "object")
+      return zod.parse(keyZ, util.keyOf("project", lookup), { label: "project key" });
     if (keyZ.safeParse(lookup).success) return lookup;
     const found = await this.retrieve({ where: { name: { eq: lookup } } });
     if (found.length === 0) throw new NotFoundError(`project ${lookup} not found`);
@@ -287,13 +292,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   /** Subscribes to every project delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
     return util.onDelete(this.store, handler);
-  }
-
-  // Undefined fields are dropped: the server keeps prior values for them.
-  private mergeThrough(key: Key, changes: Partial<Project>): void {
-    const prev = this.store.get(key);
-    if (prev != null)
-      this.store.set(key, { ...prev, ...record.purgeUndefined(changes) });
   }
 
   private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Project>> {

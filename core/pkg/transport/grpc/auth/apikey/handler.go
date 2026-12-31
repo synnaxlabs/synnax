@@ -22,6 +22,7 @@ import (
 	svcapikey "github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	grpcauth "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -73,13 +74,19 @@ var (
 )
 
 func apiKeyForward(k apikey.APIKey) *grpcauth.APIKey {
-	return &grpcauth.APIKey{
-		Key:     k.Key.String(),
-		Subject: grpcauth.SubjectForward(k.Subject),
-		Name:    k.Name,
-		Created: int64(k.Created),
-		Expires: int64(k.Expires),
+	pb := &grpcauth.APIKey{
+		Key:      k.Key.String(),
+		Subject:  grpcauth.SubjectForward(k.Subject),
+		Name:     k.Name,
+		Created:  int64(k.Created),
+		Expires:  int64(k.Expires),
+		Rotated:  int64(k.Rotated),
+		LastUsed: (*int64)(k.LastUsed),
 	}
+	if k.CreatedBy != nil {
+		pb.CreatedBy = grpcauth.SubjectForward(*k.CreatedBy)
+	}
+	return pb
 }
 
 func (createRequestTranslator) Backward(
@@ -143,7 +150,7 @@ func (deleteRequestTranslator) Backward(
 	for _, k := range r.Keys {
 		key, err := uuid.Parse(k)
 		if err != nil {
-			return apikey.DeleteRequest{}, err
+			return apikey.DeleteRequest{}, common.Invalid(err, "keys")
 		}
 		keys = append(keys, key)
 	}

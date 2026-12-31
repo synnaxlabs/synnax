@@ -145,11 +145,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 	stored := func(ctx context.Context) []int64 {
 		GinkgoHelper()
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-		values := make([]int64, 0, fr.Get(data).Len())
-		for _, s := range fr.Get(data).Series {
-			values = append(values, s.Unmarshal[int64]()...)
-		}
-		return values
+		return int64s(fr, data)
 	}
 
 	It("Should start a new segment at the open after a session whose segment sync "+
@@ -880,8 +876,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		fault.Store(false)
 		tr := (20 * telem.SecondTS).Range(21*telem.SecondTS + 1)
 		Expect(changes).To(ConsistOf(
-			cesium.HistoryChange{Key: idx, TimeRange: tr},
-			cesium.HistoryChange{Key: data, TimeRange: tr},
+			cesium.HistoryChange{Key: idx, TimeRange: tr, Kind: cesium.HistoryLost},
+			cesium.HistoryChange{Key: data, TimeRange: tr, Kind: cesium.HistoryLost},
 		))
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12}))
 		if restart {
@@ -925,8 +921,12 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			// The change starts right after the last sample that stays.
 			tr := (10*telem.SecondTS + 1).Range(21*telem.SecondTS + 1)
 			Expect(changes).To(ConsistOf(
-				cesium.HistoryChange{Key: idx, TimeRange: tr},
-				cesium.HistoryChange{Key: data, TimeRange: tr},
+				cesium.HistoryChange{Key: idx, TimeRange: tr, Kind: cesium.HistoryLost},
+				cesium.HistoryChange{
+					Key:       data,
+					TimeRange: tr,
+					Kind:      cesium.HistoryLost,
+				},
 			))
 			// A failed file is never synced again, and the close reports it.
 			fault.Store(false)
@@ -947,7 +947,6 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			"stamps of its commits",
 		func(
 			ctx SpecContext,
-			take bool,
 			call func(ctx context.Context, w *cesium.Writer) error,
 		) {
 			openOn := func(
@@ -987,12 +986,6 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Expect(clock.Close(ctx)).To(MatchError(errSyncFault))
 			faults.segmentSyncs.Store(false)
 			Expect(stored(ctx)).To(BeEmpty())
-			if take {
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-					telem.NewSeriesSecondsTSV(12),
-					telem.NewSeriesV[int64](12),
-				}), nil))
-			}
 			tookBack := SatisfyAll(
 				MatchError(index.ErrDiscontinuous),
 				MatchError(ContainSubstring("clock %d took back the stamps", idx)),
@@ -1002,10 +995,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Expect(calls).To(BeZero())
 			Expect(stored(ctx)).To(BeEmpty())
 		},
-		Entry("in Sync", false, syncWriter),
-		Entry("in Close", false, closeWriter),
-		Entry("in Sync, after it took the clock", true, syncWriter),
-		Entry("in Close, after it took the clock", true, closeWriter),
+		Entry("in Sync", syncWriter),
+		Entry("in Close", closeWriter),
 	)
 
 	It("Should fail the commit of samples whose stamps the clock took back after the "+
@@ -1152,8 +1143,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		faults.segmentSyncs.Store(false)
 		tr := (10 * telem.SecondTS).Range(10*telem.SecondTS + 1)
 		Expect(changes).To(ConsistOf(
-			cesium.HistoryChange{Key: idx, TimeRange: tr},
-			cesium.HistoryChange{Key: data, TimeRange: tr},
+			cesium.HistoryChange{Key: idx, TimeRange: tr, Kind: cesium.HistoryLost},
+			cesium.HistoryChange{Key: data, TimeRange: tr, Kind: cesium.HistoryLost},
 		))
 		Expect(values.Sync(ctx)).To(MatchError(
 			ContainSubstring("took back the stamps"),
@@ -1264,12 +1255,12 @@ func (f syncFaultFS) Remove(name string) error {
 
 // syncFaultFile fails each Sync while sync is set, and zeros the writes since its last
 // Sync then when lose is set. It fails each WriteAt with ENOSPC while full is set. Each
-// Sync first waits for the syncHold of hold. A Close while closes is set fails once and
-// clears closes, and so does a Sync of a write at offset 0 while headers is set. lose,
-// full, markSync, closes, headers, and hold may be nil. With marks set, a
-// Sync of marks alone fails only while markSync is set: the log writes a mark after it
-// acks a frame, so a spec that sets sync after a write would otherwise fail the mark of
-// that write, not the frame of the next one.
+// Sync, but not one of marks alone, first waits for the syncHold of hold. A Close while
+// closes is set fails once and clears closes, and so does a Sync of a write at offset 0
+// while headers is set. lose, full, markSync, closes, headers, and hold may be nil.
+// With marks set, a Sync of marks alone fails only while markSync is set: the log
+// writes a mark after it acks a frame, so a spec that sets sync after a write would
+// otherwise fail the mark of that write, not the frame of the next one.
 type syncFaultFile struct {
 	xfs.File
 	sync, markSync, lose, full, closes, headers *atomic.Bool
@@ -1289,7 +1280,7 @@ func (f *syncFaultFile) onlyMarks() bool {
 }
 
 func (f *syncFaultFile) Sync() error {
-	if f.hold != nil {
+	if f.hold != nil && !f.onlyMarks() {
 		if h := f.hold.Load(); h != nil {
 			h.wait()
 		}

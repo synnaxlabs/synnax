@@ -29,17 +29,25 @@ const BINDINGS: Record<string, string[]> = {
   [Shortcut.REDO_COMMAND]: ["R"],
 };
 
+// Noon in the local zone, since a time of another local day shows with its date.
+const NOW = new TimeStamp(new Date(2026, 2, 4, 12));
+
 describe("Video.Base", () => {
   stubResizeObserver();
   let source: videoTest.TestVideoSource;
   let player: videoTest.TestVideoPlayer;
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    vi.setSystemTime(NOW.date());
     source = new videoTest.TestVideoSource();
     player = new videoTest.TestVideoPlayer();
     // jsdom has no video decoder.
     vi.stubGlobal("VideoDecoder", class {});
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   const mount = async (
     props: Video.BaseProps = {},
@@ -70,7 +78,7 @@ describe("Video.Base", () => {
 
   const show = async (age: TimeSpan = TimeSpan.ZERO): Promise<void> =>
     await act(async () => {
-      source.end = TimeStamp.now().sub(age);
+      source.end = NOW.sub(age);
       source.setValue(videoTest.picture(100, 100));
     });
 
@@ -164,9 +172,9 @@ describe("Video.Base", () => {
   });
 
   describe("with a recording", () => {
-    const at = TimeStamp.now().sub(TimeSpan.minutes(3)).truncate(TimeSpan.SECOND);
+    const at = NOW.sub(TimeSpan.minutes(3));
     const mountRecorded = async (): Promise<void> => {
-      player.recorded = [new TimeRange(at.sub(TimeSpan.minutes(1)), TimeStamp.now())];
+      player.recorded = [new TimeRange(at.sub(TimeSpan.minutes(1)), NOW)];
       await mount();
       await show();
       await screen.findByRole("group", { name: "Recorded video" });
@@ -180,7 +188,7 @@ describe("Video.Base", () => {
       await show();
       expect(screen.queryByRole("group", { name: "Recorded video" })).toBeNull();
       await act(async () => {
-        player.recorded = [new TimeRange(at, TimeStamp.now())];
+        player.recorded = [new TimeRange(at, NOW)];
         player.setValue(null);
       });
       expect(await screen.findByRole("group", { name: "Recorded video" })).toBeTruthy();

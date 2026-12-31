@@ -281,7 +281,7 @@ func withStates(
 		if f.Default == nil || !scales(f.BaseField) {
 			return f
 		}
-		d := scale(f.BaseField, lo.Ternary(*f.Default, 1.0, 0.0))
+		d := applyScale(f.BaseField, lo.Ternary(*f.Default, 1.0, 0.0))
 		if d != 0 && d != 1 {
 			noteDrop(note, *f.Default, d)
 			f.Default = nil
@@ -305,8 +305,8 @@ func fitsUnsigned(d float64) bool { return d == math.Trunc(d) && d >= 0 && d < 1
 // scales reports whether the default of a field with base b and words scales.
 func scales(b v0.BaseField) bool { return b.Scale != 1 || b.Offset != 0 }
 
-// scale returns v scaled by b.
-func scale(b v0.BaseField, v float64) float64 { return v*b.Scale + b.Offset }
+// applyScale returns v scaled by b.
+func applyScale(b v0.BaseField, v float64) float64 { return v*b.Scale + b.Offset }
 
 // scaleDefault returns d, the default of a field with base b and words, scaled when it
 // scales. It returns nil and notes the drop when fits rejects the scaled value.
@@ -319,7 +319,7 @@ func scaleDefault[N ~float64 | ~int64 | ~uint64](
 	if d == nil || !scales(b) {
 		return d
 	}
-	scaled := scale(b, float64(*d))
+	scaled := applyScale(b, float64(*d))
 	if !fits(scaled) {
 		noteDrop(note, *d, scaled)
 		return nil

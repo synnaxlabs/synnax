@@ -11,9 +11,11 @@ import { panel, schematic } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type PropsWithChildren } from "react";
 import { describe, expect, it } from "vitest";
 
+import { Schematic } from "@/feature/schematic";
 import { Navigate } from "@/feature/schematic/navigate";
 import {
   client,
@@ -21,8 +23,14 @@ import {
   createSchematic,
   testProjectKey,
 } from "@/feature/schematic/testutil";
+import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
-import { renderHookWithConsole, resolveFocusedTab, type TestStore } from "@/testutil";
+import {
+  createConsoleWrapper,
+  resolveFocusedTab,
+  resolvePendingOpen,
+  type TestStore,
+} from "@/testutil";
 
 interface RenderNavigateParams {
   configs?: Record<string, schematic.NodeConfig>;
@@ -31,6 +39,7 @@ interface RenderNavigateParams {
   editable?: boolean;
 }
 
+/** Renders the hook under the tab registry that knows the project of a schematic. */
 const renderNavigateHook = async ({
   configs = {},
   names = {},
@@ -44,18 +53,28 @@ const renderNavigateHook = async ({
       config,
     })),
   });
-  const hook = await renderHookWithConsole(
+  const { wrapper, store } = await createConsoleWrapper({
+    client,
+    preloadedState: createPreloadedState(source.key, { editable }),
+  });
+  const withTabs = ({ children }: PropsWithChildren) =>
+    createElement(
+      wrapper,
+      null,
+      createElement(Panel.RendererContext, { value: Schematic.TABS }, children),
+    );
+  const hook = renderHook(
     () => ({
       handler: Navigate.useHandleNodeClick(source.key),
       notifications: Status.useNotifications(),
     }),
-    { client, preloadedState: createPreloadedState(source.key, { editable }) },
+    { wrapper: withTabs },
   );
-  hook.store.dispatch(Session.Project.select(await testProjectKey()));
+  store.dispatch(Session.Project.select(await testProjectKey()));
   await act(async () => {
     await client.schematics.retrieve(source.key);
   });
-  return { source, ...hook };
+  return { source, store, ...hook };
 };
 
 const offPageConfig = (
@@ -109,6 +128,28 @@ describe("Navigate.useHandleNodeClick", () => {
     });
     act(() => result.current.handler("n1", true));
     await expectNavigatedTo(store, target);
+  });
+
+  it("selects the project of a page that moved to another project first", async () => {
+    const target = await createSchematic({ name: uniqueName("target") });
+    const { result, store } = await renderNavigateHook({
+      configs: { n1: offPageConfig({ type: "schematic", key: target.key }) },
+    });
+    const other = await client.projects.create({ name: uniqueName("project") });
+    await act(async () => {
+      await client.schematics.dispatch(
+        target.key,
+        schematic.set({ path: ["project"], value: other.key }),
+      );
+    });
+    act(() => result.current.handler("n1", true));
+    expect(await resolvePendingOpen(store)).toEqual({
+      project: other.key,
+      resource: schematic.resourceID(target.key),
+    });
+    expect(Session.Project.selectSelected(store.getState())).toEqual(other.key);
+    // A tab here would link the panel of the old project to the page.
+    expect(Session.Panel.selectSelected(store.getState())).toBeUndefined();
   });
 
   it("ignores single clicks when double-click navigation is the default", async () => {

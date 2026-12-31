@@ -257,8 +257,16 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
                 ),
             };
         const auto &ch = found->second;
-        bindings.push_back({.field = b.field, .data_type = ch.data_type});
+        // A scaled value decodes as a float64, which the task scales and converts to
+        // the type of the channel.
+        bindings.push_back({
+            .field = b.field,
+            .data_type = b.scale.has_value() ? x::telem::FLOAT64_T : ch.data_type,
+        });
         m.channels.push_back(ch.key);
+        m.fillable.push_back(
+            ch.data_type.matches({x::telem::FLOAT32_T, x::telem::FLOAT64_T})
+        );
         m.fields.push_back(label(b.field));
         if (rm.time == b.field) m.time = i;
         if (ch.is_virtual) {
@@ -275,6 +283,7 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
         m.time = bindings.size();
         bindings.push_back({.field = *rm.time, .data_type = x::telem::TIMESTAMP_T});
         m.channels.push_back(0);
+        m.fillable.push_back(false);
         m.fields.push_back(label(*rm.time));
         m.members.emplace_back();
     }
@@ -512,9 +521,7 @@ void Reader::add(
             .missing = f.missing,
             .error = f.error,
         });
-        if (const auto &dt = samples[f.binding].data_type();
-            nan_filled && (dt == x::telem::FLOAT32_T || dt == x::telem::FLOAT64_T))
-            this->filled[f.binding] = true;
+        if (nan_filled && m.fillable[f.binding]) this->filled[f.binding] = true;
     }
     const bool timed = !m.time.has_value() || !samples[*m.time].empty();
     const auto ts = timed && m.time.has_value()

@@ -26,6 +26,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { Toggle } from "@/schematic/node/common/toggle";
 import { srgb } from "@/schematic/testutil";
 import { createSynnaxWrapper } from "@/testutil";
+import { Mode } from "@/vis/diagram/testutil";
 
 const STROKE = color.construct("#cfd1d4");
 const FILL = color.construct("#ffffff");
@@ -260,7 +261,9 @@ const BUILTIN_HOLD = (
 
 const renderHeld = async (symbol: ReactElement): Promise<Element> => {
   const { container } = await render(
-    <Theming.Provider theme={Theming.SYNNAX_DARK}>{symbol}</Theming.Provider>,
+    <Theming.Provider theme={Theming.SYNNAX_DARK}>
+      <Mode>{symbol}</Mode>
+    </Theming.Provider>,
   );
   const button = container.querySelector("button");
   if (button == null) throw new Error("toggle not rendered");
@@ -474,7 +477,9 @@ const renderToggleShape = async (
   const { container } = await render(
     <Theming.Provider theme={Theming.SYNNAX_DARK}>
       <div className={CSS.BE("symbol", "container")}>
-        <Toggle.Button onClickDelay={HOLD_DELAY}>{drawing}</Toggle.Button>
+        <Mode>
+          <Toggle.Button onClickDelay={HOLD_DELAY}>{drawing}</Toggle.Button>
+        </Mode>
       </div>
     </Theming.Provider>,
   );

@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, color as clientColor, schematic } from "@synnaxlabs/client";
+import {
+  type channel,
+  color as clientColor,
+  schematic,
+  type text,
+} from "@synnaxlabs/client";
 import {
   createTestClient,
   dispatchesTo,
@@ -15,8 +20,18 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { box, color, DataType, location, sleep, TimeSpan, xy } from "@synnaxlabs/x";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Schematic } from "@synnaxlabs/pluto";
+import {
+  box,
+  color,
+  DataType,
+  location,
+  sleep,
+  TimeSpan,
+  uuid,
+  xy,
+} from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -31,13 +46,19 @@ import {
   TabToolbar,
 } from "@/feature/schematic/testutil";
 import { getSwitch } from "@/platform/modals/testutil";
-import { getHexInput, getSwatches } from "@/platform/multiedit/testutil";
+import {
+  getHexInput,
+  getSwatches,
+  openTextStyle,
+  pickTextStyle,
+} from "@/platform/multiedit/testutil";
 import { Session } from "@/session";
 import {
   CaptureStatuses,
   dragHandle,
   getIconButton,
   getInputByItemLabel,
+  pickOption,
 } from "@/testutil";
 
 const createValveConfig = (): schematic.SymbolNodeConfig =>
@@ -103,11 +124,12 @@ const renderProperties = async ({
 };
 
 const createBoxConfig = (): Record<string, unknown> =>
-  PSchematic.Node.createConfig({ variant: "box" });
+  Schematic.Node.createConfig({ variant: "box" });
 
 const createLineNodeConfig = (): Record<string, unknown> =>
-  PSchematic.Node.createConfig({ variant: "line" });
+  Schematic.Node.createConfig({ variant: "line" });
 
+const LIGHT = theme.themeZ.parse(theme.SYNNAX_LIGHT);
 const RED = "#ff0000";
 const GREEN = "#00ff00";
 const BLUE = "#0000ff";
@@ -139,8 +161,15 @@ const fixed = (hex: string): clientColor.Ref => ({
   value: color.construct(hex),
 });
 
+/** @returns the color that the first swatch of a control shows. */
+const shownColor = (label: string): string => {
+  const [swatch] = getSwatches(label);
+  assertDefined(swatch);
+  return swatch.style.getPropertyValue("--pluto-swatch-color");
+};
+
 const createTankConfig = (): Record<string, unknown> => ({
-  ...PSchematic.Node.createConfig({ variant: "tank" }),
+  ...Schematic.Node.createConfig({ variant: "tank" }),
   strokeColor: fixed(RED),
 });
 
@@ -190,10 +219,48 @@ const openTab = async (name: string): Promise<void> => {
   fireEvent.click(await within(rail).findByRole("tab", { name }));
 };
 
+const SMALL: text.Ref = { type: "fixed", size: 12, weight: 400 };
+const LARGE: text.Ref = { type: "fixed", size: 20, weight: 700 };
+
+const createTextStyle = async (style: Partial<text.New> = {}): Promise<text.Style> =>
+  await client.textStyles.create({
+    name: uniqueName("style"),
+    size: 24,
+    weight: 600,
+    ...style,
+  });
+
 await preloadTab();
 
 describe("Schematic toolbar Properties", () => {
   describe("single selection", () => {
+    it("takes back a weight and the color it keeps in one undo step", async () => {
+      const style = await createTextStyle({ color: fixed(GREEN) });
+      const { key } = await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: () =>
+          Schematic.Node.createConfig({
+            variant: "readout",
+            textStyle: { type: "named", key: style.key },
+          }),
+      });
+      const before = await retrieveConfig(key, "n1");
+      await openTab("Style");
+      const dialog = await openTextStyle(style.name);
+      fireEvent.click(within(dialog).getByText("Custom"));
+      fireEvent.click(within(dialog).getByText("Normal"));
+      await expect
+        .poll(async () => await retrieveConfig(key, "n1"))
+        .toMatchObject({
+          textStyle: { type: "fixed", size: 24, weight: 400 },
+          textColor: fixed(GREEN),
+        });
+      await act(async () => {
+        await client.schematics.undo(key);
+      });
+      await expect.poll(async () => await retrieveConfig(key, "n1")).toEqual(before);
+    });
+
     it("writes a name edit to the schematic, the breadcrumb, and the Text hint", async () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["n1"],
@@ -267,7 +334,7 @@ describe("Schematic toolbar Properties", () => {
       async (variant) => {
         const { key, result } = await renderProperties({
           nodeKeys: ["n1"],
-          createConfig: () => PSchematic.Node.createConfig({ variant }),
+          createConfig: () => Schematic.Node.createConfig({ variant }),
         });
         await waitFor(() => getInputByItemLabel(result.container, "Name"));
         fireEvent.change(getInputByItemLabel(result.container, "Name"), {
@@ -400,7 +467,7 @@ describe("Schematic toolbar Properties", () => {
       const { result } = await renderProperties({
         nodeKeys: ["n1"],
         createConfig: () =>
-          PSchematic.Node.createConfig({
+          Schematic.Node.createConfig({
             variant: "symbol",
             spec: { type: "custom", key: symbol.key },
           }),
@@ -734,7 +801,7 @@ describe("Schematic toolbar Properties", () => {
     const parents = { n1: "g1", n2: "g1" };
     const createGroupedConfig = (key: string): Record<string, unknown> =>
       key === "g1"
-        ? PSchematic.Node.createConfig({
+        ? Schematic.Node.createConfig({
             variant: "group_box",
           })
         : createValveConfig();
@@ -931,7 +998,7 @@ describe("Schematic toolbar Properties", () => {
     it("shows the fill that auto-filled buttons paint as their color", async () => {
       await renderProperties({
         nodeKeys: ["n1", "n2"],
-        createConfig: () => PSchematic.Node.createConfig({ variant: "button" }),
+        createConfig: () => Schematic.Node.createConfig({ variant: "button" }),
       });
       await openTab("Style");
       await screen.findByText("Colors");
@@ -951,16 +1018,11 @@ describe("Schematic toolbar Properties", () => {
       ).sort(clientColor.compare);
       await renderProperties({
         nodeKeys: ["n1", "n2"],
-        createConfig: () => PSchematic.Node.createConfig({ variant: "gauge" }),
+        createConfig: () => Schematic.Node.createConfig({ variant: "gauge" }),
       });
       await openTab("Style");
       await screen.findByText("Colors");
-      const swatch = getSwatches("Color")[0];
-      await waitFor(() =>
-        expect(swatch.style.getPropertyValue("--pluto-swatch-color")).toBe(
-          color.hex(first.light),
-        ),
-      );
+      await waitFor(() => expect(shownColor("Color")).toBe(color.hex(first.light)));
     });
 
     it("shows Auto when kinds with different auto colors are all on Auto", async () => {
@@ -968,7 +1030,7 @@ describe("Schematic toolbar Properties", () => {
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
           key === "n1"
-            ? PSchematic.Node.createConfig({ variant: "button" })
+            ? Schematic.Node.createConfig({ variant: "button" })
             : createBoxConfig(),
       });
       await openTab("Style");
@@ -981,7 +1043,7 @@ describe("Schematic toolbar Properties", () => {
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
           key === "n1"
-            ? PSchematic.Node.createConfig({ variant: "button" })
+            ? Schematic.Node.createConfig({ variant: "button" })
             : createBoxConfig(),
       });
       await openTab("Style");
@@ -1043,6 +1105,20 @@ describe("Schematic toolbar Properties", () => {
           { type: "named", key: named.key },
           { type: "named", key: named.key },
         ]);
+    });
+
+    it("lists no color of another project", async () => {
+      const other = await client.projects.create({ name: uniqueName("project") });
+      const [shared, foreign] = await client.colors.create([
+        { name: uniqueName("color"), light: GREEN },
+        { name: uniqueName("color"), light: BLUE, project: other.key },
+      ]);
+      await renderProperties({ nodeKeys: ["n1", "n2"], createConfig: createBoxConfig });
+      await openTab("Style");
+      await screen.findByText("Colors");
+      fireEvent.click(getSwatches("Fill")[0]);
+      expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+      expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
     });
 
     it("hides the roles that no selected symbol has", async () => {
@@ -1194,7 +1270,7 @@ describe("Schematic toolbar Properties", () => {
         createConfig: (key) =>
           key === "n3"
             ? createBoxConfig()
-            : PSchematic.Node.createConfig({ variant: "button" }),
+            : Schematic.Node.createConfig({ variant: "button" }),
       });
       await openTab("Control");
       await screen.findByText("2 of 3");
@@ -1212,7 +1288,7 @@ describe("Schematic toolbar Properties", () => {
 
     it("hides the readout of every selected symbol that can show one", async () => {
       const createConfig = (key: string): Record<string, unknown> =>
-        PSchematic.Node.createConfig({
+        Schematic.Node.createConfig({
           variant: "symbol",
           spec: { type: "builtin", name: key === "n3" ? "regulator" : "valve" },
         });
@@ -1237,7 +1313,7 @@ describe("Schematic toolbar Properties", () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
-          PSchematic.Node.createConfig({
+          Schematic.Node.createConfig({
             variant: "symbol",
             spec: { type: "builtin", name: key === "n1" ? "valve" : "switch" },
           }),
@@ -1263,7 +1339,7 @@ describe("Schematic toolbar Properties", () => {
           data: { ...payload.data, states },
         });
       };
-      const valve = PSchematic.Node.BUILTINS.get("valve");
+      const valve = Schematic.Node.BUILTINS.get("valve");
       assertDefined(valve);
       const symbols: Record<string, schematic.symbol.Symbol> = {
         n1: await create(valve.states),
@@ -1272,7 +1348,7 @@ describe("Schematic toolbar Properties", () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["n1", "n2", "n3"],
         createConfig: (key) =>
-          PSchematic.Node.createConfig({
+          Schematic.Node.createConfig({
             variant: "symbol",
             spec:
               key in symbols
@@ -1655,7 +1731,7 @@ describe("Schematic toolbar Properties", () => {
     };
     const createContainerConfig = (key: string): Record<string, unknown> =>
       key === "c"
-        ? PSchematic.Node.createConfig({ variant: "group_box", wall: WALL })
+        ? Schematic.Node.createConfig({ variant: "group_box", wall: WALL })
         : createValveConfig();
     const wallOf = async (key: string): Promise<schematic.Wall | undefined> =>
       schematic.groupBoxNodeConfigZ.parse(await retrieveConfig(key, "c")).wall;
@@ -1663,7 +1739,7 @@ describe("Schematic toolbar Properties", () => {
     it("edits only the name of a group with no wall", async () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["g"],
-        createConfig: () => PSchematic.Node.createConfig({ variant: "group_box" }),
+        createConfig: () => Schematic.Node.createConfig({ variant: "group_box" }),
       });
       expect(await screen.findByText("Group")).toBeDefined();
       expect(screen.queryByText("Sealed")).toBeNull();
@@ -1731,10 +1807,7 @@ describe("Schematic toolbar Properties", () => {
       fireEvent.click(await screen.findByText("Custom symbol"));
       fireEvent.click(await screen.findByText("Select symbol"));
       // Other specs leave symbols on the Core, so the picker searches for this one.
-      fireEvent.change(await screen.findByPlaceholderText(/Search symbols/i), {
-        target: { value: symbol.name },
-      });
-      fireEvent.click(await screen.findByText(symbol.name));
+      await pickOption(symbol.name, "Search symbols...");
       await expect
         .poll(async () => (await wallOf(key))?.outline)
         .toEqual({ type: "custom", key: symbol.key });
@@ -1763,7 +1836,7 @@ describe("Schematic toolbar Properties", () => {
         nodeKeys: ["c", "i", "v"],
         createConfig: (k) =>
           k === "i"
-            ? PSchematic.Node.createConfig({ variant: "group_box", wall: INNER })
+            ? Schematic.Node.createConfig({ variant: "group_box", wall: INNER })
             : createContainerConfig(k),
         parents: { i: "c", v: "i" },
       });
@@ -2025,7 +2098,7 @@ describe("Schematic toolbar Properties", () => {
 
     const namesOf = async (key: string, nodeKeys: string[]): Promise<string[]> =>
       (await Promise.all(nodeKeys.map(async (k) => await retrieveConfig(key, k)))).map(
-        (config) => PSchematic.Node.symbolKey(schematic.nodeConfigZ.parse(config)),
+        (config) => Schematic.Node.symbolKey(schematic.nodeConfigZ.parse(config)),
       );
 
     it("disables Body when the valves put their ports in different places", async () => {
@@ -2052,7 +2125,7 @@ describe("Schematic toolbar Properties", () => {
     it("keeps a line on an actuator handle that a pick of None removes", async () => {
       // Change symbol keeps a line whose handle the new symbol lacks, as a pick does.
       const handleOf = (name: string): boolean =>
-        PSchematic.Node.BUILTINS.get(name)?.handles.some((h) => h.key === "4") === true;
+        Schematic.Node.BUILTINS.get(name)?.handles.some((h) => h.key === "4") === true;
       expect([handleOf("solenoid_valve"), handleOf("gate_valve")]).toEqual([
         true,
         false,
@@ -2190,6 +2263,8 @@ describe("Schematic toolbar Properties", () => {
           },
         },
       });
+
+    const DEFAULT_LABEL = schematic.pipeEdgeConfigZ.parse({ variant: "pipe" }).label;
 
     const linesOf = async (key: string, field: string): Promise<unknown[]> => {
       const [e1, e2] = await Promise.all([
@@ -2352,6 +2427,38 @@ describe("Schematic toolbar Properties", () => {
         .toEqual([[flow], [{ key: "flow", bounds: { lower: 0, upper: 20 } }]]);
     });
 
+    it("gives lines in two units a nominal rate each", async () => {
+      const flowIn = async (unit: string) => {
+        const { key } = await client.channels.create({
+          name: uniqueName("flow"),
+          dataType: DataType.FLOAT32,
+          virtual: true,
+          unit,
+        });
+        return schematic.stateBindingZ.parse({
+          key: "flow",
+          source: { type: "channel", key },
+        });
+      };
+      const [slow, fast] = [await flowIn("g/s"), await flowIn("kg/s")];
+      const { key } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: { states: [slow] },
+        e2: { states: [fast] },
+      });
+      await openTab("Telemetry");
+      const section = (await screen.findByText("kg/s")).closest<HTMLElement>(
+        ".lyra-form-section",
+      );
+      assertDefined(section);
+      const input = getInputByItemLabel(section, "Nominal");
+      fireEvent.change(input, { target: { value: "20" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => await linesOf(key, "states"))
+        .toEqual([[slow], [{ ...fast, bounds: { lower: 0, upper: 20 } }]]);
+    });
+
     it("keeps the nominal rates of a pump and a pipe apart", async () => {
       const { key } = await renderLines({
         selected: ["n1", "e1"],
@@ -2396,7 +2503,7 @@ describe("Schematic toolbar Properties", () => {
       const label = {
         text: "N2",
         hidden: false,
-        level: "small" as const,
+        textStyle: SMALL,
         positions: [],
       };
       const segments = [{ direction: "x" as const, length: 20 }];
@@ -2434,15 +2541,15 @@ describe("Schematic toolbar Properties", () => {
       await expect
         .poll(async () => await linesOf(key, "label"))
         .toEqual([
-          { text: "N2", hidden: false, level: "small", positions: [] },
-          { text: "N2", hidden: false, level: "small", positions: [] },
+          { ...DEFAULT_LABEL, text: "N2" },
+          { ...DEFAULT_LABEL, text: "N2" },
         ]);
     });
 
     it("shows Mixed for different label texts and writes a new one to all", async () => {
       const { key, result } = await renderLines({
         selected: ["e1", "e2"],
-        e1: { label: { text: "O2", hidden: false, level: "small", positions: [] } },
+        e1: { label: { ...DEFAULT_LABEL, text: "O2" } },
       });
       await openTab("Label");
       await screen.findByText("Line label");
@@ -2453,15 +2560,15 @@ describe("Schematic toolbar Properties", () => {
       await expect
         .poll(async () => await linesOf(key, "label"))
         .toEqual([
-          { text: "N2", hidden: false, level: "small", positions: [] },
-          { text: "N2", hidden: false, level: "small", positions: [] },
+          { ...DEFAULT_LABEL, text: "N2" },
+          { ...DEFAULT_LABEL, text: "N2" },
         ]);
     });
 
     it("shows the first line's Show value and writes a new one to all", async () => {
       const { key } = await renderLines({
         selected: ["e1", "e2"],
-        e2: { label: { text: "", hidden: true, level: "small", positions: [] } },
+        e2: { label: { ...DEFAULT_LABEL, hidden: true } },
       });
       await openTab("Label");
       await screen.findByText("Line label");
@@ -2472,14 +2579,30 @@ describe("Schematic toolbar Properties", () => {
         .toMatchObject([{ hidden: true }, { hidden: true }]);
     });
 
-    it("sets the label size of every selected line", async () => {
-      const { key } = await renderLines({ selected: ["e1", "e2"] });
+    it("sets the text style of the label of every selected line", async () => {
+      const style = await createTextStyle();
+      const { key } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: { label: { ...DEFAULT_LABEL, textStyle: SMALL } },
+      });
       await openTab("Label");
       await screen.findByText("Line label");
-      fireEvent.click(screen.getByText("XL"));
+      await pickTextStyle("Mixed", style.name);
+      const textStyle = { type: "named", key: style.key };
       await expect
         .poll(async () => await linesOf(key, "label"))
-        .toMatchObject([{ level: "h2" }, { level: "h2" }]);
+        .toMatchObject([{ textStyle }, { textStyle }]);
+    });
+
+    it("shows the color of a line as the Auto color of its label", async () => {
+      await renderLines({
+        selected: ["e1", "e2"],
+        e1: { strokeColor: fixed(RED) },
+        e2: { strokeColor: fixed(RED) },
+      });
+      await openTab("Label");
+      await screen.findByText("Line label");
+      await waitFor(() => expect(shownColor("Color")).toBe(RED));
     });
 
     it("resets the path of only the lines that have one", async () => {
@@ -2508,12 +2631,7 @@ describe("Schematic toolbar Properties", () => {
       await expect
         .poll(async () => (await retrieveConfig(key, "n1")).label)
         .toMatchObject({ maxInlineSize: 200 });
-      expect((await retrieveConfig(key, "e1")).label).toEqual({
-        text: "",
-        hidden: false,
-        level: "small",
-        positions: [],
-      });
+      expect((await retrieveConfig(key, "e1")).label).toEqual(DEFAULT_LABEL);
     });
 
     it("shows only the rotate controls for one symbol among lines", async () => {
@@ -2544,7 +2662,7 @@ describe("Schematic toolbar Properties", () => {
       const { key } = await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
-          PSchematic.Node.createConfig({
+          Schematic.Node.createConfig({
             variant: "tank",
             label: { hidden: key === "n2" },
           }),
@@ -2565,7 +2683,7 @@ describe("Schematic toolbar Properties", () => {
       const { key } = await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
-          PSchematic.Node.createConfig({ variant: key === "n1" ? "button" : "tank" }),
+          Schematic.Node.createConfig({ variant: key === "n1" ? "button" : "tank" }),
       });
       await openTab("Label");
       fireEvent.click(getSwitch("Show"));
@@ -2578,11 +2696,166 @@ describe("Schematic toolbar Properties", () => {
     it("has no Show for buttons alone", async () => {
       await renderProperties({
         nodeKeys: ["n1", "n2"],
-        createConfig: () => PSchematic.Node.createConfig({ variant: "button" }),
+        createConfig: () => Schematic.Node.createConfig({ variant: "button" }),
       });
       await openTab("Label");
       await screen.findByText("Wrap width");
       expect(screen.queryByText("Show")).toBeNull();
+    });
+
+    describe("text", () => {
+      const configsOf = async (key: string): Promise<Record<string, unknown>[]> => [
+        await retrieveConfig(key, "n1"),
+        await retrieveConfig(key, "n2"),
+      ];
+      const labelsOf = async (key: string): Promise<unknown[]> =>
+        (await configsOf(key)).map((c) => c.label);
+
+      it("sets the text style of every label but not of a button", async () => {
+        const style = await createTextStyle();
+        const { key } = await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: (key) =>
+            Schematic.Node.createConfig({ variant: key === "n1" ? "button" : "tank" }),
+        });
+        const [button] = await labelsOf(key);
+        await openTab("Label");
+        await pickTextStyle("Label", style.name);
+        await expect
+          .poll(async () => await labelsOf(key))
+          .toMatchObject([button, { textStyle: { type: "named", key: style.key } }]);
+      });
+
+      it.each([
+        { reads: "on the page", key: "", shown: LIGHT.colors.text },
+        { reads: "on the fill", key: uuid.create(), shown: LIGHT.colors.gray.l0 },
+      ])("shows an Auto color for page references that reads $reads", async (page) => {
+        await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: () =>
+            Schematic.Node.createConfig({
+              variant: "off_page_reference",
+              page: { type: "schematic", key: page.key },
+              fillColor: fixed(BLUE),
+            }),
+        });
+        await openTab("Label");
+        await screen.findByText("Wrap width");
+        await waitFor(() =>
+          expect(shownColor("Color")).toBe(color.cssString(page.shown)),
+        );
+      });
+
+      it("shows the color that labels draw in while their color is Auto", async () => {
+        await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: () => Schematic.Node.createConfig({ variant: "tank" }),
+        });
+        await openTab("Label");
+        await screen.findByText("Wrap width");
+        await waitFor(() =>
+          expect(shownColor("Color")).toBe(color.cssString(LIGHT.colors.text)),
+        );
+      });
+
+      it("shows no text style for buttons alone", async () => {
+        await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: () => Schematic.Node.createConfig({ variant: "button" }),
+        });
+        await openTab("Label");
+        await screen.findByText("Wrap width");
+        expect(screen.queryByRole("button", { name: /^Style / })).toBeNull();
+      });
+
+      it("shows Mixed and changes only the size of each label", async () => {
+        const { key } = await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: (key) =>
+            Schematic.Node.createConfig({
+              variant: "tank",
+              label: { textStyle: key === "n1" ? SMALL : LARGE },
+            }),
+        });
+        await openTab("Label");
+        const dialog = await openTextStyle("Mixed");
+        const size = within(dialog).getByRole<HTMLInputElement>("textbox", {
+          name: "Size",
+        });
+        expect([size.value, size.placeholder]).toEqual(["", "Mixed"]);
+        fireEvent.focus(size);
+        fireEvent.change(size, { target: { value: "30" } });
+        fireEvent.blur(size);
+        await expect
+          .poll(async () => await labelsOf(key))
+          .toMatchObject([
+            { textStyle: { type: "fixed", size: 30, weight: 400 } },
+            { textStyle: { type: "fixed", size: 30, weight: 700 } },
+          ]);
+      });
+
+      it("takes back a pick on several readouts in one undo step", async () => {
+        const style = await createTextStyle();
+        const { key } = await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: () => Schematic.Node.createConfig({ variant: "readout" }),
+        });
+        const before = await configsOf(key);
+        await openTab("Style");
+        await pickTextStyle("Readout", style.name);
+        const textStyle = { type: "named", key: style.key };
+        await expect
+          .poll(async () => await configsOf(key))
+          .toMatchObject([{ textStyle }, { textStyle }]);
+        await act(async () => {
+          await client.schematics.undo(key);
+        });
+        await expect.poll(async () => await configsOf(key)).toEqual(before);
+      });
+
+      it("keeps the color of a style on each item that takes its own size", async () => {
+        const style = await createTextStyle({ color: fixed(GREEN) });
+        const { key } = await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: (key) =>
+            Schematic.Node.createConfig({
+              variant: "readout",
+              textStyle: { type: "named", key: style.key },
+              textColor: key === "n1" ? fixed(BLUE) : undefined,
+            }),
+        });
+        await openTab("Style");
+        const dialog = await openTextStyle(style.name);
+        fireEvent.click(within(dialog).getByText("Custom"));
+        fireEvent.click(within(dialog).getByText("Normal"));
+        const textStyle = { type: "fixed", size: 24, weight: 400 };
+        await expect
+          .poll(async () => await configsOf(key))
+          .toMatchObject([
+            { textStyle, textColor: fixed(BLUE) },
+            { textStyle, textColor: fixed(GREEN) },
+          ]);
+      });
+
+      it("shows one color for a text box, whose main color is its text", async () => {
+        const style = await createTextStyle({ color: fixed(GREEN) });
+        const { key } = await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: () =>
+            Schematic.Node.createConfig({
+              variant: "text_box",
+              textStyle: { type: "named", key: style.key },
+            }),
+        });
+        await openTab("Style");
+        await screen.findByRole("button", { name: `Style ${style.name}` });
+        await waitFor(() => expect(shownColor("Color")).toBe(GREEN));
+        expect(screen.getAllByText("Color")).toHaveLength(1);
+        setRoleColor("Color", RED);
+        await expect
+          .poll(async () => (await configsOf(key)).map((c) => fixedHexOf(c.textColor)))
+          .toEqual([RED, RED]);
+      });
     });
 
     it("applies label wrap width to every selected symbol", async () => {
@@ -2599,7 +2872,7 @@ describe("Schematic toolbar Properties", () => {
     it("shows the default wrap width until a symbol has one", async () => {
       const { result } = await renderProperties({
         nodeKeys: ["n1", "n2"],
-        createConfig: () => PSchematic.Node.createConfig({ variant: "button" }),
+        createConfig: () => Schematic.Node.createConfig({ variant: "button" }),
       });
       await openTab("Label");
       expect(getInputByItemLabel(result.container, "Wrap width").value).toBe("150");
@@ -2609,7 +2882,7 @@ describe("Schematic toolbar Properties", () => {
       const { result } = await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
-          PSchematic.Node.createConfig({
+          Schematic.Node.createConfig({
             variant: "tank",
             label: { maxInlineSize: key === "n1" ? 80 : 120 },
           }),
@@ -2623,7 +2896,7 @@ describe("Schematic toolbar Properties", () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: () =>
-          PSchematic.Node.createConfig({
+          Schematic.Node.createConfig({
             variant: "tank",
             label: { maxInlineSize: 80 },
           }),

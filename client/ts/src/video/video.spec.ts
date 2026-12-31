@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { DataType, id, TimeSpan, TimeStamp, zod } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -58,7 +58,7 @@ describe("video", () => {
     });
 
     it("should refuse a video view with no name", async () => {
-      await expect(createVideo({ name: "" })).rejects.toThrow();
+      await expect(createVideo({ name: "" })).rejects.toThrow(zod.ParseError);
     });
   });
 

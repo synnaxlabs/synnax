@@ -10,7 +10,7 @@
 import { connection, installation, MissingCredentialsError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
@@ -97,7 +97,9 @@ const renderLogin = async (core: Session.Core.Core = CORE): Promise<TestStore> =
 const saved = (store: TestStore): Session.Core.Core | undefined =>
   Session.Core.selectState(store.getState(), CORE.key);
 
+// Unmount first, so that a late effect does not call the cleared mock.
 afterEach(() => {
+  cleanup();
   clearMocks();
   mocks.engine = "tauri";
   mocks.tlsProxy = undefined;

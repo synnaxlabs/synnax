@@ -94,6 +94,19 @@ var _ = Describe("Members", func() {
 		Expect(members[0].Env.Name).To(Equal("Valves"))
 	})
 
+	It("Should name a file with a blank name from its layout record", func() {
+		layouts := map[string]map[string]any{
+			"t1": {"key": "t1", "type": "labjack_write", "name": " Valves "},
+		}
+		members := MustSucceed(legacy.Members(layoutFile(layouts, nil), zip.Files{
+			"t1.json": MustSucceed(json.Marshal(map[string]any{
+				"name": " ", "device": "dev", "channels": []any{},
+			})),
+		}))
+		Expect(members).To(HaveLen(1))
+		Expect(members[0].Env.Name).To(Equal("Valves"))
+	})
+
 	It("Should skip layouts whose type is not a frozen legacy type", func() {
 		layouts := map[string]map[string]any{
 			"m1": {"key": "m1", "type": "mosaic", "name": "Main"},
@@ -110,6 +123,13 @@ var _ = Describe("Members", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(`data for layout "k1" not found`)),
 		))
+	})
+
+	It("Should name a component file that does not decode", func() {
+		files := logFiles()
+		files["Metrics.json"] = []byte("not json")
+		Expect(legacy.Members(layoutFile(logLayouts, nil), files)).Error().
+			To(MatchError(HavePrefix(`"Metrics.json": `)))
 	})
 
 	It("Should reject an undecodable layout slice", func() {
@@ -145,7 +165,7 @@ var _ = Describe("CreatePanels", func() {
 		ctx SpecContext,
 	) {
 		layouts := map[string]map[string]any{
-			"main": {"key": "main", "type": "main", "name": "Main"},
+			"main": {"key": "main", "type": "main", "name": " Main "},
 		}
 		data := layoutFile(layouts, map[string]any{
 			"main": map[string]any{"root": leaf("k1")},
@@ -159,6 +179,22 @@ var _ = Describe("CreatePanels", func() {
 		l, ok := panels[0].Root.Variant.(panel.LeafNode)
 		Expect(ok).To(BeTrue())
 		Expect(l.Tabs).To(HaveLen(1))
+	})
+
+	It("Should name the layout file when a window shows one document twice", func(
+		ctx SpecContext,
+	) {
+		data := layoutFile(nil, map[string]any{
+			"main": map[string]any{"root": leaf("k1", "k1")},
+		})
+		Expect(legacy.CreatePanels(
+			ctx, tx, panelSvc, proj, data, refs,
+		)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				`"LAYOUT.json": duplicate resource in panel tree`,
+			)),
+		))
 	})
 
 	It("Should create no panels when the tiling does not parse", func(

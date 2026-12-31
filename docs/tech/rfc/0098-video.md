@@ -119,7 +119,7 @@ moves to a package of its own when a second source needs it.
 ### 3.3 Slow and new viewers
 
 The relay already drops frames for a slow streamer without a wait
-(`core/pkg/distribution/framer/relay/delta.go:186`), and sends a missed marker with the
+(`core/pkg/distribution/framer/relay/buffer.go:56`), and sends a missed marker with the
 lost range of each channel (`relay/request.go:52-61`). It knows nothing about keyframes,
 and it counts frames, not bytes. A viewer behind 100 relay frames and a 200-response
 buffer is about 10 s late at 30 fps before it loses one.
@@ -293,6 +293,10 @@ goes on past its end. The key is a weak link: after a delete the view keeps it a
 - **Cache**: Raw blocks of the client cache span 65.5 s, about 80 MB at 10 Mbit/s,
   against a 128 MB budget. So recorded video keeps a cache of its own, with blocks of
   1.024 s and 64 MB.
+- **Change**: A delete, or a write before the newest samples, changes stored video under
+  an open view. `feed.onHistoryChange(channel, handler)` in the TypeScript client
+  reports it for any stored channel, so the view reads again and opens no stream for the
+  changes.
 
 ## 5 Targets
 

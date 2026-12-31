@@ -7,21 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
 import { opcua } from "@/opcua";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
   describeNameOrder,
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -253,29 +252,6 @@ describe("OPC UA server", async () => {
       expect(retrieved.rack).toBe(s.rack);
     });
 
-    it("should park a binding whose namespace is an index", async () => {
-      const s = await create();
-      const ch = await client.channels.create({
-        name: `opcua_valve_${id.create()}`,
-        dataType: DataType.UINT8,
-        virtual: true,
-      });
-      const unresolved = [
-        {
-          kind: "write",
-          key: ch.key.toString(),
-          node: "ns=2;s=Valve",
-          channel: ch.key,
-        },
-      ];
-      await client.opcua.servers.dispatch(
-        s.key,
-        opcua.server.set({ path: ["unresolved"], value: unresolved }),
-      );
-      const retrieved = await client.opcua.servers.retrieve({ key: s.key });
-      expect(retrieved.unresolved).toEqual(unresolved);
-    });
-
     it("should throw a NotFoundError for a missing server", async () => {
       await expect(
         client.opcua.servers.dispatch(
@@ -383,14 +359,12 @@ describe("OPC UA server", async () => {
     it("should rename a server in a subscribed search", async () => {
       const token = `opcua${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["opcua_server" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = await subscribeSearch(client, params);
-      await rename(s, `${token} renamed`);
-      const key = resource.idToString(opcua.server.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
+      await expectSearchRename(
+        client,
+        opcua.server.resourceID(s.key),
+        token,
+        async (to) => await rename(s, to),
+      );
     });
   });
 

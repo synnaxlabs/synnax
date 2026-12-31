@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -91,6 +92,7 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 	lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 		DB:     db,
 		Status: statusSvc,
+		Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	configs := MustSucceed(config.NewRegistry(slices.Concat(
 		pd.Stores(),
@@ -177,6 +179,49 @@ var _ = Describe("ImEx", Ordered, func() {
 				Expect(body["type"]).To(Equal(pagerduty.AlertTaskType))
 				Expect(body["name"]).To(Equal("Exported Task"))
 				Expect(body["version"]).To(BeEquivalentTo(2))
+			},
+		)
+
+		It(
+			"Should keep the status of each alert in the file",
+			func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return statusSvc.NewWriter(tx).Set(ctx, &status.Status[any]{
+						Key:     "fridge",
+						Variant: status.VariantSuccess,
+						Time:    telem.Now(),
+					})
+				})).To(Succeed())
+				t := &task.Task{
+					Rack: new(testRack.Key),
+					Name: "Fridge alerts",
+					Type: pagerduty.AlertTaskType,
+					Config: msgpack.EncodedJSON{
+						"routing_key": routingKey1,
+						"alerts": []any{
+							map[string]any{
+								"key":       "a1",
+								"status":    "fridge",
+								"component": "pump",
+							},
+						},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, t)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
+				raw := MustSucceed(json.Marshal(env))
+				var body map[string]any
+				Expect(json.Unmarshal(raw, &body)).To(Succeed())
+				Expect(body["alerts"]).To(HaveLen(1))
+				Expect(body["alerts"]).To(HaveEach(SatisfyAll(
+					HaveKeyWithValue("key", "a1"),
+					HaveKeyWithValue("component", "pump"),
+					HaveKeyWithValue("status", "fridge"),
+				)))
+				again := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
+				Expect(MustSucceed(json.Marshal(again))).To(Equal(raw))
 			},
 		)
 
@@ -276,6 +321,71 @@ var _ = Describe("ImEx", Ordered, func() {
 				Expect(imported.Config["key"]).ToNot(Equal(t.Config["key"]))
 			},
 		)
+
+		It("Should replace the config of the task that the options name", func(
+			ctx SpecContext,
+		) {
+			t := &task.Task{
+				Rack: new(testRack.Key),
+				Name: "Replace Task",
+				Type: pagerduty.AlertTaskType,
+				Config: msgpack.EncodedJSON{
+					"routing_key": routingKey1, "auto_start": true,
+				},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, t)
+			})).To(Succeed())
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(`{
+				"type": "pagerduty_alert",
+				"name": "Replace Task",
+				"routing_key": "`+routingKey1+`",
+				"auto_start": false
+			}`), &env)).To(Succeed())
+			env.Version = svc.Format(pagerduty.AlertTaskType).Version
+			id := t.ResourceID()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				Expect(imexSvc.Import(ctx, tx, env, imex.ImportOptions{Record: &id})).
+					To(Equal(id))
+				return nil
+			})).To(Succeed())
+			var res task.Task
+			Expect(svc.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			Expect(res.Rack).To(Equal(t.Rack))
+			Expect(res.Name).To(Equal(t.Name))
+			Expect(res.Config).To(SatisfyAll(
+				HaveKeyWithValue("key", t.Key.String()),
+				HaveKeyWithValue("auto_start", false),
+			))
+		})
+
+		It("Should return not found for a task to replace that does not exist", func(
+			ctx SpecContext,
+		) {
+			env := imex.Envelope{}
+			Expect(json.Unmarshal([]byte(`{
+				"type": "pagerduty_alert",
+				"name": "Gone",
+				"routing_key": "`+routingKey1+`"
+			}`), &env)).To(Succeed())
+			env.Version = svc.Format(pagerduty.AlertTaskType).Version
+			tx := DeferClose(db.OpenTx())
+			Expect(imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+				Record: new(task.ResourceID(uuid.New())),
+			})).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should report the form of the files that an export writes", func() {
+			store := MustBeOK(configs.Store(pagerduty.AlertTaskType))
+			Expect(svc.Format(pagerduty.AlertTaskType)).To(Equal(store.Format()))
+		})
+
+		It("Should report no version for a task type with no config store", func() {
+			Expect(svc.Format("unknown")).
+				To(Equal(imex.Format{Type: resource.TypeTask, Updates: true}))
+		})
 
 		It(
 			"Should upgrade a legacy Console export through the boot transforms",
@@ -482,7 +592,7 @@ var _ = Describe("ImEx", Ordered, func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := imexSvc.Import(ctx, tx, env, imex.ImportOptions{})
 					return err
-				})).To(MatchError(ContainSubstring("newer than this Core supports")))
+				})).To(MatchError(ContainSubstring("and the file has version")))
 			},
 		)
 

@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
@@ -37,40 +36,18 @@ Auth union on type {
             @validate required
         }
         password secret.Key? {
-            @doc value """
+            @doc value     """
                 is the secret that holds the password. Absent sends an empty password.
             """
+            @ref kind      use
+            @ref on_delete restrict
+            @ref same      rack
         }
 
         @doc value "sends a user name and an optional password."
     }
 
     @doc value  "holds the credentials that the Core connects to a camera with."
-    @go marshal
-}
-
-Read struct {
-    key     string = create {
-        @doc value         "uniquely identifies the binding within the camera."
-        @validate required
-    }
-    path    string      {
-        @doc value         """
-            is the path of one stream of the camera, with its query, such as
-            /Streaming/Channels/101.
-        """
-        @validate pattern  "^/[!$-~]*$" "Path must start with / and hold only ASCII characters, with no space, double quote, or #"
-        @validate required
-    }
-    channel channel.Key {
-        @doc value         "is the channel that holds the frames of the stream."
-        @ref direction     write
-        @ref kind          use
-        @ref on_delete     restrict
-        @validate required
-    }
-
-    @doc value  "binds a stream of a camera to a channel."
     @go marshal
 }
 
@@ -128,10 +105,6 @@ Camera struct {
         @doc value "holds the credentials that the Core connects to the camera with."
         @patch
     }
-    reads     Read[] = [] {
-        @doc value "bind the streams that read tasks receive to channels."
-        @patch
-    }
     status    Status?       {
         @doc value  "is the current connection status of the camera."
         @go marshal omit
@@ -152,6 +125,7 @@ Camera struct {
         @patch
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

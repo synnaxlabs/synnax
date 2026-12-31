@@ -492,6 +492,11 @@ export const withReadoutShown = (
   return { ...config, readout: showReadout(state, config.readout, shown) };
 };
 
+/** @returns whether a pipe runs on through the symbol that the config draws, such as a
+ * meter or a check valve. */
+export const isInline = (config: Config): boolean =>
+  config.variant === SYMBOL_VARIANT && definitionOf(config.spec)?.inline === true;
+
 /** @returns how lines treat the symbol that the config draws. */
 export const routingOf = (config: Config): Routing => {
   if (config.variant === SYMBOL_VARIANT) {

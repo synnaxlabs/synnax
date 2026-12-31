@@ -24,6 +24,7 @@
 #include "client/cpp/can/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/task/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
@@ -295,6 +296,19 @@ TEST_F(CANConfigure, RefusesReadOfMessageWithNoCANIdentifier) {
         "message m0 of ICD " + ic.name +
             " has no CAN identifier, so a CAN task cannot match or send its frames"
     );
+}
+
+/// @brief it should refuse a read task that binds a field to a scale that the Core does
+/// not hold, and configure it once the Core holds the scale.
+TEST_F(CANConfigure, RefusesReadWithMissingScale) {
+    const auto scale = synnax::scale::testutil::line(2);
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x123}});
+    auto cfg = this->read(ic, ic.messages[0]);
+    cfg.entries[0].messages[0].bindings[0].scale = scale.key;
+    this->client->scales = synnax::scale::testutil::client({});
+    ASSERT_EQ(this->configure(READ_TASK_TYPE, cfg.to_json()), nullptr);
+    this->client->scales = synnax::scale::testutil::client({scale});
+    EXPECT_NE(this->configure(READ_TASK_TYPE, cfg.to_json()), nullptr);
 }
 
 /// @brief it should open the socket of a read task of a J1939 message with the filters

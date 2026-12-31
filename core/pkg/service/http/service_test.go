@@ -34,6 +34,7 @@ import (
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -191,6 +192,9 @@ var _ = Describe("Service", func() {
 						DB:          db,
 						ImEx:        imex.NewService(),
 						Enumeration: enumerations,
+						Scale: MustOpen(
+							scale.OpenService(ctx, scale.ServiceConfig{DB: db}),
+						),
 					})),
 					Enumeration: enumerations,
 					Status:      statusSvc,
@@ -222,6 +226,9 @@ var _ = Describe("Service", func() {
 						DB:          db,
 						ImEx:        imex.NewService(),
 						Enumeration: enumerations,
+						Scale: MustOpen(
+							scale.OpenService(ctx, scale.ServiceConfig{DB: db}),
+						),
 					})),
 					Enumeration: enumerations,
 					Status:      statuses,
@@ -295,7 +302,9 @@ var _ = Describe("Service", func() {
 		It(
 			"Should export read configs above every version released Cores stamped",
 			func() {
-				Expect(svc.Read.Version()).To(BeNumerically(">", legacy.LastVersion))
+				Expect(
+					svc.Read.Format().Version,
+				).To(BeNumerically(">", legacy.LastVersion))
 			},
 		)
 	})
@@ -429,8 +438,9 @@ var _ = Describe("Service", func() {
 				}))
 				Expect(req.Replies).To(Equal([]icd.MessageKey{m.Key}))
 				Expect(ep.Request).To(Equal(&icd.WriteMessage{
-					Message:  req.Key,
-					Bindings: []icd.WriteBinding{},
+					Message:          req.Key,
+					Bindings:         []icd.WriteBinding{},
+					DisabledBindings: []icd.WriteBinding{},
 				}))
 				Expect(m.Name).To(Equal("POST /values response"))
 				fields := as[icd.JSONPayload](m.Payload.Variant).Fields
@@ -441,6 +451,7 @@ var _ = Describe("Service", func() {
 					Bindings: []icd.ReadBinding{
 						{Field: fields[1].Base().Key, Channel: value.Key()},
 					},
+					DisabledBindings: []icd.ReadBinding{},
 				}}))
 			},
 		)
@@ -495,6 +506,7 @@ var _ = Describe("Service", func() {
 						},
 						Channel: cmd.Key(),
 					}}},
+					DisabledBindings: []icd.WriteBinding{},
 				}))
 			},
 		)
@@ -680,13 +692,13 @@ var _ = Describe("Service", func() {
 			"rate: must be less than or equal to 1e+09",
 		)))
 		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version(), in,
+			ctx, svc.Scan.Format().Version, in,
 		)).Normalize(ctx, db))
 		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
 			Error().To(MatchError(saveErr.Error()))
 		By("Lowering the rate of an older import to 1 GHz")
 		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version()-1, in,
+			ctx, svc.Scan.Format().Version-1, in,
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})
@@ -711,7 +723,7 @@ var _ = Describe("Service", func() {
 			)
 			ic := icd.ICD{
 				Name:     uuid.New().String(),
-				Messages: []icd.Message{httpMessage(xhttp.MethodGet, "/wind", m), m},
+				Messages: []icd.Message{httpMessage("/wind", m), m},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
@@ -819,8 +831,7 @@ var _ = bustestutil.DescribeDeviceEdits(
 				set patch.Set,
 			) error {
 				act := server.NewSetAction(server.SetPayload(set))
-				_, err := svc.Servers.NewWriter(tx).Apply(ctx, key, act)
-				return err
+				return svc.Servers.NewWriter(tx).Apply(ctx, key, act)
 			},
 		}
 	},

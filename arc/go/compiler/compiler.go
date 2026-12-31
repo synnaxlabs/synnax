@@ -196,7 +196,7 @@ func outputMemorySize(fn ir.Function) (uint32, error) {
 			)
 		}
 		switch {
-		case oParam.Type.Kind == types.KindString:
+		case oParam.Type.IsHandle():
 			size += 4
 		case oParam.Type.IsFixedWidth():
 			size += xmath.MustNarrow[uint32](oParam.Type.Density())
@@ -465,7 +465,8 @@ func collectLocals(scope *symbol.Symbol) []wasm.ValueType {
 			locals = append(locals, collectLocals(child)...)
 		case symbol.KindChannel, symbol.KindFunction, symbol.KindInput,
 			symbol.KindSequence, symbol.KindStage, symbol.KindConstant,
-			symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient:
+			symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient,
+			symbol.KindStruct:
 		default:
 			panic("unknown symbol kind " + child.Kind.String())
 		}

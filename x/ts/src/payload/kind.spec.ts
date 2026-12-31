@@ -12,6 +12,20 @@ import { describe, expect, it } from "vitest";
 import { payload } from "@/payload";
 import { DataType } from "@/telem";
 
+describe("isNumber", () => {
+  it.each([
+    ["float", true],
+    ["integer", true],
+    ["unsigned", true],
+    ["boolean", false],
+    ["string", false],
+    ["timestamp", false],
+    [undefined, false],
+  ] as const)("should tell whether %s holds numbers", (kind, expected) => {
+    expect(payload.isNumber(kind)).toBe(expected);
+  });
+});
+
 describe("kindOf", () => {
   it.each([
     [DataType.FLOAT32, "float"],

@@ -10,6 +10,7 @@
 package alamos
 
 import (
+	"reflect"
 	"slices"
 
 	"github.com/synnaxlabs/x/config"
@@ -23,9 +24,13 @@ import (
 type LoggerConfig struct {
 	// ZapConfig builds the underlying zap.Logger when ZapLogger is nil. For a no-op
 	// logger, use a nil *Logger.
+	//
+	// [OPTIONAL] - Required when ZapLogger is nil.
 	ZapConfig zap.Config
 	// ZapLogger provides a custom zap logger to override the default logger defined
 	// in ZapConfig.
+	//
+	// [OPTIONAL]
 	ZapLogger *zap.Logger
 }
 
@@ -36,7 +41,11 @@ func (c LoggerConfig) Validate() error { return nil }
 
 // Override implements config.Config.
 func (c LoggerConfig) Override(other LoggerConfig) LoggerConfig {
-	c.ZapConfig = other.ZapConfig
+	c.ZapConfig = override.If(
+		c.ZapConfig,
+		other.ZapConfig,
+		!reflect.ValueOf(other.ZapConfig).IsZero(),
+	)
 	c.ZapLogger = override.Nil(c.ZapLogger, other.ZapLogger)
 	return c
 }

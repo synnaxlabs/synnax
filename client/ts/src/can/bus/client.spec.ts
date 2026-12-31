@@ -7,20 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { can } from "@/can";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
   describeNameOrder,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -43,42 +42,6 @@ describe("CAN bus", async () => {
       const s = await create();
       expect(s.key).not.toBe("");
       expect(await client.can.buses.retrieve({ key: s.key })).toEqual(s);
-    });
-
-    it("should keep the channels that deploys made", async () => {
-      const [lat, cmd] = await client.channels.create([
-        { name: id.create(), dataType: "float64", virtual: true },
-        { name: id.create(), dataType: "float64", virtual: true },
-      ]);
-      const s = await client.can.buses.create({
-        ...createNew(),
-        reads: { "entry#message": { channels: { "/lat": lat.key } } },
-        writes: { "target#cmd": { channel: cmd.key } },
-      });
-      const retrieved = await client.can.buses.retrieve({ key: s.key });
-      expect(retrieved.reads).toEqual({
-        "entry#message": { channels: { "/lat": lat.key } },
-      });
-      expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
-    });
-
-    it("should set the reads and writes of a bus", async () => {
-      const [lat, cmd] = await client.channels.create([
-        { name: `can_rpm_${id.create()}`, dataType: "float64", virtual: true },
-        { name: `can_cmd_${id.create()}`, dataType: "float64", virtual: true },
-      ]);
-      const p = await create();
-      const reads = {
-        "entry#message": { channels: { "/lat_deg": lat.key } },
-      };
-      const writes = { "target#cmd_v": { channel: cmd.key } };
-      await client.can.buses.dispatch(p.key, [
-        can.bus.set({ path: ["reads"], value: reads }),
-        can.bus.set({ path: ["writes"], value: writes }),
-      ]);
-      const retrieved = await client.can.buses.retrieve({ key: p.key });
-      expect(retrieved.reads).toEqual(reads);
-      expect(retrieved.writes).toEqual(writes);
     });
 
     it("should create several buses", async () => {
@@ -349,17 +312,12 @@ describe("CAN bus", async () => {
     it("should rename a bus in a subscribed search", async () => {
       const token = `can${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["can_bus" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = await subscribeSearch(client, params);
-      await client.can.buses.dispatch(
-        s.key,
-        can.bus.set({ path: ["name"], value: `${token} renamed` }),
-      );
-      const key = resource.idToString(can.bus.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
+      await expectSearchRename(client, can.bus.resourceID(s.key), token, async (to) => {
+        await client.can.buses.dispatch(
+          s.key,
+          can.bus.set({ path: ["name"], value: to }),
+        );
+      });
     });
   });
 

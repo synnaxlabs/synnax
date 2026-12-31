@@ -12,6 +12,7 @@ package fake_test
 import (
 	"context"
 	"net"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -118,9 +119,7 @@ var _ = Describe("Server", func() {
 		})
 
 		It("Should return the address of the config", func() {
-			lis := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-			address := lis.Addr().String()
-			Expect(lis.Close()).To(Succeed())
+			address := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(FreePort())))
 			open(fake.Config{Address: address})
 			Expect(server.Address()).To(Equal(address))
 		})

@@ -168,7 +168,7 @@ var _ = Describe("Handler", func() {
 		Expect(grpcchassis.NewNIChassisDeleteServiceClient(conn).Exec(
 			ctx,
 			&grpcchassis.DeleteRequest{Keys: []string{"not-a-uuid"}},
-		)).Error().To(MatchError(ContainSubstring("invalid uuid")))
+		)).Error().To(MatchError(ContainSubstring(`"path":["keys"]`)))
 	})
 
 	It("Should reject a created chassis with an invalid key", func(ctx SpecContext) {
@@ -177,7 +177,7 @@ var _ = Describe("Handler", func() {
 			&grpcchassis.CreateRequest{
 				Chassis: []*chassispb.Chassis{{Key: "not-a-uuid"}},
 			},
-		)).Error().To(MatchError(ContainSubstring("invalid uuid")))
+		)).Error().To(MatchError(ContainSubstring(`"path":["chassis"`)))
 	})
 
 	It(

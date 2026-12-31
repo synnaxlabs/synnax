@@ -118,16 +118,16 @@ var _ = Describe("Channel loops", func() {
 	}
 	newRoot := func() *symbol.Symbol {
 		loader := text.NewLoader(text.LoaderConfig{
-			Source: func(_ context.Context, path string) (text.Text, error) {
+			Source: func(_ context.Context, path string) (text.Module, error) {
 				src, ok := modules[path]
 				if !ok {
-					return text.Text{}, errors.Wrapf(
+					return text.Module{}, errors.Wrapf(
 						symbol.ErrModuleNotFound,
 						"%q",
 						path,
 					)
 				}
-				return text.Text{Raw: src}, nil
+				return text.Module{Text: text.Text{Raw: src}}, nil
 			},
 			Ambient: ambient,
 		})
@@ -1219,6 +1219,24 @@ var _ = Describe("Channel loops", func() {
 			Expect(diag[0].Code).To(Equal(codes.ImportFailed.Code))
 			Expect(diag[0].Message).To(ContainSubstring(
 				`module "m" does not compile: 2:4 ` + message("'a' -> 'a'"),
+			))
+		})
+
+		It("Should fail the import of a module whose stage loops through a module it "+
+			"imports", func(ctx SpecContext) {
+			modules["m"] = `export doubled := a * 2`
+			modules["n"] = program(
+				`import m`,
+				``,
+				`export stage s() {`,
+				`    m.doubled -> a`,
+				`}`,
+			)
+			diag := analyze(ctx, program(`import n`, ``, `true => n.s()`))
+			Expect(diag).To(HaveLen(1), diag.String())
+			Expect(diag[0].Code).To(Equal(codes.ImportFailed.Code))
+			Expect(diag[0].Message).To(ContainSubstring(
+				`module "n" does not compile: 4:4 ` + message("'a' -> 'a'"),
 			))
 		})
 

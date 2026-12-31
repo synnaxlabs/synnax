@@ -13,16 +13,17 @@ package server
 
 import (
 	"context"
-	"slices"
-	"strconv"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // tableName names the Server table for references. Pass it as
@@ -41,16 +42,16 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name                   *gorp.SortedIndex[Key, *Server, string]
-	rack                   *gorp.KeyReference[Key, *Server, rack.Key]
-	group                  *gorp.KeyReference[Key, *Server, group.Key]
-	project                *gorp.KeyReference[Key, *Server, project.Key]
-	readsChannel           *gorp.KeyReference[Key, *Server, channel.Key]
-	writesChannel          *gorp.KeyReference[Key, *Server, channel.Key]
-	unresolvedReadChannel  *gorp.KeyReference[Key, *Server, channel.Key]
-	unresolvedWriteChannel *gorp.KeyReference[Key, *Server, channel.Key]
-	search                 *gorp.SearchIndex[Key, *Server]
-	sibling                *gorp.UniqueIndex[Key, *Server, group.Sibling]
+	name                                     *gorp.SortedIndex[Key, *Server, string]
+	rack                                     *gorp.KeyReference[Key, *Server, rack.Key]
+	group                                    *gorp.KeyReference[Key, *Server, group.Key]
+	project                                  *gorp.KeyReference[Key, *Server, project.Key]
+	connectionAuthPassword                   *gorp.KeyReference[Key, *Server, secret.Key]
+	connectionAuthCertificate                *gorp.KeyReference[Key, *Server, certificate.Key]
+	connectionSecurityClientCertificate      *gorp.KeyReference[Key, *Server, certificate.Key]
+	connectionSecurityServerTrustCertificate *gorp.KeyReference[Key, *Server, certificate.Key]
+	search                                   *gorp.SearchIndex[Key, *Server]
+	sibling                                  *gorp.UniqueIndex[Key, *Server, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -113,6 +114,7 @@ func newIndexes() indexes {
 			Table:    "project",
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
+			Owner:    true,
 			Targets: func(e *Server) []project.Key {
 				if e.Project == nil {
 					return nil
@@ -133,212 +135,311 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
-			Name:     "reads.channel",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
+		connectionAuthPassword: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, secret.Key]{
+			Name:     "connection.auth.password",
+			Table:    "secret",
+			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Server) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Reads {
-					if targets == nil {
-						targets = make([]channel.Key, 0, len(e.Reads))
+			Targets: func(e *Server) []secret.Key {
+				var targets []secret.Key
+				switch v1 := e.Connection.Auth.Variant.(type) {
+				case UsernameAuth:
+					if v1.Password != nil {
+						targets = append(targets, *v1.Password)
 					}
-					targets = append(targets, v1.Channel)
 				}
 				return targets
 			},
-			Locate: func(e *Server, t channel.Key) []string {
-				for i4, v5 := range e.Reads {
-					if v5.Channel == t {
-						return []string{"reads", strconv.Itoa(i4), "channel"}
+			Detach: func(e *Server, t secret.Key) {
+				switch v2 := e.Connection.Auth.Variant.(type) {
+				case UsernameAuth:
+					if v2.Password != nil && *v2.Password == t {
+						v2.Password = nil
 					}
+					e.Connection.Auth.Variant = v2
 				}
-				return nil
-			},
-			Detach: func(e *Server, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v2 Read) bool {
-					if v2.Channel == t {
-						return true
-					}
-					return false
-				})
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *Server,
-				to map[channel.Key]channel.Key,
+				to map[secret.Key]secret.Key,
 			) error {
-				for i3 := range e.Reads {
-					if t, ok := to[e.Reads[i3].Channel]; ok {
-						e.Reads[i3].Channel = t
+				switch v3 := e.Connection.Auth.Variant.(type) {
+				case UsernameAuth:
+					if v3.Password != nil {
+						if t, ok := to[*v3.Password]; ok {
+							*v3.Password = t
+						}
 					}
+					e.Connection.Auth.Variant = v3
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Server,
+				t secret.Key,
+			) error {
+				var target secret.Secret
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[secret.Key, *secret.Secret]().
+						Where(gorp.MatchKeys[secret.Key, *secret.Secret](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(secret.FileSecret); ok && v.Rack != e.Rack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"secret %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						e.Rack,
+					)
 				}
 				return nil
 			},
 		}),
-		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
-			Name:     "writes.channel",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
+		connectionAuthCertificate: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, certificate.Key]{
+			Name:     "connection.auth.certificate",
+			Table:    "certificate",
+			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *Server) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Writes {
-					if targets == nil {
-						targets = make([]channel.Key, 0, len(e.Writes))
-					}
-					targets = append(targets, v1.Channel)
+			Targets: func(e *Server) []certificate.Key {
+				var targets []certificate.Key
+				switch v1 := e.Connection.Auth.Variant.(type) {
+				case CertificateAuth:
+					targets = append(targets, v1.Certificate)
 				}
 				return targets
 			},
-			Locate: func(e *Server, t channel.Key) []string {
-				for i4, v5 := range e.Writes {
-					if v5.Channel == t {
-						return []string{"writes", strconv.Itoa(i4), "channel"}
+			Detach: func(e *Server, t certificate.Key) {
+				switch v2 := e.Connection.Auth.Variant.(type) {
+				case CertificateAuth:
+					if v2.Certificate == t {
+						e.Connection.Auth.Variant = AnonymousAuth{}
 					}
 				}
-				return nil
-			},
-			Detach: func(e *Server, t channel.Key) {
-				e.Writes = slices.DeleteFunc(e.Writes, func(v2 Write) bool {
-					if v2.Channel == t {
-						return true
-					}
-					return false
-				})
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *Server,
-				to map[channel.Key]channel.Key,
+				to map[certificate.Key]certificate.Key,
 			) error {
-				for i3 := range e.Writes {
-					if t, ok := to[e.Writes[i3].Channel]; ok {
-						e.Writes[i3].Channel = t
+				switch v3 := e.Connection.Auth.Variant.(type) {
+				case CertificateAuth:
+					if t, ok := to[v3.Certificate]; ok {
+						v3.Certificate = t
 					}
+					e.Connection.Auth.Variant = v3
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Server,
+				t certificate.Key,
+			) error {
+				var target certificate.Certificate
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[certificate.Key, *certificate.Certificate]().
+						Where(gorp.MatchKeys[certificate.Key, *certificate.Certificate](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(certificate.FileCertificate); ok && v.Rack != e.Rack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"certificate %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						e.Rack,
+					)
 				}
 				return nil
 			},
 		}),
-		unresolvedReadChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
-			Name:     "unresolved.read.channel",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
+		connectionSecurityClientCertificate: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, certificate.Key]{
+			Name:     "connection.security.client_certificate",
+			Table:    "certificate",
+			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Server) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Unresolved {
-					switch v2 := v1.Variant.(type) {
-					case ReadUnresolved:
-						if targets == nil {
-							targets = make([]channel.Key, 0, len(e.Unresolved))
-						}
-						targets = append(targets, v2.Channel)
+			Targets: func(e *Server) []certificate.Key {
+				var targets []certificate.Key
+				switch v1 := e.Connection.Security.Variant.(type) {
+				case SignSecurity:
+					if v1.ClientCertificate != nil {
+						targets = append(targets, *v1.ClientCertificate)
+					}
+				case SignAndEncryptSecurity:
+					if v1.ClientCertificate != nil {
+						targets = append(targets, *v1.ClientCertificate)
 					}
 				}
 				return targets
 			},
-			Locate: func(e *Server, t channel.Key) []string {
-				for i7, v8 := range e.Unresolved {
-					switch v9 := v8.Variant.(type) {
-					case ReadUnresolved:
-						if v9.Channel == t {
-							return []string{"unresolved", strconv.Itoa(i7), "channel"}
-						}
+			Detach: func(e *Server, t certificate.Key) {
+				switch v2 := e.Connection.Security.Variant.(type) {
+				case SignSecurity:
+					if v2.ClientCertificate != nil && *v2.ClientCertificate == t {
+						v2.ClientCertificate = nil
 					}
+					e.Connection.Security.Variant = v2
+				case SignAndEncryptSecurity:
+					if v2.ClientCertificate != nil && *v2.ClientCertificate == t {
+						v2.ClientCertificate = nil
+					}
+					e.Connection.Security.Variant = v2
 				}
-				return nil
-			},
-			Detach: func(e *Server, t channel.Key) {
-				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v3 Unresolved) bool {
-					switch v4 := v3.Variant.(type) {
-					case ReadUnresolved:
-						if v4.Channel == t {
-							return true
-						}
-					}
-					return false
-				})
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *Server,
-				to map[channel.Key]channel.Key,
+				to map[certificate.Key]certificate.Key,
 			) error {
-				for i5 := range e.Unresolved {
-					switch v6 := e.Unresolved[i5].Variant.(type) {
-					case ReadUnresolved:
-						if t, ok := to[v6.Channel]; ok {
-							v6.Channel = t
+				switch v3 := e.Connection.Security.Variant.(type) {
+				case SignSecurity:
+					if v3.ClientCertificate != nil {
+						if t, ok := to[*v3.ClientCertificate]; ok {
+							*v3.ClientCertificate = t
 						}
-						e.Unresolved[i5].Variant = v6
 					}
+					e.Connection.Security.Variant = v3
+				case SignAndEncryptSecurity:
+					if v3.ClientCertificate != nil {
+						if t, ok := to[*v3.ClientCertificate]; ok {
+							*v3.ClientCertificate = t
+						}
+					}
+					e.Connection.Security.Variant = v3
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Server,
+				t certificate.Key,
+			) error {
+				var target certificate.Certificate
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[certificate.Key, *certificate.Certificate]().
+						Where(gorp.MatchKeys[certificate.Key, *certificate.Certificate](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(certificate.FileCertificate); ok && v.Rack != e.Rack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"certificate %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						e.Rack,
+					)
 				}
 				return nil
 			},
 		}),
-		unresolvedWriteChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, channel.Key]{
-			Name:     "unresolved.write.channel",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
+		connectionSecurityServerTrustCertificate: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Server, certificate.Key]{
+			Name:     "connection.security.server_trust.certificate",
+			Table:    "certificate",
+			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *Server) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Unresolved {
-					switch v2 := v1.Variant.(type) {
-					case WriteUnresolved:
-						if targets == nil {
-							targets = make([]channel.Key, 0, len(e.Unresolved))
-						}
-						targets = append(targets, v2.Channel)
+			Targets: func(e *Server) []certificate.Key {
+				var targets []certificate.Key
+				switch v1 := e.Connection.Security.Variant.(type) {
+				case SignSecurity:
+					switch v2 := v1.ServerTrust.Variant.(type) {
+					case PinnedTrust:
+						targets = append(targets, v2.Certificate)
+					}
+				case SignAndEncryptSecurity:
+					switch v3 := v1.ServerTrust.Variant.(type) {
+					case PinnedTrust:
+						targets = append(targets, v3.Certificate)
 					}
 				}
 				return targets
 			},
-			Locate: func(e *Server, t channel.Key) []string {
-				for i7, v8 := range e.Unresolved {
-					switch v9 := v8.Variant.(type) {
-					case WriteUnresolved:
-						if v9.Channel == t {
-							return []string{"unresolved", strconv.Itoa(i7), "channel"}
+			Detach: func(e *Server, t certificate.Key) {
+				switch v4 := e.Connection.Security.Variant.(type) {
+				case SignSecurity:
+					switch v5 := v4.ServerTrust.Variant.(type) {
+					case PinnedTrust:
+						if v5.Certificate == t {
+							v4.ServerTrust.Variant = FirstUseTrust{}
 						}
 					}
+					e.Connection.Security.Variant = v4
 				}
-				return nil
-			},
-			Detach: func(e *Server, t channel.Key) {
-				e.Unresolved = slices.DeleteFunc(e.Unresolved, func(v3 Unresolved) bool {
-					switch v4 := v3.Variant.(type) {
-					case WriteUnresolved:
-						if v4.Channel == t {
-							return true
+				switch v6 := e.Connection.Security.Variant.(type) {
+				case SignAndEncryptSecurity:
+					switch v7 := v6.ServerTrust.Variant.(type) {
+					case PinnedTrust:
+						if v7.Certificate == t {
+							v6.ServerTrust.Variant = FirstUseTrust{}
 						}
 					}
-					return false
-				})
+					e.Connection.Security.Variant = v6
+				}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *Server,
-				to map[channel.Key]channel.Key,
+				to map[certificate.Key]certificate.Key,
 			) error {
-				for i5 := range e.Unresolved {
-					switch v6 := e.Unresolved[i5].Variant.(type) {
-					case WriteUnresolved:
-						if t, ok := to[v6.Channel]; ok {
-							v6.Channel = t
+				switch v8 := e.Connection.Security.Variant.(type) {
+				case SignSecurity:
+					switch v9 := v8.ServerTrust.Variant.(type) {
+					case PinnedTrust:
+						if t, ok := to[v9.Certificate]; ok {
+							v9.Certificate = t
 						}
-						e.Unresolved[i5].Variant = v6
+						v8.ServerTrust.Variant = v9
 					}
+					e.Connection.Security.Variant = v8
+				case SignAndEncryptSecurity:
+					switch v10 := v8.ServerTrust.Variant.(type) {
+					case PinnedTrust:
+						if t, ok := to[v10.Certificate]; ok {
+							v10.Certificate = t
+						}
+						v8.ServerTrust.Variant = v10
+					}
+					e.Connection.Security.Variant = v8
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Server,
+				t certificate.Key,
+			) error {
+				var target certificate.Certificate
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[certificate.Key, *certificate.Certificate]().
+						Where(gorp.MatchKeys[certificate.Key, *certificate.Certificate](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(certificate.FileCertificate); ok && v.Rack != e.Rack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"certificate %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						e.Rack,
+					)
 				}
 				return nil
 			},
@@ -392,10 +493,10 @@ func (i indexes) references() []gorp.Reference[Key, *Server] {
 		i.rack,
 		i.group,
 		i.project,
-		i.readsChannel,
-		i.writesChannel,
-		i.unresolvedReadChannel,
-		i.unresolvedWriteChannel,
+		i.connectionAuthPassword,
+		i.connectionAuthCertificate,
+		i.connectionSecurityClientCertificate,
+		i.connectionSecurityServerTrustCertificate,
 	}
 }
 

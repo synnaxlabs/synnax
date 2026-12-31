@@ -18,13 +18,14 @@ import { Video } from "@/feature/video";
 const client = createTestClient();
 
 describe("Video.TABS restore", () => {
-  it("should restore a deleted video view into the given project", async () => {
+  it("should restore a deleted video view into its own project", async () => {
     const { restore } = Video.TABS[video.TYPE_RESOURCE_ID.type];
     assert(restore != null);
-    const from = await client.projects.create({ name: uniqueName("from") });
-    const to = await client.projects.create({ name: uniqueName("to") });
+    const { key: project } = await client.projects.create({
+      name: uniqueName("project"),
+    });
     const created = await client.videos.create({
-      project: from.key,
+      project,
       name: uniqueName("video"),
     });
     await client.videos.retrieve(created.key);
@@ -34,9 +35,9 @@ describe("Video.TABS restore", () => {
         true,
       ),
     );
-    await restore({ client, project: to.key, resource: video.resourceID(created.key) });
+    await restore({ client, resource: video.resourceID(created.key) });
     const restored = await createTestClient().videos.retrieve(created.key);
-    expect(restored.project).toEqual(to.key);
+    expect(restored.project).toEqual(project);
   });
 
   it("should number a restored video view whose name another one took", async () => {
@@ -50,7 +51,7 @@ describe("Video.TABS restore", () => {
       expect(query.Deleted.matches(client.videos.watch(key).getCached())).toBe(true),
     );
     await client.videos.create({ project, name: "taken" });
-    await restore({ client, project, resource: video.resourceID(key) });
+    await restore({ client, resource: video.resourceID(key) });
     const restored = await createTestClient().videos.retrieve(key);
     expect(restored.name).toEqual("taken (1)");
   });

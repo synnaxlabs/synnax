@@ -76,5 +76,5 @@ func (i Installation) RemoveUpdate(dir string) error {
 	if err := remove(dir, updateFile); err != nil {
 		return err
 	}
-	return errors.Skip(os.Remove(i.Waiting()), os.ErrNotExist)
+	return RemoveBinary(i.Waiting())
 }

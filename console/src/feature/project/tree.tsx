@@ -9,12 +9,15 @@
 
 import { resource, UnexpectedError } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Project as Base } from "@synnaxlabs/pluto";
+import { Project } from "@synnaxlabs/pluto";
 import { map } from "@synnaxlabs/x";
 
 import { Tree } from "@/platform/tree";
 
-const DROPPABLE_TYPES = new Set<resource.Type>([...Base.VISUALIZATION_TYPES, "group"]);
+const DROPPABLE_TYPES = new Set<resource.Type>([
+  ...Project.VISUALIZATION_TYPES,
+  "group",
+]);
 
 const children: Tree.Children = ({ client, id }) => [
   Tree.createSource(
@@ -22,9 +25,9 @@ const children: Tree.Children = ({ client, id }) => [
     { scope: "project", parents: [id] },
     Tree.toResource("group"),
   ),
-  ...Base.VISUALIZATION_TYPES.map((type) =>
+  ...Project.VISUALIZATION_TYPES.map((type) =>
     Tree.createSource(
-      Base.VISUALIZATIONS[type](client),
+      Project.VISUALIZATIONS[type](client),
       { projects: [id.key], grouped: false },
       Tree.toResource(type),
     ),
@@ -35,17 +38,17 @@ const children: Tree.Children = ({ client, id }) => [
 // dropped group along with it.
 const drop: Tree.Drop = async ({ client, destination, items }) => {
   const groups: resource.ID[] = [];
-  const byType = new Map<Base.VisualizationType, string[]>();
+  const byType = new Map<Project.VisualizationType, string[]>();
   items.forEach(({ id }) => {
     if (id.type === "group") groups.push(id);
-    else if (Base.isVisualizationType(id.type))
+    else if (Project.isVisualizationType(id.type))
       map.getOrInsert(byType, id.type, () => []).push(id.key);
     else throw new UnexpectedError(`a ${id.type} does not belong to a project`);
   });
   await client.batch.send([
     ...client.groups.moveRequests(groups, destination.id),
     ...[...byType].flatMap(([type, keys]) =>
-      Base.VISUALIZATIONS[type](client).setProjectRequest(keys, destination.id.key),
+      Project.VISUALIZATIONS[type](client).setProjectRequest(keys, destination.id.key),
     ),
   ]);
 };

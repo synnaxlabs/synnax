@@ -48,7 +48,10 @@ var (
 	provider    *testutil.Provider
 	apiSvc      *apiauth.Service
 	root        user.User
-	creds       = auth.Credentials{Username: "api-auth-suite-root", Password: "p"}
+	creds       = auth.Credentials{
+		Username: "api-auth-suite-root",
+		Password: "synnax-password",
+	}
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -65,9 +68,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		User:        services.User,
 		NewUserRole: services.RBAC.Builtin.ViewerKey,
 		Providers: []oidc.Provider{{
-			Name:     "idp",
-			Issuer:   provider.Issuer(),
-			ClientID: testutil.ClientID,
+			Name:                "idp",
+			Issuer:              provider.Issuer(),
+			ClientID:            testutil.ClientID,
+			UserCreationEnabled: true,
 		}},
 	}))
 	StartRun(oidcSvc.Run)

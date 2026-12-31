@@ -23,7 +23,7 @@ import { assert, describe, expect, it, vi } from "vitest";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
-import { block as cacheBlock } from "@/framer/cache/block";
+import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import {
   NotFoundError,
@@ -160,8 +160,8 @@ const settledData = async (
       const contiguous = series.every((s, i) => {
         const prev = series[i - 1];
         if (prev == null) return true;
-        if (cacheBlock.domainOf(prev.alignment) !== cacheBlock.domainOf(s.alignment))
-          return cacheBlock.offsetOf(s.alignment) === 0;
+        if (block.domainOf(prev.alignment) !== block.domainOf(s.alignment))
+          return block.offsetOf(s.alignment) === 0;
         return s.alignment === prev.alignment + BigInt(prev.length);
       });
       return (
@@ -194,8 +194,7 @@ const countedFeed = (core: SyntheticCore) => {
 const holesOf = (series: Series[]): number[] =>
   series.slice(1).flatMap((s, i) => {
     const prev = series[i];
-    if (cacheBlock.domainOf(prev.alignment) !== cacheBlock.domainOf(s.alignment))
-      return [];
+    if (block.domainOf(prev.alignment) !== block.domainOf(s.alignment)) return [];
     const missing = Number(s.alignment - prev.alignment) - prev.length;
     return missing === 0 ? [] : [missing];
   });
@@ -254,10 +253,11 @@ describe("Feed.subscribe", () => {
         .toMatchObject({
           variant: "error",
           message: "Failed to read channel data",
-          description: `You do not have permission to do that. access to channel ${denied} denied`,
+          description: `You do not have permission to do that. Access to channel ${denied} denied`,
         });
       await sleep.sleep(TimeSpan.milliseconds(200));
-      expect(reads).toBe(before);
+      // The refusal ends the stream, so the open block is read once more.
+      expect(reads).toBeLessThanOrEqual(before + 1);
       await settledData(core, a, allowed, span);
       b.close();
     });
@@ -351,7 +351,7 @@ describe("Feed.subscribe", () => {
       expect(sub.value(key).status).toMatchObject({
         variant: "error",
         message: "Failed to read channel data",
-        description: "read failed",
+        description: "Read failed",
       });
       const pairs = pairsOf(sub.value(index), sub.value(key));
       expect(pairs.length).toBeGreaterThan(0);
@@ -454,8 +454,8 @@ describe("Feed.subscribe", () => {
       // The view opens shortly before a block edge, and the commit point passes the
       // edge while the catch-up read waits.
       const edge = grid.tileRange({
-        level: cacheBlock.RAW_LEVEL,
-        tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
+        level: block.RAW_LEVEL,
+        tile: block.rawTile(START.add(TimeSpan.minutes(10))),
       }).end;
       const core = createCore({ now: edge.sub(TimeSpan.seconds(5)) });
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
@@ -594,8 +594,8 @@ describe("Feed.subscribe", () => {
     it("should hold the samples of a writer that lags the commit point", async () => {
       // The newest written sample trails a block edge that the commit point passed.
       const edge = grid.tileRange({
-        level: cacheBlock.RAW_LEVEL,
-        tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
+        level: block.RAW_LEVEL,
+        tile: block.rawTile(START.add(TimeSpan.minutes(10))),
       }).start;
       const lag = TimeSpan.seconds(3);
       const core = createCore({ now: edge.add(TimeSpan.milliseconds(1500)), lag });
@@ -621,7 +621,7 @@ describe("Feed.subscribe", () => {
       series.series.forEach((s, i) => {
         const first = new TimeStamp(s.at(0, true) as bigint);
         const last = new TimeStamp(s.at(-1, true) as bigint);
-        expect(cacheBlock.rawTile(last)).toBe(cacheBlock.rawTile(first));
+        expect(block.rawTile(last)).toBe(block.rawTile(first));
         const prev = series.series[i - 1];
         // A cut at a block edge keeps the Core's alignment of each sample.
         if (prev != null)
@@ -856,8 +856,8 @@ describe("Feed.subscribe", () => {
     it("should draw samples stamped after the feed's clock", async () => {
       const core = createCore();
       const edge = grid.tileRange({
-        level: cacheBlock.RAW_LEVEL,
-        tile: cacheBlock.rawTile(core.now()) + 1,
+        level: block.RAW_LEVEL,
+        tile: block.rawTile(core.now()) + 1,
       }).start;
       core.advance(
         new TimeSpan(
@@ -879,6 +879,46 @@ describe("Feed.subscribe", () => {
   });
 
   describe("static window that ends after now", () => {
+    /**
+     * Opens a plot of the last 10 s that ends 5 s from now. While the gate is held,
+     * each remote read waits for its release.
+     */
+    const openEndedPlot = () => {
+      const core = createCore();
+      let held = false;
+      const waiting: Array<() => void> = [];
+      const gate = {
+        hold: (): void => {
+          held = true;
+        },
+        release: (): void => {
+          held = false;
+          waiting.forEach((resolve) => resolve());
+        },
+      };
+      const feed = core.openFeed({
+        ...OPTIONS,
+        readRemote: async (tr, keys, reduction) => {
+          if (held) await new Promise<void>((resolve) => waiting.push(resolve));
+          return await core.readTimed(tr, keys, reduction);
+        },
+      });
+      const index = core.index.key;
+      const data = core.data[0].key;
+      const end = core.now().add(TimeSpan.seconds(5));
+      const sub = feed.subscribe({
+        keys: [index, data],
+        window: staticWindow(new TimeRange(core.now().sub(TimeSpan.seconds(10)), end)),
+        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
+      });
+      const last = end.valueOf() - PERIOD;
+      const lastValue = Math.sin(
+        Number((last - START.valueOf()) / PERIOD) / 1000 + data,
+      );
+      const drawnTo = (key: channel.Key): bigint => sub.value(key).end?.valueOf() ?? 0n;
+      return { core, feed, sub, index, data, end, last, lastValue, drawnTo, gate };
+    };
+
     it("should stream the window's edge without reads until its end commits", async () => {
       const core = createCore();
       await using feed = core.openFeed(OPTIONS);
@@ -913,29 +953,8 @@ describe("Feed.subscribe", () => {
     });
 
     it("should hold no sample past its end until the end's tiles land", async () => {
-      const core = createCore();
-      let held = false;
-      const waiting: Array<() => void> = [];
-      const feed = core.openFeed({
-        ...OPTIONS,
-        readRemote: async (tr, keys, reduction) => {
-          if (held) await new Promise<void>((resolve) => waiting.push(resolve));
-          return await core.readTimed(tr, keys, reduction);
-        },
-      });
-      const index = core.index.key;
-      const data = core.data[0].key;
-      const end = core.now().add(TimeSpan.seconds(5));
-      const sub = feed.subscribe({
-        keys: [index, data],
-        window: staticWindow(new TimeRange(core.now().sub(TimeSpan.seconds(10)), end)),
-        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
-      });
-      const last = end.valueOf() - PERIOD;
-      const lastValue = Math.sin(
-        Number((last - START.valueOf()) / PERIOD) / 1000 + data,
-      );
-      const drawnTo = (key: channel.Key): bigint => sub.value(key).end?.valueOf() ?? 0n;
+      const { core, feed, sub, index, data, end, last, lastValue, drawnTo, gate } =
+        openEndedPlot();
       const expectCut = (): void => {
         expect(timesOf(sub.value(index)).at(-1)).toBe(last);
         const values = Array.from(sub.value(data).series, Number);
@@ -945,7 +964,7 @@ describe("Feed.subscribe", () => {
       try {
         await expect.poll(() => sub.value(index).status.variant, POLL).toBe("success");
         await expect.poll(() => sub.value(data).status.variant, POLL).toBe("success");
-        held = true;
+        gate.hold();
         // The stream grows the buffer in place from a value that holds no sample past
         // the end.
         core.advance(TimeSpan.milliseconds(4900));
@@ -961,44 +980,22 @@ describe("Feed.subscribe", () => {
           .toBe(false);
         expectCut();
       } finally {
-        held = false;
-        waiting.forEach((resolve) => resolve());
+        gate.release();
         sub.close();
         await feed.close();
       }
     });
 
     it("should hold no sample past its end in a join's held samples", async () => {
-      const core = createCore();
-      let held = false;
-      const waiting: Array<() => void> = [];
-      const feed = core.openFeed({
-        ...OPTIONS,
-        readRemote: async (tr, keys, reduction) => {
-          if (held) await new Promise<void>((resolve) => waiting.push(resolve));
-          return await core.readTimed(tr, keys, reduction);
-        },
-      });
-      const index = core.index.key;
-      const data = core.data[0].key;
-      const end = core.now().add(TimeSpan.seconds(5));
-      const sub = feed.subscribe({
-        keys: [index, data],
-        window: staticWindow(new TimeRange(core.now().sub(TimeSpan.seconds(10)), end)),
-        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
-      });
-      const last = end.valueOf() - PERIOD;
-      const lastValue = Math.sin(
-        Number((last - START.valueOf()) / PERIOD) / 1000 + data,
-      );
-      const drawnTo = (key: channel.Key): bigint => sub.value(key).end?.valueOf() ?? 0n;
+      const { core, feed, sub, index, data, end, last, lastValue, drawnTo, gate } =
+        openEndedPlot();
       try {
         await expect.poll(() => sub.value(index).status.variant, POLL).toBe("success");
         await expect.poll(() => sub.value(data).status.variant, POLL).toBe("success");
         core.advance(TimeSpan.milliseconds(100));
         await expect.poll(() => drawnTo(index), POLL).toBe(newestOf(core) + 1n);
         await expect.poll(() => drawnTo(data), POLL).toBe(newestOf(core) + 1n);
-        held = true;
+        gate.hold();
         // The missed marker of a dropped span sends the join back to wait for a
         // catch-up read, which hangs, so the join holds the samples streamed after it.
         core.advance(TimeSpan.seconds(1), false);
@@ -1012,8 +1009,7 @@ describe("Feed.subscribe", () => {
         expect(values.length).toBe(timesOf(sub.value(index)).length);
         expect(values.at(-1)).toBeCloseTo(lastValue, 5);
       } finally {
-        held = false;
-        waiting.forEach((resolve) => resolve());
+        gate.release();
         sub.close();
         await feed.close();
       }
@@ -1179,7 +1175,7 @@ describe("Feed.subscribe", () => {
         .poll(() => raw.slice(reads).some((tr) => tr.end.after(core.now())), POLL)
         .toBe(true);
       await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-      const edge = core.now().sub(grid.tileSpan(cacheBlock.RAW_LEVEL).mult(2));
+      const edge = core.now().sub(grid.tileSpan(block.RAW_LEVEL).mult(2));
       raw
         .slice(reads)
         .forEach((tr) =>
@@ -1982,7 +1978,7 @@ describe("Feed.subscribe", () => {
         .toMatchObject({
           variant: "error",
           message: "Failed to read channel data",
-          description: "channel 99 not found",
+          description: "Channel 99 not found",
         });
       await sleep.sleep(TimeSpan.milliseconds(50));
       expect(sub.value(99).series.length).toBe(0);
@@ -2056,8 +2052,8 @@ describe("Feed.subscribe", () => {
 
     it("should read a block again when a change names it just after the stream left it", async () => {
       const { end } = grid.tileRange({
-        level: cacheBlock.RAW_LEVEL,
-        tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
+        level: block.RAW_LEVEL,
+        tile: block.rawTile(START.add(TimeSpan.minutes(10))),
       });
       const core = createCore({ now: end.sub(TimeSpan.milliseconds(500)) });
       await using feed = core.openFeed(OPTIONS);
@@ -2219,8 +2215,8 @@ describe("Feed.subscribe", () => {
       const span = TimeSpan.minutes(2);
       const changed = new TimeRange(
         grid.tileRange({
-          level: cacheBlock.RAW_LEVEL,
-          tile: cacheBlock.rawTile(core.now().sub(span)),
+          level: block.RAW_LEVEL,
+          tile: block.rawTile(core.now().sub(span)),
         }).start,
         core.now(),
       );

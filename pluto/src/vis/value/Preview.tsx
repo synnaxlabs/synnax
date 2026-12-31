@@ -12,6 +12,7 @@ import "@/vis/value/Preview.css";
 import type { channel } from "@synnaxlabs/client";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, location, TimeSpan, xy } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
@@ -107,7 +108,7 @@ const Live = ({ gutter }: LiveProps): ReactElement => (
 interface StoppedProps extends PreviewProps, LiveProps {}
 
 const Stopped = ({ channel, gutter }: StoppedProps): ReactElement | null => {
-  const last = LatestSample.use({ channel });
+  const last = LatestSample.use({ channel })?.time;
   // The age counts on the local clock, so the stamp moves by the measured skew.
   const { clockSkew } = Synnax.useConnectionStatus().details;
   if (last == null) return null;
@@ -134,13 +135,13 @@ interface ContentProps extends PreviewProps {
 }
 
 const Content = ({ channel, box: b }: ContentProps): ReactElement | null => {
-  const theme = Theming.use();
+  const t = Theming.use();
   const { missing, received, stale, gutter } = use({
     aetherKey: "value",
     box: b,
     telem: telem.streamChannelValue({ channel }),
-    level: "h3",
-    stalenessColor: theme.colors.warning.m1,
+    look: { size: theme.fontSize(t, "h3"), weight: 400 },
+    stalenessColor: t.colors.warning.m1,
     location: location.TOP_LEFT,
     side: SIDE,
     sparkline: {

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { type dimensions, patch, unique, uuid, xy } from "@synnaxlabs/x";
+import { type dimensions, map, patch, unique, uuid, xy } from "@synnaxlabs/x";
 
 import { Node } from "@/schematic/node";
 import type { Diagram } from "@/vis/diagram";
@@ -35,11 +35,8 @@ export const buildParentOf = (
 /** childrenOf maps the key of each group to the keys of the nodes it holds. */
 export const childrenOf = (parentOf: Map<string, string>): Map<string, string[]> => {
   const children = new Map<string, string[]>();
-  for (const [key, parent] of parentOf) {
-    const list = children.get(parent);
-    if (list == null) children.set(parent, [key]);
-    else list.push(key);
-  }
+  for (const [key, parent] of parentOf)
+    map.getOrInsert(children, parent, () => []).push(key);
   return children;
 };
 
@@ -733,12 +730,12 @@ export const settleActions = ({
   centerOf,
 }: SettleParams): schematic.Action[] => {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
-  const travelled = new Set(moved);
+  const traveled = new Set(moved);
   return unique.unique(moved).flatMap((key) => {
     const node = byKey.get(key);
     if (node == null) return [];
     const parent = node.parent ?? null;
-    if (parent != null && travelled.has(parent)) return [];
+    if (parent != null && traveled.has(parent)) return [];
     if (parent != null && !isContainer(byKey.get(parent)?.config)) return [];
     const center = centerOf(key);
     if (center == null) return [];

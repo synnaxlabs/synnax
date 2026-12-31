@@ -20,10 +20,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -37,6 +37,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
+	// Retention is the service of the retention rules, which go with their folders.
+	//
+	// [REQUIRED]
+	Retention *retention.Service
 	// RecordOf returns the record that the holder of a reference stands for, as
 	// impact.ServiceConfig.RecordOf does.
 	//
@@ -59,6 +63,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Group = override.Nil(c.Group, other.Group)
+	c.Retention = override.Nil(c.Retention, other.Retention)
 	c.RecordOf = override.Nil(c.RecordOf, other.RecordOf)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.TextHolders = override.Nil(c.TextHolders, other.TextHolders)
@@ -70,6 +75,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("channel", c.Channel)
 	v.NotNil("group", c.Group)
+	v.NotNil("retention", c.Retention)
 	v.NotNil("record_of", c.RecordOf)
 	v.NotNil("db", c.DB)
 	v.NotNil("text_holders", c.TextHolders)
@@ -91,6 +97,7 @@ const (
 	renameChange      = "rename_channel"
 	renameGroupChange = "rename_group"
 	moveGroupsChange  = "move_groups"
+	moveToTierChange  = "move_to_tier"
 )
 
 // OpenService opens a Service with the provided configurations. It indexes the text of
@@ -110,8 +117,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 
 // PlanDelete returns the plan of the delete of the channel folders groups, as seen by
 // snap, and the token that ApplyDelete checks. Each tombstone in the folders is an
-// entry with the effect delete and its path, and offers no choice. A group that is not
-// a channel folder fails with a validation error.
+// entry with the effect delete and its path, and offers no choice. The retention rule
+// of each folder is an entry with the effect delete. A group that is not a channel
+// folder fails with a validation error.
 func (s *Service) PlanDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -238,7 +246,35 @@ func (s *Service) planDelete(
 	if err != nil {
 		return impact.Plan{}, err
 	}
+	rules, err := s.retentionRules(ctx, snap, ids)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	entries = append(entries, rules...)
+	slices.SortFunc(entries, impact.CompareEntries)
 	return impact.Plan{Records: ids, Entries: entries}, nil
+}
+
+// retentionRules returns an entry with the effect delete for the retention rule of each
+// folder of folders that has one.
+func (s *Service) retentionRules(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	folders []resource.ID,
+) ([]impact.Entry, error) {
+	var rules []retention.Rule
+	if err := s.cfg.Retention.NewRetrieve().
+		Where(retention.MatchTargets(folders...)).
+		Entries(&rules).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return lo.Map(rules, func(r retention.Rule, _ int) impact.Entry {
+		return impact.Entry{
+			Record: retention.ResourceID(r.Key),
+			Effect: impact.EffectDelete,
+		}
+	}), nil
 }
 
 // channelFolders returns the folders groups and their IDs, as snap sees them. A group
@@ -260,7 +296,7 @@ func (s *Service) channelFolders(
 		if f.Scope != resource.TypeChannel {
 			return nil, nil, errors.Wrapf(
 				validate.ErrValidation,
-				"%s is not a channel folder",
+				"group %s is not a channel folder",
 				f.ResourceID(),
 			)
 		}
@@ -280,7 +316,7 @@ func (s *Service) entries(
 	if len(tombstones) == 0 {
 		return nil, nil
 	}
-	paths, err := s.paths(ctx, snap, tombstones)
+	paths, err := tombstonePaths(ctx, snap, tombstones)
 	if err != nil {
 		return nil, err
 	}
@@ -299,32 +335,19 @@ func (s *Service) entries(
 	return entries, nil
 }
 
-// paths returns the path of each tombstone of tombstones. A path stops where
+// tombstonePaths returns the path of each tombstone of tombstones. A path stops where
 // group.Paths stops.
-func (s *Service) paths(
+func tombstonePaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	tombstones []channel.Tombstone,
 ) ([]channel.Path, error) {
-	keys := make(set.Set[group.Key])
-	for _, t := range tombstones {
-		if t.Group != nil {
-			keys.Add(*t.Group)
-		}
-	}
-	folders, err := group.Paths(ctx, snap, keys.Slice()...)
-	if err != nil {
-		return nil, err
-	}
-	held := make([]channel.Path, len(tombstones))
-	for i, t := range tombstones {
-		held[i] = channel.Path{Project: lo.FromPtr(t.Project), Name: t.Name}
-		if t.Group != nil {
-			held[i].Folders = folders[*t.Group]
-			held[i].Project = held[i].Folders.Project()
-		}
-	}
-	return held, nil
+	return channel.Paths(ctx, snap, lo.Map(
+		tombstones,
+		func(t channel.Tombstone, _ int) channel.Channel {
+			return channel.Channel{Name: t.Name, Group: t.Group, Project: t.Project}
+		},
+	))
 }
 
 // token returns impact.Token of p, the plan of a change of kind, with values and the

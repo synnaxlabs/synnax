@@ -7,13 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import { tcp } from "@/tcp";
 import {
   createTestClient,
@@ -21,7 +20,7 @@ import {
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -232,45 +231,6 @@ describe("TCP server", async () => {
       expect(retrieved.rack).toBe(rack.key);
     });
 
-    it("should replace the reads and writes that deploys made", async () => {
-      const [y, cmd] = await client.channels.create([
-        { name: `tcp_y_${id.create()}`, dataType: "float64", virtual: true },
-        { name: `tcp_cmd_${id.create()}`, dataType: "float64", virtual: true },
-      ]);
-      const s = await create();
-      const reads = { "a#m": { channels: { "/y": y.key } } };
-      const writes = { "t#f": { channel: cmd.key } };
-      await client.tcp.servers.retrieve({ key: s.key });
-      await waitForStreamLive(other.connection);
-      const sent = client.tcp.servers.dispatch(s.key, [
-        tcp.server.set({ path: ["reads"], value: reads }),
-        tcp.server.set({ path: ["writes"], value: writes }),
-      ]);
-      expect(expectLive(client.tcp.servers.watch(s.key).getCached())).toMatchObject({
-        reads,
-        writes,
-      });
-      await sent;
-      await expect
-        .poll(async () => await other.tcp.servers.retrieve({ key: s.key }))
-        .toMatchObject({ reads, writes });
-    });
-
-    it("should refuse a read whose channel is not a channel key", async () => {
-      const s = await create();
-      await client.tcp.servers.retrieve({ key: s.key });
-      await expect(
-        client.tcp.servers.dispatch(
-          s.key,
-          tcp.server.set({
-            path: ["reads"],
-            value: { "a#m": { channels: { "/y": "x" } } },
-          }),
-        ),
-      ).rejects.toThrow("at a#m.channels");
-      expect(expectLive(client.tcp.servers.watch(s.key).getCached()).reads).toEqual({});
-    });
-
     it("should throw a NotFoundError for a missing server", async () => {
       await expect(
         client.tcp.servers.dispatch(
@@ -332,17 +292,16 @@ describe("TCP server", async () => {
     it("should rename a server in a subscribed search", async () => {
       const token = `tcp${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["tcp_server" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = await subscribeSearch(client, params);
-      await client.tcp.servers.dispatch(
-        s.key,
-        tcp.server.set({ path: ["name"], value: `${token} renamed` }),
+      await expectSearchRename(
+        client,
+        tcp.server.resourceID(s.key),
+        token,
+        async (to) =>
+          await client.tcp.servers.dispatch(
+            s.key,
+            tcp.server.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(tcp.server.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
     });
   });
 

@@ -6,11 +6,11 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Video } from "@/components/media/Media";
-import { Note } from "@/components/note";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Driver } from "@/components/driver";
-import Step from "@/components/text/Step.astro";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import Step from "@synnaxlabs/site-common/text/Step.astro";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Each Core includes the [Driver](/reference/hardware), which connects the devices on the
@@ -156,9 +156,10 @@ shows it only once. Set `SYNNAX_DRIVER_HOST`, `SYNNAX_DRIVER_PORT`,
 [environment file](/reference/enterprise/driver/configuration#environment-file), and do
 not run `login`. On Windows, run `login`.
 
-You need the username and password of a user who can create Drivers. Run `login` with
-admin rights, so that the service reads the login: with `sudo` on Linux and macOS, in an
-administrator terminal on Windows, and as `admin` with no `sudo` on NI Linux Real-Time:
+You need the username and password of a user who can create and update Drivers. Run
+`login` with admin rights, so that the service reads the login: with `sudo` on Linux and
+macOS, in an administrator terminal on Windows, and as `admin` with no `sudo` on NI
+Linux Real-Time:
 
 ```bash
 sudo synnax-driver login
@@ -183,10 +184,10 @@ the password, and the Driver logs in with the key. When the output shows
 `enrolled rack <name> (<key>) and saved its API key`, the Driver is logged in.
 
 An upgraded Driver that saved a username and password does this at its first start, and
-keeps its registration. If that user cannot create Drivers, the Driver logs the warning
-`Failed to enroll Driver`, and keeps logging in with the password. To fix it, run
-`login` as a user that can create Drivers. On Linux, macOS, and NI Linux Real-Time, you
-can instead create an API key for the Driver in the Console:
+keeps its registration. If that user cannot create and update Drivers, the Driver logs
+the warning `Failed to enroll Driver`, and keeps logging in with the password. To fix
+it, run `login` as a user that can create and update Drivers. On Linux, macOS, and NI
+Linux Real-Time, you can instead create an API key for the Driver in the Console:
 
 1. In the devices toolbar, right-click the Driver and select **Manage sign-in**.
 2. Click **Create key**, enter a key name, then click **Create**.

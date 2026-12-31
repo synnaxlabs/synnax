@@ -20,6 +20,7 @@ import { createControl, SELF } from "@/telem/control/parts/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
+import { Mode } from "@/vis/diagram/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { value } from "@/vis/value/aether";
@@ -30,6 +31,7 @@ const COMMAND: channel.Key = 7;
 const renderCommand = async (
   variant: Node.Variant,
   config: Record<string, unknown> = {},
+  editable: boolean = true,
 ) => {
   const { Node: Symbol } = Node.resolveSpec(variant);
   const { factory, sinks } = TelemTest.createChannels();
@@ -47,7 +49,9 @@ const renderCommand = async (
   });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Synnax>
-      <TestProvider>{children}</TestProvider>
+      <TestProvider>
+        <Mode editable={editable}>{children}</Mode>
+      </TestProvider>
     </Synnax>
   );
   const result = renderNode(
@@ -66,7 +70,7 @@ const renderCommand = async (
     />,
   );
   await act(async () => {});
-  const sent = (): number[] => sinks.get(COMMAND)?.values ?? [];
+  const sent = (key: channel.Key = COMMAND): number[] => sinks.get(key)?.values ?? [];
   return { ...result, control, sent };
 };
 
@@ -147,6 +151,27 @@ describe("Node control", () => {
     before.forEach((b) =>
       expect(box.areaIsZero(box.intersection(b, box.construct(shown)))).toBe(true),
     );
+  });
+
+  describe.each<[Node.Variant, string]>([
+    ["button", "N1"],
+    ["setpoint", "Set"],
+  ])("%s with no channel", (variant, text) => {
+    const UNSET = { commandChannel: 0 };
+    const isDisabled = (el: Element): boolean =>
+      el.closest(":disabled, [aria-disabled='true'], .lyra--disabled") != null;
+
+    it("should take no press", async () => {
+      const { getByText, sent } = await renderCommand(variant, UNSET, false);
+      expect(isDisabled(getByText(text))).toBe(true);
+      await fire("click", getByText(text));
+      expect(sent(0)).toEqual([]);
+    });
+
+    it("should keep its look while a person edits", async () => {
+      const { getByText } = await renderCommand(variant, UNSET, true);
+      expect(isDisabled(getByText(text))).toBe(false);
+    });
   });
 
   describe("momentary button", () => {

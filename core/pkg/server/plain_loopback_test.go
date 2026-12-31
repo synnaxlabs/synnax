@@ -28,10 +28,8 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	fhttp "github.com/synnaxlabs/freighter/http"
-	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/auto"
-	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
@@ -161,15 +159,8 @@ var _ = Describe("PlainLoopback", func() {
 	) []string {
 		GinkgoHelper()
 		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-			FS:       fs,
-			Insecure: new(false),
-		}))
-		ca := MustSucceed(cert.NewFactory(cert.FactoryConfig{
-			FS:      fs,
-			KeySize: testutil.SmallKeySize,
-		}))
+		prov := secureProvider(fs)
+		ca := newCA(fs)
 		src := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "localhost"}))
 		loader := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		anchors = certPool(MustSucceed(loader.TrustAnchorsPEM()))
@@ -190,7 +181,7 @@ var _ = Describe("PlainLoopback", func() {
 			secure <- ctx.Sec.TLS.Used
 			return next(ctx)
 		}))
-		srv := MustOpen(server.Serve(server.Config{
+		srv := run(server.Config{
 			Listeners: listeners,
 			Security:  server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -203,7 +194,7 @@ var _ = Describe("PlainLoopback", func() {
 				server.NewHTTPRedirectBranch(),
 			},
 			Listen: listen,
-		}))
+		})
 		ports := make([]string, len(listeners))
 		for i, a := range srv.Addresses() {
 			ports[i] = port(a)
@@ -395,7 +386,7 @@ var _ = Describe("PlainLoopback", func() {
 	Describe("The gRPC branch of a Core that uses TLS", func() {
 		// serveBranch hands the branch the connections of a multiplexer that has no
 		// TLS, and returns its address.
-		serveBranch := func(plainLoopback bool) string {
+		serveBranch := func(ctx context.Context, plainLoopback bool) string {
 			GinkgoHelper()
 			branch := &server.GRPCBranch{Transports: []fgrpc.BindableTransport{
 				peerTransport{secure: secure},
@@ -409,10 +400,10 @@ var _ = Describe("PlainLoopback", func() {
 			mux := cmux.New(lis)
 			bc.Lis = mux.Match(cmux.Any())
 			served, muxed := make(chan error, 1), make(chan error, 1)
-			go func() { served <- branch.Serve(bc) }()
+			go func() { served <- branch.Serve(ctx, bc) }()
 			go func() { muxed <- mux.Serve() }()
-			DeferCleanup(func() {
-				branch.Stop()
+			DeferCleanup(func(ctx SpecContext) {
+				branch.Stop(ctx)
 				Expect(errors.Skip(lis.Close(), net.ErrClosed)).To(Succeed())
 				Eventually(served).Should(Receive(BeNil()))
 				Eventually(muxed).Should(Receive(MatchError(net.ErrClosed)))
@@ -422,7 +413,7 @@ var _ = Describe("PlainLoopback", func() {
 		It("Should refuse a connection without TLS from any other source", func(
 			ctx SpecContext,
 		) {
-			target := serveBranch(false)
+			target := serveBranch(ctx, false)
 			Expect(check(ctx, target, insecure.NewCredentials())).Error().
 				To(MatchError(unavailable, "is unavailable"))
 			Expect(secure).ToNot(Receive())
@@ -430,7 +421,7 @@ var _ = Describe("PlainLoopback", func() {
 		It("Should accept one that the Core takes from a loopback address", func(
 			ctx SpecContext,
 		) {
-			expectGRPC(ctx, serveBranch(true), false)
+			expectGRPC(ctx, serveBranch(ctx, true), false)
 		})
 	})
 

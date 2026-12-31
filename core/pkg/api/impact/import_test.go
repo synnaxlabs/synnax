@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -33,9 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -102,38 +99,27 @@ var _ = Describe("Imports", Ordered, func() {
 		layer    *service.Layer
 		db       *gorp.DB
 		proj     project.Project
+		r        = &records{}
 		handlers []freighter.UnaryHandler[apiimpact.ImportFile, apiimpact.Response]
 		plan     func(freighter.Context, upload) (impact.Plan, error)
 		apply    func(freighter.Context, upload) (impact.Plan, error)
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		handlers = []freighter.UnaryHandler[apiimpact.ImportFile, apiimpact.Response]{
 			svc.ImportPlanHandler(binder),
 			svc.ImportApplyHandler(binder),
 		}
 		plan, apply = uploadOf(handlers[0]), uploadOf(handlers[1])
-		proj = project.Project{Name: "Stand"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		proj = createProject(ctx, db, layer, "Stand")
+		*r = records{db: db, layer: layer, proj: proj.Key}
 	})
 
 	createChannel := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
+		return r.createChannel(ctx, UniqueChannelName(), nil)
 	}
 	deleteChannel := func(ctx SpecContext, k channel.Key) {
 		GinkgoHelper()

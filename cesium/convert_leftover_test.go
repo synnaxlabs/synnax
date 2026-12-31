@@ -458,7 +458,8 @@ var _ = Describe("Leftovers of the old layout", func() {
 			}
 			return done(image)
 		}
-		crashFS, stopCrashes := takeCrashes(disk, check)
+		crashFS, startCrashes, stopCrashes := takeCrashes(disk, check)
+		startCrashes()
 		db, closeDB := openConverted(ctx, crashFS, cesium.WithIdentity(id))
 		Expect(afterOrphans(ctx, db)).To(Succeed())
 		images, failures := stopCrashes()

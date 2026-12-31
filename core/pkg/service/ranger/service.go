@@ -75,7 +75,6 @@ type Service struct {
 	table   *gorp.Table[Key, *Range]
 	indexes indexes
 	state   *actions.State[Key, Action]
-	cfg     ServiceConfig
 }
 
 // OpenService opens a new ranger.Service with the provided configuration. If error is
@@ -87,36 +86,27 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		cfg:     cfg,
 		indexes: newIndexes(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Range]{
-		DB:         cfg.DB,
-		Name:       tableName,
-		Indexes:    s.indexes.all(),
-		References: s.indexes.references(),
+		DB:              cfg.DB,
+		Name:            tableName,
+		Indexes:         s.indexes.all(),
+		References:      s.indexes.references(),
+		OnRewrite:       s.announceRewrite,
+		Instrumentation: cfg.Instrumentation,
+		// A range is not part of the configuration, so it can use the color of any
+		// project and record the commit of each one.
+		LinksAnyOwner: true,
 		Migrations: versions.NewMigrations(versions.MigrationsConfig{
 			Group:           cfg.Group,
 			Instrumentation: cfg.Instrumentation,
 		}),
 		// Range keys are random, so no later range takes the key of a deleted one.
 		Issued: func(k Key) bool { return k != uuid.Nil() },
-		// A label or named color delete, or a retarget, rewrites the range outside any
-		// range write, so the service sends it as a create. Clients keep their own
-		// labels on a create, so the labels follow as a set.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, r *Range) error {
-			s.state.Dispatcher().Attach(
-				tx,
-				r.Key,
-				NewCreateAction(CreatePayload{Range: *r}),
-				labelsAction(r.Labels),
-			)
-			return nil
-		},
-		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
 	}
@@ -128,6 +118,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		signals.TableConfig[Key, *Range]{
 			Changes:  s.table.Changes,
 			Resource: ResourceID,
+			MarshalSet: func(r *Range) ([]byte, error) {
+				a := announced(*r)
+				return signals.MarshalJSON[Key, *Range](&a)
+			},
 		},
 	); !ok(err, nil) {
 		return nil, err
@@ -140,6 +134,33 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// announceRewrite sends r, which a label or named color delete, or a retarget, rewrote
+// outside any range write, as a create. Clients keep their own labels and configuration
+// on a create, so the labels follow as a set. A client that did not hold the range now
+// holds it with no configuration, so the last action makes it read the range again.
+func (s *Service) announceRewrite(_ context.Context, tx gorp.Tx, r *Range) error {
+	acts := []Action{
+		NewCreateAction(CreatePayload{Range: announced(*r)}),
+		labelsAction(r.Labels),
+	}
+	if r.Configuration != nil {
+		acts = append(
+			acts,
+			NewConfigurationAttachedAction(ConfigurationAttachedPayload{}),
+		)
+	}
+	s.state.Dispatcher().Attach(tx, r.Key, acts...)
+	return nil
+}
+
+// announced returns r without its configuration. A broadcast reaches each subject that
+// can retrieve the range, but the configuration names the folders of projects that a
+// subject may not see. A client gets the configuration from a read.
+func announced(r Range) Range {
+	r.Configuration = nil
+	return r
 }
 
 // OnAction calls handler with each action batch that a transaction attaches, after the

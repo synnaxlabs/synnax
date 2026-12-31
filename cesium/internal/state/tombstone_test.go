@@ -409,6 +409,57 @@ var _ = Describe("Tombstone", func() {
 				}, "left"),
 		)
 
+		It("Should apply Tombstones in ReplayEach, as Replay does, when the state "+
+			"refuses the first of them alone", func() {
+			// The stamps of the samples are 10, 20, 70, 80, 30, and 60. Without the
+			// sample at 30, the piece from 10 to 80 reaches the one at 60. The second
+			// Tombstone cuts that piece at 20.
+			entry := []log.Record{
+				&log.Tombstone{
+					Key: 6, Start: 25, End: 35, Left: cutOf(4, 80), Right: cutOf(5, 60),
+				},
+				&log.Tombstone{
+					Key: 6, Start: 15, End: 25, Left: cutOf(1, 10), Right: cutOf(2, 70),
+				},
+			}
+			open := func() *state.State {
+				GinkgoHelper()
+				snap := fallen(func(s *state.Segment) {
+					s.Pointers = state.NewPointers(pointer(1, 0, 10, 60, 0, 24, 6))
+				})
+				clock := segments(snap.Channels[0])
+				clock[0].Pointers = state.NewPointers(pointer(1, 0, 10, 60, 0, 48, 6))
+				snap.Channels[0] = state.NewChannel(5, clock...)
+				return MustSucceed(state.Open(oldConfig(&appended{}), snap))
+			}
+			each, whole := open(), open()
+			Expect(each.ReplayEach(10, entry)).To(BeEmpty())
+			Expect(whole.Replay(10, entry)).To(Succeed())
+			got := segments(each.EndReplay().Channels[1])
+			Expect(got).To(Equal(segments(whole.EndReplay().Channels[1])))
+			Expect(pointerList(got[0].Pointers)).To(HaveLen(3))
+			Expect(open().ReplayEach(10, entry[:1])).To(HaveLen(1))
+			next := &log.Tombstone{Key: 99, Start: 15, End: 25}
+			group := []log.Record{entry[0], entry[1], next}
+			skipped := MustSucceed(open().ReplayEach(10, group))
+			Expect(skipped).To(HaveLen(1))
+			Expect(skipped[0].Record).To(BeIdenticalTo(next))
+		})
+
+		It("Should return each Tombstone of a group that the state refuses", func() {
+			entry := []log.Record{
+				&log.Tombstone{Key: 99, Start: 25, End: 35},
+				&log.Tombstone{Key: 99, Start: 15, End: 25},
+			}
+			s := MustSucceed(state.Open(oldConfig(&appended{}), fallen()))
+			skipped := MustSucceed(s.ReplayEach(converted().Sequence+1, entry))
+			Expect(skipped).To(HaveLen(2))
+			for i, sk := range skipped {
+				Expect(sk.Record).To(BeIdenticalTo(entry[i]))
+				Expect(sk.Reason).To(MatchError(state.ErrRefused))
+			}
+		})
+
 		Describe("Beside a pointer of another segment in the time of a raise", func() {
 			// beside is fallen() with segment 4 of key 6, which holds the stamp 40.
 			// raise takes out only the sample at 30, and its left cut raises the first
@@ -751,19 +802,39 @@ var _ = Describe("Tombstone", func() {
 		Expect(a.takeDead(s)).To(BeEmpty())
 	})
 
-	DescribeTable("Should bury an open segment that a Tombstone empties once it is "+
-		"sealed, in replay as at runtime",
-		func(seal log.Record) {
-			Expect(s.Replay(10, []log.Record{
-				&log.Tombstone{Key: 6, Start: 0, End: 100},
-				seal,
-			})).To(Succeed())
+	// Each of these empties, or seals, the open segment of its key in sample().
+	var (
+		emptyThree = &log.Tombstone{Key: 6, Start: 0, End: 100}
+		emptyFour  = &log.Tombstone{Key: 5, Start: 35, End: 60}
+		sealFour   = &log.Seal{Segment: 4, Length: 16, TailCRC: 2}
+	)
+
+	DescribeTable(
+		"Should bury a segment that a Tombstone empties and a record seals, in "+
+			"replay as at runtime",
+		func(segment uint64, key uint32, left []uint64, records ...log.Record) {
+			Expect(s.Replay(10, records)).To(Succeed())
 			run(s)
-			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(3, 6, 10)))
-			Expect(s.Channel(6)).To(emptyChannel())
+			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(segment, key, 10)))
+			ch := s.Channel(key)
+			Expect(ch).ToNot(BeNil())
+			kept := segments(ch)
+			ids := make([]uint64, len(kept))
+			for i, seg := range kept {
+				ids[i] = seg.ID
+			}
+			Expect(ids).To(Equal(left))
 		},
-		Entry("by its Seal", &log.Seal{Segment: 3, Length: 12, TailCRC: 3}),
-		Entry("by a Restart", &log.Restart{}),
+		Entry("a Tombstone, then the Seal", uint64(3), uint32(6), []uint64{},
+			emptyThree, sealThree),
+		Entry("a Tombstone, then a Restart", uint64(3), uint32(6), []uint64{},
+			emptyThree, &log.Restart{}),
+		Entry("the Seal, then a Tombstone", uint64(3), uint32(6), []uint64{},
+			sealThree, emptyThree),
+		Entry("a Tombstone, then the Seal, of a key that keeps a segment",
+			uint64(4), uint32(5), []uint64{2}, emptyFour, sealFour),
+		Entry("the Seal, then a Tombstone, of a key that keeps a segment",
+			uint64(4), uint32(5), []uint64{2}, sealFour, emptyFour),
 	)
 
 	It("Should seal an open segment that a durable Tombstone empties, and report the "+
@@ -781,15 +852,6 @@ var _ = Describe("Tombstone", func() {
 		Eventually(a.seals).Should(Equal([]log.Seal{seal}))
 		Expect(s.Durable(11, []log.Record{&seal})).To(Succeed())
 		Eventually(dead).Should(Receive(HaveExactElements(deadSegment(3, 6, 11))))
-	})
-
-	It("Should bury a segment that a Tombstone empties after a replayed Seal", func() {
-		Expect(s.Replay(10, []log.Record{
-			&log.Seal{Segment: 3, Length: 12, TailCRC: 3},
-			&log.Tombstone{Key: 6, Start: 0, End: 100},
-		})).To(Succeed())
-		run(s)
-		Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(3, 6, 10)))
 	})
 
 	DescribeTable(
@@ -1633,6 +1695,79 @@ var _ = Describe("Tombstone", func() {
 			Expect(w.Close()).To(Succeed())
 			return seal
 		}
+
+		empty := func() {
+			GinkgoHelper()
+			Expect(a.durable([]log.Record{
+				&log.Tombstone{Key: 6, Start: 0, End: 35},
+			})).To(Succeed())
+		}
+		DescribeTable("Should go to the log once when the state logs it before its "+
+			"writer takes back",
+			func(before, after func()) {
+				a = &appended{}
+				s = MustSucceed(state.Open(config(a), sample()))
+				a.s, a.seq = s, sample().Sequence
+				run(s)
+				w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+					Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+					Clock: 5,
+					Start: 40,
+				}))
+				before()
+				seal := MustSucceed(w.Seal(6))
+				Expect(s.Refused([]log.Record{&seal}, errors.New("log file is full"))).
+					To(Succeed())
+				after()
+				Expect(s.Settle()).To(Succeed())
+				Expect(a.seals()).To(HaveExactElements(seal))
+				Expect(w.TakeBack()).To(BeEmpty())
+				Expect(a.durable([]log.Record{&seal})).To(Succeed())
+				MustSucceed(s.Snapshot())
+				Expect(w.Close()).To(Succeed())
+				Expect(s.Err()).To(Succeed())
+			},
+			Entry("at once, for a segment that a delete emptied", empty, func() {}),
+			Entry("with the delete that empties its segment", func() {}, empty),
+			Entry("in the first entry of the next log", func() {}, func() {
+				Expect(s.Switch(4)).To(Succeed())
+			}),
+		)
+
+		It("Should not go to the log with a delete before the take back of its "+
+			"samples, and go at its durable length at the take back, which leaves its "+
+			"segment empty", func() {
+			a = &appended{}
+			s = MustSucceed(state.Open(rewriting(a), sample()))
+			a.s, a.seq = s, sample().Sequence
+			run(s)
+			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock: 5,
+				Start: 40,
+			}))
+			seg, ok := MustSucceed2(w.Held(6))
+			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
+			c := commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
+			seal := MustSucceed(w.Seal(6))
+			Expect(s.Refused([]log.Record{c, &seal}, errors.New("log file is full"))).
+				To(Succeed())
+			// The delete leaves 4 live bytes of 16, enough dead ones for a rewrite.
+			empty()
+			Expect(s.Settle()).To(Succeed())
+			Expect(a.seals()).To(BeEmpty())
+			seals, taken := MustSucceed2(w.TakeBack())
+			Expect(seals).To(BeEmpty())
+			Expect(taken).To(Equal([]state.Taken{
+				{Key: 6, TimeRange: telem.TimeRange{Start: 40, End: 41}},
+			}))
+			Expect(a.seals()).To(HaveExactElements(*sealThree))
+			Expect(a.durable([]log.Record{sealThree})).To(Succeed())
+			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(3, 6, a.last())))
+			Expect(w.Close()).To(Succeed())
+			Expect(s.Err()).To(Succeed())
+		})
 
 		It("Should go to the log with the delete that empties its segment", func() {
 			seal := sealRefused()

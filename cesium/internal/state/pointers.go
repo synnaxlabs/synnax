@@ -62,6 +62,19 @@ func (l Pointers) At(i int) Pointer {
 // Last returns the last pointer of l, and false when l holds none.
 func (l Pointers) Last() (Pointer, bool) { return l.last, l.some }
 
+// TimeRange returns the range from the first to the last sample of l in time, or the
+// zero range when l holds no pointer. The stream order of l need not be its time order.
+func (l Pointers) TimeRange() telem.TimeRange {
+	if !l.some {
+		return telem.TimeRange{}
+	}
+	first, last := l.last.First, l.last.Last
+	for _, p := range l.head {
+		first, last = min(first, p.First), max(last, p.Last)
+	}
+	return telem.TimeRange{Start: first, End: last + 1}
+}
+
 // All returns each index of l with its pointer, in stream order.
 func (l Pointers) All() iter.Seq2[int, Pointer] {
 	return func(yield func(int, Pointer) bool) {
@@ -162,4 +175,12 @@ func (l Pointers) Size() telem.Size {
 		size += telem.Size(p.Length)
 	}
 	return size
+}
+
+// End returns the stream offset after the last sample of l, or zero with no pointer.
+func (l Pointers) End() int64 {
+	if !l.some {
+		return 0
+	}
+	return int64(l.last.Offset) + int64(l.last.Length)
 }

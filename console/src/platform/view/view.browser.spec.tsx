@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { panel, ranger, type Synnax as Client, view } from "@synnaxlabs/client";
+import { panel, ranger, type Synnax, view } from "@synnaxlabs/client";
 import {
   createTestClient,
   failRequests,
@@ -128,7 +128,7 @@ interface RenderedHarness extends TabWrapper {
 }
 
 const renderHarness = async (
-  as: Client = client,
+  as: Synnax = client,
   tab: panel.NewTab = EXPLORER,
   beside?: panel.NewTab[],
   skipPermissionLoad?: boolean,
@@ -370,6 +370,22 @@ describe("View", () => {
     expect(input.value).toBe("");
     expect(document.activeElement).toBe(input);
     expect(queryIconButton(search, "close")).toBeNull();
+  });
+
+  it("covers the views while the search of a narrow frame has the focus", async () => {
+    await renderHarness();
+    const input =
+      await screen.findByPlaceholderText<HTMLInputElement>("Search ranges...");
+    const add = await waitFor(() => getIconButton(getViews(), "add"));
+    const strip = screen.getByRole("tablist", { name: "Views" });
+    getBySelector<HTMLElement>(document.body, ".console-view__frame").style.width =
+      "300px";
+    const displays = () => [strip, add].map((el) => getComputedStyle(el).display);
+    expect(displays()).not.toContain("none");
+    act(() => input.focus());
+    expect(displays()).toEqual(["none", "none"]);
+    act(() => input.blur());
+    expect(displays()).not.toContain("none");
   });
 
   it("reveals the filter menu contents when the filter trigger is opened", async () => {

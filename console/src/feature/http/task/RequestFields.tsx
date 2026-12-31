@@ -9,7 +9,7 @@
 
 import type { icd } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import type { Status } from "@synnaxlabs/lyra/status";
@@ -167,11 +167,6 @@ export interface RequestFieldsProps {
   body?: boolean;
   /** Shows whether the server takes a request sent twice as one. */
   idempotent?: boolean;
-  /**
-   * Called before an edit that changes where the request goes: its method, its path,
-   * or the value of a path parameter.
-   */
-  onAddressChange?: () => void;
   /** Fields after the path and the body. */
   children?: ReactNode;
 }
@@ -192,18 +187,17 @@ export const RequestFields = ({
   methods,
   body = false,
   idempotent = false,
-  onAddressChange,
   children,
 }: RequestFieldsProps): ReactElement | null => {
-  const ctx = PForm.useContext();
+  const ctx = Form.useContext();
   const isPreview = Task.useIsPreview();
   const format = ICD.useFormats().get(icdKey);
-  const write = PForm.useFieldValue(path);
+  const write = Form.useFieldValue(path);
   const message = ICD.useMessage(icdKey, write.message);
-  const icdStatuses = PForm.useStatuses(PICD.formPath.messages[write.message], {
+  const icdStatuses = Form.useStatuses(PICD.formPath.messages[write.message], {
     ctx: format,
   });
-  const taskStatuses = PForm.useStatuses(path.bindings);
+  const taskStatuses = Form.useStatuses(path.bindings);
   if (format == null || message == null) return null;
   const request = httpOf(message);
   const messagePath = PICD.formPath.messages[message.key];
@@ -215,7 +209,6 @@ export const RequestFields = ({
   };
   const edit = (): Edit => ({ http: request, bindings: write.bindings });
   const setLine = (next: Line) => {
-    onAddressChange?.();
     format.batch(() => {
       for (const [key, name] of renames(format.value().messages, message, next))
         format.set(PICD.formPath.messages[key].name, name);
@@ -321,7 +314,6 @@ export const RequestFields = ({
                 <Input.Text
                   value={entry.value ?? ""}
                   onChange={(next: string) => {
-                    onAddressChange?.();
                     const { value: bindings } = ctx.get(path.bindings);
                     ctx.set(path.bindings, typeValue(bindings, entry, next));
                   }}

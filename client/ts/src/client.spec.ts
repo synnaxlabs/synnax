@@ -23,7 +23,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type Middleware, trustCA } from "@synnaxlabs/freighter";
+import { type Middleware, RequestTooLarge, trustCA } from "@synnaxlabs/freighter";
 import { id, TimeSpan, url } from "@synnaxlabs/x";
 import {
   afterAll,
@@ -54,6 +54,7 @@ import {
   ValidationError,
 } from "@/index";
 import { label } from "@/label";
+import { table } from "@/table";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -567,7 +568,7 @@ describe("caCert", () => {
       retry: { maxRetries: 0 },
       onInternalError: () => {},
     });
-    await expect(client.connect()).rejects.toThrow();
+    await expect(client.connect()).rejects.toThrow(UntrustedCertificate);
     const err = await client.channels.retrieve(["ch"]).catch((e: unknown) => e);
     expect(DisconnectedError.matches(err)).toBe(true);
     expect(err).toHaveProperty("cause", expect.any(UntrustedCertificate));
@@ -782,7 +783,7 @@ describe("connect", () => {
 
   it("should reject against an unreachable cluster after the retry budget", async () => {
     const client = createTestClient({ port: 9999, retry: FAST_RETRY });
-    await expect(client.connect()).rejects.toThrow();
+    await expect(client.connect()).rejects.toSatisfy(Unreachable.matches);
     await client.close();
   });
 
@@ -981,5 +982,47 @@ describe("close", () => {
         return e.message;
       }),
     ).toEqual(["conn boom", "cache boom"]);
+  });
+});
+
+describe("large requests", () => {
+  // The Core takes 4 MiB on a route that it does not list as large.
+  const value = "x".repeat(5 << 20);
+
+  it("should send a document edit as large as the Core lists", async () => {
+    const client = createTestClient();
+    // The connection check brings the limits of the Core.
+    await client.connect();
+    const project = await client.projects.create({ name: `Large ${id.create()}` });
+    const [row, column, cell] = [id.create(), id.create(), id.create()];
+    const { key } = await client.tables.create({
+      project: project.key,
+      name: `Large ${id.create()}`,
+      rows: [{ key: row, size: 36, cells: [] }],
+      columns: [],
+    });
+    const added = table.cellZ.parse({ key: cell, config: { variant: "text", value } });
+    await client.tables.dispatch(key, [
+      table.addCol({
+        index: 0,
+        key: column,
+        size: 80,
+        cells: { [row]: added },
+        cellTemplate: table.cellZ.parse({
+          key: id.create(),
+          config: { variant: "text" },
+        }),
+      }),
+    ]);
+    const { rows } = await createTestClient().tables.retrieve({ key });
+    expect(rows[0].cells[0].config).toMatchObject({ variant: "text", value });
+  });
+
+  it("should refuse a request of the same size to another route", async () => {
+    const client = createTestClient();
+    await client.connect();
+    await expect(client.projects.create({ name: value })).rejects.toThrow(
+      RequestTooLarge,
+    );
   });
 });

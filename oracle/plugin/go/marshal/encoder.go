@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/versioning"
+	"github.com/synnaxlabs/oracle/plugin/go/keywords"
 	goprimitives "github.com/synnaxlabs/oracle/plugin/go/primitives"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -281,8 +282,8 @@ var reservedNames = set.New(
 
 // receiverName derives a Go-idiomatic short receiver name from a type name. It takes
 // the lowercase initials of each word in the PascalCase name (e.g., "TimeRange" ->
-// "tr", "XY" -> "xy", "Status" -> "s"). Names that conflict with generated local
-// variables get a "v" suffix.
+// "tr", "XY" -> "xy", "Status" -> "s"). A Go keyword or builtin gets a "Val" suffix,
+// and a name that conflicts with generated local variables gets a "v" suffix.
 func receiverName(goName string) string {
 	var initials []byte
 	for i, c := range goName {
@@ -290,7 +291,7 @@ func receiverName(goName string) string {
 			initials = append(initials, byte((c|0x20)&0xff)) // lowercase
 		}
 	}
-	name := string(initials)
+	name := keywords.Escape(string(initials))
 	if reservedNames.Contains(name) {
 		return name + "v"
 	}
@@ -1357,7 +1358,6 @@ func (b *encoderBuilder) processLeaf(
 			goTypeCast,
 			writerMethod,
 			goPrim,
-			goPrim+"(%s)",
 		)
 	}
 	return nil
@@ -1379,21 +1379,17 @@ func numericGoType(primName string) (string, bool) {
 }
 
 func (b *encoderBuilder) addIntLeaf(
-	ind, getPath, setPath, goTypeCast, writerMethod, goPrimType, encodeCast string,
+	ind, getPath, setPath, goTypeCast, writerMethod, goPrim string,
 ) {
 	b.encodeLines = append(b.encodeLines,
-		ind+fmt.Sprintf("w.%s(%s)", writerMethod, fmt.Sprintf(encodeCast, getPath)))
-	cast := goPrimType
-	if goTypeCast != "" {
-		cast = goTypeCast
-	}
+		ind+fmt.Sprintf("w.%s(%s(%s))", writerMethod, goPrim, getPath))
 	if goTypeCast != "" {
 		b.decodeLine(
 			ind + fmt.Sprintf(
 				"{ rawV, err := r.%s(); if err != nil { return err }; %s = %s(rawV) }",
 				writerMethod,
 				setPath,
-				cast,
+				goTypeCast,
 			),
 		)
 	} else {

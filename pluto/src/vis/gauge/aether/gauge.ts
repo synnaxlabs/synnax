@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { schematic } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
 import {
   bounds,
@@ -14,6 +15,7 @@ import {
   color,
   endpoints,
   location,
+  math,
   notation,
   type scale,
   text,
@@ -32,7 +34,7 @@ import { render } from "@/vis/render";
 const gaugeState = live.stateZ.extend({
   box: box.box,
   telem: telem.numberSourceSpecZ,
-  level: text.levelZ.default("p"),
+  level: schematic.gaugeSymbolConfigZ.shape.level,
   color: color.colorZ.optional(),
   precision: z.number().default(2),
   minWidth: z.number().default(60),
@@ -41,7 +43,8 @@ const gaugeState = live.stateZ.extend({
   location: location.xy.default({ x: "left", y: "center" }),
   units: z.string().default(""),
   bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
-  barWidth: z.number().default(12), // Width of the gauge bar in pixels
+  // Width of the gauge bar in pixels
+  barWidth: schematic.gaugeSymbolConfigZ.shape.barWidth,
 });
 
 /**
@@ -155,13 +158,15 @@ export class Gauge
   layout({ viewportScale }: LayoutContext): Layout {
     const { internal: i } = this;
     i.live.fade.step();
-    const value = i.live.source.value().data;
+    const { data: value, unit: units, mismatched } = i.live.source.value();
     const { precision, notation: n } = this.state;
     const { lower, upper } = this.state.bounds;
-    // With no data the arc is empty.
-    const clampedValue = Number.isNaN(value)
-      ? lower
-      : bounds.clamp(bounds.construct(this.state.bounds), value);
+    // The bounds are in the unit that the source was asked for. With no data, or with a
+    // number in another unit, the arc is empty.
+    const clampedValue =
+      Number.isNaN(value) || mismatched === true
+        ? lower
+        : bounds.clamp(bounds.construct(this.state.bounds), value);
     const range = upper - lower;
     const valueRatio = range === 0 ? 0 : (clampedValue - lower) / range;
     const { gray } = i.live.theme.colors;
@@ -186,9 +191,19 @@ export class Gauge
         i.valueFont,
         gray.l10,
       ),
-      label(this.state.units, i.unitsTextPos, i.unitsFont, gray.l8),
-      label(lower.toString(), i.minLabelPos, i.labelFont, gray.l7),
-      label(upper.toString(), i.maxLabelPos, i.labelFont, gray.l7),
+      label(units ?? this.state.units, i.unitsTextPos, i.unitsFont, gray.l8),
+      label(
+        math.smartRound(lower, this.state.bounds).toString(),
+        i.minLabelPos,
+        i.labelFont,
+        gray.l7,
+      ),
+      label(
+        math.smartRound(upper, this.state.bounds).toString(),
+        i.maxLabelPos,
+        i.labelFont,
+        gray.l7,
+      ),
     ];
     const r = i.outerRadius;
     const ring = box.construct(xy.translate(i.centerPos, { x: -r, y: -r }), {

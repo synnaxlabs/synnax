@@ -54,20 +54,34 @@ type NameRule func(name string) (string, error)
 type DeleteMembers func(ctx context.Context, tx gorp.Tx, groups []Key) error
 
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
+	// DB is the database that stores the groups.
+	//
+	// [REQUIRED]
 	DB *gorp.DB
 	// MoveMembers runs in each write that moves groups under a new top parent. Nil
 	// means no record belongs to the top parent of its group.
+	//
+	// [OPTIONAL]
 	MoveMembers MoveMembers
 	// NameRules holds the rule of the names of the groups of each scope that has one,
 	// and each namespaced scope needs one. Each create of a group of the scope runs it,
 	// and each change of its name.
+	//
+	// [REQUIRED] - For each namespaced scope.
 	NameRules map[resource.Type]NameRule
 	// DeleteMembers maps a scope to the hook that each delete of its groups runs first.
 	// A delete of a group whose scope has no hook removes only an empty group.
+	//
+	// [OPTIONAL]
 	DeleteMembers map[resource.Type]DeleteMembers
 	// Builtins holds the groups that the Core ships. Each one keeps its name in
 	// Service.NumberDuplicateNames.
+	//
+	// [OPTIONAL]
 	Builtins []Key
 }
 
@@ -530,9 +544,12 @@ func (w Writer) parentScope(
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
-		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeCommit, resource.TypeSiftEnvironment,
+		resource.TypeArcFolder, resource.TypeSecret, resource.TypeCertificate,
+		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
+		resource.TypeRetentionRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeScale,
+		resource.TypeTextStyle,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
@@ -580,7 +597,8 @@ func checkScope(g Group, parentScope resource.Type) error {
 // Delete deletes the groups with keys. It first runs the DeleteMembers hook of each
 // scope of the groups. The commit sends no action batch on the deleted groups. It
 // returns a validation error when a group still holds a member or a group that keys
-// does not name.
+// does not name. A record that only uses a group, such as a task that puts its new
+// channels there, is no member: the delete rule of its reference applies.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	if err := w.deleteMembers(ctx, keys); err != nil {
 		return err
@@ -596,6 +614,9 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 				return err
 			}
 			for _, d := range deps {
+				if d.Kind == gorp.Use {
+					continue
+				}
 				if d.Holder.Table == string(resource.TypeGroup) &&
 					named.Contains(d.Holder.Key) {
 					continue

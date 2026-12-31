@@ -27,7 +27,7 @@ DeleteRequest struct {
     project project.Key?    {
         @doc value """
             is the project to read each of names in, from the top of the project and of
-            the Core-wide part. An absent project reads them in every project.
+            the Global tier. An absent project reads them in every project.
         """
     }
     bounds  telem.TimeRange {
@@ -109,7 +109,7 @@ DiskUsageRequest struct {
     project     project.Key?      {
         @doc value """
             is the project to read each of names in, from the top of the project and of
-            the Core-wide part. An absent project reads them in every project.
+            the Global tier. An absent project reads them in every project.
         """
     }
     time_ranges telem.TimeRange[] = [] {
@@ -149,6 +149,23 @@ ChannelUsage struct extends Usage {
     @doc value "is the disk space of the samples of a channel."
 }
 
+DiskSpace struct {
+    size    telem.Size {
+        @doc value "is the size of the disk."
+    }
+    free    telem.Size {
+        @doc value "is the space that the Core can still use."
+    }
+    reserve telem.Size {
+        @doc value """
+            is the free space at which the Core stops saving samples. With zero it never
+            stops.
+        """
+    }
+
+    @doc value "is the space of the disk that holds the samples of a Core."
+}
+
 DiskUsage struct {
     channels    ChannelUsage[] {
         @doc value "is the usage of each channel, in the order of their keys."
@@ -169,6 +186,12 @@ DiskUsage struct {
         @doc value """
             are the channels whose sizes can be too low, because the Core could not read
             all the records of their files.
+        """
+    }
+    disk        DiskSpace?     {
+        @doc value """
+            is the space of the disk that holds the samples. Absent for a Core that
+            keeps its samples in memory, or that cannot read the size of its disk.
         """
     }
 

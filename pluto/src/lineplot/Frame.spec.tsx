@@ -11,18 +11,12 @@ import { box } from "@synnaxlabs/x";
 import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
-import { aether } from "@/aether/aether";
+import type { aether } from "@/aether/aether";
 import { LinePlot } from "@/lineplot";
 import { lineplot } from "@/lineplot/aether";
 import { range } from "@/lineplot/range/aether";
-import { createAsyncSynnaxWrapper, stubResizeObserver } from "@/testutil";
+import { aetherTest, createAsyncSynnaxWrapper, stubResizeObserver } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
-
-// all lists c and every component under it.
-const all = (c: aether.Component): aether.Component[] => [
-  c,
-  ...(c instanceof aether.Composite ? c.children.flatMap(all) : []),
-];
 
 describe("LinePlot.Frame", () => {
   it("should put the outermost right axis in the last column", async () => {
@@ -77,7 +71,9 @@ describe("LinePlot.Frame", () => {
       );
       act(() => resizes.forEach((r) => r()));
       const plot = await waitFor(() => {
-        const found = roots.flatMap(all).find((c) => c instanceof lineplot.LinePlot);
+        const found = roots
+          .flatMap(aetherTest.flatten)
+          .find((c) => c instanceof lineplot.LinePlot);
         assert(found instanceof lineplot.LinePlot);
         expect(box.width(found.state.container)).toBe(400);
         return found;
@@ -134,7 +130,9 @@ describe("LinePlot.Frame", () => {
       act(() => resizes.forEach((r) => r()));
       rerender(<LinePlot.Frame aetherKey="plot" visible />);
       await waitFor(() => {
-        const plot = roots.flatMap(all).find((c) => c instanceof lineplot.LinePlot);
+        const plot = roots
+          .flatMap(aetherTest.flatten)
+          .find((c) => c instanceof lineplot.LinePlot);
         assert(plot instanceof lineplot.LinePlot);
         expect(box.width(plot.state.container)).toBe(400);
       });
@@ -156,7 +154,9 @@ describe("LinePlot.Frame", () => {
       );
       act(() => resizes.forEach((r) => r()));
       await waitFor(() => {
-        const plot = roots.flatMap(all).find((c) => c instanceof lineplot.LinePlot);
+        const plot = roots
+          .flatMap(aetherTest.flatten)
+          .find((c) => c instanceof lineplot.LinePlot);
         assert(plot instanceof lineplot.LinePlot);
         expect(box.width(plot.state.container)).toBe(400);
       });

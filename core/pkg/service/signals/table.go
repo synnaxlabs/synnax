@@ -186,52 +186,26 @@ func (f *tableFeed[K, E]) append(c gorp.Commit, fr framer.Frame) framer.Frame {
 				deleteCheck = f.cfg.DeleteChecks(c)
 				deleteChecks = make(map[string]check)
 			}
-			check, ok := deleteCheck(ch.Key)
-			if !ok {
-				f.L.DPanic("a delete has no check", zap.String("channel", f.del.Name))
-				continue
-			}
-			if f.del.DataType.IsVariable() {
-				key, n := telem.UnmarshalVariableSample(sample)
-				if n != len(sample) {
-					f.L.DPanic(
-						"a delete is not one sample",
-						zap.String("channel", f.del.Name),
-					)
-					continue
-				}
-				sample = key
-			}
-			deleteChecks[string(sample)] = check
+			f.checkDelete(deleteChecks, deleteCheck, ch.Key, sample)
 			continue
 		}
 		if f.set == nil {
 			continue
 		}
-		b, err := f.cfg.MarshalSet(ch.Value)
-		if err != nil {
-			f.L.Error(
-				"failed to marshal a set",
-				zap.String("channel", f.set.Name),
-				zap.Error(err),
-			)
+		sample, ok := f.marshalSet(ch.Value)
+		if !ok {
 			continue
 		}
-		sets.Data = append(sets.Data, b...)
+		sets.Data = append(sets.Data, sample...)
 		if f.cfg.SetCheck == nil {
-			continue
-		}
-		sample, n := telem.UnmarshalVariableSample(b)
-		if n != len(b) {
-			f.L.DPanic("a set is not one sample", zap.String("channel", f.set.Name))
 			continue
 		}
 		if setChecks == nil {
 			setChecks = make(map[string]check)
 		}
-		setChecks[string(sample)] = f.cfg.SetCheck(ch.Value)
+		f.checkSet(setChecks, ch.Value, sample)
 	}
-	if setChecks != nil {
+	if len(setChecks) > 0 {
 		f.setChecks.add(setChecks)
 	}
 	if deleteChecks != nil {
@@ -244,6 +218,54 @@ func (f *tableFeed[K, E]) append(c gorp.Commit, fr framer.Frame) framer.Frame {
 		fr = fr.Append(f.del.Key(), deletes)
 	}
 	return fr
+}
+
+// marshalSet returns the set sample of e. It logs a failure and returns false.
+func (f *tableFeed[K, E]) marshalSet(e E) ([]byte, bool) {
+	b, err := f.cfg.MarshalSet(e)
+	if err != nil {
+		f.L.Error(
+			"failed to marshal a set",
+			zap.String("channel", f.set.Name),
+			zap.Error(err),
+		)
+		return nil, false
+	}
+	return b, true
+}
+
+// checkSet adds the check of e to checks, by the bytes of its set sample.
+func (f *tableFeed[K, E]) checkSet(checks map[string]check, e E, sample []byte) {
+	value, n := telem.UnmarshalVariableSample(sample)
+	if n != len(sample) {
+		f.L.DPanic("a set is not one sample", zap.String("channel", f.set.Name))
+		return
+	}
+	checks[string(value)] = f.cfg.SetCheck(e)
+}
+
+// checkDelete adds the check that checkOf gives key to checks, by the bytes of its
+// delete sample.
+func (f *tableFeed[K, E]) checkDelete(
+	checks map[string]check,
+	checkOf func(K) (check, bool),
+	key K,
+	sample []byte,
+) {
+	c, ok := checkOf(key)
+	if !ok {
+		f.L.DPanic("a delete has no check", zap.String("channel", f.del.Name))
+		return
+	}
+	if f.del.DataType.IsVariable() {
+		value, n := telem.UnmarshalVariableSample(sample)
+		if n != len(sample) {
+			f.L.DPanic("a delete is not one sample", zap.String("channel", f.del.Name))
+			return
+		}
+		sample = value
+	}
+	checks[string(sample)] = c
 }
 
 func (f *tableFeed[K, E]) records() map[channel.Key]Record {

@@ -5,9 +5,9 @@ platforms: ["Linux", "Windows", "macOS"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Platform } from "@/components/platform";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 
 export const components = mdxOverrides;
 
@@ -26,9 +26,9 @@ before version 0.63, and for **TLS (CNSA 2.0)**.
 
 ## Copy the CA certificate
 
-On Windows and macOS, open the
-[Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal) window on
-the computer of the Core, and click the download icon beside **Certificate code**. It
+On Windows and macOS, open
+[Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal)
+on the computer of the Core, and click the download icon beside **Certificate code**. It
 shows the code when other computers can connect with TLS.
 
 You can also copy the file. It is `ca.crt` in the certificate folder of the Core:

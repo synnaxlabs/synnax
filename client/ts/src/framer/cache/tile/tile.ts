@@ -9,6 +9,7 @@
 
 import {
   type Aggregation,
+  map,
   MultiSeries,
   type Series,
   type TimeRange,
@@ -60,6 +61,13 @@ export interface ReaderProps {
 }
 
 /**
+ * @returns true when the read of the range saw the channel's samples reach its end, so
+ * the result misses no late sample.
+ */
+export const isSealed = ({ series }: Result, { end }: TimeRange): boolean =>
+  series.series.some((s) => s.timeRange.end.afterEq(end));
+
+/**
  * A cached tile: one channel's reduced samples. Every series of a tile is shared: the
  * tiles of one read share their clock's time, and an index tile's time is its samples.
  */
@@ -77,7 +85,7 @@ class Tile implements block.Block {
   ) {
     const { series, time } = result;
     this.shared = [...series.series, ...(time?.series ?? [])];
-    this.sealed = series.series.some((s) => s.timeRange.end.afterEq(range.end));
+    this.sealed = isSealed(result, range);
   }
 
   get held(): boolean {
@@ -105,11 +113,17 @@ export const requestKey = (spec: Spec): string => {
   );
 };
 
+// A fetch of a tile, and the range it reads.
+interface Pending {
+  range: TimeRange;
+  fetch: Promise<Result>;
+}
+
 /** Reads reduced tiles of channel data, caching each finished tile in the store. */
 export class Reader {
   private readonly props: Required<ReaderProps>;
   // pending holds each tile's fetching reads by channel, keyed by tile request key.
-  private readonly pending = new Map<string, Map<channel.Key, Promise<Result>>>();
+  private readonly pending = new Map<string, Map<channel.Key, Pending>>();
 
   constructor({ now = () => TimeStamp.now(), ...props }: ReaderProps) {
     this.props = { ...props, now };
@@ -138,26 +152,39 @@ export class Reader {
         // Samples written into the tile since it was cached can change its group size.
         if (!this.pending.has(tile)) return cached.result;
       }
-    let reads = this.pending.get(tile);
-    const pending = reads?.get(spec.key);
-    if (pending != null) return await pending;
-    if (reads == null) {
-      reads = new Map();
-      this.pending.set(tile, reads);
-    }
-    const fetched = this.readFresh(spec);
+    const reads = map.getOrInsert(this.pending, tile, () => new Map());
+    const pending = reads.get(spec.key);
+    if (pending != null) return await pending.fetch;
+    const range = grid.tileRange(spec);
+    const fetched = { range, fetch: this.readFresh(spec) };
     reads.set(spec.key, fetched);
+    // An outdated fetch can miss late samples, so it is not cached.
+    const current = (): boolean => this.pending.get(tile)?.get(spec.key) === fetched;
     try {
-      const result = await fetched;
-      store.set(
-        key,
-        new Tile(spec.key, grid.tileRange(spec), result, this.props.now()),
-      );
+      const result = await fetched.fetch;
+      if (current())
+        store.set(key, new Tile(spec.key, range, result, this.props.now()));
       return result;
     } finally {
-      reads.delete(spec.key);
-      if (reads.size === 0) this.pending.delete(tile);
+      if (current()) this.forget(tile, spec.key);
     }
+  }
+
+  /**
+   * Makes later reads of the channel's tiles that miss late samples in tr fetch them
+   * again. A fetch in flight still answers the reads that wait on it.
+   */
+  outdate(ch: channel.Key, tr: TimeRange): void {
+    this.props.store.outdate(ch, tr);
+    this.pending.forEach((reads, tile) => {
+      if (reads.get(ch)?.range.overlapsWith(tr) === true) this.forget(tile, ch);
+    });
+  }
+
+  private forget(tile: string, ch: channel.Key): void {
+    const reads = this.pending.get(tile);
+    reads?.delete(ch);
+    if (reads?.size === 0) this.pending.delete(tile);
   }
 
   // Fetches the tile again while a history change over its span lands during the fetch,
@@ -166,6 +193,7 @@ export class Reader {
     const { store, reduced } = this.props;
     const { key, pointLimit, aggregation } = spec;
     const range = grid.tileRange(spec);
+    store.setTiled(key, range.end);
     for (;;) {
       let changed = false;
       const stopWatching = store.onInvalidate((ch, tr) => {

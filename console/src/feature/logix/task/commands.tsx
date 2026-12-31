@@ -15,6 +15,7 @@ import { Task } from "@/platform/task";
 const CreateReadCommand = Task.createCommand({
   key: "logix_create_read_task",
   name: "Create Allen-Bradley read task",
+  aliases: ["PLC", "Rockwell", "Logix"],
   icon: <Icon.Logo.Rockwell />,
   useOnSelect: useCreateRead,
 });
@@ -22,6 +23,7 @@ const CreateReadCommand = Task.createCommand({
 const CreateWriteCommand = Task.createCommand({
   key: "logix_create_write_task",
   name: "Create Allen-Bradley write task",
+  aliases: ["PLC", "Rockwell", "Logix"],
   icon: <Icon.Logo.Rockwell />,
   useOnSelect: useCreateWrite,
 });

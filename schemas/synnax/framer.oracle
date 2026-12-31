@@ -23,6 +23,7 @@ WriterCommand enum {
         defines the commands of a frame writer in the Synnax framer protocol. A writer
         opens first, and then writes, commits, and sets its authority.
     """
+    @py omit
 }
 
 IteratorCommand enum {
@@ -43,6 +44,7 @@ IteratorCommand enum {
         seek commands position the cursor without yielding data; Next/Prev advance
         through the range and emit data frames.
     """
+    @py omit
 }
 
 IteratorResponseVariant enum {
@@ -55,23 +57,55 @@ IteratorResponseVariant enum {
         and carries the success boolean, while Data carries a frame of telemetry
         produced by the iterator.
     """
+    @py omit
 }
 
 HistoryChange struct {
-    key        channel.Key     {
+    key          channel.Key     {
         @doc value "is the channel whose history changed."
     }
-    time_range telem.TimeRange {
+    time_range   telem.TimeRange {
         @doc value "holds every sample that the change added or removed."
+    }
+    unit_changed bool = false {
+        @doc value """
+            is true when the channel got another unit, or a unit of it got another
+            label. A reader then asks for the unit of the channel again.
+        """
     }
 
     @cpp omit
     @doc value """
         names a time range of a channel's history that changed: by a delete or a write
-        before the channel's newest data, or by a change to the calculation that writes
-        the channel or one that it reads through. The Core publishes lists of history
-        changes on the sy_history_change channel.
+        before the channel's newest data, by a change to a calculation or a stored
+        channel that the channel depends on, or by a change of its unit. The Core
+        publishes lists of history changes on the sy_history_change channel.
     """
     @go hand
     @go output "core/pkg/service/framer"
+}
+
+UnitSelection struct {
+    stored bool = false {
+        @doc value "is true to get each sample in the unit that it was recorded in."
+    }
+    texts  map<channel.Key, string> = {} {
+        @doc value "are the units of channels as text, such as psi."
+    }
+    keys   map<channel.Key, channel.UnitKey> = {} {
+        @doc value """
+            are the units of channels as keys of the units of each channel. A reader
+            that opens again names the keys that it got, so a new unit or a new label of
+            a channel does not change its numbers.
+        """
+    }
+
+    @cpp omit
+    @doc value """
+        names the unit that a reader gets each channel in. A channel that it does not
+        name comes in the unit that the channel has when the reader opens.
+    """
+    @go hand
+    @go output "core/pkg/service/framer"
+    @py output "client/py/synnax/channel"
 }

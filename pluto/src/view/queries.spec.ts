@@ -200,7 +200,7 @@ describe("View queries", () => {
         color: color.construct("#00ff00"),
       });
     });
-    it("should save the where and layout of a channel view", async () => {
+    it("should save the where and grouping of a channel view", async () => {
       const view = await client.views.create({ name: "channel-view", type: "channel" });
       const { result } = renderHook(() => View.useForm({ query: { key: view.key } }), {
         wrapper,
@@ -213,13 +213,13 @@ describe("View queries", () => {
       };
       act(() => {
         result.current.form.set(channels.where, where);
-        result.current.form.set(channels.layout, "list");
+        result.current.form.set(channels.grouping, "device");
       });
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
       expect(await createTestClient().views.retrieve(view.key)).toEqual({
         ...view,
         where,
-        layout: "list",
+        grouping: "device",
       });
     });
     it("should update the form when the view is updated externally", async () => {

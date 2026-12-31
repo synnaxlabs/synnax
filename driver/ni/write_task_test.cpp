@@ -13,18 +13,23 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/curve/inverse.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/holders.h"
+#include "driver/errors/errors.h"
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
 #include "driver/ni/ni.h"
@@ -71,8 +76,7 @@ x::json::json ao_voltage_channel(
         {"disabled", false},
         {"range", {{"lower", 0}, {"upper", upper}}},
         {"state_channel", state},
-        {"cmd_channel", cmd},
-        {"custom_scale", {{"type", "none"}}}
+        {"cmd_channel", cmd}
     };
 }
 
@@ -102,7 +106,8 @@ protected:
     synnax::channel::Channel cmd_ch_2 = synnax::channel::Channel{
         .name = make_unique_channel_name("cmd_ch_2"),
         .data_type = x::telem::FLOAT64_T,
-        .is_virtual = true
+        .is_virtual = true,
+        .unit = "psi"
     };
 
     void parse_config() {
@@ -180,7 +185,9 @@ protected:
             std::make_unique<WriteTaskSink<double>>(
                 std::move(*cfg),
                 std::move(make_hw),
-                nullptr
+                nullptr,
+                task,
+                common::OutputClaims()
             ),
             mock_writer_factory,
             mock_streamer_factory
@@ -255,7 +262,9 @@ TEST_F(SingleChannelAnalogWriteTest, testStartNeverBuildsOverALiveClaim) {
             live_at_build = std::max(live_at_build, live->load());
             return {std::make_unique<CountingWriter<double>>(live), x::errors::NIL};
         },
-        nullptr
+        nullptr,
+        task,
+        common::OutputClaims()
     );
 
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
@@ -456,6 +465,68 @@ TEST(WriteTaskConfigTest, testChannelsOnTwoDevices) {
     EXPECT_EQ(calls[1]["args"]["physicalChannel"], "cDAQ1Mod2/ao1");
 }
 
+/// @brief a config of one analog output of 0 to 5 V with a scale, and its errors.
+struct ScaledOutputConfig {
+    std::unique_ptr<x::json::Parser> parser;
+    std::unique_ptr<WriteTaskConfig> cfg;
+    synnax::channel::Channel cmd;
+
+    /// @brief parses the config against a Core that holds only scale. The output names
+    /// the scale with key.
+    void parse(const synnax::scale::Scale &scale, const synnax::scale::Key key) {
+        const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+        client->scales = synnax::scale::testutil::client({scale});
+        const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+        const auto dev = create_device(client, rack.key, "NI 9263");
+        const auto create_channel = [&](const std::string &name) {
+            return client->channels
+                .create(make_unique_channel_name(name), x::telem::FLOAT64_T, true);
+        };
+        const auto state = ASSERT_NIL_P(create_channel("state"));
+        this->cmd = ASSERT_NIL_P(create_channel("cmd"));
+        auto output = ao_voltage_channel(dev, "ao0", 0, 5, state.key, this->cmd.key);
+        output["scale"] = key.to_string();
+        this->parser = std::make_unique<x::json::Parser>(x::json::json{
+            {"state_rate", 25},
+            {"channels", x::json::json::array({output})}
+        });
+        this->cfg = std::make_unique<WriteTaskConfig>(
+            client,
+            *this->parser,
+            "ni_analog_write"
+        );
+    }
+};
+
+/// @brief it should invert the scale of an output over the range of the output.
+TEST(WriteTaskConfigTest, testInvertsTheScaleOfAnOutput) {
+    const auto scale = synnax::scale::testutil::line(100);
+    ScaledOutputConfig out;
+    ASSERT_NO_FATAL_FAILURE(out.parse(scale, scale.key));
+    ASSERT_NIL(out.parser->error());
+    const auto &inverse = out.cfg->channels.at(out.cmd.key)->inverse;
+    ASSERT_TRUE(inverse.has_value());
+    EXPECT_EQ(inverse.value().values().upper, 500);
+    EXPECT_EQ(inverse.value().evaluate(250), 2.5);
+}
+
+/// @brief it should refuse an output whose scale does not exist, and name its channel.
+TEST(WriteTaskConfigTest, testRefusesAnOutputWithAMissingScale) {
+    ScaledOutputConfig out;
+    ASSERT_NO_FATAL_FAILURE(
+        out.parse(synnax::scale::testutil::line(100), x::uuid::create())
+    );
+    ASSERT_OCCURRED_AS(out.parser->error(), x::errors::VALIDATION);
+    const auto errs = out.parser->error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1);
+    EXPECT_EQ(errs[0]["path"], "channels");
+    EXPECT_EQ(
+        errs[0]["message"],
+        "The scale of channel " + out.cmd.name +
+            " does not exist. Pick another scale for it."
+    );
+}
+
 /// @brief it should refuse a write task that names no device.
 TEST(WriteTaskConfigTest, testNoDevice) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
@@ -468,56 +539,109 @@ TEST(WriteTaskConfigTest, testNoDevice) {
     EXPECT_NE(p.error().message().find("must name a device"), std::string::npos);
 }
 
-/// @brief expects a task of two outputs that share their shared channel, "cmd" or
-/// "state", to fail validation at the second output.
-void expect_refuses_shared_channel(const std::string &shared) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+/// @brief creates the config of a task of two outputs, on one port of the devices mod1
+/// and mod2.
+/// @param field the field that holds shared in both, "cmd_channel" or "state_channel".
+x::json::json outputs_on_one_channel(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const std::string &field,
+    const synnax::channel::Channel &shared
+) {
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    const auto dev = create_device(client, rack.key, "NI 9263");
-    const auto create_channel = [&](const std::string &name) {
-        return ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name(name),
-            x::telem::FLOAT64_T,
-            true
-        ));
-    };
-    const auto shared_ch = create_channel(shared);
-    const auto output = [&](const int port) {
-        const auto own = create_channel(shared == "cmd" ? "state" : "cmd");
-        const auto &state = shared == "state" ? shared_ch : own;
-        const auto &cmd = shared == "cmd" ? shared_ch : own;
-        return ao_voltage_channel(
-            dev,
-            "voltage" + std::to_string(port),
-            port,
+    const auto output = [&](const std::string &alias) {
+        auto out = ao_voltage_channel(
+            create_device(client, rack.key, "NI 9263", alias),
+            alias,
+            0,
             5,
-            state.key,
-            cmd.key
+            create_virtual_channel(*client, x::telem::FLOAT64_T).key,
+            create_virtual_channel(*client, x::telem::FLOAT64_T).key
         );
+        out[field] = shared.key;
+        return out;
     };
-    const x::json::json j{
+    return {
         {"state_rate", 25},
-        {"channels", x::json::json::array({output(0), output(1)})}
+        {"channels", x::json::json::array({output("mod1"), output("mod2")})}
     };
-    auto p = x::json::Parser(j);
+}
+
+/// @brief expects a task to refuse two outputs that share the channel of field.
+void expect_refuses_shared_channel(const std::string &field) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto shared = create_virtual_channel(*client, x::telem::FLOAT64_T);
+    auto p = x::json::Parser(outputs_on_one_channel(client, field, shared));
     const WriteTaskConfig cfg(client, p, "ni_analog_write");
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
-    EXPECT_NE(
-        p.error().message().find("channels.1." + shared + "_channel"),
-        std::string::npos
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1) << errs.dump();
+    EXPECT_EQ(errs[0]["path"], "channels.1." + field);
+    EXPECT_EQ(
+        errs[0]["message"],
+        "mod1/ao0 and mod2/ao0 both use channel " + shared.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
     );
 }
 
 /// @brief it should refuse two outputs that take commands from one channel, instead of
 /// dropping one of them.
 TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
-    expect_refuses_shared_channel("cmd");
+    expect_refuses_shared_channel("cmd_channel");
 }
 
 /// @brief it should refuse two outputs that write their state to one channel, instead
 /// of leaving one of them with no state channel.
 TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
-    expect_refuses_shared_channel("state");
+    expect_refuses_shared_channel("state_channel");
+}
+
+/// @brief it should accept two outputs on one channel when one of them is disabled.
+TEST(WriteTaskConfigTest, testAcceptsADisabledEntryOnASharedChannel) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    for (const std::string field: {"cmd_channel", "state_channel"}) {
+        const auto shared = create_virtual_channel(*client, x::telem::FLOAT64_T);
+        auto j = outputs_on_one_channel(client, field, shared);
+        j["channels"][1]["disabled"] = true;
+        auto p = x::json::Parser(j);
+        const WriteTaskConfig cfg(client, p, "ni_analog_write");
+        ASSERT_NIL(p.error());
+        EXPECT_EQ(cfg.channels.size(), 1);
+    }
+}
+
+/// @brief it should name a digital output by its device, its port, and its line.
+TEST(WriteTaskConfigTest, testNamesTheLinesOfDigitalOutputsOnOneChannel) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    const auto dev = create_device(client, rack.key, "NI 9472");
+    const auto cmd = create_virtual_channel(*client, x::telem::UINT8_T);
+    const auto output = [&](const int line) {
+        return x::json::json{
+            {"type", "digital_output"},
+            {"device", dev.key.to_string()},
+            {"key", "line" + std::to_string(line)},
+            {"port", 0},
+            {"line", line},
+            {"disabled", false},
+            {"state_channel", create_virtual_channel(*client, x::telem::UINT8_T).key},
+            {"cmd_channel", cmd.key}
+        };
+    };
+    auto p = x::json::Parser(
+        x::json::json{
+            {"state_rate", 25},
+            {"channels", x::json::json::array({output(3), output(4)})}
+        }
+    );
+    const WriteTaskConfig cfg(client, p, "ni_digital_write");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1) << errs.dump();
+    EXPECT_EQ(
+        errs[0]["message"],
+        "dev1/port0/line3 and dev1/port0/line4 both use channel " + cmd.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
 }
 
 /// @brief it should give a function generator beside a commanded output no command or
@@ -630,8 +754,7 @@ TEST(WriteTaskConfigTest, testInvalidChannelType) {
                {"disabled", false},
                {"range", {{"lower", 0}, {"upper", 1}}},
                {"state_channel", state_ch.key},
-               {"cmd_channel", cmd_ch.key},
-               {"custom_scale", {{"type", "none"}}}}}
+               {"cmd_channel", cmd_ch.key}}}
          )}
     };
 
@@ -717,7 +840,9 @@ protected:
             std::make_unique<WriteTaskSink<double>>(
                 std::move(cfg),
                 std::move(make_hw),
-                nullptr
+                nullptr,
+                task,
+                common::OutputClaims()
             ),
             run.writers,
             pipeline::testutil::simple_streamer_factory(
@@ -792,6 +917,7 @@ WriteTaskConfig create_two_output_config(
     WriteTaskConfig cfg(nullptr, p, type);
     for (const synnax::channel::Key key: {1, 2}) {
         auto out = std::make_unique<channel::Output>();
+        out->dev_key = x::uuid::create();
         out->cmd_ch_key = key;
         out->cmd_ch_name = "cmd_" + std::to_string(key);
         out->state_ch = {.key = key + 10, .data_type = state_type};
@@ -851,10 +977,14 @@ TEST(WriteTaskConfigTest, testApplyAcceptsOneDAQmxChannelPerOutput) {
                    .apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {0}));
 }
 
-/// @returns a sink of cfg that writes to hw.
+/// @returns a sink of cfg that writes to hw and claims its outputs for task.
 template<typename T>
-std::unique_ptr<WriteTaskSink<T>>
-create_sink(WriteTaskConfig cfg, const std::shared_ptr<hardware::mock::Writer<T>> &hw) {
+std::unique_ptr<WriteTaskSink<T>> create_sink(
+    WriteTaskConfig cfg,
+    const std::shared_ptr<hardware::mock::Writer<T>> &hw,
+    synnax::task::Task task = {},
+    common::OutputClaims outputs = {}
+) {
     return std::make_unique<WriteTaskSink<T>>(
         std::move(cfg),
         [hw](const WriteTaskConfig &)
@@ -864,13 +994,15 @@ create_sink(WriteTaskConfig cfg, const std::shared_ptr<hardware::mock::Writer<T>
                 x::errors::NIL
             };
         },
-        nullptr
+        nullptr,
+        std::move(task),
+        std::move(outputs)
     );
 }
 }
 
-/// @brief it should give each output its command channel, the name of the channel, and
-/// the data type that the hardware takes.
+/// @brief it should give each output its command channel, the name and the unit of the
+/// channel, and the data type that the hardware takes.
 TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
     parse_config();
     const auto outs = cfg->output_channels(x::telem::FLOAT64_T);
@@ -881,6 +1013,8 @@ TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
         });
         ASSERT_NE(out, outs.end());
         EXPECT_EQ(out->name, cmd.name);
+        EXPECT_EQ(out->unit.text, cmd.unit);
+        EXPECT_EQ(out->unit.key, cmd.unit_key);
         EXPECT_EQ(out->data_type, x::telem::FLOAT64_T);
     }
 }
@@ -1076,6 +1210,94 @@ TEST(WriteTaskSinkTest, testOutputWithNoCommandWritesValueInRange) {
 }
 
 namespace {
+/// @returns the inverse of the line slope * x + offset over 0 to 5 V.
+x::curve::Inverse inverse_line(const double slope, const double offset = 0) {
+    return ASSERT_NIL_P(
+        x::curve::Inverse::make(
+            x::curve::LinearCurve{.slope = slope, .offset = offset},
+            {.lower = 0, .upper = 5}
+        )
+    );
+}
+}
+
+/// @brief it should write the signal that gives the command of an output with a scale,
+/// echo the command, and leave the other output as it is.
+TEST(WriteTaskSinkTest, testScaledOutputWritesItsSignal) {
+    auto written = std::make_shared<std::vector<std::vector<double>>>();
+    auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
+    auto cfg = create_two_output_config("ni_analog_write", x::telem::FLOAT64_T);
+    cfg.channels[1]->inverse = inverse_line(100);
+    const auto sink = create_sink(std::move(cfg), hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame both(2);
+    both.emplace(1, x::telem::Series(250.0));
+    both.emplace(2, x::telem::Series(4.0));
+    ASSERT_NIL(s.write(both));
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<double>{2.5, 4}));
+    std::lock_guard lock(s.chan_state_lock);
+    EXPECT_EQ(std::get<double>(s.chan_state.at(11)), 250);
+    EXPECT_EQ(std::get<double>(s.chan_state.at(12)), 4);
+}
+
+/// @brief it should not write a command that no signal of its output gives, warn with
+/// the commands that the output takes, and write the other output.
+TEST(WriteTaskSinkTest, testScaledCommandPastTheRangeWarns) {
+    auto written = std::make_shared<std::vector<std::vector<double>>>();
+    auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
+    auto cfg = create_two_output_config("ni_analog_write", x::telem::FLOAT64_T);
+    cfg.channels[1]->inverse = inverse_line(100);
+    const auto sink = create_sink(std::move(cfg), hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame both(2);
+    both.emplace(1, x::telem::Series(600.0));
+    both.emplace(2, x::telem::Series(4.0));
+    ASSERT_NIL(s.write(both));
+    const auto warning = s.take_warning();
+    EXPECT_EQ(warning.message, "Skipped out-of-range command");
+    EXPECT_NE(
+        warning.description.find(
+            "600 for channel cmd_1, which takes 0 to 500 through its scale."
+        ),
+        std::string::npos
+    ) << warning.description;
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<double>{0, 4}));
+    std::lock_guard lock(s.chan_state_lock);
+    EXPECT_EQ(std::get<double>(s.chan_state.at(11)), 0);
+    EXPECT_EQ(std::get<double>(s.chan_state.at(12)), 4);
+}
+
+/// @brief it should give a scaled output with no command the signal of the command
+/// nearest to 0.
+TEST(WriteTaskSinkTest, testScaledOutputWithNoCommandWritesTheSignalNearestToZero) {
+    auto written = std::make_shared<std::vector<std::vector<double>>>();
+    auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
+    auto cfg = create_two_output_config("ni_analog_write", x::telem::FLOAT64_T);
+    cfg.channels[2]->inverse = inverse_line(-20, 110);
+    const auto sink = create_sink(std::move(cfg), hw);
+    common::Sink &s = *sink;
+    {
+        std::lock_guard lock(s.chan_state_lock);
+        EXPECT_EQ(std::get<double>(s.chan_state.at(12)), 10);
+    }
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame first(1, x::telem::Series(3.0));
+    ASSERT_NIL(s.write(first));
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<double>{3, 5}));
+}
+
+namespace {
 /// @brief returns the configuration of an analog write task with two outputs, on
 /// devices dev1 and dev2. The outputs take commands on channels 1 and 2, named cmd_1
 /// and cmd_2, and write their state to channels 11 and 12.
@@ -1085,6 +1307,7 @@ WriteTaskConfig two_output_config(const x::telem::Rate execution_rate) {
     cfg.execution_rate = execution_rate;
     for (const synnax::channel::Key key: {1, 2}) {
         auto out = std::make_unique<channel::Output>();
+        out->dev_key = x::uuid::create();
         out->cmd_ch_key = key;
         out->cmd_ch_name = "cmd_" + std::to_string(key);
         out->state_ch = {.key = key + 10, .data_type = x::telem::FLOAT64_T};
@@ -1095,11 +1318,13 @@ WriteTaskConfig two_output_config(const x::telem::Rate execution_rate) {
     return cfg;
 }
 
-/// @brief returns a sink that writes to hw at 1 kHz.
-std::unique_ptr<WriteTaskSink<double>>
-clocked_sink(const std::shared_ptr<hardware::Writer<double>> &hw) {
+/// @brief returns a sink of cfg that writes to hw, by default at 1 kHz.
+std::unique_ptr<WriteTaskSink<double>> clocked_sink(
+    const std::shared_ptr<hardware::Writer<double>> &hw,
+    WriteTaskConfig cfg = two_output_config(x::telem::Rate(1000))
+) {
     return std::make_unique<WriteTaskSink<double>>(
-        two_output_config(x::telem::Rate(1000)),
+        std::move(cfg),
         [hw](const WriteTaskConfig &)
             -> std::pair<std::unique_ptr<hardware::Writer<double>>, x::errors::Error> {
             return {
@@ -1107,7 +1332,9 @@ clocked_sink(const std::shared_ptr<hardware::Writer<double>> &hw) {
                 x::errors::NIL
             };
         },
-        std::make_shared<x::thread::rt::Manager>()
+        std::make_shared<x::thread::rt::Manager>(),
+        synnax::task::Task{},
+        common::OutputClaims()
     );
 }
 
@@ -1384,6 +1611,30 @@ TEST(WriteTaskSinkTest, testClockedOutOfRangeCommandWarns) {
     EXPECT_EQ(state_of(s, 12), 3);
 }
 
+/// @brief it should write the signal of a scaled output at each tick, and hold a
+/// warning for a command that no signal of the output gives.
+TEST(WriteTaskSinkTest, testClockedScaledOutputWritesItsSignal) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto mock = std::make_shared<hardware::mock::Writer<double>>(written);
+    auto cfg = two_output_config(x::telem::Rate(1000));
+    cfg.channels[1]->inverse = inverse_line(100);
+    const auto sink = clocked_sink(mock, std::move(cfg));
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto taken = command(1, 250);
+    ASSERT_NIL(s.write(taken));
+    ASSERT_EVENTUALLY_EQ(mock->wait_call_count.load(), 1);
+    EXPECT_EQ(state_of(s, 11), 250);
+    auto refused = command(1, 600);
+    ASSERT_NIL(s.write(refused));
+    ASSERT_EVENTUALLY_EQ(s.held_warning().message, "Skipped out-of-range command");
+    EXPECT_EQ(state_of(s, 11), 250);
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<double>{2.5, 0}));
+}
+
 /// @brief it should keep the warning of a command that does not convert in the held
 /// warning when a clocked write refuses another command of the same write.
 TEST(WriteTaskSinkTest, testClockedOutOfRangeKeepsInvalidCommandWarning) {
@@ -1573,6 +1824,82 @@ TEST(WriteTaskSinkTest, testDigitalSinkTakesBooleanCommands) {
     EXPECT_EQ(std::get<uint8_t>(sink->chan_state.at(11)), 1);
     EXPECT_EQ(std::get<uint8_t>(sink->chan_state.at(12)), 0);
     EXPECT_EQ(s.take_warning().message, "");
+}
+
+/// @brief it should refuse to start on an output that another task controls, and build
+/// no hardware. It starts once the other task stops.
+TEST(WriteTaskSinkTest, testSinkRefusesAnOutputOfAnotherTask) {
+    auto cfg = create_two_output_config("ni_digital_write", x::telem::UINT8_T);
+    const auto &out = *cfg.channels.at(2);
+    const auto device = out.dev_key.value().to_string();
+    const auto location = out.port_name();
+    const auto expected = "The task 'press' controls " + location + " on '" +
+                          out.dev_loc + "'. Stop that task first.";
+    common::OutputClaims outputs;
+    const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
+    auto held = ASSERT_NIL_P(
+        outputs.claim(press, {{device, "rig", location, location}})
+    );
+    const auto &free = *cfg.channels.at(1);
+    const auto free_device = free.dev_key.value().to_string();
+    const auto free_location = free.port_name();
+    const auto sink = create_sink(
+        std::move(cfg),
+        std::make_shared<hardware::mock::Writer<uint8_t>>(),
+        {.key = x::uuid::create(), .name = "oven"},
+        outputs
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    const auto err = s.start("", cancel);
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(err.data(), expected);
+    ASSERT_NIL_P(
+        outputs.claim(press, {{free_device, "rig", free_location, free_location}})
+    );
+    held.clear();
+    ASSERT_NIL(s.start("", cancel));
+    ASSERT_NIL(s.stop());
+}
+
+/// @brief it should hold its outputs from start to stop, and let a new instance of its
+/// task start while the old one still holds them.
+TEST(WriteTaskSinkTest, testSinkHoldsItsOutputsUntilItStops) {
+    auto cfg = create_two_output_config("ni_analog_write", x::telem::FLOAT64_T);
+    const auto device = cfg.channels.at(1)->dev_key.value().to_string();
+    const auto location = cfg.channels.at(1)->port_name();
+    common::OutputClaims outputs;
+    const synnax::task::Task oven{.key = x::uuid::create(), .name = "oven"};
+    const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
+    const auto claim = [&](const synnax::task::Task &task) {
+        return outputs.claim(task, {{device, "rig", location, location}});
+    };
+    const auto sink = create_sink(
+        std::move(cfg),
+        std::make_shared<hardware::mock::Writer<double>>(),
+        oven,
+        outputs
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL_P(claim(press));
+    ASSERT_NIL(s.start("", cancel));
+    ASSERT_OCCURRED_AS_P(claim(press), driver::errors::CONFIGURATION_ERROR);
+    ASSERT_NIL_P(claim(oven));
+    ASSERT_NIL(s.stop());
+    ASSERT_NIL_P(claim(press));
+}
+
+/// @brief it should name an analog output by its port, and a digital output by its port
+/// and line.
+TEST(WriteTaskConfigTest, testOutputPortName) {
+    channel::Output out;
+    synnax::ni::AOVoltageChannel ao;
+    ao.port = 3;
+    out.channel = synnax::ni::AOChannel(ao);
+    EXPECT_EQ(out.port_name(), "ao3");
+    out.channel = synnax::ni::DOChannel{.port = 1, .line = 7};
+    EXPECT_EQ(out.port_name(), "port1/line7");
 }
 
 namespace {

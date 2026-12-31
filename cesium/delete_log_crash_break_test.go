@@ -39,18 +39,24 @@ func breakOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 
 func breakWrite(ctx context.Context, db *cesium.DB, seconds ...telem.TimeStamp) {
 	GinkgoHelper()
-	keys := []cesium.ChannelKey{breakIdx, breakData}
-	values := make([]int64, len(seconds))
-	for i, s := range seconds {
-		values[i] = int64(s)
-	}
 	Expect(commitOn(
 		ctx, db, breakIdx, seconds[0]*telem.SecondTS,
 		testutil.Types(withIndex(breakIdx, breakData, telem.Int64T)...),
-		telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(seconds...),
-			telem.NewSeries(values),
+		secondsFrame([]cesium.ChannelKey{breakIdx, breakData}, seconds...),
+	)).To(Succeed())
+}
+
+// breakWriteIdx writes and commits a stamp of breakIdx at s seconds.
+func breakWriteIdx(ctx context.Context, db *cesium.DB, s telem.TimeStamp) {
+	GinkgoHelper()
+	Expect(commitOn(
+		ctx, db, breakIdx, s*telem.SecondTS,
+		testutil.Types(testutil.Channel{
+			Key:      breakIdx,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
 		}),
+		telem.UnaryFrame(breakIdx, telem.NewSeriesSecondsTSV(s)),
 	)).To(Succeed())
 }
 

@@ -38,7 +38,9 @@ import { Warning } from "@/schematic/node/symbol/Warning";
 import { Vessels } from "@/schematic/node/vessels";
 import { Coil } from "@/schematic/node/vessels/coil";
 import { Tooltip } from "@/schematic/tooltip";
+import { Command } from "@/vis/command";
 import { Options } from "@/vis/options";
+import { Problem } from "@/vis/problem";
 
 type Config = schematic.SymbolNodeConfig;
 
@@ -258,6 +260,11 @@ const isReading = (
     return source?.type === "channel" && source.key != null;
   });
 
+interface Reads extends Pick<Bind.UseReturn, "readings"> {
+  /** newest returns the newest command to a target, or null when none is known. */
+  newest: (target: Bind.Target) => number | null;
+}
+
 interface ClickActions {
   send: (s: Sendable) => void;
   ask: (r: Request) => void;
@@ -271,7 +278,7 @@ const resolveClick = (
   symbol: schematic.symbol.Spec | undefined,
   spec: schematic.symbol.Spec | undefined,
   { disabled, states, commands }: Pick<Config, "disabled" | "states" | "commands">,
-  { readings, commanded }: Pick<Bind.UseReturn, "readings" | "commanded">,
+  { readings, newest }: Reads,
   { send, ask }: ClickActions,
 ): (() => void) | undefined => {
   if (symbol == null || spec == null || interaction == null || disabled)
@@ -298,11 +305,11 @@ const resolveClick = (
   const own = symbol.states.find(({ key }) => key === a?.command.state);
   if (a == null || b == null || state == null || own == null) return undefined;
   return () => {
-    // Command values, also the newest one on the command channel, pass through the
-    // symbol's match, and the state value through the node's.
+    // Command values, also the newest one, pass through the symbol's match, and the
+    // state value through the node's.
     const value = readings.get(state.key)?.value;
     const current = Custom.matched(state, value);
-    const sent = commanded.get(state.key);
+    const sent = newest(a.target);
     const known =
       !Number.isNaN(value) && (sent == null || Custom.matched(own, sent) === current);
     if (known && current === Custom.matched(own, a.value)) send(b);
@@ -338,6 +345,8 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   };
   const bound = useBound(resolved, states);
   const readout = readoutOf(resolved, bound, config);
+  const targets =
+    bound.spec == null ? [] : Bind.commandTargets(bound.spec, states, config.commands);
   const commandChannels =
     bound.spec == null ? [] : Bind.commandChannels(bound.spec, states, config.commands);
   const controlled = config.disabled ? [] : commandChannels;
@@ -345,23 +354,28 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   const { readings, commanded, deleted, set } = Bind.use({
     aetherKey: nodeKey,
     states,
-    commands: commandChannels,
+    commands: targets,
     stalenessTimeout,
   });
+  const lastSent = Command.useLastSent({ reported: commanded, lost: taken });
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [request, setRequest] = useState<Request>();
   const [promptVisible, setPromptVisible] = useState(false);
   Tooltip.useHidden(promptVisible);
   const send = ({ target, value: v }: Sendable): void => {
-    if (target.type === "channel") set(target.channel.toString(), v);
-    else
+    if (target.type === "channel") {
+      const key = Bind.targetKey(target);
+      set(key, v);
+      lastSent.record(key, v);
+    } else
       onConfigChange({
         states: states.map((s) =>
           s.key === target.state ? { ...s, source: { type: "local", value: v } } : s,
         ),
       });
   };
-  const reads = { readings, commanded };
+  const newest = (target: Bind.Target): number | null =>
+    target.type === "channel" ? lastSent.get(Bind.targetKey(target)) : null;
   const actions = {
     send,
     ask: (r: Request) => {
@@ -376,7 +390,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       resolved.spec,
       bound.spec,
       config,
-      reads,
+      { readings, newest },
       actions,
     );
     return click == null ? undefined : guard(click);
@@ -391,8 +405,15 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   }
   const entries = Custom.useEntries(bound.spec, readings);
   const found = Array.from(entries.values()).filter((f) => f.enumeration != null);
-  const staleIndicated = Bind.stale(readings);
-  const unknown = Bind.missing(readings) || found.some(({ entry }) => entry === null);
+  const stale = Bind.channelsWhere(states, (key) => readings.get(key)?.stale === true);
+  const missing = Bind.channelsWhere(states, (key) =>
+    Number.isNaN(readings.get(key)?.value),
+  );
+  const unmatched = Bind.channelsWhere(states, (key) => {
+    const { enumeration, entry } = entries.get(key) ?? {};
+    return enumeration != null && entry === null;
+  });
+  const isDeleted = deleted.length > 0;
   Lens.useReport(nodeKey, {
     active:
       bound.spec != null &&
@@ -401,7 +422,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     control: commandChannels.length > 0 && !config.disabled,
     reading: bound.spec != null && isReading(bound.spec, states),
     offNominal: found.some(({ entry }) => entry?.abnormal === true),
-    lost: taken || deleted || staleIndicated || unknown,
+    lost: taken || Problem.isShown({ stale, missing, unmatched, deleted }),
   });
   const names = useNames(readout, entries);
   const fitted = Coil.useFitted().has(nodeKey);
@@ -424,8 +445,9 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         ...(scalable(config, fitted) ? scaleResize : {}),
       }}
       labelLocation={inside ? "center" : "top"}
-      stale={staleIndicated}
-      unknown={unknown}
+      stale={stale}
+      missing={missing}
+      unmatched={unmatched}
       deleted={deleted}
     >
       {readout != null && (
@@ -446,7 +468,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         nodeKey={nodeKey}
         config={config.control ?? DEFAULT_CONTROL}
         channels={controlled}
-        deleted={deleted}
+        deleted={isDeleted}
       />
       <Drawn
         {...bound}
@@ -458,10 +480,10 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         defaulted={Bind.defaulted(states)}
         readings={readings}
         onClick={onClick}
-        partClicks={deleted ? undefined : partClicks}
+        partClicks={isDeleted ? undefined : partClicks}
         onClickDelay={config.onClickDelay}
         anchorRef={setAnchor}
-        disabled={deleted}
+        disabled={isDeleted}
       />
       <Dialog.Frame
         visible={promptVisible}

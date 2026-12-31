@@ -24,9 +24,17 @@ import (
 // LayerConfig is all required configuration parameters and services necessary to
 // instantiate the API.
 type LayerConfig struct {
-	Service      *service.Layer
+	// Service is the service layer that the API exposes.
+	//
+	// [REQUIRED]
+	Service *service.Layer
+	// Distribution is the distribution layer that the API exposes.
+	//
+	// [REQUIRED]
 	Distribution *distribution.Layer
 	// Errors encodes the errors that the API sends to clients.
+	//
+	// [REQUIRED]
 	Errors *errors.Codec
 	// RootUsername is the username that the Core makes root at each start.
 	//
@@ -36,6 +44,9 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Nil for a Core that does not run as a service.
 	Installation *installation.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 

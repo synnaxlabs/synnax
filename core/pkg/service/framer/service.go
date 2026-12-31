@@ -21,11 +21,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcruntime "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	live "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
@@ -56,7 +57,15 @@ type (
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
 	HistoryChange           = framer.HistoryChange
+	MixedUnitsError         = framer.MixedUnitsError
+	UnitReader              = framer.UnitReader
+	UnitSelection           = framer.UnitSelection
 	Usage                   = framer.Usage
+	// ControlState is the control state of a channel: the subject that controls it, and
+	// the authority of the subject.
+	ControlState = control.State[channel.Key]
+	// ControlUpdate is a batch of transfers of control that occurred atomically.
+	ControlUpdate = control.Update[channel.Key]
 )
 
 const StreamerResponseBufferSize = streamer.ResponseBufferSize
@@ -74,6 +83,9 @@ const (
 	IteratorCommandError           = iterator.CommandError
 	IteratorCommandSetBounds       = iterator.CommandSetBounds
 	IteratorAutoSpan               = iterator.AutoSpan
+	HistoryAdded                   = framer.HistoryAdded
+	HistoryDeleted                 = framer.HistoryDeleted
+	HistoryLost                    = framer.HistoryLost
 	WriterCommandOpen              = writer.CommandOpen
 	WriterCommandWrite             = writer.CommandWrite
 	WriterCommandCommit            = writer.CommandCommit
@@ -151,7 +163,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // services behind a single handle.
 type Service struct {
 	closer      io.MultiCloser
-	calculation *calcruntime.Service
+	calculation *live.Service
 	streamer    *streamer.Service
 	iterator    *iterator.Service
 	writer      *writer.Service
@@ -186,7 +198,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if s.calculation, err = calcruntime.OpenService(ctx, calcruntime.ServiceConfig{
+	if s.calculation, err = live.OpenService(live.ServiceConfig{
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.DB,
 		Channel:         cfg.Channel,
@@ -211,8 +223,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 }
 
 // OpenWriter opens a buffered Writer for the channels in cfg starting at cfg.Start. The
-// caller must Close the returned Writer to release its control over the written region.
-// It returns an error if cfg is invalid, any channel in cfg.Keys cannot be resolved, or
+// caller must Close the returned Writer to release its control over its channels. It
+// returns an error if cfg is invalid, any channel in cfg.Keys cannot be resolved, or
 // any channel in cfg.Keys is reserved.
 func (s *Service) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	return s.writer.Open(ctx, cfg)
@@ -273,6 +285,62 @@ func (s *Service) LatestClockGroups(
 	keys channel.Keys,
 ) ([]channel.Keys, error) {
 	return s.cfg.Framer.LatestClockGroups(ctx, keys)
+}
+
+// NewUnitReader returns a reader that converts the samples of keys, each into the unit
+// that selection names, or the unit that the channel has now. It fails as
+// framer.Service.NewUnitReader does.
+func (s *Service) NewUnitReader(
+	ctx context.Context,
+	selection UnitSelection,
+	keys channel.Keys,
+) (*UnitReader, error) {
+	return s.cfg.Framer.NewUnitReader(ctx, selection, keys)
+}
+
+// FixUnits returns a selection that names the unit of each of keys: the one that
+// selection names, or the one that the channel has now. Readers that open with it at
+// different times give the same numbers. It returns an error wrapping
+// validate.ErrValidation when selection is not valid, or names a unit that a channel
+// does not have.
+func (s *Service) FixUnits(
+	ctx context.Context,
+	selection UnitSelection,
+	keys channel.Keys,
+) (UnitSelection, error) {
+	r, err := s.cfg.Framer.NewUnitReader(ctx, selection, keys)
+	if err != nil {
+		return UnitSelection{}, err
+	}
+	return r.Selection(), nil
+}
+
+// MixedUnits returns two units, as text, when the samples of ch in ranges do not come
+// as numbers in one unit under selection, and none otherwise. It returns the errors of
+// FixUnits.
+func (s *Service) MixedUnits(
+	ctx context.Context,
+	selection UnitSelection,
+	ch channel.Channel,
+	ranges []telem.TimeRange,
+) ([]string, error) {
+	if len(ch.Units) == 0 {
+		return nil, nil
+	}
+	var keys []uint16
+	if ch.Virtual {
+		keys = append(keys, uint16(ch.Unit))
+	}
+	for _, tr := range ranges {
+		stored, err := s.cfg.Channel.StoredUnits(ctx, ch.Key(), tr)
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range stored {
+			keys = append(keys, uint16(key))
+		}
+	}
+	return selection.Mixed(ch.Distribution(), keys)
 }
 
 // NewStreamer opens a Streamer that delivers live writes to the channels in cfg as they
@@ -339,6 +407,22 @@ func (s *Service) DiskUsage(
 	timeRanges ...telem.TimeRange,
 ) (framer.DiskUsage, error) {
 	return s.cfg.Framer.DiskUsage(ctx, keys, timeRanges...)
+}
+
+// DiskSpace returns the space of the disk that holds the samples, or false when it is
+// not known, as for samples in memory.
+func (s *Service) DiskSpace() (framer.DiskSpace, bool) { return s.cfg.Framer.DiskSpace() }
+
+// ControlStates returns the state of control over each channel that a writer controls.
+func (s *Service) ControlStates() []ControlState { return s.cfg.Framer.ControlStates() }
+
+// OnControlUpdate registers handler to receive every transfer of control between
+// writers. A writer waits for the handler, so the handler must be fast. The returned
+// function unregisters the handler.
+func (s *Service) OnControlUpdate(
+	handler func(context.Context, ControlUpdate),
+) observe.Disconnect {
+	return s.cfg.Framer.OnControlUpdate(handler)
 }
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored

@@ -5,8 +5,8 @@ description: "Learn what an ICD is, what it is for, and how a task uses one."
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Diagram } from "@/components/diagram";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Diagram } from "@synnaxlabs/site-common/diagram";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An interface control document (ICD) describes the messages that a device sends: the
@@ -115,6 +115,10 @@ by the scale, then adds the offset. JSON and binary fields also have a kind, suc
 `float` or `integer`. Each field can also have a default. A string field can have enum
 values, and a number or boolean field can link an enumeration. The
 [ICD reference](/reference/hardware/icds/reference) gives each property.
+
+The scale and offset of a field are the same for each task that uses the ICD. To apply
+the curve of one sensor, give the field a [scale](/reference/hardware/scales) in the
+read task.
 
 MQTT, Kafka, HTTP, serial, TCP, UDP, and WebSocket read tasks read messages of each
 format. Serial and TCP tasks also need the

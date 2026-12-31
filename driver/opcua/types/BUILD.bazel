@@ -16,6 +16,7 @@ cc_library(
     hdrs = ["types.h"],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/opcua",
         "//driver/opcua/telem",
         "//vendor/open62541",
         "//x/cpp/errors",

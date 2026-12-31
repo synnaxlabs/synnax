@@ -7,11 +7,11 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Note } from "@/components/note";
-import { Video } from "@/components/media/Media";
-import { Hero } from "@/components/hero";
+import { Note } from "@synnaxlabs/site-common/note";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Hero } from "@synnaxlabs/site-common/hero";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 <Hero.Hero
@@ -86,7 +86,8 @@ Each window keeps its own lens, so a lens does not change what other people see.
 ## Add symbols
 
 1. Turn on editing.
-2. Press **V** to open the component toolbar, then select the **Symbols** tab.
+2. Press **Alt+B** (**Option+B** on macOS) to open the component toolbar, then select
+   the **Symbols** tab.
 3. Search for a symbol in the toolbar header, or select a group in the list on the left:
    **General**, **Vessels**, **Valves**, **Pumps and compressors**, **Fittings**,
    **Flowmeters**, **Sensors**, **Safety**, **Heat exchangers**, **Mixers and
@@ -159,7 +160,10 @@ a different symbol to draw a connection line.
 With editing on:
 
 - Drag a line to slide the part under the pointer. The line is selected when you let go.
-  A click only selects it.
+  A click selects it and moves nothing.
+- Click a part or a corner of a line, then press the arrow keys to move it in small
+  steps. Its handle fills in to show what the keys move. A part moves only sideways. The
+  steps are the same as [for a symbol](#snap-to-the-grid).
 - Hold **Alt** (**Option** on macOS) and drag a line to draw a branch out of it.
 - Drop a new line on a handle that holds a line to join that line through a new tee,
   just out from the handle. A handle holds one line. In an older schematic, a handle can
@@ -195,6 +199,28 @@ stale, see the [Telemetry tab](#telemetry-tab).
 
 <Divider.Divider x />
 
+## Show a value in another unit
+
+A symbol shows the [unit](/reference/channels/reference) of its channel. To show another
+one, such as bar for a channel in psi:
+
+1. Turn on editing, and select one or more symbols.
+2. Right-click a selected symbol, point at **Units**, and click the unit.
+
+The number converts, and so do the redline and the range of the symbol. A setpoint takes
+the number that you type in its unit, and sends it in the unit that the device takes.
+Only the selected symbols change. The channel and its stored samples keep their unit.
+
+The menu shows only the units that the channel converts to. Gauge pressure, such as
+psig, does not convert to absolute pressure, such as psia. With **Auto**, a symbol
+follows the unit of its channel.
+
+**Units** is also in the properties of a symbol. When the channel has no unit, or one
+that Synnax does not know, it is a text field. Its text shows after the number and
+converts nothing.
+
+<Divider.Divider x />
+
 ## See the channels and last sample of a symbol
 
 With editing off, move the pointer over a symbol to show its tooltip. The tooltip lists
@@ -209,6 +235,30 @@ schematic. Click it again to show them.
   id="console/schematics/tooltip"
   label="The tooltip of a symbol with its channels and last sample"
 />
+
+<Divider.Divider x />
+
+## Find out why data is missing
+
+When a symbol has no good data, an indicator shows beside its name: a clock when the
+data stopped, a question mark when none has arrived yet, or an X when the channel was
+deleted. A pipe with tees shows one indicator, on the longest straight stretch that lost
+data.
+
+1. Move the pointer over the symbol, or over the indicator of a pipe. The tooltip starts
+   with the reason, such as a task that lost its device, and what to do.
+2. For every problem on the schematic, move the pointer over <Icon.Warning /> under the
+   controls. The number is how many causes there are. The list names each cause and the
+   number of symbols and pipes it affects.
+3. Point at a cause to fade the symbols it does not affect. Click it to open the task,
+   the calculated channel, or the Arc automation to fix.
+
+Click <Icon.Warning /> to keep the list open. The button hides while editing is on.
+
+A gray <Icon.None /> marks a button, setpoint, text input, select, gauge, or scale that
+has no channel. An operator cannot press or fill in a control until you select its
+channel in the symbol's properties. The button under the controls is gray too when no
+data is lost.
 
 <Divider.Divider x />
 
@@ -261,9 +311,10 @@ setting that a selected item has:
 - **Arrange** -> align and rotate the symbols, and space them evenly. **Route** resets
   the paths of the selected lines.
 - **Style** -> one **Color** field that sets the main color of each item, such as the
-  color of a valve or the stroke of a line. **Stroke**, **Fill**, and **Text** show for
-  items where they are a second color, such as the fill of a tank. The **Selection**
-  swatches list each color in use. Change a swatch to recolor every item that uses it.
+  color of a valve or the stroke of a line. **Stroke** and **Fill** show for items where
+  they are a second color, such as the fill of a tank. The **Selection** swatches list
+  each color in use. Change a swatch to recolor every item that uses it. **Text** sets
+  the text style of each item, and the text color of a readout, a scale, or a tank.
   **Valve**, **Symbol size**, **Pipe ends**, and **Line style** are also on this tab.
 - **Label** -> the labels of the symbols and the lines.
 - **Telemetry** -> **Readout**, **Staleness**, and **Number format**.
@@ -330,7 +381,7 @@ flip. The order and flip keys work only while the schematic has the focus.
 While editing is on, the **Layers** panel at the top left lists the symbols and groups,
 with the symbol in front first. A group lists its symbols, then a **Lines** item with
 the lines inside the group. The **Lines** item at the top holds the lines that join two
-groups or are in no group. Click <Icon.Layers /> to hide or show the panel. Drag its
+groups or are in no group. Click <Icon.Sidebar /> to hide or show the panel. Drag its
 right edge to change its width.
 
 - Click an item to select it. A click on a group or a **Lines** item selects all that it
@@ -386,9 +437,9 @@ While snapping is off, the arrow keys move 1 px, and **Shift** moves one grid st
 
 To paste only some of the properties, click **Style**, **Label**, **Telemetry**, or
 **Control** under **Paste properties**. A paste does not copy names, label text,
-channels, or the position, and skips each property that a symbol does not have. One undo
-reverses it. **Copy** and **Paste** keep their own clipboard, so copied properties do
-not replace copied symbols.
+channels, or the position, and skips each property that a symbol does not have. A copied
+redline converts to the unit of the symbol. One undo reverses it. **Copy** and **Paste**
+keep their own clipboard, so copied properties do not replace copied symbols.
 
 <Divider.Divider x />
 
@@ -425,9 +476,10 @@ When editing is off, a click or double-click on the symbol opens the page in a t
 
 ### Component toolbar
 
-Press **V** or double-click the schematic to open the component toolbar. The header has
-the buttons <Icon.Export /> (**Export layout**) and <Icon.Link /> (**Copy link**).
-Synnax Desktop does not show **Copy link**. See [share](/reference/visualize/share).
+Press **Alt+B** (**Option+B** on macOS) or double-click the schematic to open the
+component toolbar. The header has the buttons **Export layout** (<Icon.Export />) and
+**Copy link** (<Icon.Link />). Synnax Desktop does not show **Copy link**. See
+[share](/reference/visualize/share).
 
 Only users with permission to edit the schematic see the tabs **Symbols**,
 **Properties**, and **Control**.
@@ -473,9 +525,14 @@ The **Properties** tab shows different tabs for each kind of symbol.
 
 ### Style tab
 
-| Group      | Fields                                                                                    |
-| ---------- | ----------------------------------------------------------------------------------------- |
-| Appearance | **Stroke** and **Scale**. A readout also has **Fill**, **Text**, **Size**, and **Width**. |
+| Group      | Fields                                                                       |
+| ---------- | ---------------------------------------------------------------------------- |
+| Text       | On a readout, the **Style** and the **Color** of the text.                   |
+| Appearance | **Stroke** and **Scale**. A readout has **Stroke**, **Fill**, and **Width**. |
+
+**Style** is a text style of the Library, or your own size and weight. The box of a
+readout grows with the size of its text. For the numbers of a scale, use **Text style**
+and **Text color**. A tank has them on its **Fill** tab.
 
 A valve, pump, switch, light, or custom symbol has **Color**, **Scale**, **Motion**, and
 **Orientation** under **Appearance**. **Motion** turns the motion of the symbol on or
@@ -501,7 +558,8 @@ lists it.
 | **Text**       | Text that the label draws in place of the name. Leave it empty for the name. |
 | **Show**       | Shows or hides the label. A hidden label keeps its name in the Layers panel. |
 | **Wrap width** | The width at which the label wraps.                                          |
-| **Size**       | The text size of the label.                                                  |
+| **Style**      | The size and weight of the label: a text style, or your own.                 |
+| **Color**      | The color of the label. **Auto** is the color of the style, if it has one.   |
 | **Alignment**  | The side that the lines of the label line up on.                             |
 
 **Places** shows the symbol with the items around it: its name, its readout, and its
@@ -518,8 +576,9 @@ You can also turn on editing, select the symbol, and drag an item on the schemat
 puts it back on a side.
 
 A button and an **Off page** symbol have no **Show**, because the label is the text on
-them. A line has only **Name**, **Text**, **Show**, and **Size**. A drawn line, a text
-box, and a group have **Name** beside their other fields.
+them. The size of a button sets the size of its label, so a button has no **Style** or
+**Color**. A line has only **Name**, **Text**, **Show**, **Style**, and **Color**. A
+drawn line, a text box, and a group have **Name** beside their other fields.
 
 ### Telemetry tab
 
@@ -530,10 +589,10 @@ box, and a group have **Name** beside their other fields.
 | Range     | Range            | On a gauge or a scale, the values at its start and its end.                           |
 | Format    | Notation         | Standard, scientific, or engineering.                                                 |
 | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                |
-| Format    | Units            | The text after the value, such as `psi`.                                              |
+| Format    | Units            | The [unit](#show-a-value-in-another-unit) of the value, such as `psi`.                |
 | Staleness | Timeout          | The time with no new sample before the symbol is stale, such as `5s` or `1min 30s`.   |
 
-**Timeout** is 5 seconds by default, and 1 second at least. A number with no unit is in
+**Timeout** is 30 seconds by default, and 1 second at least. A number with no unit is in
 seconds. A value under 1 second shows a message and does not save.
 
 A readout of a numeric channel also has an **Enumeration** under **Source**. See
@@ -618,12 +677,12 @@ name, a value, and a color. Many symbols can use one enumeration, and a change t
 shows on each of them.
 
 Pick the enumeration under **Enumeration**: on the **Telemetry** tab of a readout, or on
-the **Control** tab of a select. To make one, click **New enumeration**, or type a name
-in the search, such as Fan, and click **Create enumeration "Fan"**. Give it its entries,
-each with a name, a value, and a color, then click **Create**. Turn on **Abnormal** for
-an entry that is not a normal state. Two entries cannot have the same value. To change
-an enumeration, right-click it in the list and click **Edit**. The editor tells how many
-schematics, tables, and ICDs the change affects.
+the **Control** tab of a select. To make one, click **Create enumeration**, or type a
+name in the search, such as Fan, and click **Create enumeration "Fan"**. Give it its
+entries, each with a name, a value, and a color, then click **Create**. Turn on
+**Abnormal** for an entry that is not a normal state. Two entries cannot have the same
+value. To change an enumeration, right-click it in the list and click **Edit**. The
+editor tells how many schematics, tables, and ICDs the change affects.
 
 A readout shows the name of the entry that matches the value of its channel, and the
 color of the entry in a strip under the box. An entry with no color leaves the strip
@@ -633,10 +692,10 @@ when the value changes. A select with no enumeration lists no options.
 
 ### Redline tab
 
-A readout of a number can show its limits in a strip under the box. The strip takes the
-color of the band that the value is in. The number and the box keep their own colors. A
-readout that shows text or names has no redline. See
-[redlines](/reference/alarms/redlines).
+A readout of a number can show its limits in a strip under the box. A pointer shows
+where the value is, and the whole strip takes the color of a limit that the value
+passes. The number and the box keep their own colors. A readout that shows text or names
+has no redline. See [redlines](/reference/alarms/redlines).
 
 ### Schematic control settings
 
@@ -678,9 +737,10 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl** and **Option*
 | Delete, Backspace        | Delete the selection.                         |
 | Ctrl+'                   | Turn snapping on or off.                      |
 
-R, the Alt keys, Ctrl+D, Ctrl+Alt+A, Ctrl+Alt+C, Ctrl+Alt+V, and the menu keys work only
-while the schematic has the focus. Elsewhere, R opens the Ranges toolbar. The menu keys
-also work while editing is off.
+R, Shift+R, Shift+H, Shift+V, `[`, `]`, the Alt keys, Ctrl+D, Ctrl+Alt+A, Ctrl+Alt+C,
+Ctrl+Alt+V, and the menu keys work only while the schematic has the focus. Elsewhere,
+Alt+A, Alt+D, Alt+S, and Alt+W open the Arcs, devices, statuses, and visualizations
+toolbars. The menu keys also work while editing is off.
 
 Right-click a symbol, a line, or the empty schematic for a menu of the actions that
 apply to it. A symbol that reads a numeric channel has **Open line plot** at the top, in
@@ -753,7 +813,8 @@ No new sample arrived within the **Timeout** on the [Telemetry tab](#telemetry-t
 </Problem.Cause>
 <Problem.Fix>
 
-Check that a task or a script writes to the channel.
+Move the pointer over the symbol to [see the reason](#find-out-why-data-is-missing). If
+the tooltip names no cause, check that a task or a script writes to the channel.
 
 </Problem.Fix>
 </Problem.Body>

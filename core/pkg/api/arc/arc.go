@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package arc exposes Arc programs and their directories to clients of the Core API.
+// Package arc exposes Arc programs and their folders to clients of the Core API.
 // Clients also compile programs and connect to the Arc language server through it.
 package arc
 
@@ -295,6 +295,9 @@ type (
 		Performance *arctask.Performance `json:"performance,omitempty"`
 		// AutoStart sets whether the task starts when its Driver starts.
 		AutoStart *bool `json:"auto_start,omitempty"`
+		// UseUnits makes the arc read each channel in the unit of the channel, also one
+		// that got its unit after the arc first used it.
+		UseUnits bool `json:"use_units,omitempty"`
 	}
 	// UpdateTaskResponse carries the arc's task, or a null Task after an unbind.
 	UpdateTaskResponse struct {
@@ -304,14 +307,20 @@ type (
 
 // PrepareUpdateTask compiles the arc of req before UpdateTask opens its transaction, as
 // resolver.RetryChanged does. An unbind compiles nothing. It returns the error of
-// arc.TaskUpdate.Validate, and compiles nothing, when req is malformed. It returns
+// arc.TaskUpdate.Validate, or an error wrapping validate.ErrValidation when an unbind
+// sets UseUnits, and compiles nothing, when req is malformed. It returns
 // access.ErrDenied, and compiles nothing, when the subject cannot retrieve the arc. It
-// returns query.ErrNotFound when the arc to compile does not exist.
+// returns query.ErrNotFound when the arc to compile does not exist, and an error
+// wrapping validate.ErrValidation when the arc must use units with which it does not
+// compile.
 func (s *Service) PrepareUpdateTask(
 	ctx context.Context,
 	req UpdateTaskRequest,
 ) (arc.Build, error) {
-	if err := req.update(arc.Build{}).Validate(); err != nil || req.Unbind {
+	v := validate.New()
+	v.Exec(req.update(arc.Build{}).Validate)
+	v.Ternary("use_units", req.Unbind && req.UseUnits, "must be empty when unbinding")
+	if err := v.Error(); err != nil || req.Unbind {
 		return arc.Build{}, err
 	}
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -324,6 +333,9 @@ func (s *Service) PrepareUpdateTask(
 		return arc.Build{}, err
 	}
 	return resolver.RetryChanged(ctx, func() (arc.Build, error) {
+		if req.UseUnits {
+			return s.internal.BuildWithUnits(ctx, req.Key)
+		}
 		return s.internal.Build(ctx, req.Key)
 	})
 }
@@ -654,6 +666,34 @@ func (s *Service) Calculations(
 	}
 }
 
+// readCalculated returns the channels of keys that exist, and the calculation of each
+// one that has one, as one snapshot holds them.
+func (s *Service) readCalculated(
+	ctx context.Context,
+	keys channel.Keys,
+) (
+	channels []channel.Channel,
+	calcs map[channel.Key]calculation.Calculation,
+	err error,
+) {
+	err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		if err := s.channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(keys...)).
+			SkipMissingKeys().
+			Exec(ctx, snap); err != nil {
+			return err
+		}
+		var err error
+		calcs, err = s.calculation.Outputs(ctx, snap, keys...)
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return channels, calcs, nil
+}
+
 // compileCalculations compiles the calculated channels in reads and the ones they read
 // in turn, dependencies first. It leaves out a channel whose expression fails analysis
 // or that reads itself through other channels, and each channel that reads it. The
@@ -671,21 +711,8 @@ func (s *Service) compileCalculations(
 	if len(reads) == 0 {
 		return res, nil
 	}
-	var (
-		channels []channel.Channel
-		calcs    map[channel.Key]calculation.Calculation
-	)
-	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if err = s.channel.NewRetrieve().
-			Entries(&channels).
-			Where(channel.MatchKeys(reads.Slice()...)).
-			SkipMissingKeys().
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-		calcs, err = s.calculation.Outputs(ctx, snap, reads.Slice()...)
-		return err
-	}); err != nil {
+	channels, calcs, err := s.readCalculated(ctx, reads.Slice())
+	if err != nil {
 		return CalculationsResponse{}, err
 	}
 	g, err := graph.New(graph.Config{

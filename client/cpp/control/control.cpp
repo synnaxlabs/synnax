@@ -15,11 +15,14 @@
 #include "core/pkg/transport/grpc/control/control.pb.h"
 
 namespace synnax::control {
-std::pair<std::vector<State>, x::errors::Error>
-Client::retrieve(const std::vector<synnax::channel::Key> &keys) const {
+std::pair<std::vector<State>, x::errors::Error> Client::retrieve(
+    const std::vector<synnax::channel::Key> &keys,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) const {
     grpc::control::RetrieveRequest req;
     req.mutable_keys()->Add(keys.begin(), keys.end());
-    auto [res, err] = this->retrieve_client->send("/control/retrieve", req);
+    auto [res, err] = this->retrieve_client
+                          ->send_cancellable("/control/retrieve", req, canceler);
     if (err) return {{}, err};
     std::vector<State> states;
     states.reserve(res.states_size());

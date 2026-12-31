@@ -18,13 +18,13 @@ import (
 // readPoints returns the tag that c reads each channel from.
 func readPoints(c *ReadConfig) []config.Point {
 	dev := config.DeviceID(c.Device, controller.ResourceID)
-	return lo.Map(c.Channels, func(ch ReadChannel, _ int) config.Point {
-		return config.Point{
-			Channel:  ch.Channel,
+	return lo.FlatMap(c.Channels, func(ch ReadChannel, _ int) []config.Point {
+		return config.InputPoints(ch.Channel, ch.Raw, config.Point{
+			Entry:    ch.Key,
 			Device:   dev,
 			Address:  ch.Tag,
 			Disabled: ch.Disabled,
-		}
+		})
 	})
 }
 
@@ -33,6 +33,7 @@ func writePoints(c *WriteConfig) []config.Point {
 	dev := config.DeviceID(c.Device, controller.ResourceID)
 	return lo.Map(c.Channels, func(ch WriteChannel, _ int) config.Point {
 		return config.Point{
+			Entry:    ch.Key,
 			Channel:  ch.CmdChannel,
 			Device:   dev,
 			Address:  ch.Tag,

@@ -14,14 +14,13 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { NotFoundError, ValidationError } from "@/index";
 import { modbus } from "@/modbus";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
   describeNameOrder,
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -273,7 +272,7 @@ describe("Modbus server", async () => {
           s.key,
           modbus.server.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow('no editable field at "key"');
       expect((await client.modbus.servers.retrieve({ key: s.key })).key).toBe(s.key);
     });
 
@@ -339,14 +338,12 @@ describe("Modbus server", async () => {
     it("should rename a server in a subscribed search", async () => {
       const token = `modbus${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["modbus_server" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = await subscribeSearch(client, params);
-      await client.modbus.servers.dispatch(s.key, rename(`${token} renamed`));
-      const key = resource.idToString(modbus.server.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
+      await expectSearchRename(
+        client,
+        modbus.server.resourceID(s.key),
+        token,
+        async (to) => await client.modbus.servers.dispatch(s.key, rename(to)),
+      );
     });
   });
 

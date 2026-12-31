@@ -27,6 +27,7 @@ import {
   asTLSFailure,
   HTTPStatusError,
   NoTLS,
+  ReceiveOverflow,
   registerErrors,
   RequestTooLarge,
   RequiresTLS,
@@ -146,13 +147,13 @@ const isGoAwayRefusal = (err: unknown): boolean =>
 
 const BROWSER_CERTIFICATE_HINT =
   "The server may be down, may not use TLS, or the browser may not trust its " +
-  "certificate";
+  "certificate.";
 
-const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS";
+const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS.";
 
 const MIXED_CONTENT_HINT =
   "The page uses HTTPS, so the browser may block a connection without TLS. Connect " +
-  "with TLS, or load the page over HTTP";
+  "with TLS, or load the page over HTTP.";
 
 // Browsers let a page over HTTPS reach a loopback host without TLS.
 const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$|\.localhost$/i;
@@ -180,13 +181,21 @@ const HTTP_STATUS_BAD_REQUEST = 400;
 const HTTP_STATUS_CONTENT_TOO_LARGE = 413;
 
 /**
- * The largest request body in bytes that an {@link HTTPClient} sends. It is the default
- * `RequestSizeLimit` of Freighter's Go router (freighter/go/http/router.go:95), which
- * the spec "should read a body of at most 4 MiB by default" in
- * freighter/go/http/router_test.go pins. The router answers a larger body with HTTP
- * 413. A stream body goes out, since its size is unknown until it is sent.
+ * The largest request body in bytes that an {@link HTTPClient} sends to a target with
+ * no limit of its own. It is the default `RequestSizeLimit` of Freighter's Go router
+ * (freighter/go/http/router.go:95), which the spec "should read a body of at most 4 MiB
+ * by default" in freighter/go/http/router_test.go pins. The router answers a larger
+ * body with HTTP 413. A stream body goes out, since its size is unknown until it is
+ * sent.
  */
 export const REQUEST_SIZE_LIMIT = 4 * 1024 * 1024;
+
+/**
+ * The largest response body in bytes that an {@link HTTPClient} reads into memory by
+ * default. It is about the longest string of V8, so Node.js and Chromium could not
+ * decode a larger ASCII body as JSON. A download has no limit, since it streams.
+ */
+export const RESPONSE_SIZE_LIMIT = 512 * 1024 * 1024;
 
 // sizeOf returns the size in bytes of body, or null for a stream.
 const sizeOf = (body: FetchInit["body"]): number | null => {
@@ -194,6 +203,36 @@ const sizeOf = (body: FetchInit["body"]): number | null => {
   if (body instanceof Blob) return body.size;
   if (isStream(body)) return null;
   return body.byteLength;
+};
+
+const refuseOversize = (size: number | null, url: url.URL, limit: number): void => {
+  if (size == null || size <= limit) return;
+  throw new RequestTooLarge(
+    `[freighter] the request to ${url.toString()} has ${size} bytes, and the ` +
+      `client sends at most ${limit}`,
+    { size, limit },
+  );
+};
+
+// estimateSize adds up about the characters of value as JSON, without encoding it. It
+// stops soon after the sum passes max.
+const estimateSize = (value: unknown, max: number): number => {
+  if (typeof value === "string") return value.length + 2;
+  if (typeof value !== "object" || value === null) return 4;
+  if (ArrayBuffer.isView(value)) return value.byteLength;
+  let size = 2;
+  if (Array.isArray(value))
+    for (const item of value) {
+      size += estimateSize(item, max) + 1;
+      if (size > max) break;
+    }
+  else
+    for (const [key, item] of Object.entries(value)) {
+      if (item === undefined) continue;
+      size += key.length + estimateSize(item, max) + 4;
+      if (size > max) break;
+    }
+  return size;
 };
 
 const DEFAULT_TIMEOUT = TimeSpan.seconds(60);
@@ -264,6 +303,8 @@ const responseStreams = (): boolean =>
 
 const readAll = async (
   stream: ReadableStream<Uint8Array>,
+  // Returns the error for a size that is too large.
+  check?: (size: number) => Error | null,
 ): Promise<Uint8Array<ArrayBuffer>> => {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
@@ -271,8 +312,14 @@ const readAll = async (
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
     size += value.byteLength;
+    const tooLarge = check?.(size);
+    if (tooLarge != null) {
+      // Stops the rest of the body. A failure here would hide the size error.
+      void reader.cancel(tooLarge).catch(() => {});
+      throw tooLarge;
+    }
+    chunks.push(value);
   }
   const out = new Uint8Array(size);
   let offset = 0;
@@ -311,6 +358,18 @@ export interface HTTPClientConfig {
   timeout?: CrudeTimeSpan;
   /** Sends the requests. Defaults to {@link defaultConnector}. */
   connector?: Connector;
+  /**
+   * Returns the largest request body in bytes that send and checkSize allow for a
+   * target. Defaults to {@link REQUEST_SIZE_LIMIT} for each one.
+   */
+  sizeLimit?: (target: string) => number;
+  /**
+   * The largest response body in bytes that the client reads into memory, after
+   * decompression. A larger one fails the request. Defaults to
+   * {@link RESPONSE_SIZE_LIMIT}. A download has no limit, and neither does a response
+   * in a runtime that cannot stream it, such as React Native without Expo.
+   */
+  responseSizeLimit?: number;
 }
 
 /** HTTPClient provides a POST implementation of the Unary protocol. */
@@ -322,6 +381,8 @@ export class HTTPClient
   encoder: binary.Codec;
   private readonly timeout: TimeSpan | null;
   private readonly connector: Connector;
+  private readonly sizeLimit: (target: string) => number;
+  private readonly responseSizeLimit: number;
 
   constructor({
     endpoint,
@@ -329,6 +390,8 @@ export class HTTPClient
     secure = false,
     timeout = DEFAULT_TIMEOUT,
     connector = defaultConnector(),
+    sizeLimit = () => REQUEST_SIZE_LIMIT,
+    responseSizeLimit = RESPONSE_SIZE_LIMIT,
   }: HTTPClientConfig) {
     super();
     registerErrors();
@@ -336,6 +399,8 @@ export class HTTPClient
     this.encoder = codec;
     this.timeout = limitOf(timeout);
     this.connector = connector;
+    this.sizeLimit = sizeLimit;
+    this.responseSizeLimit = responseSizeLimit;
 
     return new Proxy(this, {
       get: (target, prop, receiver) => {
@@ -363,8 +428,9 @@ export class HTTPClient
    * cause is an UntrustedCertificate when the runtime does not trust the certificate.
    * @throws {KeyExchangeRefused} in Node with OpenSSL before 3.5, if a Core in cnsa2
    * mode refuses the handshake.
-   * @throws {RequestTooLarge} if the body is larger than {@link REQUEST_SIZE_LIMIT},
+   * @throws {RequestTooLarge} if the body is larger than the limit of the target,
    * before it sends the request, or if the target answers HTTP 413.
+   * @throws {ReceiveOverflow} if the response is larger than the client reads.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,
@@ -388,12 +454,17 @@ export class HTTPClient
         let httpRes: FetchResponse;
         let data: ArrayBuffer;
         try {
-          httpRes = await this.fetch(url, ctx.target, {
-            method: "POST",
-            body: this.encoder.encode(req, reqSchema),
-            headers: { ...this.defaultHeaders, ...ctx.params },
-            signal,
-          });
+          httpRes = await this.fetch(
+            url,
+            ctx.target,
+            {
+              method: "POST",
+              body: this.encoder.encode(req, reqSchema),
+              headers: { ...this.defaultHeaders, ...ctx.params },
+              signal,
+            },
+            this.sizeLimit(target),
+          );
           data = await httpRes.arrayBuffer();
         } catch (e) {
           if (timeout == null || signal?.aborted !== true) throw errors.fromUnknown(e);
@@ -413,6 +484,19 @@ export class HTTPClient
     );
     if (res == null) throw new Error("Response must be defined");
     return res;
+  }
+
+  checkSize<RQ extends z.ZodType>(
+    target: string,
+    req: z.input<RQ> | z.infer<RQ>,
+    reqSchema: RQ,
+  ): void {
+    const limit = this.sizeLimit(target);
+    // A character can take three bytes, and estimateSize counts one.
+    const max = limit / 4;
+    if (estimateSize(req, max) <= max) return;
+    const { byteLength } = this.encoder.encode(req, reqSchema);
+    refuseOversize(byteLength, this.endpoint.child(target), limit);
   }
 
   async upload<RS extends z.ZodType, P extends z.ZodType = z.ZodType>(
@@ -508,6 +592,7 @@ export class HTTPClient
     url: url.URL,
     target: string,
     request: FetchInit,
+    limit: number = REQUEST_SIZE_LIMIT,
   ): Promise<FetchResponse> {
     const cast = async (e: unknown, answered: boolean): Promise<Error> => {
       const err = errors.fromUnknown(e);
@@ -536,14 +621,16 @@ export class HTTPClient
         throw await cast(e, false);
       }
     };
-    const size = sizeOf(request.body);
-    if (size != null && size > REQUEST_SIZE_LIMIT)
-      throw new RequestTooLarge(
-        `[freighter] the request to ${url.toString()} has ${size} bytes, and the ` +
-          `client sends at most ${REQUEST_SIZE_LIMIT}`,
-        { size, limit: REQUEST_SIZE_LIMIT },
-      );
+    refuseOversize(sizeOf(request.body), url, limit);
     const res = await send(!isStream(request.body));
+    const { responseSizeLimit } = this;
+    const checkResponse = (size: number): Error | null =>
+      size <= responseSizeLimit
+        ? null
+        : new ReceiveOverflow(
+            `[freighter] the response from ${url.toString()} has more than ` +
+              `${responseSizeLimit} bytes, the most that the client reads`,
+          );
     // The connection can fail after the headers arrive, while the body is read.
     return {
       ok: res.ok,
@@ -552,8 +639,10 @@ export class HTTPClient
       body: res.body,
       arrayBuffer: async () => {
         try {
-          return await res.arrayBuffer();
+          if (res.body == null) return await res.arrayBuffer();
+          return (await readAll(res.body, checkResponse)).buffer;
         } catch (e) {
+          if (e instanceof ReceiveOverflow) throw e;
           throw await cast(e, true);
         }
       },

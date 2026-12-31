@@ -40,10 +40,12 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	servicetext "github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -90,6 +92,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:    db,
 		Group: groupSvc,
 	}))
+	MustOpen(servicetext.OpenService(ctx, servicetext.ServiceConfig{DB: db}))
 	panelSvc = MustOpen(panel.OpenService(ctx, panel.ServiceConfig{
 		DB: db,
 	}))
@@ -171,23 +174,24 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Enumeration: MustOpen(
 			enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}),
 		),
+		Scale: MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	resourceSvc = MustSucceed(resource.NewService(resource.ServiceConfig{
 		Providers: map[resource.Type]resource.Provider{
-			resource.TypeArc:          arcSvc.Resources(),
-			resource.TypeArcDirectory: arcSvc.DirectoryResources(),
-			resource.TypeChannel:      channelSvc.Resources(),
-			resource.TypeColor:        colorSvc.Resources(),
-			resource.TypeGroup:        groupSvc.Resources(),
-			resource.TypeICD:          icdSvc.Resources(),
-			resource.TypeLabel:        labelSvc.Resources(),
-			resource.TypeLineplot:     lineplotSvc.Resources(),
-			resource.TypeLog:          logSvc.Resources(),
-			resource.TypePanel:        panelSvc.Resources(),
-			resource.TypeProject:      projectSvc.Resources(),
-			resource.TypeRack:         rackSvc.Resources(),
-			resource.TypeStatus:       statusSvc.Resources(),
-			resource.TypeTask:         taskSvc.Resources(),
+			resource.TypeArc:       arcSvc.Resources(),
+			resource.TypeArcFolder: arcSvc.FolderResources(),
+			resource.TypeChannel:   channelSvc.Resources(),
+			resource.TypeColor:     colorSvc.Resources(),
+			resource.TypeGroup:     groupSvc.Resources(),
+			resource.TypeICD:       icdSvc.Resources(),
+			resource.TypeLabel:     labelSvc.Resources(),
+			resource.TypeLineplot:  lineplotSvc.Resources(),
+			resource.TypeLog:       logSvc.Resources(),
+			resource.TypePanel:     panelSvc.Resources(),
+			resource.TypeProject:   projectSvc.Resources(),
+			resource.TypeRack:      rackSvc.Resources(),
+			resource.TypeStatus:    statusSvc.Resources(),
+			resource.TypeTask:      taskSvc.Resources(),
 		},
 	}))
 	svc = MustSucceed(bundle.NewService(bundle.Config{

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
+	"go.uber.org/zap"
 )
 
 // Delete deletes the samples of the channels of req in its bounds.
@@ -61,7 +62,19 @@ func (s *Service) delete(
 	}); err != nil {
 		return err
 	}
-	return s.cfg.Framer.DeleteTimeRange(ctx, keys, req.Bounds, keep...)
+	if err := s.cfg.Framer.DeleteTimeRange(
+		ctx, keys, req.Bounds, keep...,
+	); err != nil {
+		return err
+	}
+	s.cfg.L.Info(
+		"deleted telemetry by a request",
+		zap.Stringer("subject", auth.GetSubject(ctx)),
+		zap.Int("channels", len(keys)),
+		zap.Stringer("time_range", req.Bounds),
+		zap.Bool("keep_ranges", keepRanges),
+	)
+	return nil
 }
 
 // PreviewDelete returns what a Delete of req would take, or a DeleteOutsideRanges when

@@ -9,7 +9,7 @@
 
 import { task } from "@synnaxlabs/client";
 import { Flux, Task } from "@synnaxlabs/pluto";
-import { verbs } from "@synnaxlabs/x";
+import { errors, verbs } from "@synnaxlabs/x";
 
 export interface SetParams {
   key: task.Key;
@@ -22,18 +22,11 @@ export const { useUpdate: useSet } = Flux.createUpdate<SetParams>({
   update: async ({ client, data }) => {
     const { key, dataSaving } = data;
     const t = await client.tasks.retrieve({ key, includeStatus: true });
-    const config = t.payload.config;
-    // Only tasks with a dataSavingDisabled field in their config (primarily read
-    // tasks) are eligible. Tasks without this field are skipped.
-    if (
-      typeof config !== "object" ||
-      config == null ||
-      !("dataSavingDisabled" in config)
-    )
-      return data;
+    const { config } = t.payload;
+    // Only a task whose config has dataSavingDisabled, such as a read task, can change.
+    if (!("dataSavingDisabled" in config)) return data;
     const dataSavingDisabled = !dataSaving;
-    if ((config as Record<string, unknown>).dataSavingDisabled === dataSavingDisabled)
-      return data;
+    if (config.dataSavingDisabled === dataSavingDisabled) return data;
     const wasRunning = t.status?.details.running === true;
     const set = task.set({
       path: ["config", "dataSavingDisabled"],
@@ -43,7 +36,12 @@ export const { useUpdate: useSet } = Flux.createUpdate<SetParams>({
     if (!wasRunning) return data;
     // The start sends the cached config hash, which changes only on the Core's echo.
     await client.tasks.settled(key);
-    await client.tasks.executeCommand({ task: key, type: "start" });
+    try {
+      await client.tasks.executeCommand({ task: key, type: "start" });
+    } catch (e) {
+      // The newer command applies the saved setting or stops the task.
+      if (!task.StartSupersededError.matches(e)) throw errors.fromUnknown(e);
+    }
     return data;
   },
 });

@@ -369,6 +369,23 @@ void Rack::warn_while_waiting(const x::errors::Error &err) {
     );
 }
 
+void Rack::report_stopped(
+    const synnax::status::Client &client,
+    const synnax::rack::Key key
+) const {
+    synnax::rack::Status stopped{
+        .name = this->task_manager->rack_name(),
+        .variant = synnax::status::VARIANT_INFO,
+        .message = "Driver stopped",
+        .description = "The Driver takes no commands until it starts again.",
+        .time = x::telem::Timestamp::now(),
+        .details = synnax::rack::StatusDetails{.running = false},
+        .owner = synnax::rack::resource_id(key),
+    };
+    if (const auto err = client.set(stopped))
+        LOG(WARNING) << "failed to report that the Driver stopped: " << err;
+}
+
 void Rack::reached_core() {
     this->breaker.reset();
     this->task_manager->set_rack_warning(
@@ -511,7 +528,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     }
     this->wait_warning = WaitWarning(cfg.manager.core_warning_delay);
     // A run that lost the Core leaves its tasks running for the next run.
-    x::defer::defer close([this, &closing] {
+    x::defer::defer close([this, &closing, &cfg] {
         this->task_manager->close();
         {
             std::lock_guard lock{this->mu};
@@ -519,6 +536,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
         }
         this->cv.notify_all();
         this->task_manager->finish_statuses(closing->statuses);
+        this->report_stopped(closing->statuses, cfg.rack.key);
         // A detached worker still uses the task manager.
         if (this->task_manager->detached_worker_running()) return;
         std::unique_ptr<task::Manager> manager;

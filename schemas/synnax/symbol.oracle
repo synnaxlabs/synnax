@@ -439,6 +439,7 @@ Symbol struct {
         @doc value     "is the project that holds the symbol. Absent when global."
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
     uses    resource.ID[]? {
         @doc value     """

@@ -29,7 +29,7 @@ describe("ICD.TABS restore", () => {
       expect(query.Deleted.matches(client.icds.watch(key).getCached())).toBe(true),
     );
     await client.icds.create({ project, name: "taken", messages: [] });
-    await restore({ client, project, resource: icd.resourceID(key) });
+    await restore({ client, resource: icd.resourceID(key) });
     const restored = await createTestClient().icds.retrieve(key);
     expect(restored.name).toEqual("taken (1)");
   });

@@ -75,23 +75,49 @@ func WithCause(cause error, format string, args ...any) error {
 // Ternary adds the error with the given message to the validator if the condition is
 // true.
 func (v *Validator) Ternary(path string, cond bool, msg string) bool {
-	v.Exec(func() error {
-		if !cond {
-			return nil
-		}
-		return PathedError(ruleError{errors.New(msg)}, path)
-	})
+	if cond {
+		v.errs = append(v.errs, PathedError(ruleError{errors.New(msg)}, path))
+	}
 	return len(v.errs) > 0
 }
 
 func (v *Validator) Ternaryf(field string, cond bool, format string, args ...any) bool {
-	v.Exec(func() error {
-		if !cond {
-			return nil
-		}
-		return PathedError(ruleError{errors.Newf(format, args...)}, field)
-	})
+	if cond {
+		err := PathedError(ruleError{errors.Newf(format, args...)}, field)
+		v.errs = append(v.errs, err)
+	}
 	return len(v.errs) > 0
+}
+
+// linkedError is a failure of a rule that also reads other fields.
+type linkedError struct {
+	error
+	fields []string
+}
+
+func (e linkedError) Unwrap() error { return e.error }
+
+// TernaryLinked is Ternary for a rule that compares field with linked, the names of
+// other fields of the same object. LinkedFields reads them from the error.
+func (v *Validator) TernaryLinked(
+	field string,
+	cond bool,
+	msg string,
+	linked ...string,
+) bool {
+	if cond {
+		err := ruleError{linkedError{error: errors.New(msg), fields: linked}}
+		v.errs = append(v.errs, PathedError(err, field))
+	}
+	return len(v.errs) > 0
+}
+
+// LinkedFields returns the names that TernaryLinked took for err, or nil for any other
+// error. Each names a field of the object that holds the field at the path of err. An
+// error that a codec decoded has none.
+func LinkedFields(err error) []string {
+	linked, _ := errors.AsType[linkedError](err)
+	return linked.fields
 }
 
 // NotNil returns true and attaches an error to v if the value is nil.

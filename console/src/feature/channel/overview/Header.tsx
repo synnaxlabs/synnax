@@ -7,23 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, impact, PathError } from "@synnaxlabs/client";
+import { channel, impact } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel as PChannel, Flux, Synnax } from "@synnaxlabs/pluto";
+import { Channel as PChannel, Project } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
-import { ContextMenu, type MenuItemKey } from "@/feature/channel/ContextMenu";
 import { Open } from "@/feature/channel/open";
+import { ContextMenu } from "@/feature/channel/overview/ContextMenu";
 import { Channel } from "@/platform/channel";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
+import { Errors } from "@/platform/errors";
 import { Impact } from "@/platform/impact";
 import { RecordPage } from "@/platform/record-page";
 
@@ -31,13 +30,6 @@ export interface PartProps {
   ch: channel.Channel;
   canEdit: boolean;
 }
-
-/** @returns what the name field shows for a name that the Core refused, or null. */
-const nameRefusal = (error: unknown): string | null =>
-  // The path of a rename starts with the place of the channel in the request.
-  PathError.matchExact(error) && error.path.at(-1) === "name"
-    ? Flux.refusalText("name", error.error.message)
-    : null;
 
 const Name = ({ ch, canEdit }: PartProps): ReactElement => {
   const plan = Impact.useDialog();
@@ -62,7 +54,7 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
         change: impact.renameChannel(ch.key, name),
         names: [ch.name],
         onRefused: (error) => {
-          const message = nameRefusal(error);
+          const message = Errors.nameRefusal(error);
           if (message == null) return false;
           setRefused({ name, message });
           return true;
@@ -143,47 +135,24 @@ const FOLDER_TRIGGER_PROPS = {
   className: CSS.BE("channel-overview", "folder-trigger"),
 } as const;
 
-const REPLACED_ITEMS: MenuItemKey[] = ["open"];
-
-const MoreMenu = ({ ch }: Pick<PartProps, "ch">): ReactElement => {
-  const { close } = Dialog.useContext();
-  return (
-    // An item acts on its own click before the menu closes.
-    <div onClick={close}>
-      <ContextMenu keys={[ch.key]} replacedItems={REPLACED_ITEMS} />
-    </div>
-  );
-};
-
-const More = ({ ch }: Pick<PartProps, "ch">): ReactElement => (
-  <Dialog.Frame>
-    <Dialog.Trigger
-      hideCaret
-      variant="text"
-      textColor={9}
-      tooltip="More"
-      tooltipLocation="bottom"
-      aria-label="More"
-    >
-      <Icon.KebabMenu />
-    </Dialog.Trigger>
-    <Menu.Dialog>
-      <MoreMenu ch={ch} />
-    </Menu.Dialog>
-  </Dialog.Frame>
-);
-
 const VIEWS: Record<Open.View, { label: string; icon: Icon.ReactElement }> = {
   plot: { label: "Plot", icon: <Icon.LinePlot /> },
   log: { label: "Log", icon: <Icon.Log /> },
   video: { label: "Video", icon: <Icon.Video /> },
 };
 
+/** @returns where a channel in no folder sits: the name of its project, or Global. */
+const useRootName = ({ project }: channel.Channel): string => {
+  const { data } = Project.useResult(project == null ? null : { key: project });
+  if (project == null) return "Global";
+  return data?.name ?? "No folder";
+};
+
 /** The folder of the channel, on the line where the page of a range has its parents. */
 const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
-  const client = Synnax.use();
-  const handleError = Status.useErrorHandler();
+  const move = Channel.useMoveToFolder();
   const folder = PChannel.useFolder(ch);
+  const root = useRootName(ch);
   if (!canEdit)
     return (
       <Text.Text
@@ -193,19 +162,17 @@ const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
         className={CSS.BE("channel-overview", "folder")}
       >
         <Icon.Group />
-        {folder ?? "No folder"}
+        {folder ?? root}
       </Text.Text>
     );
   return (
     <div className={CSS.BE("channel-overview", "folder-select")}>
       <Channel.FolderSelect
         value={ch.group ?? undefined}
-        onChange={(next) =>
-          handleError(async () => {
-            await client?.channels.setGroup([ch.key], next ?? null);
-          }, `Failed to change the folder of ${ch.name}`)
-        }
+        onChange={(next) => move([ch], next)}
+        project={ch.project}
         triggerProps={FOLDER_TRIGGER_PROPS}
+        noneLabel={root}
       />
     </div>
   );
@@ -238,7 +205,9 @@ export const Header = ({ ch, canEdit }: PartProps): ReactElement => {
             tooltipLocation="bottom"
             textColor={9}
           />
-          <More ch={ch} />
+          <RecordPage.More aria-label="Channel actions">
+            <ContextMenu keys={[ch.key]} />
+          </RecordPage.More>
         </>
       }
     >

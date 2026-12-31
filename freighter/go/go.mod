@@ -9,8 +9,8 @@ replace (
 
 require (
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
-	github.com/onsi/ginkgo/v2 v2.38.0
-	github.com/onsi/gomega v1.46.0
+	github.com/onsi/ginkgo/v2 v2.39.1
+	github.com/onsi/gomega v1.47.1
 	github.com/samber/lo v1.53.0
 	github.com/soheilhy/cmux v0.1.5
 	github.com/synnaxlabs/alamos v0.0.0

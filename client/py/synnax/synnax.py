@@ -39,6 +39,7 @@ from synnax import (
     ethercat as ethercat_,
     exceptions,
     framer,
+    git as git_,
     group,
     http as http_,
     icd,
@@ -60,7 +61,9 @@ from synnax import (
     rack,
     ranger,
     resource,
+    retention,
     rtsp as rtsp_,
+    scale,
     schematic,
     secret,
     serial as serial_,
@@ -70,6 +73,7 @@ from synnax import (
     table,
     task,
     tcp as tcp_,
+    text,
     udp as udp_,
     user,
     video,
@@ -202,7 +206,7 @@ class Synnax(framer.Client):
             host="synnax.example.com",
             port=9090,
             username="synnax",
-            password="seldon",
+            password="your-password",
             ca_cert="/path/to/ca.crt",
         )
 
@@ -276,8 +280,8 @@ class Synnax(framer.Client):
             A bare number is seconds.
         :param keep_alive_timeout: The time after the Core sent its last keep-alive at
             which a stream read raises Unreachable. None is three keep-alive intervals,
-            and zero sets no limit. A keep-alive waits behind the data sent before it,
-            so a slow link that carries large frames needs a longer timeout. A bare
+            and zero sets no limit. The timeout must cover one message part (1 MiB by
+            default), and the data that the link buffers, on the slowest link. A bare
             number is seconds.
         :param max_retries: How many times to retry a request that fails to reach the
             Core, such as the login of a new client. When the connection does not open,
@@ -471,6 +475,11 @@ class Synnax(framer.Client):
         return ethercat_.Client(client=self._transport.unary)
 
     @_Lazy
+    def git(self) -> git_.Client:
+        """The clients of the Git resources in the Core."""
+        return git_.Client(client=self._transport.unary)
+
+    @_Lazy
     def http(self) -> http_.Client:
         """The clients of the HTTP resources in the Core."""
         return http_.Client(client=self._transport.unary)
@@ -493,7 +502,9 @@ class Synnax(framer.Client):
     @_Lazy
     def ni(self) -> ni_.Client:
         """The clients of the NI resources in the Core."""
-        return ni_.Client(client=self._transport.unary)
+        return ni_.Client(
+            client=self._transport.unary, channels=self._channel_retriever
+        )
 
     @_Lazy
     def tasks(self) -> task.Client:
@@ -501,6 +512,8 @@ class Synnax(framer.Client):
             client=self._transport.unary,
             frame_client=self._frames,
             rack_client=self.racks,
+            channel_retriever=self._channel_retriever,
+            status_client=self.statuses,
         )
 
     @_Lazy
@@ -532,12 +545,24 @@ class Synnax(framer.Client):
         return label.Client(self._transport.unary)
 
     @_Lazy
+    def retention_rules(self) -> retention.Client:
+        return retention.Client(self._transport.unary)
+
+    @_Lazy
     def colors(self) -> color.Client:
         return color.Client(self._transport.unary)
 
     @_Lazy
     def enumerations(self) -> enumeration.Client:
         return enumeration.Client(self._transport.unary)
+
+    @_Lazy
+    def scales(self) -> scale.Client:
+        return scale.Client(self._transport.unary)
+
+    @_Lazy
+    def text_styles(self) -> text.Client:
+        return text.Client(self._transport.unary)
 
     @_Lazy
     def calculations(self) -> calculation.Client:
@@ -557,7 +582,9 @@ class Synnax(framer.Client):
 
     @_Lazy
     def labjack(self) -> labjack_.Client:
-        return labjack_.Client(client=self._transport.unary)
+        return labjack_.Client(
+            client=self._transport.unary, channels=self._channel_retriever
+        )
 
     @_Lazy
     def logix(self) -> logix_.Client:

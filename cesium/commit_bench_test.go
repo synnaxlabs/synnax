@@ -188,6 +188,58 @@ func benchmarkCommit(b *testing.B, clocks, perClock, samples int, grouped bool) 
 	closeWriters(b, writers...)
 }
 
+// BenchmarkCommitMoved writes one stamp and one sample of each channel of an adaptive
+// group and commits them per iteration, after a pause moved another channel out of the
+// group.
+func BenchmarkCommitMoved(b *testing.B) {
+	for _, channels := range []int{1, 100, 5000} {
+		b.Run(fmt.Sprintf("channels=%d", channels), func(b *testing.B) {
+			benchmarkCommitMoved(b, channels)
+		})
+	}
+}
+
+func benchmarkCommitMoved(b *testing.B, channels int) {
+	b.Helper()
+	db := openBenchDB(b, true, cesium.WithClockKeys((&clockLease{}).take))
+	db.SetRecordedClocks(nil)
+	// The first key is that of the clock, which the group picks.
+	all := benchRange(1, 2+channels)
+	types := benchTypes(all, telem.Float32T)
+	delete(types, all[0])
+	w := openBenchWriter(b, db, cesium.WriterConfig{
+		Types:  types,
+		Groups: []cesium.Group{{Keys: slices.Clone(all[1:]), Adaptive: true}},
+	})
+	all[0] = w.Clocks()[0]
+	rest, data, start := all[:1+channels], floats(1), telem.SecondTS
+	write := func(keys []cesium.ChannelKey) cesium.Frame {
+		fr := benchFrame(keys, []telem.TimeStamp{start}, data)
+		written, _, err := w.Write(b.Context(), fr, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, _, err = w.Commit(b.Context(), nil); err != nil {
+			b.Fatal(err)
+		}
+		start++
+		return written
+	}
+	for range 100 {
+		write(rest)
+		write(all)
+	}
+	if write(all).Get(all[1+channels]).Series[0].Clock == all[0] {
+		b.Fatal("no pause moved the last channel to another clock")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		write(rest)
+	}
+	b.StopTimer()
+	closeWriters(b, w)
+}
+
 // BenchmarkCommitData writes and commits one frame of 125 float32 samples from a writer
 // that does not write its clock, on stamps that a writer of the clock stores in the
 // same iteration, outside the timer. The clock first holds sealed segments of earlier

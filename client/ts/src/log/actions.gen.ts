@@ -16,6 +16,7 @@ import { actions } from "@/actions";
 import { channel } from "@/channel";
 import { color } from "@/color";
 import { channelEntryZ, keyZ, type Log, logZ } from "@/log/types.gen";
+import { text } from "@/text";
 
 /**
  * Create replaces the document with the given created state. Emitted by the Core on
@@ -144,6 +145,23 @@ export const swapChannelPayloadZ = z.object({
 
 export type SwapChannelPayload = z.infer<typeof swapChannelPayloadZ>;
 
+/** SetTextStyle sets the size and weight of every line of the log. */
+export const setTextStylePayloadZ = z.object({
+  textStyle: text.refZ,
+});
+
+export type SetTextStylePayload = z.infer<typeof setTextStylePayloadZ>;
+
+/**
+ * SetTextColor sets the color of the text to a named or a fixed color. Null gives the
+ * text the color of its text style, or else the text color of the theme.
+ */
+export const setTextColorPayloadZ = z.object({
+  textColor: zod.nullToUndefined(color.refZ),
+});
+
+export type SetTextColorPayload = z.infer<typeof setTextColorPayloadZ>;
+
 /** SetTimestampPrecision sets the precision of displayed timestamps (0-9). */
 export const setTimestampPrecisionPayloadZ = z.object({
   timestampPrecision: zod.uint8,
@@ -214,6 +232,8 @@ export type Action =
       setChannelTimestampTimeZone: SetChannelTimestampTimeZonePayload;
     }
   | { type: "swap_channel"; swapChannel: SwapChannelPayload }
+  | { type: "set_text_style"; setTextStyle: SetTextStylePayload }
+  | { type: "set_text_color"; setTextColor: SetTextColorPayload }
   | {
       type: "set_timestamp_precision";
       setTimestampPrecision: SetTimestampPrecisionPayload;
@@ -262,6 +282,8 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
     setChannelTimestampTimeZone: setChannelTimestampTimeZonePayloadZ,
   }),
   z.object({ type: z.literal("swap_channel"), swapChannel: swapChannelPayloadZ }),
+  z.object({ type: z.literal("set_text_style"), setTextStyle: setTextStylePayloadZ }),
+  z.object({ type: z.literal("set_text_color"), setTextColor: setTextColorPayloadZ }),
   z.object({
     type: z.literal("set_timestamp_precision"),
     setTimestampPrecision: setTimestampPrecisionPayloadZ,
@@ -328,6 +350,12 @@ export const setChannelTimestampTimeZone: (
 
 export const swapChannel: (payload: z.input<typeof swapChannelPayloadZ>) => Action =
   /* @__PURE__ */ build("swap_channel", "swapChannel");
+
+export const setTextStyle: (payload: z.input<typeof setTextStylePayloadZ>) => Action =
+  /* @__PURE__ */ build("set_text_style", "setTextStyle");
+
+export const setTextColor: (payload: z.input<typeof setTextColorPayloadZ>) => Action =
+  /* @__PURE__ */ build("set_text_color", "setTextColor");
 
 export const setTimestampPrecision: (
   payload: z.input<typeof setTimestampPrecisionPayloadZ>,
@@ -396,6 +424,8 @@ export interface Handlers {
     payload: SetChannelTimestampTimeZonePayload,
   ) => HandlerResult;
   swapChannel: (state: Draft<Log>, payload: SwapChannelPayload) => HandlerResult;
+  setTextStyle: (state: Draft<Log>, payload: SetTextStylePayload) => HandlerResult;
+  setTextColor: (state: Draft<Log>, payload: SetTextColorPayload) => HandlerResult;
   setTimestampPrecision: (
     state: Draft<Log>,
     payload: SetTimestampPrecisionPayload,
@@ -446,6 +476,10 @@ export const createReduceAll = (handlers: Handlers) =>
         );
       case "swap_channel":
         return handlers.swapChannel(state, action.swapChannel);
+      case "set_text_style":
+        return handlers.setTextStyle(state, action.setTextStyle);
+      case "set_text_color":
+        return handlers.setTextColor(state, action.setTextColor);
       case "set_timestamp_precision":
         return handlers.setTimestampPrecision(state, action.setTimestampPrecision);
       case "set_channel_names_hidden":

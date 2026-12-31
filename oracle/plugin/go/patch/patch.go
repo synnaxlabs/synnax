@@ -17,13 +17,13 @@
 package patch
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"text/template"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/versioning"
+	"github.com/synnaxlabs/oracle/plugin/go/keywords"
 	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -652,6 +653,36 @@ type fieldData struct {
 	// Defaulted reports that a decode may set the field to a value other than its zero
 	// value, so a removal leaves that value.
 	Defaulted bool
+	// Fit is the call that fits the default to an lte rule with another field, such as
+	// "min(%s, rc.SampleRate)", or empty.
+	Fit string
+}
+
+// Default returns the Go expression of the value that a removal leaves in a defaulted
+// field.
+func (f fieldData) Default() string {
+	if f.Fit == "" {
+		return "def." + f.Selector
+	}
+	return fmt.Sprintf(f.Fit, "def."+f.Selector)
+}
+
+// fits returns the Fit of each field of typ that an lte rule relates to another field,
+// by name. selector returns the Go selector of a field from receiver.
+func fits(
+	typ resolution.Type,
+	fields []resolution.Field,
+	receiver string,
+	selector func(resolution.Field) string,
+	table *resolution.Table,
+) map[string]string {
+	byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
+	out := make(map[string]string)
+	for _, rule := range validation.AtMosts(typ, table) {
+		out[rule.Field] = "min(%s, " + receiver + "." + selector(byName[rule.Max]) + ")"
+		out[rule.Max] = "max(%s, " + receiver + "." + selector(byName[rule.Field]) + ")"
+	}
+	return out
 }
 
 // kind is how a Patch method applies an action to a field.
@@ -699,11 +730,7 @@ func render(pkg string, nodes []*node, table *resolution.Table) ([]byte, error) 
 			data.Structs = append(data.Structs, sd)
 		}
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 func structView(
@@ -723,12 +750,14 @@ func structView(
 		Hashed:   n.hashed,
 	}
 	if n.patched {
+		fit := fits(n.typ, fields, sd.Receiver, selector, table)
 		for _, f := range edited {
 			sd.Fields = append(sd.Fields, fieldData{
 				JSONName:  casing.FieldSnake(f.Name),
 				Selector:  selector(f),
 				Kind:      fieldKind(f, table),
 				Defaulted: defaulted(f, table, make(set.Set[string])),
+				Fit:       fit[f.Name],
 			})
 		}
 	}
@@ -1145,16 +1174,17 @@ func typeParams(typ resolution.Type) string {
 	return "[" + strings.Join(names, ", ") + "]"
 }
 
-// receiver returns the initials of goName, with a "v" suffix when they would shadow a
-// name that a generated method uses.
+// receiver returns the initials of goName, with a "Val" suffix when they form a Go
+// keyword or builtin, and a "v" suffix when they would shadow a name that a generated
+// method uses.
 func receiver(goName string) string {
 	var initials []byte
 	for i, c := range goName {
 		if i == 0 || (c >= 'A' && c <= 'Z') {
-			initials = append(initials, byte((c|0x20)&0xff))
+			initials = append(initials, byte(c|0x20))
 		}
 	}
-	name := string(initials)
+	name := keywords.Escape(string(initials))
 	if reserved.Contains(name) {
 		return name + "v"
 	}
@@ -1301,7 +1331,7 @@ func ({{$r}} *{{$t}}) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if .Defaulted}}
 		return patch.Defaulted(&{{$r}}.{{.Selector}}, c.Next(), func(def *{{$t}}) {
-			{{$r}}.{{.Selector}} = def.{{.Selector}}
+			{{$r}}.{{.Selector}} = {{.Default}}
 		})
 {{- else}}
 		return patch.Value(&{{$r}}.{{.Selector}}, c.Next())

@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -600,8 +599,7 @@ var _ = Describe("Edge task", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to write data"))
 					g.Expect(stat.Description).To(Equal(
-						"tag count: 1.5 as Int32: value does not fit the data type: " +
-							"validation error",
+						"tag count: 1.5 as Int32: value does not fit the data type",
 					))
 				}).Should(Succeed())
 				// The birth carries the last value that fit.
@@ -648,8 +646,7 @@ var _ = Describe("Edge task", func() {
 						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 						g.Expect(stat.Message).To(Equal("Failed to write data"))
 						g.Expect(stat.Description).To(Equal(
-							"tag count: 2.5 as Int32: value does not fit the data type: " +
-								"validation error",
+							"tag count: 2.5 as Int32: value does not fit the data type",
 						))
 					},
 				)
@@ -670,8 +667,7 @@ var _ = Describe("Edge task", func() {
 						stat := taskStatus(ctx, t)
 						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 						g.Expect(stat.Description).To(Equal(
-							"tag count: 1.5 as Int32: value does not fit the data type: " +
-								"validation error",
+							"tag count: 1.5 as Int32: value does not fit the data type",
 						))
 					},
 				)
@@ -1015,8 +1011,8 @@ var _ = Describe("Edge task", func() {
 			)))
 			// The writer of a command closes at once, so its control state is brief.
 			subjects := make(chan control.Subject, 10)
-			DeferCleanup(controlSvc.OnChange(
-				func(_ context.Context, u distcontrol.Update) {
+			DeferCleanup(framerSvc.OnControlUpdate(
+				func(_ context.Context, u framer.ControlUpdate) {
 					for _, t := range u.Transfers {
 						if t.To != nil && t.To.Resource == cmdData[0].Key() {
 							subjects <- t.To.Subject
@@ -1389,6 +1385,7 @@ var _ = Describe("Edge task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
 			Expect(stat.Description).To(containSubstringFold(message))
+			Expect(stat.Description).ToNot(ContainSubstring(".: "))
 			Expect(stat.Details.Cmd).To(Equal("configure"))
 			Expect(broker.clientCount()).To(BeZero())
 		}
@@ -1575,7 +1572,7 @@ var _ = Describe("Edge task", func() {
 					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel temp_cmd does not exist. " +
-							"Create it, then set its key"
+							"Create it, then set its key."
 				},
 			),
 			Entry("a command channel of a type that the tag does not fit",

@@ -7,16 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, type group, NotFoundError } from "@synnaxlabs/client";
+import { color, group, NotFoundError, project } from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color as xcolor, compare, id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { FC, PropsWithChildren } from "react";
+import { createElement, type FC, type PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Color } from "@/color";
 import { Flux } from "@/flux";
+import { Project } from "@/project";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const client = createTestClient();
@@ -78,6 +79,67 @@ describe("queries", () => {
       });
       const names = result.current.slice(0, -1).map((p) => p.name);
       expect(names).toEqual([...names].sort(compare.text));
+    });
+
+    it("should leave out the palettes and colors of other projects in a document only", async () => {
+      const projects = await remote.projects.create([
+        { name: `project-${id.create()}` },
+        { name: `project-${id.create()}` },
+      ]);
+      const [own, other] = await Promise.all(
+        projects.map(async ({ key }) => {
+          const palette = await remote.groups.create({
+            scope: "color",
+            name: `palette-${id.create()}`,
+            parent: project.resourceID(key),
+          });
+          const nested = await remote.groups.create({
+            scope: "color",
+            name: `palette-${id.create()}`,
+            parent: group.resourceID(palette.key),
+          });
+          const inPalette = await createInPalette(nested);
+          expect(inPalette.project).toBe(key);
+          const loose = await remote.colors.create({
+            name: `color-${id.create()}`,
+            light: "#00FF00",
+            project: key,
+          });
+          return { key, palettes: [palette.key, nested.key], loose: loose.key };
+        }),
+      );
+      const shared = await createPalette();
+      const Document: FC<PropsWithChildren> = ({ children }) =>
+        createElement(
+          wrapper,
+          null,
+          createElement(Project.DocumentProvider, { value: own.key }, children),
+        );
+      const listed = async (
+        within: FC<PropsWithChildren>,
+        expected: { palettes: group.Key[]; loose: color.Key[] },
+      ) => {
+        const { result } = renderHook(() => Color.usePalettes(), { wrapper: within });
+        const created = [shared.key, ...own.palettes, ...other.palettes];
+        await waitFor(() => {
+          const palettes = result.current
+            .map(({ key }) => key)
+            .filter((key) => created.includes(key));
+          expect(palettes.sort()).toEqual(expected.palettes.sort());
+          const loose = (result.current.at(-1)?.colors ?? [])
+            .map(({ key }) => key)
+            .filter((key) => key === own.loose || key === other.loose);
+          expect(loose.sort()).toEqual(expected.loose.sort());
+        });
+      };
+      await listed(wrapper, {
+        palettes: [shared.key, ...own.palettes, ...other.palettes],
+        loose: [own.loose, other.loose],
+      });
+      await listed(Document, {
+        palettes: [shared.key, ...own.palettes],
+        loose: [own.loose],
+      });
     });
   });
 
@@ -158,6 +220,41 @@ describe("queries", () => {
       expect(result.current.slice(0, 2)).toEqual([undefined, undefined]);
     });
 
+    it("should not render again when the colors load and no reference is named", async () => {
+      const client = createTestClient();
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const refs: color.Ref[] = [{ type: "fixed", value: xcolor.construct("#FF0000") }];
+      let renders = 0;
+      const { result } = renderHook(
+        () => {
+          renders++;
+          return Color.useValues(refs);
+        },
+        { wrapper },
+      );
+      const before = renders;
+      const list = renderHook(() => Color.useResultList({}), { wrapper });
+      await waitFor(() => expect(list.result.current.variant).toBe("success"));
+      expect(renders).toBe(before);
+      expect(result.current).toEqual([xcolor.construct("#FF0000")]);
+    });
+
+    it("should give the value of a named color that replaces a fixed one", async () => {
+      const named = await createNamed();
+      const { result, rerender } = renderHook(
+        (ref: color.Ref) => Color.useValues([ref]),
+        {
+          wrapper,
+          initialProps: { type: "fixed", value: xcolor.construct("#FF0000") },
+        },
+      );
+      expect(result.current).toEqual([xcolor.construct("#FF0000")]);
+      rerender({ type: "named", key: named.key });
+      await waitFor(() =>
+        expect(result.current).toEqual([xcolor.construct(named.light)]),
+      );
+    });
+
     it("should give the values in the order of the references, with repeated keys", async () => {
       const [a, b] = await Promise.all([
         remote.colors.create({ name: `color-${id.create()}`, light: "#112233" }),
@@ -209,9 +306,12 @@ describe("queries", () => {
         expect(result.current.data?.map((c) => c.key)).toEqual([inside.key]),
       );
       const before = renders;
-      await act(async () => await renameRemotely(outside.key, "Outside"));
-      await act(async () => await renameRemotely(inside.key, "Inside"));
-      await waitFor(() => expect(result.current.data?.[0]?.name).toBe("Inside"));
+      const renamed = `Inside ${id.create()}`;
+      await act(
+        async () => await renameRemotely(outside.key, `Outside ${id.create()}`),
+      );
+      await act(async () => await renameRemotely(inside.key, renamed));
+      await waitFor(() => expect(result.current.data?.[0]?.name).toBe(renamed));
       expect(renders).toBe(before + 1);
     });
   });
@@ -380,7 +480,9 @@ describe("queries", () => {
         await result.current.updateAsync(named.key);
       });
       expect(result.current.variant).toEqual("success");
-      await expect(createTestClient().colors.retrieve(named.key)).rejects.toThrow();
+      await expect(createTestClient().colors.retrieve(named.key)).rejects.toThrow(
+        NotFoundError,
+      );
     });
   });
 

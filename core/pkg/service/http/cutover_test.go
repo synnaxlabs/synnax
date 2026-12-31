@@ -168,6 +168,11 @@ var _ = Describe("DeviceMigration", func() {
 		Entry("missing", map[string]any{}, 100*telem.Millisecond),
 		Entry("too short", map[string]any{"timeout_ms": 1}, 10*telem.Millisecond),
 		Entry("too long", map[string]any{"timeout_ms": 7_200_000}, telem.Hour),
+		Entry(
+			"longer than a time span holds",
+			map[string]any{"timeout_ms": 1e16},
+			telem.Hour,
+		),
 	)
 
 	It("Should cap the concurrent requests at 64", func(ctx SpecContext) {

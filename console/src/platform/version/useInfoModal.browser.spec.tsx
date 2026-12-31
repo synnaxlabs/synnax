@@ -7,11 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type connection,
-  installation,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { type connection, installation, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import {
@@ -83,7 +79,7 @@ type SetStatus = (status: connection.Status) => void;
  * Renders a Provider and its badge for a Core at 1.5.0, then opens the modal from the
  * badge.
  */
-const renderBadge = async (client: Client | null = null): Promise<SetStatus> => {
+const renderBadge = async (client: Synnax | null = null): Promise<SetStatus> => {
   const setStatus = await renderProvider(
     <>
       <Version.Badge />
@@ -380,7 +376,7 @@ describe("version useInfoModal", () => {
       await clickUpdate("1.6.0");
       await screen.findByText("Console v1.6.0 cannot work with Core v1.5.0");
       setStatus(createStatus("1.5.1"));
-      await waitFor(() => expect(callsOf(ipc, "plugin:updater|check")).toHaveLength(2));
+      await waitFor(() => expect(callsOf(ipc, "updater_check_latest")).toHaveLength(2));
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Update" }));
       });

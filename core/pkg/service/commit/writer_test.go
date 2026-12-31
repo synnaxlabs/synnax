@@ -46,7 +46,7 @@ var _ = Describe("Writer", func() {
 		})
 
 		It(
-			"Should store the commit of the Core-wide part apart from each project",
+			"Should store the commit of the Global tier apart from each project",
 			func(
 				ctx SpecContext,
 			) {

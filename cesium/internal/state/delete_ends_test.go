@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -67,14 +68,28 @@ var _ = Describe("A delete with an end for each key", func() {
 	}
 
 	It("Should claim each key up to its own end", func(ctx SpecContext) {
-		ended, end := context.WithCancel(ctx)
-		end()
+		h := sample()
+		h.Channels = append(h.Channels, state.NewChannel(7, state.Segment{
+			ID: 5, Clock: 5, Version: 1, DataType: 4, Length: 12, TailCRC: 4,
+			Pointers: state.NewPointers(pointer(1, 0, 10, 30, 0, 12, 3)),
+		}))
+		s = MustSucceed(state.Open(config(a), h))
+		a.s = s
+		run(s)
+		// waits checks that a writer of key from start waits for the delete.
+		waits := func(key uint32, start telem.TimeStamp) {
+			GinkgoHelper()
+			short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+			defer cancel()
+			Expect(open(short, key, start)).Error().
+				To(MatchError(context.DeadlineExceeded))
+		}
 		w := MustSucceed(open(ctx, 6, 60))
 		d := MustSucceed(begin([]uint32{6, 7}, map[uint32]telem.TimeStamp{6: 60}))
 		Expect(endOf(d, 6)).To(Equal(telem.TimeStamp(60)))
 		Expect(endOf(d, 7)).To(Equal(telem.TimeStamp(100)))
-		Expect(open(ended, 6, 59)).Error().To(MatchError(context.Canceled))
-		Expect(open(ended, 7, 99)).Error().To(MatchError(context.Canceled))
+		waits(6, 59)
+		waits(7, 99)
 		MustOpen(open(ctx, 7, 100))
 		Expect(d.Release()).To(Succeed())
 		Expect(w.Close()).To(Succeed())

@@ -110,7 +110,10 @@ var _ = Describe("Graph", func() {
 				},
 			}
 			parsed := MustSucceed(graph.Parse(g))
-			Expect(parsed.Functions[0].Body.AST).ToNot(BeNil())
+			block, ok := parsed.Functions[0].Body.AST.(parser.IBlockContext)
+			Expect(ok).To(BeTrue())
+			ret := block.Statement(0).ReturnStatement()
+			Expect(ret.Expression().GetText()).To(Equal("a+b"))
 			Expect(g.Functions[0].Body.AST).To(BeNil())
 		})
 
@@ -180,6 +183,10 @@ var _ = Describe("Graph", func() {
 				Expect((*diags)[0].Code).To(Equal(code))
 			},
 			Entry("overflow", "{\n x i8 := 100 + 100\n}", codes.ConstantOverflow.Code),
+			Entry("negation of an unsigned series",
+				"{\n s series u8 := [1]\n x := -s\n}", codes.InvalidOperand.Code),
+			Entry("negation of an unsigned series literal",
+				"{\n s series u8 := -[0, 1]\n}", codes.InvalidOperand.Code),
 			Entry("division by zero", "{\n x := 1 / 0\n}", codes.DivisionByZero.Code),
 		)
 

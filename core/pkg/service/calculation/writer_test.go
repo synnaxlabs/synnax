@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -83,9 +84,7 @@ var _ = Describe("Writer", func() {
 
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 	createVirtual := func(ctx SpecContext, name string) channel.Channel {
@@ -712,6 +711,326 @@ var _ = Describe("Writer", func() {
 			Expect(channels.NewRetrieve().
 				Where(channel.MatchNames("doubled")).
 				Exists(ctx, node.DB)).To(BeFalse())
+		})
+	})
+
+	Describe("Units", func() {
+		const ignored = channel.UnitKey(telem.UnknownUnit)
+		var in channel.Channel
+		BeforeEach(func(ctx SpecContext) {
+			in = createVirtual(ctx, "in")
+			createVirtual(ctx, "other")
+		})
+		// label gives ch the unit text, and tells svc as the Core does.
+		label := func(
+			ctx SpecContext,
+			ch channel.Channel,
+			old, text string,
+			keep func(gorp.Target) bool,
+		) {
+			GinkgoHelper()
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if _, err := channels.NewWriter(tx).Apply(ctx, ch.Key(),
+					channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: text}),
+				); err != nil {
+					return err
+				}
+				return svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitLabel{
+					ch.Key(): {Old: old, New: text},
+				}, keep)
+			})).To(Succeed())
+		}
+		// output creates a calculation of expression with a new output named name.
+		output := func(
+			ctx SpecContext, name, expression string,
+		) (c calculation.Calculation, err error) {
+			c.Expression = expression
+			err = node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).
+					CreateOutput(ctx, &c, channel.Channel{Name: name})
+				return err
+			})
+			if err != nil {
+				return calculation.Calculation{}, err
+			}
+			return c, nil
+		}
+		stored := func(ctx SpecContext, key calculation.Key) calculation.Calculation {
+			GinkgoHelper()
+			var c calculation.Calculation
+			Expect(svc.NewRetrieve().
+				Where(calculation.MatchKeys(key)).
+				Entry(&c).
+				Exec(ctx, node.DB)).To(Succeed())
+			return c
+		}
+		edit := func(ctx SpecContext, key calculation.Key, expression string) error {
+			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(ctx, key,
+					calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{Expression: expression},
+					))
+				return err
+			})
+		}
+
+		Describe("LabelChanges", func() {
+			// changes returns what changes once the unit of ch has the label text.
+			changes := func(
+				ctx SpecContext, ch channel.Key, text string,
+			) []channel.UnitEffect {
+				GinkgoHelper()
+				var stored channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(ch)).
+					Entry(&stored).
+					Exec(ctx, node.DB)).To(Succeed())
+				effects, hidden := MustSucceed2(svc.LabelChanges(
+					ctx,
+					node.DB,
+					MustSucceed(channel.LabelUnit(stored, stored.Unit, text)),
+					func(resource.ID) bool { return true },
+				))
+				Expect(hidden).To(BeZero())
+				return effects
+			}
+			effect := func(name string, matcher types.GomegaMatcher) types.GomegaMatcher {
+				return ConsistOf(SatisfyAll(
+					HaveField("Name", name),
+					HaveField("Changes", ConsistOf(matcher)),
+				))
+			}
+			otherNumbers := Equal(channel.UnitChange{
+				Message: "the calculation gives other numbers",
+			})
+
+			It("Should name a calculation that gives other numbers", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, "converts", "return in + 50psi"))
+				MustSucceed(output(ctx, "plain", "return in * 2.0"))
+				effects := changes(ctx, in.Key(), "bar")
+				Expect(effects).To(effect("converts", otherNumbers))
+				Expect(effects[0].Record).To(Equal(channel.ResourceID(c.Output)))
+			})
+
+			It("Should name a calculation that does not compile with the label", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				MustSucceed(output(ctx, "refused", "return in + 50psi"))
+				Expect(changes(ctx, in.Key(), "K")).To(effect("refused", SatisfyAll(
+					HaveField("Refused", BeTrue()),
+					HaveField("Message", ContainSubstring("incompatible dimensions")),
+				)))
+			})
+
+			It("Should name the calculation that writes the channel", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, "written", "return in"))
+				Expect(
+					changes(ctx, c.Output, "bar"),
+				).To(effect("written", otherNumbers))
+			})
+
+			It("Should leave out a calculation that ignores the unit", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(output(ctx, "ignores", "return in + 50psi"))
+				label(ctx, in, "", "bar", nil)
+				Expect(changes(ctx, in.Key(), "kPa")).To(BeEmpty())
+			})
+		})
+
+		It("Should read a channel in its unit", func(ctx SpecContext) {
+			label(ctx, in, "", "K", nil)
+			MustSucceed(output(ctx, "fits", "return in + 5K"))
+			Expect(output(ctx, "refused", "return in + 50psi")).Error().
+				To(MatchError(ContainSubstring("incompatible dimensions")))
+		})
+
+		It("Should read an output in the unit of its channel", func(ctx SpecContext) {
+			label(ctx, in, "", "K", nil)
+			c := MustSucceed(output(ctx, "out", "return in * 2.0"))
+			MustSucceed(output(ctx, "before", "return out + 50psi"))
+			var out channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(c.Output)).
+				Entry(&out).
+				Exec(ctx, node.DB)).To(Succeed())
+			label(ctx, out, "", "bar", nil)
+			MustSucceed(output(ctx, "after", "return out + 50psi"))
+			Expect(output(ctx, "refused", "return out + 5K")).Error().
+				To(MatchError(ContainSubstring("incompatible dimensions")))
+		})
+
+		It(
+			"Should refuse at the expression a result that does not convert to the unit "+
+				"of the output",
+			func(ctx SpecContext) {
+				label(ctx, in, "", "K", nil)
+				out := createVirtual(ctx, "out")
+				label(ctx, out, "", "bar", nil)
+				err := create(ctx, &calculation.Calculation{
+					Output: out.Key(), Expression: "return in * 2.0",
+				})
+				Expect(err).To(MatchError(ContainSubstring("cannot write K to")))
+				Expect(MustBeOK(errors.AsType[validate.PathError](err)).Path).
+					To(Equal([]string{"expression"}))
+			},
+		)
+
+		It("Should ignore the first unit of a channel that it read before", func(
+			ctx SpecContext,
+		) {
+			c := MustSucceed(output(ctx, "calc", "return in + other + 50psi"))
+			rec := &acttestutil.Recorder[calculation.Key, calculation.Action]{}
+			DeferCleanup(svc.Actions().OnChange(rec.Record))
+			label(ctx, in, "", "K", nil)
+			Expect(stored(ctx, c.Key).Units).
+				To(ConsistOf(channel.UnitUse{Channel: in.Key(), Unit: ignored}))
+			Eventually(rec.Snapshot).Should(ContainElement(HaveField("Actions",
+				ConsistOf(HaveField("Set", HaveValue(Equal(calculation.SetPayload{
+					Path:  []string{"units"},
+					Value: []channel.UnitUse{{Channel: in.Key(), Unit: ignored}},
+				})))),
+			)))
+			By("Compiling the expression again")
+			Expect(edit(ctx, c.Key, "return in + other + 60psi")).To(Succeed())
+			Expect(stored(ctx, c.Key).Units).To(HaveLen(1))
+			By("Dropping the channel from the expression, then reading it again")
+			Expect(edit(ctx, c.Key, "return other + 60psi")).To(Succeed())
+			Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+			Expect(edit(ctx, c.Key, "return in + 60psi")).
+				To(MatchError(ContainSubstring("incompatible dimensions")))
+		})
+
+		DescribeTable("Should follow the first unit of a channel that it read before",
+			func(ctx SpecContext, expression string) {
+				label(ctx, createVirtual(ctx, "tank"), "", "psi", nil)
+				c := MustSucceed(output(ctx, "calc", expression))
+				label(ctx, in, "", "bar", nil)
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+				Expect(output(ctx, "refused", "return in + 5K")).Error().
+					To(MatchError(ContainSubstring("incompatible dimensions")))
+			},
+			Entry("in a number with no unit", "return in * 2.0"),
+			Entry("in a comparison with a number with no unit",
+				"if in > 50 { return 1.0 } return 0.0"),
+			Entry("in a sum with a channel with no unit", "return in + other"),
+		)
+
+		DescribeTable("Should ignore the first unit of a channel that changes a number",
+			func(ctx SpecContext, expression string) {
+				label(ctx, createVirtual(ctx, "tank"), "", "psi", nil)
+				c := MustSucceed(output(ctx, "calc", expression))
+				label(ctx, in, "", "bar", nil)
+				Expect(stored(ctx, c.Key).Units).
+					To(ConsistOf(channel.UnitUse{Channel: in.Key(), Unit: ignored}))
+				By("Taking the number that the unit changes out of the expression")
+				Expect(edit(ctx, c.Key, "return in * 3.0")).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+			},
+			Entry("in a comparison", "if in > 50psi { return 1.0 } return 0.0"),
+			Entry("in a sum with a number", "return in + 50psi"),
+			Entry("in a sum with a channel", "return in + tank"),
+		)
+
+		It("Should ignore a first unit that converts into the unit of the output", func(
+			ctx SpecContext,
+		) {
+			c := MustSucceed(output(ctx, "out", "return in * 2.0"))
+			var out channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(c.Output)).
+				Entry(&out).
+				Exec(ctx, node.DB)).To(Succeed())
+			label(ctx, out, "", "psi", nil)
+			label(ctx, in, "", "bar", nil)
+			Expect(stored(ctx, c.Key).Units).
+				To(ConsistOf(channel.UnitUse{Channel: in.Key(), Unit: ignored}))
+		})
+
+		It("Should ignore each first unit while one of them changes a number", func(
+			ctx SpecContext,
+		) {
+			other := createVirtual(ctx, "second")
+			c := MustSucceed(output(ctx, "calc", "return in + 50psi + second * 2.0"))
+			label(ctx, in, "", "bar", nil)
+			label(ctx, other, "", "psi", nil)
+			Expect(stored(ctx, c.Key).Units).To(ConsistOf(
+				channel.UnitUse{Channel: in.Key(), Unit: ignored},
+				channel.UnitUse{Channel: other.Key(), Unit: ignored},
+			))
+		})
+
+		It("Should keep the results of a calculation whose output gets its first unit",
+			func(ctx SpecContext) {
+				label(ctx, in, "", "K", nil)
+				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))
+				var out channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(c.Output)).
+					Entry(&out).
+					Exec(ctx, node.DB)).To(Succeed())
+				kept := channel.UnitUse{Channel: out.Key(), Unit: ignored}
+				label(ctx, out, "", "bar", nil)
+				Expect(stored(ctx, c.Key).Units).To(ConsistOf(kept))
+				By("Compiling the expression again")
+				Expect(edit(ctx, c.Key, "return in * 3.0")).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(ConsistOf(kept))
+			})
+
+		It("Should convert to the unit of an output whose first label was corrected",
+			func(ctx SpecContext) {
+				label(ctx, in, "", "K", nil)
+				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))
+				var out channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(c.Output)).
+					Entry(&out).
+					Exec(ctx, node.DB)).To(Succeed())
+				label(ctx, out, "", "°R", nil)
+				Expect(stored(ctx, c.Key).Units).ToNot(BeEmpty())
+				By("Naming the unit that the results are in")
+				label(ctx, out, "°R", "K", nil)
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+				By("Asking for another unit")
+				label(ctx, out, "K", "°R", nil)
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+			})
+
+		DescribeTable("Should change no calculation",
+			func(ctx SpecContext, old, text string, keep func(gorp.Target) bool) {
+				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))
+				label(ctx, in, old, text, keep)
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+			},
+			Entry("for a corrected label", "K", "bar", nil),
+			Entry("that keep accepts", "", "bar", func(holder gorp.Target) bool {
+				return holder.Table == string(resource.TypeCalculation)
+			}),
+		)
+
+		It("Should keep the units of a copy for the channels that it reads", func(
+			ctx SpecContext,
+		) {
+			label(ctx, in, "", "K", nil)
+			out, other := createVirtual(ctx, "out"), createVirtual(ctx, "unread")
+			kept := channel.UnitUse{Channel: in.Key(), Unit: ignored}
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return in + 50psi",
+				Units: []channel.UnitUse{
+					kept,
+					{Channel: other.Key(), Unit: ignored},
+				},
+			}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(stored(ctx, c.Key).Units).To(ConsistOf(kept))
 		})
 	})
 
@@ -1436,11 +1755,16 @@ var _ = Describe("Writer", func() {
 					Expression: "return first + 1",
 				}
 				Expect(create(ctx, &second)).To(Succeed())
+				third := calculation.Calculation{
+					Output:     createVirtual(ctx, "third").Key(),
+					Expression: "return second + 1",
+				}
+				Expect(create(ctx, &third)).To(Succeed())
 				edit := func(allowed func(resource.ID) bool) error {
 					return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						_, err := svc.NewWriter(tx).
 							WithAllowed(allowed).
-							Apply(ctx, first.Key, calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: "return second * 2"}))
+							Apply(ctx, first.Key, calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: "return third * 2"}))
 						return err
 					})
 				}
@@ -1457,7 +1781,7 @@ var _ = Describe("Writer", func() {
 					))
 				Expect(edit(func(resource.ID) bool { return true })).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("first -> second -> first")),
+					MatchError(ContainSubstring("first -> third -> second -> first")),
 				))
 			})
 

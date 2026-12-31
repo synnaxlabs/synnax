@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -37,14 +38,14 @@ class RetrieveResponse;
 }
 
 namespace service::channel::pb {
-class CommandStatePair;
+class UnitUse;
 class Where;
 }
 
 namespace synnax::channel {
 
-struct CommandStatePair;
 struct Where;
+struct UnitUse;
 struct Channel;
 struct Cursor;
 struct Order;
@@ -57,24 +58,10 @@ constexpr const char *ORDER_FIELD_NAME = "name";
 /// key, or a key of v0.62, holds a node in its first 12 bits.
 using Key = std::uint32_t;
 
+/// @brief UnitKey is the number of a unit in the units of its channel.
+using UnitKey = std::uint16_t;
+
 using Name = std::string;
-
-/// @brief CommandStatePair is the pair of channels that writes to one port.
-struct CommandStatePair {
-    /// @brief command is the channel that commands the port.
-    Key command = 0;
-    /// @brief state is the channel that holds the state of the port.
-    std::optional<Key> state;
-
-    static CommandStatePair parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::channel::pb::CommandStatePair;
-    [[nodiscard]] std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
-    to_proto() const;
-    static std::pair<CommandStatePair, x::errors::Error>
-    from_proto(const ::service::channel::pb::CommandStatePair &pb);
-};
 
 /// @brief Where is a filter that selects channels.
 struct Where {
@@ -136,6 +123,23 @@ struct Where {
     from_proto(const ::service::channel::pb::Where &pb);
 };
 
+/// @brief UnitUse is the unit that a program reads and writes a channel in.
+struct UnitUse {
+    /// @brief channel is the channel.
+    Key channel = 0;
+    /// @brief unit is the unit, as its key in the units of the channel.
+    UnitKey unit = 0;
+
+    static UnitUse parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::channel::pb::UnitUse;
+    [[nodiscard]] std::pair<::service::channel::pb::UnitUse, x::errors::Error>
+    to_proto() const;
+    static std::pair<UnitUse, x::errors::Error>
+    from_proto(const ::service::channel::pb::UnitUse &pb);
+};
+
 /// @brief Channel is a logical collection of samples emitted by or representing values
 /// from a single source. Channels are the fundamental unit of telemetry storage and
 /// streaming in Synnax.
@@ -165,6 +169,16 @@ struct Channel {
     std::optional<std::string> path;
     /// @brief description is free text that says what the channel holds.
     std::string description = "";
+    /// @brief unit is the unit of new samples and of reads, such as psi. Empty means no
+    /// unit.
+    std::string unit = "";
+    /// @brief units is the text of each unit that the channel has had. Key 0 is for the
+    /// samples from before the channel had a unit. Samples whose unit a repair lost
+    /// have key 65535, which never has an entry.
+    std::optional<std::unordered_map<UnitKey, std::string>> units;
+    /// @brief unit_key is the entry of units that new samples are in. Its text is unit.
+    /// Two entries can have one text, so the text alone does not name the entry.
+    UnitKey unit_key = UnitKey(0);
 
     static Channel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

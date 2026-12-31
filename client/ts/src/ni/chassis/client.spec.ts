@@ -22,6 +22,7 @@ import {
   expectGroupMove,
   expectLive,
   expectProjectMove,
+  expectSearchRename,
   RECONCILE_RETRY,
   spyOnSend,
   subscribeSearch,
@@ -402,18 +403,12 @@ describe("NI chassis", async () => {
     it("should rename a chassis in a subscribed search", async () => {
       const token = `nichassis${Math.random().toString(36).slice(2)}`;
       const c = await create(token);
-      expect(
-        await client.resources.search({ searchTerm: token, types: ["ni_chassis"] }),
-      ).toHaveLength(1);
-      const list = await subscribeSearch(client, {
-        searchTerm: token,
-        types: ["ni_chassis"],
-      });
-      await client.ni.chassis.dispatch(c.key, rename(`${token} renamed`));
-      const key = resource.idToString(ni.chassis.resourceID(c.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
+      await expectSearchRename(
+        client,
+        ni.chassis.resourceID(c.key),
+        token,
+        async (to) => await client.ni.chassis.dispatch(c.key, rename(to)),
+      );
     });
 
     it("should drop a deleted chassis from a subscribed search", async () => {

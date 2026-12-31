@@ -146,7 +146,6 @@ inline x::json::json ci_frequency(
         {"meas_time", 1000000},
         {"divisor", 4},
         {"terminal", ""},
-        {"custom_scale", {{"type", "none"}}},
         {"device", device},
     };
 }

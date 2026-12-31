@@ -28,6 +28,7 @@ import { Panel } from "@/feature/panel";
 import { Persist } from "@/feature/persist";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
+import { Retention } from "@/feature/retention";
 import { Schematic } from "@/feature/schematic";
 import { Search } from "@/feature/search";
 import { Status } from "@/feature/status";
@@ -41,6 +42,7 @@ import { Code } from "@/platform/code";
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
+import { View } from "@/platform/view";
 import { Window } from "@/platform/window";
 import { Session } from "@/session";
 
@@ -87,6 +89,7 @@ export const GROUPS: Group[] = [
   // The nav menu provides each toggle for the whole window.
   { name: "Toolbars", commands: Toolbars.COMMANDS, everywhere: true },
   { name: TOOLBAR_ITEMS_GROUP, commands: Tree.COMMANDS },
+  { name: "Explorers", commands: View.COMMANDS },
   {
     name: "Dialogs",
     commands: Modals.COMMANDS,
@@ -96,7 +99,10 @@ export const GROUPS: Group[] = [
   },
   // The search palette provides Rename for each result.
   { name: "Search", commands: Search.COMMANDS, overlaps: [TOOLBAR_ITEMS_GROUP] },
-  { name: "Channels", commands: [...Channel.COMMANDS, ...Framer.COMMANDS] },
+  {
+    name: "Channels",
+    commands: [...Channel.COMMANDS, ...Framer.COMMANDS, ...Retention.COMMANDS],
+  },
   { name: "Devices", commands: Device.COMMANDS },
   { name: "Ranges", commands: Range.COMMANDS },
   { name: "Tasks", commands: Task.COMMANDS },

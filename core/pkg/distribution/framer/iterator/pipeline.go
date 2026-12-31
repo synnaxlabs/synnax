@@ -34,27 +34,32 @@ type Pipeline struct {
 	closed    bool
 }
 
-// Exec sends req, appends its data responses to value, and returns its ack. If the
-// StreamIterator exits first, Exec and every later call return a false ack with the
-// error that stopped it. An exit without an error gives an error that wraps ErrClosed.
+// Exec sends req, gives each data response of req to emit as it arrives, and returns
+// its ack. If the StreamIterator exits first, Exec and every later call return a false
+// ack with the error that stopped it. An exit without an error gives an error that
+// wraps ErrClosed. An error or a panic of emit stops the StreamIterator. After an
+// error, Exec and every later call return a false ack with it, and Close returns it.
 // After Close, the ack holds ErrClosed.
-func (p *Pipeline) Exec(req Request, value *[]Response) Response {
-	return p.ExecFunc(req, func(res Response) error {
-		*value = append(*value, res)
-		return nil
-	})
-}
-
-// ExecFunc runs as Exec does, but gives each data response of req to emit as it
-// arrives. When emit returns an error, ExecFunc returns a false ack with that error,
-// and the caller must close the Pipeline.
-func (p *Pipeline) ExecFunc(req Request, emit func(Response) error) Response {
+func (p *Pipeline) Exec(req Request, emit func(Response) error) Response {
 	if p.closed {
 		return failedAck(ErrClosed)
 	}
 	if p.stopped {
 		return failedAck(p.stopErr)
 	}
+	var (
+		acked   bool
+		emitErr error
+	)
+	defer func() {
+		if acked || p.stopped {
+			return
+		}
+		// The StreamIterator can still wait to send a response, so only a cancel ends
+		// it. That cancel is not an error of the read.
+		p.Shutdown()
+		p.stopErr = errors.Combine(emitErr, errors.Skip(p.stop(), context.Canceled))
+	}()
 	requests := p.Requests.Inlet()
 	for {
 		select {
@@ -71,10 +76,11 @@ func (p *Pipeline) ExecFunc(req Request, emit func(Response) error) Response {
 				return failedAck(p.stopErr)
 			}
 			if res.Variant == ResponseVariantAck {
+				acked = true
 				return res
 			}
-			if err := emit(res); err != nil {
-				return failedAck(err)
+			if emitErr = emit(res); emitErr != nil {
+				return failedAck(emitErr)
 			}
 		}
 	}

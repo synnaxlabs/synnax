@@ -26,6 +26,7 @@ import { join as cacheJoin } from "@/framer/cache/join";
 import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import { createOpener } from "@/framer/cache/testutil";
 import { UnsupportedError } from "@/index";
 import { SyntheticCore, type SyntheticCoreProps } from "@/testutil";
 
@@ -73,7 +74,7 @@ const createJoiner = (
     store,
     joins,
     onWait: (indexes) => joiner.wake(indexes),
-    openStreamer: async (config) => core.openStreamer(config),
+    openStreamer: createOpener(core, breaker),
     removalDelay: TimeSpan.ZERO,
     breaker,
   });
@@ -345,7 +346,7 @@ describe("Joiner", () => {
       .toMatchObject({
         variant: "error",
         message: "Failed to read channel data",
-        description: `You do not have permission to do that. access to channel ${denied} denied`,
+        description: `You do not have permission to do that. Access to channel ${denied} denied`,
       });
     // The missed marker of a dropped span sends the whole join back to wait, and the
     // allowed member lands again.

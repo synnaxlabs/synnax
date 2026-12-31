@@ -27,6 +27,7 @@ const TreeItem = Device.createStatusTreeItem({
   useRename: Server.useRename,
   taskItems: TASK_ITEMS,
   linkable: true,
+  children: Device.listChannels,
   location: {
     value: ({ address }) => Device.formatAddress(address.host, address.port),
     format: Server.NETWORK.location,

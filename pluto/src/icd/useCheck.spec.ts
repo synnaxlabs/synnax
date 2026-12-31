@@ -49,7 +49,21 @@ describe("ICD.useCheck", () => {
     await waitFor(() =>
       expect(result.current.get(mode)?.status).toMatchObject({
         variant: "error",
-        message: 'duplicate message name "Mode"',
+        message: 'Duplicate message name "Mode"',
+      }),
+    );
+  });
+
+  it("should keep the case of a name at the start of a problem", async () => {
+    const message = "core.json is not a message";
+    vi.spyOn(client.icds, "check").mockResolvedValue([
+      new PathError(["messages", "1", "name"], new ValidationError(message)),
+    ]);
+    const { result } = renderHook(() => useChecked(values), { wrapper });
+    await waitFor(() =>
+      expect(result.current.get(mode)?.status).toMatchObject({
+        variant: "error",
+        message,
       }),
     );
   });
@@ -67,7 +81,7 @@ describe("ICD.useCheck", () => {
     await waitFor(() =>
       expect(result.current.get(mode)?.status).toMatchObject({
         variant: "error",
-        message: 'duplicate message name "Mode"',
+        message: 'Duplicate message name "Mode"',
       }),
     );
   });

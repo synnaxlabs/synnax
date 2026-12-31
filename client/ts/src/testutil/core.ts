@@ -15,6 +15,7 @@ import {
   type CrudeRate,
   DataType,
   disposable,
+  errors,
   Rate,
   type Reduction,
   Series,
@@ -151,6 +152,7 @@ export class SyntheticCore {
   private readonly pauses: Pause[] = [];
   private readonly rewrites: Rewrite[] = [];
   private readonly dataTypes = new Map<channel.Key, DataType>();
+  private readonly units = new Map<channel.Key, { unit: string; unitKey: number }>();
   private disconnected = false;
   private readonly ackDelay: TimeSpan;
   private readonly dataFramedApart: boolean;
@@ -270,18 +272,47 @@ export class SyntheticCore {
    */
   rewrite(key: channel.Key, tr: TimeRange, delta: number): void {
     this.rewrites.push({ key, tr, delta });
-    const signal = new Series({
-      data: [caseconv.camelToSnake([{ key, timeRange: tr }])],
-      dataType: DataType.JSON,
-    });
-    this.stream(new framer.Frame(this.historyChange.key, signal));
+    this.streamHistoryChanges([{ key, timeRange: tr }]);
+  }
+
+  /** Gives a unit to the samples that later reads and streams of a channel serve. */
+  setUnit(key: channel.Key, unit: string): void {
+    this.units.set(key, { unit, unitKey: (this.units.get(key)?.unitKey ?? 0) + 1 });
+  }
+
+  /**
+   * Corrects the text of the unit that the samples of a data channel have now. The
+   * record of the channel changes at once, and samples that were served before keep the
+   * old text.
+   */
+  labelUnit(key: channel.Key, text: string): void {
+    const at = this.data.findIndex((c) => c.key === key);
+    if (at === -1) throw new NotFoundError(`data channel ${key} not found`);
+    const unitKey = this.units.get(key)?.unitKey ?? 0;
+    this.units.set(key, { unit: text, unitKey });
+    const units = { ...this.data[at].units, [unitKey]: text };
+    const ch = new channel.Channel({ ...this.data[at].payload, units });
+    this.data[at] = ch;
+    this.watchers.get(key)?.forEach((handler) => handler(ch));
+  }
+
+  /** Streams the history change of a channel that got another unit. */
+  changeUnit(key: channel.Key): void {
+    this.streamHistoryChanges([{ key, timeRange: TimeRange.MAX, unitChanged: true }]);
   }
 
   /** Deletes every index and data sample from the time on, and streams the change. */
   truncate(from: TimeStamp): void {
     this.end = this.end == null ? from : TimeStamp.min(this.end, from);
     const timeRange = new TimeRange(from, TimeStamp.MAX);
-    const changes = [this.index, ...this.data].map(({ key }) => ({ key, timeRange }));
+    this.streamHistoryChanges(
+      [this.index, ...this.data].map(({ key }) => ({ key, timeRange })),
+    );
+  }
+
+  private streamHistoryChanges(
+    changes: { key: channel.Key; timeRange: TimeRange; unitChanged?: boolean }[],
+  ): void {
     const signal = new Series({
       data: [caseconv.camelToSnake(changes)],
       dataType: DataType.JSON,
@@ -746,6 +777,7 @@ export class SyntheticCore {
       timeRange,
       alignment,
       clock: this.clockOf(key),
+      ...this.units.get(key),
     });
   }
 
@@ -796,6 +828,7 @@ export class SyntheticCore {
       alignment: DOMAIN + BigInt(head * size),
       alignmentMultiple: BigInt(minMax ? size / 2 : size),
       clock: this.clockOf(key),
+      ...this.units.get(key),
     });
   }
 }
@@ -826,9 +859,13 @@ class SyntheticStreamer implements framer.Streamer {
   private readonly onMissed?: framer.MissedHandler;
   // queue holds the frames and missed markers not yet read, in stream order.
   private readonly queue: Array<framer.Frame | Map<channel.Key, TimeRange>> = [];
-  // waiting resolves the pending pull with the next frame, or with null on close.
-  private waiting: ((frame: framer.Frame | null) => void) | null = null;
+  // waiting settles the pending pull: with the next frame, with null on close, or with
+  // the refusal that ended the stream.
+  private waiting: ((frame: framer.Frame | null | Promise<never>) => void) | null =
+    null;
   private closed = false;
+  // refusal is the error that ended the stream when the Core refused an update.
+  private refusal?: Error;
 
   constructor(
     config: framer.StreamerConfig,
@@ -888,13 +925,23 @@ class SyntheticStreamer implements framer.Streamer {
     this.onMissed(ranges);
   }
 
-  // The keys apply at once, so frames of new keys can arrive before the ack.
+  // The keys apply at once, so frames of new keys can arrive before the ack. A refused
+  // update ends the stream, as in the Core.
   async update(
     channels: channel.Params,
     _?: framer.StreamerUpdateOptions,
   ): Promise<void> {
+    if (this.refusal != null) throw this.refusal;
     const keys = toKeys(channels);
-    this.checkAccess(keys);
+    try {
+      this.checkAccess(keys);
+    } catch (e) {
+      this.refusal = errors.fromUnknown(e);
+      this.waiting?.(Promise.reject(this.refusal));
+      this.waiting = null;
+      this.close();
+      throw this.refusal;
+    }
     this.keys = keys;
     if (!this.ackDelay.isZero) await sleep.sleep(this.ackDelay);
   }
@@ -923,6 +970,7 @@ class SyntheticStreamer implements framer.Streamer {
   }
 
   private async pull(): Promise<framer.Frame | null> {
+    if (this.refusal != null) throw this.refusal;
     if (this.closed) return null;
     for (let next = this.queue.shift(); next != null; next = this.queue.shift()) {
       if (next instanceof framer.Frame) return next;
@@ -938,6 +986,8 @@ const seriesProps = (s: Series) => ({
   timeRange: s.timeRange,
   alignment: s.alignment,
   clock: s.clock,
+  unit: s.unit,
+  unitKey: s.unitKey,
 });
 
 const toKeys = (channels: channel.Params): channel.Key[] =>

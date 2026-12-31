@@ -332,8 +332,16 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should save J1939 messages and fast packets", func(ctx SpecContext) {
-			MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
 				classic, entry(vessel, faults, position),
+			)))
+			entries, ok := MustSucceed(svc.Read.Read(ctx, db, key))["entries"].([]any)
+			Expect(MustBeOK(entries, ok)).To(HaveExactElements(And(
+				HaveKeyWithValue("icd", vessel.Key.String()),
+				HaveKeyWithValue("messages", HaveExactElements(
+					HaveKeyWithValue("message", faults.Key.String()),
+					HaveKeyWithValue("message", position.Key.String()),
+				)),
 			)))
 		})
 
@@ -345,7 +353,9 @@ var _ = Describe("Service", func() {
 			entries, ok := MustSucceed(svc.Read.Read(ctx, db, key))["entries"].([]any)
 			saved, ok := MustBeOK(entries, ok)[0].(map[string]any)
 			Expect(MustBeOK(saved, ok)["requests"]).To(HaveLen(1))
-			Expect(saved["start_request"]).ToNot(BeNil())
+			Expect(
+				saved["start_request"],
+			).To(HaveKeyWithValue("message", query.Key.String()))
 		})
 
 		It("Should skip a disabled entry", func(ctx SpecContext) {

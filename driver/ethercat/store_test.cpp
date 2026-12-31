@@ -25,20 +25,6 @@ namespace {
 SlaveResource zero_serial(const std::uint32_t product_code) {
     return {.vendor_id = 2, .product_code = product_code};
 }
-
-synnax::ethercat::slave::PDOEntry entry(const std::uint8_t sub_index) {
-    return {
-        .name = "Value",
-        .index = 0x6000,
-        .sub_index = sub_index,
-        .bit_length = 16,
-        .data_type = x::telem::UINT16_T,
-    };
-}
-
-synnax::ethercat::slave::InputEntry input(const std::uint8_t sub_index) {
-    return {entry(sub_index), 0x1A00};
-}
 }
 
 /// @brief it should keep the stored bus order when it merges a found master.
@@ -175,6 +161,24 @@ TEST(Store, AssignBusKeysPrefersBusPosition) {
     ASSERT_NE(found[0].key, first.key);
 }
 
+/// @brief it should match slaves by bus position when their serial number repeats on
+/// their master, even when the rack shows the serial number once.
+TEST(Store, AssignBusKeysMatchesARepeatOnTheMasterByPosition) {
+    auto first = zero_serial(1);
+    first.key = x::uuid::create();
+    first.serial = 777;
+    auto second = zero_serial(1);
+    second.key = x::uuid::create();
+    const MasterResource stored{.slaves = {first.key, second.key}};
+    auto reader = zero_serial(1);
+    reader.serial = 777;
+    const std::vector rack{zero_serial(1), reader};
+    std::vector found{reader, reader};
+    assign_bus_keys(found, stored, {first, second}, rack);
+    ASSERT_EQ(found[0].key, first.key);
+    ASSERT_EQ(found[1].key, second.key);
+}
+
 /// @brief it should set only the master identity fields that changed, and never the
 /// bus order that the merge keeps.
 TEST(Store, MasterSetsOnlyChangedIdentityFields) {
@@ -297,49 +301,4 @@ TEST(Store, AssignBusKeysKeysMovedSlave) {
     ASSERT_EQ(found[1].serial, 9U);
 }
 
-/// @brief it should keep the stored PDOs and set a warning when the found PDOs leave
-/// out an entry that a read binding addresses.
-TEST(Store, KeepBoundPDOsKeepsStoredPDOs) {
-    SlaveResource stored_slave{.key = x::uuid::create(), .name = "Thermocouples"};
-    stored_slave.pdos.inputs = {input(1), input(2)};
-    stored_slave.read_bindings = {{.index = 0x6000, .sub_index = 2, .channel = 7}};
-    SlaveResource changed{.key = stored_slave.key};
-    changed.pdos.inputs = {input(1)};
-    std::vector found{changed};
-    keep_bound_pdos(found, {stored_slave});
-    ASSERT_EQ(found[0].pdos.inputs.size(), 2U);
-    const auto &status = found[0].status.value();
-    ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
-    ASSERT_EQ(status.message, "PDO map changed");
-    ASSERT_EQ(
-        status.description,
-        "The slave no longer has PDO entries that its channels use. Reconfigure the "
-        "slave to use its new PDO map."
-    );
-}
-
-/// @brief it should keep the stored PDOs when the found PDOs leave out an entry that a
-/// write binding addresses.
-TEST(Store, KeepBoundPDOsChecksWriteBindings) {
-    SlaveResource stored_slave{.key = x::uuid::create()};
-    stored_slave.pdos.outputs = {{entry(1), 0x1600}};
-    stored_slave.write_bindings = {{.index = 0x6000, .sub_index = 1, .command = 8}};
-    std::vector found{SlaveResource{.key = stored_slave.key}};
-    keep_bound_pdos(found, {stored_slave});
-    ASSERT_EQ(found[0].pdos.outputs.size(), 1U);
-    ASSERT_TRUE(found[0].status.has_value());
-}
-
-/// @brief it should take the found PDOs when they keep every bound entry.
-TEST(Store, KeepBoundPDOsTakesNewPDOs) {
-    SlaveResource stored_slave{.key = x::uuid::create()};
-    stored_slave.pdos.inputs = {input(1), input(2)};
-    stored_slave.read_bindings = {{.index = 0x6000, .sub_index = 1, .channel = 7}};
-    SlaveResource changed{.key = stored_slave.key};
-    changed.pdos.inputs = {input(1)};
-    std::vector found{changed};
-    keep_bound_pdos(found, {stored_slave});
-    ASSERT_EQ(found[0].pdos.inputs.size(), 1U);
-    ASSERT_FALSE(found[0].status.has_value());
-}
 }

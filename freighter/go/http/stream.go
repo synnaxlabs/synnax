@@ -127,18 +127,6 @@ func (c *streamCore[I, O]) setWriteDeadline() error {
 	return c.conn.SetWriteDeadline(time.Now().Add(c.writeDeadline))
 }
 
-func (c *streamCore[I, O]) send(msg WSMessage[O]) error {
-	if err := c.setWriteDeadline(); err != nil {
-		return err
-	}
-	w, err := c.conn.NextWriter(websocket.BinaryMessage)
-	if err != nil {
-		return err
-	}
-	err = c.codec.EncodeStream(w, msg)
-	return errors.Combine(err, w.Close())
-}
-
 // receiveRaw reads the next message. It returns readErr when the connection fails, and
 // decodeErr when the message arrives whole but does not decode.
 func (c *streamCore[I, O]) receiveRaw() (msg WSMessage[I], decodeErr, readErr error) {

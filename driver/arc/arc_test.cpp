@@ -231,19 +231,30 @@ x::telem::Frame stamped(
     return fr;
 }
 
-/// @brief it should give the Arc runtime the key, type, virtual flag, and name of a
-/// channel.
+/// @brief it should give the Arc runtime the key, type, virtual flag, name, and units
+/// of a channel.
 TEST(DigestOf, TakesEachFieldOfTheChannel) {
     synnax::channel::Channel ch;
     ch.key = 5;
     ch.data_type = x::telem::FLOAT64_T;
     ch.is_virtual = true;
     ch.name = "pressure";
+    ch.unit_key = 1;
+    ch.units = {{0, "psi"}, {1, "bar"}};
     const auto d = arc::digest_of(ch);
     EXPECT_EQ(d.key, 5);
     EXPECT_EQ(d.data_type, x::telem::FLOAT64_T);
     EXPECT_TRUE(d.is_virtual);
     EXPECT_EQ(d.name, "pressure");
+    EXPECT_EQ(d.unit, 1);
+    EXPECT_EQ(d.units, *ch.units);
+}
+
+/// @brief it should give the Arc runtime no unit for a channel that never had one.
+TEST(DigestOf, TakesAChannelWithNoUnit) {
+    const auto d = arc::digest_of(synnax::channel::Channel{});
+    EXPECT_EQ(d.unit, 0);
+    EXPECT_TRUE(d.units.empty());
 }
 
 TEST(TaskConfigParsing, DefaultLoopConfig) {
@@ -1380,7 +1391,10 @@ public:
 
     x::errors::Error close() override { return x::errors::NIL; }
 
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &,
+        const synnax::framer::Units &
+    ) override {
         return x::errors::NIL;
     }
 };
@@ -1599,7 +1613,7 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
     EXPECT_EQ(warning->message, "Node failed");
     EXPECT_EQ(
         warning->description,
-        "The time.wait node failed: The wait duration must be positive, not 0ns."
+        "The time.wait node failed: The wait duration must be positive, not 0s."
     );
     EXPECT_EQ(
         find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
@@ -3587,7 +3601,9 @@ TEST(ArcErrorHandling, OldCommandSendsWarning) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto
         io = create_io_channels(client, "old_sensor", "old_valve", x::telem::FLOAT32_T);
-    const auto click = x::telem::Timestamp::now();
+    // The Core counts a command from the future at its arrival, and its clock can be
+    // behind that of the Driver on Windows.
+    const auto click = x::telem::Timestamp::now() - x::telem::SECOND;
     auto person = ASSERT_NIL_P(client->telem.open_writer(timed_writer_config(
         {io.output_ch.key},
         click,
@@ -4958,39 +4974,91 @@ TEST_F(ArcExit, PipelineErrorCancelsExit) {
 }
 
 /// @brief it should keep an error of the command streamer as the final status of a
-/// later exit.
+/// later exit. The exit waits for the last write, which waits for the error.
 TEST_F(ArcExit, KeepsStreamerErrorAfterExit) {
     const std::string message = "Failed to stream commands to the Arc program";
+    std::promise<void> write_gate;
+    auto writers = std::make_shared<pipeline::testutil::WriterFactory>();
+    writers->write_gate = write_gate.get_future().share();
     this->start(
-        "import time\n"
-        "sequence main() {\n"
-        "    stage hold {\n"
-        "        time.wait(duration=500ms) => next\n"
-        "    }\n"
-        "    program.exit(message=\"Done\", variant=\"info\")\n"
-        "}\n" +
-            this->trig.name + " == 1 => main()\n",
+        this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+            " == 1 => program.exit(message=\"Done\", variant=\"info\")\n",
         {1},
-        nullptr,
+        writers,
         x::errors::Error(x::errors::VALIDATION, "stream lost")
     );
-    const auto stream_errors = [&] {
-        size_t n = 0;
+    // The answer to the start and the error race, and each writes one status. A program
+    // with no stage sends no status about its scopes, which could delay the error.
+    ASSERT_EVENTUALLY_TRUE([&] {
+        bool answered = false;
+        bool failed = false;
         for (const auto &s: this->ctx->snapshot())
-            if (s.variant == synnax::status::VARIANT_ERROR && s.message == message) n++;
-        return n;
-    };
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        this->exited() != nullptr || stream_errors() >= 2,
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
-    EXPECT_EQ(this->exited(), nullptr);
+            if (s.details.cmd == "test_start")
+                answered = true;
+            else if (s.message == message)
+                failed = true;
+        return answered && failed;
+    }());
+    const auto before = this->ctx->snapshot().size();
+    write_gate.set_value();
+    ASSERT_EVENTUALLY_EQ(this->ctx->snapshot().size(), before + 1);
     const auto last = this->ctx->snapshot().back();
     EXPECT_EQ(last.variant, synnax::status::VARIANT_ERROR);
     EXPECT_FALSE(last.details.running);
     EXPECT_EQ(last.message, message);
     EXPECT_EQ(last.description, "stream lost");
+}
+
+/// @brief a writer that shares the samples of the last frame it wrote, and records at
+/// its close whether another series still holds them.
+class WitnessWriterFactory final : public pipeline::WriterFactory {
+    class Writer final : public pipeline::Writer {
+        std::shared_ptr<std::promise<bool>> held;
+        x::telem::Series witness{x::telem::UINT8_T, 0};
+
+    public:
+        explicit Writer(std::shared_ptr<std::promise<bool>> held):
+            held(std::move(held)) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            this->witness = fr.series->at(0).shallow_copy();
+            return x::errors::NIL;
+        }
+
+        x::errors::Error close() override {
+            // A detach keeps the buffer only when no other series holds it.
+            const auto *samples = this->witness.data();
+            this->witness.detach_buffer();
+            this->held->set_value(this->witness.data() != samples);
+            return x::errors::NIL;
+        }
+    };
+
+public:
+    std::shared_ptr<std::promise<bool>> held = std::make_shared<std::promise<bool>>();
+
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(this->held), x::errors::NIL};
+    }
+};
+
+/// @brief it should give the used frame of an output back to the runtime, and not free
+/// it on the acquisition thread. The exit ends the runtime thread in the cycle of the
+/// output, so the runtime still holds the frame when the writer closes.
+TEST_F(ArcExit, GivesUsedOutputsBackToTheRuntime) {
+    const auto writers = std::make_shared<WitnessWriterFactory>();
+    auto held = writers->held->get_future();
+    this->start(
+        this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+            " == 1 => program.exit()\n",
+        {1},
+        writers
+    );
+    ASSERT_EQ(held.wait_for(std::chrono::seconds(30)), std::future_status::ready);
+    EXPECT_TRUE(held.get());
 }
 
 /// @brief it should stop once, with the writer error as the final status, when the
@@ -5447,10 +5515,12 @@ class RejectingStreamerFactory final : public pipeline::StreamerFactory {
 
         void close_send() override { this->closed = true; }
 
-        x::errors::Error
-        set_channels(const std::vector<synnax::channel::Key> &channels) override {
+        x::errors::Error set_channels(
+            const std::vector<synnax::channel::Key> &channels,
+            const synnax::framer::Units &units
+        ) override {
             if (this->rejects) return freighter::UNREACHABLE;
-            this->factory.sets->push(channels);
+            this->factory.sets->push(channels, units);
             return x::errors::NIL;
         }
     };
@@ -5502,10 +5572,13 @@ class HeldSetStreamerFactory final : public pipeline::StreamerFactory {
 
         void close_send() override { this->closed = true; }
 
-        x::errors::Error
-        set_channels(const std::vector<synnax::channel::Key> &channels) override {
+        x::errors::Error set_channels(
+            const std::vector<synnax::channel::Key> &channels,
+            const synnax::framer::Units &units
+        ) override {
             std::unique_lock lock(this->factory.mu);
             this->factory.sets.push_back(channels);
+            this->factory.unit_sets.push_back(units);
             if (!this->factory.holding) return x::errors::NIL;
             while (!this->factory.released.has_value())
                 this->factory.cv.wait(lock);
@@ -5517,6 +5590,8 @@ class HeldSetStreamerFactory final : public pipeline::StreamerFactory {
     std::condition_variable cv;
     x::telem::Frame next;
     std::vector<std::vector<synnax::channel::Key>> sets;
+    /// @brief the units of each open and of each set_channels() call.
+    std::vector<synnax::framer::Units> unit_sets;
     bool holding = false;
     std::optional<x::errors::Error> released;
     std::uint32_t domain = 0;
@@ -5530,6 +5605,12 @@ public:
         for (size_t i = 0; i < frame.size(); i++)
             frame.series->at(i).alignment = x::telem::Alignment(this->domain, 0);
         this->next = std::move(frame);
+    }
+
+    /// @returns true once a streamer read the last frame of push.
+    [[nodiscard]] bool taken() const {
+        std::lock_guard lock(this->mu);
+        return this->next.empty();
     }
 
     /// @brief makes each later channel set wait for release.
@@ -5553,10 +5634,18 @@ public:
         return std::ranges::find(this->sets, channels) != this->sets.end();
     }
 
+    /// @returns the units of the open and of each set_channels() call, in order.
+    [[nodiscard]] std::vector<synnax::framer::Units> units() const {
+        std::lock_guard lock(this->mu);
+        return this->unit_sets;
+    }
+
     std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
-        synnax::framer::StreamerConfig,
+        synnax::framer::StreamerConfig config,
         const std::shared_ptr<freighter::Canceler> &
     ) override {
+        std::lock_guard lock(this->mu);
+        this->unit_sets.push_back(std::move(config.units));
         return {std::make_unique<Streamer>(*this), x::errors::NIL};
     }
 };
@@ -5623,8 +5712,10 @@ class CoreFeed final : public pipeline::StreamerFactory {
 
         x::errors::Error close() override { return x::errors::NIL; }
 
-        x::errors::Error
-        set_channels(const std::vector<synnax::channel::Key> &) override {
+        x::errors::Error set_channels(
+            const std::vector<synnax::channel::Key> &,
+            const synnax::framer::Units &
+        ) override {
             return x::errors::NIL;
         }
     };
@@ -5695,6 +5786,18 @@ protected:
             data_type,
             true
         ));
+    }
+
+    /// @brief creates a virtual FLOAT32 channel whose samples are in unit.
+    [[nodiscard]] synnax::channel::Channel
+    create_channel_in(const std::string &name, const std::string &unit) const {
+        synnax::channel::Channel ch;
+        ch.name = make_unique_channel_name(name);
+        ch.data_type = x::telem::FLOAT32_T;
+        ch.is_virtual = true;
+        ch.unit = unit;
+        EXPECT_NIL(this->client->channels.create(ch));
+        return ch;
     }
 
     /// @brief creates a calculated channel that returns expression.
@@ -6719,6 +6822,38 @@ TEST_F(OutageTest, DoesNotRetryRejectedReloadWhenControlReopens) {
     EXPECT_EQ(this->warnings("Failed to reload calculations"), 1);
 }
 
+/// @brief it should name the unit of each channel that it reads at the open, and of
+/// each channel that a reload adds, so a channel that stays keeps the unit it has.
+TEST_F(OutageTest, NamesTheUnitsOfTheChannelsItReads) {
+    const auto a = this->create_channel_in("a", "psi");
+    const auto b = this->create_channel_in("b", "kPa");
+    const auto out = this->create_channel_in("out", "bar");
+    const auto calc = this->create_calculated("calc", a.name + " * 2");
+    const auto control = std::make_shared<HeldSetStreamerFactory>();
+    const auto task = this->create_task(
+        calc.name + " -> " + out.name,
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        control
+    );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    const synnax::framer::Units opened{{a.key, {.key = 0, .text = "psi"}}};
+    ASSERT_EVENTUALLY_TRUE(control->units() == std::vector{opened});
+    ASSERT_EVENTUALLY_GE(
+        this->mock_writer->writer_opens.load(std::memory_order_acquire),
+        1
+    );
+    EXPECT_EQ(
+        this->mock_writer->config.units,
+        (synnax::framer::Units{{out.key, {.key = 0, .text = "bar"}}})
+    );
+    wait_out_open_reload();
+    this->set_expression(calc, a.name + " + " + b.name);
+    const synnax::framer::Units added{{b.key, {.key = 0, .text = "kPa"}}};
+    ASSERT_EVENTUALLY_TRUE((control->units() == std::vector{opened, added}));
+}
+
 /// @brief it should put the old calculations back when a channel change fails after
 /// the control thread took the new ones.
 TEST_F(OutageTest, RestoresTakenReloadWhenChannelChangeFails) {
@@ -6825,5 +6960,38 @@ TEST_F(OutageTest, AppliesEditMadeDuringOutage) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(50)
     );
+}
+
+/// @brief it should skip a change series that does not hold the data type of its
+/// channel, and reload on the next change.
+TEST_F(OutageTest, SkipsChangeOfAnotherDataType) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto scaled = this->create_calculated("scaled", a.name + " * 2");
+    const auto channel_set = ASSERT_NIL_P(
+        this->client->channels.retrieve(synnax::channel::SET_CHANNEL)
+    );
+    const auto watch = std::make_shared<HeldSetStreamerFactory>();
+    const auto task = this->create_task(
+        scaled.name + " -> " + out.name,
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        watch
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    wait_out_open_reload();
+    this->set_expression(scaled, a.name + " * 10");
+    watch->push(x::telem::Frame(channel_set.key, x::telem::Series(1.0)));
+    ASSERT_EVENTUALLY_TRUE(watch->taken());
+    watch->push(
+        x::telem::Frame(
+            channel_set.key,
+            x::telem::Series(x::json::json{{"key", scaled.key}})
+        )
+    );
+    ASSERT_EVENTUALLY_TRUE([&] {
+        this->publish(a.key, 1.0f);
+        return this->wrote(out.key, 10.0f);
+    }());
 }
 }

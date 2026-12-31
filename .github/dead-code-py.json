@@ -1,6 +1,11 @@
 {
   "client/py/examples/opcua/sim.py": ["unused variable 'iserver'"],
   "client/py/synnax/channel/client.py": [
+    "unused variable 'global_'",
+    "unused variable 'global_'",
+    "unused variable 'global_'",
+    "unused variable 'global_'",
+    "unused variable 'global_'",
     "unused variable 'grouped'",
     "unused variable 'grouped'",
     "unused variable 'grouped'",
@@ -28,6 +33,11 @@
     "unused variable 'grouped'",
     "unused variable 'grouped'",
     "unused variable 'grouped'"
+  ],
+  "client/py/synnax/retention/client.py": [
+    "unused variable 'has_target'",
+    "unused variable 'has_target'",
+    "unused variable 'has_target'"
   ],
   "client/py/synnax/schematic/client.py": [
     "unused variable 'grouped'",

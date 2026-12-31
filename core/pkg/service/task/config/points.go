@@ -16,13 +16,20 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 )
 
 // Point is a place where a task reads or writes a channel.
 type Point struct {
+	// Entry is the key of the config entry that holds the channel. It is empty when the
+	// config has no list of entries that each have a point.
+	Entry string
 	// Address names the place on Device in the words of its integration, such as a
 	// port, a register, or a topic. It is empty when Device alone names the place.
 	Address string
+	// Needs are the other addresses of Device that the reading depends on, such as the
+	// cold junction of a thermocouple.
+	Needs []string
 	// Device is the device, or the zero ID when the config names none.
 	Device resource.ID
 	// Channel is the channel, or zero when the config names none yet.
@@ -46,6 +53,18 @@ func DeviceID[K any](key *K, toID func(K) resource.ID) resource.ID {
 		return resource.ID{}
 	}
 	return toID(*key)
+}
+
+// InputPoints returns at for the channel of an input, and for the channel of raw when
+// the input saves its raw readings.
+func InputPoints(input channel.Key, raw *scale.RawReadings, at Point) []Point {
+	at.Channel = input
+	points := []Point{at}
+	if raw != nil {
+		at.Channel = raw.Channel
+		points = append(points, at)
+	}
+	return points
 }
 
 // CommandPoints returns at for the command channel and the state channel of an output.

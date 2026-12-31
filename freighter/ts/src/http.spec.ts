@@ -9,6 +9,7 @@
 
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
 
 import { binary, type CrudeTimeSpan, sleep, TimeSpan, url, zod } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -22,6 +23,7 @@ import {
   HTTPStatusError,
   Interrupted,
   NoTLS,
+  ReceiveOverflow,
   REQUEST_SIZE_LIMIT,
   RequestTooLarge,
   RequiresTLS,
@@ -227,6 +229,72 @@ describe("http", () => {
         });
       }
       expect(fetched).toEqual([]);
+    });
+
+    describe("checkSize", () => {
+      test("allows a body of exactly REQUEST_SIZE_LIMIT bytes and sends nothing", () => {
+        const { c, fetched } = counting();
+        const message = padded(REQUEST_SIZE_LIMIT);
+        expect(() => c.checkSize("/echo", { id: 1, message }, messageZ)).not.toThrow();
+        expect(fetched).toEqual([]);
+      });
+
+      test.each([
+        ["one byte larger", padded(REQUEST_SIZE_LIMIT + 1)],
+        ["larger only in bytes", "\u20ac".repeat(REQUEST_SIZE_LIMIT / 3)],
+      ])("refuses a body that is %s", (_, message) => {
+        const { c } = counting();
+        expect(() => c.checkSize("/echo", { id: 1, message }, messageZ)).toThrow(
+          RequestTooLarge,
+        );
+      });
+
+      test("adds up the parts of a nested body", () => {
+        const { c } = counting();
+        const partsZ = z.object({ parts: z.record(z.string(), messageZ).array() });
+        const part = { a: { message: "a".repeat(1000) }, b: { message: undefined } };
+        const partsOf = (n: number) => ({
+          parts: Array.from({ length: n }, () => part),
+        });
+        expect(() => c.checkSize("/echo", partsOf(4000), partsZ)).not.toThrow();
+        expect(() => c.checkSize("/echo", partsOf(4200), partsZ)).toThrow(
+          RequestTooLarge,
+        );
+      });
+
+      test("does not encode a small body", () => {
+        const codec = new binary.JSONCodec();
+        const encode = vi.spyOn(codec, "encode");
+        const c = new HTTPClient({ endpoint: ENDPOINT, codec });
+        c.checkSize("/echo", { id: 1, message: "hello" }, messageZ);
+        expect(encode).not.toHaveBeenCalled();
+      });
+
+      test("takes the limit of the target", async () => {
+        const c = new HTTPClient({
+          endpoint: ENDPOINT,
+          codec: new binary.JSONCodec(),
+          sizeLimit: (target) => (target === "/large" ? 100 : 50),
+        });
+        const req = { id: 1, message: padded(100) };
+        expect(() => c.checkSize("/large", req, messageZ)).not.toThrow();
+        expect(() => c.checkSize("/echo", req, messageZ)).toThrow(RequestTooLarge);
+        await expect(c.send("/echo", req, messageZ, messageZ)).rejects.toMatchObject({
+          size: 100,
+          limit: 50,
+        });
+        const larger = { id: 1, message: padded(101) };
+        expect(() => c.checkSize("/large", larger, messageZ)).toThrow(RequestTooLarge);
+      });
+
+      test("checks through the breaker", () => {
+        const { c } = counting();
+        const unary = unaryWithBreaker(c, { maxRetries: 0 });
+        const message = padded(REQUEST_SIZE_LIMIT + 1);
+        expect(() => unary.checkSize?.("/echo", { id: 1, message }, messageZ)).toThrow(
+          RequestTooLarge,
+        );
+      });
     });
 
     test.each([
@@ -484,7 +552,7 @@ describe("http", () => {
   describe("browser fetch failures", () => {
     const browserFailure = (): TypeError => new TypeError("Failed to fetch");
 
-    const PLAIN = "Unreachable. The server may be down, or it may use TLS";
+    const PLAIN = "Unreachable. The server may be down, or it may use TLS.";
 
     const sendWith = (
       fetch: Connector["fetch"],
@@ -513,7 +581,7 @@ describe("http", () => {
       expect(err).toHaveProperty(
         "message",
         "Unreachable. The server may be down, may not use TLS, or the browser may not " +
-          "trust its certificate",
+          "trust its certificate.",
       );
     });
 
@@ -571,7 +639,7 @@ describe("http", () => {
     describe("when probes find the TLS setting of the target", () => {
       const CERTIFICATE =
         "Unreachable. The server may be down, may not use TLS, or the browser may " +
-        "not trust its certificate";
+        "not trust its certificate.";
 
       const respond = (type: string, status: number): FetchResponse => ({
         ok: status === 200,
@@ -741,7 +809,7 @@ describe("http", () => {
         expect(err).toHaveProperty(
           "message",
           "Unreachable. The page uses HTTPS, so the browser may block a connection " +
-            "without TLS. Connect with TLS, or load the page over HTTP",
+            "without TLS. Connect with TLS, or load the page over HTTP.",
         );
       });
 
@@ -1027,6 +1095,87 @@ describe("http", () => {
         }, 20);
       }, timeout);
       expect(await c.send("/slow", {}, messageZ, messageZ)).toEqual({ id: 1 });
+    });
+  });
+
+  describe("a response larger than the client reads", () => {
+    const LIMIT = 1024;
+    let server: Server;
+    let c: HTTPClient;
+    // Resolves when the client closes the connection of a request.
+    let closed: Promise<void>;
+
+    const serve = async (handler: RequestListener): Promise<void> => {
+      closed = new Promise((resolve) => {
+        server = createServer((req, res) => {
+          res.once("close", resolve);
+          handler(req, res);
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address();
+      if (address == null || typeof address === "string")
+        throw new Error("server is not listening on a port");
+      c = new HTTPClient({
+        endpoint: new url.URL({ host: "127.0.0.1", port: address.port }),
+        codec: new binary.JSONCodec(),
+        responseSizeLimit: LIMIT,
+      });
+    };
+
+    // sized returns a JSON message of size bytes.
+    const sized = (size: number): Buffer => {
+      const empty = JSON.stringify({ message: "" }).length;
+      return Buffer.from(JSON.stringify({ message: "a".repeat(size - empty) }));
+    };
+
+    afterEach(async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    });
+
+    test("reads a body of exactly the limit", async () => {
+      await serve((_, res) => res.end(sized(LIMIT)));
+      const { message } = await c.send("/", {}, messageZ, messageZ);
+      expect(message).toMatch(/^a+$/);
+    });
+
+    test.each([200, 400, 500])(
+      "stops a body that does not end, with status %d",
+      async (status) => {
+        await serve((_, res) => {
+          res.writeHead(status, { "Content-Type": "application/json" });
+          res.write(sized(LIMIT + 1));
+        });
+        for (const run of [
+          () => c.send("/", {}, messageZ, messageZ),
+          () => c.upload("/", encodeJSON({}), { encoding: "JSON" }, messageZ),
+        ]) {
+          const err = await run().catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(ReceiveOverflow);
+          expect((err as Error).message).toContain(`more than ${LIMIT} bytes`);
+        }
+        await closed;
+      },
+    );
+
+    test("counts the bytes after decompression", async () => {
+      const body = gzipSync(sized(LIMIT + 1));
+      expect(body.byteLength).toBeLessThan(LIMIT);
+      await serve((_, res) => {
+        res.writeHead(200, { "Content-Encoding": "gzip" });
+        res.end(body);
+      });
+      await expect(c.send("/", {}, messageZ, messageZ)).rejects.toThrow(
+        ReceiveOverflow,
+      );
+    });
+
+    test("does not limit a download", async () => {
+      await serve((_, res) => res.end(Buffer.alloc(LIMIT * 100)));
+      const body = await c.download("/", {}, messageZ, { encoding: "CSV" });
+      const { byteLength } = await new Response(body).arrayBuffer();
+      expect(byteLength).toBe(LIMIT * 100);
     });
   });
 

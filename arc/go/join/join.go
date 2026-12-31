@@ -34,7 +34,7 @@ type Input struct {
 	DataType telem.DataType
 	// ArrivalTimed marks an input whose stamps do not time its samples, as for a
 	// channel with no index. It holds its newest pushed sample, and Push ignores its
-	// stamps. Only a live join takes one, and never as its primary.
+	// stamps. It cannot be the primary.
 	//
 	// [OPTIONAL] - Defaults to false.
 	ArrivalTimed bool
@@ -243,8 +243,6 @@ func validateInput(cfg Config, i int) error {
 			"primary input %d cannot pair by arrival",
 			i,
 		)
-	case in.ArrivalTimed && !cfg.Live:
-		return errors.Wrap(validate.ErrValidation, "only a live join pairs by arrival")
 	}
 	return nil
 }

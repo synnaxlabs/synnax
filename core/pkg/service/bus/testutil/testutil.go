@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -86,6 +87,9 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 		DB:          s.DB,
 		ImEx:        imex.NewService(),
 		Enumeration: s.Enumeration,
+		Scale: testutil.MustOpen(
+			scale.OpenService(ctx, scale.ServiceConfig{DB: s.DB}),
+		),
 	}))
 	roles := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: s.DB}))
 	s.Rack = testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{

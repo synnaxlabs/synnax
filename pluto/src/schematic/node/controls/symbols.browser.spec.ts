@@ -14,19 +14,7 @@ import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { color } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
-import { active, draw, find, MEDIUM } from "@/schematic/node/symboltest";
-
-const SHAPES = "path, circle, ellipse, rect, text";
-
-/** shown returns whether every shape of el shows: el itself, or each shape in it when
- * it is a group, since looks hide shapes and never groups. */
-const shown = (el: Element): boolean => {
-  const shapes = el.matches(SHAPES) ? [el] : [...el.querySelectorAll(SHAPES)];
-  if (shapes.length === 0) throw new Error("expected shapes to show");
-  const showing = shapes.map((s) => computed(s, "display") !== "none");
-  if (new Set(showing).size > 1) throw new Error("expected the shapes to show as one");
-  return showing[0];
-};
+import { active, draw, find, MEDIUM, shown } from "@/schematic/node/symboltest";
 
 describe("Controls", () => {
   it.each(["daq_chassis", "plc", "network_switch"])(

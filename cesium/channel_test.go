@@ -32,9 +32,8 @@ var _ = Describe("Channel", Ordered, func() {
 				db = mustOpenDBOnFS(ctx, openFS())
 			})
 			Describe("Variable Channel Lifecycle", func() {
-				// writeWords writes two words to data on idx.
-				writeWords := func(ctx SpecContext, idx, data cesium.ChannelKey) {
-					GinkgoHelper()
+				It("Should delete a variable channel", func(ctx SpecContext) {
+					idx, data := GenerateChannelKey(), GenerateChannelKey()
 					Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{idx, data},
 						[]telem.Series{
@@ -42,28 +41,6 @@ var _ = Describe("Channel", Ordered, func() {
 							telem.NewSeriesV("a", "bb"),
 						},
 					), withIndex(idx, data, telem.StringT)...)).To(Succeed())
-				}
-				It(
-					"Should write and read a variable channel",
-					func(ctx SpecContext) {
-						var (
-							idx  = GenerateChannelKey()
-							data = GenerateChannelKey()
-						)
-						writeWords(ctx, idx, data)
-						f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-						Expect(f.Get(data).Series).To(HaveLen(1))
-						s := f.Get(data).Series[0]
-						Expect(s.DataType).To(Equal(telem.StringT))
-						Expect(s.Data).To(Equal(telem.NewSeriesV("a", "bb").Data))
-					},
-				)
-				It("Should delete a variable channel", func(ctx SpecContext) {
-					var (
-						idx  = GenerateChannelKey()
-						data = GenerateChannelKey()
-					)
-					writeWords(ctx, idx, data)
 					Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 					Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
 						HaveField("Key", data),

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, enumeration, icd, label } from "@synnaxlabs/client";
+import { color, enumeration, icd, label, scale, text } from "@synnaxlabs/client";
 import { Access } from "@synnaxlabs/pluto";
 
 export const useLabelsVisible = (): boolean =>
@@ -16,8 +16,14 @@ export const useLabelsVisible = (): boolean =>
 export const useColorsVisible = (): boolean =>
   Access.useUpdateGranted(color.TYPE_RESOURCE_ID);
 
+export const useTextStylesVisible = (): boolean =>
+  Access.useUpdateGranted(text.TYPE_RESOURCE_ID);
+
 export const useEnumerationsVisible = (): boolean =>
   Access.useUpdateGranted(enumeration.TYPE_RESOURCE_ID);
+
+export const useScalesVisible = (): boolean =>
+  Access.useUpdateGranted(scale.TYPE_RESOURCE_ID);
 
 export const useICDsVisible = (): boolean =>
   Access.useRetrieveGranted(icd.TYPE_RESOURCE_ID);
@@ -26,7 +32,9 @@ export const useICDsVisible = (): boolean =>
 export const useVisible = (): boolean => {
   const labels = useLabelsVisible();
   const colors = useColorsVisible();
+  const textStyles = useTextStylesVisible();
   const enumerations = useEnumerationsVisible();
+  const scales = useScalesVisible();
   const icds = useICDsVisible();
-  return labels || colors || enumerations || icds;
+  return labels || colors || textStyles || enumerations || scales || icds;
 };

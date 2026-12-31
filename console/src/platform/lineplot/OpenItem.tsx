@@ -23,22 +23,23 @@ export interface OpenItemProps {
 }
 
 /**
- * Open line plot, a menu item that opens a new line plot of the channels. Renders
- * nothing when no channel is numeric.
+ * Open line plot, a menu item that opens a new line plot of the channels, in their
+ * project. Renders nothing when no channel is numeric.
  */
 export const OpenItem = ({ channels, name }: OpenItemProps): ReactElement | null => {
   const { data } = Channel.useResultMultiple(
     channels.length === 0 ? null : query.keysRequest(channels),
   );
   const createPlot = useCreate();
-  const numeric = (data ?? [])
-    .filter((ch) => ch.dataType.isNumeric)
-    .map((ch) => ch.key);
+  const numeric = (data ?? []).filter((ch) => ch.dataType.isNumeric);
   if (numeric.length === 0) return null;
+  // The Core refuses a plot outside the project of its channels.
+  const project = numeric.find((ch) => ch.project != null)?.project;
+  const y1 = numeric.map(({ key }) => key);
   return (
     <Menu.Item
       itemKey="openLinePlot"
-      onClick={() => createPlot({ name, channels: { y1: numeric } })}
+      onClick={() => createPlot({ project, name, channels: { y1 } })}
     >
       <Icon.LinePlot />
       Open line plot

@@ -23,6 +23,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
@@ -2341,8 +2342,8 @@ type HTTPRequest struct {
 	// Parameters are the headers, query parameters, and path parameters of the request.
 	Parameters []HTTPParameter `json:"parameters" msgpack:"parameters"`
 	// Idempotent is true when the server takes a request sent twice as one, so a task
-	// may send it again after the server may have acted on it. A GET, HEAD, PUT, or
-	// DELETE request is idempotent whatever this value is.
+	// may send it again after the server may have acted on it. A request of any method
+	// but POST and PATCH is idempotent whatever this value is.
 	Idempotent bool `json:"idempotent" msgpack:"idempotent"`
 }
 
@@ -2826,6 +2827,11 @@ type ReadBinding struct {
 	// Absent takes the default of the field's kind. The Core ignores it once the
 	// channel exists.
 	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 }
 
 // ReadMessage reads one message of an ICD.
@@ -2837,6 +2843,10 @@ type ReadMessage struct {
 	Time *FieldKey `json:"time,omitzero" msgpack:"time,omitempty"`
 	// Bindings are the fields the task reads. A field with no binding is not read.
 	Bindings []ReadBinding `json:"bindings" msgpack:"bindings"`
+	// DisabledBindings are the fields that a person switched off. The task does not
+	// read them. Each keeps its channel and its other settings for when it is switched
+	// on.
+	DisabledBindings []ReadBinding `json:"disabled_bindings" msgpack:"disabled_bindings"`
 }
 
 // WriteValueVariant is implemented by every WriteValue variant.
@@ -3301,6 +3311,9 @@ type WriteMessage struct {
 	// Bindings are the fields that command channels or fixed values fill. Each other
 	// field sends its default.
 	Bindings []WriteBinding `json:"bindings" msgpack:"bindings"`
+	// DisabledBindings are the fields that a person switched off. Each sends its
+	// default, and keeps its channel or fixed value for when it is switched on.
+	DisabledBindings []WriteBinding `json:"disabled_bindings" msgpack:"disabled_bindings"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3309,6 +3322,11 @@ func (w WriteMessage) Validate() error {
 	v := validate.New()
 	for i := range w.Bindings {
 		v.Exec(func() error { return validate.PathedError(w.Bindings[i].Validate(), "bindings", strconv.Itoa(i)) })
+	}
+	for i := range w.DisabledBindings {
+		v.Exec(func() error {
+			return validate.PathedError(w.DisabledBindings[i].Validate(), "disabled_bindings", strconv.Itoa(i))
+		})
 	}
 	return v.Error()
 }

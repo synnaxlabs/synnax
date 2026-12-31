@@ -10,12 +10,13 @@
 import { channel, resource, task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Arc, Calculation, Resource, Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
-import type { Source as SourceRecord } from "@/feature/channel/overview/sources";
+import type { Source } from "@/feature/channel/sources";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
 import { CSS } from "@/platform/css";
@@ -77,7 +78,8 @@ const Entry = ({
       <span className={CSS.BE("channel-overview", "entry-end")}>{children}</span>
     </>
   );
-  const className = CSS.BE("channel-overview", "entry");
+  // A target with no key, so a right click opens no channel menu here.
+  const className = CSS.cls(CSS.BE("channel-overview", "entry"), Menu.CONTEXT_TARGET);
   if (!Item.selectable) return <div className={className}>{content}</div>;
   return (
     <Item.OnSelect>
@@ -106,7 +108,7 @@ const Drifted = (): ReactElement => (
   </Tooltip.Dialog>
 );
 
-const TaskEntry = ({ id, points }: SourceRecord): ReactElement | null => {
+const TaskEntry = ({ id, points }: Source): ReactElement | null => {
   const { getIcon } = PlatformTask.useRegistry();
   const record = useRecord(id);
   const tsk = Task.useResult({ key: id.key }).data;
@@ -130,7 +132,7 @@ const TaskEntry = ({ id, points }: SourceRecord): ReactElement | null => {
   );
 };
 
-const RecordEntry = ({ id }: SourceRecord): ReactElement | null => {
+const RecordEntry = ({ id }: Source): ReactElement | null => {
   const Item = Tree.useItems()[id.type] ?? Tree.DefaultItem;
   const record = useRecord(id);
   if (record == null) return null;
@@ -146,7 +148,7 @@ const RecordEntry = ({ id }: SourceRecord): ReactElement | null => {
 interface RecordsProps {
   title: string;
   icon: Icon.ReactElement;
-  records: SourceRecord[];
+  records: Source[];
 }
 
 /** The tasks and other records at one end of a channel. */

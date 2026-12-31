@@ -81,6 +81,60 @@ describe("Schematic.Node.teeLookOf", () => {
   });
 });
 
+describe("Schematic.Node.isInline", () => {
+  const INLINE = [...Node.BUILTINS.keys()].filter((name) =>
+    Node.isInline(createBuiltin(name)),
+  );
+
+  const symbolsOf = (group: string): string[] =>
+    Object.values(Node.SET_GROUPS)
+      .flat()
+      .filter(({ name }) => name === group)
+      .flatMap(({ symbols }) => symbols)
+      .filter((name) => Node.BUILTINS.has(name));
+
+  it.each([
+    ...symbolsOf("Flowmeters"),
+    "check_valve",
+    "regulator",
+    "mass_flow_controller",
+    "iso_check_valve",
+    "iso_filter",
+  ])("should be true for %s, which has one stream", (name) => {
+    expect(INLINE).toContain(name);
+  });
+
+  it("should be true for no symbol that takes a command", () => {
+    const commanded = INLINE.filter(
+      (name) => Node.BUILTINS.get(name)?.commands.length !== 0,
+    );
+    expect(commanded).toEqual([]);
+  });
+
+  it.each([
+    ["Vessels", symbolsOf("Vessels")],
+    ["Heat exchangers", ["heat_exchanger_general", "heat_exchanger_jacketed"]],
+    ["Cryogenics", ["dewar", "phase_separator", "cold_trap"]],
+    ["Propulsion", ["injector"]],
+    ["Sensors", ["differential_pressure_transmitter"]],
+    ["Power", symbolsOf("Power")],
+    ["Control hardware", symbolsOf("Control hardware")],
+  ])("should be false for symbols of %s with more than one stream", (_, names) => {
+    expect(names.every((name) => Node.BUILTINS.has(name))).toBe(true);
+    expect(names.filter((name) => INLINE.includes(name))).toEqual([]);
+  });
+
+  it("should be false for a custom symbol", () => {
+    const spec = { type: "custom", key: uuid.create() };
+    const config = schematic.symbolNodeConfigZ.parse({ variant: "symbol", spec });
+    expect(Node.isInline(config)).toBe(false);
+  });
+
+  it("should be false for a tank", () => {
+    expect(Node.isInline(Node.createConfig({ variant: "tank" }))).toBe(false);
+  });
+});
+
 describe("Schematic.Node.takesReadout", () => {
   const VALVE = uuid.create();
   const PUMP = uuid.create();
@@ -331,7 +385,7 @@ describe("Schematic.Node.createConfig", () => {
     const config = Node.createConfig({ variant: "readout" });
     expect(config.variant).toBe("readout");
     expect(config.inlineSize).toBeUndefined();
-    expect(config.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
+    expect(config.stalenessTimeout).toBe(TimeSpan.seconds(30).nanoseconds);
   });
 
   it("should give a label no text of its own, so that it draws the name", () => {
@@ -353,7 +407,9 @@ describe("Schematic.Node.createConfig", () => {
   });
 
   it("should reject an unknown variant", () => {
-    expect(() => Node.createConfig({ variant: "not-a-symbol" } as never)).toThrow();
+    expect(() => Node.createConfig({ variant: "not-a-symbol" } as never)).toThrow(
+      "No matching discriminator",
+    );
   });
 });
 
@@ -568,7 +624,7 @@ describe("Schematic.Node.changeConfig", () => {
       variant: "readout",
     });
     expect(changed.inlineSize).toBeUndefined();
-    expect(changed.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
+    expect(changed.stalenessTimeout).toBe(TimeSpan.seconds(30).nanoseconds);
   });
 
   it("should take the spec of the new symbol node and keep its bindings", () => {
@@ -593,7 +649,7 @@ describe("Schematic.Node.changeConfig", () => {
     const config = Node.createConfig({ variant: "tank" });
     expect(() =>
       Node.changeConfig(config, { variant: "not-a-symbol" } as never),
-    ).toThrow();
+    ).toThrow("No matching discriminator");
   });
 });
 

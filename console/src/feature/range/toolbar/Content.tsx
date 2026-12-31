@@ -11,6 +11,7 @@ import "@/feature/range/toolbar/Content.css";
 
 import { ranger } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Caret } from "@synnaxlabs/lyra/caret";
 import { context } from "@synnaxlabs/lyra/context";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Header } from "@synnaxlabs/lyra/header";
@@ -19,9 +20,11 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Tree as BaseTree } from "@synnaxlabs/lyra/tree";
 import { Access, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
 import { color, location, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
@@ -138,7 +141,11 @@ const Line = ({
             event,
             items: [Ranger.createHaulItem(range.payload)],
             preview: (
-              <Ranger.HaulPreview range={range.payload} color={resolve(range.color)} />
+              <Ranger.HaulPreview
+                range={range.payload}
+                now={TimeStamp.now()}
+                color={resolve(range.color)}
+              />
             ),
           });
         }}
@@ -158,24 +165,23 @@ const Line = ({
         style={rangeStyle(depth, resolve(range.color))}
         onClick={() => open(range.key)}
       >
-        <span className={CSS.BE(B, "indent")} />
+        <span className={CSS.BE(B, "indent")}>
+          <BaseTree.Rules depth={depth} />
+        </span>
         <span className={CSS.BE(B, "gutter")}>
           {caret != null && (
             <Button.Button
               variant="text"
               size="tiny"
-              textColor={8}
-              className={CSS.cls(
-                CSS.BE(B, "caret"),
-                caret.expanded && CSS.BEM(B, "caret", "expanded"),
-              )}
+              className={CSS.BE(B, "caret")}
               aria-label={caret.expanded ? "Collapse" : "Expand"}
+              aria-expanded={caret.expanded}
               onClick={(e) => {
                 e.stopPropagation();
                 caret.onToggle();
               }}
             >
-              <Icon.Caret.Right />
+              <Caret.Disclosure open={caret.expanded} />
             </Button.Button>
           )}
         </span>
@@ -337,7 +343,9 @@ const Draft = ({
       )}
       style={{ "--console-range-depth": depth } as CSSProperties}
     >
-      <span className={CSS.BE(B, "indent")} />
+      <span className={CSS.BE(B, "indent")}>
+        <BaseTree.Rules depth={depth} />
+      </span>
       <span className={CSS.BE(B, "gutter")} />
       <Color.Swatch
         variant="text"
@@ -362,7 +370,8 @@ const Draft = ({
         level="p"
         value={name}
         onChange={setName}
-        placeholder="Range name"
+        placeholder="Name"
+        aria-label="Range name"
         className={CSS.BE(B, "draft-input")}
         onKeyDown={handleKeyDown}
       />
@@ -606,7 +615,16 @@ const FavoriteLine = memo(({ range }: { range: ranger.Range }): ReactElement => 
 });
 FavoriteLine.displayName = "Range.FavoriteLine";
 
-const FavoriteLines = ({ favorites }: { favorites: ranger.Range[] }): ReactElement => {
+const FavoriteLines = ({
+  favorites,
+  failed,
+}: {
+  favorites: ranger.Range[];
+  /** Whether the ranges failed to read, so favorites can lack ranges. */
+  failed: boolean;
+}): ReactElement | null => {
+  const keys = Session.Range.useSelectFavoriteKeys();
+  if (failed && favorites.length === 0 && keys.length > 0) return null;
   if (favorites.length === 0)
     return (
       <div className={CSS.BE(B, "hint")}>
@@ -661,7 +679,11 @@ const Body = ({ groups }: { groups: Groups }): ReactElement => {
         {...menuProps}
       />
       <div className={CSS.BE(B, "frame")} onContextMenu={menuProps.open}>
-        <div className={CSS.B(B)} role="list" aria-busy={groups.reading}>
+        <div
+          className={CSS.cls(CSS.B(B), BaseTree.RULED_CLASS)}
+          role="list"
+          aria-busy={groups.reading}
+        >
           {(running.roots.length > 0 || draft != null) && (
             <Group
               id="running"
@@ -694,9 +716,14 @@ const Body = ({ groups }: { groups: Groups }): ReactElement => {
             icon={<Icon.StarFilled color="goldenrod" />}
             actions={groups.favorites.length > 0 ? <UnfavoriteAll /> : undefined}
           >
-            <FavoriteLines favorites={groups.favorites} />
+            <FavoriteLines favorites={groups.favorites} failed={groups.error != null} />
           </Group>
           <Group id="recent" title="Recent" icon={<Icon.Completed />}>
+            {groups.error != null && (
+              <div className={CSS.BE(B, "error")}>
+                <Status.Summary level="small" center={false} status={groups.error} />
+              </div>
+            )}
             <RecentLines
               nodes={recent.roots.slice(0, RECENT_LIMIT)}
               tree={recent}
@@ -721,6 +748,7 @@ export const Content = (): ReactElement => {
   const groups = useGroups();
   const openExplorer = Explorer.useOpenTab();
   const openCreate = Range.useCreateModal();
+  const openCreateChild = Range.useCreateChildModal();
   const { capture } = Analytics.use();
   const { updateAsync: create } = Ranger.useCreate();
   const { update: setTimeRange } = Ranger.useSetTimeRange();
@@ -780,8 +808,7 @@ export const Content = (): ReactElement => {
       }),
     onStartChild: (range) => {
       // The child starts now, so only a running range takes it in place.
-      if (!isRunning(runningRef.current, range.key))
-        return void openCreate({ parent: range.key });
+      if (!isRunning(runningRef.current, range.key)) return void openCreateChild(range);
       openSuggested({ startedAt: TimeStamp.now(), parent: range.key });
     },
   };

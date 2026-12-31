@@ -19,10 +19,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
-	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	servertestutil "github.com/synnaxlabs/synnax/pkg/server/testutil"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
@@ -34,17 +32,13 @@ import (
 var _ = Describe("HttpRedirect", func() {
 	It("Should redirect HTTP requests to HTTPS", func(ctx SpecContext) {
 		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-			FS:       fs,
-			Insecure: new(false),
-		}))
+		prov := secureProvider(fs)
 		src := MustSucceed(file.NewSource(fs,
 			"/usr/local/synnax/certs/node.crt",
 			"/usr/local/synnax/certs/node.key",
 		))
 		received := false
-		b := MustSucceed(server.Serve(server.Config{
+		b := run(server.Config{
 			Listeners: []server.Listener{{
 				Address:  localhost,
 				TLS:      prov.TLSConfigFor(src),
@@ -63,7 +57,7 @@ var _ = Describe("HttpRedirect", func() {
 					Policy: server.RoutingPolicyServeAlwaysPreferSecure,
 				},
 			},
-		}))
+		})
 
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		tr := &http.Transport{
@@ -88,23 +82,18 @@ var _ = Describe("HttpRedirect", func() {
 		))
 		Expect(resp.StatusCode).To(Equal(http.StatusOK))
 		Expect(received).To(BeTrue())
-		Expect(b.Close()).To(Succeed())
 	})
 
 	Describe("Redirect target", func() {
 		var b *server.Server
 		BeforeEach(func() {
 			fs := xfs.NewMem()
-			testutil.GenerateCerts(fs)
-			prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-				FS:       fs,
-				Insecure: new(false),
-			}))
+			prov := secureProvider(fs)
 			src := MustSucceed(file.NewSource(fs,
 				"/usr/local/synnax/certs/node.crt",
 				"/usr/local/synnax/certs/node.key",
 			))
-			b = MustOpen(server.Serve(server.Config{
+			b = run(server.Config{
 				Listeners: []server.Listener{
 					{
 						Address:  localhost,
@@ -122,7 +111,7 @@ var _ = Describe("HttpRedirect", func() {
 				},
 				Security: server.SecurityConfig{Insecure: new(false)},
 				Branches: []server.Branch{server.NewHTTPRedirectBranch()},
-			}))
+			})
 		})
 		const (
 			loopback = 0

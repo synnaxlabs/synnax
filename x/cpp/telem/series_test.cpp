@@ -493,6 +493,16 @@ TEST(TestSeries, testSampleUUID) {
     ASSERT_EQ(ids.last().alignment, Alignment(2, 6));
 }
 
+/// @brief it should step the alignment of sample i by the alignment multiple.
+TEST(TestSeries, testSampleAlignmentMultiple) {
+    Series s(std::vector<std::int32_t>{1, 2, 3, 4});
+    s.alignment = Alignment(2, 10);
+    s.alignment_multiple = 3;
+    ASSERT_EQ(s.sample(0).alignment, Alignment(2, 10));
+    ASSERT_EQ(s.sample(2).alignment, Alignment(2, 16));
+    ASSERT_EQ(s.last().alignment, Alignment(2, 19));
+}
+
 /// @brief it should count a negative i from the end, and throw out of bounds.
 TEST(TestSeries, testSampleBounds) {
     const Series s{std::vector<std::string>{"a", "bc"}};
@@ -1205,6 +1215,24 @@ TEST(TestSeriesInplace, testMapInplaceSharedBuffer) {
     ASSERT_EQ(copy.values<double>(), (std::vector{1.0, 2.0}));
 }
 
+/// @brief it should give the samples to change in place, and leave a shallow copy of
+/// the series unchanged.
+TEST(TestSeriesInplace, testSamplesInplace) {
+    const Series series(std::vector{1.0, 2.0});
+    const auto copy = series.shallow_copy();
+    const auto samples = series.samples_inplace<double>();
+    ASSERT_EQ(samples.size(), 2);
+    samples[1] = 5;
+    ASSERT_EQ(series.values<double>(), (std::vector{1.0, 5.0}));
+    ASSERT_EQ(copy.values<double>(), (std::vector{1.0, 2.0}));
+}
+
+/// @brief it should throw when the samples of the series are of another type.
+TEST(TestSeriesInplace, testSamplesInplaceOfAnotherType) {
+    const Series series(std::vector<float>{1, 2});
+    ASSERT_THROW((void) series.samples_inplace<double>(), std::runtime_error);
+}
+
 /// @brief it should throw when the series is not numeric.
 TEST(TestSeriesInplace, testMapInplaceNonNumeric) {
     const Series series(std::vector<std::string>{"a", "b"});
@@ -1373,6 +1401,30 @@ TEST(SeriesFromBytes, Variable) {
     ASSERT_EQ(Series::byte_count(STRING_T, bytes.size()), bytes.size());
     const auto s = Series::from_bytes(STRING_T, bytes.size(), bytes);
     ASSERT_EQ(s.strings(), (std::vector<std::string>{"hi", "x"}));
+}
+
+/// @brief it should keep only the samples before one whose length passes the end.
+TEST(SeriesFromBytes, VariableKeepsWholeSamples) {
+    const std::vector<std::uint8_t> bytes = {2, 0, 0, 0, 'h', 'i', 9, 0, 0, 0, 'x'};
+    const auto s = Series::from_bytes(STRING_T, bytes.size(), bytes);
+    ASSERT_EQ(s.size(), 1);
+    ASSERT_EQ(s.byte_size(), 6);
+    ASSERT_EQ(s.strings(), std::vector<std::string>{"hi"});
+    std::vector<std::string_view> views;
+    s.view_samples(views);
+    ASSERT_EQ(views, std::vector<std::string_view>{"hi"});
+    ASSERT_EQ(s.at<std::string>(0), "hi");
+}
+
+/// @brief it should keep only the samples of a message before one whose length passes
+/// the end.
+TEST(SeriesFromProto, VariableKeepsWholeSamples) {
+    auto pb = Series(std::vector<std::string>{"hi", "x"}).to_proto();
+    (*pb.mutable_data())[6] = 9;
+    const auto s = ASSERT_NIL_P(Series::from_proto(pb));
+    ASSERT_EQ(s.size(), 1);
+    ASSERT_EQ(s.byte_size(), 6);
+    ASSERT_EQ(s.strings(), std::vector<std::string>{"hi"});
 }
 
 /// @brief it should build a boolean series from samples packed one to a bit, lowest bit
@@ -2427,6 +2479,42 @@ TEST(SeriesWrite, StringVectorAfterClear) {
     ASSERT_EQ(s.strings(), strs);
 }
 
+/// @brief it should append samples of raw bytes, with an empty sample among them.
+TEST(SeriesWrite, BytesGrowSeries) {
+    Series s(BYTES_T, 0);
+    ASSERT_EQ(s.write_bytes(std::string_view("a\0b", 3)), 1);
+    ASSERT_EQ(s.write_bytes(""), 1);
+    ASSERT_EQ(s.write_bytes("cd"), 1);
+    ASSERT_EQ(s.size(), 3);
+    ASSERT_EQ(
+        s.strings(),
+        (std::vector<std::string>{std::string("a\0b", 3), "", "cd"})
+    );
+}
+
+/// @brief it should refuse raw bytes for a series of a fixed-length data type.
+TEST(SeriesWrite, BytesRefuseFixedLength) {
+    Series s(FLOAT32_T, 1);
+    ASSERT_THROW(s.write_bytes("a"), std::runtime_error);
+}
+
+/// @brief it should view each sample without a copy, and drop the earlier views.
+TEST(SeriesViewSamples, Variable) {
+    const Series s(std::vector<std::string>{"a", "", "bcd"}, STRING_T);
+    std::vector<std::string_view> views{"old"};
+    s.view_samples(views);
+    ASSERT_EQ(views, (std::vector<std::string_view>{"a", "", "bcd"}));
+    const auto *data = reinterpret_cast<const char *>(s.data());
+    ASSERT_EQ(views[0].data(), data + 4);
+}
+
+/// @brief it should refuse to view a series of a fixed-length data type.
+TEST(SeriesViewSamples, FixedLength) {
+    const Series s(1.0);
+    std::vector<std::string_view> views;
+    ASSERT_THROW(s.view_samples(views), std::runtime_error);
+}
+
 /// @brief it should not change the source of a shallow copy when writing a string.
 TEST(SeriesWrite, StringLeavesShallowCopyIntact) {
     auto s = Series(std::vector<std::string>{"a"}, STRING_T);
@@ -3061,6 +3149,15 @@ TEST(TestSeriesOperators, IntegerSeriesZeroDivisorThrows) {
     ASSERT_THROW(1.0 % zero, std::runtime_error);
 }
 
+/// @brief it should throw instead of trapping when an integer series is divided by a
+/// series that holds a zero.
+TEST(TestSeriesOperators, IntegerSeriesZeroSeriesDivisorThrows) {
+    const Series s(std::vector<int32_t>{4, 6});
+    const Series zero(std::vector<int32_t>{2, 0});
+    ASSERT_THROW(s / zero, std::runtime_error);
+    ASSERT_THROW(s % zero, std::runtime_error);
+}
+
 /// @brief it should apply a floating-point scalar to an integer series using
 /// integer arithmetic.
 TEST(TestSeriesOperators, FloatScalarOnIntegerSeries) {
@@ -3093,6 +3190,27 @@ TEST(SeriesTest, ClockKeptByDerivedSeries) {
     Series assigned(FLOAT32_T, 1);
     assigned = std::move(moved);
     ASSERT_EQ(assigned.clock, 5);
+}
+
+/// @brief it should carry the unit through copies, moves, and the proto form.
+TEST(SeriesTest, UnitKeptByDerivedSeries) {
+    Series s(std::vector<float>{1, 2, 3});
+    ASSERT_EQ(s.unit_key, 0);
+    s.unit_key = 5;
+    ASSERT_EQ(s.deep_copy().unit_key, 5);
+    ASSERT_EQ(s.shallow_copy().unit_key, 5);
+    ASSERT_EQ(s.last().unit_key, 5);
+    Series dst(FLOAT32_T, 3);
+    dst.copy_from(s);
+    ASSERT_EQ(dst.unit_key, 5);
+    const auto pb = s.to_proto();
+    ASSERT_EQ(pb.unit_key(), 5);
+    ASSERT_EQ(ASSERT_NIL_P(Series::from_proto(pb)).unit_key, 5);
+    Series moved = std::move(dst);
+    ASSERT_EQ(moved.unit_key, 5);
+    Series assigned(FLOAT32_T, 1);
+    assigned = std::move(moved);
+    ASSERT_EQ(assigned.unit_key, 5);
 }
 
 /// @brief it should carry the alignment multiple through copies, moves, and the proto

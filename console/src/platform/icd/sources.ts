@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { icd, Synnax } from "@synnaxlabs/client";
-import { ICD as PICD } from "@synnaxlabs/pluto";
-import { type record, uuid } from "@synnaxlabs/x";
+import { ICD } from "@synnaxlabs/pluto";
+import { uuid } from "@synnaxlabs/x";
 
 import {
   type FormatForm,
@@ -18,17 +18,6 @@ import {
   removeReplies,
 } from "@/platform/icd/Formats";
 import { mostRead } from "@/platform/icd/read";
-
-/**
- * @param device - The escaped name of the device.
- * @returns the start of the channel names of the entry or target with key, such as
- * `port_2`: the device and the position of the source in sources, from 1.
- */
-export const sourcePrefix = (
-  device: string,
-  sources: record.Keyed<string>[],
-  key: string,
-): string => `${device}_${sources.findIndex((s) => s.key === key) + 1}`;
 
 /** @returns a name like "Message 2" that no message in held has. */
 export const numberedName = (held: icd.Message[]): string => {
@@ -93,7 +82,7 @@ export const addHomeMessages = async ({
   form.batch(() => {
     let after = held.at(-1)?.key;
     for (const m of messages) {
-      form.insert(PICD.formPath.messages, m, after);
+      form.insert(ICD.formPath.messages, m, after);
       after = m.key;
     }
   });
@@ -136,5 +125,5 @@ export const removeMade = ({
 export const removeMessage = (form: FormatForm, message: icd.MessageKey): void =>
   form.batch(() => {
     removeReplies(form, [message]);
-    form.remove(PICD.formPath.messages[message]);
+    form.remove(ICD.formPath.messages[message]);
   });

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ranger, type Synnax as Client } from "@synnaxlabs/client";
+import { ranger, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 
 import { Range } from "@/feature/range";
@@ -25,23 +25,16 @@ export interface RenderOverviewResult extends Omit<
   setTabResource: (rangeKey: ranger.Key) => Promise<void>;
 }
 
-export interface RenderOverviewOptions {
-  /** The width of the pane that holds the overview, as CSS. */
-  width?: string;
-}
-
 /** Renders the overview of the range in a tab, as the client `as` sees it. */
 export const renderOverview = async (
   rangeKey: ranger.Key,
-  as: Client = client,
-  { width }: RenderOverviewOptions = {},
+  as: Synnax = client,
 ): Promise<RenderOverviewResult> => {
   const { setTabResource, ...rest } = await renderResourceTab({
     owner: client,
     client: as,
     tab: TAB,
     resource: ranger.resourceID(rangeKey),
-    width,
   });
   return {
     ...rest,

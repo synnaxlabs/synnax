@@ -164,10 +164,7 @@ describe("task tab", () => {
       ),
     );
 
-    const project = await client.projects.create({
-      name: uniqueName("proj"),
-    });
-    await restore({ client, project: project.key, resource: created.resourceID });
+    await restore({ client, resource: created.resourceID });
 
     // Read back through a second client: the restoring client write-throughs its own
     // cache, so retrieving on it would pass even if the Core never got it.
@@ -193,8 +190,7 @@ describe("task tab", () => {
       expect(query.Deleted.matches(client.tasks.watch(key).getCached())).toBe(true),
     );
     await client.tasks.create(draft);
-    const project = await client.projects.create({ name: uniqueName("proj") });
-    await restore({ client, project: project.key, resource: resourceID });
+    await restore({ client, resource: resourceID });
     const restored = await createTestClient().tasks.retrieve({ key });
     expect(restored.name).toEqual(`${draft.name} (1)`);
   });
@@ -236,8 +232,7 @@ describe("task tab", () => {
           true,
         ),
       );
-      const project = await client.projects.create({ name: uniqueName("proj") });
-      await restore({ client, project: project.key, resource: created.resourceID });
+      await restore({ client, resource: created.resourceID });
       return created.key;
     };
 

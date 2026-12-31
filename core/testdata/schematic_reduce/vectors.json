@@ -1149,7 +1149,7 @@
               "label": {
                 "text": "",
                 "hidden": false,
-                "level": "small",
+                "text_style": { "type": "fixed", "size": 12, "weight": 400 },
                 "positions": []
               },
               "states": [],
@@ -1172,7 +1172,7 @@
               "label": {
                 "text": "",
                 "hidden": false,
-                "level": "small",
+                "text_style": { "type": "fixed", "size": 12, "weight": 400 },
                 "positions": []
               },
               "states": [],

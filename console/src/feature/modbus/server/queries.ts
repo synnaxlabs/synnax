@@ -12,7 +12,7 @@ import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "Modbus server";
 
@@ -49,7 +49,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<
 });
 
 /** The server that the task form's config names, or undefined until it resolves. */
-export const useFromConfig = PlatformDevice.createUseFromConfig(useRetrieve);
+export const useFromConfig = Device.createUseFromConfig(useRetrieve);
 
 export type DeleteParams = modbus.server.Key | modbus.server.Key[];
 
@@ -82,8 +82,6 @@ export type FormValues = z.infer<typeof formSchema>;
 
 export const formPath = deep.path<FormValues>();
 
-const BASE_CONNECTION = modbus.server.baseConnectionZ.parse({});
-
 /**
  * The connection that a server starts with on each transport. The address is blank, so
  * the form asks for it.
@@ -93,19 +91,14 @@ export const INITIAL_CONNECTIONS: Record<
   modbus.server.Connection
 > = {
   tcp: {
-    ...BASE_CONNECTION,
-    transport: "tcp",
-    address: { host: "", port: 502 },
-    unitId: 255,
+    ...modbus.server.tcpConnectionZ.omit({ address: true }).parse({ transport: "tcp" }),
+    address: { host: "" },
   },
   rtu: {
-    ...BASE_CONNECTION,
-    transport: "rtu",
+    ...modbus.server.rtuConnectionZ
+      .omit({ serialPort: true })
+      .parse({ transport: "rtu" }),
     serialPort: "",
-    baudRate: modbus.server.BaudRate.b19200,
-    parity: "even",
-    stopBits: modbus.server.StopBits.one,
-    unitId: 1,
   },
 };
 
