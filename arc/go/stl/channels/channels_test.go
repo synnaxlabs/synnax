@@ -2089,7 +2089,7 @@ var _ = Describe("Channel", func() {
 				ctx SpecContext,
 			) {
 				state := newState([]channels.Digest{{Key: 100, DataType: telem.Int32T}})
-				host := MustSucceed(channels.NewHost(ctx, nil, state, nil))
+				host := MustSucceed(channels.NewHost(ctx, nil, state, nil, nil))
 				sink := MustSucceed(host.Create(rnode.Config{
 					Node: ir.Node{
 						Type: "write",
