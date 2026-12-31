@@ -33,15 +33,15 @@ describe("ControlSystemGraphic", () => {
     expect(container.querySelectorAll("animate")).toHaveLength(108);
   });
 
-  it("should pause for a visitor who asks for less motion", () => {
-    const pauseAnimations = vi.fn();
-    // jsdom has no SVG animation.
-    Object.assign(SVGSVGElement.prototype, { pauseAnimations });
-    render(<ControlSystemGraphic />);
-    expect(pauseAnimations).not.toHaveBeenCalled();
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
-    render(<ControlSystemGraphic />);
-    expect(pauseAnimations).toHaveBeenCalledOnce();
+  it("should stay still for a visitor who asks for less motion", () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const { container } = render(<ControlSystemGraphic />);
+    expect(container.querySelectorAll("animate, animateTransform")).toHaveLength(0);
+    expect(container.querySelectorAll('circle[r="4"]')).toHaveLength(36);
   });
 
   it("should give each graphic its own gradients", () => {

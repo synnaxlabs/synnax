@@ -260,6 +260,18 @@ import { DOWNLOAD_URL, EMAIL_DOWNLOAD_URL } from "@/download";
         }
     }
 
+    @media (prefers-reduced-motion: reduce) {
+        .hero
+            :is(
+                .hero-title,
+                .hero-description,
+                .hero-actions,
+                .screenshot-frame-outer
+            ) {
+            animation: none;
+        }
+    }
+
     @keyframes text-reveal {
         from {
             opacity: 0;

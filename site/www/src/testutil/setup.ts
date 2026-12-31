@@ -14,6 +14,11 @@ import { afterEach } from "vitest";
 
 // jsdom has no ResizeObserver, and Lyra's text input observes its own size. It has no
 // matchMedia either, so no media query matches.
-Object.assign(globalThis, { ResizeObserver, matchMedia: () => ({ matches: false }) });
+const matchMedia = () => ({
+  matches: false,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+});
+Object.assign(globalThis, { ResizeObserver, matchMedia });
 failOnConsoleOutput();
 afterEach(cleanup);

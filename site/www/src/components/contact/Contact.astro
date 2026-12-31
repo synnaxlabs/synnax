@@ -176,12 +176,6 @@ const { page = false } = Astro.props;
         }
     }
 
-    @media (prefers-reduced-motion: reduce) {
-        .contact-form-container :is(form, .contact-success-message) {
-            transition: none;
-        }
-    }
-
     .contact-success-sub {
         color: var(--pluto-gray-l8);
     }
@@ -202,6 +196,12 @@ const { page = false } = Astro.props;
     /* Keeps its space while empty, so the form does not move when a send fails. */
     .contact-form-error {
         min-height: 1lh;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .contact-form-container :is(form, .contact-success-message) {
+            transition: none;
+        }
     }
 
     @media (width <= 900px) {

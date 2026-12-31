@@ -9,7 +9,7 @@
 
 import { render, within } from "@testing-library/react";
 import type { CSSProperties, ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ZERO_CALC_STATE } from "@/components/stream/calcTimeline";
 import { Diagram, type DiagramDef } from "@/components/stream/diagrams";
@@ -104,6 +104,19 @@ describe("Diagram", () => {
       const [first, second] = traces(container);
       expect(particles(container, first)).toBe(0);
       expect(particles(container, second)).toBe(4);
+    });
+
+    it("should flow no particles for a visitor who asks for less motion", () => {
+      vi.stubGlobal("matchMedia", () => ({
+        matches: true,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      const { container } = render(
+        <Diagram def={DEF} state={{ ...ZERO_CALC_STATE, activeNodes: ["src"] }} />,
+      );
+      expect(traces(container)).toHaveLength(2);
+      expect(particles(container, traces(container)[0])).toBe(0);
     });
 
     it("should cross out the edges of an excluded node and stop their flow", () => {
