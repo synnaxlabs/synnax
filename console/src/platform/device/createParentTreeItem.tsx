@@ -10,7 +10,7 @@
 import type { resource, task } from "@synnaxlabs/client";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Access, type Flux, type Status } from "@synnaxlabs/pluto";
+import { Access, type Flux, type Status, Task } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
 import { ContextMenu } from "@/platform/context-menu";
@@ -31,8 +31,10 @@ export interface CreateParentTreeItemParams<R extends StatusRecord> {
   resourceID: (key: string) => resource.ID;
   useRetrieve: (query: { key: string }) => { data?: R };
   useDelete: Flux.UseUpdate<string | string[]>;
-  /** Reads the tasks that use a device in one of the resources. */
-  useTasks: (parents: resource.ID[]) => Flux.Result<task.Task[]>;
+  /** Reads the devices that the resources with the keys hold. */
+  useHeld: (keys: string[]) => Flux.Result<record.Keyed<string>[]>;
+  /** The ID of a device that a resource holds. */
+  heldID: (key: string) => resource.ID;
   useRename: Flux.UseUpdate<record.KeyedNamed<string>>;
   /** Lists the resources that the resource holds. */
   children: Tree.Children;
@@ -50,10 +52,20 @@ export const createParentTreeItem = <R extends StatusRecord>({
   resourceID,
   useRetrieve,
   useDelete,
-  useTasks,
+  useHeld,
+  heldID,
   useRename,
   children,
 }: CreateParentTreeItemParams<R>): Tree.Item => {
+  const useTasks = (parents: resource.ID[]): Flux.Result<task.Task[]> => {
+    const held = useHeld(parents.map(({ key }) => key));
+    const devices = held.data?.map(({ key }) => heldID(key));
+    const tasks = Task.useResultMultiple(
+      devices == null ? null : { where: { devices } },
+    );
+    // A read with no query says nothing of why the devices are missing.
+    return held.data == null ? { ...held, data: undefined } : tasks;
+  };
   const useDeleteResource = createUseDelete({
     type: typeName,
     icon,

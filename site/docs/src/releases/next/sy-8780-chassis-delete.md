@@ -2,5 +2,6 @@
 section: minor
 ---
 
-- The delete dialog of an NI chassis or an EtherCAT master lists the tasks that use its
-  devices. Before, you could confirm the dialog, and then the delete failed.
+- When a task uses a module of an NI chassis or a slave of an EtherCAT master, the
+  delete dialog of the chassis or master now lists the tasks. Before, you could confirm
+  the dialog, and then the delete failed.

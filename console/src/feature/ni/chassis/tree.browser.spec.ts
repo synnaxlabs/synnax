@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { ni } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -52,24 +52,51 @@ describe("NI chassis context menu", async () => {
     fireEvent.click(await screen.findByText("Delete"));
   };
 
-  it("should name the tasks that use a module in place of a delete", async () => {
-    const chassis = await createChassis();
-    await createModule(chassis.key);
-    const used = await createModule(chassis.key);
-    const tsk = await rack.createTask(
+  const createReadTask = async (device: ni.device.Key): Promise<string> => {
+    const { name } = await rack.createTask(
       {
         name: uniqueName("read"),
         type: NI.Task.ANALOG_READ_TYPE,
         config: NI.Task.ANALOG_READ_SCHEMAS.config.parse({
-          channels: [{ ...NI.Task.createAIChannel(), device: used.key, port: 0 }],
+          channels: [{ ...NI.Task.createAIChannel(), device, port: 0 }],
         }),
       },
       NI.Task.ANALOG_READ_SCHEMAS,
     );
+    return name;
+  };
+
+  const expectDeleteDisabled = (): void =>
+    expect(findLastButton("Delete").getAttribute("aria-disabled")).toBe("true");
+
+  it("should name the tasks that use a module in place of a delete", async () => {
+    const chassis = await createChassis();
+    await createModule(chassis.key);
+    const used = await createModule(chassis.key);
+    const name = await createReadTask(used.key);
     await openDelete(chassis);
     await screen.findByText(`${chassis.name} is in use`);
-    await screen.findByText(tsk.name);
-    expect(findLastButton("Delete").getAttribute("aria-disabled")).toBe("true");
+    await screen.findByText(name);
+    expectDeleteDisabled();
+  });
+
+  it("should name the tasks that use a module of one of several chassis", async () => {
+    const chassis = [await createChassis(), await createChassis()];
+    await createModule(chassis[0].key);
+    const used = await createModule(chassis[1].key);
+    const name = await createReadTask(used.key);
+    await openDelete(...chassis);
+    await screen.findByText("Some of these devices are in use");
+    await screen.findByText(name);
+    expectDeleteDisabled();
+  });
+
+  it("should say why it cannot find the modules and offer no delete", async () => {
+    const chassis = await createChassis();
+    failRequests(client, "/ni/device/retrieve", new Error("module lookup failed"));
+    await openDelete(chassis);
+    await screen.findByText("Failed to retrieve NI devices: module lookup failed");
+    expectDeleteDisabled();
   });
 
   it("should delete a chassis with modules that no task uses", async () => {
