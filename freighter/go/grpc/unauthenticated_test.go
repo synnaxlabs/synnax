@@ -61,7 +61,10 @@ func beClosed() types.GomegaMatcher {
 func dialPartial(ctx context.Context, addr string) *partialClient {
 	GinkgoHelper()
 	conn := MustSucceed((&net.Dialer{}).DialContext(ctx, "tcp", addr))
-	DeferCleanup(func() { _ = conn.Close() })
+	DeferCleanup(func() {
+		// Some specs close the connection.
+		Expect(errors.Skip(conn.Close(), net.ErrClosed)).To(Succeed())
+	})
 	deadline, ok := ctx.Deadline()
 	if ok {
 		Expect(conn.SetDeadline(deadline)).To(Succeed())
@@ -166,9 +169,10 @@ var _ = Describe("UnauthenticatedLimits", func() {
 	request := func(size int) []byte {
 		msg := protowire.AppendTag(nil, 2, protowire.BytesType)
 		msg = protowire.AppendString(msg, strings.Repeat("a", size))
-		header := make([]byte, 5)
-		binary.BigEndian.PutUint32(header[1:], uint32(len(msg)))
-		return append(header, msg...)
+		// The first byte says that the message is not compressed.
+		framed := append(make([]byte, 0, 5+len(msg)), 0)
+		framed = binary.BigEndian.AppendUint32(framed, uint32(len(msg)))
+		return append(framed, msg...)
 	}
 	BeforeEach(func() {
 		clock = timetestutil.NewClock(time.Unix(0, 0))

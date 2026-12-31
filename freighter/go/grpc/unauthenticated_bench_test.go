@@ -19,6 +19,7 @@ import (
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	v1 "github.com/synnaxlabs/freighter/grpc/v1"
 	"github.com/synnaxlabs/freighter/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xtime "github.com/synnaxlabs/x/time"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -71,8 +72,14 @@ func benchmarkUnary(b *testing.B, authenticate bool, opts []grpc.ServerOption) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	go func() { _ = server.Serve(lis) }()
-	defer server.Stop()
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(lis) }()
+	defer func() {
+		server.Stop()
+		if err := errors.Skip(<-served, grpc.ErrServerStopped); err != nil {
+			b.Error(err)
+		}
+	}()
 	conn, err := grpc.NewClient(
 		"passthrough:///"+lis.Addr().String(),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -80,7 +87,11 @@ func benchmarkUnary(b *testing.B, authenticate bool, opts []grpc.ServerOption) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	defer func() { _ = conn.Close() }()
+	defer func() {
+		if err := conn.Close(); err != nil {
+			b.Error(err)
+		}
+	}()
 	client := v1.NewTestUnaryServiceClient(conn)
 	req := &v1.Request{Message: "hello"}
 	b.ReportAllocs()
