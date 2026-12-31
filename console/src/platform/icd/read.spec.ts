@@ -16,6 +16,9 @@ import { ICD } from "@/platform/icd";
 const jsonFieldOf = (fields: Record<string, unknown>) =>
   icd.jsonFieldZ.parse({ key: uuid.create(), name: "j", pointer: "/j", ...fields });
 
+const bindingOf = (binding: Partial<icd.ReadBinding>): icd.ReadBinding =>
+  icd.readBindingZ.parse(binding);
+
 const textField = icd.textFieldZ.parse({
   key: uuid.create(),
   name: "t",
@@ -94,7 +97,7 @@ describe("ICD", () => {
       ).toEqual({
         message,
         time: stamp.key,
-        bindings: [{ field: stamp.key, channel: 0 }],
+        bindings: [bindingOf({ field: stamp.key, channel: 0 })],
         disabledBindings: [],
       });
     });
@@ -102,16 +105,16 @@ describe("ICD", () => {
     it("should drop the binding of the new time field to no channel", () => {
       const message = uuid.create();
       const bindings = [
-        { field: stamp.key, channel: 0 },
-        { field: level.key, channel: 10 },
+        bindingOf({ field: stamp.key, channel: 0 }),
+        bindingOf({ field: level.key, channel: 10 }),
       ];
-      const off = { field: other.key, channel: 14 };
+      const off = bindingOf({ field: other.key, channel: 14 });
       expect(
         ICD.withTime({ message, bindings, disabledBindings: [off] }, stamp.key),
       ).toEqual({
         message,
         time: stamp.key,
-        bindings: [{ field: level.key, channel: 10 }],
+        bindings: [bindingOf({ field: level.key, channel: 10 })],
         disabledBindings: [off],
       });
     });
@@ -123,14 +126,14 @@ describe("ICD", () => {
         time: stamp.key,
         disabledBindings: [],
         bindings: [
-          { field: stamp.key, channel: 0 },
-          { field: other.key, channel: 12, dataType: "timestamp" },
+          bindingOf({ field: stamp.key, channel: 0 }),
+          bindingOf({ field: other.key, channel: 12, dataType: "timestamp" }),
         ],
       };
       expect(ICD.withTime(read, other.key)).toEqual({
         message,
         time: other.key,
-        bindings: [{ field: other.key, channel: 12, dataType: "timestamp" }],
+        bindings: [bindingOf({ field: other.key, channel: 12, dataType: "timestamp" })],
         disabledBindings: [],
       });
     });
@@ -141,12 +144,12 @@ describe("ICD", () => {
         message,
         time: stamp.key,
         disabledBindings: [],
-        bindings: [{ field: stamp.key, channel: 12 }],
+        bindings: [bindingOf({ field: stamp.key, channel: 12 })],
       };
       expect(ICD.withTime(read, other.key)).toEqual({
         message,
         time: other.key,
-        bindings: [{ field: stamp.key, channel: 12 }],
+        bindings: [bindingOf({ field: stamp.key, channel: 12 })],
         disabledBindings: [],
       });
     });
@@ -157,10 +160,10 @@ describe("ICD", () => {
         message,
         time: stamp.key,
         disabledBindings: [],
-        bindings: [{ field: stamp.key, channel: 0 }],
+        bindings: [bindingOf({ field: stamp.key, channel: 0 })],
       };
       expect(ICD.withTime(read, other.key).bindings).toEqual([
-        { field: other.key, channel: 0 },
+        bindingOf({ field: other.key, channel: 0 }),
       ]);
     });
 
@@ -171,8 +174,8 @@ describe("ICD", () => {
         time: stamp.key,
         disabledBindings: [],
         bindings: [
-          { field: stamp.key, channel: 9 },
-          { field: level.key, channel: 10 },
+          bindingOf({ field: stamp.key, channel: 9 }),
+          bindingOf({ field: level.key, channel: 10 }),
         ],
       };
       expect(ICD.withTime(read, undefined)).toEqual({
@@ -185,14 +188,14 @@ describe("ICD", () => {
 
   describe("switches", () => {
     const message = uuid.create();
-    const other = { field: uuid.create(), channel: 11 };
-    const scaled = {
+    const other = bindingOf({ field: uuid.create(), channel: 11 });
+    const scaled = bindingOf({
       field: level.key,
       channel: 10,
       dataType: "float32",
       scale: uuid.create(),
       raw: { channel: 12 },
-    };
+    });
     const createRead = (
       bindings: icd.ReadBinding[],
       disabledBindings: icd.ReadBinding[] = [],
@@ -208,15 +211,15 @@ describe("ICD", () => {
 
       it("should put a field with no binding on a new channel", () => {
         expect(ICD.withRead(createRead([other]), level.key, true)).toEqual(
-          createRead([other, { field: level.key, channel: 0 }]),
+          createRead([other, bindingOf({ field: level.key, channel: 0 })]),
         );
       });
 
       it("should drop a time field on no channel once another field comes on", () => {
         const time = level.key;
-        const read = { ...createRead([{ field: time, channel: 0 }]), time };
+        const read = { ...createRead([bindingOf({ field: time, channel: 0 })]), time };
         expect(ICD.withRead(read, other.field, true)).toEqual({
-          ...createRead([{ field: other.field, channel: 0 }]),
+          ...createRead([bindingOf({ field: other.field, channel: 0 })]),
           time,
         });
       });
@@ -226,7 +229,7 @@ describe("ICD", () => {
         const read = { ...createRead([scaled]), time };
         expect(ICD.withRead(read, other.field, true).bindings).toEqual([
           scaled,
-          { field: other.field, channel: 0 },
+          bindingOf({ field: other.field, channel: 0 }),
         ]);
       });
 
@@ -302,7 +305,7 @@ describe("ICD", () => {
         const { bindings, disabledBindings } = ICD.unbindMessage(
           createRead([other], [scaled]),
         );
-        expect(bindings).toEqual([{ field: other.field, channel: 0 }]);
+        expect(bindings).toEqual([bindingOf({ field: other.field, channel: 0 })]);
         expect(disabledBindings).toEqual([
           { ...scaled, channel: 0, raw: { channel: 0 } },
         ]);
