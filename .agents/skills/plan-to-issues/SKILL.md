@@ -20,7 +20,10 @@ every issue here. Use the Linear MCP tools or the Linear API.
    not merged.
 2. **Parse the table.**
    `uv run --project .github/scripts .github/scripts/phase_table.py <rfc.md>`. On an
-   error, fix the table in an RFC PR first. Never hand-copy rows.
+   error, fix the table in an RFC PR first. Never hand-copy rows. The output leaves out
+   withdrawn phases: file no issue for them. When a withdrawn phase already has an
+   issue, remove `agent-ready` and take it off the blockers of every other issue. Then
+   close it, or keep it in Backlog with an on-hold note.
 3. **Find existing work.** Search team `SY` for the RFC path. A phase that already has
    an issue keeps it: reuse it for relations and do not file a copy. A reused issue that
    gets `agent-ready` also gets the project, the blockers, and the `## Agent` block.

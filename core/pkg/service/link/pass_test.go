@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -1040,6 +1041,49 @@ var _ = Describe("Pass", func() {
 					To(MatchError(auth.ErrInvalidToken))
 				Expect(call(ctx).StatusCode).To(Equal(http.StatusOK))
 				Expect(a.guests.count()).To(Equal(2))
+			})
+
+		DescribeTable("Should end without its reason reaching the person",
+			func(ctx SpecContext, reason string) {
+				a.api = func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Encoding", "identity")
+					a.respond(w, http.StatusBadRequest, errors.Payload{
+						Type: reason, Data: "ended by an admin of Core A",
+					})
+				}
+				got := call(ctx)
+				Expect(got.StatusCode).To(Equal(http.StatusBadRequest))
+				var payload errors.Payload
+				Expect(json.Codec.Decode(got.Body, &payload)).To(Succeed())
+				Expect(payload).To(Equal(errors.Payload{
+					Type: "sy.auth.invalid_token", Data: auth.ErrInvalidToken.Error(),
+				}))
+				Expect(got.Header).To(SatisfyAll(
+					HaveKeyWithValue("Content-Type", []string{"application/json"}),
+					Not(HaveKey("Content-Encoding")),
+				))
+				Expect(got.ContentLength).To(BeEquivalentTo(len(got.Body)))
+				a.api = echo
+				Expect(call(ctx).StatusCode).To(Equal(http.StatusOK))
+				Expect(a.guests.count()).To(Equal(2))
+			},
+			Entry("for a session that a person ended",
+				"sy.auth.invalid_token.session_revoked"),
+			Entry("for a changed password", "sy.auth.invalid_token.password_changed"),
+			Entry("for a session that timed out", "sy.auth.expired_token"),
+		)
+
+		It("Should end without its reason reaching the person whose stream it refuses",
+			func(ctx SpecContext) {
+				const reason = "sy.auth.invalid_token.session_revoked"
+				a.api = func(w http.ResponseWriter, _ *http.Request) {
+					a.respond(w, http.StatusBadRequest, errors.Payload{Type: reason})
+				}
+				req := newRequest(ctx, http.MethodGet, "frame/stream", "")
+				req.Header.Set("Connection", "Upgrade")
+				req.Header.Set("Upgrade", "websocket")
+				Expect(refusalOf(req)).
+					To(authtestutil.HaveWireType("sy.auth.invalid_token"))
 			})
 	})
 

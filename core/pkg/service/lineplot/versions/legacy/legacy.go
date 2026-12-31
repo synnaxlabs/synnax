@@ -54,7 +54,7 @@ type (
 	Line = v0.Line
 	// Ranges binds time ranges to each x-axis.
 	Ranges = v0.Ranges
-	// Rule is an annotation line drawn across the plot.
+	// Rule is a horizontal or vertical line drawn across the plot.
 	Rule = v0.Rule
 	// StickyRoot is the corner a sticky position anchors to.
 	StickyRoot = v1.StickyRoot

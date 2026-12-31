@@ -338,6 +338,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+insertmacro
 installationpb
 interleavings
 interner
@@ -391,6 +392,7 @@ linkobj
 linkopt
 linkopts
 linspace
+linuxmint
 ljme
 llms
 llvmpipe
@@ -676,6 +678,7 @@ simdaq
 sizekind
 sizeversions
 skia
+sntp
 socketcan
 soem
 sparkline
@@ -758,6 +761,7 @@ testonly
 testpackage
 testpass
 testpaths
+testuser
 testutil
 testuuidentry
 textutil
