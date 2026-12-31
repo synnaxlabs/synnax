@@ -229,6 +229,7 @@ var _ = Describe("Result", func() {
 	Describe("Partial", func() {
 		// partialOf returns the keys of r that lack a word of the term.
 		partialOf := func(r search.Result[string]) []string {
+			GinkgoHelper()
 			partial := r.Partial()
 			Expect(partial).To(HaveLen(len(r.Keys)))
 			return lo.Filter(r.Keys, func(_ string, i int) bool { return partial[i] })
@@ -272,6 +273,27 @@ var _ = Describe("Result", func() {
 			Expect(r.Keys).To(ConsistOf("pump", "described"))
 			Expect(partialOf(r)).To(Equal([]string{"pump"}))
 		})
+
+		DescribeTable("Merge with a limit",
+			func(limit int, found []string) {
+				described := describedTexts["described"]
+				a, b := search.New[string](), search.New[string]()
+				a.SetText("pump", describedTexts["pump"])
+				a.SetText("a1", described)
+				b.SetText("b1", described)
+				b.SetText("b2", described)
+				q := search.Query[string]{Term: "pump inlet", Limit: limit}
+				r := search.Merge(limit, a.Search(q), b.Search(q))
+				Expect(r.Keys).To(Equal(found))
+				Expect(partialOf(r)).To(Equal([]string{"pump"}))
+			},
+			Entry("Should keep the value when the limit cuts every full match",
+				1, []string{"pump"}),
+			Entry("Should keep the value when the limit cuts some full matches",
+				3, []string{"pump", "a1", "b1"}),
+			Entry("Should keep the value when the limit cuts no match",
+				4, []string{"pump", "a1", "b1", "b2"}),
+		)
 	})
 
 	Describe("MapKeys", func() {
