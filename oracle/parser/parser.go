@@ -15,15 +15,13 @@
 //
 // Basic usage:
 //
-//	tree, err := parser.Parse(`
-//	    struct Range {
-//	        field key uuid {
-//	            domain id
-//	        }
-//	        field name string
+//	tree, diag := parser.Parse(`
+//	    Range struct {
+//	        key  uuid   { @key }
+//	        name string
 //	    }
 //	`)
-//	if err != nil {
+//	if diag != nil && !diag.Ok() {
 //	    // handle parse error
 //	}
 package parser
