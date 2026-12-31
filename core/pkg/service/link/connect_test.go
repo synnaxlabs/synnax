@@ -1131,6 +1131,23 @@ var _ = Describe("Connections", func() {
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(Equal(first))
 		})
 
+		It("Should keep since when a link is away when only the reason changes", func(
+			ctx SpecContext,
+		) {
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			a.apiKey = "another key"
+			a.token.Store(new("none"))
+			a.line.cut()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown("ended"))
+			lost := MustSucceed(b.statusOf(ctx, key)).Time
+			b.clock.Advance(waitOf())
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(SatisfyAll(
+				beDown("Core A refused the API key"), HaveField("Time", lost),
+			))
+		})
+
 		It("Should accept another patch of its release", func(ctx SpecContext) {
 			release := anotherPatch()
 			a.version.Store(new(release))
