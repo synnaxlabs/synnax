@@ -64,7 +64,8 @@ type ResourceTab struct {
 	// SetTabResource.
 	Resource resource.ID `json:"resource" msgpack:"resource"`
 	// Core is the key of the cluster of the Core that has the resource. When null, the
-	// Core that stores the panel has it.
+	// Core that stores the panel has it. Never the key of the cluster of that Core
+	// itself.
 	Core *uuid.UUID `json:"core,omitzero" msgpack:"core,omitempty"`
 }
 

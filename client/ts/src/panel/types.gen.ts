@@ -107,7 +107,8 @@ const resourceTabZSchema = tabBaseZ.extend({
   resource: resource.idZ,
   /**
    * core is the key of the cluster of the Core that has the resource. When null, the
-   * Core that stores the panel has it.
+   * Core that stores the panel has it. Never the key of the cluster of that Core
+   * itself.
    */
   core: z.uuid().optional(),
 });
