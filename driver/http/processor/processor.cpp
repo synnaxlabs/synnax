@@ -165,14 +165,16 @@ int Processor::prereq_callback(void *data, char *, char *, int, int) {
     // Holds the status of the previous response, or 0 before the first request.
     long status_code = 0;
     curl_easy_getinfo(t->handle, CURLINFO_RESPONSE_CODE, &status_code);
+    const bool keeps_method = is_idempotent(t->method);
     // curl sends a GET after a 302 or 303, and keeps it for every later hop.
-    if (status_code == 302 || status_code == 303) t->sends_get = true;
+    if (!keeps_method && (status_code == 302 || status_code == 303))
+        t->sends_get = true;
     if (t->sends_get) return CURL_PREREQFUNC_OK;
     if (repeats) {
         t->refused_repeat = true;
         return CURL_PREREQFUNC_ABORT;
     }
-    if (status_code != 301) return CURL_PREREQFUNC_OK;
+    if (status_code != 301 || keeps_method) return CURL_PREREQFUNC_OK;
     t->moved_to = path(effective_url(t->handle));
     return CURL_PREREQFUNC_ABORT;
 }
@@ -229,7 +231,7 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     // body on any other redirect. A request that is not idempotent keeps them only on
     // a 307 or 308, which say the device did not act on it. It becomes a GET on a
     // 302, as in browsers, and prereq_callback stops it on a 301.
-    t.idempotent = req.idempotent || is_idempotent(req.method);
+    t.idempotent = req.idempotent || is_idempotent(req.method, req.command);
     curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, CURLFOLLOW_OBEYCODE);
     curl_easy_setopt(
         handle,

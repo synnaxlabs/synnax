@@ -35,8 +35,8 @@ import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
-/** Methods whose requests are not idempotent unless the request says so. */
-const NON_IDEMPOTENT_METHODS: ReadonlySet<http.Method> = new Set(["POST", "PATCH"]);
+/** Methods whose commands are idempotent whatever the request says. */
+const IDEMPOTENT_METHODS: ReadonlySet<http.Method> = new Set(["PUT", "DELETE"]);
 
 const PATH_INPUT_PROPS = { placeholder: "None" } as const;
 
@@ -258,7 +258,7 @@ export const RequestFields = ({
           ))}
         </Select.Buttons>
       </Input.Item>
-      {idempotent && NON_IDEMPOTENT_METHODS.has(request.method) && (
+      {idempotent && !IDEMPOTENT_METHODS.has(request.method) && (
         <Input.Item label="Idempotent" padHelpText={false}>
           <Input.Checkbox
             value={request.idempotent}
