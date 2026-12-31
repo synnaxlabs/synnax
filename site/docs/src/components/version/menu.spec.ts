@@ -14,7 +14,8 @@ import { start } from "@/components/version/menu";
 const menu = (): HTMLDetailsElement => {
   const details = document.createElement("details");
   details.className = "menu";
-  details.innerHTML = '<summary>0.60</summary><a data-origin="https://x">0.59</a>';
+  details.innerHTML =
+    '<summary tabindex="0">0.60</summary><a data-origin="https://x" href="https://x">0.59</a>';
   details.open = true;
   document.body.append(details);
   return details;
@@ -41,6 +42,22 @@ describe("start", () => {
     const details = menu();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(details.open).toBe(false);
+  });
+
+  it("should give focus back to the button on Escape", () => {
+    const details = menu();
+    details.querySelector("a")!.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(document.activeElement).toBe(details.querySelector("summary"));
+  });
+
+  it("should leave focus outside a menu alone on Escape", () => {
+    menu();
+    const input = document.createElement("input");
+    document.body.append(input);
+    input.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(document.activeElement).toBe(input);
   });
 
   it("should close a menu on a page load", () => {
