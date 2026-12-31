@@ -709,6 +709,53 @@ var _ = Describe("License", func() {
 				Expect(info.Warning).To(ContainSubstring("clock"))
 			},
 		)
+
+		Context("When the license expires while the Core runs", func() {
+			var (
+				svc  *license.Service
+				keys <-chan string
+				exp  = now.Add(30 * day)
+			)
+			warning := func() string { return svc.Retrieve().Warning }
+			// pass moves the clock to t and returns after a full check at t.
+			pass := func(t time.Time) {
+				GinkgoHelper()
+				for _, next := range []time.Time{t, t.Add(time.Second)} {
+					clock.Store(next.UnixNano())
+					Eventually(mark()).Should(Equal(next.UnixNano()))
+				}
+			}
+			BeforeEach(func(ctx SpecContext) {
+				svc = open(ctx, clocked, license.ServiceConfig{Key: sign(newLicense())})
+				Expect(warning()).To(BeEmpty())
+				keys = announcements(svc)
+				StartRun(svc.Run)
+			})
+			It("Should warn and announce it once the warning time starts", func() {
+				pass(exp.Add(-8 * day))
+				Expect(warning()).To(BeEmpty())
+				Expect(keys).ToNot(Receive())
+				pass(exp.Add(-6 * day))
+				Expect(warning()).To(Equal(
+					"license expires on " + exp.Local().Format(time.DateOnly),
+				))
+				Expect(keys).To(Receive(Equal(license.ResourceKey)))
+				pass(exp.Add(-5 * day))
+				Expect(keys).ToNot(Receive())
+			})
+			It("Should name the grace period after the expiry", func() {
+				pass(exp.Add(day))
+				Expect(warning()).To(ContainSubstring("grace period ends on"))
+				Expect(svc.Check()).To(Succeed())
+			})
+			It("Should keep the license and its warning past the grace period", func() {
+				pass(exp.Add(day))
+				before := svc.Retrieve()
+				pass(exp.Add(15 * day))
+				Expect(svc.Retrieve()).To(Equal(before))
+				Expect(svc.Check()).To(Succeed())
+			})
+		})
 	})
 
 	Describe("Run", func() {

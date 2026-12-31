@@ -250,11 +250,11 @@ computer with no internet access:
    up to the cap. Otherwise the Core refuses requests and the Console shows **This
    Core's license has expired**.
 
-The Core checks the term when it starts and when a key is activated. A running Core does
-not stop when its license expires. It keeps its license state until its next restart. If
-the system clock is more than 24 hours behind the last time the Core recorded, the Core
-cannot check the term. A license with an expiry date then expires, unless its version
-cap covers the Core.
+The Core checks the term when it starts and when a key is activated. A running Core
+updates the warning each hour, but it does not stop when its license expires. It keeps
+its license state until its next restart. If the system clock is more than 24 hours
+behind the last time the Core recorded, the Core cannot check the term. A license with
+an expiry date then expires, unless its version cap covers the Core.
 
 ### Channel limit
 
