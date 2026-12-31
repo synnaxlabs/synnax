@@ -29,8 +29,8 @@ AT = "2026-11-22T10:00:00Z"
 # certificate when the file "renews" exists. A devices image has the simulator label in
 # the file "devices_label". A simulator container has the state and limits in the file
 # "sim", and ps lists the simulator containers in the file "sims". A Core logs its
-# secrets, and it is stopped once the file "core_stopped" exists. The sample and the
-# seed stop it when the file "sample_stops_core" or "seed_stops_core" exists.
+# secrets, and Docker restarted it once the file "core_stopped" exists. The sample and
+# the seed stop it when the file "sample_stops_core" or "seed_stops_core" exists.
 FAKE_DOCKER = """#!/usr/bin/env bash
 echo "docker $* | license=${SYNNAX_LICENSE_KEY:-}" >> "$FAKE_DIR/calls"
 if [[ $* == *"--env SYNNAX_PASSWORD "* ]]; then
@@ -38,14 +38,19 @@ if [[ $* == *"--env SYNNAX_PASSWORD "* ]]; then
 fi
 case "$1 $2" in
     "exec synnax-"*) [[ -f "$FAKE_DIR/ready" ]] || exit 7 ;;
+    "events "*)
+        [[ ! -f "$FAKE_DIR/core_stopped" ]] || printf '%s\\n' \\
+            "1798731243000000001 oom " "1798731243000000002 die 137" \\
+            "1798731249000000003 die 2"
+        ;;
     "logs "*) echo "panic: $SYNNAX_PASSWORD $SYNNAX_LICENSE_KEY" >&2 ;;
     "pull "*) [[ ! -f "$FAKE_DIR/pull_fails" ]] || exit 1 ;;
     "image inspect") cat "$FAKE_DIR/devices_label" ;;
     "inspect "*)
-        if [[ $* == *State.Running*synnax-pr-* ]]; then
-            [[ -f "$FAKE_DIR/core_stopped" ]] && echo false || echo true
-        elif [[ $* == *synnax-pr-* ]]; then
-            echo "exited, exit code 2"
+        if [[ $* == *synnax-pr-* ]]; then
+            [[ -f "$FAKE_DIR/core_stopped" ]] && count=2 || count=0
+            [[ $* != *.Created* ]] || echo -n "2026-12-31T15:00:00.5Z "
+            echo "$count"
         elif [[ $* == *preview-sim* ]]; then
             cat "$FAKE_DIR/sim" 2> /dev/null || exit 1
         else
@@ -220,7 +225,14 @@ def host(tmp_path: Path) -> Host:
 
 
 # The last command of each up that started a Core.
-UPDATE = "docker update --cpu-shares 2 --restart unless-stopped synnax-pr-12"
+UPDATE = "docker update --cpu-shares 2 synnax-pr-12"
+# The report of a Core that stopped twice.
+STOPS = """Core for pull request 12: 2 restarts. Stops (time, event, exit code):
+1798731243000000001 oom 
+1798731243000000002 die 137
+1798731249000000003 die 2
+panic: *** ***
+"""
 
 
 class TestUp:
@@ -252,7 +264,7 @@ class TestUp:
             "docker run --rm --network preview --memory 1g --cpus 0.25 "
             "--env SYNNAX_PASSWORD "
             "registry/sample:pr-12 http://synnax-pr-12:9090",
-            "docker inspect -f {{.State.Running}} synnax-pr-12",
+            "docker inspect -f {{.RestartCount}} synnax-pr-12",
             UPDATE,
         ]
         cert = host.path / "acme" / "certificates" / "_.preview.example.com"
@@ -399,12 +411,17 @@ class TestUp:
         assert "panic: " in result.stdout
         assert host.docker()[-1] == UPDATE
 
-    def test_should_not_restart_the_core_during_the_deploy(self, host: Host) -> None:
+    @pytest.mark.parametrize("sample_fails", [False, True])
+    def test_should_keep_restarts_on_during_the_whole_deploy(
+        self, host: Host, sample_fails: bool
+    ) -> None:
         host.ready()
-        assert host.run("up", "12", "image", "sample").returncode == 0
+        if sample_fails:
+            (host.path / "sample_fails").touch()
+        host.run("up", "12", "image", "sample")
         run = next(c for c in host.docker() if c.startswith("docker run --detach"))
-        assert "--restart no " in run
-        assert host.docker()[-1] == UPDATE
+        assert "--restart unless-stopped " in run
+        assert [c for c in host.docker() if c.startswith("docker update")] == [UPDATE]
 
     @pytest.mark.parametrize("sample_fails", [False, True])
     def test_should_show_why_the_core_stopped_during_the_sample(
@@ -416,9 +433,12 @@ class TestUp:
             (host.path / "sample_fails").touch()
         result = host.run("up", "12", "image", "sample")
         assert result.returncode == 1
-        assert "Core for pull request 12: exited, exit code 2" in result.stdout
-        assert "panic: *** ***" in result.stdout
-        assert host.docker()[-1] == UPDATE
+        assert STOPS in result.stdout
+        # A restart adds its own lines after the ones of the stop.
+        assert host.docker()[-2:] == [
+            "docker logs --until 1798731243.000000002 synnax-pr-12",
+            UPDATE,
+        ]
 
     def test_should_not_print_the_core_log_when_the_deploy_passes(
         self, host: Host
@@ -438,7 +458,9 @@ class TestUp:
         result = host.run("up", "12", "image", "sample")
         assert result.returncode == 1
         assert "did not start" in result.stderr
-        assert "panic: " in result.stdout
+        assert "0 restarts" in result.stdout
+        assert "none\npanic: *** ***" in result.stdout
+        assert "docker logs synnax-pr-12" in host.docker()
         assert not host.site(12).exists()
 
 
@@ -589,7 +611,7 @@ class TestDevices:
         (host.path / "seed_stops_core").touch()
         result = self.up(host)
         assert result.returncode == 1
-        assert "Core for pull request 12: exited, exit code 2" in result.stdout
+        assert STOPS in result.stdout
 
 
 WORKFLOW = Path(__file__).resolve().parents[2] / "workflows" / "preview.yaml"

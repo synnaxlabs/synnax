@@ -417,17 +417,30 @@ request() {
     ) 8> "$PREVIEW_SITES/.requests.lock"
 }
 
-core_runs() { [[ $(docker inspect -f '{{.State.Running}}' "$1") == true ]]; }
+# True when container $1 stopped since it was created. Docker starts it again, so its
+# state does not show the stop.
+core_stopped() { [[ $(docker inspect -f '{{.RestartCount}}' "$1") != 0 ]]; }
 
-# Prints the state of the Core for pull request $1 and the end of its log, without its
-# secrets, because CI prints the output in a public log. SSM cuts a long output at the
-# end, so only the last 16000 bytes of the log go out.
+# Prints each stop of the Core for pull request $1 and the end of its log before the
+# first one, without its secrets, because CI prints the output in a public log. SSM cuts
+# a long output at the end, so only the last 16000 bytes of the log go out.
 report_core() {
-    local name log state="{{.State.Status}}, exit code {{.State.ExitCode}}, "
-    state+="out of memory: {{.State.OOMKilled}}"
+    local name created count stops stop log args=()
     name=$(container "$1")
-    echo "Core for pull request $1: $(docker inspect -f "$state" "$name")"
-    log=$(docker logs --tail 200 "$name" 2>&1)
+    read -r created count \
+        <<< "$(docker inspect -f '{{.Created}} {{.RestartCount}}' "$name")"
+    # Docker reads whole seconds, so the next one keeps a stop in this second.
+    stops=$(docker events --since "$created" --until "$(($(date +%s) + 1))" \
+        --filter "container=$name" --filter event=die --filter event=oom \
+        --format '{{.TimeNano}} {{.Action}} {{index .Actor.Attributes "exitCode"}}')
+    echo "Core for pull request $1: $count restarts. Stops (time, event, exit code):"
+    echo "${stops:-none}"
+    # Docker reads a time with a fraction as <seconds>.<nanoseconds>.
+    stop=$(awk '$2 == "die" { n = length($1)
+        print substr($1, 1, n - 9) "." substr($1, n - 8); exit }' <<< "$stops")
+    if [[ -n $stop ]]; then args=(--until "$stop"); fi
+    # Not --tail, which can count the lines after the stop.
+    log=$(docker logs ${args[@]+"${args[@]}"} "$name" 2>&1 | tail -n 200)
     log=${log//"$SYNNAX_PASSWORD"/***}
     log=${log//"$SYNNAX_LICENSE_KEY"/***}
     tail -c 16000 <<< "$log"
@@ -437,8 +450,7 @@ report_core() {
 # keeps running, so it gets the low priority too.
 finish_up() {
     if (($2 != 0)); then report_core "$1" || true; fi
-    docker update --cpu-shares "$PREVIEW_SHARES" --restart unless-stopped \
-        "$(container "$1")" > /dev/null
+    docker update --cpu-shares "$PREVIEW_SHARES" "$(container "$1")" > /dev/null
 }
 
 up() {
@@ -483,10 +495,8 @@ up() {
     create_password "$pr"
     SYNNAX_PASSWORD=$(cat "$(password_file "$pr")")
     export SYNNAX_PASSWORD
-    # In-memory storage: each deploy starts from an empty Core. A restart during the
-    # load would empty it again and hide why it stopped, so restarts are off until up
-    # ends.
-    docker run --detach --name "$name" --network preview --restart no \
+    # In-memory storage: each deploy starts from an empty Core.
+    docker run --detach --name "$name" --network preview --restart unless-stopped \
         --memory "$memory" --memory-swap "$memory" \
         --cpus "$PREVIEW_CPUS" --env SYNNAX_LICENSE_KEY \
         --env GOMEMLIMIT="$PREVIEW_GO_MEMORY" \
@@ -525,11 +535,14 @@ up() {
                     --env SYNNAX_PASSWORD "$devices" \
                     devices/seed.py "http://$name:9090" "$sim"
             fi
-            if core_runs "$name"; then return; fi
-            echo "Core for pull request $pr stopped during its deploy" >&2
-            exit 1
+            # A restart empties the Core, so the loaded data is gone.
+            if core_stopped "$name"; then
+                echo "Core for pull request $pr stopped during its deploy" >&2
+                exit 1
+            fi
+            return
         fi
-        if ! core_runs "$name"; then break; fi
+        if core_stopped "$name"; then break; fi
         sleep 2
     done
     echo "Core for pull request $pr did not start" >&2
