@@ -78,10 +78,10 @@ const { home, columns } = Astro.props;
             </Flex.Box>
             <Flex.Box direction="x" align="center" className="footer-bottom-right">
                 <Flex.Box className="footer-built-in">
-                    <Text.Text level="small" variant="code" className="footer-muted">
+                    <Text.Text level="small" className="footer-muted">
                         Proudly built in
                     </Text.Text>
-                    <Text.Text level="small" variant="code" className="footer-muted">
+                    <Text.Text level="small" className="footer-muted">
                         Denver, CO
                     </Text.Text>
                 </Flex.Box>
@@ -145,7 +145,6 @@ const { home, columns } = Astro.props;
         .footer-column-header {
             color: var(--pluto-text-color);
             font-weight: 500;
-            font-family: var(--pluto-code-font-family);
             text-transform: uppercase;
             letter-spacing: 0.08em;
             margin-bottom: 0.5rem;
@@ -185,7 +184,6 @@ const { home, columns } = Astro.props;
 
         .footer-built-in {
             gap: 0.25rem;
-            font-family: var(--pluto-code-font-family);
         }
 
         .footer-muted {
