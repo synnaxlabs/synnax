@@ -29,15 +29,13 @@ const randomString = (): string =>
     alphabet: "base64url",
   });
 
-// The random values of one login. The verifier stays here until the login ends, and the
-// challenge and state go to the provider.
-interface Secrets {
+// the verifier stays here, and the challenge goes to the provider
+interface PKCE {
   verifier: string;
   challenge: string;
-  state: string;
 }
 
-const createBrowserSecrets = async (): Promise<Secrets> => {
+const createPKCE = async (): Promise<PKCE> => {
   const verifier = randomString();
   const digest = await crypto.subtle.digest(
     "SHA-256",
@@ -46,7 +44,6 @@ const createBrowserSecrets = async (): Promise<Secrets> => {
   return {
     verifier,
     challenge: binary.encodeBase64(new Uint8Array(digest), { alphabet: "base64url" }),
-    state: randomString(),
   };
 };
 
@@ -110,13 +107,18 @@ const parseCallback = (query: string, state: string): string => {
   return code;
 };
 
+// the values that the desktop shell makes for one login
+interface Secrets extends PKCE {
+  state: string;
+}
+
 /**
  * Proves a provider account from the desktop Console: opens the provider's login page
  * in the browser and waits for it to redirect to a loopback port.
  * @returns The credentials, which the Core accepts once.
  * @throws {UnfinishedLoginError} when the person cancels or the provider denies access.
- * @throws {Error} when the Console could not load its OpenSSL module, the person does not
- * finish within five minutes, or the provider returns another error.
+ * @throws {Error} when the Console could not load its OpenSSL module, the person does
+ * not finish within five minutes, or the provider returns another error.
  */
 export const authorizeDesktop = async (
   login: auth.OIDCLogin,
@@ -215,9 +217,9 @@ export const redeemInviteWithPassword = async (
  * @param signal - Ends the login once aborted, with its abort reason: it then sends
  * nothing more to the Core and saves no token.
  * @throws {UnfinishedLoginError} when the person cancels or the provider denies access.
- * @throws {Error} when the Console could not load its OpenSSL module, the person does not
- * finish within five minutes, the provider returns another error, or the Core rejects
- * the code.
+ * @throws {Error} when the Console could not load its OpenSSL module, the person does
+ * not finish within five minutes, the provider returns another error, or the Core
+ * rejects the code.
  */
 export const logInDesktop = async (
   core: Pick<Session.Core.Core, "key"> & Session.Core.Reach,
@@ -272,7 +274,8 @@ const leaveForProvider = async (
   login: auth.OIDCLogin,
   start: PendingStart,
 ): Promise<void> => {
-  const { verifier, challenge, state } = await createBrowserSecrets();
+  const { verifier, challenge } = await createPKCE();
+  const state = randomString();
   const redirectUri = `${window.location.origin}/`;
   const url = authorizeURL({ login, redirectUri, challenge, state });
   const pending: z.infer<typeof pendingZ> = {

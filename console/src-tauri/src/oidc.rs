@@ -104,12 +104,6 @@ pub struct Secrets {
 }
 
 impl Secrets {
-    /// Waits for the FIPS module, which makes the values.
-    async fn create(openssl: &Background<()>) -> Result<Self, String> {
-        openssl.get().await.map_err(|e| e.to_string())?;
-        Self::generate().map_err(|e| e.to_string())
-    }
-
     fn generate() -> Result<Self, ErrorStack> {
         let verifier = random()?;
         Ok(Self {
@@ -137,7 +131,8 @@ fn challenge_of(verifier: &str) -> Result<String, ErrorStack> {
 /// its error when it did not load.
 #[tauri::command]
 pub async fn oidc_secrets(openssl: tauri::State<'_, Background<()>>) -> Result<Secrets, String> {
-    Secrets::create(&openssl).await
+    openssl.get().await.map_err(|e| e.to_string())?;
+    Secrets::generate().map_err(|e| e.to_string())
 }
 
 /// Listens on a free port of 127.0.0.1 and returns it. A later call replaces the
@@ -276,6 +271,11 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    use serde_json::Value;
+    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
+    use tauri::webview::InvokeRequest;
+
     #[test]
     fn makes_the_challenge_of_rfc_7636() {
         assert_eq!(
@@ -284,13 +284,44 @@ mod tests {
         );
     }
 
+    /// Returns what a page gets for each of two `oidc_secrets` commands.
+    fn invoke_twice(openssl: Background<()>) -> [Result<Value, Value>; 2] {
+        let app = mock_builder()
+            .manage(openssl)
+            .invoke_handler(tauri::generate_handler![oidc_secrets])
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let page = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        [(); 2].map(|()| {
+            let request = InvokeRequest {
+                cmd: "oidc_secrets".into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: page.url().unwrap(),
+                body: InvokeBody::default(),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.into(),
+            };
+            get_ipc_response(&page, request).map(|body| body.deserialize().unwrap())
+        })
+    }
+
     #[test]
     fn makes_new_secrets_for_each_login() {
-        let openssl = Background::run(|| Ok(()));
-        let create = || tauri::async_runtime::block_on(Secrets::create(&openssl)).unwrap();
-        let (first, second) = (create(), create());
-        assert_eq!(first.challenge, challenge_of(&first.verifier).unwrap());
-        let values = [first.verifier, first.state, second.verifier, second.state];
+        let [first, second] = invoke_twice(Background::run(|| Ok(()))).map(Result::unwrap);
+        let text = |secrets: &Value, key: &str| secrets[key].as_str().unwrap().to_string();
+        assert_eq!(
+            text(&first, "challenge"),
+            challenge_of(&text(&first, "verifier")).unwrap()
+        );
+        let values = [
+            text(&first, "verifier"),
+            text(&first, "state"),
+            text(&second, "verifier"),
+            text(&second, "state"),
+        ];
         for (i, value) in values.iter().enumerate() {
             assert_eq!(URL_SAFE_NO_PAD.decode(value).unwrap().len(), 32);
             assert!(!values[..i].contains(value));
@@ -300,8 +331,9 @@ mod tests {
     #[test]
     fn makes_no_secrets_without_the_fips_module() {
         let openssl = Background::run(|| Err(std::io::Error::other("no module")));
-        let created = tauri::async_runtime::block_on(Secrets::create(&openssl));
-        assert_eq!(created.err().unwrap(), "no module");
+        for result in invoke_twice(openssl) {
+            assert_eq!(result.unwrap_err(), "no module");
+        }
     }
 
     fn get(port: u16, target: &str) -> String {
