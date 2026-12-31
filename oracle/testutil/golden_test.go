@@ -36,8 +36,8 @@ var _ = Describe("GoldenCases", func() {
 	}, GoldenCases("testdata/golden"))
 
 	DescribeTable("Should fail when there is no case", func(dir string) {
-		failures := InterceptGomegaFailures(func() { ExpectGolden(dir, goldenPlugin) })
-		Expect(failures).To(ConsistOf(ContainSubstring("in.oracle")))
+		Expect(InterceptGomegaFailure(func() { ExpectGolden(dir, goldenPlugin) })).
+			To(MatchError(ContainSubstring("in.oracle")))
 	}, GoldenCases("testdata/missing"))
 
 	It("Should give one entry for each folder with a schema", func() {
@@ -60,18 +60,18 @@ var _ = Describe("ExpectGolden", func() {
 
 	It("Should fail with the lines that differ when the golden file is stale", func() {
 		write("out.golden", strings.Replace(golden, "var A = 1", "var A = 2", 1))
-		failures := InterceptGomegaFailures(func() { ExpectGolden(dir, goldenPlugin) })
-		Expect(failures).To(ConsistOf(SatisfyAll(
-			ContainSubstring("out.golden is stale. Run the specs with -update"),
-			// go-cmp writes some spaces as no-break spaces.
-			MatchRegexp(`(?m)^-[\s\x{a0}]+var A = 2$`),
-			MatchRegexp(`(?m)^\+[\s\x{a0}]+var A = 1$`),
-		)))
+		Expect(InterceptGomegaFailure(func() { ExpectGolden(dir, goldenPlugin) })).
+			To(MatchError(SatisfyAll(
+				ContainSubstring("out.golden is stale. Run the specs with -update"),
+				// go-cmp writes some spaces as no-break spaces.
+				MatchRegexp(`(?m)^-[\s\x{a0}]+var A = 2$`),
+				MatchRegexp(`(?m)^\+[\s\x{a0}]+var A = 1$`),
+			)))
 	})
 
 	It("Should fail when there is no golden file", func() {
-		failures := InterceptGomegaFailures(func() { ExpectGolden(dir, goldenPlugin) })
-		Expect(failures).To(ConsistOf(ContainSubstring("out.golden is stale")))
+		Expect(InterceptGomegaFailure(func() { ExpectGolden(dir, goldenPlugin) })).
+			To(MatchError(ContainSubstring("out.golden is stale")))
 	})
 
 	It("Should write the golden file with the update flag", func() {
