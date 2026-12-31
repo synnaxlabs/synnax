@@ -253,7 +253,7 @@ describe("Schematic", () => {
       });
       const retrieved = await client.schematics.retrieve({ key: schem.key });
       expect(retrieved.nodes.map((n) => n.key)).toEqual(["myNode_A1"]);
-      const { config } = retrieved.nodes[0];
+      const { config } = mustAt(retrieved.nodes, 0);
       expect(config.variant).toBe("readout");
       if (config.variant !== "readout") return;
       expect(config.channel).toBe(ch.key);
@@ -286,7 +286,7 @@ describe("Schematic", () => {
 
     it("should build a new record for a new schematic", () => {
       const s = doc();
-      const next = { ...s, nodes: [s.nodes[0]] };
+      const next = { ...s, nodes: [mustAt(s.nodes, 0)] };
       expect(client.schematics.configsOf(next)).not.toBe(
         client.schematics.configsOf(s),
       );
@@ -823,7 +823,7 @@ describe("Schematic", () => {
       ]);
       const res = await client.schematics.retrieve({ key: schem.key });
       expect(res.nodes.map((n) => n.key)).toEqual(["valveNode_B2"]);
-      const { config } = res.nodes[0];
+      const { config } = mustAt(res.nodes, 0);
       expect(config.variant).toBe("symbol");
       if (config.variant !== "symbol") return;
       expect(config.states[0].source).toEqual({

@@ -487,7 +487,7 @@ describe("openStreamer", () => {
       await expect.poll(() => listener2.mock.calls.length).toBe(2);
       expect(listener1).toHaveBeenCalledTimes(1);
       expect(onError).toHaveBeenCalledOnce();
-      const [err] = onError.mock.calls[0];
+      const [err] = mustAt(onError.mock.calls, 0);
       expect(InternalError.matches(err)).toBe(true);
       expect(err.message).toBe("Failed to show a change");
       expect(err.subject).toBe("Documents");

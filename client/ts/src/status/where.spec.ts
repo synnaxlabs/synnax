@@ -90,7 +90,7 @@ describe("live list in time order", () => {
       list,
       names: () => list.getCached()?.records.map(({ name }) => name),
       setTime: async (name: string, seconds: number) => {
-        const { key } = statuses[Number(name) - 1];
+        const { key } = mustAt(statuses, Number(name) - 1);
         await writer.statuses.set({
           key,
           name,
@@ -188,7 +188,9 @@ describe("live list in variant order", () => {
       records: () => list.getCached()?.records ?? [],
       names: () => list.getCached()?.records.map(({ name }) => name),
       set: async (name: string, variant: status.Variant, time = TimeStamp.now()) => {
-        const { key } = created[initial.findIndex(([n]) => n === name)];
+        const i = initial.findIndex(([n]) => n === name);
+        expect(i).toBeGreaterThanOrEqual(0);
+        const { key } = mustAt(created, i);
         await writer.statuses.set({ key, name, variant, message: "m", time });
       },
     };

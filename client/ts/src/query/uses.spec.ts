@@ -57,6 +57,7 @@ describe("Uses", () => {
       retrieve: async () => [{ key: "a", uses: [] }],
     });
     const i = createTable.mock.calls.findLastIndex(([p]) => p.name === "recs");
+    expect(i).toBeGreaterThanOrEqual(0);
     const store = mustAt(createTable.mock.results, i).value;
     const listener = vi.fn();
     store.subscribe(listener);
@@ -169,7 +170,7 @@ describe("Uses", () => {
       }),
     );
     await expect.poll(() => onError.mock.calls.length).toBe(1);
-    const [err] = onError.mock.calls[0];
+    const [err] = mustAt(onError.mock.calls, 0);
     expect(InternalError.matches(err)).toBe(true);
     expect(err).toEqual(
       expect.objectContaining({
@@ -198,6 +199,7 @@ describe("Uses", () => {
       retrieve,
     });
     const i = createTable.mock.calls.findLastIndex(([p]) => p.name === "recs");
+    expect(i).toBeGreaterThanOrEqual(0);
     const store = mustAt(createTable.mock.results, i).value;
     uses.created(["a", "b"]);
     uses.trigger.attach(

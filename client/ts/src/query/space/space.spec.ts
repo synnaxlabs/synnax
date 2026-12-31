@@ -3390,7 +3390,7 @@ describe("referential stability", () => {
       table,
       fetch,
       compose: (records) => ({
-        ...records[0],
+        ...mustAt(records, 0),
         name: `${mustAt(records, 0).name}${suffix()}`,
       }),
       keyOf: (query) => query.k,
@@ -3449,7 +3449,7 @@ describe("referential stability", () => {
         return ["a"];
       },
       compose: (records) => ({
-        ...records[0],
+        ...mustAt(records, 0),
         name: `${mustAt(records, 0).name}${suffix}`,
       }),
       keyOf: (query) => query.k,

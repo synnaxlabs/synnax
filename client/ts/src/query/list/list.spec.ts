@@ -935,7 +935,7 @@ describe("Lists", () => {
       await list.retrieve();
       release();
       statuses.set("1", { key: "1", variant: "error" });
-      expect(list.getCached()?.records[0].variant).toEqual("error");
+      expect(list.getCached()?.records[0]?.variant).toEqual("error");
     });
 
     it("should fetch a search again when a watched change can change its matches", async () => {
@@ -1000,7 +1000,7 @@ describe("Lists", () => {
       list.onChange(vi.fn());
       await list.retrieve();
       statuses.set("1", { key: "1", variant: "error" });
-      expect(list.getCached()?.records[0].variant).toEqual("error");
+      expect(list.getCached()?.records[0]?.variant).toEqual("error");
       await list.retrieve();
       expect(fetch).toHaveBeenCalledTimes(1);
     });
@@ -1015,7 +1015,7 @@ describe("Lists", () => {
       const before = fetch.mock.calls.length;
       const again = list.onChange(() => {});
       await expect.poll(() => fetch.mock.calls.length).toBe(before + 1);
-      expect(list.getCached()?.records[0].variant).toEqual("error");
+      expect(list.getCached()?.records[0]?.variant).toEqual("error");
       again();
     });
   });

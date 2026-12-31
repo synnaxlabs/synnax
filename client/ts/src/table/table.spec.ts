@@ -176,7 +176,7 @@ describe("Table", () => {
       });
       const retrieved = await client.tables.retrieve(t.key);
       expect(retrieved.gridlines).toEqual("editing");
-      const [cell] = mustAt(retrieved.rows, 0).cells;
+      const cell = mustAt(mustAt(retrieved.rows, 0).cells, 0);
       expect(cell.fillColor).toEqual({ type: "fixed", value: [0, 255, 0, 255] });
       expect(cell.borders).toEqual({
         top: { style: "dashed", width: 3 },
@@ -539,9 +539,10 @@ describe("Table", () => {
         );
         expect(configOf(next, "a")?.variant).toEqual("readout");
         expect(inverse).toHaveLength(1);
-        expect(mustAt(inverse, 0).type).toEqual("set_cell");
-        if (mustAt(inverse, 0).type === "set_cell")
-          expect(inverse[0].setCell.cell).toEqual({
+        const action = mustAt(inverse, 0);
+        expect(action.type).toEqual("set_cell");
+        if (action.type === "set_cell")
+          expect(action.setCell.cell).toEqual({
             key: "a",
             config: mkText("1"),
             borders: {},

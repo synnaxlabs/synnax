@@ -218,12 +218,13 @@ describe("Symbol Client", () => {
     // Creates a valve and a pump in a group g, and a valve in another group.
     const createGroupedValves = async () => {
       const g = await createSymbolGroup();
-      const [kept] = await client.schematics.symbols.create({
+      const created = await client.schematics.symbols.create({
         symbols: [
           { name: "valve", data: SYMBOL_DATA, group: g.key },
           { name: "pump", data: SYMBOL_DATA, group: g.key },
         ],
       });
+      const kept = mustAt(created, 0);
       const outsider = await client.schematics.symbols.create({
         name: "valve",
         data: SYMBOL_DATA,
