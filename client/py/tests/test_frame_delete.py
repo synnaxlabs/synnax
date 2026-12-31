@@ -222,6 +222,16 @@ class TestDiskUsage:
         assert none.channels == []
         assert none.time_ranges == [0]
 
+    def test_one_time_range(
+        self, stored_channel: sy.Channel, client: sy.Synnax
+    ) -> None:
+        """Should read a (start, end) tuple as one time range"""
+        stored_channel.write(0, np.arange(10.0), time=seconds_linspace(1, count=10))
+        one = client.disk_usage(stored_channel.key, (0, 100 * SECOND))
+        many = client.disk_usage(stored_channel.key, [(0, 100 * SECOND)])
+        assert len(one.time_ranges) == 1
+        assert one.time_ranges == many.time_ranges
+
     def test_disk(self) -> None:
         """Should hold the space of the disk that the Core sends, and None without it"""
         usage = {
