@@ -79,7 +79,9 @@ cc_test(
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
         "//x/cpp/defer",
+        "//x/cpp/testutil:syscall",
         "//x/cpp/thread/rt",
+        "@abseil-cpp//absl/log:scoped_mock_log",
         "@googletest//:gtest_main",
     ],
 )

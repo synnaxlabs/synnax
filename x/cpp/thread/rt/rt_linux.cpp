@@ -171,23 +171,21 @@ std::mutex &migrated_cores_mu() {
 /// constant.
 /// @returns 0, or the errno of the first segment that failed.
 int lock_program() {
-    int err = 0;
-    dl_iterate_phdr(
-        [](dl_phdr_info *info, size_t, void *data) {
+    // The walk stops at the first value that is not 0, and returns it.
+    return dl_iterate_phdr(
+        [](dl_phdr_info *info, size_t, void *) {
             for (const auto &segment: std::span(info->dlpi_phdr, info->dlpi_phnum)) {
                 if (segment.p_type != PT_LOAD) continue;
-                const auto start = info->dlpi_addr + segment.p_vaddr;
                 // NOLINTNEXTLINE(performance-no-int-to-ptr): the loader gives integers
-                if (mlock(reinterpret_cast<const void *>(start), segment.p_memsz) == 0)
-                    continue;
-                *static_cast<int *>(data) = errno;
-                return 1;
+                const auto *start = reinterpret_cast<const void *>(
+                    info->dlpi_addr + segment.p_vaddr
+                );
+                if (mlock(start, segment.p_memsz) != 0) return errno;
             }
             return 0;
         },
-        &err
+        nullptr
     );
-    return err;
 }
 
 /// @brief loads and locks the whole stack of the calling thread.
@@ -203,17 +201,23 @@ int lock_stack() {
     return mlock(start, size) == 0 ? 0 : errno;
 }
 
-/// @brief locks each page of the process in RAM once a thread touches it, and loads
-/// the program and the stack of the calling thread at once.
+/// @brief locks each page of the process in RAM once a thread touches it.
 /// @returns 0, or the errno of the failure.
-int lock_memory() {
+int lock_on_touch() {
     // Without MCL_ONFAULT, the kernel fills every mapped page first, 8 MB for each
     // thread stack. The calling thread waits for that, and so does each thread that
     // maps memory or starts a thread.
     constexpr int ALL = MCL_CURRENT | MCL_FUTURE;
+    if (mlockall(ALL | MCL_ONFAULT) == 0) return 0;
     // Linux before 4.4 refuses MCL_ONFAULT with EINVAL.
-    if (mlockall(ALL | MCL_ONFAULT) != 0 && (errno != EINVAL || mlockall(ALL) != 0))
-        return errno;
+    return errno == EINVAL && mlockall(ALL) == 0 ? 0 : errno;
+}
+
+/// @brief locks each page of the process in RAM once a thread touches it, and loads
+/// the program and the stack of the calling thread at once.
+/// @returns 0, or the errno of the failure.
+int lock_memory() {
+    if (const int err = lock_on_touch(); err != 0) return err;
     if (const int err = lock_program(); err != 0) return err;
     return lock_stack();
 }

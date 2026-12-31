@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cerrno>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -15,12 +16,16 @@
 #include <thread>
 #include <vector>
 
+#include "absl/log/scoped_mock_log.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <pthread.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/testutil/syscall.h"
 #include "x/cpp/thread/rt/rt.h"
 
 namespace x::thread::rt {
@@ -66,6 +71,31 @@ ProgramMemory program_memory() {
     return memory;
 }
 
+/// @brief whether ASan replaces mlock and mlockall with calls that do nothing.
+#if defined(__SANITIZE_ADDRESS__)
+constexpr bool LOCK_REPLACED = true;
+#else
+constexpr bool LOCK_REPLACED = false;
+#endif
+
+/// @returns whether the process may lock 256 MB. Without CAP_IPC_LOCK, the limit on
+/// locked memory can let the lock of a small process through, and then refuse the stack
+/// and heap of a new thread.
+bool may_lock() {
+    constexpr size_t PROBE = size_t{256} * 1024 * 1024;
+    void *mem = mmap(
+        nullptr,
+        PROBE,
+        PROT_READ | PROT_WRITE,
+        MAP_PRIVATE | MAP_ANONYMOUS,
+        -1,
+        0
+    );
+    if (mem == MAP_FAILED) return false;
+    const defer::defer unmap([mem] { munmap(mem, PROBE); });
+    return mlock2(mem, PROBE, MLOCK_ONFAULT) == 0;
+}
+
 /// @brief runs fn on a thread that applied a config with lock_memory, then unlocks the
 /// memory of the process.
 template<typename Fn>
@@ -81,21 +111,8 @@ void with_locked_memory(const Fn &fn) {
 class LockMemoryTest : public testing::Test {
 protected:
     void SetUp() override {
-        // Without CAP_IPC_LOCK, the limit on locked memory can let the lock of a small
-        // process through, and then refuse the stack and heap of a new thread.
-        constexpr size_t PROBE = size_t{256} * 1024 * 1024;
-        void *mem = mmap(
-            nullptr,
-            PROBE,
-            PROT_READ | PROT_WRITE,
-            MAP_PRIVATE | MAP_ANONYMOUS,
-            -1,
-            0
-        );
-        ASSERT_NE(mem, MAP_FAILED);
-        const defer::defer unmap([mem] { munmap(mem, PROBE); });
-        if (mlock2(mem, PROBE, MLOCK_ONFAULT) != 0)
-            GTEST_SKIP() << "the process may not lock its memory";
+        if (LOCK_REPLACED) GTEST_SKIP() << "ASan locks no memory";
+        if (!may_lock()) GTEST_SKIP() << "the process may not lock its memory";
     }
 };
 
@@ -143,5 +160,36 @@ TEST_F(LockMemoryTest, LoadsTheProgram) {
         EXPECT_GT(memory.mapped, 0);
         EXPECT_EQ(memory.loaded, memory.mapped);
     });
+}
+
+/// @brief it should not warn when the system takes each lock. ASan takes them all, so
+/// there this spec needs no permission.
+TEST(LockMemoryWarningTest, StaysSilentWhenTheSystemTakesTheLock) {
+    if (!LOCK_REPLACED && !may_lock())
+        GTEST_SKIP() << "the process may not lock its memory";
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    EXPECT_CALL(log, Log(absl::LogSeverity::kWarning, testing::_, testing::_)).Times(0);
+    log.StartCapturingLogs();
+    with_locked_memory([] {});
+}
+
+/// @brief it should warn when the system refuses the lock. ASan sends no mlockall to
+/// the kernel. There, the refused sched_getaffinity fails the search for the stack.
+TEST(LockMemoryWarningTest, WarnsWhenTheSystemRefusesTheLock) {
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    EXPECT_CALL(
+        log,
+        Log(absl::LogSeverity::kWarning,
+            testing::_,
+            testing::HasSubstr("Failed to lock memory: Operation not permitted"))
+    );
+    log.StartCapturingLogs();
+    testutil::with_refused(
+        {
+            {.call = SYS_mlockall, .err = EPERM},
+            {.call = SYS_sched_getaffinity, .err = EPERM},
+        },
+        [] { apply_config({.lock_memory = true}); }
+    );
 }
 }
