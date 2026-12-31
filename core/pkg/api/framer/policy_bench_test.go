@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
@@ -52,7 +53,7 @@ func policyContext(
 	for i, object := range objects {
 		policies[i] = policy.Policy{
 			Role:    u.Role,
-			Name:    fmt.Sprintf("policy %d", i),
+			Name:    fmt.Sprintf("policy %d of %s", i, u.Name),
 			Objects: []resource.ID{object},
 			Actions: []access.Action{access.ActionCreate, access.ActionRetrieve},
 		}
@@ -71,7 +72,7 @@ func BenchmarkPolicyOpen(b *testing.B) {
 	api := openService(layer, db)
 	keys := createDataChannels(b.Context(), layer, db, 1000)
 	ids := svcframer.ResourceIDs(keys)
-	for _, objects := range [][]resource.ID{{{Type: resource.TypeChannel}}, ids} {
+	for _, objects := range [][]resource.ID{{{Type: resource.TypeFramer}}, ids} {
 		fCtx := policyContext(b.Context(), layer, db, objects)
 		for _, n := range []int{1, len(keys)} {
 			name := fmt.Sprintf("policies=%d/channels=%d", len(objects), n)
@@ -108,14 +109,19 @@ func benchOpen[RQ, RS freighter.Payload](
 	b.Helper()
 	b.ReportAllocs()
 	for b.Loop() {
-		client, server := freightertestutil.NewStreams[RQ, RS](ctx)
+		// A serve that returns early ends the stream, so Receive does not block.
+		streamCtx, cancel := context.WithCancel(ctx)
+		client, server := freightertestutil.NewStreams[RQ, RS](streamCtx)
 		done := make(chan error, 1)
-		go func() { done <- serve(ctx, server) }()
+		go func() {
+			defer cancel()
+			done <- serve(ctx, server)
+		}()
 		if err := client.Send(req); err != nil {
 			b.Fatal(err)
 		}
 		if _, err := client.Receive(); err != nil {
-			b.Fatal(err)
+			b.Fatal(errors.Join(err, <-done))
 		}
 		if err := client.CloseSend(); err != nil {
 			b.Fatal(err)
