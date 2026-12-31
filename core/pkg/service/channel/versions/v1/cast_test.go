@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
@@ -222,7 +223,7 @@ var _ = Describe("Casts", func() {
 			}
 			res := rewrite(ctx, v1.Source{Text: program(expr), Form: v1.FormProgram})
 			Expect(res.Text).To(Equal(program(expected)))
-			Expect(res.Casts).To(Equal(warnings))
+			Expect(res.Casts).To(Equal(append([]v1.Cast(nil), warnings...)))
 			again := rewrite(ctx, v1.Source{Text: res.Text, Form: v1.FormProgram})
 			Expect(again).To(Equal(v1.Result{Text: res.Text, Parsed: true}))
 		},
@@ -380,6 +381,20 @@ var _ = Describe("Casts", func() {
 		})
 		Expect(res.Casts).To(HaveLen(1))
 		Expect(res.Casts[0].Shared).To(BeTrue())
+	})
+
+	It("Should warn about each cast that shares with a written series", func(
+		ctx SpecContext,
+	) {
+		res := rewrite(ctx, v1.Source{
+			Form: v1.FormProgram,
+			Text: "func fill(s series i64, n i64) {\n    if n > 0 { fill(s, n - 1) }\n" +
+				"    s[0] = n\n}\nfunc f() {\n    a := [1]\n    b := [1]\n" +
+				"    t := series i64 ms(a)\n    u := series i64 s(a)\n" +
+				"    v := series i64 s(b)\n    fill(a, 2)\n}",
+		})
+		texts := lo.Map(res.Casts, func(c v1.Cast, _ int) string { return c.Text })
+		Expect(texts).To(Equal([]string{"series i64 ms(a)", "series i64 s(a)"}))
 	})
 
 	It("Should give one warning for a unit and a shared series", func(ctx SpecContext) {

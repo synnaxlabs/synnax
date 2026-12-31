@@ -44,8 +44,7 @@ func BenchmarkRewrite(b *testing.B) {
 }
 
 // BenchmarkCasts rewrites a calculation of lines statements, 100 of which cast a rate
-// to
-// a time span, or a series whose elements the text writes.
+// to a time span, or a series whose elements the text writes.
 func BenchmarkCasts(b *testing.B) {
 	ctx := context.Background()
 	for _, cast := range []struct{ kind, text string }{

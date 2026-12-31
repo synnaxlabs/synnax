@@ -212,13 +212,9 @@ func (s castSharing) callWrites(args parser.IArgumentListContext, index int) boo
 	}
 	// A function that calls itself adds no write of its own.
 	s.params[p] = false
-	id := fn.InputList().Input(index).IDENTIFIER()
-	if id == nil {
-		return false
-	}
 	var uses seriesUses
 	s.collect(fn, &uses)
-	names := uses.shared(id.GetText())
+	names := uses.shared(fn.InputList().Input(index).IDENTIFIER().GetText())
 	s.params[p] = slices.ContainsFunc(uses.writes, func(w elementWrite) bool {
 		return names.Contains(w.name)
 	})
