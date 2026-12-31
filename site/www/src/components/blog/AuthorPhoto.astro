@@ -8,28 +8,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { image } from "@synnaxlabs/site-common/image";
 import { Picture } from "astro:assets";
 
 interface Props {
-    /** The URL of the photo on the CDN. */
+    /** The URL of the photo. Only a photo on the CDN is resized. */
     src: string;
     alt: string;
 }
 
 const { src, alt } = Astro.props;
 // Three pixels per CSS pixel at the 50 px the photo shows at.
-const WIDTH = 150;
-const size = image.size(src);
-const height = Math.round((size.height * WIDTH) / size.width);
+const SIZE = 150;
 ---
 
 <Picture
     class="blog-author__photo"
     src={src}
     alt={alt}
-    width={WIDTH}
-    height={height}
+    width={SIZE}
+    height={SIZE}
+    fit="outside"
     formats={["avif"]}
     fallbackFormat="webp"
     loading="eager"
