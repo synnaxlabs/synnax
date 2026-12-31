@@ -29,6 +29,16 @@ describe("Log", () => {
       expect(log.name).toEqual("Log");
       expect(log.key).not.toEqual(uuid.ZERO);
       expect(log.channels).toEqual([]);
+      expect(log.timestampPrecision).toEqual(3);
+    });
+    test("keep an explicit timestamp precision of 0", async () => {
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
+      const { key } = await client.logs.create({
+        project: proj.key,
+        name: "Log",
+        timestampPrecision: 0,
+      });
+      expect((await client.logs.retrieve(key)).timestampPrecision).toEqual(0);
     });
   });
   describe("rename", () => {

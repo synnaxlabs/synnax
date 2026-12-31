@@ -724,7 +724,7 @@ var _ = Describe("Service", func() {
 						"entries.1.messages.0.bindings.0.channel: a field of a message "+
 							"that the ICD Pump does not have and field valve of message "+
 							"Command both use channel channel_%d. Give each its own "+
-							"channel",
+							"channel.",
 						level,
 					)),
 				))
@@ -764,7 +764,7 @@ var _ = Describe("Service", func() {
 				MatchError(fmt.Sprintf(
 					"entries.1.messages.0.bindings.0.channel: field level of message "+
 						"Reading and field valve of message Command both use channel "+
-						"channel_%d. Give each its own channel",
+						"channel_%d. Give each its own channel.",
 					level,
 				)),
 			))

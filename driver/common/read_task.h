@@ -28,6 +28,7 @@
 #include "driver/common/scaler.h"
 #include "driver/common/status.h"
 #include "driver/common/tare.h"
+#include "driver/common/units.h"
 #include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
@@ -73,11 +74,10 @@ struct BaseReadTaskConfig : ::synnax::task::ReadConfig {
             return;
         if (this->stream_rate <= x::telem::Rate(0))
             cfg.field_err("stream_rate", "must be greater than 0");
-        else if (this->sample_rate < this->stream_rate)
-            cfg.field_err(
-                "sample_rate",
-                "must be greater than or equal to stream rate"
-            );
+        else if (this->stream_rate > this->sample_rate)
+            // The Core refuses such a pair on a save, but a task that an older Core
+            // stored can still hold one.
+            this->validate_save(cfg);
         else if (
             this->sample_rate.hz() / this->stream_rate.hz() >
             static_cast<double>(MAX_SAMPLES_PER_READ)
@@ -309,7 +309,9 @@ class ReadTask final : public driver::task::Task {
         [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
             auto cfg = this->internal->writer_config();
             const auto inputs = this->internal->inputs();
-            name_data_types(cfg, channels_of(inputs));
+            const auto channels = channels_of(inputs);
+            name_data_types(cfg, channels);
+            name_units(cfg, channels);
             add_raw_channels(cfg, inputs);
             cfg.subject.source = control::task_source(this->p.state.task.key);
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();
