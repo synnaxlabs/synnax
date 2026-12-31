@@ -18,6 +18,7 @@ import {
   KEYBOARD,
   LICENSE,
   PROFILE,
+  REPLICATION,
   SECRETS,
   SERVICE,
   USERS,
@@ -28,6 +29,7 @@ import { CoreLink } from "@/feature/core-link";
 import { Disk } from "@/feature/disk";
 import { License } from "@/feature/license";
 import { Persist } from "@/feature/persist";
+import { Replication } from "@/feature/replication";
 import { Secret } from "@/feature/secret";
 import { Theme } from "@/feature/theme";
 import { User } from "@/feature/user";
@@ -131,6 +133,7 @@ export const GROUPS: Page.Group[] = [
       { ...ABOUT, Content: About },
       { ...SERVICE, Content: Core.Service },
       { ...DISK_SPACE, Content: Disk.Settings },
+      { ...REPLICATION, Content: Replication.Settings },
       ...(Session.Runtime.CORE_EMBEDDED ? [] : [{ ...USERS, Content: User.Members }]),
       { ...SECRETS, Content: Secrets },
       { ...CERTIFICATES, Content: Certificates },

@@ -96,12 +96,17 @@ interface ProblemsProps {
 }
 
 const Storage = ({ problems }: ProblemsProps): ReactElement | null => {
-  const faults = problems.filter(({ kind }) => kind === "storage");
+  const faults = problems.filter(({ kind }) => kind === "storage" || kind === "copies");
   if (faults.length === 0) return null;
   return (
     <Page.Card>
-      {faults.map(({ key, since, ...rest }) => (
-        <StateEntry key={key} {...rest} name="Storage" time={since} />
+      {faults.map(({ key, since, kind, ...rest }) => (
+        <StateEntry
+          key={key}
+          {...rest}
+          name={kind === "copies" ? "Copies" : "Storage"}
+          time={since}
+        />
       ))}
     </Page.Card>
   );

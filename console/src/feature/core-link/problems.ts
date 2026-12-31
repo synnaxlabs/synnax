@@ -24,10 +24,11 @@ export interface Problem extends Pick<
   variant: "error" | "warning";
   since: TimeStamp;
   /** What has the problem. */
-  kind: "storage" | "rack" | "task";
+  kind: "storage" | "copies" | "rack" | "task";
 }
 
 const kindOf = ({ key, owner }: status.Status): Problem["kind"] | null => {
+  if (key.startsWith("copies/")) return "copies";
   if (key.startsWith(STORAGE_FAULT)) return "storage";
   if (owner?.type === rack.TYPE_RESOURCE_ID.type) return "rack";
   if (owner?.type === task.TYPE_RESOURCE_ID.type) return "task";
@@ -38,7 +39,7 @@ const kindOf = ({ key, owner }: status.Status): Problem["kind"] | null => {
 const rackOf = (stat: status.Status): string =>
   task.statusZ().safeParse(stat).data?.details.rack?.toString() ?? "";
 
-const KINDS: Problem["kind"][] = ["storage", "rack", "task"];
+const KINDS: Problem["kind"][] = ["storage", "copies", "rack", "task"];
 
 /** Puts data that is not saved first, and a stopped Driver before the tasks on it. */
 const compare = (a: Problem, b: Problem): number => {

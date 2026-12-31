@@ -1,0 +1,113 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-replication__head {
+    min-height: 5rem;
+    padding: 1rem 1.5rem;
+}
+
+.console-replication__note {
+    padding: 0 3.5rem 2rem;
+}
+
+.console-replication__policy {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.5rem 1.5rem;
+    border-top: 1px solid var(--pluto-gray-l4);
+}
+
+.console-replication__open {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-columns: 2fr 1.2fr 2fr;
+    gap: 2rem;
+    min-width: 0;
+    text-align: left;
+}
+
+.console-replication__what {
+    display: flex;
+    align-items: baseline;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.console-replication {
+    --pluto-modal-body-inset: var(--pluto-modal-inset);
+
+    width: min(176rem, calc(100vw - 6rem));
+    height: min(112rem, calc(100vh - 8rem));
+}
+
+.console-replication__cards {
+    grid-template: minmax(0, 1fr) / 60rem minmax(0, 1fr);
+}
+
+.console-replication--sentence .console-replication__cards {
+    grid-template: max-content minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.console-replication__side {
+    overflow-y: auto;
+}
+
+.console-replication__form {
+    gap: 3rem;
+    padding: 2.5rem;
+}
+
+.console-replication__sentence {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem 1.25rem;
+    padding: 3rem 2.5rem;
+}
+
+.console-replication__form .console-replication__words {
+    width: 100%;
+}
+
+.console-replication__cores {
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.console-replication__core {
+    gap: 2rem;
+    padding: 2rem 2.5rem;
+    border-bottom: 1px solid var(--pluto-gray-l4);
+
+    &:last-child {
+        border-bottom: none;
+    }
+}
+
+.console-replication__core-name {
+    flex: 0 0 14rem;
+}
+
+.console-replication__right {
+    align-items: flex-start;
+    padding-top: 0.5rem;
+}
+
+.console-replication__foot {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 1rem 2rem;
+}
+
+.console-replication-destination {
+    width: 70rem;
+}
