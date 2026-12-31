@@ -364,6 +364,11 @@ export interface HTTPClientConfig {
    */
   sizeLimit?: (target: string) => number;
   /**
+   * Resolves once sizeLimit knows its limits. The client waits for it before it refuses
+   * a body over the limit, and a rejection fails the request. Defaults to no wait.
+   */
+  sizeLimitReady?: () => Promise<void>;
+  /**
    * The largest response body in bytes that the client reads into memory, after
    * decompression. A larger one fails the request. Defaults to
    * {@link RESPONSE_SIZE_LIMIT}. A download has no limit, and neither does a response
@@ -382,6 +387,7 @@ export class HTTPClient
   private readonly timeout: TimeSpan | null;
   private readonly connector: Connector;
   private readonly sizeLimit: (target: string) => number;
+  private readonly sizeLimitReady?: () => Promise<void>;
   private readonly responseSizeLimit: number;
 
   constructor({
@@ -391,6 +397,7 @@ export class HTTPClient
     timeout = DEFAULT_TIMEOUT,
     connector = defaultConnector(),
     sizeLimit = () => REQUEST_SIZE_LIMIT,
+    sizeLimitReady,
     responseSizeLimit = RESPONSE_SIZE_LIMIT,
   }: HTTPClientConfig) {
     super();
@@ -400,6 +407,7 @@ export class HTTPClient
     this.timeout = limitOf(timeout);
     this.connector = connector;
     this.sizeLimit = sizeLimit;
+    this.sizeLimitReady = sizeLimitReady;
     this.responseSizeLimit = responseSizeLimit;
 
     return new Proxy(this, {
@@ -463,7 +471,7 @@ export class HTTPClient
               headers: { ...this.defaultHeaders, ...ctx.params },
               signal,
             },
-            this.sizeLimit(target),
+            target,
           );
           data = await httpRes.arrayBuffer();
         } catch (e) {
@@ -526,7 +534,7 @@ export class HTTPClient
           url,
           appendQueryParams(ctx.target, options),
           init,
-          this.sizeLimit(target),
+          target,
         );
         const data = await httpRes.arrayBuffer();
         if (httpRes.ok) {
@@ -554,15 +562,20 @@ export class HTTPClient
       this.context(url),
       async (ctx: Context): Promise<Context> => {
         const outCtx: Context = { ...ctx, params: {} };
-        const httpRes = await this.fetch(url, appendQueryParams(ctx.target, options), {
-          method: "POST",
-          body: this.encoder.encode(req, reqSchema),
-          headers: {
-            ...this.defaultHeaders,
-            [ACCEPT_HEADER_KEY]: contentType(options.encoding),
-            ...ctx.params,
+        const httpRes = await this.fetch(
+          url,
+          appendQueryParams(ctx.target, options),
+          {
+            method: "POST",
+            body: this.encoder.encode(req, reqSchema),
+            headers: {
+              ...this.defaultHeaders,
+              [ACCEPT_HEADER_KEY]: contentType(options.encoding),
+              ...ctx.params,
+            },
           },
-        });
+          target,
+        );
         if (httpRes.ok) {
           if (httpRes.body == null)
             throw new Error(
@@ -593,7 +606,7 @@ export class HTTPClient
     url: url.URL,
     target: string,
     request: FetchInit,
-    limit: number = REQUEST_SIZE_LIMIT,
+    route: string,
   ): Promise<FetchResponse> {
     const cast = async (e: unknown, answered: boolean): Promise<Error> => {
       const err = errors.fromUnknown(e);
@@ -622,7 +635,9 @@ export class HTTPClient
         throw await cast(e, false);
       }
     };
-    refuseOversize(sizeOf(request.body), url, limit);
+    const size = sizeOf(request.body);
+    if (size != null && size > this.sizeLimit(route)) await this.sizeLimitReady?.();
+    refuseOversize(size, url, this.sizeLimit(route));
     const res = await send(!isStream(request.body));
     const { responseSizeLimit } = this;
     const checkResponse = (size: number): Error | null =>

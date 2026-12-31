@@ -43,6 +43,8 @@ export interface TransportConfig {
    * Freighter's `REQUEST_SIZE_LIMIT` for each one.
    */
   sizeLimit?: (target: string) => number;
+  /** Resolves once sizeLimit knows the limits of the Core. Defaults to no wait. */
+  sizeLimitReady?: () => Promise<void>;
   /**
    * Opens the connections. Defaults to the global fetch and WebSocket. In Node,
    * defaults to a connector that trusts the operating system certificate store and
@@ -76,6 +78,7 @@ export class Transport {
     onRetry,
     replayable,
     sizeLimit,
+    sizeLimitReady,
     connector = defaultConnector(),
     streamOpenTimeout,
     streamKeepAlive,
@@ -94,6 +97,7 @@ export class Transport {
       secure,
       connector,
       sizeLimit,
+      sizeLimitReady,
     });
     this.unary = unaryWithBreaker(http, retry, onRetry, replayable);
     this.unaryNoRetry = http;

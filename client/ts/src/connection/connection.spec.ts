@@ -2260,6 +2260,25 @@ describe("replays", () => {
     await client.close();
   });
 
+  it("should wait for the first check before the size limits are ready", async () => {
+    const client = createClient(listingUnary());
+    await client.sizeLimitReady();
+    expect(client.sizeLimit("/table/dispatch")).toBe(32 * 1024 * 1024);
+    await client.close();
+    // A closed client keeps the limits that it has.
+    await client.sizeLimitReady();
+  });
+
+  it("should reject the wait for the size limits when the connection fails", async () => {
+    const unary = {
+      send: vi.fn().mockRejectedValue(new InvalidCredentialsError("bad password")),
+      use: vi.fn(),
+    };
+    const client = createClient(unary);
+    await expect(client.sizeLimitReady()).rejects.toThrow("bad password");
+    await client.close();
+  });
+
   it("should parse the routes from a check response", async () => {
     const client = createClient(listingUnary());
     await client.connect();

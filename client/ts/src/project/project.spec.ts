@@ -181,8 +181,6 @@ describe("Project", () => {
   });
   describe("import", () => {
     test("should report both byte counts for an oversized bundle", async () => {
-      // The connection check brings the limits of the Core.
-      await client.connect();
       const file = new Blob([new Uint8Array((32 << 20) + 1)]);
       const result = client.projects.import(file, { filename: "Project.zip" });
       await expect(result).rejects.toBeInstanceOf(TooLargeError);

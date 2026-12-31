@@ -49,6 +49,7 @@ import {
   InvalidCredentialsError,
   NoTLS,
   Synnax,
+  TooLargeError,
   Unreachable,
   UnsupportedRuntimeError,
   UntrustedCertificate,
@@ -1022,7 +1023,6 @@ describe("large requests", () => {
 
   it("should export, import, delete and restore a large document", async () => {
     const client = createTestClient();
-    await client.connect();
     const { key: projectKey } = await client.projects.create({
       name: `Large ${id.create()}`,
     });
@@ -1065,9 +1065,19 @@ describe("large requests", () => {
     }
   });
 
+  it("should send a large file before the first connection check answers", async () => {
+    const client = createTestClient();
+    // The file is no document, so only the Core can refuse it for that reason.
+    const result = client.imex.import(new Blob([" ".repeat(5 << 20)]), {
+      encoding: "JSON",
+      filename: "Large.json",
+    });
+    await expect(result).rejects.toBeInstanceOf(Error);
+    await expect(result).rejects.not.toBeInstanceOf(TooLargeError);
+  });
+
   it("should import a large project", async () => {
     const client = createTestClient();
-    await client.connect();
     const { key: projectKey } = await client.projects.create({
       name: `Large ${id.create()}`,
     });

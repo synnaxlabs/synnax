@@ -498,8 +498,6 @@ describe("impact", () => {
       new TextEncoder().encode(logText(keys, " ".repeat(size - logText(keys).length)));
 
     it("should plan a file of the most bytes that an import takes", async () => {
-      // The connection check brings the limits of the Core.
-      await client.connect();
       const kept = await createChannel();
       const proj = await client.projects.create({ name: id.create() });
       const file = sized(IMPORT_SIZE_LIMIT, kept.key);
@@ -516,7 +514,6 @@ describe("impact", () => {
     });
 
     it("should refuse a file one byte larger than an import takes, before it sends it", async () => {
-      await client.connect();
       const file = sized(IMPORT_SIZE_LIMIT + 1);
       const change = impact.importFile(file, { filename: "Pressures.json" });
       for (const send of [

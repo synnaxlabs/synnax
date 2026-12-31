@@ -60,8 +60,6 @@ describe("Imex", () => {
       expect(resourceID.key).not.toHaveLength(0);
     });
     it("should name both byte counts when a file exceeds the upload limit", async () => {
-      // The connection check brings the limits of the Core.
-      await client.connect();
       const file = new Blob([new Uint8Array((32 << 20) + 1)]);
       const result = client.imex.import(file, {
         encoding: "JSON",

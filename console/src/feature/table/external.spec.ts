@@ -44,8 +44,6 @@ describe("Table.TABS restore", () => {
   it("should restore a deleted table of more than 4 MiB", async () => {
     const { restore } = Table.TABS[table.TYPE_RESOURCE_ID.type];
     assert(restore != null);
-    // The connection check brings the limits of the Core.
-    await client.connect();
     const { key: project } = await client.projects.create({
       name: uniqueName("project"),
     });

@@ -293,6 +293,46 @@ describe("http", () => {
         expect(() => c.checkSize("/large", larger, messageZ)).toThrow(RequestTooLarge);
       });
 
+      test("waits for the limits before it refuses a body", async () => {
+        let limit = 50;
+        const sizeLimitReady = vi.fn(async () => {
+          limit = 100;
+        });
+        const c = new HTTPClient({
+          endpoint: ENDPOINT,
+          codec: new binary.JSONCodec(),
+          sizeLimit: () => limit,
+          sizeLimitReady,
+        });
+        const upload = async (size: number) =>
+          await c.upload(
+            "/echo",
+            encodeJSON({ id: 1, message: padded(size) }),
+            { encoding: "JSON" },
+            messageZ,
+          );
+        await upload(50);
+        expect(sizeLimitReady).not.toHaveBeenCalled();
+        await upload(100);
+        expect(sizeLimitReady).toHaveBeenCalledTimes(1);
+        await expect(upload(101)).rejects.toMatchObject({ size: 101, limit: 100 });
+      });
+
+      test("fails with the reason that the limits did not arrive", async () => {
+        const c = new HTTPClient({
+          endpoint: ENDPOINT,
+          codec: new binary.JSONCodec(),
+          sizeLimit: () => 50,
+          sizeLimitReady: async () => {
+            throw new Error("no answer");
+          },
+        });
+        const req = { id: 1, message: padded(100) };
+        await expect(c.send("/echo", req, messageZ, messageZ)).rejects.toThrow(
+          "no answer",
+        );
+      });
+
       test("checks through the breaker", () => {
         const { c } = counting();
         const unary = unaryWithBreaker(c, { maxRetries: 0 });
