@@ -108,7 +108,8 @@ export const Out = ({
     const hostEl = host.current;
     if (hostEl == null) return;
     const controller = new AbortController();
-    for (const [reactName, { name, capture }] of record.entries(DELEGATED_EVENTS)) {
+    for (const [reactName, event] of record.entries(DELEGATED_EVENTS)) {
+      const { name, capture } = event;
       const listener = (ev: Event): void =>
         (handlers.current[reactName] as ((e: Event) => void) | undefined)?.(ev);
       hostEl.addEventListener(name, listener, { capture, signal: controller.signal });
