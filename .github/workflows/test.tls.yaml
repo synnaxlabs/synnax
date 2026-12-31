@@ -344,9 +344,10 @@ jobs:
       - name: Install the python.org Python
         if: runner.os == 'macOS'
         run: |
-          versions=$(curl -fsS --retry 5 https://www.python.org/ftp/python/ |
-            grep -oE 'href="3\.14\.[0-9]+/"' | grep -oE '3\.14\.[0-9]+' |
-            sort -t . -k 3 -n -r)
+          curl -fsS --retry 5 --retry-all-errors -o "$RUNNER_TEMP/python.html" \
+            https://www.python.org/ftp/python/
+          versions=$(grep -oE 'href="3\.14\.[0-9]+/"' "$RUNNER_TEMP/python.html" |
+            grep -oE '3\.14\.[0-9]+' | sort -t . -k 3 -n -r)
           for v in $versions; do
             if curl --fail --silent --location --retry 5 \
               --output "$RUNNER_TEMP/python.pkg" \
