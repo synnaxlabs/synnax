@@ -1,0 +1,240 @@
+---
+title: "Link a Core"
+description:
+  "Link two Cores from the Console, choose what each one can do on the other, read the
+  state of a link, and fix one that does not connect."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Client } from "@/components/client";
+import { mdxOverrides } from "@/components/mdxOverrides";
+import { Problem } from "@/components/problem";
+export const components = mdxOverrides;
+
+Link a Core to use it from your own Core. You link the two once, and the link then opens
+by itself each time both are on.
+
+<Divider.Divider x />
+
+## Before you link
+
+- **Your role** -> you must be an Owner of this Core. To log in to the other Core with a
+  password, you must be an Owner there too. Without that role, ask an Owner of the other
+  Core for an API key.
+- **The release** -> both Cores need the same minor release: the first two numbers of
+  their versions are equal.
+- **The network** -> one Core must reach the port of the other one. Only one direction
+  is needed, so link from the Core that is behind a firewall. The line needs 2 Mbit/s,
+  or 3 Mbit/s when both Cores can open each other.
+- **TLS** -> use TLS on both Cores. Plain text sends the login of the link and all data
+  readable over the network. See [Set up TLS](/reference/enterprise/tls).
+
+A link closes when it gets nothing from the other Core for 1 second, and opens again. On
+a line with a long delay, such as a satellite line, it can close often.
+
+<Divider.Divider x />
+
+## Link from the Console
+
+1. Open **Settings** and select **About**.
+2. Under **Cores**, click **Link a Core**.
+3. Enter the **Host** and **Port** of the other Core. Without a port, the link
+   uses 9090.
+4. Under **Transport**, choose **TLS** or **Plain text**. For a Core with a self-signed
+   certificate, set **Server trust** to a certificate authority and select its
+   certificate.
+5. Under **Log in with**, choose how to log in:
+   - **This login** -> the login that this Console already has for the other Core. It
+     shows only when there is one.
+   - **Password** -> your username and password on the other Core. The link does not
+     keep them.
+   - **API key** -> a [key of a user](/reference/enterprise/users#create-an-api-key) on
+     the other Core.
+6. Click **Link**.
+
+The dialog closes once the two Cores are connected, and the other Core shows
+**Connected** in the list. When they do not connect, the dialog says why and removes
+what it made.
+
+The link takes the name of the other Core, or its host when you log in with an API key.
+To give it another name, type it at the top of the dialog. This Core needs a name too,
+and the dialog asks for one when it is missing.
+
+<Divider.Divider x />
+
+## What each Core can do on the other
+
+With **This login** or **Password**, the dialog makes a user for this Core on the other
+one, with the role Engineer. This Core keeps an API key of that user, so a new password
+of yours does not end the link.
+
+**Remote viewing** also lets the other Core open this one, as a user with the role
+Viewer. Turn it off if people there must not see this Core.
+
+With **API key**, this Core can do what the user of the key can, and the other Core
+cannot open this one. Use a key of its own for each link.
+
+A person never gets more through a link than the role on their own Core allows. A Viewer
+here only views there. To change what a link allows, change the role of its user in
+**Settings** > **Users** on the other Core.
+
+<Divider.Divider x />
+
+## Read the state of a link
+
+The list shows the state and the version of each linked Core. Hover over a state to see
+the reason and what to do.
+
+| State           | Meaning                                                             |
+| --------------- | ------------------------------------------------------------------- |
+| Connected       | You can use the other Core.                                         |
+| Connecting      | This Core tries to open the link for the first time.                |
+| Not connected   | The other Core does not answer, or it refuses the link.             |
+| Shut down       | The other Core said that it stops, such as for a restart.           |
+| Needs an update | The two Cores have different minor releases. Only an update passes. |
+
+<Divider.Divider x />
+
+## Change or remove a link
+
+Right-click the Core in the list:
+
+- **Rename** -> changes only the name of the link here.
+- **Edit connection** -> the other Core has a new address. The Core that opens the link
+  has this item. If the link does not connect there, it gets its old address back.
+- **Replace API key** -> the old key expired or was deleted.
+- **Delete** -> ends the link. The dialog lists what else it deletes on this Core. The
+  user that the link had on the other Core stays, so delete it there too.
+
+<Divider.Divider x />
+
+## Use a linked Core in code
+
+A script connects to one Core and opens the others through it, so it needs one address
+and one login. `open` takes the name of a link and gives you a client of the other Core:
+
+<Client.Tabs unavailable={{ console: "The Console opens linked Cores by itself." }}>
+
+<Fragment slot="python">
+
+```python
+import synnax as sy
+
+client = sy.Synnax()
+
+with client.links.open("Test cell 2") as cell:
+    test = cell.ranges.retrieve(name="Pressure test 12")
+```
+
+</Fragment>
+
+<Fragment slot="typescript">
+
+```typescript
+import { Synnax } from "@synnaxlabs/client";
+
+const client = new Synnax();
+
+const cell = await client.links.open("Test cell 2");
+const test = await cell.ranges.retrieve("Pressure test 12");
+await cell.close();
+```
+
+</Fragment>
+
+</Client.Tabs>
+
+When the link is down, a call raises `LinkDown` in Python and `LinkDownError` in
+TypeScript. The other Core did not get that call, so you can send it again.
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message="This Core cannot reach <name> at <address>. Check the address, and that <name> is on.">
+<Problem.Cause>
+
+The other Core is off, the address is wrong, or a firewall blocks the port.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Open the address in a browser on the computer of this Core. If only the other direction
+works, link from the other Core.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="This Core does not trust the certificate of <name>. Add the CA certificate of <name> to this link.">
+<Problem.Cause>
+
+The other Core has a certificate that it made itself, or one from a private certificate
+authority.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Right-click the Core, select **Edit connection**, and select the CA certificate of the
+other Core.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="The certificate of <name> is for another address. Give this link an address in the certificate, or <name> a certificate for this address.">
+<Problem.Cause>
+
+The link uses an address that the certificate does not list, such as an IP address
+instead of a hostname.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Right-click the Core, select **Edit connection**, and enter an address that the
+certificate lists.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="<name> refused the API key of this link. Give the link a new API key.">
+<Problem.Cause>
+
+The key expired, or someone deleted the key or its user on the other Core.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create a key for the same user on the other Core. Then right-click the Core here and
+select **Replace API key**.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="You may not make users on <name>. Ask an Owner of <name> to link the Cores, or use an API key.">
+<Problem.Cause>
+
+Your login on the other Core has a role other than Owner.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Ask an Owner of the other Core for an API key, and link with **API key**.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message="<name> runs <version> and this Core runs <version>. Between two minor releases, a link passes only an update.">
+<Problem.Cause>
+
+One of the two Cores was updated to a new minor release.
+
+</Problem.Cause>
+<Problem.Fix>
+
+[Upgrade](/reference/enterprise/upgrade) the Core that has the older release.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
