@@ -391,7 +391,7 @@ var _ = Describe("Restrict", func() {
 				})).To(Succeed())
 				Expect(setUnit(token, "psi")).To(Succeed())
 				const refused = "Remove the channel from each task that sends it out, " +
-					"since the task would send the numbers of the new unit: "
+					"since the task cannot use the new unit: "
 				Expect(setUnit(token, "bar")).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(

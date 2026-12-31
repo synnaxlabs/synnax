@@ -54,14 +54,14 @@ var _ = Describe("UnitTasksError", func() {
 		Entry("Should tell a person to take the channel out of output tasks",
 			service.UnitTasksError{Outputs: []resource.ID{b}},
 			"Remove the channel from each task that sends it out, since the task "+
-				"would send the numbers of the new unit: Valve Write."),
+				"cannot use the new unit: Valve Write."),
 		Entry("Should tell both",
 			service.UnitTasksError{
 				Running: []resource.ID{a}, Outputs: []resource.ID{b},
 			},
 			"Stop each running task that writes the channel, change the unit, and "+
 				"start it again: PT Read. Remove the channel from each task that sends "+
-				"it out, since the task would send the numbers of the new unit: "+
+				"it out, since the task cannot use the new unit: "+
 				"Valve Write."),
 	)
 

@@ -119,7 +119,7 @@ func (e UnitTasksError) Describe(name func(resource.ID) string) string {
 	}
 	if len(e.Outputs) > 0 {
 		parts = append(parts, "Remove the channel from each task that sends it out, "+
-			"since the task would send the numbers of the new unit: "+
+			"since the task cannot use the new unit: "+
 			list(e.Outputs)+".")
 	}
 	return strings.Join(parts, " ")
