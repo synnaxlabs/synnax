@@ -138,8 +138,7 @@ arrive after the call. Both match Python.
   the condition held. Any other error of the condition rejects.
 - **The result must be a boolean**: The promise of an async condition is truthy, and
   would pass at once. It does not compile, and the controller refuses it at run time.
-- **Only the newest sample of a frame counts**, as in Python. A dip between two samples
-  of one frame is not seen.
+- **Only the newest sample of a frame counts**, as in Python: a dip inside it is missed.
 
 ### 3.3 Commands
 
@@ -196,8 +195,8 @@ accepted. While a record stands, a pending wait rejects, and so does each new wa
 `sleep`, and `updates`, so a loss between two calls is not missed.
 
 - **What clears a record**: An accepted `set` of the channel that started after the
-  loss. Control that comes back is not enough, because the other writer can have moved
-  the valve.
+  loss. Getting control back does not, because the other writer can have moved the
+  valve.
 - **Handoff**: A `setAuthority` call that lowers the authority of a channel gives it up
   on purpose, so its loss does not count until the next `set`. Raising it is no handoff.
 - **The abort pattern needs no setting**: The sequence of `examples/control/abort` waits
@@ -222,9 +221,8 @@ Releasing control does not move hardware. The last command stays until a new one
   managers send. Each example therefore connects both signals. The client installs no
   listener itself, because that would change how its host process ends.
 - **A computer that vanishes can keep control**: The Core sets no read deadline on an
-  open stream (`freighter/go/http/stream.go`). With no close from the network, it learns
-  of the loss only when a send to that computer fails. Until then a writer needs a
-  higher authority to take the channels, so a sequence at 255 blocks them.
+  open stream (`freighter/go/http/stream.go`), so it learns of the loss only when a send
+  to that computer fails. Until then a sequence at 255 blocks every other writer.
 - **A refused cleanup hides the first error**: An error in `finally` replaces the one
   that led there, and after lost control the final `set` is refused too. The `catch` in
   §3.0 logs the first error.
@@ -243,9 +241,9 @@ of the stream, 15 s by default (`streamKeepAlive` of the client).
 
 The sequence can acquire again, and decide with fresh values. After a stall, the Core
 can still hold the channels for its old writer (§4.2), and an equal authority does not
-take them (`writer/controller/controller.go`). The first `set` then rejects. The script
-tries again until the Core frees the channels, or acquires with a higher authority. At
-255 it can only wait.
+take them (`writer/controller/controller.go`), so the first `set` rejects. The script
+tries again until the Core frees them, or acquires with a higher authority, if one is
+left.
 
 ## 5 Prototype
 
@@ -266,8 +264,7 @@ the channels of a dead process. The first follows from `writer/session.go` in th
 
 - **Return `false` on a time limit, as Python does**: A result that nobody reads moves
   hardware. Playwright rejects with a `TimeoutError`, as a TypeScript user expects.
-- **Do not wait for the Core in `set`**: Faster by one round trip, and it hides a
-  refused command. §5 gives the cost.
+- **Do not wait for the Core in `set`**: Saves one round trip, but hides a refusal.
 - **Only watch `sy_control`, with no commit in `set`**: The transfer can arrive after
   the command, so a refused command can look accepted.
 - **A condition as data**, such as `{ press_pt: { gt: 300 } }`: It can be added later.
