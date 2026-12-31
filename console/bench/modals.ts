@@ -43,7 +43,7 @@ export const modals: Scenario = {
       await modal.getByRole("button", { name: mode, exact: true }).last().click();
     return [
       {
-        name: "open",
+        name: "open from palette",
         steps: 1,
         reset: () => find("Connect HTTP server"),
         act: () => submit("Base path"),
