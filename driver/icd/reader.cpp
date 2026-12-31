@@ -610,8 +610,7 @@ std::string Reader::unseen() const {
         for (const auto &s: m.skips)
             if (s.missed && !s.valid) names.push_back(m.fields[s.binding]);
     if (names.empty()) return "";
-    return "No valid value yet for " + x::strings::join(names, ", ") +
-           ", so the task skips " + (names.size() == 1 ? "it" : "them");
+    return "Waiting for the first valid value of " + x::strings::join(names, ", ");
 }
 
 void Reader::reset() {

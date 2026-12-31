@@ -1117,9 +1117,9 @@ TEST(Reader, NamesSkippedFieldsWithNoValidValueYet) {
     ASSERT_EQ(r.unseen(), "");
     x::telem::Frame fr(8);
     ASSERT_NIL_P(r.read(bytes("{}"), RECEIVED, fr, 4));
-    ASSERT_EQ(r.unseen(), "No valid value yet for /v, /w, so the task skips them");
+    ASSERT_EQ(r.unseen(), "Waiting for the first valid value of /v, /w");
     ASSERT_NIL_P(r.read(bytes(R"({"v": 1})"), RECEIVED, fr, 4));
-    ASSERT_EQ(r.unseen(), "No valid value yet for /w, so the task skips it");
+    ASSERT_EQ(r.unseen(), "Waiting for the first valid value of /w");
     ASSERT_NIL_P(r.read(bytes(R"({"w": 1})"), RECEIVED, fr, 4));
     ASSERT_NIL_P(r.read(bytes("{}"), RECEIVED, fr, 4));
     ASSERT_EQ(r.unseen(), "");

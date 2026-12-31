@@ -161,7 +161,7 @@ TEST_F(UDPTasks, NotesSkippedFieldWithNoValidValueYet) {
     this->peer.send("T,off\n", this->port);
     ASSERT_EVENTUALLY_EQ(
         this->ctx->last_status().description,
-        "No valid value yet for v, so the task skips it"
+        "Waiting for the first valid value of v"
     );
     ASSERT_EQ(this->ctx->last_status().variant, synnax::status::VARIANT_SUCCESS);
 }

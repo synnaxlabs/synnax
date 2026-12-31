@@ -1969,7 +1969,7 @@ TEST(HTTPReadTask, SkipsInvalidValueWithNoWarning) {
             EXPECT_TRUE(p.result.warning.empty()) << p.result.warning.description;
             EXPECT_EQ(
                 p.result.note,
-                "No valid value yet for /p2, so the task skips it (/api/pressures)"
+                "Waiting for the first valid value of /p2 (/api/pressures)"
             );
             ASSERT_EQ(p.frame.size(), 1);
             EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[1].key, 0), 1.5);
