@@ -1,0 +1,50 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Temporary, on a branch that never merges.
+name: SY-7436 spec check
+on:
+  push:
+    branches: [sy-7436-spec-check]
+permissions:
+  contents: read
+jobs:
+  specs:
+    runs-on: ubuntu-build-bot
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - name: Specs
+        run: |
+          d=core/pkg/distribution/framer/writer
+          cp "$d/branch.go" "$RUNNER_TEMP/new.txt"
+          cp .github/before.txt .github/nodefer.txt "$RUNNER_TEMP/"
+          for v in before nodefer new; do
+            cp "$RUNNER_TEMP/$v.txt" "$d/branch.go"
+            (cd core && go test -c -o "$RUNNER_TEMP/$v.test" "./pkg/distribution/framer/writer")
+          done
+          (cd core && go vet ./pkg/distribution/framer/writer)
+          cd "$d"
+          focus="Commit that waits for its sync"
+          for v in before nodefer new; do
+            echo "RES ## $v"
+            "$RUNNER_TEMP/$v.test" -test.count=1 -ginkgo.no-color -ginkgo.focus "$focus" 2>&1 |
+              grep -E "Passed|\[FAIL\]|panic:" | sort -u | sed 's/^/RES /' || true
+          done
+          for _ in $(seq 30); do
+            "$RUNNER_TEMP/new.test" -test.count=1 -ginkgo.no-color -ginkgo.focus "$focus" 2>&1 | grep Passed
+          done | sort | uniq -c | sed 's/^/RES /'
+          "$RUNNER_TEMP/new.test" -test.count=1 -ginkgo.no-color > "$RUNNER_TEMP/out.txt" 2>&1 || true
+          grep -E "Passed|\[FAIL\]|panic:" "$RUNNER_TEMP/out.txt" | sort -u | sed 's/^/RES /'
