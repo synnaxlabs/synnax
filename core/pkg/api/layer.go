@@ -1826,7 +1826,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 			auth.MirrorTables(),
 		),
 		Compound:  calculation.CompoundTables(),
-		Shipped:   text.ShippedRecords(),
 		Vouched:   secret.Vouched(cfg.Service.Certificate),
 		Redirects: redirects,
 		Holders:   cfg.Service.TaskHolders,
@@ -1892,6 +1891,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:   cfg.Distribution.DB,
 		RBAC: cfg.Service.RBAC,
 		User: cfg.Service.User,
+		Auth: cfg.Service.Auth,
 	}); err != nil {
 		return nil, err
 	}
@@ -1921,7 +1921,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
-		Shipped:         text.ShippedRecords(),
 		Errors:          cfg.Errors,
 		User:            cfg.Service.User,
 		APIKey:          cfg.Service.APIKey,

@@ -1011,8 +1011,10 @@ describe("ICD editor", () => {
     it("should refuse a mask that is not a hex number", async () => {
       await renderCAN();
       const text = "0xZZ";
+      const { left } = (await screen.findByLabelText(/^Mask/)).getBoundingClientRect();
       const mask = await typeText(/^Mask/, text);
       await expectRefused(mask, text, "Mask must be a hex number, such as 0x7F0");
+      expect(mask.getBoundingClientRect().left).toBe(left);
     });
   });
 

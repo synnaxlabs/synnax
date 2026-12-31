@@ -52,7 +52,9 @@ import {
   CaptureStatuses,
   createTestClientWithGrants,
   fakePickedFile,
+  getBySelector,
   interceptFilePicker,
+  setViewport,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -72,6 +74,8 @@ const useConfigureWithActionsModal = Modals.create<Device.ConfigureModalParams>(
     />
   ),
 );
+
+const useConnectStepModal = Modals.create(() => <Device.ConnectFrame />);
 
 const IDENTIFIER_FORMAT_ERROR =
   "Identifier must start with a letter and contain only letters, numbers, and underscores";
@@ -1456,6 +1460,19 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     });
   });
 
+  it.each([
+    { width: 1110, columns: "stacked" },
+    { width: 1280, columns: "side by side" },
+  ])("should fit its columns $columns at $width px", async ({ width, columns }) => {
+    await setViewport(width, 800);
+    await setup();
+    const [first, second] = screen
+      .getByRole("dialog")
+      .querySelectorAll<HTMLElement>(".lyra-form-sections");
+    expect(second.offsetTop > first.offsetTop).toBe(columns === "stacked");
+    expect(second.scrollWidth).toBe(second.clientWidth);
+  });
+
   describe("actions", () => {
     it("should create a read task for a new slave only after it saves", async () => {
       const identifier = createIdentifier();
@@ -1484,6 +1501,22 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       expect(onCreateReadTask).not.toHaveBeenCalled();
       expect((await retrieve(slave.key)).identifier).not.toEqual("");
     });
+
+    it.each([1280, 700])(
+      "should fit in the width of the other steps of the connect flow at %i px",
+      async (width) => {
+        await setViewport(width, 800);
+        const get = (selector: string): HTMLElement =>
+          getBySelector(screen.getByRole("dialog"), selector);
+        const { unmount } = await renderModalOpener(useConnectStepModal, []);
+        const { offsetWidth } = get(".lyra-dialog__dialog");
+        unmount();
+        await setup({ useOpen: useConfigureWithActionsModal });
+        expect(get(".lyra-dialog__dialog").offsetWidth).toBe(offsetWidth);
+        const { scrollWidth, clientWidth } = get(".lyra-modal__body");
+        expect(scrollWidth).toBe(clientWidth);
+      },
+    );
 
     it("should not offer a read task for a configured slave", async () => {
       await setup({ useOpen: useConfigureWithActionsModal });

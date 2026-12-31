@@ -155,7 +155,7 @@ const findLine = async (title: string, name: string): Promise<HTMLElement> =>
   );
 
 const draftInput = async (): Promise<HTMLInputElement> =>
-  await screen.findByPlaceholderText<HTMLInputElement>("Range name");
+  await screen.findByLabelText<HTMLInputElement>("Range name");
 
 const typeDraft = async (name: string): Promise<void> => {
   const input = await draftInput();
@@ -432,9 +432,7 @@ describe("range/Toolbar", () => {
       const input = await draftInput();
       fireEvent.change(input, { target: { value: name } });
       fireEvent.keyDown(input, { key: "Escape" });
-      await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Range name")).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Range name")).toBeNull());
       expect(await reader.ranges.retrieve([name])).toEqual([]);
     });
 
@@ -569,9 +567,7 @@ describe("range/Toolbar", () => {
         await within(line).findByRole("button", { name: "Stop and start next" }),
       );
       fireEvent.keyDown(await draftInput(), { key: "Escape" });
-      await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Range name")).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Range name")).toBeNull());
       expect(isRunning(await readRange(run.name))).toBe(true);
     });
 
@@ -582,10 +578,9 @@ describe("range/Toolbar", () => {
       );
       await draftInput();
       fireEvent.click(within(line).getByRole("button", { name: "Stop" }));
-      await waitFor(
-        () => expect(screen.queryByPlaceholderText("Range name")).toBeNull(),
-        { timeout: 5_000 },
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Range name")).toBeNull(), {
+        timeout: 5_000,
+      });
     });
 
     it("should leave the range running when the next one fails to start", async () => {
@@ -634,7 +629,7 @@ describe("range/Toolbar", () => {
       // Long enough for the suggestion of the first draft to answer.
       await sleep.sleep(TimeSpan.milliseconds(500));
       expect(input.value).toBe("");
-      expect(screen.getByPlaceholderText<HTMLInputElement>("Range name")).toBe(input);
+      expect(screen.getByLabelText<HTMLInputElement>("Range name")).toBe(input);
     });
   });
 

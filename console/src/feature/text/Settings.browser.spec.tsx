@@ -102,7 +102,7 @@ describe("Text.Settings", () => {
     await renderStyles();
     await clickAndSettle("Create text style");
     const name = uniqueName("style");
-    const field = await screen.findByPlaceholderText("Text style name");
+    const field = await screen.findByLabelText("Text style name");
     fireEvent.change(field, { target: { value: name } });
     const size = screen.getAllByRole("textbox", { name: "Size" })[0];
     fireEvent.change(size, { target: { value: "32" } });

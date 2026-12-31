@@ -108,7 +108,7 @@ describe("ChannelSelectButton", () => {
       const after = await findButton();
       expect(after).not.toBe(before);
       after.blur();
-      await userEvent.hover(document.body);
+      await userEvent.unhover(document.body);
       await waitFor(() => expect(lookOf(after)).toEqual(look));
       expect(after.getAttributeNames().filter((n) => n.startsWith("aria"))).toEqual(
         attributes.filter((n) => n.startsWith("aria")),

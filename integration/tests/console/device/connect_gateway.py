@@ -55,6 +55,7 @@ class ConnectGateway(ModbusCase):
         self.fill_unit(2)
         layout.click_btn("Byte order")
         layout.select_from_dropdown("Big-endian")
+        devices.modal.get_by_role("button", name=re.compile(r"^Timing\b")).click()
         devices.modal.get_by_label(re.compile(r"^Timeout\b")).fill("300")
         devices.fill_connect(
             name=name, host=ModbusGatewaySim.host, port=ModbusGatewaySim.port
