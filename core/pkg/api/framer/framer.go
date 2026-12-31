@@ -377,7 +377,7 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 // access.ErrDenied when subject may not retrieve all of them.
 func (s *Service) readableChannels(
 	ctx context.Context,
-	subject resource.ID,
+	subject access.Subject,
 	keys channel.Keys,
 ) ([]channel.Channel, error) {
 	var channels []channel.Channel

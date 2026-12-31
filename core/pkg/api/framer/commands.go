@@ -247,7 +247,7 @@ func (s *Service) accessNeed(
 // check returns an error wrapping access.ErrDenied when allowed, the checks of the
 // access of subject, does not cover a.
 func (a commandAccess) check(
-	subject resource.ID,
+	subject access.Subject,
 	allowed map[access.Action]func(resource.ID) bool,
 ) error {
 	update, create := allowed[access.ActionUpdate], allowed[access.ActionCreate]
