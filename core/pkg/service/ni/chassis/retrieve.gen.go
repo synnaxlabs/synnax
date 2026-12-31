@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -38,14 +39,15 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name         *gorp.SortedIndex[Key, *Chassis, string]
-	serial       *gorp.LookupIndex[Key, *Chassis, string]
-	resourceName *gorp.LookupIndex[Key, *Chassis, string]
-	rack         *gorp.KeyReference[Key, *Chassis, rack.Key]
-	group        *gorp.KeyReference[Key, *Chassis, group.Key]
-	project      *gorp.KeyReference[Key, *Chassis, project.Key]
-	search       *gorp.SearchIndex[Key, *Chassis]
-	sibling      *gorp.UniqueIndex[Key, *Chassis, group.Sibling]
+	name          *gorp.SortedIndex[Key, *Chassis, string]
+	serial        *gorp.LookupIndex[Key, *Chassis, string]
+	resourceName  *gorp.LookupIndex[Key, *Chassis, string]
+	rack          *gorp.KeyReference[Key, *Chassis, rack.Key]
+	group         *gorp.KeyReference[Key, *Chassis, group.Key]
+	project       *gorp.KeyReference[Key, *Chassis, project.Key]
+	search        *gorp.SearchIndex[Key, *Chassis]
+	sibling       *gorp.UniqueIndex[Key, *Chassis, group.Sibling]
+	handleSibling *gorp.UniqueIndex[Key, *Chassis, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -140,10 +142,11 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Chassis](
 			"search",
 			func(e *Chassis) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), e.Name}
 			},
 		),
-		sibling: group.NewNameIndex("device", siblingOf),
+		sibling:       group.NewNameIndex("device", siblingOf),
+		handleSibling: group.NewHandleIndex("device", handleSiblingOf),
 	}
 }
 
@@ -169,6 +172,30 @@ func (i indexes) named(
 	}
 }
 
+// handleSiblingOf returns the place of the handle of e among the Chassis
+// records.
+func handleSiblingOf(e *Chassis) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Chassis],
+) group.HandledTable[Key, *Chassis] {
+	return group.HandledTable[Key, *Chassis]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Chassis) string { return e.Name },
+		SetHandle: func(e *Chassis, handle handle.Handle) { e.Handle = handle },
+	}
+}
+
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, *Chassis] {
@@ -178,6 +205,7 @@ func (i indexes) all() []gorp.Index[Key, *Chassis] {
 		i.resourceName,
 		i.search,
 		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -282,6 +310,18 @@ func MatchKeys(keys ...Key) Filter {
 	}
 }
 
+// MatchHandles returns a filter for
+// chassis whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Chassis] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Chassis) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
+	}
+}
+
 // MatchRacks returns a filter for chassis
 // whose Rack matches any of the provided
 // values.
@@ -325,6 +365,18 @@ func MatchSerials(vals ...string) Filter {
 func MatchResourceNames(vals ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Chassis] {
 		return r.indexes.resourceName.Filter(vals...)
+	}
+}
+
+// MatchAliases returns a filter for
+// chassis whose Alias matches any of the
+// provided values.
+func MatchAliases(vals ...string) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Chassis] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Chassis) (bool, error) {
+			return want.Contains(e.Alias), nil
+		})
 	}
 }
 

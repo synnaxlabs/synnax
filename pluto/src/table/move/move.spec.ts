@@ -23,6 +23,7 @@ const RANGE = [...Array(N).keys()];
 // Distinct sizes, so a size that fails to travel with its row or column shows.
 const createTable = (): table.Table => ({
   key: "00000000-0000-0000-0000-000000000001",
+  handle: "t",
   name: "t",
   gridlines: "always",
   rows: RANGE.map((y) => ({
