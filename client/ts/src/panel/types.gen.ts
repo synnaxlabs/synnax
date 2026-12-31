@@ -105,6 +105,18 @@ const resourceTabZSchema = tabBaseZ.extend({
    * SetTabResource.
    */
   resource: resource.idZ,
+  /**
+   * core is the key of the cluster of the Core that has the resource. When null, the
+   * Core that stores the panel has it. Never the key of the cluster of that Core
+   * itself.
+   */
+  core: z
+    .uuid()
+    .refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Core must not be the nil UUID",
+    )
+    .optional(),
 });
 type ResourceTabZSchema = typeof resourceTabZSchema;
 export interface ResourceTabZ extends ResourceTabZSchema {}

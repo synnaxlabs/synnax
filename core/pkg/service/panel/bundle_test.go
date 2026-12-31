@@ -109,6 +109,20 @@ var _ = Describe("EncodeBundle", func() {
 		))
 	})
 
+	It("Should strip the tab of a resource that another Core has", func() {
+		key := uuid.New()
+		local := tab(key)
+		refs := map[resource.ID]string{mustResource(local): "kept.json"}
+		p := panel.Panel{
+			Name: "Controls",
+			Root: leafNode(farTab(uuid.New(), key, uuid.New()), local),
+		}
+		root := rootOf(MustSucceed(panel.EncodeBundle(p, refs)))
+		Expect(root["tabs"]).To(ConsistOf(
+			HaveKeyWithValue("key", key.String()),
+		))
+	})
+
 	It("Should collapse a leaf emptied by stripping", func() {
 		member, stranger := tab(uuid.New()), tab(uuid.New())
 		refs := map[resource.ID]string{mustResource(member): "kept.json"}
@@ -355,6 +369,12 @@ var _ = Describe("ResourceRefs", func() {
 			leafNode(taskTab(id)),
 		)
 		Expect(panel.ResourceRefs(root)).To(ConsistOf(id))
+	})
+
+	It("Should leave out a resource that another Core has", func() {
+		local := uuid.New()
+		root := leafNode(tab(local), farTab(uuid.New(), uuid.New(), uuid.New()))
+		Expect(panel.ResourceRefs(root)).To(ConsistOf(tabResource(local)))
 	})
 
 	It("Should return nothing for a tree of view tabs", func() {

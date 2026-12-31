@@ -1596,6 +1596,33 @@ describe("Panel queries", () => {
       expect(leafTabKeys(src.root)).toEqual([]);
       expect(leafTabKeys(dst.root)).toEqual([open.key]);
     });
+
+    it("hands back the open tab of the same Core, not one of another Core", async () => {
+      const [source, destination] = [await createPanel(), await createPanel()];
+      const resource = await createRange();
+      const core = uuid.create();
+      const local = newResourceTab(resource);
+      const [sent, open]: panel.Tab[] = [
+        { ...newResourceTab(resource), core },
+        { ...newResourceTab(resource), core },
+      ];
+      const { result } = await loadPair(source.key, destination.key);
+      await insert(result.current.dispatch, source.key, sent);
+      await insert(result.current.dispatch, destination.key, local, open);
+
+      let landed: panel.TabKey | undefined;
+      await act(async () => {
+        landed = await result.current.move({
+          source: source.key,
+          destination: destination.key,
+          tab: sent,
+          targetLeaf: panel.ROOT_NODE_KEY,
+        });
+      });
+      expect(landed).toEqual(open.key);
+      const dst = await client.panels.retrieve(destination.key);
+      expect(leafTabKeys(dst.root)).toEqual([local.key, open.key]);
+    });
   });
 
   describe("useCanEdit", () => {

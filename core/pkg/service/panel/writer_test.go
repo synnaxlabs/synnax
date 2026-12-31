@@ -83,6 +83,25 @@ var _ = Describe("Writer", func() {
 			Entry("channel", resource.TypeChannel),
 		)
 
+		It("Should store one resource ID of several Cores", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			key := uuid.New()
+			p := panel.Panel{
+				Name: "two Cores",
+				Root: leafNode(
+					tab(key),
+					farTab(uuid.New(), key, uuid.New()),
+					farTab(uuid.New(), key, uuid.New()),
+				),
+				Project: &proj.Key,
+			}
+			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
+			var stored panel.Panel
+			Expect(svc.NewRetrieve().Where(panel.MatchKeys(p.Key)).Entry(&stored).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(stored.Root).To(Equal(p.Root))
+		})
+
 		DescribeTable("Should reject a caller-provided tree that violates invariants",
 			func(ctx SpecContext, root func() panel.Node, expected string) {
 				tx := DeferClose(db.OpenTx())
@@ -106,6 +125,15 @@ var _ = Describe("Writer", func() {
 				return splitNode(spatial.DirectionX, 0.5,
 					leafNode(duplicated()), leafNode(duplicated()))
 			}, "duplicate resource in panel tree"),
+			Entry("duplicate resources of another Core", func() panel.Node {
+				key, core := uuid.New(), uuid.New()
+				return leafNode(
+					farTab(uuid.New(), key, core), farTab(uuid.New(), key, core),
+				)
+			}, "duplicate resource in panel tree"),
+			Entry("a zero key for the Core of a tab", func() panel.Node {
+				return leafNode(farTab(uuid.New(), uuid.New(), uuid.Nil()))
+			}, "core: must be non-zero"),
 			Entry("resource tab type outside the registry", func() panel.Node {
 				return leafNode(panel.Tab{Variant: panel.ResourceTab{
 					Key:      uuid.New(),
