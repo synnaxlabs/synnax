@@ -55,10 +55,11 @@ for await (const frame of streamer) {
 }
 ```
 
-The loop waits for each frame. `await using` closes the streamer when the block ends,
-also when the code throws an error. It needs Node.js 24, Chrome 134, Firefox 141, Safari
-27.3, or later, unless your build tool compiles it to older JavaScript. Elsewhere, call
-`close` in a `finally` block.
+The loop waits for each frame. A `break` leaves the streamer open, so you can read more
+frames later. `await using` closes the streamer when the block ends, also when the code
+throws an error. It needs Node.js 24, Chrome 134, Firefox 141, Safari 27.3, or later,
+unless your build tool compiles it to older JavaScript. Elsewhere, call `close` in a
+`finally` block.
 
   </Fragment>
 

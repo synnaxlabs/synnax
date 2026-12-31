@@ -152,8 +152,9 @@ export interface StreamerUpdateOptions {
 /**
  * Streams frames of telemetry from a Synnax cluster in real time. Open one with the
  * client's openStreamer method, never directly. Read frames with `read` or by
- * iterating the streamer. Declare it with `using` or close it in a `finally` block to
- * free its resources.
+ * iterating the streamer. A `break` leaves the streamer open, so a later loop or `read`
+ * continues with the next frame. Declare it with `using` or close it in a `finally`
+ * block to free its resources.
  *
  * @see https://docs.synnaxlabs.com/reference/client/stream-data
  */

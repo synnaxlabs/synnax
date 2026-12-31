@@ -1078,6 +1078,16 @@ describe("update against a local server", () => {
     await expect(reading).rejects.toThrow(StreamClosed);
   });
 
+  it("should stay open after a break ends a loop", async () => {
+    const streamer = await open(() => {});
+    const ws = await connected;
+    replyData(ws);
+    replyData(ws);
+    for await (const _ of streamer) break;
+    expect((await streamer.read()).keys).toEqual([]);
+    streamer.close();
+  });
+
   it("should reject with the read error when the stream fails first", async () => {
     const streamer = await open((ws) => ws.terminate());
     const reading = streamer.read();
