@@ -456,15 +456,17 @@ const Chain = (): ReactElement => {
 
 /** One frame that swaps its modal, or drops it and stays open. */
 const Swap = (): ReactElement => {
-  const [step, setStep] = useState<"first" | "second" | null>("first");
+  const [step, setStep] = useState<"first" | "second" | "page" | null>("first");
   return (
     <Shortcut.Provider>
+      {step === "page" && <input aria-label="Page field" autoFocus />}
       <Dialog.Frame variant="modal">
         <Dialog.Trigger>Start</Dialog.Trigger>
         {step === "first" && (
           <Dialog.Dialog>
             <button onClick={() => setStep("second")}>Next</button>
             <button onClick={() => setStep(null)}>Drop</button>
+            <button onClick={() => setStep("page")}>Edit in page</button>
           </Dialog.Dialog>
         )}
         {step === "second" && (
@@ -1171,6 +1173,13 @@ describe("Dialog", () => {
           await userEvent.click(button("Drop"));
           await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
           expect(document.activeElement).toBe(start);
+        });
+
+        it("should leave the focus in a field that takes it as the modal goes", async () => {
+          await openSwap();
+          await userEvent.click(button("Edit in page"));
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(field("Page field"));
         });
       });
     });

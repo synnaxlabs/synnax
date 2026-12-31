@@ -129,7 +129,8 @@ const Modal = ({
       queueMicrotask(() => {
         if (replacedRef.current !== left) return;
         replacedRef.current = null;
-        focusOpener();
+        // A field in the page can take the focus in the render that removes the modal.
+        if (document.activeElement === document.body) focusOpener();
         notifyModalChange();
       });
     };
