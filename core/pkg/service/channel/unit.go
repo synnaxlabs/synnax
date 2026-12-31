@@ -160,7 +160,7 @@ func (w Writer) unitsLabeled(
 
 // UnitTexts returns the text of the unit of each channel of keys, as snap holds them,
 // without the channels that have no unit or do not exist. A channel with samples in a
-// unit, but no unit for its new ones, gives the first unit that it had.
+// unit, but no unit for its new ones, gives the one with the lowest key.
 func (s *Service) UnitTexts(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -206,7 +206,7 @@ func unitText(c Channel) string {
 	return c.Units[key]
 }
 
-// unitEntry returns the entry of c.Units for the new samples of c, or else the first
+// unitEntry returns the entry of c.Units for the new samples of c, or else the lowest
 // one with text, and false when no entry has text.
 func unitEntry(c Channel) (UnitKey, bool) {
 	if c.UnitText() != "" {

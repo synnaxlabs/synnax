@@ -205,6 +205,21 @@ describe("unit", () => {
     ]);
   });
 
+  it("should refuse a unit when no entry is left", async () => {
+    const ch = await create();
+    await client.channels.dispatch(ch.key, [
+      ...labeledOld,
+      channel.setUnit({ unit: LAST }),
+      channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "" }),
+    ]);
+    const units = { [channel.UNLABELED_UNIT]: "", [PSI]: "", 65533: LAST };
+    expect(client.channels.store.get(ch.key)?.units).toEqual(units);
+    await expect(
+      client.channels.dispatch(ch.key, channel.setUnit({ unit: "bar" })),
+    ).rejects.toThrow("has had too many units");
+    expect(client.channels.store.get(ch.key)?.units).toEqual(units);
+  });
+
   it("should learn a unit that a writer adds", async () => {
     const live = createTestClient();
     await waitForCacheCurrent(live);

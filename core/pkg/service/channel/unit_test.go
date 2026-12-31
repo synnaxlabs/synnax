@@ -140,6 +140,17 @@ var _ = Describe("Unit", func() {
 				channel.UnitKey(1<<15)),
 		)
 
+		It("Should refuse a unit when each key above the first one is taken", func() {
+			ch := number
+			ch.Units = units{0: "", math.MaxUint16 - 2: "K"}
+			Expect(channel.Reduce(ch, channel.NewSetUnitAction(
+				channel.SetUnitPayload{Unit: "bar"},
+			))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("has had too many units")),
+			))
+		})
+
 		DescribeTable(
 			"Should refuse to leave the unit of a channel",
 			func(text string) {
