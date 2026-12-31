@@ -271,7 +271,7 @@ describe("Window in the main window", () => {
 
     // The project stays selected when the guard shows the login screen again, as it
     // does after an auth error.
-    it("should not offer to change the keys on the login screen", async () => {
+    it("should not offer to edit the shortcuts on the login screen", async () => {
       const { container } = await renderMenus(null, {
         [Session.Project.SLICE_NAME]: {
           ...Session.Project.ZERO_SLICE_STATE,
@@ -281,10 +281,10 @@ describe("Window in the main window", () => {
       expect(container.querySelector(WORKSPACE)).toBeNull();
       act(toggleSheet);
       expect(await screen.findByPlaceholderText("Search shortcuts")).toBeTruthy();
-      expect(screen.queryByText("Change keys")).toBeNull();
+      expect(screen.queryByText("Edit shortcuts")).toBeNull();
     });
 
-    it("should change the keys from the shortcut sheet with no menu bar", async () => {
+    it("should edit the shortcuts from the shortcut sheet with no menu bar", async () => {
       setEngine("web");
       const proj = await client.projects.create({ name: uniqueName("sheet") });
       const { wrapper } = await createConsoleWrapper({
@@ -300,7 +300,7 @@ describe("Window in the main window", () => {
       );
       expect(await screen.findByText("No panels open")).toBeTruthy();
       act(toggleSheet);
-      await clickAndSettle("Change keys");
+      await clickAndSettle("Edit shortcuts");
       expect(
         await screen.findByRole("heading", { name: "Keyboard shortcuts" }),
       ).toBeTruthy();
