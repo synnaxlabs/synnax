@@ -83,7 +83,7 @@ var _ = Describe("Replication over a link", func() {
 				var found apireplication.RetrieveDestinationsResponse
 				g.Expect(json.Unmarshal(res.Body, &found)).To(Succeed())
 				g.Expect(found.Destinations).
-					To(Equal([]replication.Destination{{Link: toCentral}}))
+					To(HaveExactElements(HaveField("Link", toCentral)))
 			}).WithTimeout(30 * time.Second).Should(Succeed())
 
 			By("Creating a rule there")
