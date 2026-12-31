@@ -1464,6 +1464,16 @@ TEST(NumericInputTest, ReturnsALiteralParamsConfiguredValue) {
     EXPECT_EQ(c.numeric_input<uint8_t>("offset"), 9);
 }
 
+/// @brief builds a unit of the given name, scale, and dimensions.
+types::Unit
+unit_of(std::string name, const double scale, const types::Dimensions &dimensions) {
+    types::Unit unit;
+    unit.dimensions = dimensions;
+    unit.scale = scale;
+    unit.name = std::move(name);
+    return unit;
+}
+
 /// @brief builds a time unit of the given name and scale.
 types::Unit time_unit(std::string name, const double scale) {
     types::Unit unit;
@@ -1566,6 +1576,12 @@ INSTANTIATE_TEST_SUITE_P(
         BoundsCase{1e9, -9223372037, std::numeric_limits<int64_t>::min(), true},
         BoundsCase{1e3, -9223372036854776, std::numeric_limits<int64_t>::min(), true},
         BoundsCase{2.5, 4000000000000000000, std::numeric_limits<int64_t>::max(), true},
+        BoundsCase{
+            2.5,
+            -4000000000000000000,
+            std::numeric_limits<int64_t>::min(),
+            true
+        },
         BoundsCase{2.5, 10, 25, false}
     )
 );
@@ -1627,14 +1643,18 @@ TEST(NumericInputTest, ConvertsAFloat) {
     EXPECT_EQ(c.numeric_input<double>("span"), 1.5);
 }
 
-/// @brief builds a unit of the given name, scale, and dimensions.
-types::Unit
-unit_of(std::string name, const double scale, const types::Dimensions &dimensions) {
-    types::Unit unit;
-    unit.dimensions = dimensions;
-    unit.scale = scale;
-    unit.name = std::move(name);
-    return unit;
+/// @brief numeric_input should convert a float to a smaller unit.
+TEST(NumericInputTest, ConvertsAFloatToASmallerUnit) {
+    const auto s = new_unit_input_state(
+        types::Kind::F64,
+        time_unit("s", 1e9),
+        time_unit("ms", 1e6),
+        0.0
+    );
+    const auto v = ASSERT_NIL_P(s->node("v"));
+    const auto c = ASSERT_NIL_P(s->node("c"));
+    *v.output(0) = x::telem::Series(std::vector<double>{1.5});
+    EXPECT_EQ(c.numeric_input<double>("span"), 1500.0);
 }
 
 /// @brief numeric_input should convert a pressure by a factor that is not whole.

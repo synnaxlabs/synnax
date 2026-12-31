@@ -2817,6 +2817,9 @@ var _ = Describe("ProgramState", func() {
 				Entry("a value above the maximum by a factor that is not whole",
 					types.I64(), unit("tick", 2.5),
 					int64(4_000_000_000_000_000_000), int64(math.MaxInt64), true),
+				Entry("a value below the minimum by a factor that is not whole",
+					types.I64(), unit("tick", 2.5),
+					int64(-4_000_000_000_000_000_000), int64(math.MinInt64), true),
 				Entry("a value that fits by a factor that is not whole",
 					types.I64(), unit("tick", 2.5), int64(10), int64(25), false),
 			)
@@ -2827,6 +2830,18 @@ var _ = Describe("ProgramState", func() {
 				Expect(s.Node("c").NumericInput[int32]("span")).
 					To(Equal(int32(math.MaxInt32)))
 				Expect(s.TakeUnitOverflow()).To(BeTrue())
+			})
+
+			It("Should convert a float by a factor that is not whole", func() {
+				s := build(
+					types.F64(),
+					&types.Unit{Dimensions: types.DimLength, Scale: 0.0254, Name: "in"},
+					&types.Unit{Dimensions: types.DimLength, Scale: 1e-3, Name: "mm"},
+					float64(0),
+				)
+				*s.Node("v").Output(0) = telem.NewSeriesV(2.5)
+				Expect(s.Node("c").NumericInput[float64]("span")).
+					To(BeNumerically("~", 63.5, 1e-9))
 			})
 
 			It("Should convert to a larger unit", func() {
