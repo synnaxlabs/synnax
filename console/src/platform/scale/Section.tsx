@@ -91,19 +91,21 @@ const RemoveUnit = ({ channel: ch }: RemoveUnitProps): ReactElement | null => {
   const { update, variant } = Channel.useEdit();
   if (!canEdit || ch.unit === "") return null;
   return (
-    <Flex.Box x align="center" gap="medium" className={CSS.BE(CLASS, "unit")}>
-      <Text.Text level="small" color={9}>
-        New samples are still in {ch.unit}
-      </Text.Text>
-      <Button.Button
-        size="small"
-        variant="outlined"
-        status={status.keepVariants(variant, "loading")}
-        onClick={() => update({ key: ch.key, unit: "" })}
-      >
-        Remove unit
-      </Button.Button>
-    </Flex.Box>
+    <Input.Item label="Unit" padHelpText={false}>
+      <Flex.Box x align="center" gap="medium" className={CSS.BE(CLASS, "unit")}>
+        <Text.Text level="small" color={9}>
+          New samples are still in {ch.unit}
+        </Text.Text>
+        <Button.Button
+          size="small"
+          variant="outlined"
+          status={status.keepVariants(variant, "loading")}
+          onClick={() => update({ key: ch.key, unit: "" })}
+        >
+          Remove unit
+        </Button.Button>
+      </Flex.Box>
+    </Input.Item>
   );
 };
 
