@@ -861,9 +861,7 @@ describe("icd", () => {
       expect(err).toMatchObject({
         path: ["requests", "2"],
         error: expect.any(ValidationError),
-        message: expect.stringMatching(
-          /^requests\.2: \[key\]: the path names no editable field/,
-        ),
+        message: expect.stringMatching(/^\[key\]: the path names no editable field/),
       });
       for (const c of [client, createTestClient()]) {
         await expect(c.icds.retrieve(key)).rejects.toThrow(

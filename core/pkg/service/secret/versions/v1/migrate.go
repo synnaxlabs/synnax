@@ -20,6 +20,11 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v0"
 )
 
+// MigrateBase lifts the base of a v0 secret to v1, with no handle.
+func MigrateBase(ctx context.Context, old v0.Base) (Base, error) {
+	return autoMigrateBase(ctx, old)
+}
+
 // NewMigration returns the migration that lifts stored secrets from v0 to v1. Each v0
 // file secret moves to rk.
 func NewMigration(rk rack.Key) gorp.Migration {
@@ -32,7 +37,7 @@ func NewMigration(rk rack.Key) gorp.Migration {
 			}
 			if file, ok := old.Variant.(v0.FileSecret); ok {
 				s.Variant = FileSecret{
-					Base:     file.Base,
+					Base:     s.Base(),
 					Filename: file.FileName,
 					Rack:     rk,
 				}

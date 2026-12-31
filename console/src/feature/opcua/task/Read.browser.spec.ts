@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, Fragment } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -41,6 +41,7 @@ import {
   awaitEditableForm,
   awaitTare,
   clickFailedDeploy,
+  commitFieldInput,
   deployAndAwaitTask,
   pickChannel,
   preloadForms,
@@ -54,6 +55,7 @@ import {
   awaitTextEditing,
   captureBrowserDownloads,
   commitTextEdit,
+  expectFieldStatus,
   fakePickedFile,
   findDialogTriggerByText,
   findIconButton,
@@ -249,9 +251,9 @@ describe("Read", () => {
       expect(config.channels[0].scale).toBe(s.key);
     });
     expect(toggle.getAttribute("aria-label")).toBe(`Scaling: ${s.name}`);
-    expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
+    expect(screen.getAllByRole("region", { name: "Scaling" })).toHaveLength(1);
     fireEvent.click(toggle);
-    expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Scaling" })).toBeNull();
   });
 
   it("should save the raw readings of a node beside its values", async () => {
@@ -282,9 +284,22 @@ describe("Read", () => {
     const { width } = browser.getBoundingClientRect();
     expect(width).toBeGreaterThan(0);
     fireEvent.click(await screen.findByRole("button", { name: `Scaling: ${s.name}` }));
-    await screen.findByRole("region", { name: /^Scaling of/ });
+    await screen.findByRole("region", { name: "Scaling" });
     await screen.findByRole("button", { name: "Remove point 1" });
     expect(browser.getBoundingClientRect().width).toBe(width);
+  });
+
+  it("should show the error of the array size under it", async () => {
+    const { device } = await createScannedDevice(client);
+    const config = createReadConfig(device.key, [createReadChannel()]);
+    const draft = await createDraft(client, {
+      ...config,
+      sampling: { type: "array", size: 5 },
+    });
+    await renderRead({ client, taskKey: draft.key });
+    await screen.findByText("Array size");
+    commitFieldInput(getLabeledInput("Array size"), "0");
+    await expectFieldStatus("Array size", "error", "Must be at least 1");
   });
 
   it("should tare a float channel from its button while the task runs", async () => {
@@ -436,8 +451,8 @@ describe("Read", () => {
       fireEvent.pointerOver(screen.getByText(shown), { pointerType: "mouse" });
       expect(await screen.findByText(reason)).toBeTruthy();
     };
-    await screen.findByText("No channel");
-    await expectRefused("No channel", /enter a name for the channel of node/i);
+    await screen.findByText("New channel");
+    await expectRefused("New channel", /enter a name for the channel of node/i);
     await rename("tank.level");
     await expectRefused("tank.level", /must hold a visible character, and no '\.'/);
     const name = uniqueName("tank");
@@ -618,6 +633,28 @@ describe("Read", () => {
     expect(screen.queryByText("Array size")).toBeNull();
   });
 
+  it("should fit the stream rate to a low sample rate in scalar mode", async () => {
+    const dev = await createOPCServer(client);
+    const ch = createReadChannel();
+    const draft = await createDraft(client, {
+      ...createReadConfig(dev.key, [ch]),
+      sampleRate: 2,
+      streamRate: 25,
+      sampling: { type: "array", size: 1 },
+    });
+    await renderRead({ client, taskKey: draft.key });
+    await screen.findByText("Array size");
+
+    fireEvent.click(screen.getByText("Scalar"));
+    await waitFor(async () =>
+      expect(await retrieveConfig(draft.key)).toMatchObject({
+        sampleRate: 2,
+        streamRate: 2,
+        sampling: { type: "unary" },
+      }),
+    );
+  });
+
   it("should save NaN fill when its switch is turned on", async () => {
     const dev = await createOPCServer(client);
     const ch = createReadChannel();
@@ -790,7 +827,22 @@ describe("Read", () => {
     );
   });
 
-  it("should number a folder variable whose name the task already has", async () => {
+  it("should mark only a variable that a deploy makes a channel for as new", async () => {
+    const { device } = await createScannedDevice(client);
+    const [on, off] = [createReadChannel(), createReadChannel({ disabled: true })];
+    const draft = await createDraft(client, createReadConfig(device.key, [on, off]));
+    await renderRead({ client, taskKey: draft.key });
+    const markOf = async ({ nodeName }: OPCUA.Task.ReadChannel) => {
+      const [name] = await screen.findAllByText(nodeName);
+      const row = name.closest<HTMLElement>('[role="option"]');
+      assertDefined(row);
+      return within(row).queryByRole("img", { name: "New channel" });
+    };
+    expect(await markOf(on)).not.toBeNull();
+    expect(await markOf(off)).toBeNull();
+  });
+
+  it("should number the new channels of folder variables that share a name", async () => {
     const folder = createFolder();
     const held = createReadChannel({ nodeName: `${folder.name}_Tank_Pressure` });
     const { scan, draft } = await renderWithNode(folder, [held]);
@@ -813,13 +865,16 @@ describe("Read", () => {
     });
     await dragNode(folder.name, held);
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    const name = held.nodeName;
     await waitFor(async () =>
       expect((await retrieveChannels(draft.key)).map((ch) => ch.nodeName)).toEqual([
-        held.nodeName,
-        `${folder.name}_Tank_Pressure_2`,
-        `${folder.name}_Tank_Pressure_3`,
+        name,
+        name,
+        name,
       ]),
     );
+    for (const planned of [name, `${name}_2`, `${name}_3`])
+      expect(await screen.findAllByText(planned)).not.toHaveLength(0);
   });
 
   it("should browse the server of a device the task moves to", async () => {
@@ -967,7 +1022,7 @@ describe("Read", () => {
       data: {
         channels: [{ ...createVariableNode("float64"), path: ["Pressure"] }],
         truncated: false,
-        skipped: ["ns=1;s=A: Access denied.", "ns=1;s=B: Access denied."],
+        skipped: ["ns=1;s=A: Access denied", "ns=1;s=B: Access denied"],
       },
     });
     await dragNode(folder.name, held);

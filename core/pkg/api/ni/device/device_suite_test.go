@@ -42,6 +42,7 @@ var (
 	create   freighter.UnaryHandler[apidevice.CreateRequest, apidevice.CreateResponse]
 	dispatch freighter.UnaryHandler[apidevice.DispatchRequest, apidevice.DispatchResponse]
 	del      freighter.UnaryHandler[apidevice.DeleteRequest, struct{}]
+	replace  freighter.UnaryHandler[apidevice.ReplaceRequest, apidevice.ReplaceResponse]
 	retrieve freighter.UnaryHandler[
 		apidevice.RetrieveRequest,
 		apidevice.RetrieveResponse,
@@ -54,12 +55,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = layer.Start(ctx, node)
 	apiSvc = MustSucceed(apidevice.NewService(apidevice.ServiceConfig{
-		Device: svc.NI.Devices,
+		NI:     svc.NI,
 		Status: svc.Status,
+		Move:   svc.TaskMove,
 	}))
 	binder := apitestutil.NewBinder(node.DB, svc)
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
+	replace = bind.WriteRetrievable(binder, apiSvc.Replace)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })

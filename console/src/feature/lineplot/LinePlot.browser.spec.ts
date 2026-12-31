@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, lineplot } from "@synnaxlabs/client";
+import { color as namedColor, DataType, lineplot } from "@synnaxlabs/client";
 import { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { bounds, box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
 import {
@@ -22,13 +22,16 @@ import {
   createStubRegistry,
   openPlotMenu,
   openRangeStripMenu,
+  pickNamedColor,
   renderLinePlot,
   STUB_REGISTRY,
   type WorkerAnswers,
 } from "@/feature/lineplot/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
+import { createTestRange } from "@/platform/range/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { getBySelector } from "@/testutil";
+import { captureBrowserDownloads, getBySelector } from "@/testutil";
 
 await LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type].Content.preload();
 
@@ -48,10 +51,7 @@ const createDataChannel = async () =>
 describe("LinePlot legend", () => {
   it("should set the color of a line and not of its range with one range", async () => {
     const data = await createDataChannel();
-    const range = await client.ranges.create({
-      name: uniqueName("lp_legend_range"),
-      timeRange: TIME_RANGE,
-    });
+    const range = await createTestRange(client, { timeRange: TIME_RANGE });
     const { key } = await renderLinePlot(ContentInPointer, {
       linePlot: {
         channels: { y1: [data.key] },
@@ -65,6 +65,8 @@ describe("LinePlot legend", () => {
     await screen.findByText(range.name);
     await screen.findByText(data.name);
     fireEvent.click(getBySelector(document, ".pluto-legend .lyra-color-swatch"));
+    // A new line takes a series color, so its picker opens on the library.
+    fireEvent.click(await screen.findByText("Custom"));
     fireEvent.change(await screen.findByLabelText("Hex"), {
       target: { value: "00ff00" },
     });
@@ -75,6 +77,98 @@ describe("LinePlot legend", () => {
       ]);
       expect(ranges).toEqual(before.ranges);
     });
+    fireEvent.click(screen.getByRole("button", { name: "Auto" }));
+    await waitFor(async () => {
+      const { lines } = await client.linePlots.retrieve({ key });
+      expect(lines[0].color?.type).toBe("named");
+    });
+  });
+
+  it.each([
+    {
+      name: "a line with one range",
+      count: 1,
+      stored: ({ lines }: lineplot.LinePlot) => lines[0].color,
+    },
+    {
+      name: "a range with two ranges",
+      count: 2,
+      stored: ({ ranges }: lineplot.LinePlot) => ranges[0].color,
+    },
+  ])("should link $name to a library color", async ({ count, stored }) => {
+    const data = await createDataChannel();
+    const ranges = await Promise.all(
+      Array.from(
+        { length: count },
+        async () => await createTestRange(client, { timeRange: TIME_RANGE }),
+      ),
+    );
+    const named = await client.colors.create({
+      name: uniqueName("lp_legend_color"),
+      light: "#ff0000",
+      dark: "#ff0000",
+    });
+    const { key } = await renderLinePlot(ContentInPointer, {
+      linePlot: {
+        channels: { y1: [data.key] },
+        ranges: ranges.map(({ key }) => ({ variant: "key", key })),
+        axes: { x1: { key: "x1", kind: { type: "time", mode: "relative" } } },
+      },
+      additionalRegistry: STUB_REGISTRY,
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    await screen.findByText(ranges[0].name);
+    await screen.findAllByText(data.name);
+    const legend = getBySelector<HTMLElement>(document, ".pluto-legend");
+    await pickNamedColor(legend, named.name);
+    await waitFor(async () =>
+      expect(stored(await client.linePlots.retrieve({ key }))).toEqual({
+        type: "named",
+        key: named.key,
+      }),
+    );
+    // The swatch follows a later edit of the library color.
+    const green = color.construct("#00ff00");
+    await client.colors.dispatch(named.key, [
+      namedColor.set({ path: ["light"], value: green }),
+      namedColor.set({ path: ["dark"], value: green }),
+    ]);
+    await waitFor(() =>
+      expect(
+        getBySelector<HTMLElement>(legend, ".lyra-color-swatch").style.getPropertyValue(
+          "--pluto-swatch-color",
+        ),
+      ).toBe(color.hex(green)),
+    );
+  });
+
+  it("should list the colors that the project of the plot can use", async () => {
+    const data = await createDataChannel();
+    const range = await client.ranges.create({
+      name: uniqueName("lp_legend_range"),
+      timeRange: TIME_RANGE,
+    });
+    const { key } = await renderLinePlot(ContentInPointer, {
+      linePlot: {
+        channels: { y1: [data.key] },
+        ranges: [{ variant: "key", key: range.key }],
+      },
+      additionalRegistry: STUB_REGISTRY,
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    await screen.findAllByText(data.name);
+    const { project } = await client.linePlots.retrieve(key);
+    const other = await client.projects.create({ name: uniqueName("project") });
+    const name = uniqueName("lp_legend_color");
+    const [shared, own, foreign] = await client.colors.create([
+      { name: `${name}_shared`, light: "#00ff00" },
+      { name: `${name}_own`, light: "#ff0000", project },
+      { name: `${name}_foreign`, light: "#0000ff", project: other.key },
+    ]);
+    fireEvent.click(getBySelector(document, ".pluto-legend .lyra-color-swatch"));
+    expect(await screen.findByRole("button", { name: shared.name })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: own.name })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
   });
 });
 
@@ -97,17 +191,14 @@ describe("LinePlot context menu", () => {
     });
     openPlotMenu();
     fireEvent.click(await screen.findByText("Download region"));
-    expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
+    await findDownloadDialog();
     fireEvent.click(await screen.findByText("Show selected"));
     expect(await screen.findByText(data.name)).toBeDefined();
   });
 
-  it("should download a range of the strip with the plotted channels", async () => {
+  it("should download a range of the strip with its name and the plotted channels", async () => {
     const data = await createDataChannel();
-    const range = await client.ranges.create({
-      name: uniqueName("lp_menu_range"),
-      timeRange: TIME_RANGE,
-    });
+    const range = await createTestRange(client, { timeRange: TIME_RANGE });
     await renderLinePlot(ContentInPointer, {
       linePlot: { channels: { y1: [data.key] } },
       additionalRegistry: createStubRegistry({
@@ -117,17 +208,25 @@ describe("LinePlot context menu", () => {
     });
     openRangeStripMenu();
     fireEvent.click(await screen.findByText("Download data"));
-    expect(await screen.findByText(`Download data for ${range.name}`)).toBeDefined();
+    const dialog = await findDownloadDialog();
+    expect(
+      await within(dialog).findByRole("button", { name: `Range ${range.name}` }),
+    ).toBeDefined();
     fireEvent.click(await screen.findByText("Show selected"));
     expect(await screen.findByText(data.name)).toBeDefined();
+    const downloads = captureBrowserDownloads();
+    onTestFinished(() => void vi.restoreAllMocks());
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Download" }));
+    });
+    await waitFor(() =>
+      expect(downloads.anchors[0]?.download).toBe(`${range.name}.csv`),
+    );
   });
 
   it("should leave the default T0 of a range alone on a save with no edit", async () => {
     const data = await createDataChannel();
-    const range = await client.ranges.create({
-      name: uniqueName("lp_menu_range"),
-      timeRange: TIME_RANGE,
-    });
+    const range = await createTestRange(client, { timeRange: TIME_RANGE });
     await renderLinePlot(ContentInPointer, {
       linePlot: {
         channels: { y1: [data.key] },
@@ -158,7 +257,7 @@ describe("LinePlot view", () => {
   const HELD: pLineplot.PersistedView = {
     variant: "time",
     timeRange: { start: 100, end: 200 },
-    y: { y1: { lower: -5, upper: 5, lines: ["l1"] } },
+    y: { y1: { lower: -5, upper: 5, lines: ["l1"], units: "psi" } },
   };
 
   // render renders a plot with worker answers, and records each stored viewport.

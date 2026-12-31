@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -207,6 +208,9 @@ var _ = Describe("Fixture", func() {
 				Entry(&old).
 				Exec(ctx, fresh)).To(Succeed())
 			Expect(stored.Close()).To(Succeed())
+			devices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+				DB: fresh, Status: statuses,
+			}))
 			svc := MustOpen(http.OpenService(ctx, http.ServiceConfig{
 				DB:          fresh,
 				Channel:     channels,
@@ -239,7 +243,9 @@ var _ = Describe("Fixture", func() {
 				Instrumentation: alamos.New("test"),
 				DB:              fresh,
 				Namespace:       "Composition",
-				Migrations:      []gorp.Migration{svc.ICDMigration(names, split)},
+				Migrations: []gorp.Migration{
+					svc.ICDMigration(names, split, devices),
+				},
 			})).To(Succeed())
 			Expect(keys).To(HaveLen(len(f.tasks)))
 			for i, task := range f.tasks {

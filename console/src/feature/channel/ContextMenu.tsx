@@ -17,6 +17,7 @@ import { Copy } from "@/feature/channel/Copy";
 import { PlotItems } from "@/feature/channel/PlotItems";
 import { Channel } from "@/platform/channel";
 import { ContextMenu as Base } from "@/platform/context-menu";
+import { Device } from "@/platform/device";
 import { Framer } from "@/platform/framer";
 import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
@@ -35,7 +36,7 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the channel. Without it, Rename is absent. */
   onRename?: (record: channel.Channel) => void;
-  /** Items the surface adds after Rename, such as Group selection in a tree. */
+  /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and link items. */
   extraMenuItems?: ReactNode;
@@ -116,6 +117,8 @@ export const ContextMenu = ({
             <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
           )}
           {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}
+          <Impact.MoveToTierItem ids={ids} />
+          <Device.ChangeSourceMenuItem keys={keys} />
           {editMenuItems}
         </>
       )}

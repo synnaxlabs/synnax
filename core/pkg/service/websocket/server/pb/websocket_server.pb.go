@@ -131,9 +131,9 @@ type Server struct {
 	// message and warns.
 	MaxMessageSize uint32 `protobuf:"varint,10,opt,name=max_message_size,json=maxMessageSize,proto3" json:"max_message_size,omitempty"`
 	// status is the current connection status of the server.
-	Status *pb4.Status `protobuf:"bytes,13,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb4.Status `protobuf:"bytes,11,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the server sits in, if any.
-	Group         *string `protobuf:"bytes,14,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,12,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -657,7 +657,7 @@ const file_core_pkg_service_websocket_server_pb_websocket_server_proto_rawDesc =
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xea\x03\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xde\x03\n" +
 	"\x06Server\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -670,10 +670,10 @@ const file_core_pkg_service_websocket_server_pb_websocket_server_proto_rawDesc =
 	"\aheaders\x18\t \x03(\v2\x11.x.http.pb.HeaderR\aheaders\x12(\n" +
 	"\x10max_message_size\x18\n" +
 	" \x01(\rR\x0emaxMessageSize\x126\n" +
-	"\x06status\x18\r \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\x0e \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\x06status\x18\v \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\f \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\x0f\x10\x10\"G\n" +
+	"\x06_groupJ\x04\b\r\x10\x0e\"G\n" +
 	"\tWhereList\x12:\n" +
 	"\x06values\x18\x01 \x03(\v2\".service.websocket_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +

@@ -1,0 +1,30 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The longest unit and its name fit on one line. */
+.pluto-unit-select__dialog {
+    min-width: min(54rem, var(--pluto-dialog-available-width, 100vw));
+}
+
+.pluto-unit-select--inline {
+    min-width: 0;
+}
+
+/* The negative margin gives the highlight room without moving the text. */
+.pluto-unit-select__inline-trigger {
+    block-size: auto;
+    inline-size: auto;
+    margin-inline: -0.75rem;
+    padding-block: 0;
+    padding-inline: 0.75rem;
+    color: inherit;
+    font: inherit;
+}

@@ -495,7 +495,7 @@ func (r *Runner) describe(ctx context.Context, err error) string {
 	if f, ok := errors.AsType[Failure](err); ok {
 		return f.Description
 	}
-	return r.cfg.Channel.NameErrors(ctx, err, nil).Error()
+	return task.ErrorText(r.cfg.Channel.NameErrors(ctx, err, nil))
 }
 
 // ReportError writes an error status for a run that keeps running. The status stays

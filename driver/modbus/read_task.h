@@ -58,7 +58,7 @@ struct BaseReader : Reader {
     /// @brief the channels of the reader, sorted by address.
     std::vector<Channel> channels;
 
-    explicit BaseReader(const std::vector<Channel> &channels): channels(channels) {
+    explicit BaseReader(std::vector<Channel> channels): channels(std::move(channels)) {
         channel::sort_by_address(this->channels);
     }
 
@@ -106,10 +106,10 @@ class RegisterReader final : public BaseReader<channel::InputRegister> {
 public:
     explicit RegisterReader(
         const device::RegisterType register_type,
-        const std::vector<channel::InputRegister> &chs,
+        std::vector<channel::InputRegister> chs,
         const device::RequestConfig &requests = {}
     ):
-        BaseReader(chs),
+        BaseReader(std::move(chs)),
         register_type(register_type),
         blocks(
             common::plan_blocks(
@@ -164,10 +164,10 @@ class BitReader final : public BaseReader<channel::InputDiscrete> {
 public:
     explicit BitReader(
         const device::BitType bit_type,
-        const std::vector<channel::InputDiscrete> &channels,
+        std::vector<channel::InputDiscrete> channels,
         const device::RequestConfig &requests = {}
     ):
-        BaseReader(channels),
+        BaseReader(std::move(channels)),
         bit_type(bit_type),
         blocks(
             common::plan_blocks(
@@ -365,10 +365,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             cfg.field_err("channels", err.data());
             return;
         }
-        for (auto &ch: synnax_channels) {
-            auto &input = bound_inputs.at(ch.key);
-            input.ch = std::move(ch);
-        }
+        for (auto &ch: synnax_channels)
+            bound_inputs.at(ch.key).ch = std::move(ch);
         for (auto &[ch, key]: bindings)
             if (const auto &dt = bound_inputs.at(key).ch.data_type;
                 !channel::is_register_type(dt))

@@ -37,8 +37,8 @@ const EmptyContent = ({ onCreate }: EmptyContentProps) => {
 };
 
 const Content = (): ReactElement => {
-  const rootKey = Arc.Directory.useRootKey({});
-  return <Loaded root={arc.directory.resourceID(rootKey)} />;
+  const rootKey = Arc.Folder.useRootKey({});
+  return <Loaded root={arc.folder.resourceID(rootKey)} />;
 };
 
 interface LoadedProps {
@@ -98,7 +98,7 @@ export const TOOLBAR: Nav.Toolbar = {
   key: "arc",
   icon: <Icon.Arc />,
   content: <Content />,
-  keys: ["A"],
+  keys: ["Alt+A"],
   tooltip: "Arcs",
   name: "Arcs",
   sizeBounds: { lower: 225, upper: 400 },

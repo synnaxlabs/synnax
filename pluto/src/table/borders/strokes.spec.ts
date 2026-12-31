@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type color, table } from "@synnaxlabs/client";
+import { xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { Table } from "@/table";
 import { Borders } from "@/table/borders";
+import { Merge } from "@/table/merge";
 
 const line = (l: Partial<table.Line> = {}): table.Line => table.lineZ.parse(l);
 
@@ -45,8 +47,8 @@ const createRows = (
     })),
   }));
 
-const ON = { gridlines: true, indicators: false };
-const OFF = { gridlines: false, indicators: false };
+const ON = { gridlines: true, indicators: false, merges: Merge.NONE };
+const OFF = { ...ON, gridlines: false };
 const SIZES = { x: [100, 50], y: [40, 30] };
 const SQUARE: Borders.Corners = {
   topLeft: 0,
@@ -55,8 +57,9 @@ const SQUARE: Borders.Corners = {
   bottomRight: 0,
 };
 
-const isGrid = (strokes: Array<Borders.Stroke | undefined>): Array<boolean | null> =>
-  Array.from(strokes, (s) => s?.grid ?? null);
+const isGrid = (
+  strokes: Array<Borders.Stroke | null | undefined>,
+): Array<boolean | null> => Array.from(strokes, (s) => s?.grid ?? null);
 
 describe("Borders", () => {
   describe("construct", () => {
@@ -132,6 +135,20 @@ describe("Borders", () => {
       expect(Borders.construct(rows, ON)).toEqual(Borders.construct(createRows(), ON));
     });
 
+    it("should hide the gridlines all round a merged cell with a fill", () => {
+      const merges = Merge.construct([
+        ["a1", "b1"].map((key, x) => ({ key, x, mark: "m", isEmpty: true })),
+      ]);
+      const rows = createRows({ a1: { fillColor: RED } });
+      const { x, y } = Borders.construct(rows, { ...ON, merges });
+      expect(x.map(isGrid)).toEqual([
+        [null, null],
+        [null, null],
+        [true, true],
+      ]);
+      expect(y.map((strokes) => strokes[0]?.grid ?? null)).toEqual([null, null, null]);
+    });
+
     it("should draw a set line beside a filled cell", () => {
       const rows = createRows({ a1: { fillColor: RED, borders: { bottom: SOLID } } });
       expect(Borders.construct(rows, ON).x[1][0]).toEqual({ ...SOLID, grid: false });
@@ -146,6 +163,17 @@ describe("Borders", () => {
   });
 
   describe("outline", () => {
+    it("should keep a lane for each edge when no cell is selected", () => {
+      const { x, y } = Borders.outline(createRows(), []);
+      const empty = [
+        [null, null],
+        [null, null],
+        [null, null],
+      ];
+      expect(x.map(isGrid)).toEqual(empty);
+      expect(y.map(isGrid)).toEqual(empty);
+    });
+
     it("should draw one line round neighbors", () => {
       const { x, y } = Borders.outline(createRows(), ["a1", "b1"]);
       expect(x.map(isGrid)).toEqual([
@@ -180,6 +208,55 @@ describe("Borders", () => {
     });
   });
 
+  describe("showEdges", () => {
+    const edgesOf = (covered: Borders.Covered) => {
+      const rows = createRows({ a2: { borders: { top: THICK } } });
+      const { x, y } = Borders.showEdges(Borders.construct(rows, OFF), covered);
+      const isEdge = (lanes: Borders.Strokes["x"]) =>
+        lanes.map((lane) => lane.map((stroke) => stroke?.edge === true));
+      return { x: isEdge(x), y: isEdge(y) };
+    };
+    const NOWHERE = [
+      [false, false],
+      [false, false],
+      [false, false],
+    ];
+
+    it("should draw no edge while nothing is out of view", () => {
+      expect(edgesOf({})).toEqual({ x: NOWHERE, y: NOWHERE });
+    });
+
+    it("should draw an edge with no gridlines", () => {
+      const y = [
+        [false, false],
+        [true, true],
+        [false, false],
+      ];
+      expect(edgesOf({ x: 1 })).toEqual({ x: NOWHERE, y });
+    });
+
+    it("should leave out the inside of a merged cell", () => {
+      const merges = Merge.construct([
+        ["a1", "b1"].map((key, x) => ({ key, x, mark: "m", isEmpty: true })),
+      ]);
+      const rows = createRows({ a1: { borders: { right: THICK } } });
+      const { y } = Borders.showEdges(Borders.construct(rows, { ...ON, merges }), {
+        x: 1,
+      });
+      expect(y[1][0]).toBeNull();
+      expect(y[1][1]?.edge).toBe(true);
+    });
+
+    it("should keep a line that a person set", () => {
+      const x = [
+        [false, false],
+        [false, true],
+        [false, false],
+      ];
+      expect(edgesOf({ y: 1 })).toEqual({ x, y: NOWHERE });
+    });
+  });
+
   describe("bottomInsets", () => {
     it("should give half of an inner line and all of an outer line", () => {
       const rows = createRows({
@@ -189,6 +266,19 @@ describe("Borders", () => {
       expect(Borders.bottomInsets(Borders.construct(rows, OFF))).toEqual([
         [3, 0],
         [0, 6],
+      ]);
+    });
+
+    it("should give all of the line under the last frozen row", () => {
+      const rows = createRows({ a1: { borders: { bottom: THICK } } });
+      const [[inset]] = Borders.bottomInsets(Borders.construct(rows, OFF), 1);
+      expect(inset).toBe(6);
+    });
+
+    it("should leave room for the edge under the last frozen row", () => {
+      expect(Borders.bottomInsets(Borders.construct(createRows(), ON), 1)).toEqual([
+        [2, 2],
+        [1, 1],
       ]);
     });
 
@@ -247,6 +337,18 @@ describe("Borders", () => {
       expect(cornersOf({ a1: { borders } }).topLeft).toBe(expected);
     });
 
+    it.each<[string, Borders.Covered, Partial<Borders.Corners>]>([
+      ["columns", { x: 1 }, { topRight: 3, bottomRight: 3 }],
+      ["rows", { y: 1 }, { bottomLeft: 3, bottomRight: 3 }],
+      ["both", { x: 1, y: 1 }, { bottomRight: 3 }],
+    ])("should be square where %s go under it", (_, covered, round) => {
+      const strokes = Borders.construct(createRows(), ON);
+      expect(Borders.corners(strokes, { ...OPTIONS, covered })).toEqual({
+        ...SQUARE,
+        ...round,
+      });
+    });
+
     it("should be square for a table with no cells", () => {
       expect(Borders.corners({ x: [], y: [] }, OPTIONS)).toEqual(SQUARE);
     });
@@ -257,8 +359,14 @@ describe("Borders", () => {
       formats: Record<string, Format>,
       options = OFF,
       corners = SQUARE,
+      frozen = xy.ZERO,
     ): Borders.Segment[] =>
-      Borders.segments(Borders.construct(createRows(formats), options), SIZES, corners);
+      Borders.segments(
+        Borders.construct(createRows(formats), options),
+        SIZES,
+        corners,
+        frozen,
+      );
 
     it("should draw one segment along neighbors with the same line", () => {
       const borders = { bottom: line({ style: "dashed", width: 2 }) };
@@ -284,6 +392,14 @@ describe("Borders", () => {
         a2: { borders: { bottom: THICK } },
       });
       expect(all.map(({ center }) => center)).toEqual([3, 67]);
+    });
+
+    it("should keep a line at the edge of the frozen cells inside them", () => {
+      const formats = { a1: { borders: { right: THICK, bottom: THICK } } };
+      expect(segmentsOf(formats, OFF, SQUARE, { x: 1, y: 1 })).toMatchObject([
+        { direction: "x", center: 37, start: 0, end: 100 },
+        { direction: "y", center: 97, start: 0, end: 40 },
+      ]);
     });
 
     it("should close the corner where two thick lines meet", () => {

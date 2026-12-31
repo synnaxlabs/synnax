@@ -10,7 +10,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Console exports channel data as a CSV file or an NI TDMS file. You can export the
@@ -24,16 +24,18 @@ see [Send data to Sift](/reference/ranges/sift).
 ## Export a range
 
 1. Open the [range overview](/reference/ranges/find#range-overview).
-2. Click <Icon.DownloadData /> (**Download data**) at the top of the overview.
+2. Right-click the overview, or click <Icon.KebabMenu /> at its top, and select
+   **Download data**.
 3. In the dialog, [select the channels](/reference/channels/find#select-many-channels)
    to export and the format.
 4. Click **Download**, then choose where to save the file.
 
-The dialog uses the start and end of the range. It has no channels selected, because a
-range does not hold a list of channels.
+The dialog starts with the range picked. It has no channels selected, because a range
+does not hold a list of channels.
 
 To export several ranges, select them, right-click one, and select **Download data**.
-The file holds only the data in those ranges, in time order.
+The dialog lists each range, with a button to leave it out. The file holds only the data
+in those ranges, in time order.
 
 <Divider.Divider x />
 
@@ -45,19 +47,20 @@ When you export from a line plot, the dialog selects the channels of the plot fo
 
 Open the component toolbar of the line plot and click <Icon.DownloadData />. The dialog
 selects the X and Y channels of the plot. Its time span covers all the ranges on the
-plot, and a live window ends at the newest sample of the plot's channels.
+plot, and a live window ends at the newest sample of the plot's channels. For a plot
+with no ranges, the dialog starts with the last hour that has saved data.
 
 ### Selected region
 
 1. [Select a region](/reference/visualize/line-plots#select-a-region) of the line plot.
 2. Right-click the selection and select **Download region**.
 
-The dialog uses the start and end of the selection.
+The dialog starts with the start and end of the selection.
 
 ### Range bar
 
-Right-click a range bar on the line plot and select **Download data**. The dialog uses
-the start and end of that range.
+Right-click a range bar on the line plot and select **Download data**. The dialog starts
+with that range picked.
 
 <Divider.Divider x />
 
@@ -66,7 +69,7 @@ the start and end of that range.
 Right-click the channels or the folders in the
 [channels toolbar](/reference/channels#channels-in-the-console) and select **Download
 data**. The dialog selects the channels, or every channel in the folders and their
-sub-folders, and starts with the last hour.
+sub-folders, and starts with the last hour that has saved data.
 
 In the [channel explorer](/reference/channels/find#channel-explorer), right-click the
 heading of a folder, device, or task instead. The dialog selects the channels that the
@@ -76,23 +79,44 @@ explorer lists under that heading.
 
 ## Download dialog
 
-The download dialog has these fields:
+The dialog shows the saved data of the selected channels on a timeline, with your ranges
+above it. Blue bars go in the file, and gray bars do not. Below the timeline, it says
+how long the time is and how much data is saved in it.
 
-- **From** and **To**: The start and end of the data to export. Change them to export a
-  shorter or longer period. A range that still runs shows **To** as now. If you keep
-  that value, the file holds every sample up to the time you click **Download**. A range
-  that has not started shows **From** as now. An export of several spans of time lists
-  each span in time order, and you cannot change them. To export another span, select a
-  region of a line plot.
+### Choose the time
+
+Set the time on the timeline:
+
+- Drag to choose a time. Drag a handle to move one end of it.
+- Click a bar or a range to choose its time.
+- Hold **Shift** and click another range to add it. The dialog lists the ranges, with a
+  button to leave each one out.
+
+Or set it above the timeline:
+
+- **Last**: The time up to the newest sample, such as the last 15 minutes. Type another
+  length in **Other**.
+- **In a range**: A range that you search for by name.
+- **Between**: A start and an end that you type. It starts from the time that the dialog
+  shows.
+- **All time**: All the data of the channels.
+
+When a range still runs, the file holds every sample up to the time you click
+**Download**.
+
+### Other fields
+
 - **The list of channels**: The channels to export. Virtual channels and `video`
-  channels are not in the list.
+  channels are not in the list. A calculated channel is in the list, but it saves no
+  data of its own, so it adds no bars to the timeline.
 - **Format**: CSV or TDMS. The default is CSV. See [CSV format](#csv-format) and
   [TDMS format](#tdms-format).
 - **Downsample factor**: Keeps one sample of every N samples. It is a whole number, 1 or
   more. The default is 1, which keeps all samples.
 
-**Download** is disabled until you select at least one channel. The end time cannot be
-before the start time. Press **Ctrl+Enter** (**Cmd+Enter** on macOS) to download.
+**Download** is disabled until you select at least one channel and a time. The end time
+cannot be before the start time. Press **Ctrl+Enter** (**Cmd+Enter** on macOS) to
+download.
 
 <Divider.Divider x />
 

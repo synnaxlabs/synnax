@@ -18,6 +18,7 @@ import { useClock, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import type { position } from "@synnaxlabs/lyra/position";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -39,6 +40,7 @@ import {
 } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 
+import { RangeMenu } from "@/feature/lineplot/RangeMenu";
 import { CSS } from "@/platform/css";
 import { Range } from "@/platform/range";
 import { Session } from "@/session";
@@ -81,13 +83,22 @@ const RangeItem = (props: List.ItemProps<ranger.Key>): ReactElement | null => {
         name={range.name}
         parent={parent}
         timeRange={range.timeRange}
+        overflow="clip"
       />
-      <Telem.Text.TimeRange level="small">{range.timeRange}</Telem.Text.TimeRange>
+      <Telem.Text.TimeRange level="small" shrink={0}>
+        {range.timeRange}
+      </Telem.Text.TimeRange>
     </Select.Item>
   );
 };
 
 const rangeItem = Component.renderProp(RangeItem);
+
+const SelectMenu = ({ keys: [key] }: Menu.ContextMenuMenuProps): ReactElement => (
+  <RangeMenu rangeKey={key} />
+);
+
+const selectMenu = Component.renderProp(SelectMenu);
 
 interface RollingTagProps {
   onRemove: () => void;
@@ -120,6 +131,8 @@ const KeyTag = ({ onRemove, range: { key } }: KeyTagProps): ReactElement => {
   }
   return (
     <Tag.Tag
+      className={result.variant === "success" ? Menu.CONTEXT_TARGET : undefined}
+      data-menu-key={key}
       icon={icon}
       onClose={onRemove}
       level="small"
@@ -449,10 +462,16 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
             aria-label="Ranges"
             canDrop={Ranger.canDropHaulItem}
             onDrop={handleDrop}
+            menu={selectMenu}
           >
             {renderTag}
           </Select.MultipleTrigger>
-          <Select.Dialog>
+          <Select.Dialog
+            aria-label="Options for Ranges"
+            menu={selectMenu}
+            hasMenu={(key) => getItem(key) != null}
+            closeOnMenuItem
+          >
             <WindowSearch
               onSearch={(next) => {
                 setTerm({ term: next, typedAt: clock() });

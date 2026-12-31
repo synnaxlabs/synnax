@@ -84,6 +84,23 @@ const leafTabs = (root: panel.Node): panel.Tab[] => {
   return root.tabs;
 };
 
+/** Waits until the Core's copy of the panel holds the tab. */
+const waitForTab = async (panelKey: panel.Key, tabKey: string) =>
+  await waitFor(async () => {
+    const doc = await client.panels.retrieve(panelKey);
+    expect(panel.findTab(doc.root, tabKey)).toBeDefined();
+  });
+
+type Store = Awaited<ReturnType<typeof createPanelWrapper>>["store"];
+
+/** Waits until the session selects the tab in the panel. */
+const waitForSelected = async (store: Store, panelKey: panel.Key, tabKey: string) =>
+  await waitFor(() =>
+    expect(Session.Panel.selectSelectedTabs(store.getState(), panelKey)[0]).toBe(
+      tabKey,
+    ),
+  );
+
 // Renders useOpenTab in the wrapper and opens a tab with the args.
 const openTab = async (
   wrapper: FC<PropsWithChildren>,
@@ -106,15 +123,8 @@ describe("Panel.useOpenTab", () => {
       await primePanel(wrapper, existing.key);
       const newTabKey = uuid.create();
       await openTab(wrapper, { variant: "view", key: newTabKey, type: "added" });
-      await waitFor(async () => {
-        const doc = await client.panels.retrieve(existing.key);
-        expect(panel.findTab(doc.root, newTabKey)).toBeDefined();
-      });
-      await waitFor(() =>
-        expect(
-          Session.Panel.selectSelectedTabs(store.getState(), existing.key)[0],
-        ).toBe(newTabKey),
-      );
+      await waitForTab(existing.key, newTabKey);
+      await waitForSelected(store, existing.key, newTabKey);
       const doc = await client.panels.retrieve(existing.key);
       expect(leafTabs(doc.root)).toHaveLength(2);
     });
@@ -128,15 +138,8 @@ describe("Panel.useOpenTab", () => {
       await primePanel(wrapper, existing.key);
       const newTabKey = uuid.create();
       await openTab(wrapper, { variant: "view", key: newTabKey, type: "added" });
-      await waitFor(async () => {
-        const doc = await client.panels.retrieve(existing.key);
-        expect(panel.findTab(doc.root, newTabKey)).toBeDefined();
-      });
-      await waitFor(() =>
-        expect(
-          Session.Panel.selectSelectedTabs(store.getState(), existing.key)[0],
-        ).toBe(newTabKey),
-      );
+      await waitForTab(existing.key, newTabKey);
+      await waitForSelected(store, existing.key, newTabKey);
     });
 
     it("prefers the surrounding panel scope over the session-selected panel", async () => {
@@ -153,10 +156,7 @@ describe("Panel.useOpenTab", () => {
       await primePanel(wrapper, selected.key);
       const newTabKey = uuid.create();
       await openTab(wrapper, { variant: "view", key: newTabKey, type: "added" });
-      await waitFor(async () => {
-        const doc = await client.panels.retrieve(scoped.key);
-        expect(panel.findTab(doc.root, newTabKey)).toBeDefined();
-      });
+      await waitForTab(scoped.key, newTabKey);
       const selectedDoc = await client.panels.retrieve(selected.key);
       expect(panel.findTab(selectedDoc.root, newTabKey)).toBeUndefined();
     });
@@ -174,11 +174,7 @@ describe("Panel.useOpenTab", () => {
       });
       await primePanel(wrapper, existing.key);
       await openTab(wrapper, { variant: "resource", key: uuid.create(), resource });
-      await waitFor(() =>
-        expect(
-          Session.Panel.selectSelectedTabs(store.getState(), existing.key)[0],
-        ).toBe(seedTabKey),
-      );
+      await waitForSelected(store, existing.key, seedTabKey);
       const doc = await client.panels.retrieve(existing.key);
       expect(leafTabs(doc.root)).toHaveLength(1);
     });
@@ -240,11 +236,7 @@ describe("Panel.useOpenTab", () => {
         { variant: "view", type: "range_explorer" },
         { singleton: true },
       );
-      await waitFor(() =>
-        expect(
-          Session.Panel.selectSelectedTabs(store.getState(), existing.key)[0],
-        ).toBe(seedTabKey),
-      );
+      await waitForSelected(store, existing.key, seedTabKey);
       const doc = await client.panels.retrieve(existing.key);
       expect(leafTabs(doc.root)).toHaveLength(1);
     });
@@ -270,11 +262,7 @@ describe("Panel.useOpenTab", () => {
         { variant: "view", type: "range_explorer" },
         { focus: (tab) => tab.variant === "view" && tab.type === "match" },
       );
-      await waitFor(() =>
-        expect(
-          Session.Panel.selectSelectedTabs(store.getState(), existing.key)[0],
-        ).toBe(matchTabKey),
-      );
+      await waitForSelected(store, existing.key, matchTabKey);
       const doc = await client.panels.retrieve(existing.key);
       expect(leafTabs(doc.root)).toHaveLength(2);
     });
@@ -297,11 +285,7 @@ describe("Panel.useOpenTab", () => {
       const doc = await client.panels.retrieve(existing.key);
       const resourceTab = leafTabs(doc.root).find((t) => t.variant === "resource");
       if (resourceTab == null) throw new Error("resource tab missing");
-      await waitFor(() =>
-        expect(
-          Session.Panel.selectSelectedTabs(store.getState(), existing.key)[0],
-        ).toBe(resourceTab.key),
-      );
+      await waitForSelected(store, existing.key, resourceTab.key);
     });
 
     it("splits the placed leaf and puts the tab in the half the split creates", async () => {
@@ -340,10 +324,7 @@ describe("Panel.useOpenTab", () => {
         { variant: "view", key: newTabKey, type: "dropped" },
         { placement: { leaf: STALE_LEAF, location: "left" } },
       );
-      await waitFor(async () => {
-        const doc = await client.panels.retrieve(existing.key);
-        expect(panel.findTab(doc.root, newTabKey)).toBeDefined();
-      });
+      await waitForTab(existing.key, newTabKey);
       const doc = await client.panels.retrieve(existing.key);
       expect(leafTabs(doc.root)).toHaveLength(2);
     });
@@ -583,10 +564,7 @@ describe("Panel.useOpenTab", () => {
         { variant: "view", key: tabKey, type: "drafted" },
         { draft: DRAFT },
       );
-      await waitFor(async () => {
-        const doc = await client.panels.retrieve(draft.key);
-        expect(panel.findTab(doc.root, tabKey)).toBeDefined();
-      });
+      await waitForTab(draft.key, tabKey);
       expect(selected(store)).toBe(draft.key);
     });
 

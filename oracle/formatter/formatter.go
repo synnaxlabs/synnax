@@ -454,6 +454,8 @@ func (f *formatter) formatDefinition(ctx parser.IDefinitionContext) {
 		f.formatUnionDef(ctx.UnionDef())
 	case ctx.FilterDef() != nil:
 		f.formatFilterDef(ctx.FilterDef())
+	case ctx.ConstDef() != nil:
+		f.formatConstDef(ctx.ConstDef())
 	}
 }
 
@@ -746,6 +748,20 @@ func (f *formatter) formatFilterDef(ctx parser.IFilterDefContext) {
 	f.currentIndent--
 	f.write("}")
 	f.endLine(ctx.GetStart(), ctx.GetStop())
+}
+
+func (f *formatter) formatConstDef(ctx parser.IConstDefContext) {
+	idents := ctx.AllIDENT()
+	head := idents[0].GetText() + " " + idents[1].GetText() + " " +
+		f.formatTypeRefToString(ctx.TypeRef()) + " = "
+	f.write(head + f.formatArrayDefaultPretty(
+		ctx.ArrayDefault(), len(head), f.currentIndent,
+	))
+	if body := ctx.AliasBody(); body != nil {
+		f.formatAliasBody(ctx, body)
+	} else {
+		f.endLine(ctx.GetStart(), ctx.GetStop())
+	}
 }
 
 func (f *formatter) formatFieldsAndDomains(

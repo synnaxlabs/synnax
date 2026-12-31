@@ -13,7 +13,7 @@ import { capture, fixtures } from "@/index";
 
 import { openProject } from "./desktop";
 import { CORE_RACK, type Server } from "./server";
-import { choose, fieldItem } from "./task";
+import { fieldItem } from "./task";
 
 const SIFT_PORT = 50551;
 const SIFT_HOST = "localhost";
@@ -44,14 +44,12 @@ export const SIFT: Server = {
     await session.press("ControlOrMeta+a");
     await session.type(`${SIFT_PORT}`);
     await session.hold(300);
-    await choose(session, modal, "Transport", "Plaintext");
-    await session.hold(400);
     await session.click(modal.getByText("Select a secret", { exact: true }).first(), {
       text: true,
     });
     const newSecret = page
       .locator(".lyra-select__dialog:visible")
-      .getByText("New secret", { exact: true })
+      .getByText("Create secret", { exact: true })
       .first();
     await session.waitFor(newSecret);
     await session.hold(400);
@@ -65,6 +63,10 @@ export const SIFT: Server = {
     await session.hold(500);
     await session.click(secret.getByRole("button", { name: "Create", exact: true }));
     await session.waitFor(modal.getByText(`${CONNECTION} API key`, { exact: true }));
+    await session.click(
+      fieldItem(modal, "Encryption").getByText("None", { exact: true }),
+      { text: true },
+    );
   },
 };
 

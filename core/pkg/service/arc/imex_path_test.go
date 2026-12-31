@@ -511,9 +511,7 @@ var _ = Describe("ImEx paths", func() {
 					Virtual:  true,
 					RawKey:   channel.FreeKey,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &top)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &top)
 				path := folder + "." + name
 				text := "func f() f32 { return " + path + " }\n" +
 					"func g() f64 { return " + name + " }"
@@ -529,7 +527,10 @@ var _ = Describe("ImEx paths", func() {
 				doc := documentURI("automation", arc.ResourceID(b.Key))
 				server, client := edit(ctx, refuseFolders, noRename, doc, text)
 				Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
-					WithTransform(DiagnosticMessage, Equal(path+" does not exist")),
+					WithTransform(
+						DiagnosticMessage,
+						Equal("channel "+path+" does not exist"),
+					),
 					HaveField("Range", at(22, 22+len(path))),
 				)))
 				hover := MustSucceed(server.Hover(ctx, &protocol.HoverParams{

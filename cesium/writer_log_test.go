@@ -15,7 +15,6 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -77,14 +76,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		chs = withIndex(idx, data, telem.Int64T)
 	})
 	frame := func(seconds ...telem.TimeStamp) cesium.Frame {
-		values := make([]int64, len(seconds))
-		for i, s := range seconds {
-			values[i] = int64(s)
-		}
-		return telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(seconds...),
-			telem.NewSeries(values),
-		})
+		return secondsFrame(keys, seconds...)
 	}
 	openWriter := func(ctx context.Context, start telem.TimeStamp) *cesium.Writer {
 		GinkgoHelper()
@@ -357,10 +349,26 @@ var _ = Describe("Writer on the pointer log", func() {
 			first := (10 * telem.SecondTS).Range(11*telem.SecondTS + 1)
 			second := (11*telem.SecondTS + 1).Range(13*telem.SecondTS + 1)
 			Expect(changes).To(ConsistOf(
-				cesium.HistoryChange{Key: idx, TimeRange: first},
-				cesium.HistoryChange{Key: data, TimeRange: first},
-				cesium.HistoryChange{Key: idx, TimeRange: second},
-				cesium.HistoryChange{Key: data, TimeRange: second},
+				cesium.HistoryChange{
+					Key:       idx,
+					TimeRange: first,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       data,
+					TimeRange: first,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       idx,
+					TimeRange: second,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       data,
+					TimeRange: second,
+					Kind:      cesium.HistoryAdded,
+				},
 			))
 		})
 
@@ -387,8 +395,8 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			end := 12*telem.SecondTS + 1
 			Expect(changes).To(ConsistOf(
-				historyChange(data, 10*telem.SecondTS, end),
-				historyChange(idx, 11*telem.SecondTS+1, end),
+				historyChange(cesium.HistoryAdded, data, 10*telem.SecondTS, end),
+				historyChange(cesium.HistoryAdded, idx, 11*telem.SecondTS+1, end),
 			))
 		})
 
@@ -414,8 +422,16 @@ var _ = Describe("Writer on the pointer log", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 				tr := (12 * telem.SecondTS).Range(13*telem.SecondTS + 1)
 				Expect(changes).To(ConsistOf(
-					cesium.HistoryChange{Key: idx, TimeRange: tr},
-					cesium.HistoryChange{Key: data, TimeRange: tr},
+					cesium.HistoryChange{
+						Key:       idx,
+						TimeRange: tr,
+						Kind:      cesium.HistoryAdded,
+					},
+					cesium.HistoryChange{
+						Key:       data,
+						TimeRange: tr,
+						Kind:      cesium.HistoryAdded,
+					},
 				))
 			})
 		It("Should commit every data channel that skip does not name, then the held "+
@@ -593,26 +609,12 @@ var _ = Describe("Writer on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
 		}
-		segments := func(key cesium.ChannelKey) []string {
-			GinkgoHelper()
-			ok := MustSucceed(fs.Exists(strconv.Itoa(int(key))))
-			if !ok {
-				return nil
-			}
-			var names []string
-			for _, info := range MustSucceed(fs.List(strconv.Itoa(int(key)))) {
-				if strings.HasSuffix(info.Name(), ".seg") {
-					names = append(names, info.Name())
-				}
-			}
-			return names
-		}
 		dirOf := func(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
 		It("Should delete a key, its samples, and its files, across a reopen", func(
 			ctx SpecContext,
 		) {
 			commit(ctx)
-			Expect(segments(data)).To(HaveLen(1))
+			Expect(segmentNames(fs, data)).To(HaveLen(1))
 			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 			Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
 				HaveField("Key", data),
@@ -635,7 +637,7 @@ var _ = Describe("Writer on the pointer log", func() {
 					HaveField("Deleted", false),
 				)))
 				reopen(ctx)
-				Consistently(segments).WithArguments(idx).Should(HaveLen(1))
+				Consistently(segmentNames).WithArguments(fs, idx).Should(HaveLen(1))
 				Expect(db.Keys()).To(ContainElement(SatisfyAll(
 					HaveField("Key", idx),
 					HaveField("Deleted", true),
@@ -830,26 +832,8 @@ var _ = Describe("Segment seals on the pointer log", func() {
 		)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		segments := func(key cesium.ChannelKey) int {
-			GinkgoHelper()
-			n := 0
-			dir := strconv.FormatUint(uint64(key), 10)
-			for _, e := range MustSucceed(fs.List(dir)) {
-				if strings.HasSuffix(e.Name(), ".seg") {
-					n++
-				}
-			}
-			return n
-		}
 		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
-			values := make([]int64, len(seconds))
-			for i, s := range seconds {
-				values[i] = int64(s)
-			}
-			return telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeries(values),
-			})
+			return secondsFrame(keys, seconds...)
 		}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
@@ -861,13 +845,13 @@ var _ = Describe("Segment seals on the pointer log", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		MustSucceed2(w.Write(ctx, frame(17), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(segments(idx)).To(Equal(1))
-		Expect(segments(data)).To(Equal(1))
+		Expect(segments(fs, idx)).To(HaveLen(1))
+		Expect(segments(fs, data)).To(HaveLen(1))
 		MustSucceed2(w.Write(ctx, frame(18, 19), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(segments(idx)).To(Equal(2))
-		Expect(segments(data)).To(Equal(2))
+		Expect(segments(fs, idx)).To(HaveLen(2))
+		Expect(segments(fs, data)).To(HaveLen(2))
 		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Series
 		Expect(series).To(HaveLen(2))
 		Expect(series[0]).To(MatchSeriesDataV[int64](10, 11, 12, 13, 14, 15, 16, 17))
@@ -1718,12 +1702,12 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 			dir    = strconv.Itoa(int(key))
 			failed = make(chan error, 8)
 		)
+		disk := fstestutil.Intercept(mem)
+		refuseSync(disk, ".", dir)
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(
-				syncRefuseFS{FS: mem, target: dir, removed: &atomic.Bool{}},
-			),
+			cesium.WithFS(disk),
 			heldIdentity(mem),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 			cesium.WithLogFileSize(minLogFileSize),

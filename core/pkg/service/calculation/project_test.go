@@ -44,9 +44,7 @@ var _ = Describe("Calculations in projects", func() {
 	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
 		ch.DataType, ch.Virtual = telem.Float32T, true
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, channels, &ch)
 		return ch
 	}
 	BeforeEach(func(ctx SpecContext) {

@@ -11,6 +11,8 @@
 
 .pluto-table-borders {
     position: absolute;
+    top: 0;
+    left: 0;
     z-index: 1;
     width: 1px;
     height: 1px;
@@ -28,6 +30,10 @@
 
     &.pluto-table-borders__line--outer {
         stroke: var(--pluto-gray-l6);
+    }
+
+    &.pluto-table-borders__line--edge {
+        stroke: var(--pluto-gray-l8);
     }
 }
 

@@ -8,11 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import type { xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { planOf, type PlanOptions } from "@/table/drop/plan";
+import { Merge } from "@/table/merge";
 import { Preview as Base } from "@/table/preview";
 import { useCurrent } from "@/table/queries";
 import { sizesOf } from "@/table/sizing";
@@ -20,8 +20,7 @@ import { sizesOf } from "@/table/sizing";
 export interface PreviewProps extends Pick<PlanOptions, "target" | "selected"> {
   /** The channels in the drag. */
   channels: channel.Key[];
-  /** Where the cells start in the space that holds the table. */
-  origin: xy.XY;
+  at: Base.At;
 }
 
 /** Draws each cell as a drop of the channels here makes it, new rows included. */
@@ -29,7 +28,7 @@ export const Preview = ({
   channels: keys,
   target,
   selected,
-  origin,
+  at,
 }: PreviewProps): ReactElement | null => {
   const { data } = Channel.useResultMultiple({ where: { key: { in: keys } } });
   const current = useCurrent();
@@ -44,9 +43,15 @@ export const Preview = ({
   });
   return (
     <Base.Cells
-      cells={cells.map(({ x, y, label }) => ({ x, y, labels: [{ text: label }] }))}
+      cells={cells.map(({ x, y, key, label }) => ({
+        x,
+        y,
+        key,
+        labels: [{ text: label }],
+      }))}
+      merges={Merge.mergesOf(grown)}
       sizes={sizes}
-      origin={origin}
+      at={at}
     />
   );
 };

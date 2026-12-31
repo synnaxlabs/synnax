@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax } from "@synnaxlabs/client";
+import type { channel as clientChannel, Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { deep } from "@synnaxlabs/x";
@@ -22,7 +22,14 @@ import {
 } from "@/platform/task/testutil";
 import { awaitTextEditing, awaitTextEditingElement, commitTextEdit } from "@/testutil";
 
-const path = deep.path<{ config: { cmdName: string; stateName: string } }>();
+const path = deep.path<{
+  config: {
+    cmd: clientChannel.Key;
+    cmdName: string;
+    state: clientChannel.Key;
+    stateName: string;
+  };
+}>();
 
 const channel = {
   key: "ch1",
@@ -44,7 +51,9 @@ const renderMenuWithNames = async (
       <Task.WriteChannelNames
         cmdChannel={0}
         stateChannel={0}
+        cmdPath={path.config.cmd}
         cmdNamePath={path.config.cmdName}
+        statePath={path.config.state}
         stateNamePath={path.config.stateName}
         itemKey="ch1"
       />
@@ -66,7 +75,9 @@ const Names = (): ReactElement => (
   <Task.WriteChannelNames
     cmdChannel={0}
     stateChannel={0}
+    cmdPath={path.config.cmd}
     cmdNamePath={path.config.cmdName}
+    statePath={path.config.state}
     stateNamePath={path.config.stateName}
     itemKey="ch1"
   />

@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { preloadMath, settleMath } from "@synnaxlabs/lyra/testutil";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Command } from "@/vis/command";
@@ -50,12 +51,14 @@ describe.each([
   ["compact", true],
   ["full", false],
 ])("Command.NumberField, %s", (_, compact) => {
+  preloadMath();
   it.each(["80 psi", "1,000", "abc"])(
     "should send nothing for the text %s, which is no number",
     async (text) => {
       const f = setup(compact);
       f.typeAndPress(text);
-      await waitFor(() => expect(f.input.value).toBe("70"));
+      await settleMath();
+      expect(f.input.value).toBe("70");
       f.click();
       expect(f.sent).toEqual([]);
     },
@@ -66,7 +69,8 @@ describe.each([
     f.type("90");
     fireEvent.keyDown(f.input, { key: "Enter" });
     f.typeAndPress("80 psi");
-    await waitFor(() => expect(f.input.value).toBe("90"));
+    await settleMath();
+    expect(f.input.value).toBe("90");
     f.click();
     expect(f.sent).toEqual([]);
     fireEvent.mouseDown(f.set());
@@ -86,7 +90,8 @@ describe.each([
     f.typeAndPress("2 * 40");
     f.click();
     expect(f.sent).toEqual([]);
-    await waitFor(() => expect(f.input.value).toBe("80"));
+    await settleMath();
+    expect(f.input.value).toBe("80");
     f.click();
     expect(f.sent).toEqual([80]);
   });

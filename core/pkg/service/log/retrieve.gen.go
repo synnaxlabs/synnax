@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/compare"
 )
 
@@ -42,6 +43,8 @@ type indexes struct {
 	group            *gorp.KeyReference[Key, *Log, group.Key]
 	project          *gorp.KeyReference[Key, *Log, project.Key]
 	channelsColorKey *gorp.KeyReference[Key, *Log, color.Key]
+	textStyleKey     *gorp.KeyReference[Key, *Log, text.Key]
+	textColorKey     *gorp.KeyReference[Key, *Log, color.Key]
 	search           *gorp.SearchIndex[Key, *Log]
 	sibling          *gorp.UniqueIndex[Key, *Log, group.Sibling]
 }
@@ -192,6 +195,122 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		textStyleKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Log, text.Key]{
+			Name:     "text_style.key",
+			Table:    "text_style",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Log) []text.Key {
+				var targets []text.Key
+				switch v1 := e.TextStyle.Variant.(type) {
+				case text.NamedRef:
+					targets = append(targets, v1.Key)
+				}
+				return targets
+			},
+			Detach: func(e *Log, t text.Key) {
+				if v3, ok := e.TextStyle.Variant.(text.NamedRef); ok && v3.Key == t {
+					var d4 Log
+					d4.SetDefaults()
+					e.TextStyle = d4.TextStyle
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Log,
+				to map[text.Key]text.Key,
+			) error {
+				switch v5 := e.TextStyle.Variant.(type) {
+				case text.NamedRef:
+					if t, ok := to[v5.Key]; ok {
+						v5.Key = t
+					}
+					e.TextStyle.Variant = v5
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Log,
+				t text.Key,
+			) error {
+				var target text.Style
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[text.Key, *text.Style]().
+						Where(gorp.MatchKeys[text.Key, *text.Style](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v2, ok := e.TextStyle.Variant.(text.NamedRef); ok && v2.Key == t {
+					e.TextStyle.Variant = target.Inline()
+				}
+				return nil
+			},
+		}),
+		textColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Log, color.Key]{
+			Name:     "text_color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Log) []color.Key {
+				var targets []color.Key
+				if e.TextColor != nil {
+					switch v1 := e.TextColor.Variant.(type) {
+					case color.NamedRef:
+						targets = append(targets, v1.Key)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *Log, t color.Key) {
+				if e.TextColor != nil {
+					if v3, ok := e.TextColor.Variant.(color.NamedRef); ok && v3.Key == t {
+						e.TextColor = nil
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Log,
+				to map[color.Key]color.Key,
+			) error {
+				if e.TextColor != nil {
+					switch v4 := e.TextColor.Variant.(type) {
+					case color.NamedRef:
+						if t, ok := to[v4.Key]; ok {
+							v4.Key = t
+						}
+						e.TextColor.Variant = v4
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Log,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if e.TextColor != nil {
+					if v2, ok := e.TextColor.Variant.(color.NamedRef); ok && v2.Key == t {
+						e.TextColor.Variant = target.Inline()
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, *Log](
 			"search",
 			func(e *Log) []string {
@@ -244,6 +363,8 @@ func (i indexes) references() []gorp.Reference[Key, *Log] {
 		i.group,
 		i.project,
 		i.channelsColorKey,
+		i.textStyleKey,
+		i.textColorKey,
 	}
 }
 

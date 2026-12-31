@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"io"
+	"slices"
 
 	"github.com/synnaxlabs/x/errors"
 )
@@ -87,6 +88,8 @@ func (d *documentDecoder) readValue() (jsontext.Value, error) {
 // use.
 type Extractor struct {
 	root *pathNode
+	// pointers name the values in errors.
+	pointers []Pointer
 	// decoders[i] decodes at nesting level i. A pointer that addresses a value inside
 	// another pointer's value adds a level.
 	decoders []*documentDecoder
@@ -101,6 +104,7 @@ type Extractor struct {
 func NewExtractor(pointers []Pointer) *Extractor {
 	e := &Extractor{
 		root:     &pathNode{},
+		pointers: slices.Clone(pointers),
 		decoders: []*documentDecoder{{}},
 		opts:     []jsontext.Options{jsontext.AllowDuplicateNames(true)},
 	}
@@ -168,7 +172,7 @@ func (e *Extractor) walkAddressed(
 	}
 	for _, p := range n.pointers {
 		if values[p] != nil {
-			return errors.Newf("duplicate value at %s", d.dec.StackPointer())
+			return errors.Newf("duplicate value at %s", e.pointers[p])
 		}
 		values[p] = raw
 	}

@@ -34,6 +34,12 @@ const useRenameDevice = Tree.createUseRename({
 
 const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.ADAPTER);
 
+const ReplaceMenuItem = PlatformDevice.createReplaceMenuItem({
+  adapter: Device.ADAPTER,
+  hardware: Device.HARDWARE,
+  refit: { source: Task.SOURCE_CONFIG, plan: Device.planReplace },
+});
+
 const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
   adapter: Device.ADAPTER,
   icon: "Logo.LabJack",
@@ -81,6 +87,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
             }
           />
           <ChangeIdentifierMenuItem {...props} />
+          <ReplaceMenuItem {...props} />
           <Menu.Divider />
           {hasCreateTaskPermission && (
             <>
@@ -136,6 +143,8 @@ const TreeItem = Tree.createItem({
   icon: <Icon.Logo.LabJack />,
   typeName: "LabJack device",
   children: PlatformDevice.listChannels,
+  canDrop: PlatformDevice.canDropChannels,
+  useDrop: PlatformDevice.useDropChannels,
   Content,
   ContextMenu: TreeContextMenu,
 });

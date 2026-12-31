@@ -5,6 +5,14 @@
 - Respond to every input in less than 100 ms. Show a spinner only after 150 to 300 ms,
   and keep it for at least 300 ms. A plot draws its axes at once and streams data in.
 - Every command that a key runs also has a button or a menu item.
+- A key for the whole window takes a modifier. The toolbars take Alt (Option on macOS)
+  and a letter: C channels, R ranges, T tasks, W visualizations, D devices, A Arcs, S
+  statuses, and B the component toolbar. A plain letter acts only on the view that has
+  the focus, such as H to hold a plot or R to rotate a symbol. On the canvas of a
+  schematic in edit mode, the align keys (Alt+A, H, D, W, V, and S) win. Rejected: plain
+  letters for toolbars, Alt with a digit, and no keys.
+- While a dialog, a menu, or a dropdown is open, a key with no modifier but Shift never
+  acts on the page behind it.
 - Cmd+C on selected tree items copies their names, one per line. The HTML form makes
   each name a link when a link opens its type, so a paste into chat or email opens the
   resource. The tree menu has the same Copy item. A text selection, such as a name in a
@@ -16,6 +24,14 @@
 - In a field that commits on blur, Enter or a blur commits the typed text. Esc discards
   it and puts back the stored value.
 - Dialogs, drawers, and dropdown lists set `overscroll-behavior: contain`.
+- An area that scrolls up and down always keeps the space of its scroll bar, taken from
+  its right padding, so its content does not move when the bar shows. It sets
+  `overflow-y: var(--pluto-scrollbar-overflow)` and subtracts `--pluto-scrollbar-width`
+  from the padding. The Console and the manager set both tokens, and in Lyra and Pluto
+  each read has a fallback, `auto` and `0px`, for the sites. An area with no right
+  padding, such as a table, a log, or code, keeps `overflow-y: auto`, and so does a
+  context menu. Rejected: `scrollbar-gutter` outside Firefox, because it moves the
+  content in WebKit.
 - An empty state has one primary action, named as a verb and a noun ("Create channel").
 - An open that lands on the tab already in focus changes nothing, so the tab and the
   frame of its split flash once: a primary fill and line on the tab, and a 1 px primary

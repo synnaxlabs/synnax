@@ -372,6 +372,78 @@ describe("NI device", async () => {
     });
   });
 
+  describe("replace", () => {
+    it("should move the hardware of the replacement and delete it", async () => {
+      const [old, next] = [await create(), await create()];
+      await client.ni.devices.replace(old.key, next.key);
+      const replaced = await client.ni.devices.retrieve({ key: old.key });
+      expect(replaced.name).toBe(old.name);
+      expect(replaced.resourceName).toBe(next.resourceName);
+      await expect(client.ni.devices.retrieve({ key: next.key })).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    it("should reach another client", async () => {
+      await waitForStreamLive(other.connection);
+      const [old, next] = [await create(), await create()];
+      await other.ni.devices.retrieve({ key: old.key });
+      await client.ni.devices.replace(old.key, next.key);
+      await expect
+        .poll(
+          async () => (await other.ni.devices.retrieve({ key: old.key })).resourceName,
+        )
+        .toBe(next.resourceName);
+    });
+
+    it("should move the channel of a port that another model does not have", async () => {
+      const createModel = async (model: string, ports: number) =>
+        await client.ni.devices.create({
+          rack: rack.key,
+          name: uniqueName("card"),
+          resourceName: id.create(),
+          model,
+          hardware: ni.device.hardwareZ.parse({
+            analogInputs: Array.from({ length: ports }, (_, port) => ({ port })),
+          }),
+        });
+      const old = await createModel("PXIe-6363", 32);
+      const next = await createModel("PXIe-6341", 16);
+      const ch = await client.channels.create({
+        name: uniqueName("c").replaceAll("-", "_"),
+        dataType: "float32",
+        virtual: true,
+      });
+      const { key } = await rack.createTask({
+        name: uniqueName("read"),
+        type: "ni_analog_read",
+        config: {
+          channels: [
+            {
+              key: "a",
+              type: "ai_voltage",
+              device: old.key,
+              port: 20,
+              channel: ch.key,
+            },
+          ],
+        },
+      });
+      const { unfit } = await client.ni.devices.replace(old.key, next.key, {
+        dryRun: true,
+      });
+      expect(unfit).toMatchObject([{ address: "ai20", noAddress: false }]);
+      await client.ni.devices.replace(old.key, next.key, {
+        ports: [{ channel: ch.key, port: "ai3" }],
+      });
+      const { config } = await client.tasks.retrieve({ key });
+      expect(config).toMatchObject({ channels: [{ port: 3, disabled: false }] });
+      expect((await client.ni.devices.retrieve({ key: old.key })).model).toBe(
+        "PXIe-6341",
+      );
+    });
+  });
+
   describe("delete", () => {
     it("should delete the device", async () => {
       const d = await create();

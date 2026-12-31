@@ -22,7 +22,14 @@ from synnax.ethercat.slave.types_gen import (
     Slave,
     Where,
 )
-from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
+from synnax.util import (
+    DeleteRequest,
+    DispatchRequest,
+    ReplaceRequest,
+    request_where,
+    returns_one,
+    sole,
+)
 from x.lists import normalize
 
 SET_CHANNEL = "sy_ethercat_slave_set"
@@ -179,3 +186,22 @@ class Client:
         """
         req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ethercat/slave/delete", req, Empty)
+
+    def replace(self, key: Key, replacement: Key) -> None:
+        """Gives a slave the hardware of another slave, then deletes the other one.
+
+        Use it when a new unit takes the place of a broken one. The slave keeps its
+        name, tasks, and channels. The Core first stops the tasks that run on the bus,
+        and they stay stopped.
+
+        :param key: The key of the slave to keep.
+        :param replacement: The key of the slave whose hardware moves to the first.
+        :raises NotFoundError: If either slave does not exist.
+        :raises ValidationError: If the slaves differ in product or bus, or a task uses
+            the replacement or does not stop in time.
+        """
+        self._client.send(
+            "/ethercat/slave/replace",
+            ReplaceRequest[Key](key=key, replacement=replacement),
+            Empty,
+        )

@@ -391,10 +391,10 @@ describe("staleness", () => {
 
   describe("timeoutOf", () => {
     it.each([
-      ["a channel with no gap", TimeSpan.ZERO, TimeSpan.seconds(5)],
-      ["a fast channel", TimeSpan.milliseconds(20), TimeSpan.seconds(5)],
-      ["a gap that is just short", TimeSpan.milliseconds(1666), TimeSpan.seconds(5)],
-      ["a gap that is just long", TimeSpan.milliseconds(1700), TimeSpan.seconds(5.1)],
+      ["a channel with no gap", TimeSpan.ZERO, TimeSpan.seconds(30)],
+      ["a fast channel", TimeSpan.milliseconds(20), TimeSpan.seconds(30)],
+      ["a gap that is just short", TimeSpan.seconds(9.9), TimeSpan.seconds(30)],
+      ["a gap that is just long", TimeSpan.seconds(10.5), TimeSpan.seconds(31.5)],
       ["an hourly channel", TimeSpan.hours(1), TimeSpan.hours(3)],
     ])("should give %s its limit", (_, spacing, expected) => {
       expect(staleness.timeoutOf(spacing.nanoseconds)).toBe(expected.nanoseconds);
@@ -644,6 +644,53 @@ describe("staleness", () => {
       stampSkewed(leaf, skew, TimeSpan.ZERO);
       leaf.received();
       expect(leaf.transitions).toEqual([]);
+    });
+  });
+
+  // A source notifies when it fails to load or its channel is deleted, with no sample.
+  describe("status", () => {
+    const fail = (leaf: Leaf, status: telem.Result<unknown>["status"]): void => {
+      leaf.source.value = () => ({ data: null, status });
+    };
+
+    it("should not count a failure with no sample as the first sample", () => {
+      const { leaf } = mount({ timeouts: [5] });
+      fail(leaf, { ...telem.LOADING_STATUS, variant: "error" });
+      leaf.received();
+      expect(leaf.state.received).toBe(false);
+    });
+
+    it("should not count a delete as an arrival", () => {
+      const { leaf } = mountLive({ timeouts: [5] });
+      vi.advanceTimersByTime(4000);
+      fail(leaf, telem.DELETED_STATUS);
+      leaf.received();
+      vi.advanceTimersByTime(1250);
+      expect(leaf.transitions).toEqual([true]);
+    });
+
+    it("should not count a recovery with a count of 0 as the first sample", () => {
+      const { leaf } = mount({ timeouts: [5] });
+      fail(leaf, { ...telem.LOADING_STATUS, variant: "error" });
+      leaf.received();
+      leaf.source.value = () => ({
+        data: null,
+        status: telem.LOADING_STATUS,
+        appended: 0,
+      });
+      leaf.received();
+      expect(leaf.state.received).toBe(false);
+    });
+
+    it("should count a sample that arrives with a failure", () => {
+      const { leaf } = mount({ timeouts: [5] });
+      leaf.source.value = () => ({
+        data: null,
+        status: { ...telem.LOADING_STATUS, variant: "error" },
+        appended: 1,
+      });
+      leaf.received();
+      expect(leaf.state.received).toBe(true);
     });
   });
 

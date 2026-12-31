@@ -243,15 +243,10 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 			It("Should take the same suffix after a power loss keeps only a later "+
 				"rename", func(ctx SpecContext) {
 				fs, backup, first := build(ctx, st.earlier, last)
-				var segments []string
-				for _, info := range MustSucceed(fs.List("1")) {
-					if strings.HasSuffix(info.Name(), ".seg") {
-						segments = append(segments, "1/"+info.Name())
-					}
-				}
-				slices.Sort(segments)
-				Expect(segments).ToNot(BeEmpty())
-				kept := segments[len(segments)-1]
+				segs := segments(fs, 1)
+				slices.Sort(segs)
+				Expect(segs).ToNot(BeEmpty())
+				kept := segs[len(segs)-1]
 				Expect(fs.Rename(kept, kept+st.want)).To(Succeed())
 				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				expectSuffix(ctx, fs, first, st.want)

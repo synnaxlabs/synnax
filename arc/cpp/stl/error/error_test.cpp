@@ -25,6 +25,8 @@ const std::string_view PANIC_WAT = R"wat(
     (call $panic (i32.const 0) (i32.const 18)))
   (func (export "trigger_oob_panic")
     (call $panic (i32.const 65530) (i32.const 100)))
+  (func (export "trigger_wrapped_panic")
+    (call $panic (i32.const 0xFFFFFF00) (i32.const 0x200)))
 )
 )wat";
 
@@ -59,6 +61,14 @@ TEST(ErrorModule, PanicInvokesHandlerWithCorrectMessage) {
 
 TEST(ErrorModule, PanicReportsOutOfBoundsForInvalidPointer) {
     const auto captured = panic("trigger_oob_panic");
+    EXPECT_TRUE(captured.matches(runtime::errors::WASM_PANIC));
+    EXPECT_NE(captured.data().find("unreadable message"), std::string::npos);
+}
+
+/// @brief it should report an unreadable message when the end of the message is past
+/// the last 32-bit address.
+TEST(ErrorModule, PanicReportsOutOfBoundsForAnEndPastTheAddressSpace) {
+    const auto captured = panic("trigger_wrapped_panic");
     EXPECT_TRUE(captured.matches(runtime::errors::WASM_PANIC));
     EXPECT_NE(captured.data().find("unreadable message"), std::string::npos);
 }

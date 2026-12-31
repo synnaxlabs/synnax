@@ -189,6 +189,32 @@ var _ = Describe("Service", func() {
 		)
 
 		It(
+			"Should reject a check of units without the tables it reads",
+			func(ctx SpecContext) {
+				Expect(config.OpenService(
+					ctx,
+					config.ServiceConfig[arctask.Config, *arctask.Config]{
+						DB:          db,
+						Type:        testType,
+						Ladder:      arcversions.ConfigLadder,
+						SetEntryKey: (*arctask.Config).SetKey,
+						PatchEntry:  (*arctask.Config).Patch,
+						HashEntry:   (*arctask.Config).HashContent,
+						CheckUnits: func(
+							context.Context,
+							gorp.Snapshot,
+							*arctask.Config,
+						) error {
+							return nil
+						},
+					},
+				)).Error().To(MatchError(ContainSubstring(
+					"check_units: requires hashed_tables",
+				)))
+			},
+		)
+
+		It(
 			"Should reject detach references without the tables they read",
 			func(ctx SpecContext) {
 				Expect(config.OpenService(
@@ -671,34 +697,82 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Export", func() {
-		It("Should return the stored record with its Go types", func(ctx SpecContext) {
+		var env imex.Envelope
+		BeforeEach(func() {
+			env = imex.Envelope{
+				Version: svc.Format().Version,
+				Type:    testType,
+				Name:    "Pump",
+			}
+		})
+
+		It("Should encode the stored record as the body", func(ctx SpecContext) {
 			arcKey := uuid.New()
 			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
 				"arc_key": arcKey.String(),
 			}))
-			body := MustSucceed(svc.Export(ctx, db, key))
-			cfg, ok := body.(arctask.Config)
-			Expect(ok).To(BeTrue(), "expected an Arc task config, got %T", body)
-			Expect(cfg.ArcKey).To(Equal(arcKey))
+			Expect(svc.Export(ctx, db, key, &env)).To(Succeed())
+			Expect(string(MustSucceed(json.Marshal(env)))).To(SatisfyAll(
+				ContainSubstring(`"name":"Pump"`),
+				ContainSubstring(fmt.Sprintf(`"arc_key":%q`, arcKey)),
+			))
+		})
+
+		It("Should leave out each field that the ladder marks", func(ctx SpecContext) {
+			ladder := arcversions.ConfigLadder
+			ladder.Omit = []string{"arc_key"}
+			// Two stores of one record type cannot share a DB.
+			markedDB := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(markedDB.Run)
+			marked := MustOpen(config.OpenService(
+				ctx,
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
+					DB:            markedDB,
+					Type:          testType,
+					Ladder:        ladder,
+					SetEntryKey:   (*arctask.Config).SetKey,
+					PatchEntry:    (*arctask.Config).Patch,
+					HashEntry:     (*arctask.Config).HashContent,
+					ValidateEntry: (*arctask.Config).Validate,
+				},
+			))
+			markedTasks := MustOpen(
+				tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+					DB:     markedDB,
+					Stores: []config.Store{marked},
+				}),
+			)
+			key := MustSucceed(markedTasks.Create(ctx, marked, msgpack.EncodedJSON{
+				"arc_key": uuid.New().String(),
+			}))
+			Expect(marked.Export(ctx, markedDB, key, &env)).To(Succeed())
+			Expect(string(MustSucceed(json.Marshal(env)))).To(SatisfyAll(
+				ContainSubstring(`"performance"`),
+				Not(ContainSubstring(`"arc_key"`)),
+			))
 		})
 
 		It("Should let an export's encoder options reach the record's fields", func(
 			ctx SpecContext,
 		) {
 			key := createTask(ctx)
-			body := MustSucceed(svc.Export(ctx, db, key))
+			Expect(svc.Export(ctx, db, key, &env)).To(Succeed())
 			rename := json.WithMarshalers(json.MarshalToFunc(
 				func(enc *jsontext.Encoder, _ uuid.UUID) error {
 					return enc.WriteToken(jsontext.String("renamed"))
 				},
 			))
-			Expect(string(MustSucceed(json.Marshal(body, rename)))).
+			Expect(string(MustSucceed(json.Marshal(env, rename)))).
 				To(ContainSubstring(`"arc_key":"renamed"`))
 		})
 
-		It("Should return not found for a missing record", func(ctx SpecContext) {
-			Expect(svc.Export(ctx, db, uuid.New())).Error().
+		It("Should return not found for a missing record and keep the envelope", func(
+			ctx SpecContext,
+		) {
+			before := env
+			Expect(svc.Export(ctx, db, uuid.New(), &env)).
 				To(MatchError(query.ErrNotFound))
+			Expect(env).To(Equal(before))
 		})
 	})
 
@@ -763,10 +837,10 @@ var _ = Describe("Service", func() {
 				),
 			).Error().
 				To(MatchError(ContainSubstring(fmt.Sprintf(
-					"version: versioned_test version %d is newer than this Core supports "+
-						"(latest: %d): validation error",
-					arcversions.Latest+1,
+					"version: this Core supports \"versioned_test\" up to version %d, "+
+						"and the file has version %d: validation error",
 					arcversions.Latest,
+					arcversions.Latest+1,
 				))))
 		})
 
@@ -1212,7 +1286,9 @@ var _ = Describe("Service", func() {
 			Expect(decoding.Decode(
 				ctx, arcversions.Latest+1, msgpack.EncodedJSON{},
 			)).Error().To(MatchError(ContainSubstring(fmt.Sprintf(
-				"decode_test version %d is newer than this Core supports",
+				"this Core supports \"decode_test\" up to version %d, and the file "+
+					"has version %d",
+				arcversions.Latest,
 				arcversions.Latest+1,
 			))))
 		})
@@ -1241,9 +1317,14 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Version", func() {
-		It("Should report the ladder's latest version", func() {
-			Expect(svc.Version()).To(Equal(arcversions.Latest))
+	Describe("Format", func() {
+		It("Should report the latest version and the links of the ladder", func() {
+			Expect(svc.Format()).To(Equal(imex.Format{
+				Type:    resource.TypeTask,
+				Version: arcversions.Latest,
+				Links:   []imex.Link{{Path: "arc_key", Type: resource.TypeArc}},
+				Updates: true,
+			}))
 		})
 	})
 })
@@ -1707,6 +1788,22 @@ var _ = Describe("With a detach reference", func() {
 						}
 						return nil
 					},
+					CheckUnits: func(
+						ctx context.Context,
+						snap gorp.Snapshot,
+						c *arctask.Config,
+					) error {
+						var used target
+						if err := gorp.BindValue(targets.NewRetrieve().
+							Where(gorp.MatchKeys[uuid.UUID, *target](c.ArcKey)), &used).
+							Exec(ctx, snap); err != nil {
+							return err
+						}
+						if used.Name == "other unit" {
+							return validate.Errorf("target takes another unit")
+						}
+						return nil
+					},
 					DetachReferences: func(
 						ctx context.Context,
 						snap gorp.Snapshot,
@@ -1802,6 +1899,27 @@ var _ = Describe("With a detach reference", func() {
 					MatchError(ContainSubstring("target is broken")),
 				))
 			})
+
+			It(
+				"Should return the error of the check units hook, with which a task can "+
+					"start",
+				func(ctx SpecContext) {
+					svc.SetHooks(config.Hooks{
+						OnTargetSet: func(context.Context, gorp.Tx, uuid.UUID) error {
+							return nil
+						},
+					})
+					setTarget(ctx, "other unit")
+					Expect(svc.Check(ctx, ldb, key)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("target takes another unit")),
+					))
+					Expect(svc.CheckStart(ctx, ldb, key)).To(Succeed())
+					setTarget(ctx, "broken")
+					Expect(svc.CheckStart(ctx, ldb, key)).
+						To(MatchError(ContainSubstring("target is broken")))
+				},
+			)
 
 			It("Should return not found for a key with no record", func(
 				ctx SpecContext,

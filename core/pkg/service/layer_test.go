@@ -45,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -111,6 +112,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -164,10 +166,10 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 	})).To(Succeed())
 }
 
-// forgetApplied records in db that the migration with key of namespace has not run.
-func forgetApplied(ctx context.Context, db *gorp.DB, namespace, key string) {
+// forgetApplied records in db that the migration of the layer with key has not run.
+func forgetApplied(ctx context.Context, db *gorp.DB, key string) {
 	GinkgoHelper()
-	applied := []byte("gorp.migration." + namespace)
+	applied := []byte("gorp.migration.Composition")
 	raw, closer := MustSucceed2(db.Get(applied))
 	var keys []string
 	Expect(json.Unmarshal(raw, &keys)).To(Succeed())
@@ -417,7 +419,7 @@ var _ = Describe("Layer", func() {
 				HaveField("Message", "Channels exceed the license limit"),
 				HaveField(
 					"Description",
-					ContainSubstring(fmt.Sprintf("limit is %d channels", limit)),
+					ContainSubstring(fmt.Sprintf("Limit is %d channels", limit)),
 				),
 			)))
 		})
@@ -787,23 +789,27 @@ var _ = Describe("Layer", func() {
 		})
 	})
 
-	It("Should refuse a framer writer on a change channel", func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
-		layer := MustOpenContext(svclayer.Open(ctx, node))
-		var ch channel.Channel
-		Expect(layer.Channel.NewRetrieve().
-			Where(channel.MatchNames("sy_range_set")).
-			Entry(&ch).
-			Exec(ctx, node.DB)).To(Succeed())
-		Expect(layer.Framer.NewStreamWriter(ctx, framer.WriterConfig{
-			Keys:           channel.Keys{ch.Key()},
-			Start:          telem.SecondTS,
-			ControlSubject: testSubject,
-		})).Error().To(MatchError(fmt.Sprintf(
-			"channel %d holds changes that only the Core writes: validation error",
-			ch.Key(),
-		)))
-	})
+	DescribeTable("Should refuse a framer writer on a channel that the Core publishes",
+		func(ctx SpecContext, name string) {
+			node := testutil.NewNode(ctx)
+			layer := MustOpenContext(svclayer.Open(ctx, node))
+			var ch channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchNames(name)).
+				Entry(&ch).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(layer.Framer.NewStreamWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{ch.Key()},
+				Start:          telem.SecondTS,
+				ControlSubject: testSubject,
+			})).Error().To(MatchError(fmt.Sprintf(
+				"channel %d holds changes that only the Core writes: validation error",
+				ch.Key(),
+			)))
+		},
+		Entry("of a table", "sy_range_set"),
+		Entry("of an observable", "sy_control"),
+	)
 
 	It("Should delete a stored snapshot task", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
@@ -1448,6 +1454,30 @@ var _ = Describe("Layer", func() {
 		),
 	)
 
+	It("Should refuse the login of a disabled user", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		l := MustOpenContext(svclayer.Open(ctx, node))
+		creds := auth.Credentials{Username: "alice", Password: "synnax-password"}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			u, err := l.User.NewWriter(tx).Create(ctx, user.User{
+				Name:     "alice",
+				Role:     l.RBAC.Builtin.ViewerKey,
+				Disabled: true,
+			})
+			if err != nil {
+				return err
+			}
+			hash, err := l.Password.Hash(ctx, creds.Password)
+			if err != nil {
+				return err
+			}
+			return l.Password.NewWriter(tx).
+				Set(ctx, u.ResourceID(), creds.Username, hash)
+		})).To(Succeed())
+		Expect(l.Auth.LogIn(ctx, auth.Proof{
+			Variant: auth.PasswordProof{Credentials: creds},
+		})).Error().To(HaveWireType("sy.auth.user_disabled"))
+	})
 	Describe("Generated root password", func() {
 		var (
 			node testutil.Node
@@ -1478,6 +1508,7 @@ var _ = Describe("Layer", func() {
 			pwd := string(MustSucceed(os.ReadFile(filepath.Clean(file))))
 			Expect(len(pwd)).To(BeNumerically(">=", 26))
 			Expect(logIn(ctx, l, pwd)).To(Succeed())
+			Expect(l.RootPasswordGenerated).To(BeTrue())
 			Expect(l.Close(ctx)).To(Succeed())
 		})
 		It("Should keep the password on a later start and not rewrite the file", func(
@@ -1487,6 +1518,7 @@ var _ = Describe("Layer", func() {
 			pwd := MustSucceed(os.ReadFile(filepath.Clean(file)))
 			Expect(os.Remove(file)).To(Succeed())
 			l := open(ctx)
+			Expect(l.RootPasswordGenerated).To(BeFalse())
 			Expect(file).ToNot(BeAnExistingFile())
 			Expect(logIn(ctx, l, string(pwd))).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
@@ -1765,7 +1797,7 @@ var _ = Describe("Layer", func() {
 			Expect(second.Close(ctx)).To(Succeed())
 			third := open("second-password-2")
 			Expect(third.Auth.Authenticate(ctx, token)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.password_changed"))
 			Expect(third.Close(ctx)).To(Succeed())
 		},
 	)
@@ -2096,6 +2128,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Role", resource.TypeRole),
 		Entry("RTSPCamera", resource.TypeRTSPCamera),
 		Entry("Scale", resource.TypeScale),
+		Entry("TextStyle", resource.TypeTextStyle),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
 		Entry("SerialPort", resource.TypeSerialPort),
@@ -2695,9 +2728,10 @@ var _ = Describe("Auth methods", func() {
 			ctx,
 			node,
 			service.LayerConfig{OIDCProviders: []oidc.Provider{{
-				Name:     "idp",
-				Issuer:   idp.Issuer(),
-				ClientID: oidctestutil.ClientID,
+				Name:                "idp",
+				Issuer:              idp.Issuer(),
+				ClientID:            oidctestutil.ClientID,
+				UserCreationEnabled: true,
 			}}},
 		))
 		StartRun(layer.Run)
@@ -2724,6 +2758,50 @@ var _ = Describe("Auth methods", func() {
 			g.Expect(a.Variant).To(BeAssignableToTypeOf(avatar.ProviderAvatar{}))
 		}).Should(Succeed())
 	})
+	DescribeTable(
+		"Should warn at start only when no person can log in without an API key",
+		func(ctx SpecContext, listed []auth.Method, providers, warnings int) {
+			idp := oidctestutil.NewProvider()
+			DeferCleanup(idp.Close)
+			core, logs := observer.New(zapcore.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			node := testutil.NewNode(ctx)
+			MustOpenContext(svclayer.Open(ctx, node, service.LayerConfig{
+				Instrumentation: alamos.New("service", alamos.WithLogger(logger)),
+				AuthMethods:     listed,
+				OIDCProviders: []oidc.Provider{{
+					Name:     "idp",
+					Issuer:   idp.Issuer(),
+					ClientID: oidctestutil.ClientID,
+				}}[:providers],
+			}))
+			Expect(logs.FilterMessageSnippet("add password to auth-methods").Len()).
+				To(Equal(warnings))
+		},
+		Entry("API key only", []auth.Method{auth.MethodAPIKey}, 0, 1),
+		Entry(
+			"OIDC without a provider",
+			[]auth.Method{auth.MethodAPIKey, auth.MethodOIDC},
+			0,
+			1,
+		),
+		Entry(
+			"a provider with OIDC off",
+			[]auth.Method{auth.MethodAPIKey},
+			1,
+			1,
+		),
+		Entry(
+			"OIDC with a provider",
+			[]auth.Method{auth.MethodAPIKey, auth.MethodOIDC},
+			1,
+			0,
+		),
+		Entry("password only", []auth.Method{auth.MethodPassword}, 0, 0),
+		Entry("every method", []auth.Method{}, 0, 0),
+	)
 	It("Should reject OIDC as the only method without a provider", func(
 		ctx SpecContext,
 	) {

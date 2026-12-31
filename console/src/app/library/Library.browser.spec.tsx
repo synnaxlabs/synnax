@@ -35,7 +35,14 @@ describe("Library", () => {
   it("should open the page of each section", async () => {
     const { wrapper } = await createConsoleWrapper({ client });
     await renderLazy(<Content />, { wrapper });
-    for (const name of ["Labels", "Colors", "Enumerations", "Scales", "ICDs"]) {
+    for (const name of [
+      "Labels",
+      "Colors",
+      "Text styles",
+      "Enumerations",
+      "Scales",
+      "ICDs",
+    ]) {
       fireEvent.click(await screen.findByRole("menuitem", { name }));
       expect(await screen.findByRole("heading", { name })).toBeTruthy();
     }

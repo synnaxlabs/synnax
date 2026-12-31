@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { channel } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -21,7 +22,7 @@ import { Task } from "@/platform/task";
 import { renderInTaskFormWithClient } from "@/platform/task/testutil";
 import { awaitTextEditing, commitTextEdit, openContextMenu } from "@/testutil";
 
-const path = deep.path<{ config: { name: string } }>();
+const path = deep.path<{ config: { channel: channel.Key; name: string } }>();
 const channelsPath = deep.path<{ config: { channels: Task.Channel[] } }>().config
   .channels;
 
@@ -41,7 +42,6 @@ const Channels = () => {
   const { data, remove } = Form.useFieldList(channelsPath);
   return (
     <Task.ChannelList<Task.Channel>
-      resolve={null}
       data={data}
       remove={remove}
       path={channelsPath}
@@ -64,6 +64,7 @@ describe("ReadChannelContextMenuItem", () => {
       <>
         <Task.ChannelName
           channel={0}
+          path={path.config.channel}
           namePath={path.config.name}
           id={Task.getChannelNameID("ch1")}
         />
