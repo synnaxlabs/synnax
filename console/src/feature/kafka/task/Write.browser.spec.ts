@@ -617,6 +617,7 @@ describe("Kafka Write form", () => {
     await renderWrite([target]);
     const item = await screen.findByRole("treeitem", { name: /JSON.*No key/ });
     within(item).getByRole("img", { name: "Message has no fields" });
+    screen.getByText(`${target.topic}: Message has no fields`);
     fireEvent.click(item);
     await screen.findByText("Message has no fields");
     expect(screen.getAllByText("Message", { exact: true })).toHaveLength(1);

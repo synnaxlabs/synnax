@@ -24,11 +24,7 @@ import type {
 } from "react";
 
 import { MessageLabel, ReadCheckbox } from "@/platform/icd/Bindings";
-import {
-  MessageMark,
-  problemOf,
-  useRequiredIdentifier,
-} from "@/platform/icd/Details";
+import { MessageMark, problemOf, useRequiredIdentifier } from "@/platform/icd/Details";
 import { copyName } from "@/platform/icd/fieldNames";
 import { createMessageField } from "@/platform/icd/Fields";
 import {
@@ -280,7 +276,10 @@ interface BaseArgs<S extends Source> {
   sourceOf: (source: S) => ReadSource | null;
   /** @returns the path of a source that reads ICD messages. */
   pathOf: (key: string) => deep.Path<ReadSource>;
-  /** @returns what the tree item of a source shows as its name, or "" for none. */
+  /**
+   * @returns the name of a source in the line under the tree, or "" for none. It holds
+   * the name of the group too, because the group can be closed.
+   */
   nameOf: (source: S) => string;
   /** Renders the tree item of a source. */
   SourceItem: FC<Tree.ItemRenderProps<string>>;

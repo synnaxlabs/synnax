@@ -95,7 +95,10 @@ export interface UseTreeArgs<T extends Target> {
   path: deep.Target<T[]>;
   /** @returns the ICD message that a target sends, or null when it sends none. */
   messageOf: (target: T) => TargetMessage | null;
-  /** @returns what the tree item of a target shows as its name, or "" for none. */
+  /**
+   * @returns the name of a target in the line under the tree, or "" for none. It holds
+   * the name of the group too, because the group can be closed.
+   */
   nameOf: (target: T) => string;
   /** Puts the targets in groups. Omitted, the targets are the roots of the tree. */
   groups?: Groups<T>;
@@ -246,16 +249,22 @@ export const useTree = <T extends Target>({
       ];
     }),
   );
-  const problems = ICDTree.useStructure(formats, () =>
-    ctx.get(path).value.flatMap((t, i): Task.Views.TreeProblem[] => {
-      const sent = messageOf(t);
-      if (sent == null) return [];
-      const message = heldMessage(formats, sent.icd, sent.message) ?? null;
-      const problem = problemOf({ message, written: true, identifier });
-      if (problem == null) return [];
-      return [{ key: t.key, name: nameOf(t) || `Row ${i + 1}`, message: problem.message }];
-    }),
-  );
+  const problems = ICDTree.useStructure(formats, () => {
+    const rows = ctx.get(path).value.map((target, i) => ({ target, row: i + 1 }));
+    // The tree shows the targets of a group together, where the first of them is.
+    const grouped = Map.groupBy(rows, ({ target }) => groups?.of(target) ?? null);
+    return [...grouped.values()]
+      .flat()
+      .flatMap(({ target, row }): Task.Views.TreeProblem[] => {
+        const sent = messageOf(target);
+        if (sent == null) return [];
+        const message = heldMessage(formats, sent.icd, sent.message) ?? null;
+        const problem = problemOf({ message, written: true, identifier });
+        if (problem == null) return [];
+        const name = nameOf(target) || `Row ${row}`;
+        return [{ key: target.key, name, message: problem.message }];
+      });
+  });
   const byKey = new Map<string, Node>();
   const groupNames = new Map<string, string>();
   /** The open key of each target in a group. */

@@ -446,7 +446,11 @@ const Records: FC<RecordsProps> = ({
       Item: TopicItem,
     },
     sourceOf: (r) => r,
-    nameOf: (r) => recordLabel(r),
+    nameOf: ({ key, recordKey }) => {
+      const all = ctx.get(root.config.topics).value;
+      const topic = ctx.get(topicPath(topicOf(all, key))).value.name;
+      return topicMessageName(topic, recordKey);
+    },
     pathOf,
     SourceItem: RecordItem,
     messageName: (key, held) => {
