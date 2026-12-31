@@ -132,6 +132,35 @@ var _ = Describe("ConvertCalls", func() {
 			ToNot(ContainSubstring("-> gt("))
 	})
 
+	DescribeTable("Should compare in the units that the Arc reads its channels in",
+		func(ctx SpecContext, ignore bool, declared string) {
+			ch := []channel.Channel{{
+				Name:     "convert_bar_" + rand.Text(),
+				Virtual:  true,
+				DataType: telem.Float32T,
+				Units:    map[channel.UnitKey]string{0: "bar"},
+			}}
+			createChannels(ctx, ch)
+			b := stored(ch[0].Name + " -> gt(b=5) -> " + high.Name + "\n")
+			if ignore {
+				b.Units = []channel.UnitUse{{
+					Channel: ch[0].Key(), Unit: channel.UnitKey(telem.UnknownUnit),
+				}}
+			}
+			tx := DeferClose(db.OpenTx())
+			a := newAutomation(b)
+			Expect(svc.ConvertCalls(ctx, tx, &a)).
+				To(Equal(arc.Calls{Changed: true, Compares: true}))
+			Expect(textOf(a.Base()).Materialize().Raw).
+				To(ContainSubstring(declared))
+			a = createDeleted(ctx, a)
+			Expect(svc.CompileProgram(ctx, a.Base().Key)).
+				To(HaveField("Program", Not(BeNil())))
+		},
+		Entry("a unit", false, "func gt_f32(b f32 bar) {a f32 bar} bool"),
+		Entry("a unit that the Arc ignores", true, "func gt_f32(b f32) {a f32} bool"),
+	)
+
 	It("Should report a comparison in a module that the Arc imports", func(
 		ctx SpecContext,
 	) {
