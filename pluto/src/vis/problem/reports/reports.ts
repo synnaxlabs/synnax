@@ -23,14 +23,14 @@ export interface Lost {
   unmatched: channel.Key[];
   /** The channels that the client could not load. */
   unreadable: channel.Key[];
+  /** The channels that the Core deleted. */
+  deleted: channel.Key[];
 }
 
 /** Report is what is wrong with one part, such as a symbol, a line, or a cell. */
 export interface Report extends Lost {
   /** The name that shows for the part, or empty when none does. */
   name: string;
-  /** Whether a channel of the part no longer exists. */
-  deleted: boolean;
   /** Whether the part needs a channel and has none. */
   unset?: boolean;
   /** Parts that count as one share it, as the lines of a pipe do. */
@@ -80,6 +80,7 @@ export const createStore = (): Store => {
     missing: new Map(),
     unmatched: new Map(),
     unreadable: new Map(),
+    deleted: new Map(),
   };
   const waits = new Set<symbol>();
   const listeners = new observe.Observer<void>();
@@ -101,6 +102,7 @@ export const createStore = (): Store => {
       change("missing", report.missing, by);
       change("unmatched", report.unmatched, by);
       change("unreadable", report.unreadable, by);
+      change("deleted", report.deleted, by);
     }
     notify();
   };

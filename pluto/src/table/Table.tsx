@@ -9,6 +9,7 @@
 
 import "@/table/Table.css";
 
+import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
 import { compareDeps, useMemoEach } from "@synnaxlabs/lyra/memo";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -39,6 +40,7 @@ import {
   SELECT_VARIANT_COMMAND,
 } from "@/table/commands";
 import { CopyReads } from "@/table/CopyReads";
+import { useRedo, useUndo } from "@/table/dispatch";
 import { SCROLL_CLASS } from "@/table/drag";
 import { useDrawn } from "@/table/drawn";
 import { Drop } from "@/table/drop";
@@ -59,16 +61,14 @@ import {
   useGridlines,
   useKept,
   useRead,
-  useRedo,
   useRows,
-  useUndo,
 } from "@/table/queries";
 import { useResize } from "@/table/resize";
 import { Row } from "@/table/Row";
 import { cellAt, useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
 import { type Sized, type Sizes, totalOf } from "@/table/sizing";
-import { useShown, useSurface, type UseSurfaceProps } from "@/table/surface";
+import { useSurface, type UseSurfaceProps, useSyncShown } from "@/table/surface";
 import { useTexts } from "@/table/texts";
 import { Watch } from "@/table/Watch";
 import { isWhole, type Lane, useLanes } from "@/table/window";
@@ -143,6 +143,12 @@ const EditTextHandler = ({
   return <Shortcut.Handler command={EDIT_TEXT_COMMAND} onRun={onRun} />;
 };
 
+const presentIn = (rows: RowLayout[], keys: string[]): string[] => {
+  if (keys.length === 0) return keys;
+  const present = new Set(rows.flatMap(({ cells }) => cells));
+  return keys.filter((key) => present.has(key));
+};
+
 export interface TableProps
   extends
     Omit<ComponentPropsWithRef<"div">, "onCopy" | "onPaste" | "onContextMenu">,
@@ -206,6 +212,7 @@ export const Table = ({
   visible,
   onFreeSpaceChange,
   className,
+  ref,
   ...rest
 }: TableProps): ReactElement => {
   const rows = useRows();
@@ -223,7 +230,8 @@ export const Table = ({
   const total = totalOf(sizes);
   const {
     path,
-    canvasRef,
+    containerRef,
+    scrollRef,
     view,
     offset,
     scroll,
@@ -242,12 +250,12 @@ export const Table = ({
     inset,
     onFreeSpaceChange,
   });
+  const combinedRef = useCombinedRefs(ref, containerRef);
   const { count: frozenCount } = useFreeze();
   const frozen = Frozen.use({ sizes, count: frozenCount, view, inset });
   // The caller can still hold cells that are gone. An undo brings them back selected,
   // unless the person clears the selection first.
-  const present = new Set(rows.flatMap(({ cells }) => cells));
-  const selected = given.filter((key) => present.has(key));
+  const selected = presentIn(rows, given);
   const { touched, whole } = coverageOf(rows, selected);
 
   const tableElRef = useRef<HTMLTableElement>(null);
@@ -387,7 +395,7 @@ export const Table = ({
     tops,
     kept,
   });
-  useShown({ send, hidden, frozen: drawn.frozen.size });
+  useSyncShown({ send, hidden, frozen: drawn.frozen.size });
   const previewAt = { offset, inset, frozen, scroll };
   // Not a transform, which a sticky element does not count.
   const frameStyle = { marginLeft: offset.x, marginTop: offset.y };
@@ -460,11 +468,11 @@ export const Table = ({
 
   return (
     <div
+      ref={combinedRef}
       className={CSS.cls(CSS.B("table-surface"), className)}
       onContextMenu={handleContextMenu}
       {...rest}
     >
-      <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />
       {visible && <CopyReads reads={reads} receiveReads={receiveReads} />}
       {isWindowed && <Watch />}
       {!editable && <HoverReason tableRef={tableElRef} />}
@@ -496,6 +504,7 @@ export const Table = ({
         </>
       )}
       <div
+        ref={scrollRef}
         className={SCROLL_CLASS}
         onScroll={onScroll}
         onPointerDownCapture={handlePress}

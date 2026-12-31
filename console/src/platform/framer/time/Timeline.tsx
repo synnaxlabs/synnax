@@ -30,6 +30,11 @@ import {
 } from "@/platform/framer/time/marks";
 import { SavedData } from "@/platform/saved-data";
 
+// A hook of its own. In the timeline below, the compiler would not keep the times, so
+// each move of the pointer would join them again.
+const useInRanges = (ranges: SavedData.DrawnRange[]): SavedData.View[] =>
+  SavedData.union(ranges.map(({ timeRange }) => SavedData.viewOf(timeRange)));
+
 /** How close in pixels the pointer takes an edge or a handle. */
 const REACH = 7;
 const DRAG_START = 3;
@@ -50,6 +55,10 @@ export interface TimelineProps {
   /** The time from the first saved sample to the last. */
   stored: TimeRange;
   ranges: SavedData.DrawnRange[];
+  /** Loads the bars again when it changes. */
+  revision?: string;
+  /** Why what the caller shows did not load again, for the line under the bars. */
+  failure?: Pick<SavedData.TimelineState, "error" | "retry">;
   /** The size of the data in each range. */
   sizes: ReadonlyMap<ranger.Key, Size>;
   /** The chosen times. One alone has handles at its ends. */
@@ -83,6 +92,8 @@ export const Timeline = ({
   channels,
   stored,
   ranges,
+  revision,
+  failure,
   sizes,
   timeRanges,
   marks,
@@ -101,17 +112,18 @@ export const Timeline = ({
   const timeRange = timeRanges.length === 1 ? timeRanges[0] : null;
   const [dragging, setDragging] = useState(false);
   const drag = useRef<Drag>(null);
-  const inRanges = SavedData.union(ranges.map((r) => SavedData.viewOf(r.timeRange)));
+  const inRanges = useInRanges(ranges);
   const timeline = SavedData.useTimeline({
     channels,
     stored,
     // A short range is a hairline in months of data, so the view follows the pick.
     focus,
     ranges,
+    revision,
     pieces:
       keepRanges == null ? [] : inRanges.map((view) => ({ ...view, kind: IN_RANGES })),
   });
-  const { layout, bars, pointer } = timeline;
+  const { layout, drawn, bars, most, pointer } = timeline;
   const { view } = layout;
   // A time that the user sets here ends the pick. The view stays, so nothing moves
   // under the pointer.
@@ -226,7 +238,11 @@ export const Timeline = ({
   const isBounded = timeRange == null || !timeRange.equals(TimeRange.MAX);
   return (
     <SavedData.Timeline
-      timeline={timeline}
+      timeline={
+        failure?.error == null || timeline.error != null
+          ? timeline
+          : { ...timeline, ...failure }
+      }
       cursor={cursor}
       over={dragging ? undefined : overBar}
       hovered={hovered}
@@ -235,7 +251,7 @@ export const Timeline = ({
       }
       behind={
         <RangeMarks
-          timeline={timeline}
+          timeline={{ layout, drawn }}
           hovered={hovered}
           taken={isBounded ? taken : []}
           marks={marks}
@@ -243,7 +259,7 @@ export const Timeline = ({
       }
       bars={
         <BarMarks
-          timeline={timeline}
+          timeline={{ layout, bars, most }}
           taken={taken}
           keepRanges={keepRanges === true}
           marks={marks}

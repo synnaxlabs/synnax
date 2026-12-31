@@ -145,10 +145,10 @@ export const planOf = (
     const { config: old } = row.cells[at.x];
     const base = isNew ? Cell.changeConfig(old, variantOf(entry)) : old;
     const { config, lost } = bindEntry(base, entry);
-    const { minWidth = 0, name } = Cell.REGISTRY[config.variant];
+    const { name } = Cell.REGISTRY[config.variant];
     const [{ config: first }] = row.cells;
     const isNamed = at.x > 0 && first.variant === "text" && takesName(row);
-    set(at, config, config.variant === old.variant ? 0 : minWidth, {
+    set(at, config, config.variant === old.variant ? 0 : Cell.minWidthOf(config), {
       label: isNamed ? name : entry.name,
       lost: isNew ? [] : lost,
     });

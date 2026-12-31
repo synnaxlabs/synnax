@@ -231,19 +231,30 @@ x::telem::Frame stamped(
     return fr;
 }
 
-/// @brief it should give the Arc runtime the key, type, virtual flag, and name of a
-/// channel.
+/// @brief it should give the Arc runtime the key, type, virtual flag, name, and units
+/// of a channel.
 TEST(DigestOf, TakesEachFieldOfTheChannel) {
     synnax::channel::Channel ch;
     ch.key = 5;
     ch.data_type = x::telem::FLOAT64_T;
     ch.is_virtual = true;
     ch.name = "pressure";
+    ch.unit_key = 1;
+    ch.units = {{0, "psi"}, {1, "bar"}};
     const auto d = arc::digest_of(ch);
     EXPECT_EQ(d.key, 5);
     EXPECT_EQ(d.data_type, x::telem::FLOAT64_T);
     EXPECT_TRUE(d.is_virtual);
     EXPECT_EQ(d.name, "pressure");
+    EXPECT_EQ(d.unit, 1);
+    EXPECT_EQ(d.units, *ch.units);
+}
+
+/// @brief it should give the Arc runtime no unit for a channel that never had one.
+TEST(DigestOf, TakesAChannelWithNoUnit) {
+    const auto d = arc::digest_of(synnax::channel::Channel{});
+    EXPECT_EQ(d.unit, 0);
+    EXPECT_TRUE(d.units.empty());
 }
 
 TEST(TaskConfigParsing, DefaultLoopConfig) {
@@ -5596,6 +5607,12 @@ public:
         this->next = std::move(frame);
     }
 
+    /// @returns true once a streamer read the last frame of push.
+    [[nodiscard]] bool taken() const {
+        std::lock_guard lock(this->mu);
+        return this->next.empty();
+    }
+
     /// @brief makes each later channel set wait for release.
     void hold() {
         std::lock_guard lock(this->mu);
@@ -6809,7 +6826,7 @@ TEST_F(OutageTest, DoesNotRetryRejectedReloadWhenControlReopens) {
 /// each channel that a reload adds, so a channel that stays keeps the unit it has.
 TEST_F(OutageTest, NamesTheUnitsOfTheChannelsItReads) {
     const auto a = this->create_channel_in("a", "psi");
-    const auto b = this->create_channel_in("b", "V");
+    const auto b = this->create_channel_in("b", "kPa");
     const auto out = this->create_channel_in("out", "bar");
     const auto calc = this->create_calculated("calc", a.name + " * 2");
     const auto control = std::make_shared<HeldSetStreamerFactory>();
@@ -6833,7 +6850,7 @@ TEST_F(OutageTest, NamesTheUnitsOfTheChannelsItReads) {
     );
     wait_out_open_reload();
     this->set_expression(calc, a.name + " + " + b.name);
-    const synnax::framer::Units added{{b.key, {.key = 0, .text = "V"}}};
+    const synnax::framer::Units added{{b.key, {.key = 0, .text = "kPa"}}};
     ASSERT_EVENTUALLY_TRUE((control->units() == std::vector{opened, added}));
 }
 
@@ -6943,5 +6960,38 @@ TEST_F(OutageTest, AppliesEditMadeDuringOutage) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(50)
     );
+}
+
+/// @brief it should skip a change series that does not hold the data type of its
+/// channel, and reload on the next change.
+TEST_F(OutageTest, SkipsChangeOfAnotherDataType) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto scaled = this->create_calculated("scaled", a.name + " * 2");
+    const auto channel_set = ASSERT_NIL_P(
+        this->client->channels.retrieve(synnax::channel::SET_CHANNEL)
+    );
+    const auto watch = std::make_shared<HeldSetStreamerFactory>();
+    const auto task = this->create_task(
+        scaled.name + " -> " + out.name,
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        watch
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    wait_out_open_reload();
+    this->set_expression(scaled, a.name + " * 10");
+    watch->push(x::telem::Frame(channel_set.key, x::telem::Series(1.0)));
+    ASSERT_EVENTUALLY_TRUE(watch->taken());
+    watch->push(
+        x::telem::Frame(
+            channel_set.key,
+            x::telem::Series(x::json::json{{"key", scaled.key}})
+        )
+    );
+    ASSERT_EVENTUALLY_TRUE([&] {
+        this->publish(a.key, 1.0f);
+        return this->wrote(out.key, 10.0f);
+    }());
 }
 }

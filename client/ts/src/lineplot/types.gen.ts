@@ -205,7 +205,7 @@ const ruleZSchema = z.object({
 });
 type RuleZSchema = typeof ruleZSchema;
 export interface RuleZ extends RuleZSchema {}
-/** Rule is a horizontal or vertical annotation line drawn over the plot. */
+/** Rule is a horizontal or vertical line drawn over the plot. */
 export const ruleZ: RuleZ = ruleZSchema;
 export interface Rule extends z.infer<typeof ruleZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
@@ -297,6 +297,11 @@ const yAxisZSchema = z.object({
   manualBounds: manualBoundsZ.prefault({}),
   /** tickSpacing is the target pixel distance between adjacent tick marks. */
   tickSpacing: z.number().min(15).default(75),
+  /**
+   * units is the unit that the axis draws in, such as psi. The bounds of the axis and
+   * the positions of its rules are in it. Empty follows the first channel of the axis.
+   */
+  units: z.string().default(""),
 });
 type YAxisZSchema = typeof yAxisZSchema;
 export interface YAxisZ extends YAxisZSchema {}
@@ -368,6 +373,11 @@ const xAxisZSchema = z.object({
   manualBounds: manualBoundsZ.prefault({}),
   /** tickSpacing is the target pixel distance between adjacent tick marks. */
   tickSpacing: z.number().min(50).default(75),
+  /**
+   * units is the unit that the axis draws in, such as psi. The bounds of the axis and
+   * the positions of its rules are in it. Empty follows the first channel of the axis.
+   */
+  units: z.string().default(""),
   /** kind is what the axis plots against. */
   kind: xAxisKindZ.prefault({ type: "time" }),
 });
@@ -428,7 +438,7 @@ const linePlotZSchema = z.object({
    * y-channel across every range the plot shows.
    */
   lines: lineZ.array().default(() => []),
-  /** rules holds annotation rules drawn over the plot. */
+  /** rules holds the rules drawn over the plot. */
   rules: ruleZ.array().default(() => []),
   /** group is the group the line plot sits in, if any. */
   group: group.keyZ.optional(),

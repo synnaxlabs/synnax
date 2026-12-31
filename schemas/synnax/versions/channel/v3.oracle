@@ -31,6 +31,18 @@ UnitKey uint16 {
     @key
 }
 
+UnitUse struct {
+    channel Key     {
+        @doc value "is the channel."
+    }
+    unit    UnitKey {
+        @doc value "is the unit, as its key in the units of the channel."
+    }
+
+    @doc value  "is the unit that a program reads and writes a channel in."
+    @go marshal
+}
+
 Channel struct {
     key         Key                  {
         @doc value "is the key of the channel."
@@ -139,6 +151,11 @@ Where filter Channel {
             matches the channels that tasks read or write on any of the given devices.
             Tasks the caller cannot retrieve count. A device the caller cannot retrieve
             matches no channel.
+        """
+    }
+    global      bool                 {
+        @doc value """
+            matches the channels in no project, or the channels in a project when false.
         """
     }
 

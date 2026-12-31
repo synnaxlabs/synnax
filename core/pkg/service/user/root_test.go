@@ -376,6 +376,16 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		Expect(rootUsers(ctx)).To(HaveLen(1))
 		MustSucceed(logIn(ctx, "delta", "first-password-1"))
 	})
+	It("Should enable a disabled user that it promotes", func(ctx SpecContext) {
+		u := createUser(ctx, "epsilon", false)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, u.Key, user.NewSetAction(
+				user.SetPayload{Path: []string{"disabled"}, Value: true},
+			))
+		})).To(Succeed())
+		Expect(provision(ctx, "epsilon", "first-password-1").Disabled).To(BeFalse())
+		Expect(findUser(ctx, "epsilon").Disabled).To(BeFalse())
+	})
 	It("Should broadcast the promotion and the demotion", func(ctx SpecContext) {
 		prev := provision(ctx, "old-root", "synnax-password")
 		next := createUser(ctx, "gamma", false)
@@ -393,6 +403,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 				HaveField("Actions", Equal([]user.Action{
 					set("root_user", true),
 					set("role", owner),
+					set("disabled", false),
 				})),
 			),
 			SatisfyAll(

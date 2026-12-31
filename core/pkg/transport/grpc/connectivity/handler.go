@@ -63,6 +63,12 @@ func (responseTranslator) Forward(
 	}, nil
 }
 
+var _ grpc.SmallMessage = (*CheckRequest)(nil)
+
+// MessageSizeLimit implements grpc.SmallMessage. A check holds one hash, and the Core
+// reads it with no session.
+func (*CheckRequest) MessageSizeLimit() int { return 64 << 10 }
+
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	s := &server{
 		RequestTranslator:  requestTranslator{},

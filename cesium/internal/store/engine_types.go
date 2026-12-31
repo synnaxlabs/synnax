@@ -44,13 +44,26 @@ type UnreadFile struct {
 	TimeRange telem.TimeRange
 }
 
-// HistoryChange names a time range of a channel's stored data that changed: by a
-// delete, by a write before the channel's newest data, by a failed sync that took
-// committed samples out of view, or by the check of converted data that took out
-// samples whose stamps do not rise.
+// HistoryKind is how a HistoryChange changed the stored data.
+type HistoryKind uint8
+
+const (
+	// HistoryAdded is a write of samples before the newest data of the channel.
+	HistoryAdded HistoryKind = iota + 1
+	// HistoryDeleted is a delete that a caller of the DB asked for.
+	HistoryDeleted
+	// HistoryLost is a loss of samples that no caller asked for: a failed sync took
+	// committed samples out of view, or the check of converted data took out samples
+	// whose stamps do not rise.
+	HistoryLost
+)
+
+// HistoryChange names a time range of a channel's stored data that changed.
 type HistoryChange struct {
 	// Key is the channel whose data changed.
 	Key channel.Key `json:"key"`
 	// TimeRange holds every sample the change added or removed.
 	TimeRange telem.TimeRange `json:"time_range"`
+	// Kind is how the data changed.
+	Kind HistoryKind `json:"kind"`
 }
