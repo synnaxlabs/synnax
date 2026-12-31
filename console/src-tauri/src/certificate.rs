@@ -356,6 +356,8 @@ pub(crate) mod testutil {
     /// The CA of a test Core. Each one has the same name, as each Core gives its own.
     pub(crate) struct Authority {
         pub(crate) certificate: CertificateDer<'static>,
+        /// Its certificate, then the ones of the CAs above it.
+        path: Vec<CertificateDer<'static>>,
         issuer: Issuer<'static, KeyPair>,
         algorithm: &'static SignatureAlgorithm,
     }
@@ -375,7 +377,28 @@ pub(crate) mod testutil {
                 .push(DnType::CommonName, "Synnax spec CA");
             let certificate = params.self_signed(&key).unwrap().der().clone();
             Self {
+                path: vec![certificate.clone()],
                 certificate,
+                issuer: Issuer::new(params, key),
+                algorithm,
+            }
+        }
+
+        /// Makes a CA that this one signs, as with does.
+        pub(crate) fn intermediate(&self, algorithm: &'static SignatureAlgorithm) -> Self {
+            let key = KeyPair::generate_for(algorithm).unwrap();
+            let mut params = CertificateParams::default();
+            params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+            params
+                .distinguished_name
+                .push(DnType::CommonName, "Synnax spec intermediate CA");
+            let signed = params.signed_by(&key, &self.issuer).unwrap();
+            let certificate = signed.der().clone();
+            let mut path = vec![certificate.clone()];
+            path.extend(self.path.iter().cloned());
+            Self {
+                certificate,
+                path,
                 issuer: Issuer::new(params, key),
                 algorithm,
             }
@@ -411,8 +434,10 @@ pub(crate) mod testutil {
             params.not_after = date_time_ymd(last, 1, 1);
             params.extended_key_usages = vec![usage];
             let leaf = params.signed_by(&key, &self.issuer).unwrap().der().clone();
+            let mut chain = vec![leaf];
+            chain.extend(self.path.iter().cloned());
             Identity {
-                chain: vec![leaf, self.certificate.clone()],
+                chain,
                 key: PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
             }
         }

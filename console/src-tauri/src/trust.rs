@@ -21,7 +21,7 @@ mod macos {
     use std::sync::Arc;
 
     use openssl::pkey::KeyType;
-    use openssl::x509::X509;
+    use openssl::x509::{X509, X509Ref, X509VerifyResult};
     use rustls::client::WebPkiServerVerifier;
     use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use rustls::crypto::CryptoProvider;
@@ -44,9 +44,8 @@ mod macos {
             provider: Arc<CryptoProvider>,
         ) -> Result<Self, Error> {
             let mut store = RootCertStore::empty();
-            for root in &roots {
-                store.add(root.clone())?;
-            }
+            // macOS can trust a root that this store cannot read.
+            store.add_parsable_certificates(roots.iter().cloned());
             let extra = if store.is_empty() {
                 None
             } else {
@@ -59,11 +58,29 @@ mod macos {
         }
     }
 
-    /// Returns true when the certificate has an ML-DSA key or an ML-DSA signature.
-    fn uses_ml_dsa(certificate: &CertificateDer<'_>) -> bool {
-        let Ok(certificate) = X509::from_der(certificate) else {
+    /// Returns true when the certificate, or one on its path to a root, has an ML-DSA
+    /// key or an ML-DSA signature. It follows only correct signatures, so a certificate
+    /// that signs nothing in the path does not count.
+    fn uses_ml_dsa(end_entity: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>]) -> bool {
+        let Ok(mut current) = X509::from_der(end_entity) else {
             return false;
         };
+        let mut issuers: Vec<X509> = intermediates
+            .iter()
+            .filter_map(|certificate| X509::from_der(certificate).ok())
+            .collect();
+        loop {
+            if is_ml_dsa(&current) {
+                return true;
+            }
+            let Some(next) = issuers.iter().position(|issuer| signed(issuer, &current)) else {
+                return false;
+            };
+            current = issuers.swap_remove(next);
+        }
+    }
+
+    fn is_ml_dsa(certificate: &X509Ref) -> bool {
         let signature = certificate.signature_algorithm().object().nid();
         signature
             .long_name()
@@ -73,6 +90,14 @@ mod macos {
                     .into_iter()
                     .any(|kind| key.is_a(kind))
             })
+    }
+
+    fn signed(issuer: &X509Ref, certificate: &X509Ref) -> bool {
+        issuer.issued(certificate) == X509VerifyResult::OK
+            && issuer
+                .public_key()
+                .and_then(|key| certificate.verify(&key))
+                .unwrap_or(false)
     }
 
     impl ServerCertVerifier for Verifier {
@@ -96,7 +121,7 @@ mod macos {
             match &self.extra {
                 // macOS gives the same error for each ML-DSA certificate, so the error of
                 // the extra roots says more.
-                Some(extra) if uses_ml_dsa(end_entity) => {
+                Some(extra) if uses_ml_dsa(end_entity, intermediates) => {
                     check(extra.as_ref()).or_else(|e| check(&self.system).map_err(|_| e))
                 }
                 _ => check(&self.system),
@@ -134,7 +159,11 @@ mod tests {
     use std::sync::Arc;
 
     use openssl::x509::X509;
+    #[cfg(target_os = "macos")]
+    use rcgen::{BasicConstraints, CertificateParams, CustomExtension, IsCa, KeyPair};
     use rcgen::{ExtendedKeyUsagePurpose, PKCS_ECDSA_P384_SHA384, PKCS_ML_DSA_87};
+    #[cfg(target_os = "macos")]
+    use rustls::RootCertStore;
     use rustls::crypto::{CryptoProvider, aws_lc_rs};
     use rustls::{CertificateError, Error, ServerConfig};
     use tokio::net::{TcpListener, TcpStream};
@@ -142,6 +171,8 @@ mod tests {
 
     use crate::certificate::testutil::{Authority, Identity};
     use crate::tls_proxy;
+    #[cfg(target_os = "macos")]
+    use crate::{crypto::cnsa2_provider, trust::Verifier};
 
     const HOST: &str = "127.0.0.1";
 
@@ -207,6 +238,48 @@ mod tests {
             let identity = ca.sign_for(&[HOST], FIRST_YEAR, 2120);
             connect(Some(&ca), identity).await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn trusts_a_p384_certificate_under_an_ml_dsa_87_root() {
+        let ca = Authority::with(&PKCS_ML_DSA_87);
+        let intermediate = ca.intermediate(&PKCS_ECDSA_P384_SHA384);
+        let mut identity = intermediate.sign_for(&[HOST], FIRST_YEAR, 2120);
+        connect(Some(&ca), identity).await.unwrap();
+        // A Core does not have to send the root.
+        identity = intermediate.sign_for(&[HOST], FIRST_YEAR, 2120);
+        identity.chain.pop();
+        connect(Some(&ca), identity).await.unwrap();
+    }
+
+    /// Only macOS limits the life of a certificate.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn keeps_the_macos_check_when_an_ml_dsa_certificate_signs_nothing() {
+        let ca = Authority::with(&PKCS_ECDSA_P384_SHA384);
+        let mut identity = ca.sign();
+        refusal(Some(&ca), identity).await;
+        identity = ca.sign();
+        let other = Authority::with(&PKCS_ML_DSA_87);
+        identity.chain.insert(1, other.certificate.clone());
+        refusal(Some(&ca), identity).await;
+    }
+
+    /// Other systems refuse such a file, as before.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn takes_an_extra_ca_that_only_macos_can_read() {
+        let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
+        let mut params = CertificateParams::default();
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        // The CRL distribution points must be a sequence, not a null.
+        params.custom_extensions = vec![CustomExtension::from_oid_content(
+            &[2, 5, 29, 31],
+            vec![5, 0],
+        )];
+        let root = params.self_signed(&key).unwrap().der().clone();
+        assert!(RootCertStore::empty().add(root.clone()).is_err());
+        Verifier::new_with_extra_roots(vec![root], Arc::new(cnsa2_provider())).unwrap();
     }
 
     #[tokio::test]
