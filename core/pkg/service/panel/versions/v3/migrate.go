@@ -68,7 +68,7 @@ var ArcExplorerTabsMigration = migrate.New(
 		}
 		w := gorp.WrapWriter[Key, *Panel](tx)
 		for _, p := range panels {
-			if !StripArcExplorerTabs(&p.Root) {
+			if !stripArcExplorerTabs(&p.Root) {
 				continue
 			}
 			if err := w.Set(ctx, &p); err != nil {
@@ -79,22 +79,22 @@ var ArcExplorerTabsMigration = migrate.New(
 	},
 )
 
-// StripArcExplorerTabs removes the Arc explorer tabs under n, reporting whether
+// stripArcExplorerTabs removes the Arc explorer tabs under n, reporting whether
 // anything changed. Emptied leaves stay in place: the schema allows them.
-func StripArcExplorerTabs(n *Node) bool {
-	return StripTabs(n, func(t Tab) bool {
+func stripArcExplorerTabs(n *Node) bool {
+	return stripTabs(n, func(t Tab) bool {
 		view, ok := t.Variant.(ViewTab)
 		return ok && view.Type == arcExplorerViewType
 	})
 }
 
-// StripTabs removes each tab under n that drop matches, reporting whether anything
+// stripTabs removes each tab under n that drop matches, reporting whether anything
 // changed. Emptied leaves stay in place: the schema allows them.
-func StripTabs(n *Node, drop func(Tab) bool) bool {
+func stripTabs(n *Node, drop func(Tab) bool) bool {
 	switch v := n.Variant.(type) {
 	case SplitNode:
-		first := StripTabs(&v.First, drop)
-		last := StripTabs(&v.Last, drop)
+		first := stripTabs(&v.First, drop)
+		last := stripTabs(&v.Last, drop)
 		if !first && !last {
 			return false
 		}

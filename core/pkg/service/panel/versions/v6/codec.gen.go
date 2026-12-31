@@ -16,7 +16,97 @@ import (
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
+	"uuid"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (nv Node) EncodeOrc(w *orc.Writer) error {
+	switch v := nv.Variant.(type) {
+	case LeafNode:
+		w.String("leaf")
+		w.Bool(v.Tabs != nil)
+		if v.Tabs != nil {
+			w.Uint32(uint32(len(v.Tabs)))
+			for i := range v.Tabs {
+				if err := v.Tabs[i].EncodeOrc(w); err != nil {
+					return err
+				}
+			}
+		}
+	case SplitNode:
+		w.String("split")
+		w.String(string(v.Direction))
+		w.Float64(float64(v.Size))
+		if err := v.First.EncodeOrc(w); err != nil {
+			return err
+		}
+		if err := v.Last.EncodeOrc(w); err != nil {
+			return err
+		}
+	default:
+		return errors.Newf("Node: nil or unknown variant %T", nv.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (nv *Node) DecodeOrc(r *orc.Reader) error {
+	if err := r.PushDepth(orc.MaxDecodeDepth); err != nil {
+		return err
+	}
+	defer r.PopDepth()
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "leaf":
+		var v LeafNode
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.Tabs = make([]Tab, n)
+				for i := range v.Tabs {
+					if err = v.Tabs[i].DecodeOrc(r); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		nv.Variant = v
+	case "split":
+		var v SplitNode
+		{
+			rawV, err := r.String()
+			if err != nil {
+				return err
+			}
+			v.Direction = spatial.Direction(rawV)
+		}
+		if v.Size, err = r.Float64(); err != nil {
+			return err
+		}
+		if err = v.First.DecodeOrc(r); err != nil {
+			return err
+		}
+		if err = v.Last.DecodeOrc(r); err != nil {
+			return err
+		}
+		nv.Variant = v
+	default:
+		return errors.Newf("Node: unknown variant %q", tag)
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (p Panel) EncodeOrc(w *orc.Writer) error {
@@ -117,6 +207,81 @@ func (p *Panel) DecodeOrc(r *orc.Reader) error {
 			}
 			p.Owner = &hv
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (t Tab) EncodeOrc(w *orc.Writer) error {
+	switch v := t.Variant.(type) {
+	case ResourceTab:
+		w.String("resource")
+		if err := v.TabBase.EncodeOrc(w); err != nil {
+			return err
+		}
+		if err := v.Resource.EncodeOrc(w); err != nil {
+			return err
+		}
+		if v.Core != nil {
+			w.Bool(true)
+			w.Write((*v.Core)[:])
+		} else {
+			w.Bool(false)
+		}
+	case ViewTab:
+		w.String("view")
+		if err := v.TabBase.EncodeOrc(w); err != nil {
+			return err
+		}
+		if err := v.View.EncodeOrc(w); err != nil {
+			return err
+		}
+	default:
+		return errors.Newf("Tab: nil or unknown variant %T", t.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (t *Tab) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "resource":
+		var v ResourceTab
+		if err := v.TabBase.DecodeOrc(r); err != nil {
+			return err
+		}
+		if err = v.Resource.DecodeOrc(r); err != nil {
+			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv uuid.UUID
+				if _, err := r.Read(hv[:]); err != nil {
+					return err
+				}
+				v.Core = &hv
+			}
+		}
+		t.Variant = v
+	case "view":
+		var v ViewTab
+		if err := v.TabBase.DecodeOrc(r); err != nil {
+			return err
+		}
+		if err := v.View.DecodeOrc(r); err != nil {
+			return err
+		}
+		t.Variant = v
+	default:
+		return errors.Newf("Tab: unknown variant %q", tag)
 	}
 	return nil
 }

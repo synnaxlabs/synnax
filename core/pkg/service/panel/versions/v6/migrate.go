@@ -32,5 +32,11 @@ func MigratePanel(ctx context.Context, old v5.Panel) (Panel, error) {
 	return p, nil
 }
 
+// MigrateTab lifts a v5 tab to v6, in which the tab of a resource can name the Core
+// that has it. A v5 tab names none, so its resource stays on the Core of the panel.
+func MigrateTab(ctx context.Context, old v5.Tab) (Tab, error) {
+	return autoMigrateTab(ctx, old)
+}
+
 // Migration lifts stored panels from v5 to v6.
 var Migration = migrate.NewEntry("v63_color_ref", MigratePanel)
