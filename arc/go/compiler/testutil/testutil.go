@@ -49,9 +49,8 @@ func functionScope(ctx context.Context) *symbol.Symbol {
 	return testutil.MustSucceed(s.Add(ctx, symbol.Symbol{Kind: symbol.KindBlock}))
 }
 
-// The index of each division function that NewResolver registers. A call in the
-// bytecode
-// adds the number of imports.
+// DivideI32 and DivideI64 are the body indices at which NewResolver registers the
+// division functions. A patched call adds the number of imports to each.
 const (
 	DivideI32 uint32 = 4
 	DivideI64 uint32 = 5

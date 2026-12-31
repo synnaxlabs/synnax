@@ -11,6 +11,7 @@ package expression_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
+	. "github.com/synnaxlabs/arc/compiler/testutil"
 	. "github.com/synnaxlabs/arc/compiler/wasm"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
