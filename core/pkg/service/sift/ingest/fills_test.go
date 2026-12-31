@@ -305,6 +305,42 @@ var _ = Describe("Fills", func() {
 			expectSamples(3)
 		})
 
+		DescribeTable("Should send what an import stores after a delete of the newest",
+			func(ctx SpecContext, failures int) {
+				ch := createData(ctx, telem.Float64T)
+				put := func(s int) {
+					GinkgoHelper()
+					write(ctx, []telem.TimeStamp{at(s)}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(float64(s)),
+					})
+				}
+				put(5)
+				put(100)
+				from := ingest.Positions{ch.Key(): at(0)}
+				stream(ctx, from, ch)
+				Eventually(points(ch)).Should(HaveLen(2))
+				Expect(framerSvc.DeleteTimeRange(
+					ctx, channel.Keys{ch.Key()}, at(100).Range(at(101)),
+				)).To(Succeed())
+				Expect(fills.MoveBack(ch.Key(), at(5)+1)).To(BeTrue())
+				for range failures {
+					server.Fail(status.Error(codes.Unavailable, "down"))
+				}
+				put(50)
+				Eventually(points(ch)).Should(ConsistOf(
+					point(at(5), 5.0), point(at(50), 50.0), point(at(100), 100.0),
+				))
+				at100 := ingest.Positions{ch.Key(): at(100)}
+				Eventually(func() ingest.Positions { return fills.Lower(at100) }).
+					Should(Equal(at100))
+				Eventually(func() ingest.Positions { return rec.last().Positions }).
+					Should(Equal(ingest.Positions{ch.Key(): at(50) + 1}))
+				expectSamples(3)
+			},
+			Entry("in one attempt", 0),
+			Entry("after an attempt that fails", 1),
+		)
+
 		It("Should send once a fill that its position still covers",
 			func(ctx SpecContext) {
 				ch := createData(ctx, telem.Float64T)

@@ -11,10 +11,10 @@ use std::cmp::Ordering;
 use std::io;
 use std::str::FromStr;
 
-use desktop::{certificate, tls_proxy};
+use desktop::{background::Background, certificate, failure::report, tls_proxy};
 
 use serde::Serialize;
-use tauri::{Manager, ResourceId, Runtime, Url, Webview};
+use tauri::{Manager, ResourceId, Runtime, State, Url, Webview};
 use tauri_plugin_updater::{Error, UpdaterExt};
 
 /// The update in the shape that the updater plugin's JavaScript `Update` class takes.
@@ -131,7 +131,31 @@ pub async fn updater_check<R: Runtime>(
     secure: bool,
     cnsa2: bool,
     ca: Option<String>,
+    openssl: State<'_, Background<()>>,
+) -> Result<Option<Metadata>, String> {
+    check(
+        webview,
+        endpoint,
+        &core_version,
+        secure,
+        cnsa2,
+        ca,
+        &openssl,
+    )
+    .await
+    .map_err(report("check for an update of the Core"))
+}
+
+async fn check<R: Runtime>(
+    webview: Webview<R>,
+    endpoint: Url,
+    core_version: &str,
+    secure: bool,
+    cnsa2: bool,
+    ca: Option<String>,
+    openssl: &Background<()>,
 ) -> Result<Option<Metadata>, Error> {
+    openssl.get().await?;
     let core_version: Version = core_version.parse()?;
     let mut builder = webview.updater_builder();
     let tls = match ca {

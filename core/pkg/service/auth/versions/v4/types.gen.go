@@ -24,6 +24,18 @@ import (
 // SessionKey is a unique identifier for a session.
 type SessionKey = v3.SessionKey
 
+// EndReason says why a session ended before it was idle.
+type EndReason = v3.EndReason
+
+const (
+	EndReasonRevoked         EndReason = v3.EndReasonRevoked
+	EndReasonPasswordChanged EndReason = v3.EndReasonPasswordChanged
+)
+
+// EndedSession records why a session ended, so the Core can tell the client that still
+// holds its token. The Core deletes it after the idle timeout.
+type EndedSession = v3.EndedSession
+
 // Permission lets a session act on every record of some types.
 type Permission struct {
 	// Types are the types of the records.

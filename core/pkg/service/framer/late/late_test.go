@@ -38,6 +38,8 @@ var _ = Describe("Fills", func() {
 		return spans
 	}
 
+	type positions = map[channel.Key]telem.TimeStamp
+
 	var fills *late.Fills
 
 	BeforeEach(func() {
@@ -187,6 +189,96 @@ var _ = Describe("Fills", func() {
 			Entry("an empty span", fill(a, 12, 12)),
 			Entry("a channel that is not tracked", fill(9, 10, 20)),
 		)
+	})
+
+	Describe("MoveBack", func() {
+		It("Should ignore an untracked channel, and a call before Start", func() {
+			Expect(fills.MoveBack(a, at(1))).To(BeFalse())
+			fills.Start(at(0))
+			Expect(fills.MoveBack(3, at(1))).To(BeFalse())
+			from := positions{a: at(5), 3: at(5)}
+			Expect(fills.Lower(from)).To(Equal(from))
+		})
+
+		It("Should go back to the earliest end, but not past the start", func() {
+			fills.Start(at(2))
+			from := positions{a: at(9), b: at(9)}
+			Expect(fills.MoveBack(a, at(5))).To(BeTrue())
+			Expect(fills.MoveBack(a, at(7))).To(BeTrue())
+			Expect(fills.MoveBack(b, 0)).To(BeTrue())
+			Expect(fills.Lower(from)).To(Equal(positions{a: at(5), b: at(2)}))
+			Expect(from).To(Equal(positions{a: at(9), b: at(9)}))
+		})
+
+		It("Should forget it for a channel that the stream leaves out", func() {
+			fills.Start(at(0))
+			Expect(fills.MoveBack(a, at(5))).To(BeTrue())
+			fills.Track(channel.Keys{b})
+			fills.Track(channel.Keys{a, b})
+			from := positions{a: at(9)}
+			Expect(fills.Lower(from)).To(Equal(from))
+		})
+
+		It("Should forget it at a new Start", func() {
+			fills.Start(at(0))
+			Expect(fills.MoveBack(a, at(5))).To(BeTrue())
+			fills.Start(at(0))
+			from := positions{a: at(9)}
+			Expect(fills.Lower(from)).To(Equal(from))
+		})
+
+		It("Should not go past a start that SetStart moves", func() {
+			fills.Start(at(0))
+			Expect(fills.MoveBack(a, at(5))).To(BeTrue())
+			fills.SetStart(at(7))
+			Expect(fills.Lower(positions{a: at(9)})).To(Equal(positions{a: at(7)}))
+		})
+	})
+
+	Describe("Lower", func() {
+		It("Should not move a position forward, or add a channel", func() {
+			fills.Start(at(0))
+			Expect(fills.MoveBack(a, at(5))).To(BeTrue())
+			Expect(fills.MoveBack(b, at(5))).To(BeTrue())
+			Expect(fills.Lower(positions{a: at(3)})).To(Equal(positions{a: at(3)}))
+		})
+	})
+
+	Describe("TakeBack", func() {
+		It("Should return each move back once, until a restart", func() {
+			fills.Start(at(0))
+			Expect(fills.MoveBack(a, at(5))).To(BeTrue())
+			to, taken := fills.TakeBack()
+			Expect(to).To(Equal(positions{a: at(5)}))
+			Expect(taken).To(HaveLen(1))
+			to, taken = fills.TakeBack()
+			Expect(to).To(BeEmpty())
+			Expect(taken).To(BeEmpty())
+			fills.Restart()
+			to, _ = fills.TakeBack()
+			Expect(to).To(Equal(positions{a: at(5)}))
+		})
+	})
+
+	Describe("ConfirmBack", func() {
+		It("Should drop a move back", func() {
+			fills.Start(at(0))
+			Expect(fills.MoveBack(a, at(5))).To(BeTrue())
+			_, taken := fills.TakeBack()
+			fills.ConfirmBack(taken)
+			Expect(fills.Lower(positions{a: at(9)})).To(Equal(positions{a: at(9)}))
+		})
+
+		It("Should keep a later move back of the same channel", func() {
+			fills.Start(at(0))
+			Expect(fills.MoveBack(a, at(5))).To(BeTrue())
+			_, taken := fills.TakeBack()
+			Expect(fills.MoveBack(a, at(6))).To(BeTrue())
+			fills.ConfirmBack(taken)
+			Expect(fills.Lower(positions{a: at(9)})).To(Equal(positions{a: at(5)}))
+			to, _ := fills.TakeBack()
+			Expect(to).To(Equal(positions{a: at(5)}))
+		})
 	})
 
 	Describe("Track", func() {
