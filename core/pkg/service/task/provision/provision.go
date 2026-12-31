@@ -213,18 +213,26 @@ func (w Writer) makeChannels(
 		created []channel.Channel
 		slots   []config.Slot
 	)
-	for _, s := range steps {
-		switch s.change {
-		case changeNone:
-		case changeCreate:
-			created, slots = append(created, s.channel), append(slots, s.slot)
-		case changeEdit:
-			if _, err := writer.Apply(ctx, s.channel.Key(), edits(s)...); err != nil {
-				return nil, slotError(err, s.slot)
+	// Each edit of a channel updates the config hash of the task.
+	if err := gorp.HoldTargetHooks(ctx, w.tx, func() error {
+		for _, s := range steps {
+			switch s.change {
+			case changeNone:
+			case changeCreate:
+				created, slots = append(created, s.channel), append(slots, s.slot)
+			case changeEdit:
+				if _, err := writer.Apply(
+					ctx, s.channel.Key(), edits(s)...,
+				); err != nil {
+					return slotError(err, s.slot)
+				}
+			default:
+				return errors.Newf("unknown change %d of a slot", s.change)
 			}
-		default:
-			return nil, errors.Newf("unknown change %d of a slot", s.change)
 		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	if len(created) == 0 {
 		return nil, nil

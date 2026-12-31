@@ -55,7 +55,8 @@ type TableConfig[K Key, E Entry[K]] struct {
 	// each entry it holds through a Use reference, and on each entry that one of those
 	// reaches through references of any kind. Hooks of nearer entries run first. The
 	// hook of an entry runs once for each entry that the write sets, so a hook must be
-	// idempotent. An error fails the write.
+	// idempotent. HoldTargetHooks runs it once for many writes. An error fails the
+	// write.
 	OnTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
 	// Issued reports whether the table issued key k: a deleted entry's key counts, and
 	// a key the table has not issued yet does not. A Weak reference may point at the
