@@ -74,6 +74,7 @@ import { project } from "@/project";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { ranger } from "@/ranger";
+import { reference } from "@/reference";
 import { resource } from "@/resource";
 import { retention } from "@/retention";
 import { rtsp } from "@/rtsp";
@@ -475,11 +476,11 @@ export default class Synnax extends framer.Client {
   readonly batch: batch.Client;
   readonly imex: imex.Client;
   /**
-   * Carries named colors and text styles from one document to another. It knows only
-   * the colors and the styles that this client holds, so load them before a call.
+   * Carries the items of a document into another one, of any project and Core. A copy
+   * knows only the records that this client holds, so load them before a call.
    * @internal
    */
-  readonly references: query.References;
+  readonly references: reference.Client;
   private readonly cache: query.Cache;
   private readonly transport: Transport;
   private readonly conn: connection.Client;
@@ -638,7 +639,6 @@ export default class Synnax extends framer.Client {
       clock: parsedParams.clock,
     });
     this.cache = cache;
-    this.references = cache;
     this.conn = new connection.Client({
       unary: transport.unaryNoRetry,
       tokenless: tokenless.unaryNoRetry,
@@ -872,6 +872,19 @@ export default class Synnax extends framer.Client {
     this.videos = new video.Client({ unary, cache });
     this.tables = new table.Client({ unary, cache });
     this.imex = new imex.Client({ file: this.transport.file });
+    this.references = new reference.Client({
+      named: cache,
+      connection: this.conn,
+      channels: this.channels,
+      enumerations: this.enumerations,
+      symbols: this.schematics.symbols,
+      pages: {
+        schematic: this.schematics,
+        lineplot: this.linePlots,
+        log: this.logs,
+        table: this.tables,
+      },
+    });
   }
 
   /**

@@ -22,7 +22,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Color, Flux, Text as PText } from "@synnaxlabs/pluto";
+import { Access, Color, Flux, Project, Text as PText } from "@synnaxlabs/pluto";
 import { deep, uuid } from "@synnaxlabs/x";
 import { createContext, type ReactElement, use, useState } from "react";
 
@@ -120,7 +120,9 @@ const ItemContent = ({ stored, ...props }: ItemContentProps): ReactElement => {
           <PText.WeightField showLabel={false} padHelpText={false} />
         </List.Cell>
         <List.Cell>
-          <PText.ColorField showLabel={false} />
+          <Project.DocumentProvider value={stored.project}>
+            <PText.ColorField showLabel={false} />
+          </Project.DocumentProvider>
         </List.Cell>
         <List.Cell>
           <UsedBy.Popover
@@ -180,7 +182,9 @@ const CreateStyle = (): ReactElement => {
           <PText.WeightField showLabel={false} padHelpText={false} />
         </List.Cell>
         <List.Cell>
-          <PText.ColorField showLabel={false} />
+          <Project.DocumentProvider value={undefined}>
+            <PText.ColorField showLabel={false} />
+          </Project.DocumentProvider>
         </List.Cell>
         <List.Cell>
           <Collection.CreateActions onSave={handleSave} status={variant} />

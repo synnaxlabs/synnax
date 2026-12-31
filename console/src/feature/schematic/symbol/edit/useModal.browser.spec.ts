@@ -873,6 +873,20 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
     });
 
+    it("offers a global symbol no color of a project", async () => {
+      const project = await client.projects.create({ name: uniqueName("project") });
+      const [shared, owned] = await client.colors.create([
+        { name: uniqueName("color"), light: "#00FF00" },
+        { name: uniqueName("color"), light: "#0000FF", project: project.key },
+      ]);
+      await openEditModal();
+      const paint = await openPaint("Stroke");
+      fireEvent.click(paint.getByRole("menuitem", { name: "Color" }));
+      fireEvent.click(await paint.findByText("Library"));
+      expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+      expect(screen.queryByRole("button", { name: owned.name })).toBeNull();
+    });
+
     it("bands a stroke in the theme of the preview", async () => {
       const grp = await createParentGroup();
       const payload = createSymbolPayload(uniqueName("banded"));

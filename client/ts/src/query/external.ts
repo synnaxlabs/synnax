@@ -55,6 +55,7 @@ export {
   createFetchListener,
   createSetListener,
   type EntryStatus,
+  fetchSurvivors,
   type HydrateMode,
   type IngestOptions,
   type Interceptor,

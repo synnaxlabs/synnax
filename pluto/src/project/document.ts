@@ -17,9 +17,9 @@ const [Context, useContext] = context.create<project.Key | undefined | null>({
 });
 
 /**
- * Gives the pickers below it the project of the document that they edit, or undefined
- * for a document in no project. They then offer only the records that the document can
- * refer to. See {@link useDocumentFilter}.
+ * Gives the pickers below it the project of the document or shared record that they
+ * edit, or undefined for one in no project. They then offer only the records that it
+ * can refer to. See {@link useDocumentFilter}.
  */
 export const DocumentProvider = Context;
 

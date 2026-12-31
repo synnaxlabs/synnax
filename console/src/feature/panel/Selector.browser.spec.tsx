@@ -889,6 +889,18 @@ describe("Panel.Selector", () => {
       expect(picker()).not.toBeNull();
     });
 
+    it("should list no color of another project", async () => {
+      const other = await client.projects.create({ name: uniqueName("project") });
+      const [shared, foreign] = await client.colors.create([
+        { name: uniqueName("color"), light: "#00FF00" },
+        { name: uniqueName("color"), light: "#0000FF", project: other.key },
+      ]);
+      await openPicker();
+      fireEvent.click(screen.getByLabelText("Custom color"));
+      expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+      expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
+    });
+
     it("should leave the selection alone on a click in another panel's picker", async () => {
       const { key: projectKey } = await client.projects.create({
         name: uniqueName("project"),

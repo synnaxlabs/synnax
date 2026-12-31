@@ -254,6 +254,22 @@ describe("Label.Settings", () => {
       .toEqual({ type: "named", key: named.key });
   });
 
+  it("should offer a label no color of a project", async () => {
+    const project = await client.projects.create({ name: uniqueName("project") });
+    const [shared, owned] = await client.colors.create([
+      { name: uniqueName("color"), light: "#00FF00" },
+      { name: uniqueName("color"), light: "#0000FF", project: project.key },
+    ]);
+    const l = await createLabel();
+    await renderLabels();
+    await search(l.name);
+    const line = screen.getByRole("option", { name: l.name });
+    fireEvent.click(within(line).getByRole("button", { name: "Color" }));
+    fireEvent.click(await screen.findByText("Library"));
+    expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+    expect(screen.queryByRole("button", { name: owned.name })).toBeNull();
+  });
+
   it("should delete every selected label at once after confirming", async () => {
     const prefix = uniqueName("bulk");
     const a = await createLabel(`${prefix}-a`);

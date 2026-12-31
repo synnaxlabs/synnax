@@ -1768,6 +1768,23 @@ describe("ICD editor", () => {
       expect(await within(options).findByText(e.name)).toBeTruthy();
     });
 
+    it("should offer a global ICD no enumeration of a project", async () => {
+      const project = await client.projects.create({ name: uniqueName("project") });
+      const prefix = uniqueName("Valve");
+      const [shared, owned] = await client.enumerations.create([
+        { name: `${prefix}_shared`, entries: [] },
+        { name: `${prefix}_owned`, entries: [], project: project.key },
+      ]);
+      await renderEditor(await createLinkedICD());
+      await openOptions(1);
+      await openPicker();
+      fireEvent.change(await screen.findByPlaceholderText("Search enumerations..."), {
+        target: { value: prefix },
+      });
+      expect(await screen.findByRole("option", { name: shared.name })).toBeTruthy();
+      expect(screen.queryByRole("option", { name: owned.name })).toBeNull();
+    });
+
     it("should unlink a field on No enumeration", async () => {
       const e = await createValve();
       const ic = await createLinkedICD({ enumeration: e.key, words: [] });
