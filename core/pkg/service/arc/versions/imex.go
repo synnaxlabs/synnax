@@ -13,7 +13,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/legacy"
@@ -23,9 +22,6 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // PathVersion is the first version of an Arc file whose text reads a channel in a
@@ -92,24 +88,7 @@ func decodeUnits(env imex.Envelope) ([]channel.UnitUse, error) {
 	if err != nil {
 		return nil, err
 	}
-	var units []channel.UnitUse
-	for i, u := range file.Units {
-		if u.Unit != "" {
-			return nil, validate.PathedError(
-				errors.Wrapf(
-					validate.ErrValidation,
-					"unit %q needs a newer version of Synnax", u.Unit,
-				),
-				"units", strconv.Itoa(i), "unit",
-			)
-		}
-		if u.Channel != 0 {
-			units = append(units, channel.UnitUse{
-				Channel: u.Channel, Unit: channel.UnitKey(telem.UnknownUnit),
-			})
-		}
-	}
-	return units, nil
+	return channel.UsesOf(file.Units)
 }
 
 // withVariantType replaces the file type in env's body with the Arc type it names, or

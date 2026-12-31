@@ -13,25 +13,14 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/x/telem"
 )
 
 var _ imex.BodyExporter = Arc{}
 
-// FileUnit is the unit that the numbers of an Arc are in for one channel, as the file
-// of the Arc carries it. The key of a unit means nothing on another Core.
-type FileUnit struct {
-	// Channel is the channel.
-	Channel channel.Key `json:"channel"`
-	// Unit is the text of the unit. Empty text means that the numbers are from before
-	// the channel had a unit.
-	Unit string `json:"unit"`
-}
-
 // FileUnits are the units in the file of an Arc.
 type FileUnits struct {
 	// Units holds at most one unit for each channel, or nil for none.
-	Units []FileUnit `json:"units,omitzero"`
+	Units []channel.FileUnit `json:"units,omitzero"`
 }
 
 // unitsBody is the body of v4 with the units of the Arc.
@@ -50,11 +39,8 @@ func (a Arc) ExportBody() any {
 	if _, ok := a.Variant.(ModuleArc); ok {
 		old.Variant = v4.ModuleArc{Base: base}
 	}
-	body := unitsBody{FileBody: old.FileBody()}
-	for _, u := range b.Units {
-		if u.Unit == channel.UnitKey(telem.UnknownUnit) {
-			body.Units = append(body.Units, FileUnit{Channel: u.Channel})
-		}
+	return unitsBody{
+		FileBody:  old.FileBody(),
+		FileUnits: FileUnits{Units: channel.FileUnitsOf(b.Units)},
 	}
-	return body
 }

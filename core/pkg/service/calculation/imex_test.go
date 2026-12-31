@@ -357,6 +357,40 @@ var _ = Describe("ImEx", func() {
 			Expect(got.Operations).To(HaveLen(1))
 		})
 
+		It("Should take the channels whose unit the file ignores", func(
+			ctx SpecContext,
+		) {
+			gauge := createChannel(ctx, channel.Channel{
+				Name:     "gauge",
+				DataType: telem.Float32T,
+				Units:    map[channel.UnitKey]string{0: "bar"},
+			}).Key()
+			// content is a file whose number converts without units.
+			content := func(units string) string {
+				return `{
+					"version": 0,
+					"type": "calculation",
+					"name": "double",
+					"data_type": "float32",
+					"expression": "return gauge + 50psi",
+					"operations": []` + units + `
+				}`
+			}
+			before := content(
+				`, "units": [{"channel": ` + gauge.String() + `, "unit": ""}]`,
+			)
+			MustSucceed(update(ctx, read(before)))
+			Expect(retrieve(ctx, id).Units).To(Equal([]channel.UnitUse{
+				{Channel: gauge, Unit: channel.UnitKey(telem.UnknownUnit)},
+			}))
+			Expect(json.Marshal(MustSucceed(svc.Export(ctx, node.DB, id)))).
+				To(MatchJSON(before))
+			MustSucceed(update(ctx, read(content(""))))
+			Expect(retrieve(ctx, id).Units).To(BeEmpty())
+			Expect(json.Marshal(MustSucceed(svc.Export(ctx, node.DB, id)))).
+				To(MatchJSON(content("")))
+		})
+
 		It("Should keep the primary that the file names", func(ctx SpecContext) {
 			MustSucceed(update(ctx, both(supply, "return supply + command")))
 			MustSucceed(update(ctx, both(supply, "return supply - command")))

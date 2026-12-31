@@ -87,6 +87,34 @@ var _ = Describe("Units of a program", func() {
 		})
 	})
 
+	Describe("WithFileUnits", func() {
+		It("Should keep the units when the file ignores the same channels", func() {
+			uses := []channel.UnitUse{
+				{Channel: a, Unit: ignored}, {Channel: b, Unit: 1},
+			}
+			Expect(channel.WithFileUnits(
+				uses, []channel.UnitUse{{Channel: a, Unit: ignored}},
+			)).To(Equal(uses))
+		})
+
+		It("Should ignore only the channels of the file", func() {
+			uses := []channel.UnitUse{
+				{
+					Channel: a,
+					Unit:    ignored,
+				},
+				{Channel: b, Unit: 1},
+				{Channel: 3, Unit: 2},
+			}
+			Expect(channel.WithFileUnits(
+				uses, []channel.UnitUse{{Channel: b, Unit: ignored}},
+			)).To(Equal([]channel.UnitUse{
+				{Channel: 3, Unit: 2}, {Channel: b, Unit: ignored},
+			}))
+			Expect(uses).To(HaveLen(3))
+		})
+	})
+
 	Describe("KeepUnits", func() {
 		It("Should drop the units of the channels that are not in use", func() {
 			uses := []channel.UnitUse{{Channel: a}, {Channel: b}}

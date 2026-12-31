@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -53,6 +54,17 @@ type file struct {
 	// DataType is the data type of the output.
 	DataType telem.DataType `json:"data_type"`
 	Calculation
+	// Units replaces the units of Calculation, which hold keys of this Core.
+	Units []channelversions.FileUnit `json:"units,omitzero"`
+}
+
+// newFile returns the file of c, whose output has the type dataType.
+func newFile(c Calculation, dataType telem.DataType) file {
+	return file{
+		DataType:    dataType,
+		Calculation: c,
+		Units:       channelversions.FileUnitsOf(c.Units),
+	}
 }
 
 // Export retrieves the calculation identified by id from snap and serializes it with
@@ -68,22 +80,23 @@ func (s *Service) Export(
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	var f file
+	var c Calculation
 	if err = s.NewRetrieve().
 		Where(MatchKeys(key)).
-		Entry(&f.Calculation).
+		Entry(&c).
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
-	output, err := s.output(ctx, snap, f.Calculation)
+	output, err := s.output(ctx, snap, c)
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	f.DataType = output.DataType
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: output.Name,
 	}
-	if err := env.Encode(f, "output", "reads"); err != nil {
+	if err := env.Encode(
+		newFile(c, output.DataType), "output", "reads",
+	); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -212,6 +225,12 @@ func (w Writer) update(
 		return validate.PathedError(errors.Wrap(
 			validate.ErrValidation, "a calculation cannot move to another channel",
 		), "name")
+	}
+	units := channel.WithFileUnits(prev.Units, c.Units)
+	if !slices.Equal(units, prev.Units) {
+		if err = w.setUnits(ctx, c.Key, units); err != nil {
+			return err
+		}
 	}
 	acts := changes(prev, *c)
 	// Without a set, the save drops a primary that does not fit the new expression.

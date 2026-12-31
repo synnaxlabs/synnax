@@ -68,3 +68,22 @@ func KeepUnits(uses []UnitUse, used []Key) []UnitUse {
 		return !slices.Contains(used, u.Channel)
 	})
 }
+
+// WithFileUnits returns stored with the units of file, which holds each channel whose
+// unit the program ignores. A file shows no other unit, so stored keeps those, less the
+// ones of channels in file.
+func WithFileUnits(stored, file []UnitUse) []UnitUse {
+	named := FollowUnits(stored)
+	ignored := slices.DeleteFunc(slices.Clone(stored), func(u UnitUse) bool {
+		return slices.Contains(named, u)
+	})
+	if slices.Equal(ignored, file) {
+		return stored
+	}
+	return append(slices.DeleteFunc(named, func(u UnitUse) bool {
+		return slices.ContainsFunc(
+			file,
+			func(f UnitUse) bool { return f.Channel == u.Channel },
+		)
+	}), file...)
+}
