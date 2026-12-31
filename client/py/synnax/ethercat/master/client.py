@@ -92,6 +92,17 @@ class Client:
     def retrieve(
         self,
         *,
+        handle: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Master: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -128,8 +139,9 @@ class Client:
     ) -> Master | list[Master]:
         """Retrieves EtherCAT masters. With no arguments, retrieves every master.
 
-        Each filter field (``key``, ``name``, ``interface``, and ``rack``) takes a
-        value, a list of values, or an operator, and a master must match every field.
+        Each filter field (``key``, ``handle``, ``name``, ``interface``, and ``rack``)
+        takes a value, a list of values, or an operator, and a master must match every
+        field.
 
         :param key: Retrieves the one master with this key.
         :param where: A filter tree that the masters must also match.
@@ -139,8 +151,8 @@ class Client:
         :param after: Retrieves the masters strictly past this position in their order.
         :param include_status: Whether to populate the status of each master.
         :param one: Returns one master for any filter.
-        :returns: One master for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of masters.
+        :returns: One master for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of masters.
         :raises NotFoundError: If one master is wanted and none matches.
         :raises MultipleFoundError: If one master is wanted and more than one matches.
         """

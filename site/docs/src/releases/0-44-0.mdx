@@ -89,7 +89,8 @@ values written to one or more channels.
 
 ##### Python
 
-In Python, simply [call `read_latest`](/reference/python-client/read-data) with the
+In Python, simply
+[call `read_latest`](/reference/client/read-data#read-the-latest-samples) with the
 channels and the number of values you want to read.
 
 ```python
@@ -107,8 +108,8 @@ print(client.read_latest(["daq_time", "ox_pt_1"], 1))
 ##### TypeScript
 
 The TypeScript client has a
-[`readLatest` method](/reference/typescript-client/read-data) that works in the same
-way.
+[`readLatest` method](/reference/client/read-data#read-the-latest-samples) that works in
+the same way.
 
 ```typescript
 import { Synnax } from "@synnaxlabs/client";

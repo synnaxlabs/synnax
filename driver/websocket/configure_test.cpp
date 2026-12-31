@@ -149,6 +149,7 @@ protected:
         );
         this->peer.start();
         this->server.key = x::uuid::UUID{};
+        this->server.handle.clear();
         this->server.name = make_unique_name("websocket server");
         this->server.address.port = this->peer.port();
         this->server.path = "/feed";
@@ -412,6 +413,7 @@ TEST_F(WebSocketConfigure, FailsOnMissingServer) {
 TEST_F(WebSocketConfigure, RetrievesServer) {
     const auto key = create_secret(*this->client);
     this->server.key = x::uuid::UUID{};
+    this->server.handle.clear();
     this->server.name = make_unique_name("websocket server");
     this->server.auth = http_auth::BearerAuth{.token = key};
     ASSERT_NIL(this->client->websocket.servers.create(this->server));
@@ -430,6 +432,7 @@ TEST_F(WebSocketConfigure, RetrievesServer) {
 TEST_F(WebSocketConfigure, RetrieveFailsOnMissingLoginFile) {
     const secret::testutil::FileSecret token(this->server.rack, "old");
     this->server.key = x::uuid::UUID{};
+    this->server.handle.clear();
     this->server.name = make_unique_name("websocket server");
     this->server.auth = http_auth::BearerAuth{.token = token.key};
     ASSERT_NIL(this->client->websocket.servers.create(this->server));
