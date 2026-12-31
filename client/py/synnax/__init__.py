@@ -136,6 +136,7 @@ from synnax.exceptions import (
     TooLargeError,
     UnauthorizedError,
     UnexpectedError,
+    UserDisabled,
     ValidationError,
 )
 from synnax.framer import (
@@ -308,6 +309,7 @@ __all__ = [
     "UnexpectedError",
     "Unreachable",
     "User",
+    "UserDisabled",
     "ValidationError",
     "Video",
     "VideoCodec",

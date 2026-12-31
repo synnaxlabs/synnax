@@ -30,12 +30,16 @@ var dashedNames = parser.Config{AllowDashedNames: true}
 
 func isDashed(name string) bool { return strings.Contains(name, "-") }
 
-// StoredConfig returns the config that lexes src, which a v0.62 Core stored: with
-// dashed names when a name with a '-' stands where only a declaration can, after func,
-// sequence, or stage, or before := or $=.
+// StoredConfig returns the config that parses src, which a v0.62 Core stored. A line
+// end has no meaning in it. It has dashed names when a name with a '-' stands where
+// only a declaration can, after func, sequence, or stage, or before := or $=.
 func StoredConfig(src string) parser.Config {
+	return parser.Config{AllowDashedNames: declaresDash(src), FreeLines: true}
+}
+
+func declaresDash(src string) bool {
 	if !isDashed(src) {
-		return parser.Config{}
+		return false
 	}
 	lexer := parser.NewLexer(src, dashedNames)
 	lexer.RemoveErrorListeners()
@@ -49,17 +53,17 @@ func StoredConfig(src string) parser.Config {
 		if i > 0 {
 			switch tokens[i-1].GetTokenType() {
 			case parser.ArcLexerFUNC, parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE:
-				return dashedNames
+				return true
 			}
 		}
 		if i+1 < len(tokens) {
 			switch tokens[i+1].GetTokenType() {
 			case parser.ArcLexerDECLARE, parser.ArcLexerSTATE_DECLARE:
-				return dashedNames
+				return true
 			}
 		}
 	}
-	return parser.Config{}
+	return false
 }
 
 // Dash is how the upgrade read a name with a '-' that it warns about.

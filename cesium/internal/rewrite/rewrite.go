@@ -523,7 +523,13 @@ func (c *Compactor) copyLive(
 	}()
 	switch {
 	case cand.Segment.Version == segment.PackedVersion:
-		r, err := c.pack(ctx, cand.Key, id, segment.MaxPackedSize(live))
+		r, err := c.pack(
+			ctx,
+			cand.Key,
+			id,
+			segment.NewPacker,
+			segment.MaxPackedSize(live),
+		)
 		return r, segment.PackedVersion, err
 	case cand.Encodable && !*c.cfg.EncodingDisabled:
 		r, version, err := c.encodeLive(ctx, cand, id, live)
@@ -548,14 +554,17 @@ func (c *Compactor) copyLive(
 
 // encodeLive writes the live samples of cand, live bytes, into the new segment id: as
 // progressions when cand is a clock and they halve it, and else in packed blocks when
-// those save a fifth. It returns a nil Replace when neither does.
+// those save a fifth. It returns a nil Replace when neither does, and for a clock that
+// repeats a stamp.
 func (c *Compactor) encodeLive(
 	ctx context.Context,
 	cand state.Candidate,
 	id uint64,
 	live int64,
 ) (*log.Replace, uint16, error) {
+	newPacker := segment.NewPacker
 	if cand.Key == cand.Segment.Clock {
+		newPacker = segment.NewClockPacker
 		r, err := c.write(
 			cand.Key,
 			id,
@@ -571,7 +580,7 @@ func (c *Compactor) encodeLive(
 	if ok, err := c.sample(ctx, live); err != nil || !ok {
 		return nil, 0, err
 	}
-	r, err := c.pack(ctx, cand.Key, id, packedLimit(live))
+	r, err := c.pack(ctx, cand.Key, id, newPacker, packedLimit(live))
 	return r, segment.PackedVersion, err
 }
 
@@ -611,12 +620,13 @@ func (c *Compactor) sample(ctx context.Context, live int64) (bool, error) {
 }
 
 // pack writes the live samples of the rewrite in progress into the new segment id of
-// key in packed blocks. It returns a nil Replace when they take more than limit stream
-// bytes.
+// key in packed blocks, through a packer of newPacker. It returns a nil Replace when
+// they do not fit in limit stream bytes.
 func (c *Compactor) pack(
 	ctx context.Context,
 	key channel.Key,
 	id uint64,
+	newPacker func(w *segment.Writer, limit int64) (*segment.Packer, error),
 	limit int64,
 ) (*log.Replace, error) {
 	return c.write(
@@ -624,7 +634,7 @@ func (c *Compactor) pack(
 		id,
 		segment.PackedVersion,
 		func(w *segment.Writer) (bool, error) {
-			p, err := segment.NewPacker(w, limit)
+			p, err := newPacker(w, limit)
 			if err != nil {
 				return false, err
 			}

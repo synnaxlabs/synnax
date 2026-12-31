@@ -11,6 +11,7 @@ export * from "@/form/Context";
 export * from "@/form/Field";
 export * from "@/form/focusFirstError";
 export * from "@/form/Form";
+export * from "@/form/OptionalSection";
 export * from "@/form/Section";
 export * from "@/form/setChanged";
 export type { Entry, Store } from "@/form/store";

@@ -25,28 +25,41 @@ const nextFrames = async (): Promise<void> => {
     await new Promise((resolve) => requestAnimationFrame(resolve));
 };
 
+// These two sit at the resting place of a small modal until a choice adds fields, but
+// only a window taller than 800 px has room for that place.
+const CASES = [
+  ...FORMS.map((form) => [form, 800] as const),
+  ["kafka", 900] as const,
+  ["rtsp", 900] as const,
+];
+
 describe("the place of the connect forms", () => {
-  it.each(FORMS)("should open %s where its tallest state sits", async (integration) => {
-    await setViewport(1280, 800);
-    await renderModalOpener(Device.useConnectModal, [{ integration }], { client });
-    // The first form of the file loads its modules cold.
-    await screen.findByText("Cancel", undefined, { timeout: 5_000 });
-    const dialog = screen.getByRole("dialog");
-    const surface = getBySelector<HTMLElement>(dialog, ".lyra-dialog__dialog");
-    await nextFrames();
-    const top = surface.offsetTop;
-    const moved = () => Math.abs(surface.offsetTop - top);
-    const choices = () =>
-      surface.querySelectorAll<HTMLButtonElement>(".lyra-select-btns button");
-    for (let i = 0; i < choices().length; i++) {
-      const choice = choices()[i];
-      fireEvent.click(choice);
+  it.each(CASES)(
+    "should open %s for its tallest state at %i px",
+    async (form, height) => {
+      await setViewport(1280, height);
+      await renderModalOpener(Device.useConnectModal, [{ integration: form }], {
+        client,
+      });
+      // The first form of the file loads its modules cold.
+      await screen.findByText("Cancel", undefined, { timeout: 5_000 });
+      const dialog = screen.getByRole("dialog");
+      const surface = getBySelector<HTMLElement>(dialog, ".lyra-dialog__dialog");
       await nextFrames();
-      expect(moved(), `after ${choice.textContent}`).toBeLessThanOrEqual(1);
-      // A resize of the window places the form again, by the height it has now.
-      fireEvent(window, new Event("resize"));
-      await nextFrames();
-      expect(moved(), `placed after ${choice.textContent}`).toBeLessThanOrEqual(1);
-    }
-  });
+      const top = surface.offsetTop;
+      const moved = () => Math.abs(surface.offsetTop - top);
+      const choices = () =>
+        surface.querySelectorAll<HTMLButtonElement>(".lyra-select-btns button");
+      for (let i = 0; i < choices().length; i++) {
+        const choice = choices()[i];
+        fireEvent.click(choice);
+        await nextFrames();
+        expect(moved(), `after ${choice.textContent}`).toBeLessThanOrEqual(1);
+        // A resize of the window places the form again, by the height it has now.
+        fireEvent(window, new Event("resize"));
+        await nextFrames();
+        expect(moved(), `placed after ${choice.textContent}`).toBeLessThanOrEqual(1);
+      }
+    },
+  );
 });
