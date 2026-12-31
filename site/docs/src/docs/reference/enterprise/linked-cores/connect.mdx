@@ -154,8 +154,9 @@ When a call cannot go through the link, it raises a `LinkError`, and the other C
 not get it. The error is a `LinkDown` (`LinkDownError` in TypeScript) when the link is
 down. You can send that call again later. It is a `LinkReleaseMismatch`
 (`LinkReleaseError`) when the two Cores have different minor releases, and you must
-update one of them first. When the link ends during a call, the error says that the
-other Core may have acted on it. Check there before you send that call again.
+update the one with the older release first. When the link ends during a call, the error
+says that the other Core may have acted on it. Check there before you send that call
+again.
 
 <Divider.Divider x />
 
