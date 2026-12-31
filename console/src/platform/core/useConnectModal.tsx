@@ -22,6 +22,7 @@ import { type ReactElement, useState } from "react";
 import * as z from "zod";
 
 import { Address } from "@/platform/address";
+import { PlainTextWarning } from "@/platform/core/PlainTextWarning";
 import { ProxyReason } from "@/platform/core/ProxyReason";
 import { addressOf } from "@/platform/core/token";
 import { CSS } from "@/platform/css";
@@ -49,7 +50,7 @@ const ZERO_VALUES: z.infer<typeof FORM_SCHEMA> = {
   name: "",
   host: "",
   port: 9090,
-  security: "none",
+  security: "tls",
 };
 
 const securityOf = ({
@@ -107,7 +108,7 @@ const triggerPropsOf = (
  * with them keeps the value, so a save does not drop it and the user can pick it again.
  */
 const SecurityField = ({ storedCNSA2 }: SecurityFieldProps): ReactElement => {
-  const reason = Session.Core.proxyReasonOf({ cnsa2: true });
+  const reason = Session.Core.useProxyReason({ cnsa2: true });
   const security = Form.useFieldValue<Security>(path.security);
   const cnsa2 = Session.Runtime.TLS_PROXY != null || reason != null || storedCNSA2;
   return (
@@ -139,6 +140,13 @@ const SecurityField = ({ storedCNSA2 }: SecurityFieldProps): ReactElement => {
       )}
     </Form.Field>
   );
+};
+
+/** Follows the fields, so the warning shows while the person picks the address. */
+const PlainText = (): ReactElement => {
+  const host = Form.useFieldValue<string>(path.host);
+  const security = Form.useFieldValue<Security>(path.security);
+  return <PlainTextWarning host={host ?? ""} insecure={security === "none"} />;
 };
 
 interface CertificateProps {
@@ -229,6 +237,7 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
             </Form.Field>
             <SecurityField storedCNSA2={isEdit && existing?.cnsa2 === true} />
           </Flex.Box>
+          <PlainText />
           {ca != null && <Certificate ca={ca} onForget={() => setCA(undefined)} />}
         </Modal.Body>
       </Form.Form>

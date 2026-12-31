@@ -38,6 +38,7 @@ import {
   findButton,
   findDismissButton,
   openModal,
+  pressEnterIn,
   pressEscape,
   pressSubmit,
   renderModalOpener,
@@ -738,6 +739,106 @@ describe("useModal", () => {
         "Failed to set password",
       ]),
     );
+  });
+
+  it("should create, then set a password when Enter is pressed in its field", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(subject.key) },
+    });
+    const create = vi.spyOn(client.auth.passwords, "create");
+    const set = vi.spyOn(client.auth.passwords, "set");
+    const username = uniqueName("user");
+    await type("Username", username);
+    await type("Password", "short");
+    await pressEnterIn(screen.getByLabelText(/^Password/));
+    expect(create).not.toHaveBeenCalled();
+    await type("Password", "created-password");
+    await pressEnterIn(screen.getByLabelText(/^Password/));
+    const field = await screen.findByLabelText(/^New password/);
+    await expectPassword(username, "created-password");
+    await type("New password", "short");
+    await pressEnterIn(field);
+    expect(set).not.toHaveBeenCalled();
+    await type("New password", "changed-password");
+    await pressEnterIn(field);
+    await screen.findByText("Successfully changed password");
+    await expectPassword(username, "changed-password");
+  });
+
+  describe("password managers", () => {
+    // The username and password fields of the form that holds the labeled field.
+    const formFields = async (label: string): Promise<string[][]> => {
+      const field = await screen.findByLabelText<HTMLInputElement>(
+        new RegExp(`^${label}`),
+      );
+      if (field.form == null) throw new Error(`${label} is in no form`);
+      return [...field.form.querySelectorAll("input")].map((i) => [
+        i.name,
+        i.autocomplete,
+      ]);
+    };
+
+    const accountOf = (): string => {
+      const field = screen.getByLabelText<HTMLInputElement>(/^New password/);
+      const account = field.form?.elements.namedItem("username");
+      if (!(account instanceof HTMLInputElement)) throw new Error("no account");
+      return account.value;
+    };
+
+    it("should save an own password under the caller's username", async () => {
+      const self = await createTestClientWithRole(createTestClient(), "Viewer");
+      await self.auth.sessions.retrieve();
+      const { subject } = self.auth;
+      if (subject == null) throw new Error("not logged in");
+      await openModal(Credential.useModal, { client: self, params: { subject } });
+      expect(await formFields("New password")).toEqual([
+        ["username", "username"],
+        ["current-password", "current-password"],
+        ["new-password", "new-password"],
+      ]);
+      expect(accountOf()).toBe(self.params.username);
+    });
+
+    it("should save a reset under the other user's username", async () => {
+      const client = createTestClient();
+      const { key: role } = await createEmptyRole(client);
+      const { user: subject, username } = await createTestUser(client, {
+        role,
+        username: uniqueName("user"),
+      });
+      await openModal(Credential.useModal, {
+        client,
+        params: { subject: user.resourceID(subject.key) },
+      });
+      expect(await formFields("New password")).toEqual([
+        ["username", "username"],
+        ["new-password", "new-password"],
+      ]);
+      expect(accountOf()).toBe(username);
+      const renamed = uniqueName("renamed");
+      await type("Username", renamed);
+      fireEvent.click(findButton("Set username"));
+      await waitFor(() => expect(accountOf()).toBe(renamed));
+    });
+
+    it("should not fill the first password of another user", async () => {
+      const client = createTestClient();
+      const { key: role } = await createEmptyRole(client);
+      const subject = await client.users.create({ name: uniqueName("user"), role });
+      await openModal(Credential.useModal, {
+        client,
+        params: { subject: user.resourceID(subject.key) },
+      });
+      await screen.findByText("Create password");
+      expect(await formFields("Password")).toEqual([
+        ["username", "username"],
+        ["password", "new-password"],
+      ]);
+    });
   });
 
   it("should keep a typed password when the username changes", async () => {

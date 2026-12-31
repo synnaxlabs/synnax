@@ -51,9 +51,9 @@ const removeCore = async (
 };
 
 /**
- * Docs `console/clusters/connect`: add a Core from the Cores list, fill its
- * name, host, and port, connect, then log in and land in the Console with the
- * connection indicator reporting the Core reachable.
+ * Docs `console/clusters/connect`: add a Core from the Cores list, fill its name, host,
+ * port, and security, connect, then log in and land in the Console with the connection
+ * indicator reporting the Core reachable.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
@@ -91,6 +91,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.type("localhost");
   // The port field defaults to 9090, the port this shot's Core runs on.
   await session.hold(800);
+  // This shot's Core serves no TLS.
+  await session.click(modal.getByText("TLS", { exact: true }).first());
+  await session.click(page.getByRole("option", { name: "None", exact: true }).first());
+  await session.hold(500);
 
   await capture.clickButton(session, "Connect");
   await session.waitForHidden(modal);
