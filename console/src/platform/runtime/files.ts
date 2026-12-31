@@ -84,7 +84,7 @@ const pickFilesTauri = async ({
 // A browser can collect an input outside the document. Then its events never fire.
 const openInputs = new Set<HTMLInputElement>();
 
-/** Opens the picker of the input. Resolves null if the user cancels or picks nothing. */
+/** Opens the picker of the input. Resolves null when the user picks no file. */
 const pickBrowser = (input: HTMLInputElement): Promise<File[] | null> =>
   new Promise((resolve) => {
     const settle = (files: File[]) => {
