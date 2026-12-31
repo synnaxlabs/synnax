@@ -318,7 +318,7 @@ A session ends in three ways:
    Deleting a credential deletes its sessions. Deleting a subject deletes its
    credentials. Changing a password ends that password's other sessions.
 2. **Idle timeout**: No activity for 7 days, by default. Any request or open stream
-   counts, and a client with nothing to send calls a renew endpoint. A node tracks
+   counts, and a client with nothing to send calls a renew endpoint. The Core tracks
    activity in memory and writes `last_active` only when the stored value is older than
    a quarter of the timeout: at most four writes per session per period.
 3. **Key expiry**: A session that logged in with an API key ends when the key expires. A
