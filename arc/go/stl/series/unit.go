@@ -22,9 +22,14 @@ import (
 	"github.com/tetratelabs/wazero"
 )
 
+// integer is an integer type that a series can hold.
+type integer interface {
+	xtypes.SizedSignedInteger | xtypes.SizedUnsignedInteger
+}
+
 // unitOrder orders two integers of type T in two units of one dimension. It never
 // converts a value to a number that T cannot hold.
-type unitOrder[T xtypes.SizedInteger] struct {
+type unitOrder[T integer] struct {
 	// factor converts the larger unit to the smaller one.
 	factor float64
 	// whole is true for a whole factor. multiplier is then the factor in T, and lower
@@ -36,7 +41,7 @@ type unitOrder[T xtypes.SizedInteger] struct {
 	first, past float64
 }
 
-func newUnitOrder[T xtypes.SizedInteger](factor float64) unitOrder[T] {
+func newUnitOrder[T integer](factor float64) unitOrder[T] {
 	o := unitOrder[T]{factor: factor, whole: factor == math.Trunc(factor)}
 	if o.whole {
 		o.lower, o.upper = types.ScaleBounds[T](factor)
@@ -80,7 +85,7 @@ func (o *unitOrder[T]) compare(larger, smaller T) int8 {
 // orderSamples returns an i8 series of n samples that holds the order of each left
 // value against its right value. A step of 0 repeats the first value of a side. At most
 // one factor is not 1.
-func orderSamples[T xtypes.SizedInteger](
+func orderSamples[T integer](
 	n int,
 	left, right []T,
 	leftStep, rightStep int,
@@ -103,7 +108,7 @@ func orderSamples[T xtypes.SizedInteger](
 
 // bindOrder registers the order of an integer series against a series or a scalar in
 // another unit. Each side has the factor that converts it to the smaller unit.
-func bindOrder[T xtypes.SizedInteger, W wasmValue](
+func bindOrder[T integer, W wasmValue](
 	builder wazero.HostModuleBuilder,
 	s *ProgramState,
 	suffix string,
@@ -161,7 +166,7 @@ func bindWiden[T i32Scalar](
 	return bindConvert[int64, T](builder, s, "narrow_"+suffix, dt)
 }
 
-func bindConvert[From, To xtypes.SizedInteger](
+func bindConvert[From, To integer](
 	builder wazero.HostModuleBuilder,
 	s *ProgramState,
 	name string,
