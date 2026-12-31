@@ -85,6 +85,8 @@ struct ServerConfig {
     /// @brief path to the CA that client certificates must chain to (when secure).
     /// Empty accepts clients without a certificate.
     std::string client_ca_path;
+    /// @brief delay before the server answers a TLS handshake (when secure).
+    x::telem::TimeSpan handshake_delay;
 };
 
 /// @brief a mock HTTP server for testing, backed by cpp-httplib.
