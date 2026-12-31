@@ -100,7 +100,7 @@ func newConstantData(k resolution.Constant, table *resolution.Table) constantDat
 		Elements: lo.Map(
 			k.Value.Elements,
 			func(el resolution.ExpressionValue, _ int) string {
-				return element(elem, el, table)
+				return literal(elem, el, table)
 			},
 		),
 	}
@@ -126,19 +126,6 @@ func goType(ref resolution.TypeRef, table *resolution.Table) string {
 	return naming.GetGoName(typ)
 }
 
-// element renders v as an element of a Go list, where a struct or a list needs no type.
-func element(
-	ref resolution.TypeRef,
-	v resolution.ExpressionValue,
-	table *resolution.Table,
-) string {
-	expr := literal(ref, v, table)
-	if body, ok := strings.CutPrefix(expr, goType(ref, table)+"{"); ok {
-		return "{" + body
-	}
-	return expr
-}
-
 // literal renders v as a Go expression of the type of ref.
 func literal(
 	ref resolution.TypeRef,
@@ -160,7 +147,7 @@ func literal(
 	case resolution.ValueKindArray:
 		elem := lo.Must1(resolution.ArrayElement(ref, table))
 		parts := lo.Map(v.Elements, func(el resolution.ExpressionValue, _ int) string {
-			return element(elem, el, table)
+			return literal(elem, el, table)
 		})
 		return goType(ref, table) + "{" + strings.Join(parts, ", ") + "}"
 	case resolution.ValueKindStruct:

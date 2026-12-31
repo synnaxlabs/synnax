@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -35,7 +36,7 @@ func nodeTypes(dt telem.DataType) []telem.DataType {
 		return []telem.DataType{dt, telem.StringT}
 	case dt == telem.BooleanT || dt == telem.Uint8T:
 		return config.SwitchTypes()
-	case config.IsNumber(dt):
+	case unit.Measures(dt):
 		return config.AnalogTypes()
 	default:
 		return []telem.DataType{dt}
@@ -60,7 +61,7 @@ func slot(
 	s.Channel, s.Entry, s.Disabled = held, entry, ch.Disabled
 	s.Name = cmp.Or(ch.Name, name)
 	s.DataType, s.Accepts = dataType, nodeTypes(dataType)
-	s.Converts = config.IsNumber(dataType)
+	s.Converts = unit.Measures(dataType)
 	if ch.Name == "" && ch.NodeName == "" {
 		s.Name = ""
 		s.Unnamed = validate.PathedError(

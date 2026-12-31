@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -120,11 +121,6 @@ func DigitalTypes() []telem.DataType { return append(AnalogTypes(), telem.Uint8T
 // such as the command and the state of a digital output. The Driver converts booleans.
 func SwitchTypes() []telem.DataType { return append(DigitalTypes(), telem.BooleanT) }
 
-// IsNumber returns whether samples of dt are numbers that a scale can take.
-func IsNumber(dt telem.DataType) bool {
-	return telem.Reducible(dt) && dt != telem.TimestampT && dt != telem.BooleanT
-}
-
 // NumberTypes returns the data types that the channel of an entry of type dt may have,
 // when the Driver converts between numbers.
 func NumberTypes(dt telem.DataType) []telem.DataType {
@@ -160,7 +156,7 @@ func EntrySlot(key string, i int, field, nameField string) Slot {
 // scale makes its numbers a float64, and an input of decimals accepts only a float.
 func (s Slot) Input(scaled bool) Slot {
 	s.Exclusive = true
-	if scaled && IsNumber(s.DataType) {
+	if scaled && unit.Measures(s.DataType) {
 		s.DataType = telem.Float64T
 	}
 	if slices.Contains(FloatTypes(), s.DataType) {

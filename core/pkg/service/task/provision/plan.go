@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -266,7 +267,7 @@ func fits(st step) bool {
 
 // bothNumbers reports whether the slot of st and its channel both hold numbers.
 func bothNumbers(st step) bool {
-	return config.IsNumber(st.channel.DataType) && config.IsNumber(st.slot.DataType)
+	return unit.Measures(st.channel.DataType) && unit.Measures(st.slot.DataType)
 }
 
 // checkTypes returns a path error on each enabled slot of steps that keeps a channel
@@ -310,7 +311,7 @@ func (p planner) hasRaw(input config.Slot) bool {
 		dataType = ch.DataType
 	}
 	// The type is empty while the entry does not say what it reads.
-	return dataType == "" || config.IsNumber(dataType)
+	return dataType == "" || unit.Measures(dataType)
 }
 
 // settle sets the channel, the change, and the error of st. input is the step whose raw
