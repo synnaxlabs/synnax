@@ -205,11 +205,13 @@ func scaledValue(
 	return right, factor, ok
 }
 
-// plainNumber returns the value of node when it is a number literal with no unit.
+// plainNumber returns the value of node when it is a positive number literal with no
+// unit. A negative factor never does what a unit conversion does.
 func plainNumber(node antlr.ParserRuleContext) (float64, bool) {
 	lit := parser.GetLiteralNode(node)
 	if lit == nil || lit.NumericLiteral() == nil ||
-		lit.NumericLiteral().IDENTIFIER() != nil {
+		lit.NumericLiteral().IDENTIFIER() != nil ||
+		strings.HasPrefix(sourceText(node), "-") {
 		return 0, false
 	}
 	number, err := strconv.ParseFloat(lit.NumericLiteral().GetText(), 64)

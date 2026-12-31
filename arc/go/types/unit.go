@@ -63,18 +63,17 @@ func InputPeriod(t Type) float64 {
 	return PeriodFactor(t.Elem.Unit, t.Unit)
 }
 
-// WithRuntimeUnits returns t with only the units that a runtime reads: the ns of a
-// timestamp, and both units of a variable that converts to the unit of the input that
-// reads it. The rest guide the compiler, which writes each conversion into the code.
-func WithRuntimeUnits(t Type) Type {
+// withRuntimeUnits returns t with only the units that a runtime reads. The rest guide
+// the compiler, which writes each conversion into the code.
+func withRuntimeUnits(t Type) Type {
 	up, _ := InputScale(t)
 	converts := up != 1 || InputPeriod(t) != 0
 	if t.Elem != nil && !converts {
-		elem := WithRuntimeUnits(*t.Elem)
+		elem := withRuntimeUnits(*t.Elem)
 		t.Elem = &elem
 	}
 	if t.Constraint != nil {
-		constraint := WithRuntimeUnits(*t.Constraint)
+		constraint := withRuntimeUnits(*t.Constraint)
 		t.Constraint = &constraint
 	}
 	if !converts && !IsTimestamp(t) {
@@ -85,14 +84,15 @@ func WithRuntimeUnits(t Type) Type {
 	return t
 }
 
-// ParamsWithRuntimeUnits returns a copy of p with WithRuntimeUnits of each type, and
-// with each time span as its number.
+// ParamsWithRuntimeUnits returns a copy of p in which each type has only the units that
+// a runtime reads: the ns of a timestamp, and both units of a variable that converts to
+// the unit of the input that reads it. It gives each time span as its number.
 func ParamsWithRuntimeUnits(p Params) Params {
 	if len(p) == 0 {
 		return p
 	}
 	return lo.Map(p, func(p Param, _ int) Param {
-		p.Type = WithRuntimeUnits(p.Type)
+		p.Type = withRuntimeUnits(p.Type)
 		if span, ok := p.Value.(telem.TimeSpan); ok {
 			p.Value = int64(span)
 		}

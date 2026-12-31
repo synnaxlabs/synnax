@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -821,6 +822,19 @@ var _ = Describe("Units", func() {
 			Expect(client.Diagnostics()).To(ConsistOf(
 				warning("with the units of the channels, 1psi is 0.0689476 bar"),
 			))
+			By("Dropping the warning once the calculation follows the unit")
+			calc := MustSucceed(calculations.CalculationOf(ctx, output.Key()))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := calculationSvc.NewWriter(tx).Apply(
+					ctx,
+					calc.Key,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: "return ed_calc * 2",
+					}),
+				)
+				return err
+			})).To(Succeed())
+			Eventually(client.Diagnostics).Should(BeEmpty())
 		})
 
 		It("Should show an error only while the record uses the unit", func(

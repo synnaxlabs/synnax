@@ -344,7 +344,7 @@ var _ = Describe("InputPeriod", func() {
 	)
 })
 
-var _ = Describe("WithRuntimeUnits", func() {
+var _ = Describe("ParamsWithRuntimeUnits", func() {
 	psi := &types.Unit{Dimensions: types.DimPressure, Scale: 6894.757, Name: "psi"}
 	bar := &types.Unit{Dimensions: types.DimPressure, Scale: 1e5, Name: "bar"}
 	ns := &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"}
@@ -366,7 +366,8 @@ var _ = Describe("WithRuntimeUnits", func() {
 
 	DescribeTable("the units that stay",
 		func(t, want types.Type) {
-			Expect(types.WithRuntimeUnits(t)).To(Equal(want))
+			Expect(types.ParamsWithRuntimeUnits(types.Params{{Name: "a", Type: t}})).
+				To(Equal(types.Params{{Name: "a", Type: want}}))
 		},
 		Entry("none on a number", in(types.F64(), psi), types.F64()),
 		Entry("none on a channel", types.Chan(in(types.F64(), psi)),
@@ -387,14 +388,6 @@ var _ = Describe("WithRuntimeUnits", func() {
 			function(types.F64())),
 	)
 
-	It("Should not change the type that it reads", func() {
-		t := types.Chan(in(types.F64(), psi))
-		types.WithRuntimeUnits(t)
-		Expect(t.Elem.Unit).To(Equal(psi))
-	})
-})
-
-var _ = Describe("ParamsWithRuntimeUnits", func() {
 	It("Should copy the parameters", func() {
 		psi := &types.Unit{Dimensions: types.DimPressure, Scale: 6894.757, Name: "psi"}
 		p := types.Params{

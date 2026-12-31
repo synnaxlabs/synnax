@@ -307,7 +307,8 @@ type (
 
 // PrepareUpdateTask compiles the arc of req before UpdateTask opens its transaction, as
 // resolver.RetryChanged does. An unbind compiles nothing. It returns the error of
-// arc.TaskUpdate.Validate, and compiles nothing, when req is malformed. It returns
+// arc.TaskUpdate.Validate, or an error wrapping validate.ErrValidation when an unbind
+// sets UseUnits, and compiles nothing, when req is malformed. It returns
 // access.ErrDenied, and compiles nothing, when the subject cannot retrieve the arc. It
 // returns query.ErrNotFound when the arc to compile does not exist, and an error
 // wrapping validate.ErrValidation when the arc must use units with which it does not
@@ -316,7 +317,10 @@ func (s *Service) PrepareUpdateTask(
 	ctx context.Context,
 	req UpdateTaskRequest,
 ) (arc.Build, error) {
-	if err := req.update(arc.Build{}).Validate(); err != nil || req.Unbind {
+	v := validate.New()
+	v.Exec(req.update(arc.Build{}).Validate)
+	v.Ternary("use_units", req.Unbind && req.UseUnits, "must be empty when unbinding")
+	if err := v.Error(); err != nil || req.Unbind {
 		return arc.Build{}, err
 	}
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {

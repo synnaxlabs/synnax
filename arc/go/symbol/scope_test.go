@@ -93,6 +93,56 @@ var _ = Describe("Scope", func() {
 			))
 		})
 
+		DescribeTable("SameExports",
+			func(ctx SpecContext, a, b []symbol.Symbol, same bool) {
+				root := func(symbols []symbol.Symbol) *symbol.Symbol {
+					GinkgoHelper()
+					r := symbol.NewRoot(nil, nil)
+					for _, s := range symbols {
+						MustSucceed(r.Add(ctx, s))
+					}
+					return r
+				}
+				Expect(symbol.SameExports(root(a), root(b))).To(Equal(same))
+			},
+			Entry("no exports", nil, nil, true),
+			Entry("one type",
+				[]symbol.Symbol{{Name: "a", Exported: true, Type: types.F64()}},
+				[]symbol.Symbol{{Name: "a", Exported: true, Type: types.F64()}},
+				true,
+			),
+			Entry("two types",
+				[]symbol.Symbol{{Name: "a", Exported: true, Type: types.F64()}},
+				[]symbol.Symbol{{Name: "a", Exported: true, Type: types.F32()}},
+				false,
+			),
+			Entry("a name that is gone",
+				[]symbol.Symbol{{Name: "a", Exported: true, Type: types.F64()}},
+				nil,
+				false,
+			),
+			Entry("a name that stays in the module",
+				[]symbol.Symbol{{Name: "a", Type: types.F64()}},
+				[]symbol.Symbol{{Name: "a", Type: types.F32()}},
+				true,
+			),
+			Entry("a name for a channel",
+				[]symbol.Symbol{{
+					Name:     "a",
+					Exported: true,
+					SourceID: new(1),
+					Type:     types.Chan(types.F64()),
+				}},
+				[]symbol.Symbol{{
+					Name:     "a",
+					Exported: true,
+					SourceID: new(1),
+					Type:     types.Chan(types.F32()),
+				}},
+				true,
+			),
+		)
+
 		It("Should report conversions in each scope of a root that reports them", func(
 			bCtx SpecContext,
 		) {
