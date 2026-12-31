@@ -97,9 +97,8 @@ func (s *Service) Pass(
 	}
 	ctl := nethttp.NewResponseController(w)
 	// The read timeout of the server suits small requests, and a document edit is
-	// large.
-	// net/http already waits for the end of the connection when a call has no body, and
-	// a deadline would end the call.
+	// large. A call with no body gets no deadline: net/http already waits for the end
+	// of its connection, and a deadline would end the call.
 	if r.ContentLength != 0 {
 		if err := ctl.SetReadDeadline(time.Now().Add(bodyReadTimeout)); err != nil {
 			return err

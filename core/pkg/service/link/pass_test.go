@@ -258,18 +258,15 @@ func (serverRecorder) EnableFullDuplex() error { return nil }
 // SetReadDeadline does nothing, as the recorder has no connection.
 func (serverRecorder) SetReadDeadline(time.Time) error { return nil }
 
-// deadlineRecorder records whether a handler bounds the read of its request.
+// deadlineRecorder records how long a handler gives the read of its request.
 type deadlineRecorder struct {
-	*httptest.ResponseRecorder
-	bounded bool
+	serverRecorder
+	bound time.Duration
 }
 
-// EnableFullDuplex does what the writer of a server does for HTTP/2.
-func (*deadlineRecorder) EnableFullDuplex() error { return nil }
-
-// SetReadDeadline records the call.
-func (r *deadlineRecorder) SetReadDeadline(time.Time) error {
-	r.bounded = true
+// SetReadDeadline records the time left until deadline.
+func (r *deadlineRecorder) SetReadDeadline(deadline time.Time) error {
+	r.bound = time.Until(deadline)
 	return nil
 }
 
@@ -479,6 +476,8 @@ var _ = Describe("Pass", func() {
 			}
 			srv := httptest.NewUnstartedServer(pass)
 			srv.Config.ReadTimeout = readTimeout
+			// The default is the read timeout, which a busy machine can miss.
+			srv.Config.ReadHeaderTimeout = 10 * time.Second
 			srv.Start()
 			DeferCleanup(srv.Close)
 			address = srv.URL + "/pass/"
@@ -494,13 +493,16 @@ var _ = Describe("Pass", func() {
 		})
 
 	DescribeTable("Should bound only the read of a body",
-		func(ctx SpecContext, body string, bounded bool) {
-			w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		func(ctx SpecContext, body string, bound time.Duration) {
+			w := &deadlineRecorder{
+				serverRecorder: serverRecorder{httptest.NewRecorder()},
+			}
 			pass(w, newRequest(ctx, http.MethodPost, "channel/retrieve", body))
-			Expect(w.bounded).To(Equal(bounded))
+			Expect(w.Code).To(Equal(http.StatusOK))
+			Expect(w.bound).To(BeNumerically("~", bound, time.Second))
 		},
-		Entry("with a body", "{}", true),
-		Entry("without a body", "", false),
+		Entry("with a body", "{}", time.Minute),
+		Entry("without a body", "", time.Duration(0)),
 	)
 
 	Describe("To a Core of another minor release", func() {
