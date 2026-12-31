@@ -12,7 +12,10 @@
 The table format is in docs/tech/rfc/AGENTS.md. Exits non-zero with every error
 found when the table is missing or malformed.
 
+With --check, prints only the errors, and accepts an RFC that has no table.
+
 Usage: phase_table.py <rfc.md>
+       phase_table.py --check <rfc.md>...
 """
 
 import json
@@ -24,6 +27,8 @@ from pathlib import Path
 HEADER = ("Phase", "Scope", "Touches", "Depends on")
 MAX_SCOPE_LENGTH = 60
 WITHDRAWN = "Withdrawn"
+# Its phase 8 merged before phase 7, so the table cannot follow the order rule.
+UNCHECKED = "0128-gorp-pointer-entries.md"
 _PATH = re.compile(r"`([^`]+)`")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 _SEPARATOR = re.compile(r":?-+:?")
@@ -116,7 +121,28 @@ def parse(markdown: str) -> list[Phase]:
     return [p for p in phases if not p.withdrawn]
 
 
+def check(rfcs: list[Path]) -> list[str]:
+    """Returns the errors of each phase table in rfcs.
+
+    A table whose first column is Phase counts as a phase table, so a wrong header is an
+    error.
+    """
+    errors: list[str] = []
+    for rfc in rfcs:
+        markdown = rfc.read_text(encoding="utf-8")
+        table = any(_cells(line)[0] == HEADER[0] for line in markdown.splitlines())
+        if rfc.name == UNCHECKED or not table:
+            continue
+        try:
+            parse(markdown)
+        except ValueError as e:
+            errors.append(f"{rfc}:\n{e}")
+    return errors
+
+
 def main() -> None:
+    if sys.argv[1:2] == ["--check"]:
+        sys.exit("\n".join(check([Path(a) for a in sys.argv[2:]])) or None)
     if len(sys.argv) != 2:
         sys.exit("usage: phase_table.py <rfc.md>")
     try:

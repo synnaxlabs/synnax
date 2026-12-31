@@ -34,6 +34,7 @@ import { project } from "@/project";
 // sends a cleared project as null.
 const documentZ = z.object({
   name: z.string(),
+  handle: z.string(),
   project: zod.nullToUndefined(project.keyZ),
 });
 

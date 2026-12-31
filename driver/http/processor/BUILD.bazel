@@ -62,6 +62,7 @@ cc_test(
         "//x/cpp/errors",
         "//x/cpp/telem",
         "//x/cpp/testutil",
+        "@abseil-cpp//absl/strings",
         "@googletest//:gtest_main",
         "@openssl//:crypto",
     ],
