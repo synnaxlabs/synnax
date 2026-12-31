@@ -42,6 +42,9 @@ const (
 	clock2 uint32 = 901
 )
 
+// firstPSI is the key that a channel gives to psi as its first unit.
+const firstPSI = 7483
+
 // copyTo returns the copy with key of an int64 channel that keeps one in every samples.
 func copyTo(key channel.Key, every uint32) writer.Copy {
 	return writer.Copy{Key: key, DataType: telem.Int64T, Every: every}
@@ -496,7 +499,7 @@ var _ = Describe("Writer", func() {
 				channel.SetUnitPayload{Unit: "psi"},
 			))
 			c := copyTo(copies[i], 1)
-			c.Unit = 1
+			c.Unit = firstPSI
 			cfg.Copies[key] = c
 			own := frame(clock+uint32(i), 4, 0, channel.Keys{key}, 10, 11)
 			for j, held := range own.RawKeys() {
@@ -517,8 +520,6 @@ var _ = Describe("Writer", func() {
 	It("Should give a copy the unit of new samples before it opens again", func(
 		ctx SpecContext,
 	) {
-		// firstPSI is the key that a channel gives to psi as its first unit.
-		const firstPSI = 7483
 		give := cfg.GiveUnits
 		cfg.GiveUnits = func(
 			ctx context.Context,

@@ -187,8 +187,7 @@ func (w Writer) RestoreUnits(
 		return err
 	}
 	labels := make(map[Key]UnitLabel)
-	for _, c := range channels {
-		prev := c
+	for i, c := range channels {
 		var acts []Action
 		for _, key := range slices.Sorted(maps.Keys(units[c.Key()])) {
 			if _, ok := c.Units[key]; ok || key == UnlabeledUnit {
@@ -210,7 +209,7 @@ func (w Writer) RestoreUnits(
 			return err
 		}
 		w.dispatcher.Attach(w.tx, c.Key(), acts...)
-		if label, ok := labelChange(prev, c); ok {
+		if label, ok := labelChange(channels[i], c); ok {
 			labels[c.Key()] = label
 		}
 	}

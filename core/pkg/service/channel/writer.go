@@ -136,13 +136,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err != nil {
 		return nil, err
 	}
-	if err := next.Validate(); err != nil {
-		return nil, err
-	}
-	if err = validateDescription(next); err != nil {
-		return nil, err
-	}
-	if err = checkReduced(prev, next); err != nil {
+	if err = validateUpdate(prev, next); err != nil {
 		return nil, err
 	}
 	if next.Name != prev.Name {
@@ -581,6 +575,17 @@ func validateDescription(ch Channel) error {
 		return nil
 	}
 	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "description")
+}
+
+// validateUpdate returns a validation error when prev cannot become next.
+func validateUpdate(prev, next Channel) error {
+	if err := next.Validate(); err != nil {
+		return err
+	}
+	if err := validateDescription(next); err != nil {
+		return err
+	}
+	return checkReduced(prev, next)
 }
 
 // checkReduced returns a validation error when next takes reduced of prev back, or when

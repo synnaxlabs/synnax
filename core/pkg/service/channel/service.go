@@ -103,10 +103,9 @@ type ServiceConfig struct {
 	DataTypeChanged func(ctx context.Context, tx gorp.Tx, key Key, dt telem.DataType) error
 	// UnitsLabeled runs in tx after the units of channels get other labels through
 	// Apply, AddUnits, or RestoreUnits, so the records that show a unit beside a number
-	// of a channel
-	// change with it to keep the number. A heal also runs it, before it moves the links
-	// of deleted channels with no unit to channels with one. A holder that keep accepts
-	// does not change. Nil keep accepts none.
+	// of a channel change with it to keep the number. A heal also runs it, before it
+	// moves the links of deleted channels with no unit to channels with one. A holder
+	// that keep accepts does not change. Nil keep accepts none.
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
 	UnitsLabeled func(
