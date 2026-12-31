@@ -92,8 +92,8 @@ func NewErrUnsupportedVersion(typ string, given, supported Version) error {
 	return validate.PathedError(
 		errors.Wrapf(
 			validate.ErrValidation,
-			"%s version %d is newer than this Core supports (latest: %d)",
-			typ, given, supported,
+			"this Core supports %q up to version %d, and the file has version %d",
+			typ, supported, given,
 		),
 		"version",
 	)
@@ -597,9 +597,9 @@ type ImportOptions struct {
 	// Group is the group a groupable resource sits in, or nil for none. An importer
 	// ignores any group the envelope carries.
 	Group *group.Key
-	// Directory is the Arc directory that holds a new Arc of a file of a tree, or zero
-	// for the root directory. The importers of other types ignore it.
-	Directory resource.ID
+	// Folder is the Arc folder that holds a new Arc of a file of a tree, or zero
+	// for the root folder. The importers of other types ignore it.
+	Folder resource.ID
 	// Tree reports that the envelope is a file of a tree. Each of its links holds the
 	// key of a stored record, and a record of a type that both a project and the Core
 	// can hold is in the project Parent, or global when Parent is zero. Without it, a

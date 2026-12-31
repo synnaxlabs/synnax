@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -90,7 +90,7 @@ type CopierConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// Arc stores the Arc directories of the new project.
+	// Arc stores the Arc folders of the new project.
 	//
 	// [REQUIRED]
 	Arc *arc.Service
@@ -921,7 +921,7 @@ func (w *copyWriter) place(rec fileRecord, opts *imex.ImportOptions) error {
 	}
 	if rec.typ == resource.TypeArc {
 		in, err := w.directory(rec.folders)
-		opts.Directory = in
+		opts.Folder = in
 		return err
 	}
 	scope := group.ScopeOf(rec.typ)
@@ -963,12 +963,12 @@ func (w *copyWriter) group(
 	})
 }
 
-// directory returns the Arc directory at the path names in the project.
+// directory returns the Arc folder at the path names in the project.
 func (w *copyWriter) directory(names []string) (resource.ID, error) {
 	if len(names) == 0 {
-		var root directory.Directory
-		err := w.cfg.Arc.NewDirectoryRetrieve().
-			Where(directory.MatchNested(false)).
+		var root folder.Folder
+		err := w.cfg.Arc.NewFolderRetrieve().
+			Where(folder.MatchNested(false)).
 			Entry(&root).
 			Exec(w.ctx, w.tx)
 		return root.ResourceID(), err
@@ -978,12 +978,12 @@ func (w *copyWriter) directory(names []string) (resource.ID, error) {
 		if err != nil {
 			return resource.ID{}, err
 		}
-		parent, err := directory.KeyFromResourceID(in)
+		parent, err := folder.KeyFromResourceID(in)
 		if err != nil {
 			return resource.ID{}, err
 		}
-		d := directory.Directory{Name: name, Project: &w.out.Project.Key}
-		err = w.cfg.Arc.NewWriter(w.tx).CreateDirectory(w.ctx, &d, parent)
+		d := folder.Folder{Name: name, Project: &w.out.Project.Key}
+		err = w.cfg.Arc.NewWriter(w.tx).CreateFolder(w.ctx, &d, parent)
 		return d.ResourceID(), err
 	})
 }

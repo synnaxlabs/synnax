@@ -250,23 +250,6 @@ export const { useUpdate: useRename } = Flux.createUpdate<UseRenameParams>({
   },
 });
 
-export const {
-  useDispatch,
-  useUndo: useUndoBase,
-  useRedo: useRedoBase,
-  useSingleDispatch: useSingleDispatchBase,
-} = Flux.createDispatch<table.Key, table.Table, table.Action>({
-  domain: (client) => client.tables,
-  tooLarge: {
-    message: "Too many cells to change at once",
-    description: "Add or change fewer rows or columns at once.",
-  },
-});
-
-export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
-export const useUndo = Scope.bindHook(useUndoBase);
-export const useRedo = Scope.bindHook(useRedoBase);
-
 const useCellPositionBase = ({ key, cellKey }: CellParams): xy.XY | null => {
   const rows = useRows({ key });
   return findCellPosition(rows, cellKey);

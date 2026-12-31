@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -159,9 +159,9 @@ var _ = Describe("Copier", func() {
 			if err := w.Create(ctx, &a); err != nil {
 				return err
 			}
-			root := *a.Base().Directory
-			d := directory.Directory{Name: "Feed", Project: &p.Key}
-			if err := w.CreateDirectory(ctx, &d, root); err != nil {
+			root := *a.Base().Folder
+			d := folder.Folder{Name: "Feed", Project: &p.Key}
+			if err := w.CreateFolder(ctx, &d, root); err != nil {
 				return err
 			}
 			if err := w.Move(ctx, root, d.Key, a.ResourceID()); err != nil {
@@ -681,7 +681,7 @@ var _ = Describe("Copier", func() {
 			})...))
 		})
 
-		It("Should refuse an Arc directory whose name a global Arc holds", func(
+		It("Should refuse an Arc folder whose name a global Arc holds", func(
 			ctx SpecContext,
 		) {
 			p, _ := createStand(ctx)

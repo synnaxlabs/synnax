@@ -7,17 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//! The download and install of a Console update. They replace the commands of the
+//! The check, download, and install of a Console update. They replace the commands of the
 //! updater plugin, which check only the minisign signature, so that an update installs
 //! only when its minisign and ML-DSA signatures are both valid.
 
 mod statement;
 
+use desktop::{background::Background, failure::report};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::ipc::Channel;
-use tauri::{Manager, Resource, ResourceId, Runtime, Webview};
-use tauri_plugin_updater::Update;
+use tauri::{Manager, Resource, ResourceId, Runtime, State, Webview};
+use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 /// The download progress, in the shape of the `DownloadEvent` of the updater plugin.
 #[derive(Clone, Serialize)]
@@ -78,6 +79,45 @@ fn verify(update: &Update, bytes: &[u8]) -> Result<(), statement::Error> {
     statement::verify(&statements, statement::KEYS, &file)
 }
 
+/// A release that is newer than the running Console, as the page of the updater plugin
+/// takes it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Latest {
+    rid: ResourceId,
+    current_version: String,
+    version: String,
+    raw_json: Value,
+}
+
+/// Checks the manifest of the newest release. It replaces the check of the plugin, which
+/// does not wait for OpenSSL, and takes another library when it runs first.
+#[tauri::command]
+pub async fn updater_check_latest<R: Runtime>(
+    webview: Webview<R>,
+    openssl: State<'_, Background<()>>,
+) -> Result<Option<Latest>, String> {
+    check_latest(webview, &openssl)
+        .await
+        .map_err(report("check for an update"))
+}
+
+async fn check_latest<R: Runtime>(
+    webview: Webview<R>,
+    openssl: &Background<()>,
+) -> Result<Option<Latest>, Error> {
+    openssl.get().await?;
+    let Some(update) = webview.updater()?.check().await? else {
+        return Ok(None);
+    };
+    Ok(Some(Latest {
+        current_version: update.current_version.clone(),
+        version: update.version.clone(),
+        raw_json: update.raw_json.clone(),
+        rid: webview.resources_table().add(update),
+    }))
+}
+
 /// Downloads the update at rid and checks its minisign and ML-DSA signatures. Returns the
 /// rid of the verified file for [`updater_install`].
 #[tauri::command]
@@ -105,7 +145,7 @@ pub async fn updater_download<R: Runtime>(
             },
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(report("download the update"))?;
     verify(&update, &bytes).map_err(|e| e.to_string())?;
     Ok(webview.resources_table().add(Verified { rid, bytes }))
 }
@@ -129,15 +169,18 @@ pub async fn updater_install<R: Runtime>(
     if verified.rid != rid {
         return Err("The downloaded file belongs to another update.".to_string());
     }
-    update.install(&verified.bytes).map_err(|e| e.to_string())
+    update
+        .install(&verified.bytes)
+        .map_err(report("install the update"))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read, Write};
+    use std::io::{self, Read, Write};
     use std::net::TcpListener;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, mpsc};
     use std::thread;
+    use std::time::Duration;
 
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
@@ -191,7 +234,10 @@ mod tests {
         if let Some(statement) = statement {
             entry["ml_dsa_signature"] = json!(statement);
         }
-        let manifest = json!({"version": "2.0.0", "platforms": {"test": entry}}).to_string();
+        let platform = tauri_plugin_updater::target().unwrap();
+        let manifest =
+            json!({"version": "2.0.0", "platforms": {"test": entry.clone(), (platform): entry}})
+                .to_string();
         thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 let mut request = [0; 4096];
@@ -219,12 +265,20 @@ mod tests {
 
     impl Console {
         fn new() -> Self {
+            Self::with_endpoints(&[])
+        }
+
+        /// Creates a Console that finds the newest release at the endpoints.
+        fn with_endpoints(endpoints: &[String]) -> Self {
+            // Fails when another spec did it first.
+            let _ = desktop::crypto::default_provider().install_default();
             let mut context = mock_context(noop_assets());
             context.config_mut().plugins.0.insert(
                 "updater".into(),
                 json!({
                     "pubkey": STANDARD.encode(PUBLIC_KEY),
                     "dangerousInsecureTransportProtocol": true,
+                    "endpoints": endpoints,
                 }),
             );
             let app = mock_builder()
@@ -278,6 +332,49 @@ mod tests {
             let bytes = bytes.to_vec();
             self.webview.resources_table().add(Verified { rid, bytes })
         }
+    }
+
+    #[test]
+    fn finds_the_newest_release() {
+        let console = Console::with_endpoints(&[serve(SIGNED, None)]);
+        console.webview.manage(Background::run(|| Ok(())));
+        let openssl = console.webview.state();
+        let latest = block_on(updater_check_latest(console.webview.clone(), openssl))
+            .unwrap()
+            .unwrap();
+        assert_eq!(latest.version, "2.0.0");
+        let (result, _) = console.download(latest.rid);
+        assert_eq!(result, Err(statement::Error::Missing.to_string()));
+    }
+
+    // The TLS comes from the reqwest of Cargo.toml, not from a feature of the plugin.
+    #[test]
+    fn opens_a_tls_connection_to_an_https_endpoint() {
+        const HANDSHAKE: u8 = 22;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("https://{}/manifest", listener.local_addr().unwrap());
+        let (sender, first) = mpsc::channel();
+        thread::spawn(move || {
+            let mut byte = [0];
+            listener.accept().unwrap().0.read_exact(&mut byte).unwrap();
+            sender.send(byte[0])
+        });
+        let console = Console::new();
+        let updater = console.webview.updater_builder().no_proxy();
+        let updater = updater.endpoints(vec![endpoint.parse().unwrap()]).unwrap();
+        assert!(block_on(updater.build().unwrap().check()).is_err());
+        assert_eq!(first.recv_timeout(Duration::from_secs(10)), Ok(HANDSHAKE));
+    }
+
+    #[test]
+    fn finds_no_release_when_openssl_does_not_load() {
+        let console = Console::with_endpoints(&[serve(SIGNED, None)]);
+        let failed =
+            Background::<()>::run(|| Err(io::Error::other("Access is denied. (os error 5)")));
+        console.webview.manage(failed);
+        let openssl = console.webview.state();
+        let error = block_on(updater_check_latest(console.webview.clone(), openssl)).unwrap_err();
+        assert_eq!(error, "Access is denied.");
     }
 
     #[test]

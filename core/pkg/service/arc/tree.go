@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -131,7 +131,7 @@ func (s *Service) writeTree(
 		return resource.ID{}, err
 	}
 	w := s.NewWriter(tx)
-	in, err := directoryOf(opts, w.root)
+	in, err := folderOf(opts, w.root)
 	if err != nil {
 		return resource.ID{}, err
 	}
@@ -156,14 +156,14 @@ func (s *Service) writeTree(
 	return ResourceID(b.Key), w.setTask(ctx, b.Key, stored, fields.Task, opts.Rack)
 }
 
-// directoryOf returns the key of the directory of opts, or root when they name none.
-func directoryOf(opts imex.ImportOptions, root directory.Key) (directory.Key, error) {
-	if opts.Directory.IsZero() {
+// folderOf returns the key of the directory of opts, or root when they name none.
+func folderOf(opts imex.ImportOptions, root folder.Key) (folder.Key, error) {
+	if opts.Folder.IsZero() {
 		return root, nil
 	}
-	key, err := directory.KeyFromResourceID(opts.Directory)
+	key, err := folder.KeyFromResourceID(opts.Folder)
 	if err != nil {
-		return directory.Key{}, validate.PathedError(err, "directory")
+		return folder.Key{}, validate.PathedError(err, "folder")
 	}
 	return key, nil
 }

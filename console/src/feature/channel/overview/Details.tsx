@@ -34,8 +34,12 @@ const TYPE_TRIGGER_PROPS = { variant: "shadow", "aria-label": "Data type" } as c
 const DataType = ({ ch, canEdit }: PartProps): ReactElement => {
   const stored = ch.dataType.toString();
   const [picked, setPicked] = useState<string | null>(null);
-  // A failed change keeps the pick, so the user can try again.
-  const { update, variant } = Channel.useEdit({ afterSuccess: () => setPicked(null) });
+  // A failed change keeps the pick, so the user can try again. A pick made while the
+  // last one saves stays too.
+  const { update, variant } = Channel.useEdit({
+    afterSuccess: ({ data }) =>
+      setPicked((prev) => (prev === data.dataType ? null : prev)),
+  });
   const lock = ch.payload.calculated ? "The calculation sets the data type" : null;
   const next = picked === stored ? null : picked;
   const note = next != null ? retypeNote(ch.payload.virtual) : lock;
