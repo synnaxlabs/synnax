@@ -27,7 +27,6 @@ import * as z from "zod";
 
 import { auth } from "@/auth";
 import { connection } from "@/connection";
-import { holdsCheck } from "@/connection/client";
 import { lifecycle } from "@/connection/lifecycle";
 import {
   AccessDeniedError,
@@ -252,9 +251,14 @@ describe("connection", () => {
       ["/auth/session/retrieve", false],
       ["/license/activate", false],
       ["/channel/retrieve", false],
-    ])("should tell whether the check loop can wait on %s", (target, expected) => {
-      expect(holdsCheck(target)).toBe(expected);
-    });
+    ])(
+      "should tell whether the check loop can wait on %s",
+      async (target, expected) => {
+        const client = createClient(failingUnary());
+        expect(client.holdsCheck(target)).toBe(expected);
+        await client.close();
+      },
+    );
   });
 
   describe("version compatibility", () => {

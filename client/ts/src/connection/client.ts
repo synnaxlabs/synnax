@@ -143,15 +143,6 @@ const sendCheck = async (
 const hasIdempotencyKey = (params?: Record<string, string>): boolean =>
   Object.keys(params ?? {}).some((k) => k.toLowerCase() === IDEMPOTENCY_KEY);
 
-/**
- * Reports whether the check loop can wait on a request to the target: the check itself,
- * or a login or password change that the check waits for.
- */
-export const holdsCheck = (target: string): boolean =>
-  [CHECK_ENDPOINT, ...auth.CHECK_WAITS_ON].some((endpoint) =>
-    target.endsWith(endpoint),
-  );
-
 /** Address parameters for a one-shot connectivity check. */
 export interface CheckParams {
   host: string;
@@ -432,6 +423,15 @@ export class Client implements Handle {
    */
   readonly sizeLimit = (target: string): number =>
     this.replay.sizeLimits.get(target) ?? REQUEST_SIZE_LIMIT;
+
+  /**
+   * Reports whether the check loop can wait on a request to the target: the check
+   * itself, or a login or password change that the check waits for.
+   */
+  readonly holdsCheck = (target: string): boolean =>
+    [CHECK_ENDPOINT, ...auth.CHECK_WAITS_ON].some((endpoint) =>
+      target.endsWith(endpoint),
+    );
 
   /** Folds an outside fact into the connection status. */
   notify(event: FactEvent): void {

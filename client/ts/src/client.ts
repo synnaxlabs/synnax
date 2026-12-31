@@ -40,7 +40,6 @@ import { certificate } from "@/certificate";
 import { channel } from "@/channel";
 import { color } from "@/color";
 import { connection } from "@/connection";
-import { holdsCheck } from "@/connection/client";
 import { control } from "@/control";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
@@ -592,7 +591,7 @@ export default class Synnax extends framer.Client {
       connector,
       // A check with no limit would hold the check loop on a Core that hangs.
       requestTimeout: (target) =>
-        holdsCheck(target) ? undefined : parsedParams.requestTimeout,
+        this.conn.holdsCheck(target) ? undefined : parsedParams.requestTimeout,
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
     });
