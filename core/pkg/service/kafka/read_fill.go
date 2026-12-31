@@ -86,14 +86,14 @@ func newFiller(t *readTask) *filler {
 }
 
 // run fills the gaps until ctx ends.
-func (f *filler) run(ctx context.Context) {
+func (f *filler) run(ctx context.Context) error {
 	wait := fillRetryMin
 	// retry is nil after a pass with no error.
 	var retry <-chan time.Time
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case <-f.live.gaps.ready:
 		case <-retry:
 		}
@@ -108,6 +108,7 @@ func (f *filler) run(ctx context.Context) {
 		retry = time.After(wait)
 		wait = min(2*wait, fillRetryMax)
 	}
+	return nil
 }
 
 // warn shows what keeps the task from saving the records of its gaps, or the count of

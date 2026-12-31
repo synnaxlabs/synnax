@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -40,6 +39,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"golang.org/x/sync/errgroup"
 )
 
 // readGroup holds the samples of one group of an ICD message in the records of one key.
@@ -374,11 +374,11 @@ func (t *readTask) consumeAndFill(ctx context.Context) (err error) {
 	if !t.cfg.DataSavingDisabled {
 		fillCtx, stop := context.WithCancel(ctx)
 		f := newFiller(t)
-		var wg sync.WaitGroup
-		wg.Go(func() { f.run(fillCtx) })
+		var fills errgroup.Group
+		fills.Go(func() error { return t.RunRecovered(fillCtx, f.run) })
 		defer func() {
 			stop()
-			wg.Wait()
+			err = errors.Combine(err, fills.Wait())
 		}()
 	}
 	return t.consume(ctx)
