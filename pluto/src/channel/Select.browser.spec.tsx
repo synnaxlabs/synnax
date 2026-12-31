@@ -154,7 +154,7 @@ describe("Channel select", () => {
       );
       await clickInPage(c.getByRole("button"));
       await expect.element(page.getByText(top.name, { exact: true })).toBeVisible();
-      await expectFolder(`${outer.name}.${inner.name}`);
+      await expectFolder(`${outer.handle}.${inner.handle}`);
       await expectFolder(other.name);
       expect(document.querySelectorAll(`.${FOLDER_CLASS}`)).toHaveLength(2);
     });
@@ -248,9 +248,9 @@ describe("Channel select", () => {
         { wrapper: createSynnaxWrapper({ client: local }) },
       );
       await expect.poll(() => triggerText(c.container)).toContain(ch.name);
-      expect(triggerText(c.container)).not.toContain(folder.name);
+      expect(triggerText(c.container)).not.toContain(folder.handle);
       release();
-      await expect.poll(() => triggerText(c.container)).toContain(folder.name);
+      await expect.poll(() => triggerText(c.container)).toContain(folder.handle);
     });
 
     it("should show the folders of a selected channel that the list leaves out", async () => {
@@ -362,7 +362,7 @@ describe("Channel select", () => {
         { wrapper: Wrapper },
       );
       await clickInPage(c.getByRole("button"));
-      await expectFolder(folder.name);
+      await expectFolder(folder.handle);
     });
   });
 

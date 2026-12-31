@@ -164,7 +164,7 @@ var _ = Describe("The access check of a dispatch in a batch", func() {
 				Where(channel.MatchKeys(ch.Key())).
 				Entry(&ch).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ch.Handle).To(Equal(chName))
+			Expect(ch.Name).To(Equal(chName))
 			Expect(svc.Group.NewRetrieve().
 				Where(group.MatchKeys(g.Key)).
 				Entry(&g).

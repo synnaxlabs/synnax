@@ -4559,17 +4559,17 @@ describe("MQTT read form", () => {
       });
       await selectField("temperature");
       const box = await screen.findByRole("checkbox", { name: "Read temperature" });
-      await screen.findByDisplayValue(ch.name);
+      await screen.findByDisplayValue(ch.handle);
       fireEvent.click(box);
       await waitFor(async () => expect(await retrieveBindings(draft.key)).toEqual([]));
-      expect(screen.queryByDisplayValue(ch.name)).toBeNull();
+      expect(screen.queryByDisplayValue(ch.handle)).toBeNull();
       fireEvent.click(box);
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
           { field: temperature.key, channel: ch.key },
         ]),
       );
-      await screen.findByDisplayValue(ch.name);
+      await screen.findByDisplayValue(ch.handle);
     });
 
     it("should start reading a field again with the channel that a deploy in the open form made", async () => {
@@ -4661,7 +4661,7 @@ describe("MQTT read form", () => {
       const count = createField("count", "integer");
       await renderRead({ fields: [count], bound: { [count.key]: ch.key } });
       await selectField("count");
-      await screen.findByDisplayValue(ch.name);
+      await screen.findByDisplayValue(ch.handle);
       expect(screen.getByText("Set on the channel")).toBeTruthy();
       await findDialogTriggerByText("int16");
     });
@@ -4678,7 +4678,7 @@ describe("MQTT read form", () => {
         bound: { [temperature.key]: ch.key },
       });
       await selectField("temperature");
-      const input = await screen.findByDisplayValue(ch.name);
+      const input = await screen.findByDisplayValue(ch.handle);
       const renamed = uniqueName("oven_temperature");
       fireEvent.change(input, { target: { value: renamed } });
       fireEvent.blur(input);
@@ -4718,7 +4718,7 @@ describe("MQTT read form", () => {
         beforeRender: () => retype(client, messageOf(entry), count, "float"),
       });
       await selectField("count");
-      await screen.findByDisplayValue(ch.name);
+      await screen.findByDisplayValue(ch.handle);
       expect(await retrieveBindings(rendered.draft.key)).toEqual([
         { field: count.key, channel: ch.key },
       ]);
@@ -4785,7 +4785,7 @@ describe("MQTT read form", () => {
         entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
       });
       await selectField("count");
-      await screen.findByDisplayValue(ch.name);
+      await screen.findByDisplayValue(ch.handle);
       await edit("Scale", "0.5");
       const changed = await deployCount(rendered, count);
       expect(changed.key).toBe(ch.key);
@@ -5204,7 +5204,7 @@ describe("MQTT read form", () => {
       await renderRead({
         entries: [createTagEntry("mode", { channel: ch.key, dataType: "float64" })],
       });
-      await screen.findByText(ch.name);
+      await screen.findByText(ch.handle);
       expect(screen.getByText("Set on the channel")).toBeTruthy();
       await findDialogTriggerByText("String");
     });
@@ -5312,7 +5312,7 @@ describe("MQTT read form", () => {
       expect(await client.channels.retrieve({ handle: name })).toEqual([]);
       const dataCh = await retrieveChannel(draft.key, temperature);
       expect(dataCh.dataType.equals(DataType.FLOAT64)).toBe(true);
-      expect(dataCh.name).toBe(`${dev.name}_plant_oven_temperature`);
+      expect(dataCh.handle).toBe(`${dev.name}_plant_oven_temperature`);
       expect(plainOf(created.config.entries[0]).messages).toEqual([
         {
           message: expect.any(String),
@@ -5414,7 +5414,7 @@ describe("MQTT read form", () => {
       expect((await retrieveBindings(draft.key))[0].channel).toBe(streamed);
       const ch = await client.channels.retrieve(streamed);
       expect(ch.virtual).toBe(true);
-      expect(ch.name).toBe(`${dev.name}_plant_oven_mode`);
+      expect(ch.handle).toBe(`${dev.name}_plant_oven_mode`);
     });
 
     it("should keep storing a message that comes to read only strings", async () => {
@@ -5540,7 +5540,7 @@ describe("MQTT read form", () => {
       expect(deployed.time).toBeUndefined();
       const ch = await client.channels.retrieve(deployed.bindings[0].channel);
       expect(ch.virtual).toBe(true);
-      expect(ch.name).toBe(`${dev.name}_plant_oven_mode`);
+      expect(ch.handle).toBe(`${dev.name}_plant_oven_mode`);
     });
 
     it("should keep the saved channel of a field whose kind changed, with its name and a new data type", async () => {
@@ -5570,7 +5570,7 @@ describe("MQTT read form", () => {
       const created = await deploy(container, draft.key);
       const changed = await retrieveChannel(draft.key, count);
       expect(changed.dataType.equals(DataType.FLOAT64)).toBe(true);
-      expect(changed.name).toBe(countCh.name);
+      expect(changed.handle).toBe(countCh.handle);
       expect(plainOf(created.config.entries[0]).messages[0].bindings).toEqual([
         { field: temperature.key, channel: temperatureCh.key },
         { field: count.key, channel: countCh.key },
@@ -5619,9 +5619,9 @@ describe("MQTT read form", () => {
       const dataCh = await client.channels.retrieve(deviceTag.channel);
       const flowCh = await client.channels.retrieve(nodeTag.channel);
       const name = `${dev.name}_plant_line1_ovenA_zone_1_temperature`;
-      expect(dataCh.name).toBe(name);
+      expect(dataCh.handle).toBe(name);
       expect(await client.channels.retrieve({ handle: [`${name}_time`] })).toEqual([]);
-      expect(flowCh.name).toBe(`${dev.name}_plant_line1_flow`);
+      expect(flowCh.handle).toBe(`${dev.name}_plant_line1_flow`);
       expect(flowCh.dataType.toString()).toBe("float32");
     });
 
@@ -5633,7 +5633,7 @@ describe("MQTT read form", () => {
       const created = await deploy(container, draft.key);
       const names = await Promise.all(
         created.config.entries.map(
-          async (e) => (await client.channels.retrieve(sparkplugOf(e).channel)).name,
+          async (e) => (await client.channels.retrieve(sparkplugOf(e).channel)).handle,
         ),
       );
       expect(names).toEqual([name, `${name}_2`]);

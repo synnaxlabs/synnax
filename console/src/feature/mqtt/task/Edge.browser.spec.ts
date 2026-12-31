@@ -164,10 +164,10 @@ describe("MQTT Edge form", () => {
   it("should name an unnamed tag after the channel it picks", async () => {
     const ch = await createDataChannel();
     const { draft } = await renderEdge([createTag("t1")]);
-    await selectChannel(ch.name);
+    await selectChannel(ch.handle);
     await waitFor(async () =>
       expect(await retrieveTags(draft.key)).toMatchObject([
-        { channel: ch.key, name: ch.name },
+        { channel: ch.key, name: ch.handle },
       ]),
     );
   });
@@ -175,7 +175,7 @@ describe("MQTT Edge form", () => {
   it("should keep the name of a named tag when it picks a channel", async () => {
     const ch = await createDataChannel();
     const { draft } = await renderEdge([createTag("t1", { name: "oven/temp" })]);
-    await selectChannel(ch.name);
+    await selectChannel(ch.handle);
     await waitFor(async () =>
       expect(await retrieveTags(draft.key)).toMatchObject([
         { channel: ch.key, name: "oven/temp" },
@@ -192,8 +192,8 @@ describe("MQTT Edge form", () => {
         command: { type: "channel", channel: cmd.key },
       }),
     ]);
-    await findDialogTriggerByText(ch.name);
-    await screen.findByText(cmd.name);
+    await findDialogTriggerByText(ch.handle);
+    await screen.findByText(cmd.handle);
     expect(screen.queryByText("No command channel")).toBeNull();
   });
 
@@ -228,7 +228,7 @@ describe("MQTT Edge form", () => {
       fireEvent.change(search, { target: { value: option } });
       fireEvent.click(await screen.findByRole("option", { name: new RegExp(option) }));
     };
-    await pick(cmd.name);
+    await pick(cmd.handle);
     await waitFor(async () =>
       expect(await retrieveTags(draft.key)).toMatchObject([
         { channel: ch.key, command: { type: "channel", channel: cmd.key } },
@@ -293,7 +293,7 @@ describe("MQTT Edge form", () => {
         command: { type: "channel", channel: cmd.key },
       }),
     ]);
-    await screen.findByText(cmd.name);
+    await screen.findByText(cmd.handle);
     await openTagMenu();
     expect(screen.queryByText("Add command channel")).toBeNull();
     fireEvent.click(await screen.findByText("Remove command channel"));
@@ -315,7 +315,7 @@ describe("MQTT Edge form", () => {
         command: { type: "channel", channel: cmd.key },
       }),
     ]);
-    await screen.findByText(cmd.name);
+    await screen.findByText(cmd.handle);
     await openTagMenu();
     fireEvent.click(await screen.findByText("Rename"));
     const editable = await awaitTextEditingElement();
@@ -339,7 +339,7 @@ describe("MQTT Edge form", () => {
       ],
       { as: await createChannelReadOnlyClient(client) },
     );
-    await screen.findByText(cmd.name);
+    await screen.findByText(cmd.handle);
     await openTagMenu();
     // Remove is ungated, so its presence proves the menu resolved before the
     // absence below is read.
@@ -411,7 +411,7 @@ describe("MQTT Edge form", () => {
       const cmd = await client.channels.retrieve(
         commandChannelOf(created.config.tags[0]),
       );
-      expect(cmd.name).toBe(cmdName);
+      expect(cmd.handle).toBe(cmdName);
       expect(cmd.dataType.toString()).toBe("float32");
     });
 

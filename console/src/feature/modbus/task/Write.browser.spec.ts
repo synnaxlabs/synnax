@@ -120,11 +120,11 @@ describe("Write", () => {
     expect(holding.channel).not.toBe(0);
 
     const coilCmd = await client.channels.retrieve(coil.channel);
-    expect(coilCmd.name).toBe(`${dev.name}_coil_output_0_cmd`);
+    expect(coilCmd.handle).toBe(`${dev.name}_coil_output_0_cmd`);
     expect(coilCmd.dataType.toString()).toBe("uint8");
 
     const holdingCmd = await client.channels.retrieve(holding.channel);
-    expect(holdingCmd.name).toBe(`${dev.name}_holding_register_output_1_u16_cmd`);
+    expect(holdingCmd.handle).toBe(`${dev.name}_holding_register_output_1_u16_cmd`);
     expect(holdingCmd.dataType.toString()).toBe("uint16");
   });
 
@@ -317,9 +317,9 @@ describe("Write", () => {
       const { first, draft, save, deploy } = await setup();
       const [firstKey] = await deploy();
       await save((c) => ({ disabled: c.key === first.key }));
-      const { name } = await client.channels.retrieve(firstKey);
+      const { handle } = await client.channels.retrieve(firstKey);
       await renderWrite({ client, taskKey: draft.key });
-      await screen.findByText(`${name}_2`);
+      await screen.findByText(`${handle}_2`);
     });
 
     it("should number the name of a write that takes the place of a disabled write", async () => {
@@ -331,7 +331,7 @@ describe("Write", () => {
       const [firstCh, secondCh] = await Promise.all(
         [firstKey, secondKey].map(async (k) => await client.channels.retrieve(k)),
       );
-      expect(secondCh.name).toBe(`${firstCh.name}_2`);
+      expect(secondCh.handle).toBe(`${firstCh.handle}_2`);
       await save((c) => ({ disabled: c.key !== first.key }));
       expect(await deploy()).toEqual([firstKey, secondKey]);
     });
@@ -356,7 +356,7 @@ describe("Write", () => {
     const { container } = await renderWrite({ client, taskKey: draft.key });
     await pickChannel(
       await screen.findByRole("button", { name: "Command channel" }),
-      picked.name,
+      picked.handle,
     );
     const { config } = await deployAndAwaitTask(
       client,
@@ -466,7 +466,7 @@ describe("Write", () => {
     );
     const [bit] = created.config.channels;
     const cmd = await client.channels.retrieve(bit.channel);
-    expect(cmd.name).toBe(`${dev.name}_holding_register_bit_output_4_3_cmd`);
+    expect(cmd.handle).toBe(`${dev.name}_holding_register_bit_output_4_3_cmd`);
     expect(cmd.dataType.toString()).toBe("uint8");
   });
 

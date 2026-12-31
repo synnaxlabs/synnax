@@ -174,7 +174,7 @@ describe("Mod+E", () => {
       ),
     });
     focusTab(store);
-    const row = await findTreeRow(ch.name);
+    const row = await findTreeRow(ch.handle);
     fireEvent.click(row);
     await waitFor(() => expect(row.getAttribute("aria-selected")).toBe("true"));
     const tree = screen.getByRole("tree");

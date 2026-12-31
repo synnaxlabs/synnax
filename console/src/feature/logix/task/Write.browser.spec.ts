@@ -94,7 +94,7 @@ describe("Logix write task form", () => {
     const created = await Promise.all(
       keys.map(async (key) => await client.channels.retrieve(key)),
     );
-    expect(created.map((c) => [c.name, c.dataType.toString()])).toEqual([
+    expect(created.map((c) => [c.handle, c.dataType.toString()])).toEqual([
       [`${tag}_cmd`, "float32"],
       [`${tag}_Open_cmd`, "boolean"],
     ]);
@@ -112,7 +112,7 @@ describe("Logix write task form", () => {
     const { container } = await renderWrite(draft.key);
     await pickChannel(
       await screen.findByRole("button", { name: "Command channel" }),
-      picked.name,
+      picked.handle,
     );
     const { config } = await deployAndAwaitTask(
       client,

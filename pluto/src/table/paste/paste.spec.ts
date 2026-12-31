@@ -24,7 +24,7 @@ const channelOf = (
 ): channel.Payload =>
   channel.payloadZ.parse({
     key,
-    name,
+    handle: name,
     dataType: DataType.FLOAT32,
     virtual: true,
     ...rest,
@@ -35,7 +35,7 @@ const FLOW = channelOf(2, "flow");
 const VALVE = channelOf(3, "valve_cmd", { dataType: DataType.UINT8 });
 const TWINS = [channelOf(4, "twin"), channelOf(5, "twin")];
 const NAMED = new Map(
-  Map.groupBy([PRESSURE, FLOW, VALVE, ...TWINS], ({ name }) => name),
+  Map.groupBy([PRESSURE, FLOW, VALVE, ...TWINS], ({ handle }) => handle),
 );
 
 type Content = Partial<Table.Cell.Config> & Pick<Table.Cell.Config, "variant">;

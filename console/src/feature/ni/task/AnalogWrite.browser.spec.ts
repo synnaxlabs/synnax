@@ -203,9 +203,9 @@ describe("AnalogWrite", () => {
 
     const identifier = dev.identifier;
     const cmd = await client.channels.retrieve(c0.cmdChannel);
-    expect(cmd.name).toBe(`${identifier}_ao_0_cmd`);
+    expect(cmd.handle).toBe(`${identifier}_ao_0_cmd`);
     const state = await client.channels.retrieve(c0.stateChannel);
-    expect(state.name).toBe(`${identifier}_ao_0_state`);
+    expect(state.handle).toBe(`${identifier}_ao_0_state`);
   });
 
   it("should create no channels for a task of function generators", async () => {
@@ -265,9 +265,9 @@ describe("AnalogWrite", () => {
     });
     const [c0] = commanded(created.config.channels);
     const cmd = await client.channels.retrieve(c0.cmdChannel);
-    expect(cmd.name).toBe(cmdName);
+    expect(cmd.handle).toBe(cmdName);
     const state = await client.channels.retrieve(c0.stateChannel);
-    expect(state.name).toBe(stateName);
+    expect(state.handle).toBe(stateName);
   });
 
   it("should command and report on the channels that the user picks", async () => {
@@ -281,8 +281,8 @@ describe("AnalogWrite", () => {
     const { container, draft } = await renderAnalogWrite(
       createConfig([createChannel("ao_voltage", 0)], dev.key),
     );
-    await pickChannel(await findSectionSelect("Command channel"), cmd.name);
-    await pickChannel(await findSectionSelect("State channel"), state.name);
+    await pickChannel(await findSectionSelect("Command channel"), cmd.handle);
+    await pickChannel(await findSectionSelect("State channel"), state.handle);
     const { config } = await deployAndAwaitTask(
       client,
       container,
@@ -327,7 +327,7 @@ describe("AnalogWrite devices", () => {
     );
     const [onA, onB] = commanded(config.channels);
     expect(onA.cmdChannel).not.toBe(onB.cmdChannel);
-    const nameOf = async (key: number) => (await client.channels.retrieve(key)).name;
+    const nameOf = async (key: number) => (await client.channels.retrieve(key)).handle;
     expect(await nameOf(onA.cmdChannel)).toBe(`${a.identifier}_ao_0_cmd`);
     expect(await nameOf(onB.cmdChannel)).toBe(`${b.identifier}_ao_0_cmd`);
   });

@@ -111,18 +111,22 @@ var _ = Describe("A batch that writes text and then moves a folder", func() {
 })
 
 var _ = Describe(
-	"A batch that renames a folder whose text the subject cannot edit",
+	"A batch that changes the handle of a folder whose text the subject cannot edit",
 	func() {
 		DescribeTable("Should refuse it, and name the Arc only to a subject that can "+
 			"retrieve it",
 			func(ctx SpecContext, retrievable bool) {
-				f := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
+				f := group.Group{
+					Name:   "Pressures",
+					Handle: UniqueChannelName(),
+					Scope:  resource.TypeChannel,
+				}
 				ch := channel.Channel{
 					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				src := "func a() f64 {\n    return " + f.Name + "." + ch.Handle + "\n}"
+				src := "func a() f64 {\n    return " + f.Handle + "." + ch.Handle + "\n}"
 				a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 					Name: UniqueChannelName(),
 					Source: arc.Source{
@@ -179,7 +183,7 @@ var _ = Describe(
 				rename := MustSucceed(json.Codec.Encode(apigroup.DispatchRequest{
 					Key: f.Key,
 					Actions: []group.Action{group.NewSetAction(group.SetPayload{
-						Path:  []string{"name"},
+						Path:  []string{"handle"},
 						Value: UniqueChannelName(),
 					})},
 				}))

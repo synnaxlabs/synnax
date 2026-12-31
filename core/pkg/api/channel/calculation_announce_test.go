@@ -38,6 +38,11 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// changesHandle reports whether a changes the handle of its channel.
+func changesHandle(a channel.Action) bool {
+	return a.Set != nil && slices.Equal(a.Set.Path, []string{"handle"})
+}
+
 var _ = Describe("Calculation announcements", func() {
 	type batch = actions.Scoped[channel.Key, channel.Action]
 	var (
@@ -133,7 +138,7 @@ var _ = Describe("Calculation announcements", func() {
 					Expect(json.Unmarshal(sample, &b)).To(Succeed())
 					if b.Key == witness.Key() && slices.ContainsFunc(
 						b.Actions,
-						func(a channel.Action) bool { return a.Rename != nil },
+						changesHandle,
 					) {
 						return out
 					}

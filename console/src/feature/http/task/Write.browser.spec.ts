@@ -771,7 +771,7 @@ describe("Write", () => {
       b.type === "channel" ? b.channel : 0,
     );
     const channels = await client.channels.retrieve(keys);
-    expect(channels.map(({ name }) => name)).toEqual([
+    expect(channels.map(({ handle }) => handle)).toEqual([
       `${channel.escapeInvalidName(httpServer.name)}_setpoint_value_cmd`,
       `${channel.escapeInvalidName(httpServer.name)}_setpoint_open_cmd`,
     ]);

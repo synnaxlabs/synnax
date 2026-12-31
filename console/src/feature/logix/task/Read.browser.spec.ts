@@ -136,7 +136,7 @@ describe("Logix read task form", () => {
     const created = await Promise.all(
       keys.map(async (key) => await client.channels.retrieve(key)),
     );
-    expect(created.map((c) => [c.name, c.dataType.toString()])).toEqual([
+    expect(created.map((c) => [c.handle, c.dataType.toString()])).toEqual([
       [`Main_${prefix}`, "float32"],
       [`${prefix}_3_`, "int16"],
       [`${prefix}_Valve`, "boolean"],
@@ -166,7 +166,7 @@ describe("Logix read task form", () => {
     const { container } = await renderRead(draft.key);
     await pickChannel(
       await screen.findByRole("button", { name: "Channel" }),
-      picked.name,
+      picked.handle,
     );
     const { config } = await deployAndAwaitTask(
       client,
@@ -187,7 +187,7 @@ describe("Logix read task form", () => {
     const { config } = await deploy(draft.key);
     const names = await Promise.all(
       config.channels.map(
-        async ({ channel }) => (await client.channels.retrieve(channel)).name,
+        async ({ channel }) => (await client.channels.retrieve(channel)).handle,
       ),
     );
     expect(names).toEqual([tag, `${tag}_2`]);

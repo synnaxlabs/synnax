@@ -405,7 +405,7 @@ describe("Read", () => {
     const created = await client.channels.retrieve(
       config.channels.map(({ channel }) => channel),
     );
-    expect(created.map(({ name }) => name).sort()).toEqual([
+    expect(created.map(({ handle }) => handle).sort()).toEqual([
       `${motor}_Position_Y`,
       `${motor}_motor_speed`,
     ]);
@@ -424,7 +424,7 @@ describe("Read", () => {
     const { container } = await renderRead({ client, taskKey: draft.key });
     await pickChannel(
       await screen.findByRole("button", { name: "Channel" }),
-      picked.name,
+      picked.handle,
     );
     const { config } = await deployAndAwaitTask(
       client,
@@ -453,13 +453,13 @@ describe("Read", () => {
     };
     await screen.findByText("New channel");
     await expectRefused("New channel", /enter a name for the channel of node/i);
-    await rename("tank.level");
-    await expectRefused("tank.level", /must hold a visible character, and no '\.'/);
+    await rename("!!!");
+    await expectRefused("!!!", /has no letter or digit, and no '\.'/);
     const name = uniqueName("tank");
     await rename(name);
     await deployAndAwaitTask(client, container, draft.key);
     const [{ channel: key }] = await retrieveChannels(draft.key);
-    expect((await client.channels.retrieve(key)).name).toBe(name);
+    expect((await client.channels.retrieve(key)).handle).toBe(name);
   });
 
   it("should show the names of the channels it creates on deploy", async () => {

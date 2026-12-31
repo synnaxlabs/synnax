@@ -32,7 +32,6 @@ const useDeleteDevice = Tree.createUseDelete({
 
 const useRenameDevice = Tree.createUseRename({
   useUpdate: Device.useRename,
-  resourceID: ni.device.resourceID,
   convertKey: String,
 });
 

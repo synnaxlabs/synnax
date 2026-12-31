@@ -118,8 +118,11 @@ describe("Rename", () => {
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true);
     const handle = await openRename({ initialValue: "tank", save });
-    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
-    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    // The refusal sets state, so the click waits for the save to settle.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(save).toHaveBeenCalledOnce();
     expect(getInput().value).toEqual("tank");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await expect(handle.result()).resolves.toEqual("tank");

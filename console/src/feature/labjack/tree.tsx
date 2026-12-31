@@ -29,7 +29,6 @@ const useDeleteDevice = Tree.createUseDelete({
 
 const useRenameDevice = Tree.createUseRename({
   useUpdate: Device.useRename,
-  resourceID: labjack.device.resourceID,
   convertKey: String,
 });
 

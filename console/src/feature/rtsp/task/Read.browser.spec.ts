@@ -76,7 +76,7 @@ describe("RTSP read form", async () => {
     );
     expect(deployed.rack).toBe(rack.key);
     const ch = await client.channels.retrieve(deployed.config.channel);
-    expect(ch.name).toBe(`${camera.name}_video`);
+    expect(ch.handle).toBe(`${camera.name}_video`);
     expect(ch.dataType.toString()).toBe("video");
     expect(ch.virtual).toBe(false);
     expect(deployed.config.dataSavingDisabled).toBe(false);
@@ -138,7 +138,7 @@ describe("RTSP read form", async () => {
     const camera = await createCamera(client, rack.key);
     const t = await createRead({ device: camera.key, path: "/live" });
     const { container } = await renderRead(t.key);
-    await selectFromDropdown("New channel", picked.name, "Search channels...");
+    await selectFromDropdown("New channel", picked.handle, "Search channels...");
     const deployed = await deployAndAwaitTask(
       client,
       container,

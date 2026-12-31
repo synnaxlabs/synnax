@@ -19,7 +19,6 @@ const tree = Group.createPanelTree({
   type: "schematic",
   typeName: "Schematic",
   icon: <Icon.Schematic />,
-  resourceID: schematic.resourceID,
   useUpdate: Schematic.useRename,
   ContextMenu,
   retriever: (client) => client.schematics,

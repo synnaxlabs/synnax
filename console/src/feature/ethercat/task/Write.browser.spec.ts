@@ -175,7 +175,7 @@ describe("Write", () => {
     const stateKeys = created.config.channels.map(({ stateChannel }) => stateChannel);
     expect(new Set([...cmdKeys, ...stateKeys]).size).toBe(16);
     const cmds = await client.channels.retrieve(cmdKeys);
-    expect(cmds.map(({ name }) => name).sort()).toEqual(
+    expect(cmds.map(({ handle }) => handle).sort()).toEqual(
       outputs.map((_, i) => `${identifier}_Channel_${i + 1}_Output_cmd`).sort(),
     );
   });
@@ -281,10 +281,10 @@ describe("Write", () => {
     expect(ch.stateChannel).not.toBe(0);
 
     const cmd = await client.channels.retrieve(ch.cmdChannel);
-    expect(cmd.name).toBe(`${identifier}_Control_cmd`);
+    expect(cmd.handle).toBe(`${identifier}_Control_cmd`);
     expect(cmd.dataType.toString()).toBe("uint16");
     const state = await client.channels.retrieve(ch.stateChannel);
-    expect(state.name).toBe(`${identifier}_Control_state`);
+    expect(state.handle).toBe(`${identifier}_Control_state`);
   });
 
   it("should save the stop value typed for a selected channel", async () => {
@@ -321,8 +321,8 @@ describe("Write", () => {
       writeConfig([EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)]),
     );
     fireEvent.click(await screen.findByRole("option", { name: /0x7000:01/ }));
-    await pickChannel(await findSectionSelect("Command channel"), cmd.name);
-    await pickChannel(await findSectionSelect("State channel"), state.name);
+    await pickChannel(await findSectionSelect("Command channel"), cmd.handle);
+    await pickChannel(await findSectionSelect("State channel"), state.handle);
     const { config } = await deployDraft(container, draft);
     expect(config.channels[0]).toMatchObject({
       cmdChannel: cmd.key,
@@ -349,9 +349,9 @@ describe("Write", () => {
     const created = await deployDraft(container, draft);
     const [ch] = created.config.channels;
     const cmd = await client.channels.retrieve(ch.cmdChannel);
-    expect(cmd.name).toBe(cmdName);
+    expect(cmd.handle).toBe(cmdName);
     const state = await client.channels.retrieve(ch.stateChannel);
-    expect(state.name).toBe(stateName);
+    expect(state.handle).toBe(stateName);
   });
 
   // A custom command name is not reused by name, so it fails on the name it holds.

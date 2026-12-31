@@ -26,7 +26,6 @@ const toResource = Tree.toResource("arc");
 
 const useRename = Tree.createUseRename({
   useUpdate: Arc.useRename,
-  resourceID: arc.resourceID,
   convertKey: String,
 });
 
@@ -96,7 +95,6 @@ const TreeItem = Tree.createItem({
 
 const useRenameFolder = Tree.createUseRename({
   useUpdate: Arc.Folder.useRename,
-  resourceID: arc.folder.resourceID,
   convertKey: String,
 });
 

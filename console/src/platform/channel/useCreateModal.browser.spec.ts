@@ -358,13 +358,17 @@ describe("useCreateModal", () => {
       {
         holder: "group",
         hold: async (name: string, folder: group.Group) =>
-          await client.groups.create({ name, parent: group.resourceID(folder.key) }),
+          await client.groups.create({
+            name: "Valves",
+            handle: name,
+            parent: group.resourceID(folder.key),
+          }),
       },
     ])(
-      "should refuse a name that a $holder in the folder holds and create nothing",
+      "should refuse a name whose handle a $holder in the folder holds and create nothing",
       async ({ holder, hold }) => {
         const folder = await createFolder();
-        const name = uniqueName("taken");
+        const name = uniqueName("taken").toLowerCase();
         await hold(name, folder);
         const named = async () =>
           await client.channels.retrieve({ where: { handle: { eq: name } } });
@@ -377,7 +381,7 @@ describe("useCreateModal", () => {
         createVirtual(name);
         await clickCreate();
         await screen.findByText(
-          `A ${holder} named ${name} already exists in the same group`,
+          `A ${holder} with the handle ${name} already exists in the same group`,
         );
         expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
         expect(document.activeElement).toBe(

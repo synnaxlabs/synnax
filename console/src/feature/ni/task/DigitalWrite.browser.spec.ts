@@ -108,9 +108,9 @@ describe("DigitalWrite", () => {
 
     const identifier = dev.identifier;
     const cmd = await client.channels.retrieve(c0.cmdChannel);
-    expect(cmd.name).toBe(`${identifier}_do_0_0_cmd`);
+    expect(cmd.handle).toBe(`${identifier}_do_0_0_cmd`);
     const state = await client.channels.retrieve(c1.stateChannel);
-    expect(state.name).toBe(`${identifier}_do_0_1_state`);
+    expect(state.handle).toBe(`${identifier}_do_0_1_state`);
   });
 
   it("should create the command and state channels of each device on deploy", async () => {
@@ -130,7 +130,7 @@ describe("DigitalWrite", () => {
     );
     const [onA, onB] = config.channels;
     expect(onA.cmdChannel).not.toBe(onB.cmdChannel);
-    const nameOf = async (key: number) => (await client.channels.retrieve(key)).name;
+    const nameOf = async (key: number) => (await client.channels.retrieve(key)).handle;
     expect(await nameOf(onA.cmdChannel)).toBe(`${a.identifier}_do_0_0_cmd`);
     expect(await nameOf(onB.cmdChannel)).toBe(`${b.identifier}_do_0_0_cmd`);
   });
@@ -148,7 +148,7 @@ describe("DigitalWrite", () => {
     );
     const [{ cmdChannel, stateChannel }] = deployed.config.channels;
     const cmd = await client.channels.retrieve(cmdChannel);
-    await screen.findByText(cmd.name);
+    await screen.findByText(cmd.handle);
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Line"), "7");
     await waitFor(async () => {
       const saved = await client.tasks.retrieve({
@@ -161,7 +161,7 @@ describe("DigitalWrite", () => {
         stateChannel,
       });
     });
-    expect(screen.getByText(cmd.name)).toBeTruthy();
+    expect(screen.getByText(cmd.handle)).toBeTruthy();
   });
 
   it("should use custom command and state channel names when provided", async () => {
@@ -186,9 +186,9 @@ describe("DigitalWrite", () => {
     });
     const [c0] = created.config.channels;
     const cmd = await client.channels.retrieve(c0.cmdChannel);
-    expect(cmd.name).toBe(cmdName);
+    expect(cmd.handle).toBe(cmdName);
     const state = await client.channels.retrieve(c0.stateChannel);
-    expect(state.name).toBe(stateName);
+    expect(state.handle).toBe(stateName);
   });
 
   it("should create the task with one channel", async () => {

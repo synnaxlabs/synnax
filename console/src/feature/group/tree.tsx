@@ -24,7 +24,6 @@ import { Tree } from "@/platform/tree";
 
 const useRename = Tree.createUseRename({
   useUpdate: Group.useRename,
-  resourceID: group.resourceID,
   convertKey: String,
 });
 

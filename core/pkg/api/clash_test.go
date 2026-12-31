@@ -37,8 +37,9 @@ var _ = Describe("Name clash", func() {
 	BeforeEach(func(ctx SpecContext) {
 		stand = project.Project{Name: "stand-" + uuid.New().String()}
 		held = group.Group{
-			Name:  channeltestutil.UniqueChannelName(),
-			Scope: resource.TypeChannel,
+			Name:   "Pressures",
+			Handle: channeltestutil.UniqueChannelName(),
+			Scope:  resource.TypeChannel,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := svc.Project.NewWriter(tx).Create(ctx, &stand); err != nil {
@@ -48,11 +49,13 @@ var _ = Describe("Name clash", func() {
 			return svc.Group.NewWriter(tx).Create(ctx, &held)
 		})).To(Succeed())
 	})
-	// create creates a global folder of the name of held as the holder of token.
+	// create creates a global folder with the handle of held as the holder of token.
 	create := func(token string) error {
 		GinkgoHelper()
 		return post(token, "/api/v1/group/create", apigroup.CreateRequest{
-			Groups: []group.Group{{Name: held.Name, Scope: resource.TypeChannel}},
+			Groups: []group.Group{{
+				Name: "Valves", Handle: held.Handle, Scope: resource.TypeChannel,
+			}},
 		}, nil)
 	}
 	// login returns the session token of a new user who can create folders and read the
@@ -86,12 +89,12 @@ var _ = Describe("Name clash", func() {
 		return res.Token
 	}
 
-	It("Should name the project that holds the name", func(ctx SpecContext) {
+	It("Should name the project that holds the handle", func(ctx SpecContext) {
 		token := login(ctx, project.ResourceID(stand.Key))
 		Expect(create(token)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
-				"a group named "+held.Name+" already exists in the project "+stand.Name,
+				"a group with the handle "+held.Handle+" already exists in the project "+stand.Name,
 			)),
 		))
 	})
@@ -102,7 +105,7 @@ var _ = Describe("Name clash", func() {
 		Expect(create(login(ctx))).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
-				"a group named "+held.Name+" already exists in a project",
+				"a group with the handle "+held.Handle+" already exists in a project",
 			)),
 			Not(MatchError(ContainSubstring(stand.Name))),
 			Not(MatchError(ContainSubstring(stand.Key.String()))),
@@ -113,16 +116,19 @@ var _ = Describe("Name clash", func() {
 		ctx SpecContext,
 	) {
 		wide := group.Group{
-			Name:  channeltestutil.UniqueChannelName(),
-			Scope: resource.TypeChannel,
+			Name:   "Pressures",
+			Handle: channeltestutil.UniqueChannelName(),
+			Scope:  resource.TypeChannel,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Group.NewWriter(tx).Create(ctx, &wide)
 		})).To(Succeed())
 		Expect(post(rootToken, "/api/v1/group/create", apigroup.CreateRequest{
-			Groups: []group.Group{{Name: wide.Name, Scope: resource.TypeChannel}},
+			Groups: []group.Group{{
+				Name: "Valves", Handle: wide.Handle, Scope: resource.TypeChannel,
+			}},
 		}, nil)).To(MatchError(HaveSuffix(
-			"a group named " + wide.Name + " already exists",
+			"a group with the handle " + wide.Handle + " already exists",
 		)))
 	})
 })

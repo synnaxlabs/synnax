@@ -110,8 +110,7 @@ func FitsDashed(name string) bool {
 		validate.IsIdentifier(strings.ReplaceAll(name, "-", "_"))
 }
 
-// CheckDashed returns an error wrapping validate.ErrValidation when the schema of a
-// type
+// CheckDashed returns an error wrapping validate.ErrValidation when the schema of a type
 // that keeps capitals and dashes refuses h as a handle.
 func CheckDashed(h Handle) error {
 	switch {

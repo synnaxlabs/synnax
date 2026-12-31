@@ -439,8 +439,8 @@ describe("useCreateFromSelection in the channel tree", () => {
     });
     const inSub = await createChannel(sub);
     const ch = await createChannel(container);
-    await createProgram(container.name, sub.name, inSub.name);
-    await createProgram(container.name, ch.name);
+    await createProgram(container.handle, sub.handle, inSub.handle);
+    await createProgram(container.handle, ch.handle);
     await renderChannels(container);
     fireEvent.click(await findTreeRow(sub.name));
     const chRow = await findTreeRow(ch.name);

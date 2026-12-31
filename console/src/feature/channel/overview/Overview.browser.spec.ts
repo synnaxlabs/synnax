@@ -729,7 +729,9 @@ describe("Channel.Overview", () => {
         "true",
       );
       expect(screen.queryByRole("button", { name: /^Folder/ })).toBeNull();
-      fireEvent.doubleClick(within(screen.getByRole("tab")).getByText(ch.name));
+      fireEvent.doubleClick(
+        within(screen.getByRole("tab")).getByText(channel.displayName(ch)),
+      );
       expect(document.querySelector('[contenteditable="true"]')).toBeNull();
     };
 
@@ -801,11 +803,11 @@ describe("Channel.Overview", () => {
     ]);
     const { setTabResource } = await renderOverview(a.key);
     const input = await findName();
-    await fill(input, "tank.pressure");
-    await screen.findByText(/must hold a visible character/);
+    await fill(input, "");
+    await screen.findByText("Name is required");
     await setTabResource(channel.resourceID(b.key));
     await waitFor(async () => expect((await findName()).value).toBe(b.name));
-    expect(screen.queryByText(/must hold a visible character/)).toBeNull();
+    expect(screen.queryByText("Name is required")).toBeNull();
   });
 
   it("should say that the channel was deleted", async () => {

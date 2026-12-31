@@ -355,11 +355,13 @@ var _ = Describe("Channel links during a concurrent rename", func() {
 		}
 	})
 
-	// remake renames the folder and its channels, then makes a new folder with the old
-	// name that holds new channels with the old names, and returns their keys.
+	// remake changes the handles of the folder and its channels, then makes a new
+	// folder with the old handle that holds new channels with the old handles, and
+	// returns their
+	// keys.
 	remake := func(ctx SpecContext, tx gorp.Tx) ([]channel.Key, error) {
 		if err := groupSvc.NewWriter(tx).
-			Rename(ctx, oldFolder, folder+"_old"); err != nil {
+			ChangeHandle(ctx, oldFolder, folder+"_old"); err != nil {
 			return nil, err
 		}
 		w := channelSvc.NewWriter(tx)

@@ -354,12 +354,40 @@ var _ = Describe("Service", func() {
 			Expect(t.Rack).To(Equal(new(racks.EmbeddedKey)))
 		})
 
-		It("Should make nothing when one name is not valid", func(ctx SpecContext) {
+		It("Should keep typed text that is no handle as the name of the channel", func(
+			ctx SpecContext,
+		) {
+			id := newIdentifier()
+			t := readTask(
+				createDevice(ctx, id),
+				analog("a", "AIN0", entry{"name": id + " Tank pressure"}),
+				analog("b", "AIN2", entry{"name": id + " Tank pressure"}),
+				analog("c", "AIN4", entry{"name": id + "_vent"}),
+			)
+			Expect(create(ctx, &t)).To(Succeed())
+			var made []channel.Channel
+			Expect(channels.NewRetrieve().Where(channel.MatchHandles(
+				id+"_Tank_pressure", id+"_Tank_pressure_2", id+"_vent",
+			)).Entries(&made).Exec(ctx, db)).To(Succeed())
+			Expect(made).To(ConsistOf(
+				SatisfyAll(
+					HaveField("Handle", id+"_Tank_pressure"),
+					HaveField("Name", id+" Tank pressure"),
+				),
+				SatisfyAll(
+					HaveField("Handle", id+"_Tank_pressure_2"),
+					HaveField("Name", id+" Tank pressure"),
+				),
+				SatisfyAll(HaveField("Handle", id+"_vent"), HaveField("Name", "")),
+			))
+		})
+
+		It("Should make nothing when one name gives no handle", func(ctx SpecContext) {
 			id := newIdentifier()
 			t := readTask(
 				createDevice(ctx, id),
 				analog("a", "AIN0"),
-				analog("b", "AIN2", entry{"name": "tank.level"}),
+				analog("b", "AIN2", entry{"name": "!!!"}),
 			)
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -373,7 +401,7 @@ var _ = Describe("Service", func() {
 		It("Should put a refused output name on its field", func(ctx SpecContext) {
 			t := writeTask(
 				createDevice(ctx, newIdentifier()),
-				digital("a", "DIO4", entry{"state_channel_name": "tank.level"}),
+				digital("a", "DIO4", entry{"state_channel_name": "!!!"}),
 			)
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),

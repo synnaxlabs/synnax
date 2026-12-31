@@ -1281,7 +1281,7 @@ var _ = Describe("Change channels", func() {
 						Expect(json.Unmarshal(sample, &b)).To(Succeed())
 						if b.Key == witness.Key() && slices.ContainsFunc(
 							b.Actions,
-							func(a channel.Action) bool { return a.Rename != nil },
+							changesHandle,
 						) {
 							return out
 						}

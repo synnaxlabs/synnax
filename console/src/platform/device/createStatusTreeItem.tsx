@@ -90,7 +90,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
   const useRenameResource =
     useRename == null
       ? undefined
-      : Tree.createUseRename({ useUpdate: useRename, resourceID, convertKey: String });
+      : Tree.createUseRename({ useUpdate: useRename, convertKey: String });
   const useRenameOrNull = useRenameResource ?? (() => null);
   const renameable = useRenameResource != null;
 

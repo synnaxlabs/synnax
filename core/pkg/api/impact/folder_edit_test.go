@@ -55,10 +55,10 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 		return got
 	}
 	createUser := r.createUserWith
-	renameGroup := func(g group.Group, name string) apiimpact.Change {
+	changeHandle := func(g group.Group, to group.Handle) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.EditGroupChange{
 			Group:  g.Key,
-			Handle: name,
+			Handle: to,
 		}}
 	}
 	moveGroups := func(parent group.Group, folders ...group.Group) apiimpact.Change {
@@ -74,25 +74,31 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 	all := []access.Action{access.ActionRetrieve, access.ActionUpdate}
 	retrieveOnly := []access.Action{access.ActionRetrieve}
 
-	It("Should plan and apply a rename, under its own type", func(ctx SpecContext) {
-		g := createFolder(ctx, nil)
-		u := createUser(ctx, all, g.ResourceID())
-		name := UniqueChannelName()
-		change := renameGroup(g, name)
-		planned := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
-			Change: change,
-		}))
-		renamed, ok := planned.Variant.(apiimpact.EditGroupResponse)
-		Expect(ok).To(BeTrue())
-		Expect(renamed.Plan.Records).To(Equal([]resource.ID{g.ResourceID()}))
-		Expect(renamed.Plan.Entries).To(BeEmpty())
-		applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-			Change: change,
-			Token:  renamed.Plan.Token,
-		}))
-		Expect(applied).To(Equal(planned))
-		Expect(retrieve(ctx, g).Name).To(Equal(name))
-	})
+	It(
+		"Should plan and apply a change of handle, under its own type",
+		func(ctx SpecContext) {
+			g := createFolder(ctx, nil)
+			u := createUser(ctx, all, g.ResourceID())
+			next := UniqueChannelName()
+			change := changeHandle(g, next)
+			planned := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+				Change: change,
+			}))
+			renamed, ok := planned.Variant.(apiimpact.EditGroupResponse)
+			Expect(ok).To(BeTrue())
+			Expect(renamed.Plan.Records).To(Equal([]resource.ID{g.ResourceID()}))
+			Expect(renamed.Plan.Entries).To(BeEmpty())
+			applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				Change: change,
+				Token:  renamed.Plan.Token,
+			}))
+			Expect(applied).To(Equal(planned))
+			Expect(retrieve(ctx, g)).To(SatisfyAll(
+				HaveField("Handle", next),
+				HaveField("Name", g.Name),
+			))
+		},
+	)
 
 	It("Should plan and apply a move, under its own type", func(ctx SpecContext) {
 		from, to := createFolder(ctx, nil), createFolder(ctx, nil)
@@ -188,7 +194,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 			Expect(retrieve(ctx, g).Parent).To(BeNil())
 		},
 		Entry("the folder of a rename", func(_, to group.Group) apiimpact.Change {
-			return renameGroup(to, UniqueChannelName())
+			return changeHandle(to, UniqueChannelName())
 		}),
 		Entry("a folder of a move", func(g, to group.Group) apiimpact.Change {
 			return moveGroups(g, to)
@@ -203,7 +209,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 	) {
 		g := createFolder(ctx, nil)
 		u := createUser(ctx, retrieveOnly, g.ResourceID())
-		change := renameGroup(g, UniqueChannelName())
+		change := changeHandle(g, UniqueChannelName())
 		planned := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
 			Change: change,
 		}))
@@ -277,7 +283,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 			))
 		},
 		Entry("in a rename", func(g group.Group) apiimpact.Change {
-			return renameGroup(g, UniqueChannelName())
+			return changeHandle(g, UniqueChannelName())
 		}),
 		Entry("in a move", func(g group.Group) apiimpact.Change {
 			return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{

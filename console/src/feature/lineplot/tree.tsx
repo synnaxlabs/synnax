@@ -19,7 +19,6 @@ const tree = Group.createPanelTree({
   type: "lineplot",
   typeName: "Line plot",
   icon: <Icon.LinePlot />,
-  resourceID: lineplot.resourceID,
   useUpdate: LinePlot.useRename,
   ContextMenu,
   retriever: (client) => client.linePlots,

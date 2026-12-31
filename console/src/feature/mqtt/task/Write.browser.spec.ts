@@ -373,9 +373,9 @@ describe("MQTT Write form", () => {
     first.unmount();
     const pump = await createFormatTarget([createField("setpoint", "float")]);
     const second = await renderWrite([pump.target], { dev: first.dev });
-    const { name } = await client.channels.retrieve(held);
+    const { handle } = await client.channels.retrieve(held);
     fireEvent.click(await screen.findByRole("treeitem", { name: /^setpoint/ }));
-    expect(await screen.findByDisplayValue(`${name}_2`)).toBeTruthy();
+    expect(await screen.findByDisplayValue(`${handle}_2`)).toBeTruthy();
     const redeployed = await deployAndAwaitTask(
       client,
       second.container,
@@ -414,8 +414,8 @@ describe("MQTT Write form", () => {
     );
     const [, second] = await screen.findAllByRole("treeitem", { name: /^value/ });
     fireEvent.click(second);
-    await screen.findByDisplayValue(`${ch.name}_2`);
-    await selectFromDropdown("New channel", ch.name, "Search channels...");
+    await screen.findByDisplayValue(`${ch.handle}_2`);
+    await selectFromDropdown("New channel", ch.handle, "Search channels...");
     await waitFor(async () =>
       expect(await retrieveTargets(draft.key)).toMatchObject([
         { message: { bindings: [{ channel: ch.key }] } },
@@ -620,13 +620,13 @@ describe("MQTT Write form", () => {
       const ch = await newStoredChannel(client);
       const { draft } = await renderWrite([createTagTarget("s1", "setpoint")]);
       fireEvent.click(await screen.findByRole("treeitem", { name: /setpoint/ }));
-      await selectFromDropdown("New channel", ch.name, "Search channels...");
+      await selectFromDropdown("New channel", ch.handle, "Search channels...");
       await waitFor(async () =>
         expect(await retrieveTargets(draft.key)).toMatchObject([
           { command: { type: "channel", channel: ch.key } },
         ]),
       );
-      await selectFromDropdown(ch.name, "Create channel");
+      await selectFromDropdown(ch.handle, "Create channel");
       await waitFor(async () =>
         expect(await retrieveTargets(draft.key)).toMatchObject([
           { command: { type: "none" } },
@@ -672,7 +672,7 @@ describe("MQTT Write form", () => {
       fireEvent.click(
         screen.getByRole("treeitem", { name: /SpB.*plant\/line1\/ovenA\/setpoint/ }),
       );
-      await screen.findByDisplayValue(ch.name);
+      await screen.findByDisplayValue(ch.handle);
     });
 
     it("should focus the group of a tag added by name", async () => {
@@ -1805,7 +1805,7 @@ describe("MQTT Write form", () => {
             },
           },
         ]);
-        await (await fieldGroup(count.name)).findByDisplayValue(cmd.name);
+        await (await fieldGroup(count.name)).findByDisplayValue(cmd.handle);
         await retype(client, messageOf(target), count, "string");
         await screen.findByText("Task cannot start");
         expect((await retrieveTargets(draft.key))[0]).toMatchObject({
@@ -2893,7 +2893,7 @@ describe("MQTT Write form", () => {
         "timestamp",
       ]);
       const cmdName = `${dev.name}_plant_line1_ovenA_zone_1_setpoint_cmd`;
-      expect(channels[0].name).toBe(cmdName);
+      expect(channels[0].handle).toBe(cmdName);
       expect(channels[2].virtual).toBe(true);
     });
 
@@ -2912,7 +2912,7 @@ describe("MQTT Write form", () => {
       if (target.type !== "sparkplug") throw new Error("expected a Sparkplug B target");
       if (target.command.type !== "channel") throw new Error("expected a channel");
       const cmdCh = await client.channels.retrieve(target.command.channel);
-      expect(cmdCh.name).toBe(name);
+      expect(cmdCh.handle).toBe(name);
     });
 
     it("should put the deploy errors on the fields they belong to", async () => {
@@ -2983,7 +2983,7 @@ describe("MQTT Write form", () => {
       const channels = await client.channels.retrieve(keys);
       expect(channels.map((ch) => ch.dataType.toString())).toEqual(["int32", "uint8"]);
       const prefix = `${dev.name}_plant_valve_set`;
-      expect(channels.map(({ name }) => name)).toEqual([
+      expect(channels.map(({ handle }) => handle)).toEqual([
         `${prefix}_value_cmd`,
         `${prefix}_open_cmd`,
       ]);

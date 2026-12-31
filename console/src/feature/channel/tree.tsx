@@ -64,7 +64,6 @@ const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
 
 const useRenameInPlace = Tree.createUseRename({
   useUpdate: PChannel.useRename,
-  resourceID: channel.resourceID,
   convertKey: Number,
 });
 

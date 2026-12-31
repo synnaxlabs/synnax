@@ -19,7 +19,6 @@ const tree = Group.createPanelTree({
   type: "log",
   typeName: "Log",
   icon: <Icon.Log />,
-  resourceID: log.resourceID,
   useUpdate: Log.useRename,
   ContextMenu,
   retriever: (client) => client.logs,

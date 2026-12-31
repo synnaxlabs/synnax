@@ -951,10 +951,10 @@ describe("Read", () => {
     expect(named.channel).not.toBe(0);
 
     const statusChannel = await client.channels.retrieve(status.channel);
-    expect(statusChannel.name).toBe(`${identifier}_Status`);
+    expect(statusChannel.handle).toBe(`${identifier}_Status`);
     expect(statusChannel.dataType.toString()).toBe("uint16");
     const namedRetrieved = await client.channels.retrieve(named.channel);
-    expect(namedRetrieved.name).toBe(namedChannel);
+    expect(namedRetrieved.handle).toBe(namedChannel);
   });
 
   it("should create one channel for each of eight entries that share a name", async () => {
@@ -976,7 +976,7 @@ describe("Read", () => {
     const keys = created.config.channels.map(({ channel }) => channel);
     expect(new Set(keys).size).toBe(8);
     const channels = await client.channels.retrieve(keys);
-    expect(channels.map(({ name }) => name).sort()).toEqual(
+    expect(channels.map(({ handle }) => handle).sort()).toEqual(
       inputs.map((_, i) => `${identifier}_Channel_${i + 1}_Input`).sort(),
     );
   });
@@ -1455,7 +1455,7 @@ describe("Read", () => {
       ],
     });
     const scaled = await client.channels.retrieve(config.channels[0].channel);
-    expect(scaled.name).toBe(`${identifier}_Status_scaled`);
+    expect(scaled.handle).toBe(`${identifier}_Status_scaled`);
     expect(scaled.dataType.toString()).toBe("float64");
   });
 
@@ -1473,7 +1473,7 @@ describe("Read", () => {
       channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY)],
     });
     fireEvent.click(await screen.findByRole("option", { name: /0x6000:01/ }));
-    await pickChannel(await findSectionSelect("Channel"), picked.name);
+    await pickChannel(await findSectionSelect("Channel"), picked.handle);
     const { config } = await deployAndAwaitTask(
       client,
       container,
@@ -1506,7 +1506,7 @@ describe("Read", () => {
       EtherCAT.Task.READ_SCHEMAS,
     );
     const scaled = await client.channels.retrieve(deployed.config.channels[0].channel);
-    expect(scaled.name).toBe(name);
+    expect(scaled.handle).toBe(name);
   });
 
   it.each([

@@ -267,14 +267,16 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 		))
 	})
 
-	It("Should refuse a rename to a name that another channel holds", func() {
+	It("Should refuse a handle that another channel holds", func() {
 		err := post(rootToken, "/api/v1/channel/dispatch", map[string]any{
 			"key": data.Key(),
 			"actions": []map[string]any{
-				{"type": "rename", "rename": map[string]any{"name": other.Handle}},
+				{"type": "set", "set": map[string]any{
+					"path": []string{"handle"}, "value": other.Handle,
+				}},
 			},
 		}, nil)
-		AddReportEntry("rename refusal", err.Error())
+		AddReportEntry("handle refusal", err.Error())
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(errors.Is(err, control.ErrUnauthorized)).To(BeFalse())
 	})

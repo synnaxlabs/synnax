@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -40,7 +41,7 @@ const (
 type step struct {
 	slot config.Slot
 	// channel is the channel that the slot holds. When it holds none, it is the channel
-	// that a deploy makes, with no name while none is known.
+	// that a deploy makes, with no handle while none is known.
 	channel channel.Channel
 	change  change
 	// err refuses the deploy.
@@ -345,9 +346,11 @@ func (p planner) keep(st *step, ch channel.Channel) {
 	}
 }
 
-// create gives st a new channel with a free name, beside the channel of input or, for a
-// nil input, in the channel folder of the task. The channel has no name when its slot
-// has none, or when it cannot go into the folder.
+// create gives st a new channel with a free handle, beside the channel of input or, for
+// a nil input, in the channel folder of the task. A slot name that is no handle becomes
+// the name of the channel, and gives the handle. The channel has no handle when its
+// slot
+// has no name, or when it cannot go into the folder.
 func (p planner) create(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -358,6 +361,10 @@ func (p planner) create(
 		Handle:   st.slot.Name,
 		DataType: st.slot.DataType,
 		Virtual:  st.slot.Virtual,
+	}
+	if !handle.FitsDashed(st.slot.Name) {
+		st.channel.Name = st.slot.Name
+		st.channel.Handle = handle.FromDashed(st.slot.Name, "")
 	}
 	if input != nil {
 		st.channel.Group, st.channel.Project = input.channel.Group, input.channel.Project

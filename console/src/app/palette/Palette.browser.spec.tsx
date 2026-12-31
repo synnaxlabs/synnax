@@ -464,7 +464,7 @@ describe("Palette", () => {
       expect(text.indexOf(snippet)).toBeLessThan(text.indexOf("float32"));
       const mark = described.querySelector("mark");
       expect(mark?.textContent).toBe(tok);
-      expect(named.textContent).not.toContain("outlet");
+      expect(named.textContent).not.toContain("_outlet_pt");
       const fact = (result: HTMLElement): HTMLElement =>
         within(result).getByText("float32");
       expect(fact(described).getBoundingClientRect().right).toBe(

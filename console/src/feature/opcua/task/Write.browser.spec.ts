@@ -120,7 +120,7 @@ describe("Write", () => {
     config.channels.forEach(({ cmdChannel }) => expect(cmdChannel).not.toBe(0));
 
     const cmd = await client.channels.retrieve(config.channels[0].cmdChannel);
-    expect(cmd.name).toBe(`${chA.nodeName}_cmd`);
+    expect(cmd.handle).toBe(`${chA.nodeName}_cmd`);
     expect(cmd.dataType.toString()).toBe("float32");
   });
 
@@ -167,7 +167,7 @@ describe("Write", () => {
     const { container } = await renderWrite({ client, taskKey: draft.key });
     await pickChannel(
       await screen.findByRole("button", { name: "Command channel" }),
-      picked.name,
+      picked.handle,
     );
     const { config } = await deployAndAwaitTask(
       client,

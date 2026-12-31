@@ -19,7 +19,6 @@ const tree = Group.createPanelTree({
   type: "video",
   typeName: "Video",
   icon: <Icon.Video />,
-  resourceID: video.resourceID,
   useUpdate: Video.useRename,
   ContextMenu,
   retriever: (client) => client.videos,

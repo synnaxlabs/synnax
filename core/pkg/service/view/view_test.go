@@ -116,7 +116,7 @@ var _ = Describe("View", func() {
 						Layout: view.RangeLayoutTree,
 					}}
 					Expect(w.Create(ctx, &s)).To(MatchError(ContainSubstring(
-						"where.name.regex: error parsing regexp: missing closing )",
+						"where.handle.regex: error parsing regexp: missing closing )",
 					)))
 				},
 			)
@@ -169,7 +169,7 @@ var _ = Describe("View", func() {
 						},
 						Grouping: view.ChannelGroupingFolder,
 					},
-					"where.name.regex: error parsing regexp: missing closing )",
+					"where.handle.regex: error parsing regexp: missing closing )",
 				),
 				Entry(
 					"with a filter that has no operator",

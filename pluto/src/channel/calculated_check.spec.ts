@@ -43,7 +43,7 @@ interface Folder {
 }
 
 const newFolder = async (): Promise<Folder> => {
-  const { key, name: folderName } = await createChannelGroup(root);
+  const { key, handle } = await createChannelGroup(root);
   const virtual = async () =>
     await root.channels.create({
       name: id.create(),
@@ -61,7 +61,7 @@ const newFolder = async (): Promise<Folder> => {
     const src = await virtual();
     const { output } = await root.calculations.create({
       name: id.create(),
-      expression: `return ${folderName}.${src.name} * 2`,
+      expression: `return ${handle}.${src.handle} * 2`,
       group: key,
     });
     return await root.channels.retrieve(output);

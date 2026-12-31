@@ -354,9 +354,9 @@ describe("AnalogRead", () => {
 
     const identifier = dev.identifier;
     const dataChannel = await client.channels.retrieve(c0.channel);
-    expect(dataChannel.name).toBe(`${identifier}_ai_0`);
+    expect(dataChannel.handle).toBe(`${identifier}_ai_0`);
     const named = await client.channels.retrieve(c1.channel);
-    expect(named.name).toBe(namedChannel);
+    expect(named.handle).toBe(namedChannel);
   });
 
   it("should read into the channel that the user picks", async () => {
@@ -369,7 +369,7 @@ describe("AnalogRead", () => {
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
       channels: [createChannel("ai_voltage", 0, { device: dev.key })],
     });
-    await pickChannel(await findSectionSelect("Channel"), picked.name);
+    await pickChannel(await findSectionSelect("Channel"), picked.handle);
     const { config } = await deployAndAwaitTask(
       client,
       container,
@@ -1461,7 +1461,7 @@ describe("AnalogRead disabled channels", () => {
     );
     expect(config.channels[0].channel).toBe(0);
     const created = await client.channels.retrieve(config.channels[1].channel);
-    expect(created.name).toBe(enabled);
+    expect(created.handle).toBe(enabled);
   });
 
   it("should deploy a disabled channel on a port the device does not have", async () => {

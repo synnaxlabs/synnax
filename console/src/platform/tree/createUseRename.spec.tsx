@@ -30,7 +30,6 @@ const client = createTestClient();
 
 const useRename = Tree.createUseRename({
   useUpdate: Channel.useRename,
-  resourceID: channel.resourceID,
   convertKey: Number,
 });
 
@@ -46,10 +45,15 @@ interface Harness {
   rename: () => Promise<void>;
 }
 
-const setup = async (ch: channel.Channel): Promise<Harness> => {
-  const id = channel.resourceID(ch.key);
-  const itemID = List.itemNameID(resource.idToString(id));
-  const target = createResource(id, ch.name);
+const setup = async (
+  ch: channel.Channel,
+  nodeKey = resource.idToString(channel.resourceID(ch.key)),
+): Promise<Harness> => {
+  const itemID = List.itemNameID(nodeKey);
+  const target = {
+    ...createResource(channel.resourceID(ch.key), ch.name),
+    key: nodeKey,
+  };
   const { wrapper: Console } = await createConsoleWrapper({ client });
   // The editable item is the surface the rename drives, so it mounts alongside the
   // hook exactly as the tree mounts it in production.
@@ -107,5 +111,25 @@ describe("createUseRename", () => {
     );
     const unchanged = await client.channels.retrieve(ch.key);
     expect(unchanged.name).toBe(ch.name);
+  });
+
+  it("should show the old name again when the Core refuses the new one", async () => {
+    const ch = await createChannel();
+    const { itemID, rename } = await setup(ch);
+    await rename();
+    const el = await awaitTextEditing(itemID);
+    await act(async () => {
+      commitTextEdit(el, "a".repeat(1025));
+    });
+    await waitFor(() => expect(findEditableText(itemID).textContent).toBe(ch.name));
+    expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+  });
+
+  it("should edit the item of the node, not of another node of the same record", async () => {
+    const ch = await createChannel();
+    const { itemID, rename } = await setup(ch, "under_device");
+    await rename();
+    expect(itemID).toBe(List.itemNameID("under_device"));
+    await awaitTextEditing(itemID);
   });
 });

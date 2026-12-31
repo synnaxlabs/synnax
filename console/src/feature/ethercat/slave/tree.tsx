@@ -30,7 +30,6 @@ const useDeleteSlave = Tree.createUseDelete({
 
 const useRenameSlave = Tree.createUseRename({
   useUpdate: useRename,
-  resourceID: ethercat.slave.resourceID,
   convertKey: String,
 });
 

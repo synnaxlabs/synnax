@@ -37,6 +37,9 @@ var _ = Describe("Dispatch", func() {
 	setName := func(name string) group.Action {
 		return group.NewSetAction(group.SetPayload{Path: []string{"name"}, Value: name})
 	}
+	setHandle := func(h group.Handle) group.Action {
+		return group.NewSetAction(group.SetPayload{Path: []string{"handle"}, Value: h})
+	}
 	setParent := func(parent group.Group) group.Action {
 		return group.NewSetParentAction(group.SetParentPayload{
 			Parent: new(parent.ResourceID()),
@@ -76,10 +79,14 @@ var _ = Describe("Dispatch", func() {
 	)
 
 	// createNamed creates a channel folder that holds a channel, and an Arc whose text
-	// names the channel through the folder. fn returns that text for a folder name.
+	// names the channel through the folder. fn returns that text for a folder handle.
 	createNamed := func(ctx SpecContext) (group.Group, arc.Arc, func(string) string) {
 		GinkgoHelper()
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
+		g := group.Group{
+			Name:   "Pressures",
+			Handle: UniqueChannelName(),
+			Scope:  resource.TypeChannel,
+		}
 		ch := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float32T}
 		ch.Virtual = true
 		fn := func(dir string) string {
@@ -88,7 +95,7 @@ var _ = Describe("Dispatch", func() {
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: UniqueChannelName(),
 			Source: arc.Source{
-				Variant: arc.TextSource{Text: text.Text{Raw: fn(g.Name)}},
+				Variant: arc.TextSource{Text: text.Text{Raw: fn(g.Handle)}},
 			},
 		}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -104,22 +111,22 @@ var _ = Describe("Dispatch", func() {
 		return g, a, fn
 	}
 
-	It("Should edit the Arc text that names a path below a channel folder that it "+
-		"renames", func(ctx SpecContext) {
+	It("Should edit the Arc text that names a path below a channel folder whose "+
+		"handle it changes", func(ctx SpecContext) {
 		g, a, fn := createNamed(ctx)
 		u := newUser(ctx, grant(update, g.ResourceID(), a.ResourceID()))
-		name := UniqueChannelName()
+		next := UniqueChannelName()
 		MustSucceed(dispatch(AuthedCtx(ctx, u), apigroup.DispatchRequest{
 			Key:     g.Key,
-			Actions: []group.Action{setName(name)},
+			Actions: []group.Action{setHandle(next)},
 		}))
 		src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 		Expect(ok).To(BeTrue())
-		Expect(src.Source).To(Equal(fn(name)))
+		Expect(src.Source).To(Equal(fn(next)))
 	})
 
 	DescribeTable(
-		"Should refuse a rename whose text edit the subject cannot make, and "+
+		"Should refuse a new handle whose text edit the subject cannot make, and "+
 			"name the Arc only to a subject that can retrieve it",
 		func(ctx SpecContext, retrievable bool) {
 			g, a, fn := createNamed(ctx)
@@ -144,11 +151,11 @@ var _ = Describe("Dispatch", func() {
 			}
 			Expect(dispatch(AuthedCtx(ctx, u), apigroup.DispatchRequest{
 				Key:     g.Key,
-				Actions: []group.Action{setName(UniqueChannelName())},
+				Actions: []group.Action{setHandle(UniqueChannelName())},
 			})).Error().To(match)
 			src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 			Expect(ok).To(BeTrue())
-			Expect(src.Source).To(Equal(fn(g.Name)))
+			Expect(src.Source).To(Equal(fn(g.Handle)))
 		},
 		Entry("a subject that cannot retrieve the Arc", false),
 		Entry("a subject that can retrieve the Arc", true),

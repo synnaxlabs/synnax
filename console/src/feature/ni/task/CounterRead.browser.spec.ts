@@ -267,9 +267,9 @@ describe("CounterRead", () => {
 
     const identifier = dev.identifier;
     const defaultNamed = await client.channels.retrieve(c0.channel);
-    expect(defaultNamed.name).toBe(`${identifier}_ctr_0`);
+    expect(defaultNamed.handle).toBe(`${identifier}_ctr_0`);
     const named = await client.channels.retrieve(c1.channel);
-    expect(named.name).toBe(namedChannel);
+    expect(named.handle).toBe(namedChannel);
   });
 
   it("should mark the channel list when the task has no channels", async () => {

@@ -115,9 +115,9 @@ describe("DigitalRead", () => {
 
     const identifier = dev.identifier;
     const defaultNamed = await client.channels.retrieve(c0.channel);
-    expect(defaultNamed.name).toBe(`${identifier}_di_0_0`);
+    expect(defaultNamed.handle).toBe(`${identifier}_di_0_0`);
     const named = await client.channels.retrieve(c1.channel);
-    expect(named.name).toBe(namedChannel);
+    expect(named.handle).toBe(namedChannel);
   });
 
   it("should create the task with one channel", async () => {
@@ -195,7 +195,7 @@ describe("DigitalRead devices", () => {
     );
     const [onA, onB] = config.channels;
     expect(onA.channel).not.toBe(onB.channel);
-    const nameOf = async (key: number) => (await client.channels.retrieve(key)).name;
+    const nameOf = async (key: number) => (await client.channels.retrieve(key)).handle;
     expect(await nameOf(onA.channel)).toBe(`${a.identifier}_di_0_0`);
     expect(await nameOf(onB.channel)).toBe(`${b.identifier}_di_0_0`);
   });
