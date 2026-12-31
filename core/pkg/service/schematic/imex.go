@@ -66,8 +66,10 @@ func (*Service) Format(string) imex.Format {
 // each named color and each enumeration that the Core does not hold, so a select that
 // loses its enumeration draws no states and a readout draws the number. A node whose
 // custom symbol the Core does not hold draws a missing symbol with the same key, and
-// every other node or line drops the bindings that its kind orphans. An unknown
-// envelope version is a path-scoped validation error.
+// every other node or line drops the bindings that its kind orphans. A unit of a file
+// older than v14 is only text, so a number keeps its value: it takes the unit of its
+// channel when it would convert. An unknown envelope version is a path-scoped
+// validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	sch, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -108,6 +110,11 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		}
 		if _, err = s.table.DropDangling(ctx, tx, &sch); err != nil {
 			return resource.ID{}, err
+		}
+		if isOld {
+			if err = s.adoptAllUnits(ctx, tx, &sch); err != nil {
+				return resource.ID{}, err
+			}
 		}
 		sch.Group, sch.Project = opts.Group, &proj
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)

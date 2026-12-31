@@ -370,7 +370,10 @@
 - A setpoint and a select show the last command in the field, and the state that the
   device reports beside it. A command never shows as the state.
 - A cell too narrow for the state or the units leaves them out, because a cut number can
-  read as another number. A change of type widens a column that is too narrow.
+  read as another number. A setpoint shows its state only where a typed number of six
+  characters also fits whole beside Set, and its units only where that number fits whole
+  beside them. Both widths follow the size of its text. A change of type widens a column
+  that is too narrow.
 - Units step aside while a person types, so the number has the room.
 - Set shows only while an edit waits, also an edit that repeats the last command, so a
   person can send it again. It sends the number that the person typed or saw at the
@@ -378,6 +381,23 @@
 - A switch rests its knob in the middle while its state is not known, and a click asks
   for Off or On. During a hold, the knob moves across, and a release before the end
   moves it back.
+
+## Units
+
+- A unit on a screen is part of the schematic, table, or plot, and only a person who can
+  edit it can change it. A pick changes only that readout, cell, or axis, never the
+  channel. In view mode a unit is plain text.
+- A readout, gauge, tank, setpoint, or cell follows the unit of its channel, which the
+  form shows as Auto. The list holds only the units that the channel converts to, by
+  their symbol and full name. A channel with no known unit has a free text field, and
+  its text converts nothing.
+- A pick converts the redline, the range, and the nominal rate of the item in the same
+  edit and the same undo, so its color and level stay.
+- A number that does not convert shows in its own unit, with no level and no redline.
+- A converted number always shows its unit, also in a narrow cell and beside a
+  sparkline, where other numbers leave it out. This exception waits for a ruling.
+- The right-click menu shows Units only when the selected items convert to one another.
+- The unit of a plot axis: `plots.md`.
 
 ## Readouts
 

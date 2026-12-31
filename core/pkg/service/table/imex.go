@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions"
+	v7 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -51,8 +52,10 @@ func (*Service) Format(string) imex.Format {
 // Decode decodes env into a Table that its Write creates under opts.Parent, which must
 // be a project. A group must be in it. Without opts.Record, the key of env is discarded
 // so every import mints a new resource. The table clears each channel key the Core
-// never issued, and drops each named color and enumeration the Core does not hold. An
-// unknown envelope version is a path-scoped validation error.
+// never issued, and drops each named color and enumeration the Core does not hold. A
+// unit of a file older than v7 is only text, so a number keeps its value: it takes the
+// unit of its channel when it would convert. An unknown envelope version is a
+// path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	t, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -78,6 +81,11 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		}
 		if _, err = s.table.DropDangling(ctx, tx, &t); err != nil {
 			return resource.ID{}, err
+		}
+		if env.Version < v7.Version {
+			if err = s.adoptAllUnits(ctx, tx, &t); err != nil {
+				return resource.ID{}, err
+			}
 		}
 		t.Group, t.Project = opts.Group, &proj
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)

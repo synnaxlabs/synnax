@@ -138,7 +138,7 @@ func (s *Service) AnalyzeText(
 		)
 		return func(int, int) *symbol.Symbol { return channels }, false, nil
 	}
-	root, _, err := s.checkedRoot(ctx, snap, lookups, a.Base())
+	root, _, err := s.checkedRoot(ctx, snap, lookups, a.Base(), unitView{})
 	if err != nil {
 		return nil, false, err
 	}
