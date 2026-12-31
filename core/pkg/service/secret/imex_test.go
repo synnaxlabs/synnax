@@ -227,7 +227,7 @@ var _ = Describe("ImEx", func() {
 			`{"version":1,"type":"secret","name":"Password"}`, "source"),
 		Entry("of a newer version",
 			`{"version":99,"type":"secret","name":"Password","source":"stored"}`,
-			"secret version 99"),
+			"and the file has version 99"),
 	)
 
 	Describe("RackOf", func() {
