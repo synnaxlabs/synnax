@@ -215,6 +215,27 @@ func (g *guestSessions) bind(c *runningCore, mux *http.ServeMux) {
 	))
 }
 
+// heldBody is the body of a request whose last read waits until release closes. That
+// read finds the end of the body, and ended then closes.
+type heldBody struct {
+	io.ReadCloser
+	left    int64
+	release <-chan struct{}
+	ended   chan struct{}
+}
+
+// Read implements io.Reader.
+func (b *heldBody) Read(p []byte) (int, error) {
+	if b.left > 0 {
+		n, err := b.ReadCloser.Read(p)
+		b.left -= int64(n)
+		return n, errors.Skip(err, io.EOF)
+	}
+	<-b.release
+	defer close(b.ended)
+	return b.ReadCloser.Read(p)
+}
+
 // copyAnswer copies the body of the answer to req to dst.
 func copyAnswer(t http.RoundTripper, req *http.Request, dst io.Writer) error {
 	res, err := t.RoundTrip(req)
@@ -361,6 +382,39 @@ var _ = Describe("Pass", func() {
 		Expect(string(got)).To(Equal(msg))
 	}
 
+	It("Should pass a whole answer that comes before the end of the body is read",
+		func(ctx SpecContext) {
+			release, ended := make(chan struct{}), make(chan struct{})
+			a.api = func(w http.ResponseWriter, r *http.Request) {
+				defer GinkgoRecover()
+				MustSucceed(io.Copy(io.Discard, r.Body))
+				MustSucceed(w.Write([]byte("first ")))
+				Expect(http.NewResponseController(w).Flush()).To(Succeed())
+				Eventually(ctx, ended).Should(BeClosed())
+				MustSucceed(w.Write([]byte("last")))
+			}
+			srv := httptest.NewServer(http.HandlerFunc(
+				func(w http.ResponseWriter, r *http.Request) {
+					r.Body = &heldBody{
+						ReadCloser: r.Body,
+						left:       r.ContentLength,
+						release:    release,
+						ended:      ended,
+					}
+					pass(w, r)
+				},
+			))
+			DeferCleanup(srv.Close)
+			address = srv.URL + "/pass/"
+			res := MustSucceed(http.DefaultTransport.RoundTrip(
+				newRequest(ctx, http.MethodPost, "channel/retrieve", "{}"),
+			))
+			DeferCleanup(res.Body.Close)
+			first := make([]byte, len("first "))
+			MustSucceed(io.ReadFull(res.Body, first))
+			close(release)
+			Expect(io.ReadAll(res.Body)).To(BeEquivalentTo("last"))
+		})
 	Describe("To a Core of another minor release", func() {
 		reason := "Core A runs 9.41.0 and this Core runs " + version.Get()
 		// give makes Core A come back with release.
