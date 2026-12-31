@@ -75,7 +75,7 @@ func bkNonEmpty(keys ...string) []string {
 	return slices.DeleteFunc(keys, func(k string) bool { return k == "" })
 }
 
-var _ = Describe("PlanDelete breaker", func() {
+var _ = Describe("PlanDelete effects", func() {
 	var (
 		db       *gorp.DB
 		hooked   *hookkv.DB
@@ -290,7 +290,7 @@ var _ = Describe("PlanDelete breaker", func() {
 		target  = func(table, k string) gorp.Target { return gorp.NewTarget(table, k) }
 	)
 
-	Describe("Findings", func() {
+	Describe("Keys, limits, and first causes", func() {
 		It("Should not fail the size limit for requested keys that do not exist", func(
 			ctx SpecContext,
 		) {
@@ -414,7 +414,7 @@ var _ = Describe("PlanDelete breaker", func() {
 		})
 	})
 
-	Describe("Cases that hold", func() {
+	Describe("Listed holders", func() {
 		It("Should match the delete through three levels and a diamond", func(
 			ctx SpecContext,
 		) {

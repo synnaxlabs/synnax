@@ -66,7 +66,7 @@ func (l b4Lock) GorpKey() string { return l.Key }
 
 var errB4Rollback = errors.New("rolled back")
 
-var _ = Describe("Planned delete breaker 4", func() {
+var _ = Describe("Planned delete against a fresh delete", func() {
 	var (
 		db       *gorp.DB
 		channels *gorp.Table[uint32, *b2Channel]
@@ -341,7 +341,7 @@ var _ = Describe("Planned delete breaker 4", func() {
 		}
 	}
 
-	Describe("Findings", func() {
+	Describe("Hooks and order", func() {
 		It("Should fail like a fresh walk when the OnRewrite of one planned holder "+
 			"deletes another planned holder", func(ctx SpecContext) {
 			create(
@@ -517,7 +517,7 @@ var _ = Describe("Planned delete breaker 4", func() {
 		})
 	})
 
-	Describe("Cases that hold", func() {
+	Describe("Equal effects", func() {
 		It("Should match a fresh delete for a deleted holder in Detaches and Weak",
 			func(ctx SpecContext) {
 				create(

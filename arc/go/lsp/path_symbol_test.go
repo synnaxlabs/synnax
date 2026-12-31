@@ -23,7 +23,7 @@ import (
 	"go.lsp.dev/uri"
 )
 
-var _ = Describe("Bare channel paths in the LSP (breaker)", func() {
+var _ = Describe("Symbols of bare channel paths in the LSP", func() {
 	var (
 		server *lsp.Server
 		docURI uri.URI
@@ -53,7 +53,7 @@ var _ = Describe("Bare channel paths in the LSP (breaker)", func() {
 	const localHead = "func f() {\n    stand := 1.0\n" +
 		"    y := stand + stand.sensors.pt_01\n}\nstand.trig -> f()\n"
 
-	DescribeTable("L1 shows no channel on a bare path with the keyword for",
+	DescribeTable("Should show no channel on a bare path with the keyword for",
 		func(ctx SpecContext, char uint32) {
 			OpenArcDocument(
 				server,
@@ -67,7 +67,7 @@ var _ = Describe("Bare channel paths in the LSP (breaker)", func() {
 		Entry("the last segment", uint32(16)),
 	)
 
-	It("L2 colors no bare path with the keyword for as a channel", func(
+	It("Should color no bare path with the keyword for as a channel", func(
 		ctx SpecContext,
 	) {
 		OpenArcDocument(server, ctx, docURI, "stand.sensors.pt_01 -> stand.for")
@@ -77,19 +77,22 @@ var _ = Describe("Bare channel paths in the LSP (breaker)", func() {
 		}))
 	})
 
-	It("L3 hovers a bare path in a format string placeholder", func(ctx SpecContext) {
-		OpenArcDocument(
-			server,
-			ctx,
-			docURI,
-			"func f() {\n    stand.log = f\"{stand.sensors.pt_01}\"\n}\n"+
-				"stand.trig -> f()\n",
-		)
-		Expect(hover(ctx, 1, 20)).
-			To(HavePrefix("#### stand.sensors.pt_01\n##### Channel"))
-	})
+	It(
+		"Should hover a bare path in a format string placeholder",
+		func(ctx SpecContext) {
+			OpenArcDocument(
+				server,
+				ctx,
+				docURI,
+				"func f() {\n    stand.log = f\"{stand.sensors.pt_01}\"\n}\n"+
+					"stand.trig -> f()\n",
+			)
+			Expect(hover(ctx, 1, 20)).
+				To(HavePrefix("#### stand.sensors.pt_01\n##### Channel"))
+		},
+	)
 
-	It("L4 does not rewrite the head of a bare path when it renames a local", func(
+	It("Should not rewrite the head of a bare path when it renames a local", func(
 		ctx SpecContext,
 	) {
 		OpenArcDocument(server, ctx, docURI, localHead)
@@ -116,7 +119,7 @@ var _ = Describe("Bare channel paths in the LSP (breaker)", func() {
 		))
 	})
 
-	It("L7 shows no other channel on a segment of a path that does not resolve",
+	It("Should show no other channel on a segment of a path that does not resolve",
 		func(ctx SpecContext) {
 			other, otherURI := SetupTestServer(lsp.Config{
 				NewRoot: func() *symbol.Symbol {
@@ -145,7 +148,7 @@ var _ = Describe("Bare channel paths in the LSP (breaker)", func() {
 			Expect(HoverContents(h)).ToNot(ContainSubstring("##### Channel"))
 		})
 
-	It("L5 does not jump to a local from the head of a bare path", func(
+	It("Should not jump to a local from the head of a bare path", func(
 		ctx SpecContext,
 	) {
 		OpenArcDocument(server, ctx, docURI, localHead)
