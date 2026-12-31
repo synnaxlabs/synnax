@@ -605,7 +605,7 @@ describe("Cell.Select", () => {
     await expect.poll(state).toBe("Fast");
   });
 
-  it("should show the option that a float32 is nearest to", async () => {
+  it("should show the option whose nearest float32 the channel holds", async () => {
     const [stateChannel, commandChannel] = await createChannels(2);
     const { key } = await createEnumeration(client, [createEntry("Slow", 4.2)]);
     const sample = Math.fround(4.2);

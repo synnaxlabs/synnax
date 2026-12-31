@@ -71,16 +71,16 @@ export const MIN_WIDTHS = {
 } as const satisfies Partial<Record<Variant, number>>;
 
 interface SetpointWidths {
-  /** The least width that shows the units. */
+  /** The least width that shows the units, beside a number such as 1000.5. */
   units: number;
-  /** The least width that shows the units and the state. */
+  /**
+   * The least width that shows the state too. It holds such a number whole, also while
+   * a person types it beside Set.
+   */
   state: number;
 }
 
-/**
- * The least widths in px of a setpoint, by the size of its text. Each one holds a
- * number such as 1000.5 whole, also while a person types it beside Set.
- */
+/** The least widths in px of a setpoint, by the size of its text. */
 export const SETPOINT_WIDTHS: Record<text.Level, SetpointWidths> = {
   tiny: { units: 140, state: 230 },
   small: { units: 140, state: 230 },
