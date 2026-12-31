@@ -882,8 +882,11 @@ var _ = Describe("gRPC Framer Transport", func() {
 					&grpcframer.StreamerRequest{Keys: a.Uint32()},
 					&grpcframer.StreamerRequest{Keys: both.Uint32()},
 				)
-				Expect((<-requests).DataTypes).To(BeEmpty())
-				Expect((<-requests).DataTypes).To(Equal(
+				var open, update framer.StreamerRequest
+				Eventually(requests).Should(Receive(&open))
+				Eventually(requests).Should(Receive(&update))
+				Expect(open.DataTypes).To(BeEmpty())
+				Expect(update.DataTypes).To(Equal(
 					[]telem.DataType{telem.Int64T, telem.Int64T},
 				))
 				dec := newClientCodec(ctx, a)

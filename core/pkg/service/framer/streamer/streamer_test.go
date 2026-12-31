@@ -384,7 +384,12 @@ var _ = Describe("Streamer", Ordered, func() {
 				res := receive(w, key, outlet)
 				Expect(res.Applied).To(Equal(1))
 				Expect(res.Frame.Get(key).Series).ToNot(BeEmpty())
-				Expect(receive(w, key, outlet).Applied).To(Equal(1))
+				Expect(res.KeyUpdate.Named).To(Equal(1))
+				Expect(res.KeyUpdate.Keys).To(Equal(channel.Keys{key}))
+				res = receive(w, key, outlet)
+				Expect(res.Applied).To(Equal(1))
+				Expect(res.KeyUpdate.Named).To(Equal(1))
+				Expect(res.KeyUpdate.Keys).To(Equal(channel.Keys{key}))
 			},
 			Entry("no throttle", streamer.Config{}),
 			Entry("a throttle", streamer.Config{ThrottleRate: telem.Rate(5)}),

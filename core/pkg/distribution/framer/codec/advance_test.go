@@ -15,6 +15,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -101,5 +103,30 @@ var _ = Describe("Advance", func() {
 		Expect(dec.Update(ctx, channel.Keys{2})).To(Succeed())
 		encoded := MustSucceed(enc.Encode(ctx, multi(samples...)))
 		expectSeries(MustSucceed(dec.Decode(encoded)), samples[1])
+	})
+})
+
+var _ = Describe("Resolve", func() {
+	It("Should return the data types of the keys in order", func(ctx SpecContext) {
+		c := codec.NewDynamic(mapResolver{1: telem.Float32T, 2: telem.Int64T})
+		Expect(c.Resolve(ctx, channel.Keys{2, 1})).To(Equal(
+			[]telem.DataType{telem.Int64T, telem.Float32T},
+		))
+	})
+
+	It("Should return the error of the channel resolver", func(ctx SpecContext) {
+		failure := errors.New("no data types")
+		c := codec.NewDynamic(configResolver{dataTypesErr: failure})
+		Expect(c.Resolve(ctx, channel.Keys{1})).Error().To(MatchError(failure))
+	})
+
+	It("Should return an error for a key with no data type", func(ctx SpecContext) {
+		c := codec.NewDynamic(configResolver{
+			dataTypes: map[channel.Key]telem.DataType{1: telem.Float32T},
+		})
+		Expect(c.Resolve(ctx, channel.Keys{1, 2})).Error().To(And(
+			MatchError(query.ErrNotFound),
+			MatchError(ContainSubstring("1 data types for 2 channel keys")),
+		))
 	})
 })
