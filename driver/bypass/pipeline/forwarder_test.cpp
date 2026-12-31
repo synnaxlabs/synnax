@@ -1996,6 +1996,8 @@ TEST(ForwarderTest, StopsDrainingASlowCoreAtTheDrainTimeout) {
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     server->reachable = true;
     forwarder.retry();
+    // A close before the writer opens drops the queue and drains nothing.
+    ASSERT_AWAITED(server->written > 0);
     ASSERT_NIL(forwarder.close());
     const auto dropped = forwarder.dropped();
     // The Core takes about 5 frames before the timeout.
