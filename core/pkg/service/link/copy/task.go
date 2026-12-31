@@ -208,18 +208,56 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	defer t.copyRanges(ctx, there, to, func() { cancel(errChanged) })()
+	onChange := func() { cancel(errChanged) }
+	defer t.copyRanges(ctx, there, to, onChange)()
 	defer t.bringBack(ctx, there, to)()
 	t.copying.Store(to.progress)
 	defer t.copying.Store(nil)
+	e, err := t.newEngine(there, to, onChange)
+	if err != nil {
+		return err
+	}
+	stop := to.progress.follow(e)
+	// The ctx has ended by then, and the progress must still be saved.
+	defer stop(context.WithoutCancel(ctx))
+	// This one comes before e looks for older samples, and says so.
+	to.progress.save(ctx)
+	reports, end := signal.WithCancel(
+		ctx, signal.WithInstrumentation(t.factoryCfg.Instrumentation),
+	)
+	reports.Go(func(ctx context.Context) error {
+		if t.report(ctx, there, to, e) {
+			onChange()
+		}
+		return nil
+	}, signal.RecoverWithErrOnPanic())
+	err = e.Run(ctx)
+	end()
+	err = errors.Combine(err, reports.Wait())
+	if errors.Is(err, engine.ErrRefused) {
+		return refusedBy(to.name)
+	}
+	if errors.Is(context.Cause(ctx), errChanged) {
+		return errChanged
+	}
+	return err
+}
+
+// newEngine returns the engine of one attempt. It calls onChange when the copies on the
+// other Core are out of date, so that the start must do its work again.
+func (t *copyTask) newEngine(
+	there *there,
+	to target,
+	onChange func(),
+) (*engine.Engine, error) {
 	restart := func(err error) error {
 		if errors.Is(err, errChanged) {
-			cancel(err)
+			onChange()
 		}
 		return err
 	}
 	given := &givenUnits{}
-	e, err := engine.New(engine.Config{
+	return engine.New(engine.Config{
 		Instrumentation: t.factoryCfg.Instrumentation,
 		Remote:          there,
 		Framer:          t.factoryCfg.Framer,
@@ -239,33 +277,6 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 			return restart(t.giveUnits(ctx, there, to, given, units))
 		},
 	})
-	if err != nil {
-		return err
-	}
-	stop := to.progress.follow(e)
-	// The ctx has ended by then, and the progress must still be saved.
-	defer stop(context.WithoutCancel(ctx))
-	// This one comes before e looks for older samples, and says so.
-	to.progress.save(ctx)
-	reports, end := signal.WithCancel(
-		ctx, signal.WithInstrumentation(t.factoryCfg.Instrumentation),
-	)
-	reports.Go(func(ctx context.Context) error {
-		if t.report(ctx, there, to, e) {
-			cancel(errChanged)
-		}
-		return nil
-	}, signal.RecoverWithErrOnPanic())
-	err = e.Run(ctx)
-	end()
-	err = errors.Combine(err, reports.Wait())
-	if errors.Is(err, engine.ErrRefused) {
-		return refusedBy(to.name)
-	}
-	if errors.Is(context.Cause(ctx), errChanged) {
-		return errChanged
-	}
-	return err
 }
 
 // refusedBy returns the failure of a copy whose samples the Core with name refused with
