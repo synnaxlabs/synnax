@@ -199,7 +199,8 @@ async def _connect(endpoints: tuple[URL, URL], ca_cert: str | None = None) -> No
 
 class TestTransport:
     @pytest.mark.parametrize(
-        "given, connect, stream", [(None, 5, 10), (2, 2, 2), (TimeSpan.SECOND, 1, 1)]
+        ("given", "connect", "stream"),
+        [(None, 5, 10), (2, 2, 2), (TimeSpan.SECOND, 1, 1)],
     )
     def test_open_timeout(
         self,
