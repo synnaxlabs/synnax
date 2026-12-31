@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 )
 
 func TestAuth(t *testing.T) {
@@ -34,7 +34,9 @@ func TestAuth(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	db *gorp.DB
+	// store is the storage of db.
+	store *hookkv.DB
+	db    *gorp.DB
 	// users stores the users that hold the credentials and sessions of the specs.
 	users *gorp.Table[user.Key, *user.User]
 )
@@ -43,7 +45,8 @@ var _ = BeforeSuite(func() { ShouldNotLeakGoroutines() })
 
 // Every spec gets its own db so sweeps and clocks never cross.
 var _ = BeforeEach(func(ctx SpecContext) {
-	db = DeferClose(gorp.Wrap(memkv.New()))
+	store = hookkv.New()
+	db = DeferClose(gorp.Wrap(store))
 	StartRun(db.Run)
 	users = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[user.Key, *user.User]{
 		DB:   db,

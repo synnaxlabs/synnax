@@ -210,8 +210,6 @@ export interface RenderResourceTabParams extends Pick<
   client: Synnax;
   tab: Panel.Tab;
   resource: resource.ID;
-  /** The width of the pane that holds the tab, as CSS. */
-  width?: string;
   /** Provides what the tab reads, such as the items of the tree. */
   provider?: FC<PropsWithChildren>;
 }
@@ -231,7 +229,6 @@ export const renderResourceTab = async ({
   client,
   tab: { Name, Content, Guard },
   resource,
-  width,
   provider: Provider = Fragment,
   ...rest
 }: RenderResourceTabParams): Promise<RenderedResourceTab> => {
@@ -250,16 +247,14 @@ export const renderResourceTab = async ({
   let statuses: Status.NotificationSpec[] = [];
   await renderLazy(
     <Provider>
-      <div style={{ width }}>
-        <Guard FallbackComponent={Deleted}>
-          <>
-            <div role="tab">
-              <Name />
-            </div>
-            <Content />
-          </>
-        </Guard>
-      </div>
+      <Guard FallbackComponent={Deleted}>
+        <>
+          <div role="tab">
+            <Name />
+          </div>
+          <Content />
+        </>
+      </Guard>
       <Modals.Stack />
       <CaptureStatuses onStatuses={(next) => (statuses = next)} />
     </Provider>,

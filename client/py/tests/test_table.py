@@ -7,13 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
 
 import synnax as sy
-from synnax import table
+from synnax import table, text
 
 
 @pytest.fixture
@@ -62,6 +62,15 @@ class TestTable:
         assert isinstance(cell.config, table.ReadoutCellConfig)
         assert cell.config.redline.bands == []
 
+    def test_default_text_styles(self) -> None:
+        """Should start a text on the Label style and a readout on Readout."""
+        assert table.TextCellConfig().text_style == text.NamedRef(
+            key=UUID("53b88f4a-efdf-4134-8473-fe70bbf77182")
+        )
+        assert table.ReadoutCellConfig().text_style == text.NamedRef(
+            key=UUID("6872c917-96da-4ec1-9353-f997de10c101")
+        )
+
     def test_row_size(self) -> None:
         """Should reject a row smaller than one pixel."""
         with pytest.raises(ValidationError):
@@ -104,6 +113,24 @@ class TestClient:
         retrieved = client.tables.retrieve(key=t.key)
         assert retrieved.rows == [row]
         assert retrieved.columns[1].size == 120
+
+    def test_text_styles(self, client: sy.Synnax, project: sy.Project) -> None:
+        """Should keep the look of a cell when its text style is deleted."""
+        style = client.text_styles.create(name=str(uuid4()), size=24, weight=600)
+        config = table.TextCellConfig(text_style=text.NamedRef(key=style.key))
+        t = client.tables.create(
+            table.Table(
+                name="Styled",
+                project=project.key,
+                rows=[table.Row(cells=[table.Cell(key="a", config=config)])],
+                columns=[table.Column()],
+            )
+        )
+        assert client.tables.retrieve(key=t.key).rows[0].cells[0].config == config
+        client.text_styles.delete(style.key)
+        kept = client.tables.retrieve(key=t.key).rows[0].cells[0].config
+        assert isinstance(kept, table.TextCellConfig)
+        assert kept.text_style == text.FixedRef(size=24, weight=600)
 
     def test_create_multiple(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should create multiple tables."""

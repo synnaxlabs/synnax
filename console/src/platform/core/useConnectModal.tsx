@@ -25,6 +25,7 @@ import { type ReactElement, useId, useState } from "react";
 import * as z from "zod";
 
 import { Address } from "@/platform/address";
+import { PlainTextWarning } from "@/platform/core/PlainTextWarning";
 import { ProxyReason } from "@/platform/core/ProxyReason";
 import { addressOf } from "@/platform/core/token";
 import { CSS } from "@/platform/css";
@@ -52,7 +53,7 @@ const ZERO_VALUES: z.infer<typeof FORM_SCHEMA> = {
   name: "",
   host: "",
   port: 9090,
-  security: "none",
+  security: "tls",
 };
 
 const securityOf = ({
@@ -148,6 +149,13 @@ const SecurityField = ({
   );
 };
 
+/** Follows the fields, so the warning shows while the person picks the address. */
+const PlainText = (): ReactElement => {
+  const host = Form.useFieldValue<string>(path.host);
+  const security = Form.useFieldValue<Security>(path.security);
+  return <PlainTextWarning host={host ?? ""} insecure={security === "none"} />;
+};
+
 interface CertificateProps {
   /** The SHA-256 of the CA certificate that a person accepted for the Core. */
   ca: string;
@@ -181,7 +189,7 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
   const isEdit = coreKey != null;
   const existing = Session.Core.useSelectState(coreKey);
   const [ca, setCA] = useState(existing?.ca);
-  const proxyReason = Session.Core.proxyReasonOf({ cnsa2: true });
+  const proxyReason = Session.Core.useProxyReason({ cnsa2: true });
   const proxyReasonID = useId();
   const methods = Form.use<typeof FORM_SCHEMA>({
     schema: FORM_SCHEMA,
@@ -254,6 +262,7 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
           {proxyReason != null && (
             <ProxyStopped id={proxyReasonID} reason={proxyReason} />
           )}
+          <PlainText />
           {ca != null && <Certificate ca={ca} onForget={() => setCA(undefined)} />}
         </Modal.Body>
       </Form.Form>

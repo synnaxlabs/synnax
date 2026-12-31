@@ -88,13 +88,16 @@ keeps the select.
 - A label is a noun phrase in sentence case. It is never a question, and it never
   changes with state: "Virtual channel", not "Is virtual".
 - An error message is a sentence about its field ("Name is required"), never a raw
-  schema message.
+  schema message. One sentence has no period at its end. In a message of two or more
+  sentences, each one ends with a period, the last too.
 - A placeholder shows what an empty field gets: the default of an optional field
   ("9092", "Auto"), or "None" when it has no default. A required field has none, and its
   label has the mark. A placeholder never holds an example value or an instruction. A
   validation message teaches a strict format ("Must be host:port, for example
   localhost:9092"). A modal's title field, a search, a filter, and a select prompt keep
   their placeholders.
+- The description of a status, such as a notification, keeps its period, also after one
+  sentence. See `../status.md`.
 - Fields that belong together share a row: host and port, username and password, the
   timing settings. A row is a `Flex.Box x` of two or three fields in a stacked
   `Form.Sections`. Its first label stays in the label column, and its later fields line
@@ -104,10 +107,10 @@ keeps the select.
   short: a number or a duration. Wide later fields squeeze the first control.
 - A number or a duration field is 144 px (24 rem) wide wherever it sits. A form can set
   another width when its values need one.
-- A port field is as wide as its top value, 65535, and the input padding
-  (`Address.PortInput`). It takes whole numbers from 1 to 65535. A port where 0 means
-  any port (`any`), such as the local port of a UDP socket, also takes 0 and shows it
-  empty.
+- A port field is as wide as "Port is required", its message when empty
+  (`Address.PortInput`), so that error moves nothing. A longer message wraps under the
+  input. It takes whole numbers from 1 to 65535. A port where 0 means any port (`any`),
+  such as the local port of a UDP socket, also takes 0 and shows it empty.
 - A row of three fits the dialog with no overflow into its padding, so its labels are
   short ("Channel lifetime", not "Secure channel lifetime").
 - Two text fields on one line, such as a username and a password, are equally wide. The
@@ -125,13 +128,18 @@ keeps the select.
   sits beside that field ("Find endpoints" beside Mode), not on a line of its own.
 - A value in a dialog field, such as a thumbprint, sits on one line with its actions as
   icon buttons at the end. Each icon button has a tooltip that names it.
-- A field in a row, or beside another field, has no help text. Its control shows the
-  error, and the message shows on hover. A control with a border gets a red border. A
-  control with no border, such as a text select or a button group, gets red text. But a
-  row that creates a record, such as a secret, shows its errors under its fields; grid
-  cells and field rows in dialogs keep the hover.
+- A field shows its error as text under it, also in a row or beside another field. An
+  error is never only in a tooltip. The other controls of the row stay on the line of
+  the input, and the text widens no input. Some older rows still show the error on
+  hover. Do not copy them. This rule does not cover grid cells.
+- A control with a border gets a red border on an error, and the value typed in an input
+  with a border keeps its normal color. A control with no border, such as a text select
+  or a button group, gets red text.
+- The header row of a task form, with its rates and other numbers, grows by the lines of
+  a message. A message under one of these numbers leaves out the name that the label
+  shows: "Must be at least 0".
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
-  (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
+  (value − offset) ÷ scale" under the Scale and Offset of a commanded write field. It
   starts at the first control.
 - An error about the whole form, such as a refused login, shows in an error note under
   the submit button. The note keeps its space while empty, so nothing moves when it
@@ -189,7 +197,8 @@ bound, a log precision, or the line plot X channel.
 - Enter moves down, Shift+Enter moves up, and Tab moves right.
 - Esc puts back the value the cell held when it took focus. A second Esc leaves the
   cell. Esc never commits typed text.
-- A cell with an error has a red frame, and its message shows on hover.
+- A cell with an error has a red frame, and its message shows on hover. Its typed value
+  keeps its normal color.
 - In a column whose values must differ, a value that another item has stays in its cell,
   marked and not sent. It saves when the user's own edit frees it. When another user
   frees it, the cell shows the stored value again. A pasted item with such a value saves
