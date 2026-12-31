@@ -206,7 +206,7 @@ samples. A call that starts a flow and gives each trigger a value, such as
 A write of a series to a `chan series T` writes each of its samples, 1 ns apart. A write
 of an empty series writes nothing.
 
-Arc keeps up to 1,024 batches of samples for each channel, and up to 16 MiB for the
+Arc keeps the samples of up to 1,024 writes to each channel, and up to 16 MiB for the
 automation. When a function runs too seldom, Arc drops the oldest samples and the
 automation shows the warning `Skipped samples of a channel`. The stored data is
 complete. To read every sample, run the function more often.

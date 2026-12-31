@@ -636,11 +636,11 @@ is none.
   convert ends the run with an error, and the next run reads the samples after it.
 
 The program holds the samples for the slowest function: at most 1,024 series of one
-channel, and 16 MiB for the program. A series is one batch of samples as a writer sent
-it. Past the first limit the program drops the oldest series of that channel. Past the
-second it drops the oldest series of the channel that holds the most bytes. Each channel
-that loses samples gives the warning `Skipped samples of a channel` once. The newest
-series of a channel always stays.
+channel, and 16 MiB for the program. Here a series is the samples of one write to the
+channel, and a batch can hold several. Past the first limit the program drops the oldest
+series of that channel. Past the second it drops the oldest series of the channel that
+holds the most bytes. Each channel that loses samples gives the warning
+`Skipped samples of a channel` once. The newest series of a channel always stays.
 
 **Write**: a write of a `series T` writes each of its samples, as repeated writes of the
 samples to a `chan T` do. Their timestamps are 1 ns apart, and all of them come after
