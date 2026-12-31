@@ -414,7 +414,10 @@ describe("Input.Numeric", () => {
             value={value.map(([, v]) => [v])}
             onChange={(next) =>
               setValue(
-                next.map(([v], i) => [value[i]?.[0] ?? mustAt(KEYS, i), v as number]),
+                next.map(([v], i) => [
+                  value[i]?.[0] ?? KEYS[i] ?? String(i),
+                  v as number,
+                ]),
               )
             }
             onRemove={(i) => setValue(value.filter((_, j) => j !== i))}
