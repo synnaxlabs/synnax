@@ -59,8 +59,8 @@ imports the module `tank` from the folder `lib`:
 import lib.tank
 
 tank_pt -> tank.psi_to_kpa() -> tank_pt_kpa
-start_cmd == 1 => tank.press
-abort_cmd == 1 => tank.vent
+start_cmd == 1 => tank.press()
+abort_cmd == 1 => tank.vent()
 ```
 
 An import can also use
