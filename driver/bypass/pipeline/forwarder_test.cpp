@@ -2000,8 +2000,9 @@ TEST(ForwarderTest, StopsDrainingASlowCoreAtTheDrainTimeout) {
     ASSERT_AWAITED(server->written > 0);
     ASSERT_NIL(forwarder.close());
     const auto dropped = forwarder.dropped();
-    // The Core takes about 5 frames before the timeout.
-    ASSERT_GT(dropped.stopped, frames / 2);
+    // The Core takes about 5 frames before the timeout. A count does not grow when the
+    // scheduler stalls the forwarder, as a time does.
+    ASSERT_GT(dropped.stopped, frames - 100);
     ASSERT_EQ(dropped.full, 0);
     ASSERT_EQ(server->written.load() + dropped.stopped, frames);
     EXPECT_EQ(
