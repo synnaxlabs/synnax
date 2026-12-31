@@ -19,17 +19,21 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// Delete is a delete here that the other Core has not made yet.
+// Delete is samples that left this Core. The other Core deletes them too, unless Kept
+// is true.
 type Delete struct {
 	// Channels are the channels here that lost the samples.
 	Channels []channel.Key
 	// TimeRange holds each sample that the delete removed.
 	TimeRange telem.TimeRange
+	// Kept is true when the other Core keeps the samples. An Engine then only looks
+	// again for what this Core stores after the delete.
+	Kept bool
 }
 
-// Deletes holds the deletes that the other Core has not made yet. It outlives an
-// Engine, so that the other Core also makes those from the time in between. It is safe
-// for concurrent use.
+// Deletes holds the deletes that no Engine has handled yet. It outlives an Engine, so
+// that the other Core also makes those from the time in between. It is safe for
+// concurrent use.
 type Deletes struct {
 	mu   sync.Mutex
 	keys set.Set[channel.Key]
@@ -114,6 +118,26 @@ func (d *Deletes) clean() {
 // from end on as late, so the position of the channel must go back to it. For a
 // position that did so before, end is telem.TimeStampMax.
 func (d *Deletes) Add(key channel.Key, tr telem.TimeRange, end telem.TimeStamp) bool {
+	return d.add(key, tr, end, false)
+}
+
+// AddKept adds samples of the channel with key in tr that this Core has no more, and
+// that the other Core keeps. It does the rest as Add does. The value of a group that
+// lost only some of its samples stays there too, since it was made from all of them.
+func (d *Deletes) AddKept(
+	key channel.Key,
+	tr telem.TimeRange,
+	end telem.TimeStamp,
+) bool {
+	return d.add(key, tr, end, true)
+}
+
+func (d *Deletes) add(
+	key channel.Key,
+	tr telem.TimeRange,
+	end telem.TimeStamp,
+	kept bool,
+) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !d.keys.Contains(key) {
@@ -123,15 +147,20 @@ func (d *Deletes) Add(key channel.Key, tr telem.TimeRange, end telem.TimeStamp) 
 	if own.count == 0 || end < own.end {
 		own.end = end
 	}
-	if last := len(d.list) - 1; last < 0 || d.list[last].TimeRange != tr {
-		d.list = append(d.list, Delete{Channels: channel.Keys{key}, TimeRange: tr})
+	if last := len(d.list) - 1; last < 0 || d.list[last].TimeRange != tr ||
+		d.list[last].Kept != kept {
+		d.list = append(d.list, Delete{
+			Channels: channel.Keys{key}, TimeRange: tr, Kept: kept,
+		})
 		own.count++
 	} else if !slices.Contains(d.list[last].Channels, key) {
 		d.list[last].Channels = append(d.list[last].Channels, key)
 		own.count++
 	}
 	d.byChannel[key] = own
-	d.count++
+	if !kept {
+		d.count++
+	}
 	d.signal()
 	return true
 }
@@ -205,7 +234,9 @@ func (d *Deletes) first(owns func(channel.Key) bool) (Delete, bool) {
 		if own := lo.Filter(del.Channels, func(key channel.Key, _ int) bool {
 			return owns(key)
 		}); len(own) > 0 {
-			return Delete{Channels: own, TimeRange: del.TimeRange}, true
+			return Delete{
+				Channels: own, TimeRange: del.TimeRange, Kept: del.Kept,
+			}, true
 		}
 	}
 	return Delete{}, false
@@ -217,7 +248,7 @@ func (d *Deletes) made(made Delete) {
 	defer d.mu.Unlock()
 	left := set.New(made.Channels...)
 	for i := range d.list {
-		if d.list[i].TimeRange != made.TimeRange {
+		if d.list[i].TimeRange != made.TimeRange || d.list[i].Kept != made.Kept {
 			continue
 		}
 		// A channel of made can also be in a later delete with the same times.

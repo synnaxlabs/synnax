@@ -425,6 +425,17 @@ var _ = Describe("Run", func() {
 		))
 	})
 
+	It("Should bring back what the other Core keeps", func(ctx SpecContext) {
+		store(ctx, other, copies, 1, 1, 2, 3, 4)
+		deletes.AddKept(
+			keys[0], (2 * telem.SecondTS).Range(4*telem.SecondTS), 2*telem.SecondTS,
+		)
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
+			int64(1), int64(2), int64(3), int64(4),
+		))
+	})
+
 	It("Should leave out only the channel whose time another writer holds", func(
 		ctx SpecContext,
 	) {

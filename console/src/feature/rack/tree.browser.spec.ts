@@ -36,6 +36,7 @@ import {
   type RenderOptions,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -721,16 +722,33 @@ describe("rack update", () => {
     expect(new Set(request.tasks)).toEqual(new Set([again.key, stays.key]));
   });
 
-  it("should ask for the same version when a person only restarts the Driver", async () => {
+  it("should ask for the version that a current Driver has to restart it", async () => {
     const r = await createRack();
-    const core = answerUpdates({});
+    const core = answerUpdates({ version: CHECK.version });
     await openUpdate(r);
-    await screen.findByText(`Update ${r.name} to v0.64.1`);
-    fireEvent.click(findModalButton("Restart only"));
+    await screen.findByText(`Restart ${r.name}`);
+    fireEvent.click(findModalButton("Restart"));
     await waitFor(() =>
       expect(core.requests).toEqual([{ key: r.key, version: "0.64.0", tasks: [] }]),
     );
   });
+
+  it.each([
+    { name: "a minor", version: "0.65.0" },
+    { name: "a patch", version: "0.64.1" },
+  ])(
+    "should offer no plain restart to a Driver behind by $name",
+    async ({ version }) => {
+      const r = await createRack();
+      answerUpdates({ version });
+      await openUpdate(r);
+      await screen.findByText(`Update ${r.name} to v${version}`);
+      expect(findModalButton("Update and restart")).toBeTruthy();
+      expect(
+        within(screen.getByRole("dialog")).queryByRole("button", { name: /^Restart/ }),
+      ).toBeNull();
+    },
+  );
 
   it.each([
     { name: "the same release", version: "0.64.0" },
@@ -756,7 +774,9 @@ describe("rack update", () => {
     answerUpdates(state);
     await openUpdate(r);
     expect(await screen.findByText(text)).toBeTruthy();
-    expect(dialogText()).not.toContain("Restart only");
+    expect(
+      within(screen.getByRole("dialog")).queryByRole("button", { name: /restart/i }),
+    ).toBeNull();
   });
 
   it("should ask nothing when it cannot read the tasks of the Driver", async () => {
