@@ -14,6 +14,7 @@ import {
   type destructor,
   type dimensions,
   type location,
+  type MultiSeries,
   notation,
   type TimeStamp,
 } from "@synnaxlabs/x";
@@ -375,11 +376,11 @@ class Reader {
     extremes: ReturnType<telem.SeriesSource["value"]> | undefined,
   ): Point[] {
     const points: Point[] = [];
-    const means = average.data[1].series.at(0)?.data;
-    const stamps = average.time?.series.at(0)?.data;
+    const means = samplesOf(average.data[1]);
+    const stamps = samplesOf(average.time);
     if (means == null || stamps == null) return points;
-    const pairs = extremes?.data[1].series.at(0)?.data;
-    const pairStamps = extremes?.time?.series.at(0)?.data;
+    const pairs = samplesOf(extremes?.data[1]);
+    const pairStamps = samplesOf(extremes?.time);
     for (let i = 0, j = 0; i < means.length; i++) {
       const stamp = stamps[i];
       const mean = Number(means[i]);
@@ -400,6 +401,14 @@ class Reader {
     return points;
   }
 }
+
+// Returns every sample in time order. Points in two units come as two series.
+const samplesOf = (
+  m: MultiSeries | undefined,
+): ArrayLike<number | bigint> | undefined =>
+  m == null || m.series.length < 2
+    ? m?.series.at(0)?.data
+    : m.series.flatMap((s) => Array.from(s.data as ArrayLike<number | bigint>));
 
 const endOf = (end: TimeStamp): number => Number(end.valueOf());
 

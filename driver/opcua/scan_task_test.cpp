@@ -308,6 +308,24 @@ protected:
         return ctx->statuses.back();
     }
 
+    /// @brief browses the generated nodes of server, expects the browse to end within
+    /// the 10 s that the Console waits and say that it stopped early, and sets data to
+    /// the data of its status.
+    void
+    browse_until_deadline(const testutil::Server &server, x::json::json &data) const {
+        const auto start = std::chrono::steady_clock::now();
+        const auto status = this->run_command(
+            BROWSE_CMD_TYPE,
+            server.endpoint(),
+            {{"node_id", "NS=1;S=Generated"}}
+        );
+        EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
+        ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS)
+            << status.description;
+        data = status.details.data.value();
+        EXPECT_TRUE(data.at("truncated").get<bool>());
+    }
+
     /// @brief starts a server that takes one node in each Read, and waits delay before
     /// it handles each request once conn_pool holds a connection to it.
     [[nodiscard]] std::unique_ptr<testutil::Server>
@@ -1980,16 +1998,8 @@ std::unique_ptr<testutil::Server> start_slow_server(
 /// waits, and say that it stopped early.
 TEST_F(TestScanTask, testBrowseStopsAtDeadline) {
     const auto slow = start_slow_server(300);
-    const auto start = std::chrono::steady_clock::now();
-    const auto status = this->run_command(
-        BROWSE_CMD_TYPE,
-        slow->endpoint(),
-        {{"node_id", "NS=1;S=Generated"}}
-    );
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
-    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
-    const x::json::json data = status.details.data.value();
-    EXPECT_TRUE(data.at("truncated").get<bool>());
+    x::json::json data;
+    ASSERT_NO_FATAL_FAILURE(this->browse_until_deadline(*slow, data));
     EXPECT_GT(data.at("channels").size(), 0);
     EXPECT_LT(data.at("channels").size(), 301);
 }
@@ -1998,16 +2008,8 @@ TEST_F(TestScanTask, testBrowseStopsAtDeadline) {
 /// server reports no limit, and say that it stopped early.
 TEST_F(TestScanTask, testBrowseStopsAtDeadlineAtHiddenLimit) {
     const auto slow = start_slow_server(300, true);
-    const auto start = std::chrono::steady_clock::now();
-    const auto status = this->run_command(
-        BROWSE_CMD_TYPE,
-        slow->endpoint(),
-        {{"node_id", "NS=1;S=Generated"}}
-    );
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
-    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
-    const x::json::json data = status.details.data.value();
-    EXPECT_TRUE(data.at("truncated").get<bool>());
+    x::json::json data;
+    ASSERT_NO_FATAL_FAILURE(this->browse_until_deadline(*slow, data));
     EXPECT_GT(data.at("channels").size(), 0);
     EXPECT_LT(data.at("channels").size(), 301);
 }
@@ -2016,16 +2018,8 @@ TEST_F(TestScanTask, testBrowseStopsAtDeadlineAtHiddenLimit) {
 /// deadline passes before it reads the first type and the server reports no limit.
 TEST_F(TestScanTask, testBrowseReadsOneStepAfterDeadlineAtHiddenLimit) {
     const auto slow = start_slow_server(300, true, 1);
-    const auto start = std::chrono::steady_clock::now();
-    const auto status = this->run_command(
-        BROWSE_CMD_TYPE,
-        slow->endpoint(),
-        {{"node_id", "NS=1;S=Generated"}}
-    );
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
-    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
-    const x::json::json data = status.details.data.value();
-    EXPECT_TRUE(data.at("truncated").get<bool>());
+    x::json::json data;
+    ASSERT_NO_FATAL_FAILURE(this->browse_until_deadline(*slow, data));
     EXPECT_EQ(data.at("channels").size(), 1);
 }
 

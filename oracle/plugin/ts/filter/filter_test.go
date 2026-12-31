@@ -42,19 +42,12 @@ var _ = Describe("TS Filter Plugin", func() {
 		p = filter.New(filter.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("ts/filter"))
-		})
-
-		It("Should filter on ts domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"ts"}))
-		})
-
-		It("Should require ts/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"ts/types"}))
-		})
-	})
+	DescribePlugin(
+		filter.New(filter.DefaultOptions()),
+		"ts/filter",
+		[]string{"ts"},
+		[]string{"ts/types"},
+	)
 
 	Describe("Generate", func() {
 		const thing = `

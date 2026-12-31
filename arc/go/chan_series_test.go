@@ -670,6 +670,19 @@ var _ = Describe("Chan series", func() {
 			func g(c chan series f64 bar) { }
 			func f(c chan f64 psi) { g(c) }
 			go -> f(in)`, "expected f64 bar, got f64 psi in argument 'c' of 'g'"),
+		Entry("another unit in a variable", `
+			func f(c chan f64 psi) { x chan series f64 bar := c }
+			go -> f(in)`, "cannot assign chan f64 psi to 'x' (type chan series f64 bar)"),
+		Entry("another unit in a variable of a chan series", `
+			func f(c chan series f64 psi) { x chan series f64 bar := c }
+			go -> f(in)`, "to 'x' (type chan series f64 bar)"),
+		Entry("the unit that a variable takes from its channel", `
+			func f(c chan f64 psi) {
+				x chan series f64 := c
+				s := [1.0bar]
+				x = s
+			}
+			go -> f(in)`, "'x' is a series in psi and cannot take a series in bar"),
 		Entry("another dimension", `
 			func g(c chan series f64 kg) { }
 			func f(c chan series f64 psi) { g(c) }

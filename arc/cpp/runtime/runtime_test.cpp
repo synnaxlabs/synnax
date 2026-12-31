@@ -1143,6 +1143,75 @@ TEST(RuntimeSkipTest, DescribesSamplesThatAFunctionReadTooLate) {
     );
 }
 
+/// @brief it should name both units of samples that do not convert.
+TEST(MixedSamplesTest, NamesBothUnits) {
+    EXPECT_EQ(
+        mixed_samples(
+            "The automation",
+            {.channel = "channel tank (7)", .from = "K", .to = "psi"}
+        ),
+        "The automation left out samples of the channel tank (7), because they are in "
+        "K, which does not convert to psi. The stored data is complete. Check the unit "
+        "of the writer that sends them."
+    );
+    EXPECT_EQ(
+        mixed_samples(
+            "The automation",
+            {.channel = "channel tank (7)", .from = "", .to = "psi"}
+        ),
+        "The automation left out samples of the channel tank (7), because they are in "
+        "a unit that does not convert to psi. The stored data is complete. Check the "
+        "unit of the writer that sends them."
+    );
+}
+
+/// @brief it should report a unit that does not convert once, on the runtime thread.
+TEST(RuntimeMixTest, ReportsAUnitOnce) {
+    std::mutex mu;
+    std::vector<std::pair<std::string, std::string>> reports;
+    auto cfg = runtime_config();
+    cfg.report = [&](const std::string &message, const std::string &description) {
+        const std::lock_guard lock(mu);
+        reports.emplace_back(message, description);
+    };
+    const auto prog = arc::ir::testutil::Builder().build();
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
+    const auto channels = channel_state_of(
+        {{.key = 1,
+          .data_type = x::telem::FLOAT64_T,
+          .name = "tank",
+          .unit = 1,
+          .units = {{0, "K"}, {1, "psi"}, {2, "V"}}}}
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    Runtime rt(
+        cfg,
+        testutil::empty_module(),
+        state,
+        channels,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1},
+        std::vector<arc::types::ChannelKey>{}
+    );
+    ASSERT_TRUE(rt.start());
+    for (const std::uint16_t unit: {0, 1, 0, 2}) {
+        x::telem::Series series(2.5);
+        series.unit_key = unit;
+        ASSERT_NIL(rt.write(x::telem::Frame(1, std::move(series))));
+    }
+    const auto count = [&] {
+        const std::lock_guard lock(mu);
+        return reports.size();
+    };
+    ASSERT_EVENTUALLY_EQ(count(), 2);
+    ASSERT_TRUE(rt.stop());
+    EXPECT_EQ(reports[0].first, SKIPPED_SAMPLES);
+    EXPECT_NE(reports[0].second.find("in K, which"), std::string::npos);
+    EXPECT_NE(reports[1].second.find("in V, which"), std::string::npos);
+}
+
 TEST(RuntimeTruncationTest, ReportsAChannelOnce) {
     std::mutex mu;
     std::vector<std::pair<std::string, std::string>> reports;

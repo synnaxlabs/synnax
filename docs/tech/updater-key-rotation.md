@@ -8,10 +8,11 @@ Releases carry three signatures:
   Core, and Driver release with it. Cores before SY-7984 check the `.sig` file with this
   key too; later Cores do not read it.
 - **Ed25519 statement**: `RELEASE_ED25519_KEY` signs it. The Core trusts each key in
-  `release.DefaultConfig.Ed25519Keys` (`core/pkg/release/release.go`), by key ID.
+  `release.DefaultConfig.Ed25519Keys` (`core/pkg/release/release.go`), by key ID, and
+  the Console each key of `ED25519` in `console/src-tauri/src/release/statement.rs`.
 - **ML-DSA-87 statement**: `RELEASE_ML_DSA_KEY` signs it. The Core trusts each key in
-  `release.DefaultConfig.MLDSAKeys`, by key ID, and the Console each key in `KEYS` of
-  `console/src-tauri/src/release/statement.rs`.
+  `release.DefaultConfig.MLDSAKeys`, by key ID, and the Console each key of `ML_DSA` in
+  the same file.
 
 Only the signing jobs read the secrets: the builds never do.
 

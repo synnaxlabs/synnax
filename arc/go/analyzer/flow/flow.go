@@ -694,15 +694,19 @@ func checkFlowSink(
 ) {
 	srcType, srcDesc := flowSourceType(ctx, prevNode, prevOutput)
 	chanValueType := sym.Type.Unwrap()
+	source := ctx.Constraints.ApplySubstitutions(srcType)
+	isVariable := sym.IsValueVariable()
 	converts := false
-	if sym.IsValueVariable() {
+	// A channel and its value go together when one of them has no unit.
+	if isVariable || (source.Unwrap().Unit != nil && chanValueType.Unit != nil) {
 		write := expression.Write{
-			AST:     ctx.AST,
-			Expr:    prevNode.Expression(),
-			Value:   prevNode.Identifier(),
-			Source:  srcType,
-			Target:  chanValueType,
-			Subject: "'" + name + "'",
+			AST:           ctx.AST,
+			Expr:          prevNode.Expression(),
+			Value:         prevNode.Identifier(),
+			Source:        source,
+			Target:        chanValueType,
+			Subject:       "'" + name + "'",
+			SameDimension: !isVariable,
 		}
 		// A fix cannot change a declaration in another module.
 		if sym.Root() == ctx.Scope.Root() {
@@ -712,17 +716,32 @@ func checkFlowSink(
 		if converts, ok = expression.CheckUnits(ctx, write); !ok {
 			return
 		}
+		if converts && source.Kind == types.KindSeries {
+			ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+				ctx.AST, "cannot write %s to '%s' (%s)",
+				source, name, sym.Type.UnwrapChan(),
+			).WithNote("give the series in " + chanValueType.Unwrap().Unit.Name))
+			return
+		}
 	}
 	if !srcType.IsValid() {
 		return
 	}
+	// A write of a series to a channel writes each of its elements.
+	if srcType.Kind == types.KindSeries && !sym.IsValueVariable() &&
+		chanValueType.Kind != types.KindSeries {
+		srcType = srcType.Unwrap()
+	}
 	// A literal takes the type of the variable it is written to.
 	expected, actual, check := srcType, chanValueType, atypes.Check
-	if sym.IsValueVariable() {
+	if isVariable {
 		expected, actual = chanValueType, srcType
 	}
 	if converts {
 		check = atypes.CheckConverted
+		// The lowering converts from this type. The type of a generic block's own node
+		// is not known until every node has a type.
+		ctx.TypeMap[ctx.AST] = source.Unwrap()
 	}
 	err := check(
 		ctx.Constraints,

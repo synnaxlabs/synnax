@@ -45,13 +45,3 @@ const bend = (
     `L${point(x2, y2)}`,
   ].join(" ");
 };
-
-export const manhattanMidpoint = (
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): { x: number; y: number } => ({
-  x: (x1 + x2) / 2,
-  y: (y1 + y2) / 2,
-});

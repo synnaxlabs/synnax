@@ -8,9 +8,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Channel } from "@/components/channel";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An NI analog write task writes the values of command channels to the analog outputs of
@@ -163,9 +163,9 @@ all its outputs as one NI-DAQmx task.
 
 ## Channel reference
 
-Every channel has a `device`, the key of the NI device, a `port`, a `cmd_channel`, and a
-`state_channel`. Voltage and current channels also have a `scale`, the key of a
-[scale](/reference/hardware/scales#scale-an-output) in the Library. With a scale, the
+Every channel has a `device`, the key of the NI device, and a `port`. Voltage and
+current channels also have a `cmd_channel`, a `state_channel`, and a `scale`, the key of
+a [scale](/reference/hardware/scales#scale-an-output) in the Library. With a scale, the
 command is in the scaled unit, such as psi, and the task turns it into volts or amps.
 
 NI-DAQmx uses **Range** to select the output range, and rejects a command outside it.

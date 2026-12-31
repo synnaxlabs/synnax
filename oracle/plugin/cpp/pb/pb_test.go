@@ -38,19 +38,12 @@ var _ = Describe("C++ PB Plugin", func() {
 		})
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(pbPlugin.Name()).To(Equal("cpp/pb"))
-		})
-
-		It("Should filter on cpp and pb domains", func() {
-			Expect(pbPlugin.Domains()).To(Equal([]string{"cpp", "pb"}))
-		})
-
-		It("Should require cpp/types and pb/types", func() {
-			Expect(pbPlugin.Requires()).To(Equal([]string{"cpp/types", "pb/types"}))
-		})
-	})
+	DescribePlugin(
+		pb.New(pb.DefaultOptions()),
+		"cpp/pb",
+		[]string{"cpp", "pb"},
+		[]string{"cpp/types", "pb/types"},
+	)
 
 	Describe("DefaultOptions", func() {
 		It("Should return options with default file pattern", func() {

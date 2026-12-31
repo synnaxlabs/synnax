@@ -23,6 +23,20 @@
 
 using nlohmann::json;
 
+namespace {
+/// @returns success when the conversion of value to a timestamp in format fails with
+/// CONVERSION_ERROR.
+::testing::AssertionResult refuses_timestamp(
+    const json &value,
+    const std::string &format = x::payload::TIME_FORMAT_ISO_8601
+) {
+    const auto res = x::json::to_sample_value(value, x::telem::TIMESTAMP_T, format);
+    if (res.second.matches(x::json::CONVERSION_ERROR))
+        return ::testing::AssertionSuccess();
+    return ::testing::AssertionFailure() << "got " << res.second;
+}
+}
+
 /// @returns the timestamp that to_sample_value converts value in time_format to.
 x::telem::Timestamp to_timestamp(const json &value, const std::string &time_format) {
     const auto sv = ASSERT_NIL_P(
@@ -284,25 +298,14 @@ TEST(ToSampleValue, StringToTimestampNanosecondKeepsEveryNanosecond) {
 }
 
 TEST(ToSampleValue, NumberToTimestampOverflowError) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json(int64_t{10000000000000}),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_UNIX_SEC
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(
+        json(int64_t{10000000000000}),
+        x::payload::TIME_FORMAT_UNIX_SEC
+    ));
 }
 
 TEST(ToSampleValue, NumberDecimalToTimestampOverflowError) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json(1e13),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_UNIX_SEC
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json(1e13), x::payload::TIME_FORMAT_UNIX_SEC));
 }
 
 TEST(ToSampleValue, NumberToTimestampMicrosecond) {
@@ -350,14 +353,7 @@ TEST(ToSampleValue, NumberToTimestampMicrosecondDecimal) {
 }
 
 TEST(ToSampleValue, NumberToTimestampISO8601Error) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json(42),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json(42)));
 }
 
 TEST(ToSampleValue, NumberToUUID) {
@@ -977,24 +973,14 @@ TEST(ToSampleValue, StringToTimestampUnixSecondDecimal) {
 }
 
 TEST(ToSampleValue, StringToTimestampNonNumericError) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("not-a-number"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_UNIX_NS
-        ),
-        x::json::CONVERSION_ERROR
+    ASSERT_TRUE(
+        refuses_timestamp(json("not-a-number"), x::payload::TIME_FORMAT_UNIX_NS)
     );
 }
 
 TEST(ToSampleValue, StringISO8601WithUnixFormatError) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-09T01:46:40Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_UNIX_NS
-        ),
-        x::json::CONVERSION_ERROR
+    ASSERT_TRUE(
+        refuses_timestamp(json("2001-09-09T01:46:40Z"), x::payload::TIME_FORMAT_UNIX_NS)
     );
 }
 
@@ -1168,91 +1154,35 @@ TEST(ToSampleValue, StringToTimestampISO8601HalfHourOffset) {
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601LeapSecondRejected) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-09T23:59:60Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-09-09T23:59:60Z")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601EmptyString) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json(""),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601TooShort) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-09T01:46:4"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-09-09T01:46:4")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601MissingTimezone) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-09T01:46:40"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-09-09T01:46:40")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601BadSeparator) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-09X01:46:40Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-09-09X01:46:40Z")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601NonDigitYear) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("20X1-09-09T01:46:40Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("20X1-09-09T01:46:40Z")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601MonthZero) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-00-09T01:46:40Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-00-09T01:46:40Z")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601MonthThirteen) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-13-09T01:46:40Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-13-09T01:46:40Z")));
 }
 
 /// @brief it should reject an ISO 8601 day past the end of its month.
@@ -1292,115 +1222,45 @@ TEST(ToSampleValue, StringToTimestampISO8601LastDayOfMonth) {
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601DayZero) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-00T01:46:40Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-09-00T01:46:40Z")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601HourTwentyFour) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-09T24:46:40Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-09-09T24:46:40Z")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601MinuteSixty) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-09T01:60:40Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-09-09T01:60:40Z")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601SecondSixty) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-09T01:46:60Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-09-09T01:46:60Z")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601InvalidTimezoneChar) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-09T01:46:40X"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-09-09T01:46:40X")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601OffsetMissingColon) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-09T01:46:40+0100"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-09-09T01:46:40+0100")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601OffsetTruncated) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-09T01:46:40+01"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-09-09T01:46:40+01")));
 }
 
 TEST(ToSampleValue, StringToTimestampISO8601JustDate) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2001-09-09"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2001-09-09")));
 }
 
 /// @brief it should reject an ISO 8601 timestamp after the maximum timestamp.
 TEST(ToSampleValue, StringToTimestampISO8601AfterMaxTimestamp) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2300-01-01T00:00:00Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2300-01-01T00:00:00Z")));
 }
 
 /// @brief it should reject an ISO 8601 timestamp before the minimum timestamp.
 TEST(ToSampleValue, StringToTimestampISO8601BeforeMinTimestamp) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("1600-01-01T00:00:00Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("1600-01-01T00:00:00Z")));
 }
 
 /// @brief it should parse the maximum ISO 8601 timestamp.
@@ -1427,26 +1287,12 @@ TEST(ToSampleValue, StringToTimestampISO8601MinTimestamp) {
 
 /// @brief it should reject an ISO 8601 timestamp one nanosecond after the maximum.
 TEST(ToSampleValue, StringToTimestampISO8601JustAfterMaxTimestamp) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("2262-04-11T23:47:16.854775808Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("2262-04-11T23:47:16.854775808Z")));
 }
 
 /// @brief it should reject an ISO 8601 timestamp one nanosecond before the minimum.
 TEST(ToSampleValue, StringToTimestampISO8601JustBeforeMinTimestamp) {
-    ASSERT_OCCURRED_AS_P(
-        x::json::to_sample_value(
-            json("1677-09-21T00:12:43.145224191Z"),
-            x::telem::TIMESTAMP_T,
-            x::payload::TIME_FORMAT_ISO_8601
-        ),
-        x::json::CONVERSION_ERROR
-    );
+    ASSERT_TRUE(refuses_timestamp(json("1677-09-21T00:12:43.145224191Z")));
 }
 
 TEST(ToSampleValueEnum, StringToFloat64ViaEnum) {
