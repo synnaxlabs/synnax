@@ -130,8 +130,8 @@ export const escapeHTML = (s: string): string =>
 export const capitalize = (str: string): string =>
   str.charAt(0).toUpperCase() + str.slice(1);
 
-// A name such as `nginx.exe` or `core.json` keeps its first letter.
-const STARTS_WITH_WORD_REGEX = /^[a-z]+(?=[\s,:;]|$)/;
+// A name such as `nginx.exe`, `core.json`, or `https://` keeps its first letter.
+const STARTS_WITH_WORD_REGEX = /^[a-z]+(?:'[a-z]+)?[.,:;!?]?(?=\s|$)/;
 const ENDED_REGEX = /[.!?]$|^$/;
 
 /**

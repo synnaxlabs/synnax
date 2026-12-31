@@ -406,10 +406,15 @@ describe("lines that lost data", () => {
         gate = promise;
         onTestFinished(() => resolve());
         m.setLine(0, options);
-        for (let i = 0; i < 3; i++) {
-          vi.advanceTimersByTime(2 * SWEEP.milliseconds);
-          await m.tick();
-        }
+        // The line starts its wait at the first check that sees the old block, so the
+        // clock must not move before the block lands.
+        await expect
+          .poll(async () => {
+            vi.advanceTimersByTime(2 * SWEEP.milliseconds);
+            await m.tick();
+            return m.lines[0].fetching;
+          }, POLL)
+          .toBe(true);
         return { core, y, m, resolve };
       };
 

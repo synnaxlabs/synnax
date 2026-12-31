@@ -94,6 +94,9 @@ describe("changeSource", () => {
       needs: [],
       stop: [],
       deploy: [],
+      allOff: [],
+      adjusted: [],
+      clearedTares: [],
     });
     expect(await ports(key)).toEqual(["AIN9", "AIN1"]);
   });

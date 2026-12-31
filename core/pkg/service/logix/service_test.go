@@ -574,11 +574,14 @@ var _ = Describe("Service", func() {
 					},
 				}))
 				at := config.Point{Entry: "a", Address: "Program:Main.Speed"}
-				Expect(store().Place(ctx, db, key, at)).To(BeEmpty())
+				Expect(
+					store().Place(ctx, db, key, at),
+				).To(HaveField("Edits", BeEmpty()))
 				at.Address = "Program:Main.Torque"
-				Expect(store().Place(ctx, db, key, at)).To(Equal([]patch.Set{{
-					Path: []string{"tag"}, Value: at.Address,
-				}}))
+				Expect(store().Place(ctx, db, key, at)).
+					To(HaveField("Edits", Equal([]patch.Set{{
+						Path: []string{"tag"}, Value: at.Address,
+					}})))
 			},
 			Entry("read", func() config.Store { return svc.Read }),
 			Entry("write", func() config.Store { return svc.Write }),

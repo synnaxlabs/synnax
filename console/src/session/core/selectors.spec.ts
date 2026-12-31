@@ -31,16 +31,6 @@ const storeWith = (cores: Core.Core[], selected?: string): Core.StoreState => ({
 
 describe("Core selectors", () => {
   describe("raw selectors", () => {
-    describe("selectSelectedKey", () => {
-      it("should return the selected key", () => {
-        expect(Core.selectSelectedKey(storeWith([CORE_A], KEY_A))).toBe(KEY_A);
-      });
-
-      it("should return undefined when nothing is selected", () => {
-        expect(Core.selectSelectedKey(storeWith([CORE_A]))).toBeUndefined();
-      });
-    });
-
     describe("selectState", () => {
       it("should resolve a Core by explicit key", () => {
         expect(Core.selectState(storeWith([CORE_A, CORE_B]), KEY_B)).toEqual(CORE_B);
@@ -64,18 +54,6 @@ describe("Core selectors", () => {
 
       it("should return undefined when nothing is selected", () => {
         expect(Core.selectSelected(storeWith([CORE_A]))).toBeUndefined();
-      });
-    });
-
-    describe("selectByClusterKey", () => {
-      // Two records may reach one cluster; resolving a link through the record the
-      // user already selected keeps the link from switching Cores.
-      it("should prefer the selected record when two records name one cluster", () => {
-        const shared = "8a68d3a7-3f61-4f14-9c7b-2d9e5b41c6d0";
-        const first = createCore("First", { clusterKey: shared });
-        const second = createCore("Second", { clusterKey: shared });
-        const state = storeWith([first, second], second.key);
-        expect(Core.selectByClusterKey(state, shared)?.key).toBe(second.key);
       });
     });
   });

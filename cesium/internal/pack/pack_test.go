@@ -16,6 +16,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"sort"
+	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -352,6 +353,18 @@ var _ = Describe("Encode", func() {
 			Expect(d.Decode(dst, blockOf(out, h, density, 5000), 0)).To(Succeed())
 			Expect(dst).To(Equal(raw))
 		}
+	})
+
+	It("should keep its memory between blocks", func() {
+		var (
+			r   = rand.New(rand.NewPCG(5, 6))
+			raw = bytesOf(8, pack.MaxBytes/8, func(int) uint64 { return r.Uint64() })
+			e   pack.Encoder
+			out = make([]byte, 0, 2*pack.MaxBytes)
+		)
+		Expect(testing.AllocsPerRun(10, func() {
+			out, _ = e.Encode(out[:0], raw, 8)
+		})).To(BeZero())
 	})
 
 	It("should store samples of another density raw", func() {

@@ -42,8 +42,18 @@ func (*Service) Match(body map[string]any) bool {
 // import keeps a link that holds 0 as no channel.
 func (*Service) RequiresLinks() bool { return false }
 
+// Format implements imex.Importer.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:    resource.TypeSchematic,
+		Version: versions.Latest,
+		Links:   versions.Links,
+		Updates: true,
+	}
+}
+
 // Decode decodes env into a Schematic that its Write creates under opts.Parent, which
-// must be a project. A group must be in the parent project. The key on the wire is
+// must be a project. A group must be in it. Without opts.Record, the key of env is
 // discarded so every import mints a new resource. Each select and state indicator of a
 // file older than v14 gets an enumeration for its options, as at upgrade, shared with
 // equal lists of the same file. Each light of such a file with an on color gets an
@@ -101,7 +111,12 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		}
 		sch.Group, sch.Project = opts.Group, &proj
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
-		if err := w.Create(ctx, &sch); err != nil {
+		if opts.Record != nil {
+			err = w.replace(ctx, *opts.Record, &sch)
+		} else {
+			err = w.Create(ctx, &sch)
+		}
+		if err != nil {
 			return resource.ID{}, err
 		}
 		return ResourceID(sch.Key), nil
