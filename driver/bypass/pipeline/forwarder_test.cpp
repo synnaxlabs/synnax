@@ -12279,6 +12279,51 @@ TEST_F(ForwarderSpoolTest, ReplaysTheTimesOfAHeldSegment) {
     EXPECT_EQ(left->header.time_groups, reordered.time_groups);
 }
 
+/// @brief it should claim no segment that holds samples in another unit or data type
+/// than its writer names, so the drainer sends them as they were written, and claim one
+/// from before channels had units as one with no unit.
+TEST_F(ForwarderSpoolTest, ClaimsOnlySegmentsInItsUnitsAndTypes) {
+    const auto header = task_header();
+    auto no_unit = header;
+    no_unit.unit_keys = {0};
+    auto other_unit = header;
+    other_unit.unit_keys = {4};
+    auto other_type = header;
+    other_type.data_types = {x::telem::INT32_T};
+    write_segment(*this->spool, header, 1);
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(other_unit));
+        ASSERT_NIL(writer->write(stamped(100)));
+        ASSERT_NIL(writer->close());
+    }
+    {
+        auto series = x::telem::Series(std::int32_t{200});
+        series.time_range = {stamp(200), stamp(200) + x::telem::TimeSpan(1)};
+        x::telem::Frame fr;
+        fr.emplace(1, std::move(series));
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(other_type));
+        ASSERT_NIL(writer->write(fr));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.spool = this->spool, .segment_header = fixed_header(no_unit)}
+    );
+    ASSERT_NIL(forwarder.write(stamped(300)));
+    ASSERT_AWAITED_AT_LEAST(server->written.load(), 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), std::vector<float>{0});
+    const auto left = this->spool->segments();
+    ASSERT_EQ(left.size(), 2);
+    const auto in_unit = ASSERT_NIL_P(this->spool->open_reader(left[0]));
+    EXPECT_EQ(in_unit->header.unit_keys, other_unit.unit_keys);
+    const auto in_type = ASSERT_NIL_P(this->spool->open_reader(left[1]));
+    EXPECT_EQ(in_type->header.data_types, other_type.data_types);
+}
+
 /// @brief it should send a refused replayed frame again one time group at a time, and
 /// read the stored data of a group by a channel of the group.
 TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroup) {

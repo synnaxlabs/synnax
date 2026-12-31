@@ -17,6 +17,7 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -1277,9 +1278,24 @@ class Forwarder {
         this->sync_failed_at = std::chrono::steady_clock::now();
     }
 
-    /// @brief holds the shared segments of the same task and channels that no reader
-    /// has open, such as those of a run before a Driver restart, and puts them first
-    /// in outage. Runs once, as soon as the header has the channels.
+    /// @returns the data type and the key of the unit of each channel of header, by
+    /// key. A header with no units is from before channels had them.
+    static std::map<std::uint32_t, std::pair<x::telem::DataType, std::uint16_t>>
+    formats_of(const spool::Header &header) {
+        std::map<std::uint32_t, std::pair<x::telem::DataType, std::uint16_t>> formats;
+        for (size_t i = 0; i < header.channels.size(); i++) {
+            const std::uint16_t unit = header.unit_keys.empty() ? 0
+                                                                : header.unit_keys[i];
+            formats.emplace(header.channels[i], std::pair{header.data_types[i], unit});
+        }
+        return formats;
+    }
+
+    /// @brief holds the shared segments of the same task and channels, in the same data
+    /// types and units, that no reader has open, such as those of a run before a Driver
+    /// restart, and puts them first in outage. The backlog writer names one type and
+    /// one unit per channel, so the drainer sends the other segments. Runs once, as
+    /// soon as the header has the channels.
     /// @returns true when it holds at least one segment.
     bool claim() {
         if (this->claimed) return false;
@@ -1288,14 +1304,13 @@ class Forwarder {
         this->claimed = true;
         this->header = header;
         if (header.task.is_nil()) return false;
-        const auto channels = std::set(header.channels.begin(), header.channels.end());
+        const auto formats = formats_of(header);
         auto keys = this->spool->claim(
             [&](const spool::Header &h) {
                 // A frame names a time group by its position, so the groups must
                 // keep their order.
                 return h.cluster == header.cluster && h.task == header.task &&
-                       std::set(h.channels.begin(), h.channels.end()) == channels &&
-                       h.time_groups == header.time_groups;
+                       formats_of(h) == formats && h.time_groups == header.time_groups;
             },
             this->owner
         );
