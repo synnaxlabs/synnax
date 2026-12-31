@@ -17,7 +17,6 @@ import type { NodeProps } from "@/schematic/node/spec";
 
 export const Symbol = (props: NodeProps<schematic.PolygonNodeConfig>): ReactElement => {
   const { onConfigChange, config } = props;
-  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   const {
     label: _label,
     places: _places,
@@ -26,6 +25,7 @@ export const Symbol = (props: NodeProps<schematic.PolygonNodeConfig>): ReactElem
     fillColor,
     ...rest
   } = config;
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   return (
     <Shell.Shell
       {...props}
