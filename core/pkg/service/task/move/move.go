@@ -197,7 +197,7 @@ type Result struct {
 	// Adjusted holds what channels lose, one for each kind of loss.
 	Adjusted []Adjusted `json:"adjusted"`
 	// ClearedTares holds the channels whose tare ends, because their task, device, or
-	// port changed, or a setting such as their range.
+	// port changed, or a setting such as their range, or they are now switched off.
 	ClearedTares channel.Keys `json:"cleared_tares"`
 	// Needs holds the channels to check.
 	Needs []Need `json:"needs"`

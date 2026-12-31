@@ -221,7 +221,7 @@ var _ = Describe("Refit", func() {
 			Changes: []move.Change{{Channel: keys[2], To: "AIN2"}},
 			Disable: channel.Keys{keys[3]},
 		}))
-		Expect(res.ClearedTares).To(Equal(channel.Keys{keys[2]}))
+		Expect(res.ClearedTares).To(ConsistOf(keys[2], keys[3]))
 	})
 
 	It("Should name a channel whose range changes at its port", func(ctx SpecContext) {

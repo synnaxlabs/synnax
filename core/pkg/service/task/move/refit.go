@@ -137,7 +137,7 @@ func (w Writer) Refit(ctx context.Context, r Refit) (Refitted, error) {
 	}
 	for _, e := range entries {
 		// The result has the notes of the changes that moved.
-		if !e.off && (e.change < 0 || e.still) {
+		if e.change < 0 || e.still {
 			res.adjust(e)
 		}
 	}

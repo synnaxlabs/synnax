@@ -591,7 +591,7 @@ func (m *mover) stay(ctx context.Context, l *loaded, e *entry, out *edits) error
 	}
 	e.notes = fit.Notes
 	e.still = len(fit.Edits) == 0 && e.from.Device == e.to.Device
-	if !e.off && !e.still {
+	if !e.still {
 		e.tared = l.tared(e.channels)
 	}
 	for _, s := range fit.Edits {

@@ -112,8 +112,8 @@ class SourceChanges(BaseModel):
         emptied: The keys of the tasks that have no channels left.
         all_off: The keys of the tasks whose channels are now all switched off.
         adjusted: What channels lose at their new source, one for each kind of loss.
-        cleared_tares: The keys of the channels whose tare ends, because they read
-            another way now.
+        cleared_tares: The keys of the channels whose tare ends: they read another way
+            now, or are switched off.
         needs: The channels to check, because they also use a port that did not move
             with them.
         stop: The keys of the running tasks to stop first: the ones that have no
