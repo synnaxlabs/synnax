@@ -54,8 +54,8 @@ export interface ChangeSourceOptions {
   /** Whether to return what would change, and change nothing. */
   dryRun?: boolean;
   /**
-   * Whether to restart the running tasks that changed, so that the change takes effect.
-   * Without it, they use the old source until their next start.
+   * Whether to deploy and restart the running tasks that changed, so that the change
+   * takes effect. Without it, they use the old source until their next start.
    */
   deploy?: boolean;
 }
