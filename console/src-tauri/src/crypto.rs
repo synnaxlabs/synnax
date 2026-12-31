@@ -16,6 +16,8 @@ use std::sync::LazyLock;
 use openssl::error::ErrorStack;
 use openssl::pkey::{KeyType, PKey};
 use openssl::sign::Verifier;
+// Only its features matter here: see Cargo.toml.
+use reqwest as _;
 use rustls::SignatureScheme;
 use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms};
 use rustls::pki_types::{
@@ -32,7 +34,7 @@ type Mapping = (SignatureScheme, &'static [Algorithm]);
 /// ends. Program is as for [`fips::setup`].
 pub fn load(dir: &Path, program: &Path) -> io::Result<()> {
     fips::load(&fips::setup(dir, program)?)?;
-    // The updater plugin takes ring when the process has no default.
+    // The updater plugin panics when the process has no default.
     let _ = default_provider().install_default();
     Ok(())
 }

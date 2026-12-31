@@ -522,6 +522,14 @@ A Core has five roles. **All** means create, read, change, and delete.
   every Driver, but cannot create or delete Drivers.
 - **Viewer** -> sees everything and changes nothing.
 
+Secrets and certificates have their own permissions, in a role that you make from code.
+Read access to a secret shows its name, never its value. A user needs it to make a
+connection use the secret, and to change the address, Driver, login, or TLS settings of
+a connection that uses it. A user also needs it to replace the content of a certificate
+that such a connection uses. Without it, the user can still rename the connection or the
+certificate. A certificate that holds a private key needs the same access as a secret.
+**Owner** and **Engineer** have all permissions on both.
+
 An upgrade from v0.60 or earlier gives each user that held no role a new **No access**
 role, which grants no permissions. A user that held several roles keeps the one that
 grants the most access.

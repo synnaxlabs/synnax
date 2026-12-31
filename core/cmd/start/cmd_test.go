@@ -504,6 +504,26 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	DescribeTable("Should check the HSTS age",
+		func(age string, insecure bool, matcher OmegaMatcher) {
+			viper.Set(listener.FlagListen, "localhost:9090")
+			viper.Set(start.FlagInsecure, insecure)
+			viper.Set(start.FlagHSTSMaxAge, age)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(cfg.Validate()).To(matcher)
+		},
+		Entry("negative", "-3600000000000", false,
+			MatchError(ContainSubstring("hsts_max_age: must be zero or at least"))),
+		Entry("under a second", "500ms", false,
+			MatchError(ContainSubstring("hsts_max_age: must be zero or at least"))),
+		Entry("without TLS", "1h", true,
+			MatchError(ContainSubstring("hsts_max_age: must be zero with insecure"))),
+		Entry("one second with TLS", "1s", false,
+			Not(MatchError(ContainSubstring("hsts_max_age")))),
+	)
+
 	DescribeTable("Should reject a task worker count that does not fit a byte",
 		func(count int) {
 			viper.Set(start.FlagInsecure, true)
