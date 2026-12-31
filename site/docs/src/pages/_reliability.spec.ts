@@ -11,7 +11,7 @@
 
 import { elements, hasClass, text } from "@synnaxlabs/site-common/testutil/hast";
 import { fromHtml } from "hast-util-from-html";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import Reliability from "@/pages/reliability.astro";
 import { createContainer } from "@/testutil/container";
@@ -55,7 +55,9 @@ describe("Reliability", () => {
     const html = await container.renderToString(Reliability, {
       locals: { releases: createReleases([]) },
     });
-    const all = elements(fromHtml(html));
+    const page = elements(fromHtml(html)).find((n) => hasClass(n, "reliability"));
+    assert(page != null);
+    const all = elements(page);
     const names = all.filter(({ tagName }) => tagName === "a").map(text);
     expect(names).toContain("a flaky test");
     expect(names).toContain("a skipped test");
