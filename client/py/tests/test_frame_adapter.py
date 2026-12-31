@@ -201,7 +201,7 @@ class TestWriteFrameAdapter:
             ({_UINT64.key: samples}, None),
         ]
         if not isinstance(samples, (int, np.uint64)):
-            forms.append((pd.DataFrame({_UINT64.name: samples}), None))
+            forms.append((pd.DataFrame({_UINT64.handle: samples}), None))
         for data, series in forms:
             frame = adapter.adapt(data, series)
             assert frame.channels == [_UINT64.key]
