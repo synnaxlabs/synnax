@@ -23,6 +23,9 @@ type Position = versions.Position
 // Span is a span of time of some channels.
 type Span = versions.Span
 
+// ReadBack is samples that a person asked to read back from the other Core.
+type ReadBack = versions.ReadBack
+
 // Memory is what this Core knows of its copies on one other Core. Only the Core writes
 // it, and it goes with the link, not with the last policy. Without it, this Core asks
 // the other one what it holds and sends the rest, also what a person deleted there.

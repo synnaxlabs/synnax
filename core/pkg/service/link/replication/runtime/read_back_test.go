@@ -11,14 +11,17 @@ package runtime_test
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -633,9 +636,301 @@ var _ = Describe("Read back", func() {
 		here.regain(ctx, keys, 1, 2)
 	})
 
+	It("Should not speak of policies while it reads back without one", func(
+		ctx SpecContext,
+	) {
+		far, setRate := testutil.ServeOnLine(ctx, "Far")
+		keys := here.channels(ctx, nil, "p_01")
+		w := MustOpen(here.openWriter(ctx, keys))
+		const old = 400_000
+		MustSucceed(w.Write(secondsFrame(w, keys, lo.RangeFrom(int64(1), old)...)))
+		MustSucceed2(w.Commit())
+		to := here.linkTo(ctx, far, "Far")
+		here.apply(ctx, wholeCore(to))
+		here.settle(ctx, keys, old)
+		here.apply(ctx, policies{Link: to})
+		here.loseStatus(ctx, to)
+		Expect(w.Close()).To(Succeed())
+		here.lose(ctx, keys)
+		setRate(375_000)
+		here.readBack(ctx, to, nil)
+		Eventually(here.statusOf).WithArguments(ctx, to).
+			WithTimeout(20 * time.Second).
+			Should(SatisfyAll(
+				HaveField("Message", "Reading samples back"),
+				describes("Samples come back"),
+				Not(describes("policies")),
+			))
+		setRate(0)
+	})
+
 	It("Should do nothing on a stop with no read-back", func(ctx SpecContext) {
 		here.runtime.StopReadBack(ctx, here.LinkDown(ctx, "Core C"))
 		Expect(here.memories(ctx)).To(BeZero())
+	})
+
+	Describe("What a read-back stores", func() {
+		waits := SatisfyAll(
+			HaveField("Message", "The link is not connected"),
+			HaveField("Details.ReadsBack", BeTrue()),
+		)
+		isBack := describes("The samples of this copy are back.")
+		misses := SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Some samples are not back"),
+			describes("Samples of 1 channel are not back"),
+			HaveField("Details.ReadsBack", BeFalse()),
+		)
+		says := func(ctx context.Context, to link.Key, what OmegaMatcher) {
+			GinkgoHelper()
+			Eventually(here.statusOf).WithArguments(ctx, to).
+				WithTimeout(20 * time.Second).
+				Should(what)
+		}
+		remove := func(ctx context.Context, keys channel.Keys, at telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(here.Framer.DeleteTimeRange(
+				ctx, keys, (at * telem.SecondTS).SpanRange(1),
+			)).To(Succeed())
+		}
+		copied := func(ctx context.Context) (channel.Keys, policies) {
+			GinkgoHelper()
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1, 2, 3)
+			to := here.linkTo(ctx, other, "Lab")
+			here.apply(ctx, wholeCore(to))
+			here.arrive(ctx, other, keys, 1, 2, 3)
+			here.settle(ctx, keys, 3)
+			return keys, wholeCore(to)
+		}
+		// relinked replaces the link of copied by one that copies nothing.
+		relinked := func(ctx context.Context) (channel.Keys, link.Key) {
+			GinkgoHelper()
+			keys, cfg := copied(ctx)
+			here.deleteLink(ctx, cfg.Link)
+			Eventually(here.memories).WithArguments(ctx).
+				WithTimeout(10 * time.Second).
+				Should(BeZero())
+			return keys, here.linkTo(ctx, other, "Lab again")
+		}
+		// missed returns a link whose read-back is over and misses the samples of a
+		// channel that a writer holds.
+		missed := func(ctx context.Context, hasPolicy bool) link.Key {
+			GinkgoHelper()
+			keys, cfg := copied(ctx)
+			if !hasPolicy {
+				here.apply(ctx, policies{Link: cfg.Link})
+				here.loseStatus(ctx, cfg.Link)
+			}
+			here.lose(ctx, keys)
+			w := MustOpen(here.openWriter(ctx, keys))
+			MustSucceed(w.Write(secondsFrame(w, keys, 1)))
+			here.readBack(ctx, cfg.Link, all)
+			says(ctx, cfg.Link, misses)
+			return cfg.Link
+		}
+
+		It("Should not bring back what a person deletes meanwhile, over a link that "+
+			"never copied", func(ctx SpecContext) {
+			keys, to := relinked(ctx)
+			here.readBack(ctx, to, all)
+			says(ctx, to, isBack)
+			here.cut(to)
+			here.readBack(ctx, to, all)
+			says(ctx, to, waits)
+			remove(ctx, keys, 2)
+			here.restore(to)
+			says(ctx, to, isBack)
+			Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(1), int64(3)))
+		})
+
+		It("Should not bring back what a person deletes before the first connection, "+
+			"also after a restart", func(ctx SpecContext) {
+			keys, to := relinked(ctx)
+			// The runtime learns which Core this is, and no worker ever connects.
+			here.close()
+			Expect(here.runtime.ReadBack(ctx, to, all)).To(Succeed())
+			here.cut(to)
+			here.reopen(ctx)
+			says(ctx, to, waits)
+			remove(ctx, keys, 2)
+			here.reopen(ctx)
+			here.restore(to)
+			says(ctx, to, isBack)
+			Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(1), int64(3)))
+		})
+
+		It("Should not bring back what a person deletes meanwhile, after a restart",
+			func(ctx SpecContext) {
+				keys, cfg := copied(ctx)
+				cfg.KeepDeleted = true
+				here.apply(ctx, cfg)
+				here.awaitPolicies(ctx)
+				here.cut(cfg.Link)
+				here.readBack(ctx, cfg.Link, all)
+				says(ctx, cfg.Link, waits)
+				remove(ctx, keys, 2)
+				here.reopen(ctx)
+				here.restore(cfg.Link)
+				says(ctx, cfg.Link, isBack)
+				Expect(here.Stored(ctx, keys[0])).
+					To(HaveExactElements(int64(1), int64(3)))
+			},
+		)
+
+		It("Should bring back what a person deleted before the last ask, also after a "+
+			"restart", func(ctx SpecContext) {
+			keys, cfg := copied(ctx)
+			cfg.KeepDeleted = true
+			here.apply(ctx, cfg)
+			here.awaitPolicies(ctx)
+			here.cut(cfg.Link)
+			here.readBack(ctx, cfg.Link, all)
+			remove(ctx, keys, 2)
+			here.readBack(ctx, cfg.Link, all)
+			remove(ctx, keys, 3)
+			here.reopen(ctx)
+			here.restore(cfg.Link)
+			says(ctx, cfg.Link, isBack)
+			Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(1), int64(2)))
+		})
+
+		DescribeTable("Should still say after a restart which samples are not back",
+			func(ctx SpecContext, hasPolicy bool) {
+				to := missed(ctx, hasPolicy)
+				here.reopen(ctx)
+				here.awaitPolicies(ctx)
+				says(ctx, to, misses)
+				Consistently(here.statusOf).WithArguments(ctx, to).
+					WithTimeout(500 * time.Millisecond).
+					Should(misses)
+			},
+			Entry("with a policy", true),
+			Entry("without a policy", false),
+		)
+
+		It("Should say while the link is down which samples are not back", func(
+			ctx SpecContext,
+		) {
+			to := missed(ctx, true)
+			here.reopen(ctx)
+			here.cut(to)
+			says(ctx, to, SatisfyAll(
+				HaveField("Message", "The link is not connected"),
+				describes("Samples of 1 channel are not back"),
+				HaveField("Details.ReadsBack", BeFalse()),
+			))
+		})
+
+		It("Should forget which samples are not back when a person stops it", func(
+			ctx SpecContext,
+		) {
+			to := missed(ctx, true)
+			here.runtime.StopReadBack(ctx, to)
+			isCopied := HaveField("Message", "Every sample is copied")
+			says(ctx, to, isCopied)
+			here.reopen(ctx)
+			here.awaitPolicies(ctx)
+			says(ctx, to, isCopied)
+		})
+
+		It("Should delete the status when a person stops it over a link with no policy",
+			func(ctx SpecContext) {
+				to := missed(ctx, false)
+				here.runtime.StopReadBack(ctx, to)
+				here.loseStatus(ctx, to)
+				here.reopen(ctx)
+				here.awaitPolicies(ctx)
+				here.loseStatus(ctx, to)
+			},
+		)
+
+		It("Should end with its link, and say nothing over the next one", func(
+			ctx SpecContext,
+		) {
+			keys, cfg := copied(ctx)
+			next := here.linkTo(ctx, other, "Lab again")
+			here.cut(cfg.Link)
+			here.readBack(ctx, cfg.Link, all)
+			says(ctx, cfg.Link, waits)
+			// The look that this starts leaves the worker open for a second more.
+			here.readBack(ctx, cfg.Link, all)
+			here.deleteLink(ctx, cfg.Link)
+			// This forgets the link that is gone.
+			Expect(here.runtime.CopyAgain(ctx, next)).To(Succeed())
+			here.apply(ctx, wholeCore(next))
+			here.store(ctx, keys, 4)
+			here.arrive(ctx, other, keys, 1, 2, 3, 4)
+			says(ctx, next, SatisfyAll(
+				HaveField("Message", "Every sample is copied"),
+				HaveField("Description", Not(ContainSubstring("back"))),
+			))
+		})
+
+		It("Should go on after a person copies everything again", func(
+			ctx SpecContext,
+		) {
+			keys, cfg := copied(ctx)
+			cfg.KeepDeleted = true
+			here.apply(ctx, cfg)
+			here.awaitPolicies(ctx)
+			here.lose(ctx, keys)
+			here.store(ctx, keys, 5, 6)
+			here.arrive(ctx, other, keys, 1, 2, 3, 5, 6)
+			here.cut(cfg.Link)
+			here.readBack(ctx, cfg.Link, all)
+			says(ctx, cfg.Link, waits)
+			remove(ctx, keys, 5)
+			Expect(here.runtime.CopyAgain(ctx, cfg.Link)).To(Succeed())
+			here.restore(cfg.Link)
+			here.regain(ctx, keys, 1, 2, 3, 6)
+			says(ctx, cfg.Link, isBack)
+		})
+
+		It("Should not bring back what a person deletes while the Core forgets the "+
+			"copies", func(ctx SpecContext) {
+			keys, cfg := copied(ctx)
+			cfg.KeepDeleted = true
+			here.apply(ctx, cfg)
+			here.awaitPolicies(ctx)
+			here.cut(cfg.Link)
+			here.readBack(ctx, cfg.Link, all)
+			says(ctx, cfg.Link, waits)
+			var once sync.Once
+			// CopyAgain waits for this listener after it stored the empty memory.
+			DeferCleanup(here.DB.Observe().OnChange(
+				func(context.Context, gorp.Commit) {
+					defer GinkgoRecover()
+					if len(MustSucceed(here.memoryOf(ctx, other)).Positions) == 0 {
+						once.Do(func() { remove(ctx, keys, 2) })
+					}
+				},
+			))
+			Expect(here.runtime.CopyAgain(ctx, cfg.Link)).To(Succeed())
+			Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(1), int64(3)))
+			Eventually(here.memoryOf).WithArguments(ctx, other).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("ReadBack.Deletes", Equal([]runtime.Span{{
+					Channels: keys, TimeRange: (2 * telem.SecondTS).SpanRange(1),
+				}})))
+			here.restore(cfg.Link)
+			says(ctx, cfg.Link, isBack)
+			Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(1), int64(3)))
+		})
+
+		It("Should still miss samples after a person copies everything again", func(
+			ctx SpecContext,
+		) {
+			to := missed(ctx, true)
+			Expect(here.runtime.CopyAgain(ctx, to)).To(Succeed())
+			free := here.channels(ctx, nil, "p_02")
+			here.store(ctx, free, 5)
+			here.arrive(ctx, other, free, 5)
+			says(ctx, to, misses)
+			Consistently(here.statusOf).WithArguments(ctx, to).
+				WithTimeout(time.Second).
+				Should(misses)
+		})
 	})
 
 	DescribeTable("Should refuse", func(

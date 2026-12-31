@@ -94,8 +94,7 @@ type Service struct {
 }
 
 // OpenService opens a replication service with the given configuration. If error is
-// nil,
-// the caller must close the service with Close.
+// nil, the caller must close the service with Close.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package remote calls the other Core of a link for a copy task.
+// Package remote calls the other Core of a link for the replication runtime.
 package remote
 
 import (

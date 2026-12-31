@@ -91,7 +91,7 @@ func openMoveBench(b *testing.B) moveBench {
 		Channel:     m.channels,
 		Group:       m.groups,
 		Retention:   rules,
-		DeletedWith: noRecords,
+		EntriesOf:   noEntries,
 		RecordOf:    recordOf,
 		DB:          m.db,
 		TextHolders: map[resource.Type]tree.TextHolder{},

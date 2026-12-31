@@ -45,7 +45,7 @@ func (w *worker) bringBack(
 		}
 		for ctx.Err() == nil {
 			askCtx, cancel := context.WithCancel(ctx)
-			if tr := to.progress.backAsked(cancel); tr != nil {
+			if tr := to.progress.backAsked(w.link, cancel); tr != nil {
 				brk.Reset()
 				w.readBack(askCtx, there, to, *tr, &brk)
 				w.look()

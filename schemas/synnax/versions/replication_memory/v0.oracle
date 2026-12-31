@@ -39,6 +39,27 @@ Span struct {
     @go marshal
 }
 
+ReadBack struct {
+    time_range telem.TimeRange {
+        @doc value "holds the samples to read back."
+    }
+    deletes    Span[]          {
+        @doc value """
+            holds what was deleted on this Core since a person asked, oldest first, also
+            of channels that no policy copies. It does not come back.
+        """
+    }
+    missing    string = "" {
+        @doc value """
+            says why samples are not back, once the read-back is over. Empty while it
+            goes on.
+        """
+    }
+
+    @doc value  "is samples that a person asked to read back from the other Core."
+    @go marshal
+}
+
 Memory struct {
     core      uuid                      {
         @doc value "is the cluster key of the other Core."
@@ -92,10 +113,10 @@ Memory struct {
     deletes   Span[]                    {
         @doc value "holds the deletes that the other Core has not made, oldest first."
     }
-    read_back telem.TimeRange?          {
+    read_back ReadBack?                 {
         @doc value """
-            holds the samples that a person asked to read back from the other Core.
-            Absent when they are back.
+            is the last read-back that a person asked for. Absent when every sample is
+            back.
         """
     }
 

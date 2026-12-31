@@ -19,6 +19,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -343,8 +344,8 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
-	Describe("RuleIDs", func() {
-		It("Should return the rules whose target is one of the given", func(
+	Describe("FolderEntries", func() {
+		It("Should list the rules of the folders, and those that leave one out", func(
 			ctx SpecContext,
 		) {
 			rules := []replication.Rule{
@@ -352,13 +353,41 @@ var _ = Describe("Writer", func() {
 				{Link: cloud, Target: new(group.ResourceID(rig)), Samples: every()},
 				{Link: plant, Target: new(group.ResourceID(inner)), Samples: every()},
 				{Link: plant, Samples: every()},
+				{
+					Link:    cloud,
+					Except:  []resource.ID{group.ResourceID(rig)},
+					Samples: every(),
+				},
 			}
 			Expect(writer.CreateMany(ctx, &rules)).To(Succeed())
-			Expect(svc.RuleIDs(ctx, tx, []resource.ID{group.ResourceID(rig)})).
+			entry := func(i int, e impact.Effect) impact.Entry {
+				return impact.Entry{
+					Record: replication.ResourceID(rules[i].Key), Effect: e,
+				}
+			}
+			Expect(svc.FolderEntries(ctx, tx, []resource.ID{group.ResourceID(rig)})).
 				To(ConsistOf(
-					replication.ResourceID(rules[0].Key),
-					replication.ResourceID(rules[1].Key),
+					entry(0, impact.EffectDelete),
+					entry(1, impact.EffectDelete),
+					entry(4, impact.EffectDetach),
 				))
+		})
+
+		It("Should list a rule once that goes and also leaves a folder out", func(
+			ctx SpecContext,
+		) {
+			r := replication.Rule{
+				Link:    plant,
+				Target:  new(group.ResourceID(rig)),
+				Except:  []resource.ID{group.ResourceID(inner)},
+				Samples: every(),
+			}
+			Expect(writer.Create(ctx, &r)).To(Succeed())
+			Expect(svc.FolderEntries(ctx, tx, []resource.ID{
+				group.ResourceID(rig), group.ResourceID(inner),
+			})).To(Equal([]impact.Entry{{
+				Record: replication.ResourceID(r.Key), Effect: impact.EffectDelete,
+			}}))
 		})
 	})
 

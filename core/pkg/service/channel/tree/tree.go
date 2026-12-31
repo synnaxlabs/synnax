@@ -41,15 +41,15 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Retention *retention.Service
-	// DeletedWith returns the records of the services above this one that a delete of
-	// one of folders deletes too, as seen by snap.
+	// EntriesOf returns an entry for each record of the services above this one that a
+	// delete of folders deletes or changes, as seen by snap.
 	//
 	// [REQUIRED]
-	DeletedWith func(
+	EntriesOf func(
 		ctx context.Context,
 		snap gorp.Snapshot,
 		folders []resource.ID,
-	) ([]resource.ID, error)
+	) ([]impact.Entry, error)
 	// RecordOf returns the record that the holder of a reference stands for, as
 	// impact.ServiceConfig.RecordOf does.
 	//
@@ -73,7 +73,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Group = override.Nil(c.Group, other.Group)
 	c.Retention = override.Nil(c.Retention, other.Retention)
-	c.DeletedWith = override.Nil(c.DeletedWith, other.DeletedWith)
+	c.EntriesOf = override.Nil(c.EntriesOf, other.EntriesOf)
 	c.RecordOf = override.Nil(c.RecordOf, other.RecordOf)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.TextHolders = override.Nil(c.TextHolders, other.TextHolders)
@@ -86,7 +86,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("group", c.Group)
 	v.NotNil("retention", c.Retention)
-	v.NotNil("deleted_with", c.DeletedWith)
+	v.NotNil("entries_of", c.EntriesOf)
 	v.NotNil("record_of", c.RecordOf)
 	v.NotNil("db", c.DB)
 	v.NotNil("text_holders", c.TextHolders)
@@ -129,8 +129,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 // PlanDelete returns the plan of the delete of the channel folders groups, as seen by
 // snap, and the token that ApplyDelete checks. Each tombstone in the folders is an
 // entry with the effect delete and its path, and offers no choice. The retention rule
-// of each folder, and each record of ServiceConfig.DeletedWith, is an entry with the
-// effect delete. A group that is not a channel folder fails with a validation error.
+// of each folder is an entry with the effect delete, and those of
+// ServiceConfig.EntriesOf follow. A group that is not a channel folder fails with a
+// validation error.
 func (s *Service) PlanDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -257,7 +258,7 @@ func (s *Service) planDelete(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	rules, err := s.deletedWith(ctx, snap, ids)
+	rules, err := s.ruleEntries(ctx, snap, ids)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -266,9 +267,9 @@ func (s *Service) planDelete(
 	return impact.Plan{Records: ids, Entries: entries}, nil
 }
 
-// deletedWith returns an entry with the effect delete for the retention rule of each
-// folder of folders, and for each record of another service that goes with one.
-func (s *Service) deletedWith(
+// ruleEntries returns an entry with the effect delete for the retention rule of each
+// folder of folders, and those of ServiceConfig.EntriesOf.
+func (s *Service) ruleEntries(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	folders []resource.ID,
@@ -280,16 +281,16 @@ func (s *Service) deletedWith(
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	records, err := s.cfg.DeletedWith(ctx, snap, folders)
+	entries, err := s.cfg.EntriesOf(ctx, snap, folders)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range rules {
-		records = append(records, retention.ResourceID(r.Key))
+		entries = append(entries, impact.Entry{
+			Record: retention.ResourceID(r.Key), Effect: impact.EffectDelete,
+		})
 	}
-	return lo.Map(records, func(id resource.ID, _ int) impact.Entry {
-		return impact.Entry{Record: id, Effect: impact.EffectDelete}
-	}), nil
+	return entries, nil
 }
 
 // channelFolders returns the folders groups and their IDs, as snap sees them. A group

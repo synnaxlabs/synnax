@@ -118,14 +118,14 @@ func (r *registry) readable(there uuid.UUID) error {
 	return nil
 }
 
-// forget deletes what this Core knows of the Core with cluster key there, also when it
-// cannot read that. Nothing may copy to that Core meanwhile.
+// forget deletes what this Core knows of its copies on the Core with cluster key there,
+// also when it cannot read that. Nothing may copy to that Core meanwhile.
 func (r *registry) forget(ctx context.Context, there uuid.UUID) error {
 	if err := r.ranges.Forget(ctx, there); err != nil {
 		return err
 	}
 	// The progress stays the same object, since a save can hold it.
-	if err := r.at(there).forget(ctx); err != nil {
+	if err := r.at(there).forgetCopies(ctx); err != nil {
 		return err
 	}
 	r.mu.Lock()
@@ -207,7 +207,9 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 			if p.coverage.Lose(c.Key, c.TimeRange, end, true) {
 				p.unsaved.Store(true)
 			}
-			p.sinceAsk.Add(c.Key, c.TimeRange, end)
+			if p.sinceAsk.Add(c.Key, c.TimeRange, end) {
+				p.unsaved.Store(true)
+			}
 		}
 	case framer.HistoryLost, framer.HistoryExpired:
 		end := r.cfg.Channel.End(c.Key)
@@ -226,9 +228,8 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 
 // onCommit makes the next save look whether the link of each progress is gone, once c
 // deleted a link. After a change of a rule or a destination, no delete crosses until
-// the
-// Runtime has read them. It runs in the commit, and a save waits in its own commit for
-// this one, so it takes no lock that anything holds over a transaction.
+// the Runtime has read them. It runs in the commit, and a save waits in its own commit
+// for this one, so it takes no lock that anything holds over a transaction.
 func (r *registry) onCommit(_ context.Context, c gorp.Commit) {
 	for ch := range r.cfg.Link.Changes(c) {
 		if ch.Kind == gorp.ChangeDelete {
@@ -278,16 +279,17 @@ type progress struct {
 	deletes  *engine.Deletes
 	// coverage puts what leaves this Core in deletes.
 	coverage *cover.Coverage
-	// sinceAsk holds the deletes here since a person asked for a read-back, also those
-	// that the other Core keeps. It makes none of them, and no save holds them.
+	// sinceAsk holds the deletes here of every channel since a person asked for the
+	// read-back that goes on. The other Core makes none of them because of it. The
+	// memory gets them at each save, as a delete cannot wait for mu.
 	sinceAsk *engine.Deletes
 	// unsaved is set while a change waits for the next save of the registry.
 	unsaved atomic.Bool
 	// mu is taken before a transaction or a snapshot of the DB, never inside one, nor
 	// in a call for a commit.
 	mu sync.Mutex
-	// memory holds the link, the start, the store, and the pairs of projects. The other
-	// fields hold the rest.
+	// memory holds the link, the start, the store, the pairs of projects, and the
+	// read-back without its deletes. The other fields hold the rest.
 	memory    Memory
 	positions map[channel.Key]telem.TimeStamp
 	// deleted holds the channels here whose copy a person deleted there.
@@ -302,9 +304,10 @@ type progress struct {
 	refusedUnits map[channel.Key]string
 	// engine is the engine that copies, and nil while the link does not work.
 	engine *engine.Engine
-	// onAsk ends the read-back that works when a person asks for another one.
+	// onAsk ends the read-back that works when a person asks for another one, or when
+	// its link goes.
 	onAsk func()
-	// back says how the last read-back goes.
+	// back says how the last read-back goes, unless the memory says what it misses.
 	back backState
 }
 
@@ -356,6 +359,14 @@ func (p *progress) load(m Memory) {
 			p.deletes.Add(key, d.TimeRange, telem.TimeStampMax)
 		}
 	}
+	if p.readsBackLocked() {
+		p.sinceAsk.TrackAll()
+		for _, d := range m.ReadBack.Deletes {
+			for _, key := range d.Channels {
+				p.sinceAsk.Add(key, d.TimeRange, telem.TimeStampMax)
+			}
+		}
+	}
 	// The first save ends the progress when its link is gone.
 	p.unsaved.Store(true)
 }
@@ -367,10 +378,11 @@ func (p *progress) trackLocked() {
 	p.fills.Track(keys)
 	p.deletes.Track(keys)
 	p.coverage.Track(keys)
-	if p.memory.ReadBack == nil {
-		keys = nil
-	}
-	p.sinceAsk.Track(keys)
+}
+
+// readsBackLocked reports whether a read-back goes on. p.mu must be held.
+func (p *progress) readsBackLocked() bool {
+	return p.memory.ReadBack != nil && p.memory.ReadBack.Missing == ""
 }
 
 // claim makes the link with key, whose copies are set up by d, that of the progress. It
@@ -458,40 +470,66 @@ func (p *progress) goBackLocked(ends map[channel.Key]telem.TimeStamp) {
 	}
 }
 
-// forgetLocked makes the progress hold nothing but its Core. p.mu must be held.
+// forgetLocked makes the progress hold nothing but its Core, and ends the read-back
+// that
+// works. p.mu must be held.
 func (p *progress) forgetLocked() {
-	p.memory = Memory{Core: p.memory.Core}
+	p.dropCopiesLocked(Memory{Core: p.memory.Core})
+	p.back = backState{}
+	p.sinceAsk.Track(nil)
+	p.onAsk()
+}
+
+// dropCopiesLocked makes left, which holds nothing of the copies, all that the memory
+// holds. p.mu must be held.
+func (p *progress) dropCopiesLocked(left Memory) {
+	p.memory = left
 	clear(p.positions)
 	clear(p.deleted)
 	clear(p.lost)
 	clear(p.left)
-	p.refusedUnits, p.back = nil, backState{}
+	p.refusedUnits = nil
 	p.coverage.Forget()
 	p.trackLocked()
 }
 
-// forget deletes the progress. Nothing may copy meanwhile.
-func (p *progress) forget(ctx context.Context) error {
+// forgetCopies deletes what the progress knows of the copies. A read-back stays, since
+// only a person ends it. Nothing may copy meanwhile.
+func (p *progress) forgetCopies(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	left := Memory{Core: p.memory.Core}
+	if p.memory.ReadBack != nil {
+		p.collectLocked()
+		left.Link, left.ReadBack = p.memory.Link, p.memory.ReadBack
+	}
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		// This also deletes a damaged record, since it does not read it.
-		return gorp.WrapWriter[uuid.UUID, *Memory](tx).Delete(ctx, p.memory.Core)
+		if err := gorp.WrapWriter[uuid.UUID, *Memory](tx).
+			Delete(ctx, left.Core); err != nil || left.ReadBack == nil {
+			return err
+		}
+		return p.memories.NewCreate().Entry(&left).Exec(ctx, tx)
 	}); err != nil {
 		return err
 	}
-	p.forgetLocked()
+	// A delete since the commit is in sinceAsk alone, so that must stay as it is.
+	p.dropCopiesLocked(left)
 	return nil
 }
 
-// askBack makes the samples in tr the ones to read back. A nil tr ends a read-back.
+// askBack makes the samples in tr the ones to read back. A nil tr ends a read-back, and
+// forgets what the last one missed.
 func (p *progress) askBack(tr *telem.TimeRange) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.memory.ReadBack, p.back = tr, backState{}
+	p.memory.ReadBack, p.back = nil, backState{}
 	// A person who asks again also wants what was deleted before.
 	p.sinceAsk.Track(nil)
-	p.trackLocked()
+	if tr != nil {
+		p.memory.ReadBack = &ReadBack{TimeRange: *tr}
+		p.sinceAsk.TrackAll()
+	}
 	p.onAsk()
 }
 
@@ -502,24 +540,25 @@ func (p *progress) linkKey() link.Key {
 	return p.memory.Link
 }
 
-// asksBack returns the link of the progress, and whether a person asked to read samples
-// back over it.
+// asksBack returns the link of the progress, and whether samples come back over it.
 func (p *progress) asksBack() (link.Key, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.memory.Link, p.memory.ReadBack != nil
+	return p.memory.Link, p.readsBackLocked()
 }
 
 // backState says how the last read-back goes. It is zero without one.
 func (p *progress) backState() backState {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.memory.ReadBack != nil && p.memory.ReadBack.Missing != "" {
+		return backState{text: p.memory.ReadBack.Missing, misses: true}
+	}
 	return p.back
 }
 
 // backDeletes returns the deletes here whose samples a read-back leaves out: those
-// since
-// a person asked for it, and those that the other Core still has to make.
+// since a person asked for it, and those that the other Core still has to make.
 func (p *progress) backDeletes(d replication.Destination) []*engine.Deletes {
 	if d.KeepDeleted {
 		return []*engine.Deletes{p.sinceAsk}
@@ -527,13 +566,20 @@ func (p *progress) backDeletes(d replication.Destination) []*engine.Deletes {
 	return []*engine.Deletes{p.sinceAsk, p.deletes}
 }
 
-// backAsked returns the time range of the samples to read back, or nil without one. The
-// next askBack calls onAsk.
-func (p *progress) backAsked(onAsk func()) *telem.TimeRange {
+// backAsked returns the time range of the samples to read back, or nil when no
+// read-back goes on, or when key is not the link of the progress any more. The next
+// askBack over the link calls onAsk.
+func (p *progress) backAsked(key link.Key, onAsk func()) *telem.TimeRange {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.memory.Link != key {
+		return nil
+	}
 	p.onAsk = onAsk
-	return p.memory.ReadBack
+	if !p.readsBackLocked() {
+		return nil
+	}
+	return new(p.memory.ReadBack.TimeRange)
 }
 
 // sayBack makes back say how the read-back of ctx goes, unless a person asked for
@@ -552,11 +598,16 @@ func (p *progress) sayBack(ctx context.Context, back backState) {
 func (p *progress) endBack(ctx context.Context, back backState) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if ctx.Err() == nil {
-		p.memory.ReadBack, p.back = nil, back
-		p.trackLocked()
-		p.unsaved.Store(true)
+	if ctx.Err() != nil {
+		return
 	}
+	if back.misses {
+		p.memory.ReadBack.Missing, p.back = back.text, backState{}
+	} else {
+		p.memory.ReadBack, p.back = nil, back
+	}
+	p.sinceAsk.Track(nil)
+	p.unsaved.Store(true)
 }
 
 // know drops the channels that this Core no longer has, and what the other Core, which
@@ -761,15 +812,20 @@ func (p *progress) collectLocked() {
 	p.locateLocked()
 	p.memory.Positions = toPositions(p.positions)
 	p.memory.Fills = toSpans(p.fills.All())
-	p.memory.Deletes = lo.FilterMap(
-		deletes,
-		func(d engine.Delete, _ int) (Span, bool) {
-			// The positions hold all that a kept one changes.
-			return Span{Channels: d.Channels, TimeRange: d.TimeRange}, !d.Kept
-		},
-	)
+	p.memory.Deletes = toDeletes(deletes)
+	if p.memory.ReadBack != nil {
+		p.memory.ReadBack.Deletes = toDeletes(p.sinceAsk.All())
+	}
 	p.memory.Deleted = slices.Sorted(maps.Keys(p.deleted))
 	p.memory.Lost = slices.Sorted(maps.Keys(p.lost))
+}
+
+// toDeletes returns the deletes as the memory holds them, without the kept ones: the
+// positions hold all that those change.
+func toDeletes(deletes []engine.Delete) []Span {
+	return lo.FilterMap(deletes, func(d engine.Delete, _ int) (Span, bool) {
+		return Span{Channels: d.Channels, TimeRange: d.TimeRange}, !d.Kept
+	})
 }
 
 // save saves the progress, or deletes it when its link is gone.
@@ -842,7 +898,7 @@ func (p *progress) details() Details {
 	d := Details{
 		Channels:  uint32(len(crossed)),
 		Owing:     uint32(len(owing)),
-		ReadsBack: p.memory.ReadBack != nil,
+		ReadsBack: p.readsBackLocked(),
 	}
 	// A channel at the start has nothing sent.
 	if newest := lo.Max(lo.Values(crossed)); newest > p.memory.Start {

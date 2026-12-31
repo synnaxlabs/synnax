@@ -98,13 +98,14 @@ func serve(
 	router := MustSucceed(http.NewRouter(http.RouterConfig{Errors: c.Errors}))
 	thttp.Bind(routes, router)
 	StartRun(router.Run)
-	server := httptest.NewUnstartedServer(router)
+	c.gate = &gate{Handler: router}
+	server := httptest.NewUnstartedServer(c.gate)
 	l.Listener, server.Listener = server.Listener, l
 	server.Start()
 	DeferCleanup(server.Close)
 	c.address = MustSucceed(net.Parse(strings.TrimPrefix(server.URL, "http://")))
 	// The calls of a Core that dialed this one come over the connection of its link.
-	serveLinked(c.Link.Listener(), router)
+	serveLinked(c.Link.Listener(), c.gate)
 	return c
 }
 

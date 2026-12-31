@@ -183,8 +183,8 @@ export class Client {
   }
 
   /**
-   * Ends what {@link readBack} started. The samples that came back stay. Does nothing
-   * when no samples come back.
+   * Ends what {@link readBack} started, and makes the status forget which samples it
+   * missed. The samples that came back stay. Does nothing without a read-back.
    * @throws {AccessDeniedError} if the caller may not update what holds for the link.
    */
   async stopReadBack(link: link.Key): Promise<void> {

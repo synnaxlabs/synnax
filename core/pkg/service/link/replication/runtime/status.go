@@ -193,6 +193,8 @@ func (r *reporter) show(
 	}
 	p := problem{message: "Every sample is copied"}
 	switch {
+	case !to.hasRules:
+		p.message = "Reading samples back"
 	case len(to.here) == 0:
 		p = problem{
 			"No channels to copy yet",

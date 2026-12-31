@@ -56,6 +56,8 @@ type Core struct {
 	ClusterKey uuid.UUID
 	// address is where a Core of Serve answers.
 	address net.Address
+	// gate serves the API of a Core of Serve.
+	gate *gate
 }
 
 // Open opens a Core that runs until the end of the spec or of the suite.

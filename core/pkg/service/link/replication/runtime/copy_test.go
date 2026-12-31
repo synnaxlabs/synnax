@@ -1274,6 +1274,22 @@ var _ = Describe("Copy", func() {
 			Expect(here.memories(ctx)).To(BeZero())
 		})
 
+		It("Should let the other links go on while the other Core does not answer",
+			func(ctx SpecContext) {
+				far := testutil.Serve(ctx, "Far")
+				slow := here.linkTo(ctx, far, "Far")
+				asked, release := far.HoldAnswers("/api/v1/connectivity/check")
+				ended := make(chan error, 1)
+				go func() { ended <- here.runtime.CopyAgain(ctx, slow) }()
+				Eventually(asked).WithTimeout(10 * time.Second).Should(BeClosed())
+				here.awaitPolicies(ctx)
+				Expect(ended).ToNot(Receive())
+				release()
+				Eventually(ended).WithTimeout(30 * time.Second).
+					Should(Receive(Succeed()))
+			},
+		)
+
 		It("Should fail while it cannot tell which Core it is", func(ctx SpecContext) {
 			Expect(here.runtime.CopyAgain(ctx, here.LinkDown(ctx, "Core C"))).
 				To(MatchError(link.ErrDown))

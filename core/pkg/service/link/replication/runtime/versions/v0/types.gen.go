@@ -39,6 +39,18 @@ type Span struct {
 	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
 }
 
+// ReadBack is samples that a person asked to read back from the other Core.
+type ReadBack struct {
+	// TimeRange holds the samples to read back.
+	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
+	// Deletes holds what was deleted on this Core since a person asked, oldest first,
+	// also of channels that no policy copies. It does not come back.
+	Deletes []Span `json:"deletes" msgpack:"deletes"`
+	// Missing says why samples are not back, once the read-back is over. Empty while it
+	// goes on.
+	Missing string `json:"missing" msgpack:"missing"`
+}
+
 // Memory is what this Core knows of its copies on one other Core. Only the Core writes
 // it, and it goes with the link, not with the last policy. Without it, this Core asks
 // the other one what it holds and sends the rest, also what a person deleted there.
@@ -70,9 +82,9 @@ type Memory struct {
 	Lost []channel.Key `json:"lost" msgpack:"lost"`
 	// Deletes holds the deletes that the other Core has not made, oldest first.
 	Deletes []Span `json:"deletes" msgpack:"deletes"`
-	// ReadBack holds the samples that a person asked to read back from the other Core.
-	// Absent when they are back.
-	ReadBack *telem.TimeRange `json:"read_back,omitzero" msgpack:"read_back,omitempty"`
+	// ReadBack is the last read-back that a person asked for. Absent when every sample
+	// is back.
+	ReadBack *ReadBack `json:"read_back,omitzero" msgpack:"read_back,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
