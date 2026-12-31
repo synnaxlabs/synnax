@@ -401,18 +401,19 @@ describe("auth guard", () => {
     });
   });
 
-  describe("a login the person cancelled", () => {
+  describe("a return from the provider with no code", () => {
     const UNFINISHED = /^You cancelled the login, or the provider refused it\./;
 
     const renderReturn = async (
       status: connection.Status,
       core = LOCAL,
       invite: Session.Link.Invite | null = null,
+      { purpose = "login", error = "access_denied" } = {},
     ) => {
       sessionStorage.setItem(
         "synnax-oidc-login",
         JSON.stringify({
-          purpose: "login",
+          purpose,
           core: CORE_KEY,
           provider: "company-sso",
           verifier: "verifier",
@@ -420,7 +421,7 @@ describe("auth guard", () => {
           redirectUri: "https://core.example.com/",
         }),
       );
-      window.history.replaceState(null, "", "/?error=access_denied&state=state");
+      window.history.replaceState(null, "", `/?error=${error}&state=state`);
       onTestFinished(() => {
         sessionStorage.clear();
         window.history.replaceState(null, "", "/");
@@ -476,6 +477,25 @@ describe("auth guard", () => {
             variant: "info",
             message: "Login not finished",
             description: expect.stringMatching(UNFINISHED),
+          }),
+        ]),
+      );
+    });
+
+    it.each([
+      ["login", "Failed to log in"],
+      ["invite", "Failed to redeem invite code"],
+    ])("should say over an open session that the %s failed", async (purpose, message) => {
+      const { statuses } = await renderReturn(CONNECTED, TYPED, null, {
+        purpose,
+        error: "server_error",
+      });
+      await waitFor(() =>
+        expect(statuses()).toEqual([
+          expect.objectContaining({
+            variant: "error",
+            message,
+            description: expect.stringContaining("server_error"),
           }),
         ]),
       );

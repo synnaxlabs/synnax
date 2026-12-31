@@ -17,6 +17,8 @@ import { Core } from "@/platform/core";
 export interface Notice {
   variant: "error" | "warning";
   message: string;
+  /** What the attempt was for. A login when absent. */
+  purpose?: Core.Purpose;
 }
 
 type Value = [notice: Notice | null, setNotice: state.PureSetter<Notice | null>];
