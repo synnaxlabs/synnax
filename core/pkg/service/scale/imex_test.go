@@ -198,7 +198,7 @@ var _ = Describe("ImEx", func() {
 			`{"version":0,"type":"scale","name":"PT-104"}`, `no "curve" field`),
 		Entry("of a newer version",
 			`{"version":99,"type":"scale","name":"PT-104","curve":{"type":"linear"}}`,
-			"scale version 99"),
+			"and the file has version 99"),
 		Entry("with a date that is not a day",
 			`{"version":0,"type":"scale","name":"PT-104","due":"2026-02-30",
 				"curve":{"type":"linear","slope":1}}`,
