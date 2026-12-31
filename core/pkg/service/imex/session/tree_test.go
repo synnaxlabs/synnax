@@ -736,7 +736,13 @@ var _ = Describe("Tree files", func() {
 				arc.SetFolderPayload{Folder: valves.Key},
 			))
 		})
-		f := fileIn(nil, treeText(ctx, arc.ResourceID(a.Base().Key), nil))
+		f := fileIn(nil, treeText(
+			ctx, arc.ResourceID(a.Base().Key), func(b map[string]any) {
+				source := b["source"].(map[string]any)
+				delete(source["text"].(map[string]any), "raw")
+			},
+		))
+		f.Beside = new("x := 1")
 		f.Options.Parent = resource.ID{}
 		Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
 	})
