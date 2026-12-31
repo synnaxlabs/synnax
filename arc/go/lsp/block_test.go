@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/lsp"
+	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -53,14 +54,9 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 				ID:   3,
 			},
 		}
-		server = MustSucceed(
-			lsp.New(
-				lsp.Config{
-					NewRoot: func() *symbol.Symbol { return NewRoot(nil, channels...) },
-				},
-			),
-		)
-		server.SetClient(&MockClient{})
+		server, _ = SetupTestServer(lsp.Config{
+			NewRoot: func() *symbol.Symbol { return NewRoot(nil, channels...) },
+		})
 	})
 
 	Describe("Hover", func() {
@@ -82,7 +78,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 
 		It("Should handle multi-line block expression", func(ctx SpecContext) {
 			uri := generateBlockURI("hover-test-2")
-			content := "let temp_f = temp_c * 1.8 + 32\nreturn temp_f"
+			content := "temp_f := temp_c * 1.8 + 32\nreturn temp_f"
 			OpenDocument(server, ctx, uri, content, "arc")
 
 			// Hover over "temp_c" on line 0, position 13
@@ -140,7 +136,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 
 		It("Should complete in multi-line block", func(ctx SpecContext) {
 			docURI := generateBlockURI("completion-test-3")
-			content := "let x = sensor\nreturn pres"
+			content := "x := sensor\nreturn pres"
 
 			OpenDocument(server, ctx, docURI, content, "arc")
 
@@ -166,22 +162,15 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 			"Should complete local variables and globals together",
 			func(ctx SpecContext) {
 				uri := generateBlockURI("completion-test-4")
-				content := "let sensor_value = sensor * 2\nreturn sens"
+				content := "sensor_value := sensor * 2\nreturn sens"
 				OpenDocument(server, ctx, uri, content, "arc")
 
 				// Request completion at "sens|" on line 1
 				completions := Completion(server, ctx, uri, 1, 11)
 				Expect(completions).ToNot(BeNil())
 
-				foundSensor := false
-				for _, item := range completions.Items {
-					if item.Label == "sensor" {
-						foundSensor = true
-					}
-				}
-				Expect(
-					foundSensor,
-				).To(BeTrue(), "Expected to find 'sensor' from GlobalResolver")
+				Expect(HasCompletion(completions.Items, "sensor")).To(BeTrue())
+				Expect(HasCompletion(completions.Items, "sensor_value")).To(BeTrue())
 			},
 		)
 	})
@@ -200,11 +189,60 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 					"arc",
 				)
 				diags := client.Diagnostics()
-				Expect(diags).ToNot(BeEmpty())
+				Expect(diags).To(HaveLen(1))
 				Expect(diags[0].Range.Start).To(Equal(
 					protocol.Position{Line: 0, Character: 7},
 				))
 			},
+		)
+
+		It(
+			"Should publish no diagnostic for a comment on the last line",
+			func(ctx SpecContext) {
+				client := &MockClient{}
+				server.SetClient(client)
+				OpenDocument(
+					server,
+					ctx,
+					generateBlockURI("diagnostic-comment"),
+					"x := sensor * 2.0\nreturn x // doubled",
+					"arc",
+				)
+				Expect(client.Diagnostics()).To(BeEmpty())
+			},
+		)
+
+		DescribeTable(
+			"Should place a parse error at the end of an unfinished last line",
+			func(ctx SpecContext, content string, end protocol.Position) {
+				client := &MockClient{}
+				server.SetClient(client)
+				OpenDocument(
+					server,
+					ctx,
+					generateBlockURI("diagnostic-unfinished"),
+					content,
+					"arc",
+				)
+				diags := client.Diagnostics()
+				Expect(diags).To(HaveLen(1))
+				Expect(diags[0].Range.Start).To(Equal(end))
+			},
+			Entry(
+				"on one line",
+				"return sensor *",
+				protocol.Position{Line: 0, Character: 15},
+			),
+			Entry(
+				"on the second line",
+				"x := sensor * 2.0\nreturn x *",
+				protocol.Position{Line: 1, Character: 10},
+			),
+			Entry(
+				"that ends in a newline",
+				"return sensor *\n",
+				protocol.Position{Line: 1, Character: 0},
+			),
 		)
 
 		It(
@@ -220,7 +258,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 					"arc",
 				)
 				diags := client.Diagnostics()
-				Expect(diags).ToNot(BeEmpty())
+				Expect(diags).To(HaveLen(1))
 				Expect(diags[0].Range.Start).To(Equal(
 					protocol.Position{Line: 0, Character: 5},
 				))
@@ -252,22 +290,6 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 		)
 	})
 
-	Describe("Definition", func() {
-		It(
-			"Should return nil for GlobalResolver symbols (no AST)",
-			func(ctx SpecContext) {
-				docURI := generateBlockURI("definition-test-1")
-				content := "return sensor * 2"
-				OpenDocument(server, ctx, docURI, content, "arc")
-
-				// Go to definition on "sensor"
-				locations := Definition(server, ctx, docURI, 0, 7)
-				// GlobalResolver symbols have no AST, so should return nil
-				Expect(locations).To(BeNil())
-			},
-		)
-	})
-
 	Describe("DidChange", func() {
 		It("Should update completions after content change", func(ctx SpecContext) {
 			uri := generateBlockURI("didchange-test-1")
@@ -289,29 +311,20 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 	})
 
 	Describe("Rename", func() {
-		It("Should rename local variable in block expression", func(ctx SpecContext) {
-			docURI := generateBlockURI("rename-test-1")
-			content := "x := 10\nreturn x * 2 + x"
-			OpenDocument(server, ctx, docURI, content, "arc")
-
-			edit := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
-				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
-				Position:     protocol.Position{Line: 0, Character: 0},
-				NewName:      "value",
-			}))
-			Expect(edit).ToNot(BeNil())
-			Expect(edit.Changes).To(HaveKey(docURI))
-			Expect(edit.Changes[docURI]).To(HaveLen(3))
-			for _, textEdit := range edit.Changes[docURI] {
-				Expect(textEdit.NewText).To(Equal("value"))
+		// valueEdit renames the symbol on line from start to end to value.
+		valueEdit := func(line, start, end uint32) protocol.TextEdit {
+			return protocol.TextEdit{
+				Range: protocol.Range{
+					Start: protocol.Position{Line: line, Character: start},
+					End:   protocol.Position{Line: line, Character: end},
+				},
+				NewText: "value",
 			}
-		})
+		}
 
-		It(
-			"Should replace occurrences on the first line of a block",
-			func(ctx SpecContext) {
-				docURI := generateBlockURI("rename-test-first-line")
-				content := "x := 10\ny := x + 1\nreturn y"
+		DescribeTable("Should rename a local variable in a block expression",
+			func(ctx SpecContext, id, content string, edits ...protocol.TextEdit) {
+				docURI := generateBlockURI(id)
 				OpenDocument(server, ctx, docURI, content, "arc")
 				edit := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
@@ -319,23 +332,17 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 					NewName:      "value",
 				}))
 				Expect(edit).ToNot(BeNil())
-				Expect(edit.Changes[docURI]).To(ConsistOf(
-					protocol.TextEdit{
-						Range: protocol.Range{
-							Start: protocol.Position{Line: 0, Character: 0},
-							End:   protocol.Position{Line: 0, Character: 1},
-						},
-						NewText: "value",
-					},
-					protocol.TextEdit{
-						Range: protocol.Range{
-							Start: protocol.Position{Line: 1, Character: 5},
-							End:   protocol.Position{Line: 1, Character: 6},
-						},
-						NewText: "value",
-					},
-				))
+				Expect(edit.Changes[docURI]).To(ConsistOf(edits))
 			},
+			Entry("on each line", "rename-test-1", "x := 10\nreturn x * 2 + x",
+				valueEdit(0, 0, 1), valueEdit(1, 7, 8), valueEdit(1, 15, 16)),
+			Entry(
+				"on the first line",
+				"rename-test-first-line",
+				"x := 10\ny := x + 1\nreturn y",
+				valueEdit(0, 0, 1),
+				valueEdit(1, 5, 6),
+			),
 		)
 
 		It(
@@ -376,7 +383,6 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 				OpenDocument(server, ctx, uri, content, "arc")
 
 				locations := Definition(server, ctx, uri, 1, 7)
-				Expect(locations).ToNot(BeNil())
 				Expect(locations).To(HaveLen(1))
 				Expect(locations[0].Range.Start.Line).To(Equal(uint32(0)))
 				Expect(locations[0].Range.Start.Character).To(Equal(uint32(0)))
@@ -395,8 +401,13 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
 				}),
 			)
-			Expect(tokens).ToNot(BeNil())
-			Expect(len(tokens.Data)).To(BeNumerically(">=", 5*5))
+			Expect(decodeSemanticTokens(tokens.Data)).To(Equal([]decodedToken{
+				{Line: 0, StartChar: 0, Length: 1, TokenType: tokenTypeVariable},
+				{Line: 0, StartChar: 2, Length: 2, TokenType: tokenTypeOperator},
+				{Line: 0, StartChar: 5, Length: 6, TokenType: tokenTypeChannel},
+				{Line: 0, StartChar: 12, Length: 1, TokenType: tokenTypeOperator},
+				{Line: 0, StartChar: 14, Length: 1, TokenType: tokenTypeNumber},
+			}))
 		})
 
 		It("Should classify loop variables in for-range blocks", func(ctx SpecContext) {
@@ -409,8 +420,20 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
 				}),
 			)
-			Expect(tokens).ToNot(BeNil())
-			Expect(len(tokens.Data)).To(BeNumerically(">=", 5))
+			Expect(decodeSemanticTokens(tokens.Data)).To(ContainElements(
+				decodedToken{
+					Line:      0,
+					StartChar: 4,
+					Length:    1,
+					TokenType: tokenTypeVariable,
+				},
+				decodedToken{
+					Line:      1,
+					StartChar: 5,
+					Length:    1,
+					TokenType: tokenTypeVariable,
+				},
+			))
 		})
 	})
 
@@ -419,7 +442,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 			"Should provide completion for GlobalResolver symbols with prefix in multi-statement block",
 			func(ctx SpecContext) {
 				uri := generateBlockURI("completion-test-5")
-				content := "let x = sensor\nlet y = x * 2\nreturn y + sen"
+				content := "x := sensor\ny := x * 2\nreturn y + sen"
 				OpenDocument(server, ctx, uri, content, "arc")
 
 				completions := Completion(server, ctx, uri, 2, 14)

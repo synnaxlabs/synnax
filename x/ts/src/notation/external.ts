@@ -8,4 +8,9 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/notation/notation";
-export { type Notation, NOTATIONS, notationZ } from "@/notation/types.gen";
+export {
+  type Notation,
+  NOTATIONS,
+  type NotationZ,
+  notationZ,
+} from "@/notation/types.gen";

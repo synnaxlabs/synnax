@@ -18,9 +18,10 @@
 package pb
 
 import (
-	pb3 "github.com/synnaxlabs/synnax/pkg/service/status/pb"
+	pb3 "github.com/synnaxlabs/synnax/pkg/service/http/auth/pb"
+	pb4 "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	pb1 "github.com/synnaxlabs/synnax/pkg/service/tls/pb"
-	pb4 "github.com/synnaxlabs/x/filter/pb"
+	pb5 "github.com/synnaxlabs/x/filter/pb"
 	pb "github.com/synnaxlabs/x/http/pb"
 	pb2 "github.com/synnaxlabs/x/net/pb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
@@ -175,280 +176,6 @@ func (x *HealthCheck) GetResponse() *Response {
 	return nil
 }
 
-// Request identifies the request that a write task sends.
-type Request struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// method is the method of the request.
-	Method pb.Method `protobuf:"varint,1,opt,name=method,proto3,enum=x.http.pb.Method" json:"method,omitempty"`
-	// path is the path appended to the base URL. Empty requests the base URL.
-	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	// query are the query parameters of the request, in sorted order.
-	Query         []*pb.QueryParam `protobuf:"bytes,3,rep,name=query,proto3" json:"query,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Request) Reset() {
-	*x = Request{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Request) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Request) ProtoMessage() {}
-
-func (x *Request) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Request.ProtoReflect.Descriptor instead.
-func (*Request) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *Request) GetMethod() pb.Method {
-	if x != nil {
-		return x.Method
-	}
-	return pb.Method(0)
-}
-
-func (x *Request) GetPath() string {
-	if x != nil {
-		return x.Path
-	}
-	return ""
-}
-
-func (x *Request) GetQuery() []*pb.QueryParam {
-	if x != nil {
-		return x.Query
-	}
-	return nil
-}
-
-// ReadRequest identifies the request that a read task polls.
-type ReadRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// method is the method of the request.
-	Method pb.Method `protobuf:"varint,1,opt,name=method,proto3,enum=x.http.pb.Method" json:"method,omitempty"`
-	// path is the path appended to the base URL. Empty requests the base URL.
-	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	// query are the query parameters of the request, in sorted order.
-	Query         []*pb.QueryParam `protobuf:"bytes,3,rep,name=query,proto3" json:"query,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ReadRequest) Reset() {
-	*x = ReadRequest{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ReadRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ReadRequest) ProtoMessage() {}
-
-func (x *ReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ReadRequest.ProtoReflect.Descriptor instead.
-func (*ReadRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *ReadRequest) GetMethod() pb.Method {
-	if x != nil {
-		return x.Method
-	}
-	return pb.Method(0)
-}
-
-func (x *ReadRequest) GetPath() string {
-	if x != nil {
-		return x.Path
-	}
-	return ""
-}
-
-func (x *ReadRequest) GetQuery() []*pb.QueryParam {
-	if x != nil {
-		return x.Query
-	}
-	return nil
-}
-
-// Read binds a value in the responses of a request to a channel.
-type Read struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// key uniquely identifies the binding within the server.
-	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// request is the request whose responses hold the value.
-	Request *ReadRequest `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
-	// pointer is the JSON Pointer to the value in the response body.
-	Pointer string `protobuf:"bytes,3,opt,name=pointer,proto3" json:"pointer,omitempty"`
-	// index is the index channel of the channel.
-	Index uint32 `protobuf:"varint,4,opt,name=index,proto3" json:"index,omitempty"`
-	// channel is the channel that holds the samples of the value.
-	Channel       uint32 `protobuf:"varint,5,opt,name=channel,proto3" json:"channel,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Read) Reset() {
-	*x = Read{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Read) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Read) ProtoMessage() {}
-
-func (x *Read) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[4]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Read.ProtoReflect.Descriptor instead.
-func (*Read) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{4}
-}
-
-func (x *Read) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *Read) GetRequest() *ReadRequest {
-	if x != nil {
-		return x.Request
-	}
-	return nil
-}
-
-func (x *Read) GetPointer() string {
-	if x != nil {
-		return x.Pointer
-	}
-	return ""
-}
-
-func (x *Read) GetIndex() uint32 {
-	if x != nil {
-		return x.Index
-	}
-	return 0
-}
-
-func (x *Read) GetChannel() uint32 {
-	if x != nil {
-		return x.Channel
-	}
-	return 0
-}
-
-// Write binds a request to the channel whose commands send it.
-type Write struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// key uniquely identifies the binding within the server.
-	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// request is the request that commands send.
-	Request *Request `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
-	// channel is the channel whose commands send the request.
-	Channel       uint32 `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Write) Reset() {
-	*x = Write{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Write) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Write) ProtoMessage() {}
-
-func (x *Write) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[5]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Write.ProtoReflect.Descriptor instead.
-func (*Write) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *Write) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *Write) GetRequest() *Request {
-	if x != nil {
-		return x.Request
-	}
-	return nil
-}
-
-func (x *Write) GetChannel() uint32 {
-	if x != nil {
-		return x.Channel
-	}
-	return 0
-}
-
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -456,7 +183,7 @@ type StatusDetails struct {
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// server is the key of the server.
 	Server string `protobuf:"bytes,2,opt,name=server,proto3" json:"server,omitempty"`
-	// connected is true when the server passed the last health check.
+	// connected is true when the server answered the last health check.
 	Connected     bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -464,7 +191,7 @@ type StatusDetails struct {
 
 func (x *StatusDetails) Reset() {
 	*x = StatusDetails{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[6]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -476,7 +203,7 @@ func (x *StatusDetails) String() string {
 func (*StatusDetails) ProtoMessage() {}
 
 func (x *StatusDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[6]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -489,7 +216,7 @@ func (x *StatusDetails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusDetails.ProtoReflect.Descriptor instead.
 func (*StatusDetails) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{6}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *StatusDetails) GetRack() uint32 {
@@ -534,22 +261,20 @@ type Server struct {
 	// max_concurrent_requests is the largest number of requests in flight to the server.
 	MaxConcurrentRequests uint32 `protobuf:"varint,8,opt,name=max_concurrent_requests,json=maxConcurrentRequests,proto3" json:"max_concurrent_requests,omitempty"`
 	// auth holds the credentials that the Driver sends with each request.
-	Auth *Auth `protobuf:"bytes,9,opt,name=auth,proto3" json:"auth,omitempty"`
+	Auth *pb3.Auth `protobuf:"bytes,9,opt,name=auth,proto3" json:"auth,omitempty"`
 	// health_check is the request that the Driver checks the server with.
 	HealthCheck *HealthCheck `protobuf:"bytes,10,opt,name=health_check,json=healthCheck,proto3" json:"health_check,omitempty"`
-	// reads bind the values that read tasks poll to channels.
-	Reads []*Read `protobuf:"bytes,11,rep,name=reads,proto3" json:"reads,omitempty"`
-	// writes bind the requests that write tasks send to channels.
-	Writes []*Write `protobuf:"bytes,12,rep,name=writes,proto3" json:"writes,omitempty"`
 	// status is the current connection status of the server.
-	Status        *pb3.Status `protobuf:"bytes,13,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb4.Status `protobuf:"bytes,11,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// group is the group the server sits in, if any.
+	Group         *string `protobuf:"bytes,12,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Server) Reset() {
 	*x = Server{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[7]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -561,7 +286,7 @@ func (x *Server) String() string {
 func (*Server) ProtoMessage() {}
 
 func (x *Server) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[7]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -574,7 +299,7 @@ func (x *Server) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Server.ProtoReflect.Descriptor instead.
 func (*Server) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{7}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Server) GetKey() string {
@@ -633,7 +358,7 @@ func (x *Server) GetMaxConcurrentRequests() uint32 {
 	return 0
 }
 
-func (x *Server) GetAuth() *Auth {
+func (x *Server) GetAuth() *pb3.Auth {
 	if x != nil {
 		return x.Auth
 	}
@@ -647,25 +372,18 @@ func (x *Server) GetHealthCheck() *HealthCheck {
 	return nil
 }
 
-func (x *Server) GetReads() []*Read {
-	if x != nil {
-		return x.Reads
-	}
-	return nil
-}
-
-func (x *Server) GetWrites() []*Write {
-	if x != nil {
-		return x.Writes
-	}
-	return nil
-}
-
-func (x *Server) GetStatus() *pb3.Status {
+func (x *Server) GetStatus() *pb4.Status {
 	if x != nil {
 		return x.Status
 	}
 	return nil
+}
+
+func (x *Server) GetGroup() string {
+	if x != nil && x.Group != nil {
+		return *x.Group
+	}
+	return ""
 }
 
 type WhereList struct {
@@ -677,7 +395,7 @@ type WhereList struct {
 
 func (x *WhereList) Reset() {
 	*x = WhereList{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[8]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -689,7 +407,7 @@ func (x *WhereList) String() string {
 func (*WhereList) ProtoMessage() {}
 
 func (x *WhereList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[8]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -702,7 +420,7 @@ func (x *WhereList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WhereList.ProtoReflect.Descriptor instead.
 func (*WhereList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{8}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *WhereList) GetValues() []*Where {
@@ -721,7 +439,7 @@ type UuidList struct {
 
 func (x *UuidList) Reset() {
 	*x = UuidList{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[9]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -733,7 +451,7 @@ func (x *UuidList) String() string {
 func (*UuidList) ProtoMessage() {}
 
 func (x *UuidList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[9]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -746,7 +464,7 @@ func (x *UuidList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UuidList.ProtoReflect.Descriptor instead.
 func (*UuidList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{9}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *UuidList) GetValues() []string {
@@ -770,7 +488,7 @@ type UuidSet struct {
 
 func (x *UuidSet) Reset() {
 	*x = UuidSet{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[10]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -782,7 +500,7 @@ func (x *UuidSet) String() string {
 func (*UuidSet) ProtoMessage() {}
 
 func (x *UuidSet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[10]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -795,7 +513,7 @@ func (x *UuidSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UuidSet.ProtoReflect.Descriptor instead.
 func (*UuidSet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{10}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *UuidSet) GetEq() string {
@@ -821,7 +539,7 @@ type RackKeyList struct {
 
 func (x *RackKeyList) Reset() {
 	*x = RackKeyList{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[11]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -833,7 +551,7 @@ func (x *RackKeyList) String() string {
 func (*RackKeyList) ProtoMessage() {}
 
 func (x *RackKeyList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[11]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -846,7 +564,7 @@ func (x *RackKeyList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RackKeyList.ProtoReflect.Descriptor instead.
 func (*RackKeyList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{11}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RackKeyList) GetValues() []uint32 {
@@ -870,7 +588,7 @@ type RackKeySet struct {
 
 func (x *RackKeySet) Reset() {
 	*x = RackKeySet{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[12]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -882,7 +600,7 @@ func (x *RackKeySet) String() string {
 func (*RackKeySet) ProtoMessage() {}
 
 func (x *RackKeySet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[12]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -895,7 +613,7 @@ func (x *RackKeySet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RackKeySet.ProtoReflect.Descriptor instead.
 func (*RackKeySet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{12}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RackKeySet) GetEq() uint32 {
@@ -912,6 +630,50 @@ func (x *RackKeySet) GetIn() *RackKeyList {
 	return nil
 }
 
+type GroupKeyList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GroupKeyList) Reset() {
+	*x = GroupKeyList{}
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GroupKeyList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GroupKeyList) ProtoMessage() {}
+
+func (x *GroupKeyList) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GroupKeyList.ProtoReflect.Descriptor instead.
+func (*GroupKeyList) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GroupKeyList) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 // Where is a filter that selects HTTP servers.
 type Where struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -924,16 +686,20 @@ type Where struct {
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
 	// name selects by name.
-	Name *pb4.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb5.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// rack selects by rack.
-	Rack          *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	// groups matches the servers in any of the given groups.
+	Groups *GroupKeyList `protobuf:"bytes,7,opt,name=groups,proto3" json:"groups,omitempty"`
+	// grouped matches the servers in a group, or in no group when false.
+	Grouped       *bool `protobuf:"varint,8,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Where) Reset() {
 	*x = Where{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[13]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -945,7 +711,7 @@ func (x *Where) String() string {
 func (*Where) ProtoMessage() {}
 
 func (x *Where) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[13]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -958,7 +724,7 @@ func (x *Where) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Where.ProtoReflect.Descriptor instead.
 func (*Where) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{13}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Where) GetAnd() *WhereList {
@@ -989,7 +755,7 @@ func (x *Where) GetKey() *UuidSet {
 	return nil
 }
 
-func (x *Where) GetName() *pb4.String {
+func (x *Where) GetName() *pb5.String {
 	if x != nil {
 		return x.Name
 	}
@@ -1003,247 +769,18 @@ func (x *Where) GetRack() *RackKeySet {
 	return nil
 }
 
-type AuthNonePayload struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AuthNonePayload) Reset() {
-	*x = AuthNonePayload{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[14]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AuthNonePayload) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AuthNonePayload) ProtoMessage() {}
-
-func (x *AuthNonePayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[14]
+func (x *Where) GetGroups() *GroupKeyList {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
+		return x.Groups
 	}
-	return mi.MessageOf(x)
+	return nil
 }
 
-// Deprecated: Use AuthNonePayload.ProtoReflect.Descriptor instead.
-func (*AuthNonePayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{14}
-}
-
-type AuthBearerPayload struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// token is the secret that holds the bearer token.
-	Token         string `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AuthBearerPayload) Reset() {
-	*x = AuthBearerPayload{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[15]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AuthBearerPayload) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AuthBearerPayload) ProtoMessage() {}
-
-func (x *AuthBearerPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[15]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
+func (x *Where) GetGrouped() bool {
+	if x != nil && x.Grouped != nil {
+		return *x.Grouped
 	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AuthBearerPayload.ProtoReflect.Descriptor instead.
-func (*AuthBearerPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{15}
-}
-
-func (x *AuthBearerPayload) GetToken() string {
-	if x != nil {
-		return x.Token
-	}
-	return ""
-}
-
-type AuthBasicPayload struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// username is the user name to authenticate with.
-	Username string `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
-	// password is the secret that holds the password.
-	Password      string `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AuthBasicPayload) Reset() {
-	*x = AuthBasicPayload{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[16]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AuthBasicPayload) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AuthBasicPayload) ProtoMessage() {}
-
-func (x *AuthBasicPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[16]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AuthBasicPayload.ProtoReflect.Descriptor instead.
-func (*AuthBasicPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{16}
-}
-
-func (x *AuthBasicPayload) GetUsername() string {
-	if x != nil {
-		return x.Username
-	}
-	return ""
-}
-
-func (x *AuthBasicPayload) GetPassword() string {
-	if x != nil {
-		return x.Password
-	}
-	return ""
-}
-
-type AuthApiKeyHeaderPayload struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// key is the secret that holds the API key.
-	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// header is the name of the header that carries the key.
-	Header        string `protobuf:"bytes,2,opt,name=header,proto3" json:"header,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AuthApiKeyHeaderPayload) Reset() {
-	*x = AuthApiKeyHeaderPayload{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[17]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AuthApiKeyHeaderPayload) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AuthApiKeyHeaderPayload) ProtoMessage() {}
-
-func (x *AuthApiKeyHeaderPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[17]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AuthApiKeyHeaderPayload.ProtoReflect.Descriptor instead.
-func (*AuthApiKeyHeaderPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{17}
-}
-
-func (x *AuthApiKeyHeaderPayload) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *AuthApiKeyHeaderPayload) GetHeader() string {
-	if x != nil {
-		return x.Header
-	}
-	return ""
-}
-
-type AuthApiKeyQueryParamPayload struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// key is the secret that holds the API key.
-	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// parameter is the name of the URL query parameter that carries the key.
-	Parameter     string `protobuf:"bytes,2,opt,name=parameter,proto3" json:"parameter,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AuthApiKeyQueryParamPayload) Reset() {
-	*x = AuthApiKeyQueryParamPayload{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[18]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AuthApiKeyQueryParamPayload) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AuthApiKeyQueryParamPayload) ProtoMessage() {}
-
-func (x *AuthApiKeyQueryParamPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[18]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AuthApiKeyQueryParamPayload.ProtoReflect.Descriptor instead.
-func (*AuthApiKeyQueryParamPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{18}
-}
-
-func (x *AuthApiKeyQueryParamPayload) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *AuthApiKeyQueryParamPayload) GetParameter() string {
-	if x != nil {
-		return x.Parameter
-	}
-	return ""
+	return false
 }
 
 type ResponseStringPayload struct {
@@ -1256,7 +793,7 @@ type ResponseStringPayload struct {
 
 func (x *ResponseStringPayload) Reset() {
 	*x = ResponseStringPayload{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[19]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1268,7 +805,7 @@ func (x *ResponseStringPayload) String() string {
 func (*ResponseStringPayload) ProtoMessage() {}
 
 func (x *ResponseStringPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[19]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1281,7 +818,7 @@ func (x *ResponseStringPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResponseStringPayload.ProtoReflect.Descriptor instead.
 func (*ResponseStringPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{19}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ResponseStringPayload) GetExpectedValue() string {
@@ -1301,7 +838,7 @@ type ResponseNumberPayload struct {
 
 func (x *ResponseNumberPayload) Reset() {
 	*x = ResponseNumberPayload{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[20]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1313,7 +850,7 @@ func (x *ResponseNumberPayload) String() string {
 func (*ResponseNumberPayload) ProtoMessage() {}
 
 func (x *ResponseNumberPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[20]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1326,7 +863,7 @@ func (x *ResponseNumberPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResponseNumberPayload.ProtoReflect.Descriptor instead.
 func (*ResponseNumberPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{20}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ResponseNumberPayload) GetExpectedValue() float64 {
@@ -1346,7 +883,7 @@ type ResponseBooleanPayload struct {
 
 func (x *ResponseBooleanPayload) Reset() {
 	*x = ResponseBooleanPayload{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[21]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1358,7 +895,7 @@ func (x *ResponseBooleanPayload) String() string {
 func (*ResponseBooleanPayload) ProtoMessage() {}
 
 func (x *ResponseBooleanPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[21]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1371,7 +908,7 @@ func (x *ResponseBooleanPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResponseBooleanPayload.ProtoReflect.Descriptor instead.
 func (*ResponseBooleanPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{21}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ResponseBooleanPayload) GetExpectedValue() bool {
@@ -1389,7 +926,7 @@ type ResponseNullPayload struct {
 
 func (x *ResponseNullPayload) Reset() {
 	*x = ResponseNullPayload{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[22]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1401,7 +938,7 @@ func (x *ResponseNullPayload) String() string {
 func (*ResponseNullPayload) ProtoMessage() {}
 
 func (x *ResponseNullPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[22]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1414,139 +951,8 @@ func (x *ResponseNullPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResponseNullPayload.ProtoReflect.Descriptor instead.
 func (*ResponseNullPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{22}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{14}
 }
-
-// Auth holds the credentials that the Driver sends with each request.
-type Auth struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Types that are valid to be assigned to Variant:
-	//
-	//	*Auth_None
-	//	*Auth_Bearer
-	//	*Auth_Basic
-	//	*Auth_ApiKeyHeader
-	//	*Auth_ApiKeyQueryParam
-	Variant       isAuth_Variant `protobuf_oneof:"variant"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Auth) Reset() {
-	*x = Auth{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[23]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Auth) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Auth) ProtoMessage() {}
-
-func (x *Auth) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[23]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Auth.ProtoReflect.Descriptor instead.
-func (*Auth) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{23}
-}
-
-func (x *Auth) GetVariant() isAuth_Variant {
-	if x != nil {
-		return x.Variant
-	}
-	return nil
-}
-
-func (x *Auth) GetNone() *AuthNonePayload {
-	if x != nil {
-		if x, ok := x.Variant.(*Auth_None); ok {
-			return x.None
-		}
-	}
-	return nil
-}
-
-func (x *Auth) GetBearer() *AuthBearerPayload {
-	if x != nil {
-		if x, ok := x.Variant.(*Auth_Bearer); ok {
-			return x.Bearer
-		}
-	}
-	return nil
-}
-
-func (x *Auth) GetBasic() *AuthBasicPayload {
-	if x != nil {
-		if x, ok := x.Variant.(*Auth_Basic); ok {
-			return x.Basic
-		}
-	}
-	return nil
-}
-
-func (x *Auth) GetApiKeyHeader() *AuthApiKeyHeaderPayload {
-	if x != nil {
-		if x, ok := x.Variant.(*Auth_ApiKeyHeader); ok {
-			return x.ApiKeyHeader
-		}
-	}
-	return nil
-}
-
-func (x *Auth) GetApiKeyQueryParam() *AuthApiKeyQueryParamPayload {
-	if x != nil {
-		if x, ok := x.Variant.(*Auth_ApiKeyQueryParam); ok {
-			return x.ApiKeyQueryParam
-		}
-	}
-	return nil
-}
-
-type isAuth_Variant interface {
-	isAuth_Variant()
-}
-
-type Auth_None struct {
-	None *AuthNonePayload `protobuf:"bytes,1,opt,name=none,proto3,oneof"`
-}
-
-type Auth_Bearer struct {
-	Bearer *AuthBearerPayload `protobuf:"bytes,2,opt,name=bearer,proto3,oneof"`
-}
-
-type Auth_Basic struct {
-	Basic *AuthBasicPayload `protobuf:"bytes,3,opt,name=basic,proto3,oneof"`
-}
-
-type Auth_ApiKeyHeader struct {
-	ApiKeyHeader *AuthApiKeyHeaderPayload `protobuf:"bytes,4,opt,name=api_key_header,json=apiKeyHeader,proto3,oneof"`
-}
-
-type Auth_ApiKeyQueryParam struct {
-	ApiKeyQueryParam *AuthApiKeyQueryParamPayload `protobuf:"bytes,5,opt,name=api_key_query_param,json=apiKeyQueryParam,proto3,oneof"`
-}
-
-func (*Auth_None) isAuth_Variant() {}
-
-func (*Auth_Bearer) isAuth_Variant() {}
-
-func (*Auth_Basic) isAuth_Variant() {}
-
-func (*Auth_ApiKeyHeader) isAuth_Variant() {}
-
-func (*Auth_ApiKeyQueryParam) isAuth_Variant() {}
 
 // Response is the value that a health check expects at a point in the response.
 type Response struct {
@@ -1565,7 +971,7 @@ type Response struct {
 
 func (x *Response) Reset() {
 	*x = Response{}
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[24]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1577,7 +983,7 @@ func (x *Response) String() string {
 func (*Response) ProtoMessage() {}
 
 func (x *Response) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[24]
+	mi := &file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1590,7 +996,7 @@ func (x *Response) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Response.ProtoReflect.Descriptor instead.
 func (*Response) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{24}
+	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Response) GetBaseResponse() *BaseResponse {
@@ -1675,7 +1081,7 @@ var File_core_pkg_service_http_server_pb_http_server_proto protoreflect.FileDesc
 
 const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\n" +
-	"1core/pkg/service/http/server/pb/http_server.proto\x12\x16service.http_server.pb\x1a'core/pkg/service/status/pb/status.proto\x1a!core/pkg/service/tls/pb/tls.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x17x/go/http/pb/http.proto\x1a\x15x/go/net/pb/net.proto\"(\n" +
+	"1core/pkg/service/http/server/pb/http_server.proto\x12\x16service.http_server.pb\x1a-core/pkg/service/http/auth/pb/http_auth.proto\x1a'core/pkg/service/status/pb/status.proto\x1a!core/pkg/service/tls/pb/tls.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x17x/go/http/pb/http.proto\x1a\x15x/go/net/pb/net.proto\"(\n" +
 	"\fBaseResponse\x12\x18\n" +
 	"\apointer\x18\x01 \x01(\tR\apointer\"\x97\x02\n" +
 	"\vHealthCheck\x12)\n" +
@@ -1685,29 +1091,11 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\fquery_params\x18\x04 \x03(\v2\x15.x.http.pb.QueryParamR\vqueryParams\x12\x12\n" +
 	"\x04body\x18\x05 \x01(\tR\x04body\x12A\n" +
 	"\bresponse\x18\x06 \x01(\v2 .service.http_server.pb.ResponseH\x00R\bresponse\x88\x01\x01B\v\n" +
-	"\t_response\"u\n" +
-	"\aRequest\x12)\n" +
-	"\x06method\x18\x01 \x01(\x0e2\x11.x.http.pb.MethodR\x06method\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\x12+\n" +
-	"\x05query\x18\x03 \x03(\v2\x15.x.http.pb.QueryParamR\x05query\"y\n" +
-	"\vReadRequest\x12)\n" +
-	"\x06method\x18\x01 \x01(\x0e2\x11.x.http.pb.MethodR\x06method\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\x12+\n" +
-	"\x05query\x18\x03 \x03(\v2\x15.x.http.pb.QueryParamR\x05query\"\xa1\x01\n" +
-	"\x04Read\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12=\n" +
-	"\arequest\x18\x02 \x01(\v2#.service.http_server.pb.ReadRequestR\arequest\x12\x18\n" +
-	"\apointer\x18\x03 \x01(\tR\apointer\x12\x14\n" +
-	"\x05index\x18\x04 \x01(\rR\x05index\x12\x18\n" +
-	"\achannel\x18\x05 \x01(\rR\achannel\"n\n" +
-	"\x05Write\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x129\n" +
-	"\arequest\x18\x02 \x01(\v2\x1f.service.http_server.pb.RequestR\arequest\x12\x18\n" +
-	"\achannel\x18\x03 \x01(\rR\achannel\"Y\n" +
+	"\t_response\"Y\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xbf\x04\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xfd\x03\n" +
 	"\x06Server\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -1716,14 +1104,14 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\aaddress\x18\x05 \x01(\v2\x11.x.net.pb.AddressR\aaddress\x12\x1b\n" +
 	"\tbase_path\x18\x06 \x01(\tR\bbasePath\x12\x18\n" +
 	"\atimeout\x18\a \x01(\x03R\atimeout\x126\n" +
-	"\x17max_concurrent_requests\x18\b \x01(\rR\x15maxConcurrentRequests\x120\n" +
-	"\x04auth\x18\t \x01(\v2\x1c.service.http_server.pb.AuthR\x04auth\x12F\n" +
+	"\x17max_concurrent_requests\x18\b \x01(\rR\x15maxConcurrentRequests\x12.\n" +
+	"\x04auth\x18\t \x01(\v2\x1a.service.http_auth.pb.AuthR\x04auth\x12F\n" +
 	"\fhealth_check\x18\n" +
-	" \x01(\v2#.service.http_server.pb.HealthCheckR\vhealthCheck\x122\n" +
-	"\x05reads\x18\v \x03(\v2\x1c.service.http_server.pb.ReadR\x05reads\x125\n" +
-	"\x06writes\x18\f \x03(\v2\x1d.service.http_server.pb.WriteR\x06writes\x126\n" +
-	"\x06status\x18\r \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01B\t\n" +
-	"\a_status\"B\n" +
+	" \x01(\v2#.service.http_server.pb.HealthCheckR\vhealthCheck\x126\n" +
+	"\x06status\x18\v \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\f \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\a_statusB\b\n" +
+	"\x06_groupJ\x04\b\r\x10\x0e\"B\n" +
 	"\tWhereList\x125\n" +
 	"\x06values\x18\x01 \x03(\v2\x1d.service.http_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -1738,44 +1126,32 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x123\n" +
 	"\x02in\x18\x02 \x01(\v2#.service.http_server.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xea\x02\n" +
+	"\x03_eq\"&\n" +
+	"\fGroupKeyList\x12\x16\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xd9\x03\n" +
 	"\x05Where\x123\n" +
 	"\x03and\x18\x01 \x01(\v2!.service.http_server.pb.WhereListR\x03and\x121\n" +
 	"\x02or\x18\x02 \x01(\v2!.service.http_server.pb.WhereListR\x02or\x124\n" +
 	"\x03not\x18\x03 \x01(\v2\x1d.service.http_server.pb.WhereH\x00R\x03not\x88\x01\x01\x126\n" +
 	"\x03key\x18\x04 \x01(\v2\x1f.service.http_server.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12;\n" +
-	"\x04rack\x18\x06 \x01(\v2\".service.http_server.pb.RackKeySetH\x03R\x04rack\x88\x01\x01B\x06\n" +
+	"\x04rack\x18\x06 \x01(\v2\".service.http_server.pb.RackKeySetH\x03R\x04rack\x88\x01\x01\x12<\n" +
+	"\x06groups\x18\a \x01(\v2$.service.http_server.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\b \x01(\bH\x04R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\a\n" +
-	"\x05_rack\"\x11\n" +
-	"\x0fAuthNonePayload\")\n" +
-	"\x11AuthBearerPayload\x12\x14\n" +
-	"\x05token\x18\x01 \x01(\tR\x05token\"J\n" +
-	"\x10AuthBasicPayload\x12\x1a\n" +
-	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
-	"\bpassword\x18\x02 \x01(\tR\bpassword\"C\n" +
-	"\x17AuthApiKeyHeaderPayload\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
-	"\x06header\x18\x02 \x01(\tR\x06header\"M\n" +
-	"\x1bAuthApiKeyQueryParamPayload\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1c\n" +
-	"\tparameter\x18\x02 \x01(\tR\tparameter\">\n" +
+	"\x05_rackB\n" +
+	"\n" +
+	"\b_groupedJ\x04\b\t\x10\n" +
+	"\">\n" +
 	"\x15ResponseStringPayload\x12%\n" +
 	"\x0eexpected_value\x18\x01 \x01(\tR\rexpectedValue\">\n" +
 	"\x15ResponseNumberPayload\x12%\n" +
 	"\x0eexpected_value\x18\x01 \x01(\x01R\rexpectedValue\"?\n" +
 	"\x16ResponseBooleanPayload\x12%\n" +
 	"\x0eexpected_value\x18\x01 \x01(\bR\rexpectedValue\"\x15\n" +
-	"\x13ResponseNullPayload\"\x96\x03\n" +
-	"\x04Auth\x12=\n" +
-	"\x04none\x18\x01 \x01(\v2'.service.http_server.pb.AuthNonePayloadH\x00R\x04none\x12C\n" +
-	"\x06bearer\x18\x02 \x01(\v2).service.http_server.pb.AuthBearerPayloadH\x00R\x06bearer\x12@\n" +
-	"\x05basic\x18\x03 \x01(\v2(.service.http_server.pb.AuthBasicPayloadH\x00R\x05basic\x12W\n" +
-	"\x0eapi_key_header\x18\x04 \x01(\v2/.service.http_server.pb.AuthApiKeyHeaderPayloadH\x00R\fapiKeyHeader\x12d\n" +
-	"\x13api_key_query_param\x18\x05 \x01(\v23.service.http_server.pb.AuthApiKeyQueryParamPayloadH\x00R\x10apiKeyQueryParamB\t\n" +
-	"\avariant\"\x81\x03\n" +
+	"\x13ResponseNullPayload\"\x81\x03\n" +
 	"\bResponse\x12I\n" +
 	"\rbase_response\x18\x01 \x01(\v2$.service.http_server.pb.BaseResponseR\fbaseResponse\x12G\n" +
 	"\x06string\x18\x02 \x01(\v2-.service.http_server.pb.ResponseStringPayloadH\x00R\x06string\x12G\n" +
@@ -1797,83 +1173,63 @@ func file_core_pkg_service_http_server_pb_http_server_proto_rawDescGZIP() []byte
 	return file_core_pkg_service_http_server_pb_http_server_proto_rawDescData
 }
 
-var file_core_pkg_service_http_server_pb_http_server_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_core_pkg_service_http_server_pb_http_server_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_core_pkg_service_http_server_pb_http_server_proto_goTypes = []any{
-	(*BaseResponse)(nil),                // 0: service.http_server.pb.BaseResponse
-	(*HealthCheck)(nil),                 // 1: service.http_server.pb.HealthCheck
-	(*Request)(nil),                     // 2: service.http_server.pb.Request
-	(*ReadRequest)(nil),                 // 3: service.http_server.pb.ReadRequest
-	(*Read)(nil),                        // 4: service.http_server.pb.Read
-	(*Write)(nil),                       // 5: service.http_server.pb.Write
-	(*StatusDetails)(nil),               // 6: service.http_server.pb.StatusDetails
-	(*Server)(nil),                      // 7: service.http_server.pb.Server
-	(*WhereList)(nil),                   // 8: service.http_server.pb.WhereList
-	(*UuidList)(nil),                    // 9: service.http_server.pb.UuidList
-	(*UuidSet)(nil),                     // 10: service.http_server.pb.UuidSet
-	(*RackKeyList)(nil),                 // 11: service.http_server.pb.RackKeyList
-	(*RackKeySet)(nil),                  // 12: service.http_server.pb.RackKeySet
-	(*Where)(nil),                       // 13: service.http_server.pb.Where
-	(*AuthNonePayload)(nil),             // 14: service.http_server.pb.AuthNonePayload
-	(*AuthBearerPayload)(nil),           // 15: service.http_server.pb.AuthBearerPayload
-	(*AuthBasicPayload)(nil),            // 16: service.http_server.pb.AuthBasicPayload
-	(*AuthApiKeyHeaderPayload)(nil),     // 17: service.http_server.pb.AuthApiKeyHeaderPayload
-	(*AuthApiKeyQueryParamPayload)(nil), // 18: service.http_server.pb.AuthApiKeyQueryParamPayload
-	(*ResponseStringPayload)(nil),       // 19: service.http_server.pb.ResponseStringPayload
-	(*ResponseNumberPayload)(nil),       // 20: service.http_server.pb.ResponseNumberPayload
-	(*ResponseBooleanPayload)(nil),      // 21: service.http_server.pb.ResponseBooleanPayload
-	(*ResponseNullPayload)(nil),         // 22: service.http_server.pb.ResponseNullPayload
-	(*Auth)(nil),                        // 23: service.http_server.pb.Auth
-	(*Response)(nil),                    // 24: service.http_server.pb.Response
-	(pb.Method)(0),                      // 25: x.http.pb.Method
-	(*pb.Header)(nil),                   // 26: x.http.pb.Header
-	(*pb.QueryParam)(nil),               // 27: x.http.pb.QueryParam
-	(*pb1.Transport)(nil),               // 28: service.tls.pb.Transport
-	(*pb2.Address)(nil),                 // 29: x.net.pb.Address
-	(*pb3.Status)(nil),                  // 30: service.status.pb.Status
-	(*pb4.String)(nil),                  // 31: x.filter.pb.String
+	(*BaseResponse)(nil),           // 0: service.http_server.pb.BaseResponse
+	(*HealthCheck)(nil),            // 1: service.http_server.pb.HealthCheck
+	(*StatusDetails)(nil),          // 2: service.http_server.pb.StatusDetails
+	(*Server)(nil),                 // 3: service.http_server.pb.Server
+	(*WhereList)(nil),              // 4: service.http_server.pb.WhereList
+	(*UuidList)(nil),               // 5: service.http_server.pb.UuidList
+	(*UuidSet)(nil),                // 6: service.http_server.pb.UuidSet
+	(*RackKeyList)(nil),            // 7: service.http_server.pb.RackKeyList
+	(*RackKeySet)(nil),             // 8: service.http_server.pb.RackKeySet
+	(*GroupKeyList)(nil),           // 9: service.http_server.pb.GroupKeyList
+	(*Where)(nil),                  // 10: service.http_server.pb.Where
+	(*ResponseStringPayload)(nil),  // 11: service.http_server.pb.ResponseStringPayload
+	(*ResponseNumberPayload)(nil),  // 12: service.http_server.pb.ResponseNumberPayload
+	(*ResponseBooleanPayload)(nil), // 13: service.http_server.pb.ResponseBooleanPayload
+	(*ResponseNullPayload)(nil),    // 14: service.http_server.pb.ResponseNullPayload
+	(*Response)(nil),               // 15: service.http_server.pb.Response
+	(pb.Method)(0),                 // 16: x.http.pb.Method
+	(*pb.Header)(nil),              // 17: x.http.pb.Header
+	(*pb.QueryParam)(nil),          // 18: x.http.pb.QueryParam
+	(*pb1.Transport)(nil),          // 19: service.tls.pb.Transport
+	(*pb2.Address)(nil),            // 20: x.net.pb.Address
+	(*pb3.Auth)(nil),               // 21: service.http_auth.pb.Auth
+	(*pb4.Status)(nil),             // 22: service.status.pb.Status
+	(*pb5.String)(nil),             // 23: x.filter.pb.String
 }
 var file_core_pkg_service_http_server_pb_http_server_proto_depIdxs = []int32{
-	25, // 0: service.http_server.pb.HealthCheck.method:type_name -> x.http.pb.Method
-	26, // 1: service.http_server.pb.HealthCheck.headers:type_name -> x.http.pb.Header
-	27, // 2: service.http_server.pb.HealthCheck.query_params:type_name -> x.http.pb.QueryParam
-	24, // 3: service.http_server.pb.HealthCheck.response:type_name -> service.http_server.pb.Response
-	25, // 4: service.http_server.pb.Request.method:type_name -> x.http.pb.Method
-	27, // 5: service.http_server.pb.Request.query:type_name -> x.http.pb.QueryParam
-	25, // 6: service.http_server.pb.ReadRequest.method:type_name -> x.http.pb.Method
-	27, // 7: service.http_server.pb.ReadRequest.query:type_name -> x.http.pb.QueryParam
-	3,  // 8: service.http_server.pb.Read.request:type_name -> service.http_server.pb.ReadRequest
-	2,  // 9: service.http_server.pb.Write.request:type_name -> service.http_server.pb.Request
-	28, // 10: service.http_server.pb.Server.transport:type_name -> service.tls.pb.Transport
-	29, // 11: service.http_server.pb.Server.address:type_name -> x.net.pb.Address
-	23, // 12: service.http_server.pb.Server.auth:type_name -> service.http_server.pb.Auth
-	1,  // 13: service.http_server.pb.Server.health_check:type_name -> service.http_server.pb.HealthCheck
-	4,  // 14: service.http_server.pb.Server.reads:type_name -> service.http_server.pb.Read
-	5,  // 15: service.http_server.pb.Server.writes:type_name -> service.http_server.pb.Write
-	30, // 16: service.http_server.pb.Server.status:type_name -> service.status.pb.Status
-	13, // 17: service.http_server.pb.WhereList.values:type_name -> service.http_server.pb.Where
-	9,  // 18: service.http_server.pb.UuidSet.in:type_name -> service.http_server.pb.UuidList
-	11, // 19: service.http_server.pb.RackKeySet.in:type_name -> service.http_server.pb.RackKeyList
-	8,  // 20: service.http_server.pb.Where.and:type_name -> service.http_server.pb.WhereList
-	8,  // 21: service.http_server.pb.Where.or:type_name -> service.http_server.pb.WhereList
-	13, // 22: service.http_server.pb.Where.not:type_name -> service.http_server.pb.Where
-	10, // 23: service.http_server.pb.Where.key:type_name -> service.http_server.pb.UuidSet
-	31, // 24: service.http_server.pb.Where.name:type_name -> x.filter.pb.String
-	12, // 25: service.http_server.pb.Where.rack:type_name -> service.http_server.pb.RackKeySet
-	14, // 26: service.http_server.pb.Auth.none:type_name -> service.http_server.pb.AuthNonePayload
-	15, // 27: service.http_server.pb.Auth.bearer:type_name -> service.http_server.pb.AuthBearerPayload
-	16, // 28: service.http_server.pb.Auth.basic:type_name -> service.http_server.pb.AuthBasicPayload
-	17, // 29: service.http_server.pb.Auth.api_key_header:type_name -> service.http_server.pb.AuthApiKeyHeaderPayload
-	18, // 30: service.http_server.pb.Auth.api_key_query_param:type_name -> service.http_server.pb.AuthApiKeyQueryParamPayload
-	0,  // 31: service.http_server.pb.Response.base_response:type_name -> service.http_server.pb.BaseResponse
-	19, // 32: service.http_server.pb.Response.string:type_name -> service.http_server.pb.ResponseStringPayload
-	20, // 33: service.http_server.pb.Response.number:type_name -> service.http_server.pb.ResponseNumberPayload
-	21, // 34: service.http_server.pb.Response.boolean:type_name -> service.http_server.pb.ResponseBooleanPayload
-	22, // 35: service.http_server.pb.Response.null:type_name -> service.http_server.pb.ResponseNullPayload
-	36, // [36:36] is the sub-list for method output_type
-	36, // [36:36] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	16, // 0: service.http_server.pb.HealthCheck.method:type_name -> x.http.pb.Method
+	17, // 1: service.http_server.pb.HealthCheck.headers:type_name -> x.http.pb.Header
+	18, // 2: service.http_server.pb.HealthCheck.query_params:type_name -> x.http.pb.QueryParam
+	15, // 3: service.http_server.pb.HealthCheck.response:type_name -> service.http_server.pb.Response
+	19, // 4: service.http_server.pb.Server.transport:type_name -> service.tls.pb.Transport
+	20, // 5: service.http_server.pb.Server.address:type_name -> x.net.pb.Address
+	21, // 6: service.http_server.pb.Server.auth:type_name -> service.http_auth.pb.Auth
+	1,  // 7: service.http_server.pb.Server.health_check:type_name -> service.http_server.pb.HealthCheck
+	22, // 8: service.http_server.pb.Server.status:type_name -> service.status.pb.Status
+	10, // 9: service.http_server.pb.WhereList.values:type_name -> service.http_server.pb.Where
+	5,  // 10: service.http_server.pb.UuidSet.in:type_name -> service.http_server.pb.UuidList
+	7,  // 11: service.http_server.pb.RackKeySet.in:type_name -> service.http_server.pb.RackKeyList
+	4,  // 12: service.http_server.pb.Where.and:type_name -> service.http_server.pb.WhereList
+	4,  // 13: service.http_server.pb.Where.or:type_name -> service.http_server.pb.WhereList
+	10, // 14: service.http_server.pb.Where.not:type_name -> service.http_server.pb.Where
+	6,  // 15: service.http_server.pb.Where.key:type_name -> service.http_server.pb.UuidSet
+	23, // 16: service.http_server.pb.Where.name:type_name -> x.filter.pb.String
+	8,  // 17: service.http_server.pb.Where.rack:type_name -> service.http_server.pb.RackKeySet
+	9,  // 18: service.http_server.pb.Where.groups:type_name -> service.http_server.pb.GroupKeyList
+	0,  // 19: service.http_server.pb.Response.base_response:type_name -> service.http_server.pb.BaseResponse
+	11, // 20: service.http_server.pb.Response.string:type_name -> service.http_server.pb.ResponseStringPayload
+	12, // 21: service.http_server.pb.Response.number:type_name -> service.http_server.pb.ResponseNumberPayload
+	13, // 22: service.http_server.pb.Response.boolean:type_name -> service.http_server.pb.ResponseBooleanPayload
+	14, // 23: service.http_server.pb.Response.null:type_name -> service.http_server.pb.ResponseNullPayload
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_http_server_pb_http_server_proto_init() }
@@ -1882,18 +1238,11 @@ func file_core_pkg_service_http_server_pb_http_server_proto_init() {
 		return
 	}
 	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[1].OneofWrappers = []any{}
-	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[7].OneofWrappers = []any{}
+	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[3].OneofWrappers = []any{}
+	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[6].OneofWrappers = []any{}
+	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[8].OneofWrappers = []any{}
 	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[10].OneofWrappers = []any{}
-	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[12].OneofWrappers = []any{}
-	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[13].OneofWrappers = []any{}
-	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[23].OneofWrappers = []any{
-		(*Auth_None)(nil),
-		(*Auth_Bearer)(nil),
-		(*Auth_Basic)(nil),
-		(*Auth_ApiKeyHeader)(nil),
-		(*Auth_ApiKeyQueryParam)(nil),
-	}
-	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[24].OneofWrappers = []any{
+	file_core_pkg_service_http_server_pb_http_server_proto_msgTypes[15].OneofWrappers = []any{
 		(*Response_String_)(nil),
 		(*Response_Number)(nil),
 		(*Response_Boolean)(nil),
@@ -1905,7 +1254,7 @@ func file_core_pkg_service_http_server_pb_http_server_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_http_server_pb_http_server_proto_rawDesc), len(file_core_pkg_service_http_server_pb_http_server_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

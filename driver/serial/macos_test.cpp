@@ -22,22 +22,22 @@ namespace driver::serial {
 /// cannot set it.
 TEST_F(PtyTest, RejectsACustomBaudRateThePortCannotSet) {
     auto p = this->props();
-    p.baud_rate = 250000;
+    p.line.baud_rate = 250000;
     const auto [port, err] = Port::open(p);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_TRUE(
-        err.data().starts_with("failed to set baud rate 250000 on " + p.port + ": ")
+        err.data().starts_with("failed to set baud rate 250000 on " + p.path + ": ")
     ) << err.data();
 }
 
 /// @brief it should apply the line settings to the terminal.
 TEST_F(PtyTest, AppliesTheLineSettings) {
     auto p = this->props();
-    p.baud_rate = 19200;
-    p.data_bits = 7;
-    p.parity = synnax::serial::port::PARITY_ODD_;
-    p.stop_bits = synnax::serial::port::STOP_BITS_TWO;
-    p.flow_control = synnax::serial::port::FLOW_CONTROL_HARDWARE;
+    p.line.baud_rate = 19200;
+    p.line.data_bits = 7;
+    p.line.parity = synnax::serial::port::PARITY_ODD_;
+    p.line.stop_bits = synnax::serial::port::STOP_BITS_TWO;
+    p.line.flow_control = synnax::serial::port::FLOW_CONTROL_HARDWARE;
     const auto port = ASSERT_NIL_P(Port::open(p));
     const auto tio = this->termios();
     EXPECT_EQ(cfgetospeed(&tio), static_cast<speed_t>(B19200));
@@ -52,8 +52,8 @@ TEST_F(PtyTest, AppliesTheLineSettings) {
 /// @brief it should apply software flow control and no parity to the terminal.
 TEST_F(PtyTest, AppliesSoftwareFlowControlAndNoParity) {
     auto p = this->props();
-    p.baud_rate = 115200;
-    p.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
+    p.line.baud_rate = 115200;
+    p.line.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
     const auto port = ASSERT_NIL_P(Port::open(p));
     const auto tio = this->termios();
     EXPECT_EQ(cfgetospeed(&tio), static_cast<speed_t>(B115200));

@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.http.server")
+	v := validate.New()
 	v.NotNil("server", c.Server)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -74,6 +74,9 @@ type (
 	CreateRequest struct {
 		// Servers are the servers to store. A nil key mints a new one.
 		Servers []server.Server `json:"servers" msgpack:"servers"`
+		// RenameIfTaken gives a server whose name is taken the first free number, such
+		// as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
 	}
 	// CreateResponse carries the created servers with their keys.
 	CreateResponse struct {
@@ -82,30 +85,63 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Servers, func(e server.Server, _ int) resource.ID {
+		return server.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the HTTP servers of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, server.Key] {
+	return bind.Replay[CreateResponse, server.Key]{
+		Index: s.cfg.Server.Idempotency(),
+		Keys: func(res CreateResponse) []server.Key {
+			return lo.Map(
+				res.Servers,
+				func(e server.Server, _ int) server.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[server.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Server.NewRetrieve().
+				Where(server.MatchKeys(rec.Keys...)).
+				Entries(&res.Servers).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Servers {
+				res.Servers[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given servers.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Server.NewWriter(tx)
+	w := s.cfg.Server.NewWriter(tx).WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Servers {
 		req.Servers[i].Status = nil
 		if err := w.Create(ctx, &req.Servers[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Servers: req.Servers}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to one server. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one server.
 type DispatchRequest = actions.DispatchRequest[server.Key, server.Action]
-
-// DispatchResponse carries the actions the Core added to a dispatch: a set of each
-// binding request that storing normalized.
-type DispatchResponse = actions.DispatchResponse[server.Action]
 
 // Dispatch applies the action sequence to the server atomically. Subscribers to
 // sy_http_server_action_set receive the sequence after the transaction commits.
@@ -113,11 +149,10 @@ func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (DispatchResponse, error) {
-	added, err := s.cfg.Server.NewWriter(tx).
+) (struct{}, error) {
+	return struct{}{}, s.cfg.Server.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
 		Apply(ctx, req.Key, req.Actions...)
-	return DispatchResponse{Actions: added}, err
 }
 
 // DeleteRequest carries the keys of the servers to delete.

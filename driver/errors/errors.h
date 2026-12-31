@@ -41,13 +41,22 @@ inline const x::errors::Error NOMINAL_SHUTDOWN_ERROR = BASE_ERROR.sub(
     "nominal_shutdown"
 );
 
-/// Standardized missing library error
+/// @brief returns the error for a vendor library that is not installed.
 inline x::errors::Error missing_lib(const LibraryInfo &lib) {
     std::string message = lib.name + " library is not installed.";
     if (!lib.url.empty()) {
         message += " Download here: " + lib.url + ".";
         if (!lib.lazy) message += " Restart Driver after installation.";
     }
+    return x::errors::Error(x::lib::LOAD_ERROR, message);
+}
+
+/// @brief returns the error for a vendor library that lacks a function that the Driver
+/// needs.
+inline x::errors::Error old_lib(const LibraryInfo &lib, const std::string &function) {
+    std::string message = lib.name + " library is too old: it has no function " +
+                          function + ". Install a newer version: " + lib.url + ".";
+    if (!lib.lazy) message += " Restart Driver after installation.";
     return x::errors::Error(x::lib::LOAD_ERROR, message);
 }
 

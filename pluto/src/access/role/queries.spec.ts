@@ -16,7 +16,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { Role } from "@/access/role";
 import { Flux } from "@/flux";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectMultiple,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -53,8 +57,9 @@ describe("queries", () => {
 
   describe("use", () => {
     it("should retrieve a single role by key", async () => {
+      const name = `singleRole ${id.create()}`;
       const testRole = await client.access.roles.create({
-        name: "singleRole",
+        name,
         description: "Single role description",
       });
 
@@ -67,13 +72,13 @@ describe("queries", () => {
       await waitFor(() => expect(result.current).not.toBeNull());
 
       expect(result.current?.key).toEqual(testRole.key);
-      expect(result.current?.name).toEqual("singleRole");
+      expect(result.current?.name).toEqual(name);
       expect(result.current?.description).toEqual("Single role description");
     });
 
     it("should handle retrieve with valid role key", async () => {
       const role = await client.access.roles.create({
-        name: "validRole",
+        name: `validRole ${id.create()}`,
         description: "Valid description",
       });
 
@@ -93,15 +98,7 @@ describe("queries", () => {
       const prefix = id.create();
       const a = await client.access.roles.create({ name: `${prefix}-a` });
       const b = await client.access.roles.create({ name: `${prefix}-b` });
-      const { result } = await renderHookSuspended(
-        () => Role.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current?.map(({ key }) => key).sort()).toEqual(
-          [a.key, b.key].sort(),
-        ),
-      );
+      await expectMultiple(Role.useMultiple, [a.key, b.key], wrapper);
     });
   });
 

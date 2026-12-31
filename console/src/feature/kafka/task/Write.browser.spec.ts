@@ -7,39 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  type device,
-  icd,
-  kafka,
-  type Synnax,
-  task,
-} from "@synnaxlabs/client";
+import { channel, icd, kafka, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
   holdChanges,
+  newStoredChannel,
   trackRequests,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Kafka } from "@/feature/kafka";
 import {
   browseOf,
   createInferredField,
-  createKafkaDevice,
+  createKafkaCluster,
   createScanTask,
   listTopic,
   sampleOfTopic,
 } from "@/feature/kafka/testutil";
-import { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
+  createTextFormat,
   pickMessageFormat,
   setField,
 } from "@/platform/icd/testutil";
@@ -65,7 +58,7 @@ import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(Kafka.Task.FORMS);
+await preloadForms(Kafka.Task.FORMS);
 
 // Drafts carry no key; the created task mints its own.
 const ZERO_DRAFT: task.New<Kafka.Task.WriteSchemas> = {
@@ -75,7 +68,9 @@ const ZERO_DRAFT: task.New<Kafka.Task.WriteSchemas> = {
 };
 
 const createDraft = async (client: Synnax, config: kafka.WriteConfig) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, Kafka.Task.WRITE_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, Kafka.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const retrieveTargets = async (key: task.Key) =>
   (await client.tasks.retrieve({ key, schemas: Kafka.Task.WRITE_SCHEMAS })).config
@@ -112,7 +107,7 @@ const createTarget = async (
 
 interface RenderWriteOptions extends RenderTaskFormTabOptions {
   /** The cluster of the task. Absent creates one. */
-  dev?: device.Device;
+  dev?: kafka.cluster.Cluster;
 }
 
 // The form body renders against a configured cluster only.
@@ -120,7 +115,7 @@ const renderWrite = async (
   targets: Kafka.Task.WriteTarget[] = [],
   { dev: given, ...options }: RenderWriteOptions = {},
 ) => {
-  const dev = given ?? (await createKafkaDevice(client));
+  const dev = given ?? (await createKafkaCluster(client));
   const draft = await createDraft(client, {
     ...Kafka.Task.WRITE_SCHEMAS.config.parse({}),
     device: dev.key,
@@ -141,10 +136,6 @@ const deployWrite = async (container: HTMLElement, key: task.Key) =>
 /** @returns the channel of each channel binding of the target. */
 const boundChannels = ({ message }: Kafka.Task.WriteTarget): channel.Key[] =>
   message.bindings.flatMap((b) => (b.type === "channel" ? [b.channel] : []));
-
-const retrieveWriteRecord = async (key: device.Key) =>
-  (await client.devices.retrieve({ key, schemas: Kafka.Device.SCHEMAS })).properties
-    .write;
 
 const TOPIC = "plant.pumps";
 const MISSING: kafka.SampledTopic = {
@@ -167,7 +158,7 @@ const createShape = (sources: string[], count: number, ...pointers: string[]) =>
  * type last.
  */
 const answerScan = async (
-  dev: device.Device,
+  dev: kafka.cluster.Cluster,
   last: "browse" | "sample",
   answers: Record<string, Omit<CommandAnswer, "type">>,
 ) =>
@@ -186,7 +177,7 @@ const clickAddTargets = async () => {
  * Opens Add targets on a sample of the shapes of the topic that the browse lists.
  * @returns queries scoped to the dialog, once it shows the shapes.
  */
-const openSampledTargets = async (dev: device.Device, shapes: object[]) => {
+const openSampledTargets = async (dev: kafka.cluster.Cluster, shapes: object[]) => {
   const { answered } = await answerScan(dev, "sample", {
     browse: { data: browseOf(listTopic(TOPIC)) },
     sample: { data: sampleOfTopic(TOPIC, ...shapes) },
@@ -220,7 +211,7 @@ const pickAndAdd = async (
  * @returns the targets of the task once it holds count of them.
  */
 const addSampledTarget = async (
-  dev: device.Device,
+  dev: kafka.cluster.Cluster,
   draft: task.Key,
   shapes: object[],
   count = 1,
@@ -260,24 +251,15 @@ describe("Kafka Write form", () => {
     expect(item.getAttribute("aria-selected")).toBe("true");
   });
 
-  it("should not search the ICDs for a message that the device stores channels for", async () => {
-    const fresh = createTestClient();
-    onTestFinished(async () => await fresh.close());
-    const more = vi.spyOn(fresh.icds.watch({ limit: 50 }), "more");
-    const dev = await createKafkaDevice(client);
-    const stored = await client.devices.retrieve({
-      key: dev.key,
-      schemas: Kafka.Device.SCHEMAS,
+  it("should offer to select a cluster when the task has none", async () => {
+    await createKafkaCluster(client);
+    const draft = await createDraft(client, Kafka.Task.WRITE_SCHEMAS.config.parse({}));
+    await renderTaskFormTab(Kafka.Task.FORMS[Kafka.Task.WRITE_TYPE], {
+      client,
+      taskKey: draft.key,
     });
-    const before = deep.copy(stored.properties);
-    stored.properties.read[ICD.Stored.key(`${TOPIC}#pump-1`, uuid.create())] = {
-      index: 0,
-      channels: {},
-    };
-    await Device.setProperties(client, stored, before, Kafka.Device.SCHEMAS);
-    const { draft } = await renderWrite([], { dev, as: fresh });
-    await addSampledTarget(dev, draft.key, [createShape(["pump-1"], 2, "/speed")]);
-    expect(more).not.toHaveBeenCalled();
+    expect(await screen.findByText("No device selected")).toBeTruthy();
+    expect(screen.getByText("Select device")).toBeTruthy();
   });
 
   it("should open Add targets from the empty details pane", async () => {
@@ -664,19 +646,7 @@ describe("Kafka Write form", () => {
   });
 
   it("should send a picked text message format from a new target", async () => {
-    const level = icd.textFieldZ.parse({
-      name: "level",
-      encoding: "delimited",
-      position: 1,
-    });
-    const message = icd.messageZ.parse({
-      name: uniqueName("line"),
-      payload: { format: "text", fields: [level] },
-    });
-    const ic = await client.icds.create({
-      name: uniqueName("line"),
-      messages: [message],
-    });
+    const { level, message, ic } = await createTextFormat(client);
     const { dev, draft } = await renderWrite();
     const { answered } = await answerScan(dev, "sample", {
       browse: { data: browseOf(listTopic(TOPIC)) },
@@ -696,6 +666,62 @@ describe("Kafka Write form", () => {
           message: {
             message: message.key,
             bindings: [{ type: "channel", field: level.key, channel: 0 }],
+          },
+        },
+      ]),
+    );
+  });
+
+  it("should keep the command channels of the same pointers under another message format", async () => {
+    const [speed, spare, mode] = [
+      createField("speed", "integer"),
+      icd.jsonFieldZ.parse({
+        name: "spare",
+        pointer: "/spare",
+        type: "float",
+        default: 0,
+      }),
+      createField("mode", "string"),
+    ];
+    const [speedChannel, spareChannel] = await Promise.all([
+      newStoredChannel(client),
+      newStoredChannel(client),
+    ]);
+    const { message, target } = await createTarget([speed, spare, mode]);
+    const next = [
+      createField("speed", "integer"),
+      createField("spare", "float"),
+      createField("mode", "string"),
+    ];
+    const other = await createTarget(next);
+    const { draft } = await renderWrite([
+      {
+        ...target,
+        message: icd.writeMessageZ.parse({
+          message: message.key,
+          bindings: [
+            { type: "channel", field: speed.key, channel: speedChannel.key },
+            { type: "value", field: mode.key, value: { type: "string", value: "on" } },
+          ],
+          disabledBindings: [
+            { type: "channel", field: spare.key, channel: spareChannel.key },
+          ],
+        }),
+      },
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*No key/ }));
+    await pickMessageFormat(message.name, other.message.name, other.ic.name);
+    await waitFor(async () =>
+      expect(await retrieveTargets(draft.key)).toMatchObject([
+        {
+          icd: other.ic.key,
+          message: {
+            message: other.message.key,
+            bindings: [
+              { type: "channel", field: next[0].key, channel: speedChannel.key },
+              { type: "channel", field: next[1].key, channel: spareChannel.key },
+              { type: "channel", field: next[2].key, channel: 0 },
+            ],
           },
         },
       ]),
@@ -725,19 +751,7 @@ describe("Kafka Write form", () => {
 
   it("should send a text message picked in the pane of a target", async () => {
     const { target, message } = await createTarget([createField("speed", "float")]);
-    const level = icd.textFieldZ.parse({
-      name: "level",
-      encoding: "delimited",
-      position: 1,
-    });
-    const text = icd.messageZ.parse({
-      name: uniqueName("line"),
-      payload: { format: "text", fields: [level] },
-    });
-    const textICD = await client.icds.create({
-      name: uniqueName("line"),
-      messages: [text],
-    });
+    const { level, message: text, ic: textICD } = await createTextFormat(client);
     const { draft } = await renderWrite([target]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*No key/ }));
     await pickMessageFormat(message.name, text.name, textICD.name);
@@ -808,30 +822,12 @@ describe("Kafka Write form", () => {
     expect(await screen.findByDisplayValue(name)).toBeTruthy();
   });
 
-  it("should show the stored command channel that deploying keeps for a field with no channel, not a new one", async () => {
-    const setpoint = createField("setpoint", "float");
-    const { target } = await createTarget([setpoint]);
-    const stored = await client.channels.create({
-      name: uniqueName("kafka_cmd"),
-      dataType: "float64",
-      virtual: true,
-    });
-    const key = `${target.topic}#${target.recordKey}#${setpoint.key}`;
-    const dev = await createKafkaDevice(client, {
-      properties: { write: { [key]: stored.key } },
-    });
-    await renderWrite([target], { dev });
-    fireEvent.click(await screen.findByRole("treeitem", { name: /^setpoint/ }));
-    expect(await screen.findByDisplayValue(stored.name)).toBeTruthy();
-    expect(screen.queryByRole("img", { name: "New channel" })).toBeNull();
-  });
-
   it.each([
-    ["topic", "plant.pumps", "plant.valves", (to: string) => `${to}#pump-1`],
-    ["record key", "pump-1", "pump-2", (to: string) => `plant.pumps#${to}`],
+    ["topic", "plant.pumps", "plant.valves"],
+    ["record key", "pump-1", "pump-2"],
   ])(
-    "should give a deployed target new command channels when its %s changes, and leave the old ones to the old address",
-    async (_, from, to, addressOf) => {
+    "should keep the command channels of a deployed target when its %s changes",
+    async (_, from, to) => {
       const speed = createField("speed", "float");
       const { target } = await createTarget([speed], { recordKey: "pump-1" });
       const first = await renderWrite([target]);
@@ -849,12 +845,7 @@ describe("Kafka Write form", () => {
         target: { value: to },
       });
       const [next] = boundChannels((await deployWrite(container, first.draft.key))[0]);
-      expect(next).not.toBe(0);
-      expect(next).not.toBe(stored);
-      expect(await retrieveWriteRecord(first.dev.key)).toEqual({
-        [`plant.pumps#pump-1#${speed.key}`]: stored,
-        [`${addressOf(to)}#${speed.key}`]: next,
-      });
+      expect(next).toBe(stored);
     },
   );
 
@@ -1082,7 +1073,7 @@ describe("Kafka Write form", () => {
       expect(dialog.queryByText(/^Adds to /)).toBeNull();
     });
 
-    it("should keep the add on for a held message that fits, and turn it off for New message, when the user cannot update its ICD", async () => {
+    it("should keep the add on for a held message that fits, and turn it off for Create message, when the user cannot update its ICD", async () => {
       const { ic, target } = await createTarget([createField("speed", "float")]);
       const { dev } = await renderWrite([target], {
         as: await createICDReaderClient(client),
@@ -1095,7 +1086,7 @@ describe("Kafka Write form", () => {
       const add = () => dialog.getByRole("button", { name: "Add 1 target" });
       expect(add().getAttribute("aria-disabled")).toBeNull();
       fireEvent.click(getMessageSelect());
-      fireEvent.click(await screen.findByRole("option", { name: "New message" }));
+      fireEvent.click(await screen.findByRole("option", { name: "Create message" }));
       await waitFor(() => expect(add().getAttribute("aria-disabled")).toBe("true"));
       fireEvent.pointerOver(add(), { pointerType: "mouse" });
       expect((await screen.findByRole("tooltip")).textContent).toBe(
@@ -1128,7 +1119,7 @@ describe("Kafka Write form", () => {
       expect(saved.messages.map(({ key }) => key)).toEqual([message.key]);
     });
 
-    it("should make a new message for a topic when the user picks New message", async () => {
+    it("should make a new message for a topic when the user picks Create message", async () => {
       const { ic, message, target } = await createTarget([
         createField("speed", "float"),
       ]);
@@ -1138,7 +1129,7 @@ describe("Kafka Write form", () => {
         createShape(["pump-1"], 2, "/speed"),
       ]);
       fireEvent.click(getMessageSelect());
-      fireEvent.click(await screen.findByRole("option", { name: "New message" }));
+      fireEvent.click(await screen.findByRole("option", { name: "Create message" }));
       await waitFor(() => expect(getMessageSelect().textContent).toBe("New message"));
       const [, added] = await pickAndAdd(dialog, draft.key, 2);
       expect(added.icd).toBe(ic.key);
@@ -1401,8 +1392,7 @@ describe("Kafka Write form", () => {
         `This task or the ICDs ${second.ic.name} and ${first.ic.name} changed since deploy. Redeploy to apply.`,
       );
     });
-
-    it("should create a command channel for each channel binding and keep it in the cluster", async () => {
+    it("should create a command channel for each channel binding", async () => {
       const speed = createField("speed", "float");
       const open = createField("open", "boolean");
       const { target } = await createTarget([speed, open], { recordKey: "Pump_1" });
@@ -1419,25 +1409,17 @@ describe("Kafka Write form", () => {
         "float64",
         "uint8",
       ]);
-      expect(await retrieveWriteRecord(dev.key)).toEqual({
-        [`plant.pumps#Pump_1#${speed.key}`]: keys[0],
-        [`plant.pumps#Pump_1#${open.key}`]: keys[1],
-      });
     });
 
     it("should give two record keys of one topic their own command channels", async () => {
       const speed = createField("speed", "float");
       const { target } = await createTarget([speed], { recordKey: "pump1" });
       const second = { ...target, key: "t2", recordKey: "pump2" };
-      const { container, dev, draft } = await renderWrite([target, second]);
+      const { container, draft } = await renderWrite([target, second]);
       const [first, other] = (await deployWrite(container, draft.key)).map(
         boundChannels,
       );
       expect(first[0]).not.toEqual(other[0]);
-      expect(await retrieveWriteRecord(dev.key)).toEqual({
-        [`plant.pumps#pump1#${speed.key}`]: first[0],
-        [`plant.pumps#pump2#${speed.key}`]: other[0],
-      });
     });
 
     it("should number the command channel of a record key that escapes to the name of another", async () => {
@@ -1449,27 +1431,6 @@ describe("Kafka Write form", () => {
       const channels = await client.channels.retrieve(deployed.flatMap(boundChannels));
       const name = `${channel.escapeInvalidName(dev.name)}_plant_pumps_pump_1_speed_cmd`;
       expect(channels.map((ch) => ch.name)).toEqual([name, `${name}_2`]);
-    });
-
-    it("should bind a field to the command channel that the cluster keeps for it", async () => {
-      const speed = createField("speed", "float");
-      const { target } = await createTarget([speed]);
-      const index = await client.channels.create({
-        name: uniqueName("kafka_cmd_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const kept = await client.channels.create({
-        name: uniqueName("kafka_cmd"),
-        dataType: "float64",
-        index: index.key,
-      });
-      const dev = await createKafkaDevice(client, {
-        properties: { write: { [`plant.pumps##${speed.key}`]: kept.key } },
-      });
-      const { container, draft } = await renderWrite([target], { dev });
-      const [deployed] = await deployWrite(container, draft.key);
-      expect(boundChannels(deployed)).toEqual([kept.key]);
     });
   });
 });

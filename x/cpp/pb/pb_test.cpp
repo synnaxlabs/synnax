@@ -86,8 +86,8 @@ TEST(TestPB, testNarrowConvertsValueInRange) {
 
 /// @brief it should reject a value that does not fit in the narrower type.
 TEST(TestPB, testNarrowRejectsValueOutOfRange) {
-    ASSERT_OCCURRED_AS_P(narrow<std::uint8_t>(std::uint32_t{256}), errors::VALIDATION);
-    ASSERT_OCCURRED_AS_P(narrow<std::int8_t>(std::int32_t{-129}), errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(narrow<std::uint8_t>(std::uint32_t{256}), errors::DECODE);
+    ASSERT_OCCURRED_AS_P(narrow<std::int8_t>(std::int32_t{-129}), errors::DECODE);
 }
 
 /// @brief it should accept a key that names a member of the enum.
@@ -97,7 +97,7 @@ TEST(TestPB, testMemberAcceptsMember) {
 
 /// @brief it should reject a key that names no member of the enum.
 TEST(TestPB, testMemberRejectsNonMember) {
-    ASSERT_OCCURRED_AS(member("DIO9", {"DIO0", "DIO1"}), errors::VALIDATION);
+    ASSERT_OCCURRED_AS(member("DIO9", {"DIO0", "DIO1"}), errors::DECODE);
 }
 
 }

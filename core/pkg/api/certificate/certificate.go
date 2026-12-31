@@ -14,6 +14,7 @@ package certificate
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -52,7 +54,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.certificate")
+	v := validate.New()
 	v.NotNil("certificate", c.Certificate)
 	return v.Error()
 }
@@ -89,6 +91,9 @@ type Input struct {
 	Source secret.Source `json:"source"`
 	// Name is the name of the certificate.
 	Name string `json:"name"`
+	// Handle is the handle of the certificate. An empty handle asks the Core to make
+	// one from the name.
+	Handle handle.Handle `json:"handle"`
 	// Pem is the leaf-first chain of a stored certificate.
 	Pem string `json:"pem"`
 	// PrivateKeyPem is the PEM private key of a stored certificate. The Core saves it
@@ -104,8 +109,8 @@ type Input struct {
 }
 
 func (in Input) certificate() (Certificate, error) {
-	base := certificate.Base{Key: in.Key, Name: in.Name}
-	v := validate.New("certificate")
+	base := certificate.Base{Key: in.Key, Handle: in.Handle, Name: in.Name}
+	v := validate.New()
 	var c Certificate
 	switch in.Source {
 	case secret.SourceStored:
@@ -136,12 +141,51 @@ func (in Input) certificate() (Certificate, error) {
 type CreateRequest struct {
 	// Certificates are the certificates to create.
 	Certificates []Input `json:"certificates"`
+	// RenameIfTaken gives a certificate whose name is taken the first free number, such
+	// as "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // CreateResponse holds the created certificates.
 type CreateResponse struct {
 	// Certificates are the created certificates, with their keys.
 	Certificates []Certificate `json:"certificates"`
+}
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Certificates, func(e certificate.Certificate, _ int) resource.ID {
+		return e.ResourceID()
+	})
+}
+
+// Replay reads back the certificates of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, certificate.Key] {
+	return bind.Replay[CreateResponse, certificate.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []certificate.Key {
+			return lo.Map(
+				res.Certificates,
+				func(e certificate.Certificate, _ int) certificate.Key { return e.GorpKey() },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[certificate.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(certificate.MatchKeys(rec.Keys...)).
+				Entries(&res.Certificates).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 // Create creates the certificates. A private key is saved as a secret that the
@@ -152,7 +196,7 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.NewWriter(tx)
+	w := s.internal.NewWriter(tx).WithRenameIfTaken(req.RenameIfTaken)
 	res := CreateResponse{Certificates: make([]Certificate, len(req.Certificates))}
 	for i, in := range req.Certificates {
 		c, err := in.certificate()
@@ -221,8 +265,6 @@ func (s *Service) fillUses(
 }
 
 // DispatchRequest carries an action sequence to apply to a single certificate.
-// DispatchKey is a client-generated identifier for the batch, echoed on the broadcast
-// so the sender recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[certificate.Key, certificate.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are the PEM changes that

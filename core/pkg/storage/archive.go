@@ -75,10 +75,41 @@ func writeEntry(tw *tar.Writer, fsys xfs.FS, name string) (err error) {
 	return err
 }
 
-// extractArchive writes each entry of the tar archive at name in fsys to dst. It
-// returns an error for an entry that is not a directory or a file, or whose name is not
-// a local path.
-func extractArchive(fsys xfs.FS, name string, dst xfs.FS) (err error) {
+// archiveHolds reports whether the archive at name in fsys holds the directory dir.
+func archiveHolds(fsys xfs.FS, name, dir string) (held bool, err error) {
+	f, err := fsys.Open(name, os.O_RDONLY)
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		if err = errors.Combine(err, f.Close()); err != nil {
+			held = false
+		}
+	}()
+	tr := tar.NewReader(f)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if strings.HasPrefix(hdr.Name, dir+"/") {
+			return true, nil
+		}
+	}
+}
+
+// extractArchive writes each entry of the tar archive at name in fsys that keep accepts
+// to dst. It returns an error for such an entry that is not a directory or a file, and
+// for any entry whose name is not a local path.
+func extractArchive(
+	fsys xfs.FS,
+	name string,
+	dst xfs.FS,
+	keep func(entry string) bool,
+) (err error) {
 	f, err := fsys.Open(name, os.O_RDONLY)
 	if err != nil {
 		return err
@@ -96,6 +127,9 @@ func extractArchive(fsys xfs.FS, name string, dst xfs.FS) (err error) {
 		entry := strings.TrimSuffix(hdr.Name, "/")
 		if !filepath.IsLocal(entry) {
 			return errors.Newf("archive entry %q is not a local path", hdr.Name)
+		}
+		if !keep(entry) {
+			continue
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
@@ -122,27 +156,4 @@ func extractFile(r io.Reader, dst xfs.FS, name string) (err error) {
 	defer func() { err = errors.Combine(err, f.Close()) }()
 	_, err = io.Copy(f, r)
 	return err
-}
-
-// listFiles returns the paths in fsys of the files in the directory dir and in its
-// subdirectories.
-func listFiles(fsys xfs.FS, dir string) ([]string, error) {
-	infos, err := fsys.List(dir)
-	if err != nil {
-		return nil, err
-	}
-	var files []string
-	for _, info := range infos {
-		name := path.Join(dir, info.Name())
-		if !info.IsDir() {
-			files = append(files, name)
-			continue
-		}
-		nested, err := listFiles(fsys, name)
-		if err != nil {
-			return nil, err
-		}
-		files = append(files, nested...)
-	}
-	return files, nil
 }

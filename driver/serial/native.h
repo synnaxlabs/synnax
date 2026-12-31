@@ -17,7 +17,7 @@
 #include <system_error>
 #include <utility>
 
-#include "client/cpp/serial/types.gen.h"
+#include "client/cpp/serial/port/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
 /// @brief port operations that differ by platform. This header stays free of Asio
@@ -29,16 +29,20 @@ using Handle = std::intptr_t;
 /// @brief checks props against the schema and the settings that the platform can
 /// express, with no port.
 /// @returns CONFIG_ERROR when props fails the check.
-x::errors::Error check(const synnax::serial::Properties &props);
+x::errors::Error check(const synnax::serial::port::Line &props);
 
 /// @brief lets other programs open the port that device::open locked once the Driver
 /// closes it.
 void unlock(Handle handle);
 
-/// @brief applies the line settings in props to the open port. props must pass the
-/// checks that Port::open makes.
+/// @brief applies the line settings in props to the open port at path. props must pass
+/// the checks that Port::open makes.
 /// @returns CONFIG_ERROR when the platform or the port cannot apply a setting.
-x::errors::Error configure(Handle handle, const synnax::serial::Properties &props);
+x::errors::Error configure(
+    Handle handle,
+    const std::string &path,
+    const synnax::serial::port::Line &props
+);
 
 /// @returns the number of written bytes that the port has not yet sent.
 std::pair<std::size_t, std::error_code> queued_output(Handle handle);

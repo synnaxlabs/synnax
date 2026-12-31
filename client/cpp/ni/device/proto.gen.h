@@ -15,8 +15,6 @@
 #include <unordered_map>
 #include <utility>
 
-#include "client/cpp/channel/json.gen.h"
-#include "client/cpp/channel/proto.gen.h"
 #include "client/cpp/ni/device/json.gen.h"
 #include "client/cpp/ni/device/types.gen.h"
 #include "client/cpp/status/json.gen.h"
@@ -66,76 +64,63 @@ terminal_config_from_pb(::service::ni_device::pb::TerminalConfig pb) {
         case ::service::ni_device::pb::TERMINAL_CONFIG_PSEUDO_DIFF:
             return {TERMINAL_CONFIG_PSEUDO_DIFF, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized TerminalConfig protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized TerminalConfig protobuf value"
+                )
+            };
     }
 }
 
 inline std::pair<::service::ni_device::pb::AIChannelType, x::errors::Error>
 ai_channel_type_to_pb(const std::string &cpp) {
-    static const std::unordered_map<
-        std::string,
-        ::service::ni_device::pb::AIChannelType>
-        kMap = {
-            {AI_CHANNEL_TYPE_AI_VOLTAGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE},
-            {AI_CHANNEL_TYPE_AI_ACCEL,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL},
-            {AI_CHANNEL_TYPE_AI_BRIDGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_BRIDGE},
-            {AI_CHANNEL_TYPE_AI_CURRENT,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CURRENT},
-            {AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE},
-            {AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN},
-            {AI_CHANNEL_TYPE_AI_FORCE_IEPE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_IEPE},
-            {AI_CHANNEL_TYPE_AI_MICROPHONE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_MICROPHONE},
-            {AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE},
-            {AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN,
-             ::service::ni_device::pb::
-                 AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN},
-            {AI_CHANNEL_TYPE_AI_RESISTANCE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_RESISTANCE},
-            {AI_CHANNEL_TYPE_AI_RTD, ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_RTD},
-            {AI_CHANNEL_TYPE_AI_STRAIN_GAUGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_STRAIN_GAUGE},
-            {AI_CHANNEL_TYPE_AI_TEMP_BUILTIN,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TEMP_BUILTIN},
-            {AI_CHANNEL_TYPE_AI_THERMOCOUPLE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMOCOUPLE},
-            {AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE},
-            {AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN},
-            {AI_CHANNEL_TYPE_AI_VELOCITY_IEPE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VELOCITY_IEPE},
-            {AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE},
-            {AI_CHANNEL_TYPE_AI_ACCEL_CHARGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL_CHARGE},
-            {AI_CHANNEL_TYPE_AI_CHARGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CHARGE},
-            {AI_CHANNEL_TYPE_AI_CURRENT_RMS,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CURRENT_RMS},
-            {AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL},
-            {AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE},
-            {AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL},
-            {AI_CHANNEL_TYPE_AI_THERMISTOR_IEX,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMISTOR_IEX},
-            {AI_CHANNEL_TYPE_AI_THERMISTOR_VEX,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMISTOR_VEX},
-            {AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL},
-            {AI_CHANNEL_TYPE_AI_VOLTAGE_RMS,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_RMS},
-            {AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT,
-             ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT},
+    static const std::
+        unordered_map<std::string, ::service::ni_device::pb::AIChannelType>
+            kMap = {
+                {AI_CHANNEL_TYPE_AI_VOLTAGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE},
+                {AI_CHANNEL_TYPE_AI_ACCEL,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL},
+                {AI_CHANNEL_TYPE_AI_BRIDGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_BRIDGE},
+                {AI_CHANNEL_TYPE_AI_CURRENT,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CURRENT},
+                {AI_CHANNEL_TYPE_AI_FORCE_IEPE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_IEPE},
+                {AI_CHANNEL_TYPE_AI_MICROPHONE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_MICROPHONE},
+                {AI_CHANNEL_TYPE_AI_RESISTANCE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_RESISTANCE},
+                {AI_CHANNEL_TYPE_AI_RTD,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_RTD},
+                {AI_CHANNEL_TYPE_AI_STRAIN_GAUGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_STRAIN_GAUGE},
+                {AI_CHANNEL_TYPE_AI_TEMP_BUILTIN,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TEMP_BUILTIN},
+                {AI_CHANNEL_TYPE_AI_THERMOCOUPLE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMOCOUPLE},
+                {AI_CHANNEL_TYPE_AI_VELOCITY_IEPE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VELOCITY_IEPE},
+                {AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE},
+                {AI_CHANNEL_TYPE_AI_ACCEL_CHARGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL_CHARGE},
+                {AI_CHANNEL_TYPE_AI_CHARGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CHARGE},
+                {AI_CHANNEL_TYPE_AI_CURRENT_RMS,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CURRENT_RMS},
+                {AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE},
+                {AI_CHANNEL_TYPE_AI_THERMISTOR_IEX,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMISTOR_IEX},
+                {AI_CHANNEL_TYPE_AI_THERMISTOR_VEX,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMISTOR_VEX},
+                {AI_CHANNEL_TYPE_AI_VOLTAGE_RMS,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_RMS},
+                {AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT,
+                 ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -154,18 +139,10 @@ ai_channel_type_from_pb(::service::ni_device::pb::AIChannelType pb) {
             return {AI_CHANNEL_TYPE_AI_BRIDGE, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CURRENT:
             return {AI_CHANNEL_TYPE_AI_CURRENT, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE:
-            return {AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN:
-            return {AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_IEPE:
             return {AI_CHANNEL_TYPE_AI_FORCE_IEPE, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_MICROPHONE:
             return {AI_CHANNEL_TYPE_AI_MICROPHONE, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE:
-            return {AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN:
-            return {AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_RESISTANCE:
             return {AI_CHANNEL_TYPE_AI_RESISTANCE, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_RTD:
@@ -176,10 +153,6 @@ ai_channel_type_from_pb(::service::ni_device::pb::AIChannelType pb) {
             return {AI_CHANNEL_TYPE_AI_TEMP_BUILTIN, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMOCOUPLE:
             return {AI_CHANNEL_TYPE_AI_THERMOCOUPLE, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE:
-            return {AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN:
-            return {AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VELOCITY_IEPE:
             return {AI_CHANNEL_TYPE_AI_VELOCITY_IEPE, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE:
@@ -190,24 +163,24 @@ ai_channel_type_from_pb(::service::ni_device::pb::AIChannelType pb) {
             return {AI_CHANNEL_TYPE_AI_CHARGE, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_CURRENT_RMS:
             return {AI_CHANNEL_TYPE_AI_CURRENT_RMS, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL:
-            return {AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE:
             return {AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL:
-            return {AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMISTOR_IEX:
             return {AI_CHANNEL_TYPE_AI_THERMISTOR_IEX, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_THERMISTOR_VEX:
             return {AI_CHANNEL_TYPE_AI_THERMISTOR_VEX, x::errors::NIL};
-        case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL:
-            return {AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_RMS:
             return {AI_CHANNEL_TYPE_AI_VOLTAGE_RMS, x::errors::NIL};
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT:
             return {AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized AIChannelType protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized AIChannelType protobuf value"
+                )
+            };
     }
 }
 
@@ -239,7 +212,13 @@ ao_channel_type_from_pb(::service::ni_device::pb::AOChannelType pb) {
         case ::service::ni_device::pb::AO_CHANNEL_TYPE_AO_VOLTAGE:
             return {AO_CHANNEL_TYPE_AO_VOLTAGE, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized AOChannelType protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized AOChannelType protobuf value"
+                )
+            };
     }
 }
 
@@ -303,7 +282,13 @@ ci_channel_type_from_pb(::service::ni_device::pb::CIChannelType pb) {
         case ::service::ni_device::pb::CI_CHANNEL_TYPE_CI_DUTY_CYCLE:
             return {CI_CHANNEL_TYPE_CI_DUTY_CYCLE, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized CIChannelType protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized CIChannelType protobuf value"
+                )
+            };
     }
 }
 
@@ -325,7 +310,13 @@ order_field_from_pb(::api::ni_device::pb::OrderField pb) {
         case ::api::ni_device::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -412,31 +403,6 @@ Device::to_proto() const {
         *pb.mutable_hardware() = v;
     }
     if (this->identifier.has_value()) pb.set_identifier(*this->identifier);
-    {
-        auto [v, err] = this->analog_input.to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_analog_input() = v;
-    }
-    for (const auto &[k, v]: this->analog_output) {
-        auto [pb_v, err] = v.to_proto();
-        if (err) return {{}, err};
-        (*pb.mutable_analog_output())[k] = pb_v;
-    }
-    for (const auto &[k, v]: this->counter_input) {
-        auto [pb_v, err] = v.to_proto();
-        if (err) return {{}, err};
-        (*pb.mutable_counter_input())[k] = pb_v;
-    }
-    for (const auto &[k, v]: this->digital_input) {
-        auto [pb_v, err] = v.to_proto();
-        if (err) return {{}, err};
-        (*pb.mutable_digital_input())[k] = pb_v;
-    }
-    for (const auto &[k, v]: this->digital_output) {
-        auto [pb_v, err] = v.to_proto();
-        if (err) return {{}, err};
-        (*pb.mutable_digital_output())[k] = pb_v;
-    }
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
         if (err) return {{}, err};
@@ -470,39 +436,6 @@ Device::from_proto(const ::service::ni_device::pb::Device &pb) {
         cpp.hardware = v;
     }
     if (pb.has_identifier()) cpp.identifier = pb.identifier();
-    {
-        auto [v, err] = AnalogInputPorts::from_proto(pb.analog_input());
-        if (err) return {{}, err};
-        cpp.analog_input = v;
-    }
-    for (const auto &[k, v]: pb.analog_output()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = AnalogOutputChannels::from_proto(v);
-        if (err) return {{}, err};
-        cpp.analog_output[key] = cpp_v;
-    }
-    for (const auto &[k, v]: pb.counter_input()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = CounterInputChannels::from_proto(v);
-        if (err) return {{}, err};
-        cpp.counter_input[key] = cpp_v;
-    }
-    for (const auto &[k, v]: pb.digital_input()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = DigitalInputChannels::from_proto(v);
-        if (err) return {{}, err};
-        cpp.digital_input[key] = cpp_v;
-    }
-    for (const auto &[k, v]: pb.digital_output()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = DigitalOutputChannels::from_proto(v);
-        if (err) return {{}, err};
-        cpp.digital_output[key] = cpp_v;
-    }
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());
         if (err) return {{}, err};
@@ -570,6 +503,11 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_rack() = v;
     }
+    if (this->chassis.has_value()) {
+        auto [v, err] = uuid_set_to_proto(*this->chassis);
+        if (err) return {{}, err};
+        *pb.mutable_chassis() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -626,117 +564,10 @@ Where::from_proto(const ::service::ni_device::pb::Where &pb) {
         if (err) return {{}, err};
         cpp.rack = v;
     }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_device::pb::AnalogInputPorts, x::errors::Error>
-AnalogInputPorts::to_proto() const {
-    ::service::ni_device::pb::AnalogInputPorts pb;
-    if (this->index.has_value()) pb.set_index(*this->index);
-    if (this->temperature.has_value()) pb.set_temperature(*this->temperature);
-    for (const auto &[k, v]: this->channels)
-        (*pb.mutable_channels())[k] = v;
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<AnalogInputPorts, x::errors::Error>
-AnalogInputPorts::from_proto(const ::service::ni_device::pb::AnalogInputPorts &pb) {
-    AnalogInputPorts cpp;
-    if (pb.has_index()) cpp.index = pb.index();
-    if (pb.has_temperature()) cpp.temperature = pb.temperature();
-    for (const auto &[k, v]: pb.channels()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        cpp.channels[key] = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_device::pb::AnalogOutputChannels, x::errors::Error>
-AnalogOutputChannels::to_proto() const {
-    ::service::ni_device::pb::AnalogOutputChannels pb;
-    if (this->state_index.has_value()) pb.set_state_index(*this->state_index);
-    if (this->command.has_value()) pb.set_command(*this->command);
-    if (this->state.has_value()) pb.set_state(*this->state);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<AnalogOutputChannels, x::errors::Error>
-AnalogOutputChannels::from_proto(
-    const ::service::ni_device::pb::AnalogOutputChannels &pb
-) {
-    AnalogOutputChannels cpp;
-    if (pb.has_state_index()) cpp.state_index = pb.state_index();
-    if (pb.has_command()) cpp.command = pb.command();
-    if (pb.has_state()) cpp.state = pb.state();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_device::pb::CounterInputChannels, x::errors::Error>
-CounterInputChannels::to_proto() const {
-    ::service::ni_device::pb::CounterInputChannels pb;
-    if (this->index.has_value()) pb.set_index(*this->index);
-    if (this->channel.has_value()) pb.set_channel(*this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<CounterInputChannels, x::errors::Error>
-CounterInputChannels::from_proto(
-    const ::service::ni_device::pb::CounterInputChannels &pb
-) {
-    CounterInputChannels cpp;
-    if (pb.has_index()) cpp.index = pb.index();
-    if (pb.has_channel()) cpp.channel = pb.channel();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_device::pb::DigitalInputChannels, x::errors::Error>
-DigitalInputChannels::to_proto() const {
-    ::service::ni_device::pb::DigitalInputChannels pb;
-    if (this->index.has_value()) pb.set_index(*this->index);
-    for (const auto &[k, v]: this->lines)
-        (*pb.mutable_lines())[k] = v;
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<DigitalInputChannels, x::errors::Error>
-DigitalInputChannels::from_proto(
-    const ::service::ni_device::pb::DigitalInputChannels &pb
-) {
-    DigitalInputChannels cpp;
-    if (pb.has_index()) cpp.index = pb.index();
-    for (const auto &[k, v]: pb.lines()) {
-        auto [key, key_err] = x::pb::narrow<std::uint8_t>(k);
-        if (key_err) return {{}, key_err};
-        cpp.lines[key] = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_device::pb::DigitalOutputChannels, x::errors::Error>
-DigitalOutputChannels::to_proto() const {
-    ::service::ni_device::pb::DigitalOutputChannels pb;
-    if (this->state_index.has_value()) pb.set_state_index(*this->state_index);
-    for (const auto &[k, v]: this->lines) {
-        auto [pb_v, err] = v.to_proto();
+    if (pb.has_chassis()) {
+        auto [v, err] = uuid_set_from_proto(pb.chassis());
         if (err) return {{}, err};
-        (*pb.mutable_lines())[k] = pb_v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<DigitalOutputChannels, x::errors::Error>
-DigitalOutputChannels::from_proto(
-    const ::service::ni_device::pb::DigitalOutputChannels &pb
-) {
-    DigitalOutputChannels cpp;
-    if (pb.has_state_index()) cpp.state_index = pb.state_index();
-    for (const auto &[k, v]: pb.lines()) {
-        auto [key, key_err] = x::pb::narrow<std::uint8_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = ::synnax::channel::CommandStatePair::from_proto(v);
-        if (err) return {{}, err};
-        cpp.lines[key] = cpp_v;
+        cpp.chassis = v;
     }
     return {cpp, x::errors::NIL};
 }
@@ -806,31 +637,6 @@ Configuration::to_proto() const {
     ::service::ni_device::pb::Configuration pb;
     pb.set_name(this->name);
     if (this->identifier.has_value()) pb.set_identifier(*this->identifier);
-    {
-        auto [v, err] = this->analog_input.to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_analog_input() = v;
-    }
-    for (const auto &[k, v]: this->analog_output) {
-        auto [pb_v, err] = v.to_proto();
-        if (err) return {{}, err};
-        (*pb.mutable_analog_output())[k] = pb_v;
-    }
-    for (const auto &[k, v]: this->counter_input) {
-        auto [pb_v, err] = v.to_proto();
-        if (err) return {{}, err};
-        (*pb.mutable_counter_input())[k] = pb_v;
-    }
-    for (const auto &[k, v]: this->digital_input) {
-        auto [pb_v, err] = v.to_proto();
-        if (err) return {{}, err};
-        (*pb.mutable_digital_input())[k] = pb_v;
-    }
-    for (const auto &[k, v]: this->digital_output) {
-        auto [pb_v, err] = v.to_proto();
-        if (err) return {{}, err};
-        (*pb.mutable_digital_output())[k] = pb_v;
-    }
     return {pb, x::errors::NIL};
 }
 
@@ -839,39 +645,6 @@ Configuration::from_proto(const ::service::ni_device::pb::Configuration &pb) {
     Configuration cpp;
     cpp.name = pb.name();
     if (pb.has_identifier()) cpp.identifier = pb.identifier();
-    {
-        auto [v, err] = AnalogInputPorts::from_proto(pb.analog_input());
-        if (err) return {{}, err};
-        cpp.analog_input = v;
-    }
-    for (const auto &[k, v]: pb.analog_output()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = AnalogOutputChannels::from_proto(v);
-        if (err) return {{}, err};
-        cpp.analog_output[key] = cpp_v;
-    }
-    for (const auto &[k, v]: pb.counter_input()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = CounterInputChannels::from_proto(v);
-        if (err) return {{}, err};
-        cpp.counter_input[key] = cpp_v;
-    }
-    for (const auto &[k, v]: pb.digital_input()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = DigitalInputChannels::from_proto(v);
-        if (err) return {{}, err};
-        cpp.digital_input[key] = cpp_v;
-    }
-    for (const auto &[k, v]: pb.digital_output()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = DigitalOutputChannels::from_proto(v);
-        if (err) return {{}, err};
-        cpp.digital_output[key] = cpp_v;
-    }
     return {cpp, x::errors::NIL};
 }
 
@@ -901,7 +674,11 @@ AnalogInputPort::to_proto() const {
 inline std::pair<AnalogInputPort, x::errors::Error>
 AnalogInputPort::from_proto(const ::service::ni_device::pb::AnalogInputPort &pb) {
     AnalogInputPort cpp;
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     for (const auto &item: pb.terminal_configs()) {
         auto [v, err] = terminal_config_from_pb(
             static_cast<::service::ni_device::pb::TerminalConfig>(item)
@@ -921,7 +698,11 @@ AnalogInputPort::from_proto(const ::service::ni_device::pb::AnalogInputPort &pb)
         if (err) return {{}, err};
         cpp.types.push_back(v);
     }
-    if (pb.has_negative()) cpp.negative = pb.negative();
+    if (pb.has_negative()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.negative());
+        if (err) return {{}, err};
+        cpp.negative = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -945,7 +726,11 @@ AnalogOutputPort::to_proto() const {
 inline std::pair<AnalogOutputPort, x::errors::Error>
 AnalogOutputPort::from_proto(const ::service::ni_device::pb::AnalogOutputPort &pb) {
     AnalogOutputPort cpp;
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     for (const auto &item: pb.terminal_configs()) {
         auto [v, err] = terminal_config_from_pb(
             static_cast<::service::ni_device::pb::TerminalConfig>(item)
@@ -978,7 +763,11 @@ CounterPort::to_proto() const {
 inline std::pair<CounterPort, x::errors::Error>
 CounterPort::from_proto(const ::service::ni_device::pb::CounterPort &pb) {
     CounterPort cpp;
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     for (const auto &item: pb.types()) {
         auto [v, err] = ci_channel_type_from_pb(
             static_cast<::service::ni_device::pb::CIChannelType>(item)
@@ -1002,8 +791,16 @@ DigitalPort::to_proto() const {
 inline std::pair<DigitalPort, x::errors::Error>
 DigitalPort::from_proto(const ::service::ni_device::pb::DigitalPort &pb) {
     DigitalPort cpp;
-    cpp.port = pb.port();
-    cpp.lines = pb.lines();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.lines());
+        if (err) return {{}, err};
+        cpp.lines = v;
+    }
     cpp.input = pb.input();
     cpp.output = pb.output();
     return {cpp, x::errors::NIL};

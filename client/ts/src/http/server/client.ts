@@ -43,11 +43,7 @@ export const DELETE_CHANNEL_NAME = "sy_http_server_delete";
 
 type Stored = Omit<Server, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -59,7 +55,7 @@ export interface ClientConfig extends statused.Config {}
  * create gives each new server a pending status. It throws a ValidationError if the
  * Core refuses a server, such as one whose key exists or whose rack does not exist.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -81,12 +77,7 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...server }: Server): Stored => server,
-      request: {
-        list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(d, req.where),
-        serverComputed: (req) => serverComputed(req.where),
-      },
+      request: statused.grouped({ cursor, compareCursors, matches, serverComputed }),
       createUnkeyed: true,
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },

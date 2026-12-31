@@ -79,7 +79,7 @@ func RackToPB(r rack.Rack) (*Rack, error) {
 		Key:          uint32(r.Key),
 		Name:         r.Name,
 		Embedded:     r.Embedded,
-		Integrations: r.Integrations,
+		Integrations: lo.Map(r.Integrations, func(v rack.Integration, _ int) string { return string(v) }),
 	}
 	if r.Status != nil {
 		var err error
@@ -111,7 +111,7 @@ func RackFromPB(pb *Rack) (rack.Rack, error) {
 	r.Key = rack.Key(pb.Key)
 	r.Name = pb.Name
 	r.Embedded = pb.Embedded
-	r.Integrations = pb.Integrations
+	r.Integrations = xpb.KnownEnums[rack.Integration](pb.Integrations)
 	if pb.Status != nil {
 		val, err := statuspb.StatusFromPB(pb.Status, xpb.FromAny[rack.StatusDetails])
 		if err != nil {
@@ -214,33 +214,33 @@ func KeySetsFromPB(pbs []*KeySet) ([]filter.Set[rack.Key], error) {
 	return result, nil
 }
 
-// StringContainsToPB converts filter.Contains[string] to StringContains.
-func StringContainsToPB(r filter.Contains[string]) (*StringContains, error) {
-	pb := &StringContains{}
+// IntegrationContainsToPB converts filter.Contains[rack.Integration] to IntegrationContains.
+func IntegrationContainsToPB(r filter.Contains[rack.Integration]) (*IntegrationContains, error) {
+	pb := &IntegrationContains{}
 	if r.Any != nil {
-		pb.Any = &StringList{Values: r.Any}
+		pb.Any = &IntegrationList{Values: lo.Map(r.Any, func(v rack.Integration, _ int) string { return string(v) })}
 	}
 	return pb, nil
 }
 
-// StringContainsFromPB converts StringContains to filter.Contains[string].
-func StringContainsFromPB(pb *StringContains) (filter.Contains[string], error) {
-	var r filter.Contains[string]
+// IntegrationContainsFromPB converts IntegrationContains to filter.Contains[rack.Integration].
+func IntegrationContainsFromPB(pb *IntegrationContains) (filter.Contains[rack.Integration], error) {
+	var r filter.Contains[rack.Integration]
 	if pb == nil {
 		return r, nil
 	}
 	if pb.Any != nil {
-		r.Any = xpb.ListValues(pb.Any.Values)
+		r.Any = xpb.ListValues(xpb.KnownEnums[rack.Integration](pb.Any.Values))
 	}
 	return r, nil
 }
 
-// StringContainsListToPB converts a slice of filter.Contains[string] to StringContains.
-func StringContainsListToPB(rs []filter.Contains[string]) ([]*StringContains, error) {
-	result := make([]*StringContains, len(rs))
+// IntegrationContainsListToPB converts a slice of filter.Contains[rack.Integration] to IntegrationContains.
+func IntegrationContainsListToPB(rs []filter.Contains[rack.Integration]) ([]*IntegrationContains, error) {
+	result := make([]*IntegrationContains, len(rs))
 	for i := range rs {
 		var err error
-		result[i], err = StringContainsToPB(rs[i])
+		result[i], err = IntegrationContainsToPB(rs[i])
 		if err != nil {
 			return nil, err
 		}
@@ -248,12 +248,12 @@ func StringContainsListToPB(rs []filter.Contains[string]) ([]*StringContains, er
 	return result, nil
 }
 
-// StringContainsListFromPB converts a slice of StringContains to filter.Contains[string].
-func StringContainsListFromPB(pbs []*StringContains) ([]filter.Contains[string], error) {
-	result := make([]filter.Contains[string], len(pbs))
+// IntegrationContainsListFromPB converts a slice of IntegrationContains to filter.Contains[rack.Integration].
+func IntegrationContainsListFromPB(pbs []*IntegrationContains) ([]filter.Contains[rack.Integration], error) {
+	result := make([]filter.Contains[rack.Integration], len(pbs))
 	for i, pb := range pbs {
 		var err error
-		result[i], err = StringContainsFromPB(pb)
+		result[i], err = IntegrationContainsFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -308,7 +308,7 @@ func WhereToPB(r rack.Where) (*Where, error) {
 	}
 	if r.Integrations != nil {
 		var err error
-		pb.Integrations, err = StringContainsToPB(*r.Integrations)
+		pb.Integrations, err = IntegrationContainsToPB(*r.Integrations)
 		if err != nil {
 			return nil, err
 		}
@@ -371,7 +371,7 @@ func WhereFromPB(pb *Where) (rack.Where, error) {
 		r.Embedded = &val
 	}
 	if pb.Integrations != nil {
-		val, err := StringContainsFromPB(pb.Integrations)
+		val, err := IntegrationContainsFromPB(pb.Integrations)
 		if err != nil {
 			return rack.Where{}, err
 		}

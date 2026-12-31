@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -95,8 +96,7 @@ type placement struct {
 
 func migrateParents(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 	var groups []Group
-	if err := gorp.NewRetrieve[Key, Group]().
-		Entries(&groups).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Group](), &groups).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -115,14 +115,16 @@ func migrateParents(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation)
 	for i := range groups {
 		g.placeGroup(&groups[i], ins)
 	}
-	if err = gorp.WrapWriter[Key, Group](tx).Set(ctx, groups...); err != nil {
+	if err := gorp.WrapWriter[Key, *Group](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(groups)...); err != nil {
 		return err
 	}
 	overruled, removals := g.sweepMembers(groups, edges, ins)
 	converted := slices.DeleteFunc(into, func(e ontology.Relationship) bool {
 		return g.underRanges(e.To.Key, set.New[string]())
 	})
-	if err = ontology.DeleteRelationships(
+	if err := ontology.DeleteRelationships(
 		ctx,
 		tx,
 		append(converted, overruled...)...,
@@ -277,15 +279,30 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice,
 		resource.TypeModbusServer, resource.TypeNIChassis, resource.TypeNIDevice,
-		resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
+		resource.TypeOPCUAServer, resource.TypeArcFolder, resource.TypeSecret,
 		resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
-		resource.TypeSiftEnvironment,
+		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
+		resource.TypeRetentionRule,
 		resource.TypeEnumeration,
+		resource.TypeScale,
+		resource.TypeTextStyle,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
-		resource.TypeSerialPort:
+		resource.TypeSerialPort,
+		resource.TypeCANBus,
+		resource.TypeWebsocketServer,
+		resource.TypeLogixController,
+		resource.TypeRTSPCamera,
+		resource.TypeCalculation,
+		resource.TypeVideo:
+	default:
+		ins.L.Warn(
+			"found a group under a parent of unknown type",
+			zap.Stringer("key", grp.Key),
+			zap.String("type", string(parent.Type)),
+		)
 	}
 }
 
@@ -406,7 +423,7 @@ type MembersConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// Type is the resource type of the members.
 	Type resource.Type
 	// SetGroup sets the group of e.
-	SetGroup func(e *E, group Key)
+	SetGroup func(e E, group Key)
 	// ProjectOwned adds a parent edge to each grouped member from the project at the
 	// top of its group's chain.
 	ProjectOwned bool
@@ -446,7 +463,8 @@ func migrateMembers[K gorp.Key, E gorp.Entry[K]](
 		return err
 	}
 	var groups []Group
-	if err = gorp.NewRetrieve[Key, Group]().Entries(&groups).Exec(ctx, tx); err != nil {
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Group](), &groups).
+		Exec(ctx, tx); err != nil {
 		return err
 	}
 	byKey := make(map[string]Group, len(groups))
@@ -455,9 +473,9 @@ func migrateMembers[K gorp.Key, E gorp.Entry[K]](
 	}
 	memberGroups, removals := memberGroupsOf(edges, byKey, cfg.Type, ins)
 	var members []E
-	if err = gorp.NewRetrieve[K, E]().
-		Where(gorp.Match(func(_ gorp.Context, e *E) (bool, error) {
-			_, ok := memberGroups[gorp.FormatKey((*e).GorpKey())]
+	if err := gorp.NewRetrieve[K, E]().
+		Where(gorp.Match(func(_ gorp.Context, e E) (bool, error) {
+			_, ok := memberGroups[gorp.FormatKey(e.GorpKey())]
 			return ok, nil
 		})).
 		Entries(&members).
@@ -465,16 +483,18 @@ func migrateMembers[K gorp.Key, E gorp.Entry[K]](
 		return err
 	}
 	owners := setMemberGroups(members, memberGroups, byKey, cfg)
-	if err = gorp.WrapWriter[K, E](tx).Set(ctx, members...); err != nil {
+	if err := gorp.WrapWriter[K, E](tx).Set(ctx, members...); err != nil {
 		return err
 	}
-	if err = ontology.DeleteRelationships(ctx, tx, edges...); err != nil {
+	if err := ontology.DeleteRelationships(ctx, tx, edges...); err != nil {
 		return err
 	}
-	if err = StageRemovals(ctx, tx, removals...); err != nil {
+	if err := StageRemovals(ctx, tx, removals...); err != nil {
 		return err
 	}
-	return gorp.WrapWriter[string, ontology.Relationship](tx).Set(ctx, owners...)
+	return gorp.WrapWriter[string, *ontology.Relationship](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(owners)...)
 }
 
 // setMemberGroups sets the group of each of members from memberGroups. It returns a
@@ -489,7 +509,7 @@ func setMemberGroups[K gorp.Key, E gorp.Entry[K]](
 	for i := range members {
 		id := gorp.FormatKey(members[i].GorpKey())
 		g := memberGroups[id]
-		cfg.SetGroup(&members[i], g.Key)
+		cfg.SetGroup(members[i], g.Key)
 		if !cfg.ProjectOwned {
 			continue
 		}

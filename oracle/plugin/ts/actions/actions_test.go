@@ -35,19 +35,12 @@ var _ = Describe("TS Actions Plugin", func() {
 		p = actions.New(actions.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("ts/actions"))
-		})
-
-		It("Should filter on ts domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"ts"}))
-		})
-
-		It("Should require ts/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"ts/types"}))
-		})
-	})
+	DescribePlugin(
+		actions.New(actions.DefaultOptions()),
+		"ts/actions",
+		[]string{"ts"},
+		[]string{"ts/types"},
+	)
 
 	Describe("Generate", func() {
 		Context("structs without actions", func() {
@@ -64,6 +57,31 @@ var _ = Describe("TS Actions Plugin", func() {
 				for _, f := range resp.Files {
 					Expect(f.Path).ToNot(HaveSuffix("actions.gen.ts"))
 				}
+			})
+		})
+
+		Context("two types with actions in one output", func() {
+			It("Should return an error", func() {
+				source := `
+					@ts output "client/ts/src/counter"
+
+					Counter struct {
+						key uuid
+
+						action Reset {}
+					}
+
+					Gauge struct {
+						key uuid
+
+						action Clear {}
+					}
+				`
+				req := MustGenerateRequest(source, "counter", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"client/ts/src/counter: only one type with actions is allowed per " +
+						"output, found counter.Counter and counter.Gauge",
+				)))
 			})
 		})
 
@@ -110,6 +128,67 @@ var _ = Describe("TS Actions Plugin", func() {
 				ExpectContent(resp, "actions.gen.ts").
 					ToContain("export const setValuePayloadZ = z.object({", "value").
 					ToNotContain("secret")
+			})
+		})
+
+		Context("payload defaults", func() {
+			It("Should import the enum that a payload default names", func() {
+				source := `
+					@ts output "client/ts/src/counter"
+
+					Mode enum {
+						a = 1
+						b = 2
+					}
+
+					Inner struct {
+						mode Mode
+					}
+
+					Counter struct {
+						key uuid
+
+						action Set {
+							mode  Mode  = b
+							inner Inner = { mode = a }
+						}
+					}
+				`
+				resp := MustGenerate(source, "counter", loader, p)
+				ExpectContent(resp, "actions.gen.ts").ToContain(
+					`import { Counter, Mode, innerZ, keyZ, modeZ } from "@/counter/types.gen";`,
+					"mode: modeZ.default(Mode.b)",
+					"inner: innerZ.prefault({ mode: Mode.a })",
+				)
+			})
+		})
+
+		Context("generic aliases", func() {
+			It("Should import the schema of the struct that the alias names", func() {
+				source := `
+					@ts output "client/ts/src/counter"
+
+					Box struct<T> {
+						value T
+					}
+
+					Boxed<T> = Box<T>
+
+					Counter struct {
+						key uuid
+
+						action Set {
+							boxed Boxed<int32>
+						}
+					}
+				`
+				resp := MustGenerate(source, "counter", loader, p)
+				ExpectContent(resp, "actions.gen.ts").
+					ToContain(
+						`import { Counter, boxZ, keyZ } from "@/counter/types.gen";`,
+						"boxed: boxZ(z.int32())",
+					).
+					ToNotContain("boxedZ")
 			})
 		})
 
@@ -323,6 +402,32 @@ var _ = Describe("TS Actions Plugin", func() {
 			)
 
 			It(
+				"Should import a retrieve key that names a type in the same output",
+				func() {
+					source := `
+					@ts output "client/ts/src/counter"
+
+					Key uint32
+
+					Counter struct {
+						key Key
+
+						action Tick {
+						}
+
+						@retrieve key "Key"
+					}
+				`
+					resp := MustGenerate(source, "counter", loader, p)
+					ExpectContent(resp, "actions.gen.ts").
+						ToContain(
+							`import { Counter, keyZ } from "@/counter/types.gen";`,
+							"export const scopedActionZ = actions.scopedZ(keyZ, actionZ);",
+						)
+				},
+			)
+
+			It(
 				"Should lowercase a multi-word type name in parse-error labels",
 				func() {
 					source := `
@@ -471,6 +576,27 @@ var _ = Describe("TS Actions Plugin", func() {
 							"Widget",
 							`from "@/widget/types.gen"`,
 						)
+				},
+			)
+
+			It(
+				"Should import Zod as a namespace",
+				func() {
+					source := `
+					@ts output "client/ts/src/board"
+
+					Board struct {
+						key uuid
+
+						action Rename {
+							name string
+						}
+					}
+				`
+					resp := MustGenerate(source, "board", loader, p)
+					ExpectContent(resp, "actions.gen.ts").
+						ToContain(`import * as z from "zod";`).
+						ToNotContain(`import {  } from "zod";`, `import { z } from "zod";`)
 				},
 			)
 

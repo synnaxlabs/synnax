@@ -8,14 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
+import { type StringTimeRange, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Ranger } from "@/ranger";
 
-const HOUR = Number(TimeSpan.HOUR.valueOf());
+const { HOUR } = TimeSpan;
+const { MAX } = TimeStamp;
+
+const range = (start: TimeStamp, end: TimeStamp): StringTimeRange =>
+  new TimeRange(start, end).string;
 
 const triggers = (container: HTMLElement): NodeListOf<HTMLElement> =>
   container.querySelectorAll(".lyra-time-editor__trigger");
@@ -29,11 +34,11 @@ const shareLine = (a: Element, b: Element): boolean => {
 
 describe("Ranger.Timeline", () => {
   it("should keep each word on the line of the time it names", async () => {
-    const now = TimeStamp.now().nanoseconds;
+    const now = TimeStamp.now();
     const { container } = await renderThemed(
       <div>
         <Ranger.Timeline
-          value={{ start: now - 2 * HOUR, end: now - HOUR }}
+          value={range(now.sub(HOUR.mult(2)), now.sub(HOUR))}
           onChange={() => {}}
         />
       </div>,
@@ -55,35 +60,69 @@ describe("Ranger.Timeline", () => {
     }
   });
 
-  it("should offer a planned end once a range is scheduled", async () => {
-    // A whole second is exact as a number of nanoseconds, so no rounding moves the end.
-    const start = TimeStamp.now().truncate(TimeSpan.SECOND).nanoseconds + HOUR;
-    const onChange = vi.fn();
+  it("should name the menu of the stage", async () => {
+    const now = TimeStamp.now();
     await renderThemed(
       <Ranger.Timeline
-        value={{ start, end: TimeStamp.MAX.nanoseconds }}
-        onChange={onChange}
+        value={range(now.sub(HOUR.mult(2)), now.sub(HOUR))}
+        onChange={() => {}}
       />,
     );
-    await page.getByText("Set an end time").click();
-    await userEvent.fill(page.getByRole("textbox"), "start + 2h");
-    await userEvent.keyboard("{Enter}");
-    expect(onChange).toHaveBeenCalledWith({ start, end: start + 2 * HOUR });
+    await clickInPage(page.getByRole("button", { name: "Completed" }));
+    await expect.element(page.getByRole("dialog", { name: "Stage" })).toBeVisible();
+  });
+
+  it("should offer a planned end once a range is scheduled", async () => {
+    const start = TimeStamp.now().truncate(TimeSpan.SECOND).add(HOUR);
+    const onChange = vi.fn();
+    await renderThemed(
+      <Ranger.Timeline value={range(start, MAX)} onChange={onChange} />,
+    );
+    await clickInPage(page.getByText("Set an end time"));
+    await fillInPage(page.getByRole("textbox"), "start + 2h");
+    await pressInPage(page.getByRole("textbox"), "Enter");
+    expect(onChange).toHaveBeenCalledWith(range(start, start.add(HOUR.mult(2))));
+  });
+
+  it("should refuse an end before the start and say why", async () => {
+    const start = TimeStamp.now().sub(HOUR.mult(2));
+    const onChange = vi.fn();
+    await renderThemed(
+      <Ranger.Timeline value={range(start, start.add(HOUR))} onChange={onChange} />,
+    );
+    await clickInPage(page.getByRole("button", { name: /^End, / }));
+    await fillInPage(page.getByRole("textbox"), "start - 1h");
+    await pressInPage(page.getByRole("textbox"), "Enter");
+    await expect
+      .element(page.getByText("End must not be before the start"))
+      .toBeVisible();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("should refuse a start after the end and say why", async () => {
+    const start = TimeStamp.now().sub(HOUR.mult(2));
+    const onChange = vi.fn();
+    await renderThemed(
+      <Ranger.Timeline value={range(start, start.add(HOUR))} onChange={onChange} />,
+    );
+    await clickInPage(page.getByRole("button", { name: /^Start, / }));
+    await fillInPage(page.getByRole("textbox"), "now");
+    await pressInPage(page.getByRole("textbox"), "Enter");
+    await expect
+      .element(page.getByText("Start must not be after the end"))
+      .toBeVisible();
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("should end a running range at its start on a zero elapsed time", async () => {
-    const now = TimeStamp.now().nanoseconds;
-    const start = now - HOUR;
+    const start = TimeStamp.now().sub(HOUR);
     const onChange = vi.fn();
     const { container } = await renderThemed(
-      <Ranger.Timeline
-        value={{ start, end: TimeStamp.MAX.nanoseconds }}
-        onChange={onChange}
-      />,
+      <Ranger.Timeline value={range(start, MAX)} onChange={onChange} />,
     );
-    await userEvent.click(triggers(container)[1]);
-    await userEvent.fill(page.getByRole("textbox"), "0s");
-    await userEvent.keyboard("{Enter}");
-    expect(onChange).toHaveBeenCalledWith({ start, end: start });
+    await clickInPage(triggers(container)[1]);
+    await fillInPage(page.getByRole("textbox"), "0s");
+    await pressInPage(page.getByRole("textbox"), "Enter");
+    expect(onChange).toHaveBeenCalledWith(range(start, start));
   });
 });

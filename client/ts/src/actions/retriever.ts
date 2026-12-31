@@ -1,0 +1,93 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { array, type destructor, type record } from "@synnaxlabs/x";
+import type { z } from "zod";
+
+import type { Controller, Domain, Options, Transaction } from "@/actions/controller";
+import { query } from "@/query";
+
+/**
+ * Retriever retrieves records that a client edits through actions, and gives each
+ * record its own undo and redo stacks.
+ */
+export abstract class Retriever<
+  Z extends z.ZodType<query.Params>,
+  K extends record.Key,
+  V extends query.Keyed<K>,
+  A,
+  SingleInput = { key: K },
+  SingleQuery extends query.Params = K,
+>
+  extends query.Retriever<Z, K, V, V, SingleInput, SingleQuery>
+  implements Domain<K, V, A>
+{
+  protected readonly dispatcher: Controller<K, V, A>;
+
+  constructor(
+    cache: query.Cache,
+    dispatcher: Controller<K, V, A>,
+    params: query.RetrieverParams<Z, K, V, V, SingleInput, SingleQuery>,
+  ) {
+    super(cache, params);
+    this.dispatcher = dispatcher;
+  }
+
+  /**
+   * Applies actions to the cached record and sends them to the Core, recording an
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
+   * @throws {NotCachedError} if the record is not cached, before any change.
+   */
+  async dispatch(key: K, actions: A | A[], opts: Options<V, A> = {}): Promise<boolean> {
+    return await this.dispatcher.dispatch(key, array.toArray(actions), opts);
+  }
+
+  /**
+   * Reverts the most recent undoable entry of the record. Returns false when nothing is
+   * undoable.
+   */
+  async undo(key: K): Promise<boolean> {
+    return await this.dispatcher.undo(key);
+  }
+
+  /**
+   * Re-applies the most recently undone entry of the record. Returns false when nothing
+   * is redoable.
+   */
+  async redo(key: K): Promise<boolean> {
+    return await this.dispatcher.redo(key);
+  }
+
+  /** Whether the record has a live undo entry. */
+  hasUndo(key: K): boolean {
+    return this.dispatcher.hasUndo(key);
+  }
+
+  /** Whether the record has a live redo entry. */
+  hasRedo(key: K): boolean {
+    return this.dispatcher.hasRedo(key);
+  }
+
+  /**
+   * Subscribes to changes in the undo and redo stacks of the record. Returns a
+   * destructor that unsubscribes.
+   */
+  onUndoStateChange(callback: () => void, key?: K): destructor.Destructor {
+    return this.dispatcher.onUndoStateChange(callback, key);
+  }
+
+  /**
+   * Stages actions committed atomically as one undoable entry.
+   * @throws {NotCachedError} if the record is not cached.
+   */
+  beginTransaction(key: K, kind?: string): Transaction<A> {
+    return this.dispatcher.transaction(key, kind);
+  }
+}

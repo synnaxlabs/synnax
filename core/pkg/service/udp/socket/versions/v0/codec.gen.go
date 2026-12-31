@@ -12,6 +12,8 @@
 package v0
 
 import (
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	net "github.com/synnaxlabs/x/net/versions/v0"
@@ -30,6 +32,18 @@ func (s Socket) EncodeOrc(w *orc.Writer) error {
 		if err := s.Remote.EncodeOrc(w); err != nil {
 			return err
 		}
+	} else {
+		w.Bool(false)
+	}
+	if s.Group != nil {
+		w.Bool(true)
+		w.Write((*s.Group)[:])
+	} else {
+		w.Bool(false)
+	}
+	if s.Project != nil {
+		w.Bool(true)
+		w.Write((*s.Project)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -66,6 +80,32 @@ func (s *Socket) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			s.Remote = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv group.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			s.Group = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			s.Project = &hv
 		}
 	}
 	return nil

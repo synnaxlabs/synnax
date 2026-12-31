@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.udp.socket")
+	v := validate.New()
 	v.NotNil("socket", c.Socket)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -77,6 +77,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		// RenameIfTaken gives a socket whose name is taken the first free number, such
+		// as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
 	}
 	// CreateResponse carries the created sockets with their keys.
 	CreateResponse struct {
@@ -85,15 +88,56 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Sockets, func(e socket.Socket, _ int) resource.ID {
+		return socket.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the UDP sockets of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, socket.Key] {
+	return bind.Replay[CreateResponse, socket.Key]{
+		Index: s.cfg.Socket.Idempotency(),
+		Keys: func(res CreateResponse) []socket.Key {
+			return lo.Map(
+				res.Sockets,
+				func(e socket.Socket, _ int) socket.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[socket.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Socket.NewRetrieve().
+				Where(socket.MatchKeys(rec.Keys...)).
+				Entries(&res.Sockets).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Sockets {
+				res.Sockets[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given sockets.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Socket.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	w := s.cfg.Socket.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Sockets {
-		req.Sockets[i] = withoutStatus(req.Sockets[i])
+		req.Sockets[i].Status = nil
 		if err := w.Create(ctx, &req.Sockets[i]); err != nil {
 			return CreateResponse{}, err
 		}
@@ -142,15 +186,7 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// withoutStatus drops a status the client sent, because the Core owns each status.
-func withoutStatus(sk socket.Socket) socket.Socket {
-	sk.Status = nil
-	return sk
-}
-
-// DispatchRequest carries an action sequence to apply to one socket. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one socket.
 type DispatchRequest = actions.DispatchRequest[socket.Key, socket.Action]
 
 // Dispatch applies the action sequence to the socket atomically. Subscribers to the

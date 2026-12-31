@@ -12,15 +12,23 @@ import { Input } from "@synnaxlabs/lyra/input";
 import type { bounds, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-const SCALE_BOUNDS: bounds.Bounds = { lower: 5, upper: 1000 };
+/** SCALE_BOUNDS are the least and the most scale of a node, in percent. */
+export const SCALE_BOUNDS: bounds.Bounds = { lower: 5, upper: 1000 };
 const SCALE_DRAG_SCALE: xy.Crude = { x: 0.75, y: 0.5 };
 
-export const ScaleField: Form.FieldT<number> = (props): ReactElement => (
+interface ScaleProps extends Form.FieldProps<number> {
+  bounds?: bounds.Bounds;
+}
+
+export const ScaleField = ({
+  bounds = SCALE_BOUNDS,
+  ...props
+}: ScaleProps): ReactElement => (
   <Form.Field label="Scale" align="start" padHelpText={false} {...props}>
     {({ value, onChange }) => (
       <Input.Numeric
         dragScale={SCALE_DRAG_SCALE}
-        bounds={SCALE_BOUNDS}
+        bounds={bounds}
         endContent="%"
         value={Math.round(value * 100)}
         onChange={(v) => onChange(parseFloat((v / 100).toFixed(2)))}

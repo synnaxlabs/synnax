@@ -12,6 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, ConfigDict, Field
 
 from freighter import Empty, UnaryClient
+from synnax import project as project_
 from synnax.enumeration import actions_gen
 from synnax.enumeration.types_gen import (
     Cursor,
@@ -32,6 +33,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     enumerations: list[Enumeration]
+    rename_if_taken: bool = False
 
 
 _CreateResponse = _CreateRequest
@@ -42,6 +44,10 @@ class _ReplaceRequest(BaseModel):
 
     from_: Key = Field(alias="from")
     to: Key
+
+
+class _RetrieveBuiltinsResponse(BaseModel):
+    enumerations: list[Enumeration] = []
 
 
 class Client:
@@ -55,14 +61,29 @@ class Client:
 
     @overload
     def create(
-        self, *, name: str, entries: list[Entry] | None = None
+        self,
+        *,
+        name: str,
+        entries: list[Entry] | None = None,
+        project: project_.Key | None = None,
+        rename_if_taken: bool = ...,
     ) -> Enumeration: ...
 
     @overload
-    def create(self, enumerations: Enumeration) -> Enumeration: ...
+    def create(
+        self,
+        enumerations: Enumeration,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Enumeration: ...
 
     @overload
-    def create(self, enumerations: list[Enumeration]) -> list[Enumeration]: ...
+    def create(
+        self,
+        enumerations: list[Enumeration],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Enumeration]: ...
 
     def create(
         self,
@@ -70,16 +91,23 @@ class Client:
         *,
         name: str | None = None,
         entries: list[Entry] | None = None,
+        project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Enumeration | list[Enumeration]:
         """Creates one or more enumerations.
 
         :param enumerations: A single enumeration or a list of them. When omitted, an
-            enumeration is created from the ``name`` and ``entries`` keyword
-            arguments.
+            enumeration is created from the ``name``, ``entries``, and ``project``
+            keyword arguments.
         :param name: The name of the enumeration to create when ``enumerations`` is
             omitted.
         :param entries: The entries of the enumeration to create when
             ``enumerations`` is omitted.
+        :param project: The key of the project that holds the enumeration when
+            ``enumerations`` is omitted. When None, the enumeration is global.
+        :param rename_if_taken: Whether an enumeration whose name is taken gets the
+            first free number, such as ``"Overview (1)"``. When False, a taken name
+            raises a ValidationError.
         :returns: The created enumeration, or a list of them when ``enumerations`` is
             a list.
         :raises ValidationError: If ``enumerations`` and ``name`` are both omitted,
@@ -90,8 +118,12 @@ class Client:
         if enumerations is None:
             if name is None:
                 raise ValidationError("An enumeration needs a name.")
-            enumerations = Enumeration(name=name, entries=entries or [])
-        req = _CreateRequest(enumerations=normalize(enumerations))
+            enumerations = Enumeration(
+                name=name, entries=entries or [], project=project
+            )
+        req = _CreateRequest(
+            enumerations=normalize(enumerations), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/enumeration/create", req, _CreateResponse)
         return res.enumerations[0] if is_single else res.enumerations
 
@@ -101,6 +133,7 @@ class Client:
         *,
         key: Key,
         name: filter.StringInput = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -116,6 +149,7 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         name: str,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -131,6 +165,7 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         name: filter.StringInput = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -148,6 +183,7 @@ class Client:
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -185,6 +221,7 @@ class Client:
 
         :param key: Keeps enumerations with this key.
         :param name: Keeps enumerations with this name.
+        :param projects: Keeps the enumerations of any of these projects.
         :param and_: Keeps enumerations that match every filter in the list.
         :param or_: Keeps enumerations that match any filter in the list.
         :param not_: Keeps enumerations that do not match the filter.
@@ -269,3 +306,11 @@ class Client:
         """
         req = _ReplaceRequest(from_=from_, to=to)
         self._client.send("/enumeration/replace", req, Empty)
+
+    def retrieve_builtins(self) -> list[Enumeration]:
+        """Retrieves the enumerations that the Core ships, with their shipped values. A
+        stored built-in can differ from its shipped values, because users can edit it.
+        """
+        return self._client.send(
+            "/enumeration/retrieve-builtins", Empty(), _RetrieveBuiltinsResponse
+        ).enumerations

@@ -15,6 +15,7 @@
 #include <variant>
 #include <vector>
 
+#include "client/cpp/synnax.h"
 #include "x/cpp/fs/fs.h"
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/uuid/uuid.h"

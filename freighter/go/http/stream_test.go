@@ -13,37 +13,25 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
 
-	ws "github.com/fasthttp/websocket"
-	"github.com/gofiber/fiber/v3"
+	ws "github.com/gorilla/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-func serveRouter(router *fhttp.Router) (*fiber.App, address.Address) {
-	GinkgoHelper()
-	app := newFiberApp(fiber.Config{})
-	app.Get("/health", func(c fiber.Ctx) error {
-		return c.SendStatus(fiber.StatusOK)
-	})
-	router.BindTo(app)
-	addr := serveApp(app)
-	Eventually(func(g Gomega) {
-		g.Expect(pollHealth("http://" + addr.String() + "/health")).To(Succeed())
-	}).WithPolling(time.Millisecond).Should(Succeed())
-	return app, addr
-}
 
 var _ = Describe("Stream", Ordered, func() {
 	var (
@@ -54,15 +42,13 @@ var _ = Describe("Stream", Ordered, func() {
 
 	BeforeAll(func() {
 		ShouldNotLeakGoroutines()
-		router := MustSucceed(fhttp.NewRouter(context.Background(), fhttp.RouterConfig{
+		router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 			Errors:              errorCodec(),
 			StreamWriteDeadline: testutil.WriteDeadline,
 		}))
 		server = router.NewStreamServer[testutil.Request, testutil.Response]("/")
-		client = MustSucceed(fhttp.NewStreamClient[testutil.Request, testutil.Response](
-			fhttp.StreamClientConfig{Codec: json.Codec, Errors: errorCodec()},
-		))
-		_, addr = serveRouter(router)
+		client = &plainStreamClient{}
+		addr = serveRouter(router)
 	})
 
 	testutil.StreamSuite(func() (
@@ -71,14 +57,6 @@ var _ = Describe("Stream", Ordered, func() {
 		address.Address,
 	) {
 		return server, client, addr
-	})
-
-	Describe("NewStreamClient", func() {
-		It("Should reject a config without an error codec", func() {
-			Expect(fhttp.NewStreamClient[testutil.Request, testutil.Response](
-				fhttp.StreamClientConfig{Codec: json.Codec},
-			)).Error().To(MatchError(ContainSubstring("errors: must be non-nil")))
-		})
 	})
 
 	Describe("Report", func() {
@@ -97,15 +75,14 @@ var _ = Describe("Stream", Ordered, func() {
 			"should return 415 Unsupported Media Type when the upgrade request advertises a Content-Type with no registered codec",
 			func(ctx context.Context, contentType string) {
 				headers := http.Header{}
-				headers.Set(fiber.HeaderContentType, contentType)
-				_, res, err := (&ws.Dialer{}).DialContext(
+				headers.Set("Content-Type", contentType)
+				_, res, err := fhttptestutil.Dial(
 					ctx,
+					&ws.Dialer{},
 					"ws://"+addr.String()+"/",
 					headers,
 				)
 				Expect(err).To(MatchError(ws.ErrBadHandshake))
-				Expect(res).ToNot(BeNil())
-				DeferCleanup(func() { Expect(res.Body.Close()).To(Succeed()) })
 				Expect(res.StatusCode).To(Equal(http.StatusUnsupportedMediaType))
 			},
 			Entry("an unknown codec", "application/x-no-such-codec"),
@@ -114,8 +91,11 @@ var _ = Describe("Stream", Ordered, func() {
 		It(
 			"should return 426 Upgrade Required when the request is not a websocket upgrade",
 			func() {
-				res := MustSucceed(http.Get("http://" + addr.String() + "/"))
-				DeferCleanup(func() { Expect(res.Body.Close()).To(Succeed()) })
+				req := MustSucceed(http.NewRequest(
+					http.MethodGet, "http://"+addr.String()+"/", nil,
+				))
+				req.Close = true
+				res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))
 				Expect(res.StatusCode).To(Equal(http.StatusUpgradeRequired))
 			},
 		)
@@ -125,7 +105,7 @@ var _ = Describe("Stream", Ordered, func() {
 		It("Should release the stream when a server middleware rejects it", func(
 			ctx SpecContext,
 		) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -138,8 +118,7 @@ var _ = Describe("Stream", Ordered, func() {
 			) (freighter.Context, error) {
 				return ctx, errors.New("rejected")
 			}))
-			ownApp, ownAddr := serveRouter(router)
-			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
+			ownAddr := serveRouter(router)
 			// A context that never ends, so only the client can release the stream.
 			Expect(client.Stream(context.Background(), ownAddr)).
 				Error().
@@ -149,7 +128,7 @@ var _ = Describe("Stream", Ordered, func() {
 
 	Describe("Concurrent send and receive", func() {
 		It("Should not race a Send against a Receive", func(ctx SpecContext) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -162,16 +141,18 @@ var _ = Describe("Stream", Ordered, func() {
 			) error {
 				for {
 					req, err := srv.Receive()
-					if err != nil {
+					if errors.Is(err, io.EOF) {
 						return nil
+					}
+					if err != nil {
+						return err
 					}
 					if err = srv.Send(testutil.Response{ID: req.ID}); err != nil {
 						return err
 					}
 				}
 			})
-			ownApp, ownAddr := serveRouter(router)
-			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
+			ownAddr := serveRouter(router)
 			stream := MustSucceed(client.Stream(ctx, ownAddr))
 			const n = 200
 			sent := make(chan struct{})
@@ -193,7 +174,7 @@ var _ = Describe("Stream", Ordered, func() {
 
 	Describe("Receive after the stream ends", func() {
 		It("Should return the same error on every call", func(ctx SpecContext) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -206,10 +187,106 @@ var _ = Describe("Stream", Ordered, func() {
 			) error {
 				return nil
 			})
-			ownApp, ownAddr := serveRouter(router)
-			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
+			ownAddr := serveRouter(router)
 			stream := MustSucceed(client.Stream(ctx, ownAddr))
 			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+		})
+	})
+
+	Describe("Server receive after the client closes", func() {
+		It("Should return the same error on every call", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: testutil.WriteDeadline,
+			}))
+			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
+				"/",
+			)
+			errs := make(chan error, 2)
+			ownServer.BindHandler(func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				_, err := stream.Receive()
+				errs <- err
+				_, err = stream.Receive()
+				errs <- err
+				return nil
+			})
+			ownAddr := serveRouter(router)
+			stream := MustSucceed((&plainStreamClient{}).Stream(ctx, ownAddr))
+			Expect(stream.CloseSend()).To(Succeed())
+			Eventually(errs).Should(Receive(MatchError(io.EOF)))
+			Eventually(errs).Should(Receive(MatchError(io.EOF)))
+			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+		})
+	})
+
+	Describe("Handler that returns while a Receive blocks", func() {
+		It("Should not read the connection from two goroutines", func(
+			ctx SpecContext,
+		) {
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: testutil.WriteDeadline,
+			}))
+			StartRun(router.Run)
+			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
+				"/",
+			)
+			received := make(chan error, 1)
+			ownServer.BindHandler(func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				started := make(chan struct{})
+				go func() {
+					close(started)
+					_, err := stream.Receive()
+					received <- err
+				}()
+				<-started
+				return nil
+			})
+			served := make(chan any, 1)
+			_, ownAddr := serve(http.HandlerFunc(func(
+				w http.ResponseWriter,
+				r *http.Request,
+			) {
+				defer func() { served <- recover() }()
+				router.ServeHTTP(w, r)
+			}), true)
+			stream := MustSucceed(client.Stream(ctx, ownAddr))
+			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Eventually(received).Should(Receive())
+			Eventually(served).Should(Receive(BeNil()))
+		})
+	})
+
+	Describe("Negative write deadline", func() {
+		It("Should send with no write deadline", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: -1,
+			}))
+			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
+				"/",
+			)
+			ownServer.BindHandler(func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				req, err := stream.Receive()
+				if err != nil {
+					return err
+				}
+				return stream.Send(testutil.Response(req))
+			})
+			ownAddr := serveRouter(router)
+			stream := MustSucceed((&plainStreamClient{}).Stream(ctx, ownAddr))
+			Expect(stream.Send(testutil.Request{ID: 3})).To(Succeed())
+			Expect(MustSucceed(stream.Receive()).ID).To(Equal(3))
 			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
 		})
 	})
@@ -218,7 +295,7 @@ var _ = Describe("Stream", Ordered, func() {
 		It("Should fail a stream whose peer sends a message past the limit", func(
 			ctx SpecContext,
 		) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:                 errorCodec(),
 				StreamWriteDeadline:    testutil.WriteDeadline,
 				StreamMessageSizeLimit: 64,
@@ -235,24 +312,100 @@ var _ = Describe("Stream", Ordered, func() {
 				received <- err
 				return err
 			})
-			ownApp, ownAddr := serveRouter(router)
-			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
+			ownAddr := serveRouter(router)
 			stream := MustSucceed(client.Stream(ctx, ownAddr))
 			Expect(stream.Send(testutil.Request{Message: strings.Repeat("a", 128)})).
 				To(Succeed())
 			Eventually(received).Should(Receive(MatchError(freighter.ErrStreamClosed)))
 			Expect(stream.CloseSend()).To(Succeed())
 		})
+
+		It("Should fail a stream whose message goes past the limit in a later frame",
+			func(ctx SpecContext) {
+				router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+					Errors:                 errorCodec(),
+					StreamWriteDeadline:    testutil.WriteDeadline,
+					StreamMessageSizeLimit: 64,
+				}))
+				received := receiveOnce(router)
+				conn := dialRaw(
+					ctx,
+					serveRouter(router),
+					&ws.Dialer{WriteBufferSize: 32},
+				)
+				// The dialer sends a 32 byte frame each time its buffer fills. With 88
+				// bytes, the first two frames reach the limit and only the final frame,
+				// sent by Close, goes past it. The server then closes the connection
+				// after the last write, so no write races the close.
+				msg := []byte(`{"type":"data","payload":{"message":"` +
+					strings.Repeat("a", 48) + `"}}`)
+				Expect(msg).To(HaveLen(88))
+				w := MustSucceed(conn.NextWriter(ws.BinaryMessage))
+				MustSucceed(w.Write(msg))
+				Expect(w.Close()).To(Succeed())
+				Eventually(
+					received,
+				).Should(Receive(MatchError(freighter.ErrStreamClosed)))
+			})
+	})
+
+	Describe("Message that does not decode", func() {
+		It("Should return the decode error to the handler and the peer", func(
+			ctx SpecContext,
+		) {
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: testutil.WriteDeadline,
+			}))
+			received := receiveOnce(router)
+			conn := dialRaw(ctx, serveRouter(router), &ws.Dialer{})
+			Expect(conn.WriteMessage(
+				ws.BinaryMessage,
+				[]byte(`{"type":"data","payload":{"id":"one"}}`),
+			)).To(Succeed())
+			var err error
+			Eventually(received).Should(Receive(&err))
+			Expect(err).ToNot(MatchError(freighter.ErrStreamClosed))
+			Expect(err).To(MatchError(ContainSubstring("id")))
+			_, closeMsg := MustSucceed2(conn.ReadMessage())
+			var msg fhttp.WSMessage[testutil.Response]
+			Expect(json.Codec.Decode(closeMsg, &msg)).To(Succeed())
+			Expect(msg.Type).To(Equal(fhttp.WSMessageTypeClose))
+			Expect(errorCodec().Decode(msg.Err)).
+				ToNot(MatchError(freighter.ErrStreamClosed))
+		})
+
+		It("Should not take an empty message for the end of the stream", func(
+			ctx SpecContext,
+		) {
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: testutil.WriteDeadline,
+			}))
+			received := receiveOnce(router)
+			conn := dialRaw(ctx, serveRouter(router), &ws.Dialer{})
+			Expect(conn.WriteMessage(ws.BinaryMessage, nil)).To(Succeed())
+			var err error
+			Eventually(received).Should(Receive(&err))
+			Expect(err).To(MatchError(ContainSubstring("incomplete stream message")))
+			Expect(err).ToNot(MatchError(io.EOF))
+			Expect(err).ToNot(MatchError(freighter.ErrStreamClosed))
+			_, closeMsg := MustSucceed2(conn.ReadMessage())
+			var msg fhttp.WSMessage[testutil.Response]
+			Expect(json.Codec.Decode(closeMsg, &msg)).To(Succeed())
+			Expect(msg.Type).To(Equal(fhttp.WSMessageTypeClose))
+			Expect(errorCodec().Decode(msg.Err)).ToNot(MatchError(io.EOF))
+		})
 	})
 
 	Describe("WithAdditionalCodec", func() {
-		// Serves its own app: shutting down the shared one would strand later specs.
+		// Serves its own router: stopping the shared one would strand later specs.
 		It(
 			"should construct the codec with a live context that ends with the stream",
 			func(ctx SpecContext) {
 				const contentType = "application/x-test"
 				codecCtx := make(chan context.Context, 1)
-				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 					Errors:              errorCodec(),
 					StreamWriteDeadline: testutil.WriteDeadline,
 				}))
@@ -273,13 +426,12 @@ var _ = Describe("Stream", Ordered, func() {
 					_, err := stream.Receive()
 					return err
 				})
-				_, ownAddr := serveRouter(router)
+				ownAddr := serveRouter(router)
 				headers := http.Header{}
-				headers.Set(fiber.HeaderContentType, contentType)
-				conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-					ctx, "ws://"+ownAddr.String()+"/", headers,
+				headers.Set("Content-Type", contentType)
+				conn, _ := MustSucceed2(fhttptestutil.Dial(
+					ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/", headers,
 				))
-				Expect(res.Body.Close()).To(Succeed())
 				var got context.Context
 				Eventually(codecCtx).Should(Receive(&got))
 				Expect(got.Err()).To(Succeed())
@@ -289,52 +441,13 @@ var _ = Describe("Stream", Ordered, func() {
 		)
 	})
 
-	Describe("Request context", func() {
-		It("should pass request context values to the stream handler", func(
-			ctx SpecContext,
-		) {
-			type key struct{}
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
-				Errors:              errorCodec(),
-				StreamWriteDeadline: testutil.WriteDeadline,
-			}))
-			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
-				"/",
-			)
-			values := make(chan any, 1)
-			ownServer.BindHandler(func(
-				ctx context.Context,
-				stream freighter.ServerStream[testutil.Request, testutil.Response],
-			) error {
-				values <- ctx.Value(key{})
-				_, err := stream.Receive()
-				return err
-			})
-			app := newFiberApp(fiber.Config{})
-			app.Use(func(c fiber.Ctx) error {
-				c.SetContext(context.WithValue(c.Context(), key{}, "cat"))
-				return c.Next()
-			})
-			router.BindTo(app)
-			addr := serveApp(app)
-			headers := http.Header{}
-			headers.Set(fiber.HeaderContentType, "application/json")
-			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-				ctx, "ws://"+addr.String()+"/", headers,
-			))
-			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-			Expect(res.Body.Close()).To(Succeed())
-			Eventually(values).Should(Receive(Equal("cat")))
-		})
-	})
-
 	Describe("Subprotocol token", func() {
 		var (
 			ownAddr address.Address
 			params  chan freighter.Params
 		)
 		BeforeEach(func(ctx SpecContext) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -356,50 +469,47 @@ var _ = Describe("Stream", Ordered, func() {
 				_, err := stream.Receive()
 				return err
 			})
-			var ownApp *fiber.App
-			ownApp, ownAddr = serveRouter(router)
-			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
+			ownAddr = serveRouter(router)
 		})
 
 		dial := func(
 			ctx context.Context,
 			query string,
 			subprotocols ...string,
-		) *http.Response {
+		) httptestutil.Response {
 			GinkgoHelper()
 			headers := http.Header{}
-			headers.Set(fiber.HeaderContentType, "application/json")
+			headers.Set("Content-Type", "application/json")
 			dialer := &ws.Dialer{Subprotocols: subprotocols}
-			conn, res := MustSucceed2(dialer.DialContext(
-				ctx, "ws://"+ownAddr.String()+"/"+query, headers,
+			conn, res := MustSucceed2(fhttptestutil.Dial(
+				ctx, dialer, "ws://"+ownAddr.String()+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-			Expect(res.Body.Close()).To(Succeed())
 			return res
 		}
 
 		It("Should take the token from the subprotocol and reply with only synnax.v1",
 			func(ctx SpecContext) {
 				res := dial(ctx, "", "synnax.v1", "synnax.token.sys_abc")
-				Expect(res.Header.Get(fiber.HeaderSecWebSocketProtocol)).
+				Expect(res.Header.Get("Sec-WebSocket-Protocol")).
 					To(Equal("synnax.v1"))
 				var p freighter.Params
 				Eventually(params).Should(Receive(&p))
-				Expect(p[fiber.HeaderAuthorization]).To(Equal("Bearer sys_abc"))
+				Expect(p["Authorization"]).To(Equal("Bearer sys_abc"))
 				for k := range p {
 					Expect(strings.ToLower(k)).ToNot(Equal("sec-websocket-protocol"))
 				}
 			},
 		)
 
-		It("Should keep the query token when the subprotocol holds no token",
+		It("Should ignore a token in the query",
 			func(ctx SpecContext) {
 				query := "?freighterctxAuthorization=Bearer%20sys_q"
 				res := dial(ctx, query, "synnax.v1")
-				Expect(res.Header.Get(fiber.HeaderSecWebSocketProtocol)).
+				Expect(res.Header.Get("Sec-WebSocket-Protocol")).
 					To(Equal("synnax.v1"))
 				Eventually(params).Should(Receive(
-					HaveKeyWithValue(fiber.HeaderAuthorization, "Bearer sys_q"),
+					Not(HaveKey("Authorization")),
 				))
 			},
 		)
@@ -407,9 +517,9 @@ var _ = Describe("Stream", Ordered, func() {
 		It("Should reply with no subprotocol when the client asks for none",
 			func(ctx SpecContext) {
 				res := dial(ctx, "")
-				Expect(res.Header.Get(fiber.HeaderSecWebSocketProtocol)).To(BeEmpty())
+				Expect(res.Header.Get("Sec-WebSocket-Protocol")).To(BeEmpty())
 				Eventually(params).Should(Receive(
-					Not(HaveKey(fiber.HeaderAuthorization)),
+					Not(HaveKey("Authorization")),
 				))
 			},
 		)
@@ -421,10 +531,7 @@ var _ = Describe("Stream", func() {
 	Describe("Keep-alive", func() {
 		var ownAddr address.Address
 		BeforeEach(func() {
-			// The router outlives this setup node, so it cannot take its context.
-			life, cancel := context.WithCancel(context.Background())
-			DeferCleanup(cancel)
-			router := MustSucceed(fhttp.NewRouter(life, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -438,20 +545,17 @@ var _ = Describe("Stream", func() {
 				_, err := stream.Receive()
 				return err
 			})
-			var ownApp *fiber.App
-			ownApp, ownAddr = serveRouter(router)
-			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
+			ownAddr = serveRouter(router)
 		})
 
 		dial := func(ctx context.Context, query string) *ws.Conn {
 			GinkgoHelper()
 			headers := http.Header{}
-			headers.Set(fiber.HeaderContentType, "application/json")
-			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-				ctx, "ws://"+ownAddr.String()+"/"+query, headers,
+			headers.Set("Content-Type", "application/json")
+			conn, _ := MustSucceed2(fhttptestutil.Dial(
+				ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-			Expect(res.Body.Close()).To(Succeed())
 			return conn
 		}
 
@@ -546,7 +650,7 @@ var _ = Describe("Stream", func() {
 		It("Should end a blocked Receive when a keep-alive cannot be sent", func(
 			ctx SpecContext,
 		) {
-			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 				Errors:              errorCodec(),
 				StreamWriteDeadline: testutil.WriteDeadline,
 			}))
@@ -572,17 +676,16 @@ var _ = Describe("Stream", func() {
 				received <- err
 				return err
 			})
-			ownApp, ownAddr := serveRouter(router)
-			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
+			ownAddr := serveRouter(router)
 			headers := http.Header{}
-			headers.Set(fiber.HeaderContentType, "application/json")
-			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
+			headers.Set("Content-Type", "application/json")
+			conn, _ := MustSucceed2(fhttptestutil.Dial(
 				ctx,
+				&ws.Dialer{},
 				"ws://"+ownAddr.String()+"/?freighterctxkeep_alive=1000000000",
 				headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-			Expect(res.Body.Close()).To(Succeed())
 			Eventually(received, 5*time.Second).
 				Should(Receive(MatchError(freighter.ErrStreamClosed)))
 		})
@@ -611,17 +714,13 @@ var _ = Describe("Stream", func() {
 			) error,
 		) address.Address {
 			GinkgoHelper()
-			// The router outlives this node, so it cannot take its context.
-			life, cancel := context.WithCancel(context.Background())
-			DeferCleanup(cancel)
 			cfg.Errors = errorCodec()
-			router := MustSucceed(fhttp.NewRouter(life, cfg))
+			router := MustSucceed(fhttp.NewRouter(cfg))
 			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
 				"/",
 			)
 			ownServer.BindHandler(handler)
-			ownApp, ownAddr := serveRouter(router)
-			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
+			ownAddr := serveRouter(router)
 			return ownAddr
 		}
 
@@ -648,12 +747,11 @@ var _ = Describe("Stream", func() {
 		dial := func(ctx context.Context, addr address.Address, query string) *ws.Conn {
 			GinkgoHelper()
 			headers := http.Header{}
-			headers.Set(fiber.HeaderContentType, "application/json")
-			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-				ctx, "ws://"+addr.String()+"/"+query, headers,
+			headers.Set("Content-Type", "application/json")
+			conn, _ := MustSucceed2(fhttptestutil.Dial(
+				ctx, &ws.Dialer{}, "ws://"+addr.String()+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-			Expect(res.Body.Close()).To(Succeed())
 			return conn
 		}
 
@@ -827,12 +925,80 @@ var _ = Describe("Stream", func() {
 		})
 	})
 
+	Describe("Failed encode", func() {
+		type floatResponse struct {
+			Message string  `json:"message"`
+			Value   float64 `json:"value"`
+		}
+
+		// next joins the parts of the next message and decodes it.
+		next := func(conn *ws.Conn) fhttp.WSMessage[floatResponse] {
+			GinkgoHelper()
+			var (
+				joined []byte
+				marked bool
+			)
+			for {
+				t, data := MustSucceed2(conn.ReadMessage())
+				if t == ws.TextMessage {
+					marked = string(data) == `{"type":"part"}`
+					continue
+				}
+				joined = append(joined, data...)
+				if !marked {
+					break
+				}
+				marked = false
+			}
+			var msg fhttp.WSMessage[floatResponse]
+			Expect(json.Codec.Decode(joined, &msg)).To(Succeed())
+			return msg
+		}
+
+		DescribeTable("Should send nothing of a message that fails to encode", func(
+			ctx SpecContext,
+			query string,
+		) {
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+				Errors:         errorCodec(),
+				StreamPartSize: 256,
+			}))
+			ownServer := router.NewStreamServer[testutil.Request, floatResponse]("/")
+			ownServer.BindHandler(func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, floatResponse],
+			) error {
+				// JSON has no NaN, so the codec fails after it writes the message.
+				Expect(stream.Send(floatResponse{
+					Message: strings.Repeat("a", 4096),
+					Value:   math.NaN(),
+				})).To(MatchError(ContainSubstring("unsupported value: NaN")))
+				Expect(stream.Send(floatResponse{Message: "ok", Value: 1})).
+					To(Succeed())
+				_, err := stream.Receive()
+				return err
+			})
+			ownAddr := serveRouter(router)
+			headers := http.Header{}
+			headers.Set("Content-Type", "application/json")
+			conn, _ := MustSucceed2(fhttptestutil.Dial(
+				ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/"+query, headers,
+			))
+			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
+			Expect(next(conn).Type).To(Equal(fhttp.WSMessageTypeOpen))
+			Expect(next(conn).Payload).
+				To(Equal(floatResponse{Message: "ok", Value: 1}))
+		},
+			Entry("in parts", "?freighterctxkeep_alive=1000000000"),
+			Entry("whole", ""),
+		)
+	})
+
 	Describe("Shutdown", func() {
-		// Serves its own app: shutting down the shared one would strand later specs.
 		It(
 			"should stop serving a stream whose peer never answers the close message",
 			func(ctx SpecContext) {
-				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 					Errors:              errorCodec(),
 					StreamWriteDeadline: testutil.WriteDeadline,
 				}))
@@ -848,57 +1014,61 @@ var _ = Describe("Stream", func() {
 					_, err := stream.Receive()
 					return err
 				})
-				ownApp, ownAddr := serveRouter(router)
+				stop := StartRun(router.Run)
+				_, ownAddr := serve(router, true)
 
 				// A raw peer that upgrades and then never reads. Control frames are
 				// only processed inside a read, so the close message goes unanswered.
 				headers := http.Header{}
-				headers.Set(fiber.HeaderContentType, "application/json")
-				conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-					ctx, "ws://"+ownAddr.String()+"/", headers,
+				headers.Set("Content-Type", "application/json")
+				conn, _ := MustSucceed2(fhttptestutil.Dial(
+					ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/", headers,
 				))
 				DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-				Expect(res.Body.Close()).To(Succeed())
 				Eventually(serving).Should(BeClosed())
 
-				shutdown := make(chan error, 1)
-				go func() { shutdown <- ownApp.Shutdown() }()
-				Eventually(shutdown, 5*time.Second).Should(Receive(BeNil()))
-			},
-		)
-
-		It(
-			"should end a stream when the router's lifetime ends",
-			func(ctx SpecContext) {
-				life, cancel := context.WithCancel(ctx)
-				router := MustSucceed(fhttp.NewRouter(life, fhttp.RouterConfig{
-					Errors:              errorCodec(),
-					StreamWriteDeadline: testutil.WriteDeadline,
-				}))
-				ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
-					"/",
-				)
-				ended := make(chan struct{})
-				ownServer.BindHandler(func(
-					ctx context.Context,
-					_ freighter.ServerStream[testutil.Request, testutil.Response],
-				) error {
-					<-ctx.Done()
-					close(ended)
-					return nil
-				})
-				_, ownAddr := serveRouter(router)
-				headers := http.Header{}
-				headers.Set(fiber.HeaderContentType, "application/json")
-				conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-					ctx, "ws://"+ownAddr.String()+"/", headers,
-				))
-				DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-				Expect(res.Body.Close()).To(Succeed())
-				Consistently(ended, 20*time.Millisecond).ShouldNot(BeClosed())
-				cancel()
-				Eventually(ended).Should(BeClosed())
+				stopped := make(chan struct{})
+				go func() {
+					defer GinkgoRecover()
+					stop()
+					close(stopped)
+				}()
+				Eventually(stopped, 5*time.Second).Should(BeClosed())
 			},
 		)
 	})
 })
+
+// receiveOnce binds a JSON stream server at "/" on router that receives one message,
+// and returns a channel with the error of that receive.
+func receiveOnce(router *fhttp.Router) <-chan error {
+	GinkgoHelper()
+	server := router.NewStreamServer[testutil.Request, testutil.Response]("/")
+	received := make(chan error, 1)
+	server.BindHandler(func(
+		_ context.Context,
+		stream freighter.ServerStream[testutil.Request, testutil.Response],
+	) error {
+		_, err := stream.Receive()
+		received <- err
+		return err
+	})
+	return received
+}
+
+// dialRaw opens a JSON WebSocket stream at addr with dialer and reads its open message.
+func dialRaw(ctx context.Context, addr address.Address, dialer *ws.Dialer) *ws.Conn {
+	GinkgoHelper()
+	headers := http.Header{}
+	headers.Set("Content-Type", json.Codec.ContentType())
+	conn, res, err := dialer.DialContext(ctx, "ws://"+addr.String()+"/", headers)
+	if res != nil {
+		_, copyErr := io.Copy(io.Discard, res.Body)
+		err = errors.Combine(err, errors.Combine(copyErr, res.Body.Close()))
+	}
+	Expect(err).ToNot(HaveOccurred())
+	DeferCleanup(conn.Close)
+	_, open := MustSucceed2(conn.ReadMessage())
+	Expect(string(open)).To(ContainSubstring(`"open"`))
+	return conn
+}

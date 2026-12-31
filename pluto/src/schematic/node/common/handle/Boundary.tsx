@@ -8,8 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import type { location } from "@synnaxlabs/x";
-import { useNodeId, useUpdateNodeInternals } from "@xyflow/react";
-import { type PropsWithChildren, type ReactElement, useEffect, useRef } from "react";
+import { useNodeId, useReactFlowStoreApi } from "@xyflow/react";
+import {
+  type PropsWithChildren,
+  type ReactElement,
+  useLayoutEffect,
+  useRef,
+} from "react";
+
+import { OccupiedContext, useOccupied } from "@/schematic/node/common/handle/occupied";
 
 export interface BoundaryProps extends PropsWithChildren<{}> {
   orientation: location.Outer;
@@ -41,14 +48,37 @@ const Refresh = ({
   refreshDeps,
   children,
 }: RefreshProps): ReactElement => {
-  const updateInternals = useUpdateNodeInternals();
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
+  useRefresh(nodeID, refreshDeps, orientation);
+  const occupied = useOccupied(nodeID);
+  return <OccupiedContext value={occupied}>{children}</OccupiedContext>;
+};
+
+// React Flow measures on resize. A port can move inside a fixed frame, and waiting
+// for its next animation frame leaves pipes one move behind the pointer.
+export const useRefresh = (
+  nodeKey: string,
+  layout: unknown,
+  orientation?: location.Outer,
+): void => {
+  const { optionsStore } = useReactFlowStoreApi();
+  const previous = useRef({ layout, orientation });
+  useLayoutEffect(() => {
+    if (
+      Object.is(previous.current.layout, layout) &&
+      previous.current.orientation === orientation
+    )
       return;
-    }
-    updateInternals(nodeID);
-  }, [orientation, refreshDeps]);
-  return <>{children}</>;
+    previous.current = { layout, orientation };
+    const { domNode, updateNodeInternals } = optionsStore.getState();
+    const nodeElement = domNode?.querySelector<HTMLDivElement>(
+      `.react-flow__node[data-id="${nodeKey}"]`,
+    );
+    if (nodeElement == null) return;
+    updateNodeInternals(
+      new Map([[nodeKey, { id: nodeKey, nodeElement, force: true }]]),
+      {
+        triggerFitView: false,
+      },
+    );
+  }, [layout, orientation, nodeKey, optionsStore]);
 };

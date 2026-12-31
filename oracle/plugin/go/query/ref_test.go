@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/go/query"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("@ref", func() {
@@ -159,14 +160,14 @@ var _ = Describe("@ref", func() {
 		`), "device", loader, p)
 			ExpectContent(resp, "retrieve.gen.go").
 				ToContain(
-					"rack *gorp.KeyReference[Key, Device, rack.Key]",
-					"rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, rack.Key]{",
+					"rack *gorp.KeyReference[Key, *Device, rack.Key]",
+					"rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, rack.Key]{",
 					`Name:     "rack",`,
 					`Table:    "rack",`,
 					"OnDelete: gorp.Restrict,",
 					"Targets: func(e *Device) []rack.Key {",
 					"return []rack.Key{e.Rack}",
-					"func (i indexes) references() []gorp.Reference[Key, Device]",
+					"func (i indexes) references() []gorp.Reference[Key, *Device]",
 					`const tableName = "device"`,
 					`"github.com/synnaxlabs/synnax/core/pkg/service/rack"`,
 					"func MatchRacks(vals ...rack.Key) Filter",
@@ -175,6 +176,107 @@ var _ = Describe("@ref", func() {
 				ToNotContain("Detach:", "resourceTarget", `"slices"`, "gorp.Target")
 		},
 	)
+
+	It("Should alias two referenced packages that share one name", func() {
+		loader.Add("schemas/bus", `
+			@go output "core/pkg/service/bus"
+
+			Key = uuid
+
+			Bus struct {
+				key Key {
+					@key
+				}
+				@resource type "bus"
+			}
+		`)
+		loader.Add("schemas/can_bus", `
+			@go output "core/pkg/service/can/bus"
+
+			Key = uuid
+
+			Bus struct {
+				key Key {
+					@key
+				}
+				@resource type "can_bus"
+			}
+		`)
+		resp := MustGenerate(`
+			import "schemas/bus"
+			import "schemas/can_bus"
+
+			@go output "core/pkg/service/can"
+
+			Key = uuid
+
+			Config struct {
+				key    Key {
+					@key
+				}
+				shared bus.Key @ref on_delete restrict @ref kind use
+				can    can_bus.Key @ref on_delete restrict @ref kind use
+				@resource type "can_config"
+				@retrieve
+			}
+		`, "can", loader, p)
+		ExpectContent(resp, "retrieve.gen.go").
+			ToContain(
+				`servicebus "github.com/synnaxlabs/synnax/core/pkg/service/bus"`,
+				`canbus "github.com/synnaxlabs/synnax/core/pkg/service/can/bus"`,
+				"gorp.KeyReferenceConfig[Key, *Config, servicebus.Key]",
+				"gorp.KeyReferenceConfig[Key, *Config, canbus.Key]",
+			)
+	})
+
+	It("Should refuse two referenced packages that share their name and their "+
+		"parent's name", func() {
+		loader.Add("schemas/one_bus", `
+			@go output "core/pkg/service/one/bus"
+
+			Key = uuid
+
+			Bus struct {
+				key Key {
+					@key
+				}
+				@resource type "one_bus"
+			}
+		`)
+		loader.Add("schemas/other_bus", `
+			@go output "core/pkg/distribution/one/bus"
+
+			Key = uuid
+
+			Bus struct {
+				key Key {
+					@key
+				}
+				@resource type "other_bus"
+			}
+		`)
+		req := MustGenerateRequest(`
+			import "schemas/one_bus"
+			import "schemas/other_bus"
+
+			@go output "core/pkg/service/can"
+
+			Key = uuid
+
+			Config struct {
+				key   Key {
+					@key
+				}
+				one   one_bus.Key @ref on_delete restrict @ref kind use
+				other other_bus.Key @ref on_delete restrict @ref kind use
+				@resource type "can_config"
+				@retrieve
+			}
+		`, "can", loader)
+		Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+			"unresolvable import alias conflicts",
+		)))
+	})
 
 	DescribeTable(
 		"Should declare the kind of a reference",
@@ -323,6 +425,22 @@ var _ = Describe("@ref", func() {
 			)
 	})
 
+	It("Should mark the reference to the owner of the record", func() {
+		resp := MustGenerate(device(`
+			rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}
+		`), "device", loader, p)
+		ExpectContent(resp, "retrieve.gen.go").ToContain(
+			"Kind:     gorp.Place,",
+			"Owner:    true,",
+		)
+	})
+
 	Describe("union record", func() {
 		union := func(dep, variant string) string {
 			return `
@@ -353,7 +471,7 @@ var _ = Describe("@ref", func() {
 				`), "device", loader, p)
 				ExpectContent(resp, "retrieve.gen.go").
 					ToContain(
-						"func (i indexes) references() []gorp.Reference[uuid.UUID, Device]",
+						"func (i indexes) references() []gorp.Reference[uuid.UUID, *Device]",
 						`Name:     "rack",`,
 						`Table:    "rack",`,
 						"OnDelete: gorp.Restrict,",
@@ -473,11 +591,11 @@ var _ = Describe("@ref", func() {
 				"Detach: func(e *Device, _ rack.Key) { e.Shelf = nil },",
 				"func MatchHasShelf(has bool) Filter",
 				"func setShelf(",
-				"table *gorp.Table[Key, Device],",
+				"table *gorp.Table[Key, *Device],",
 				"v *rack.Key,",
 				"keys ...Key,",
-				") gorp.Update[Key, Device] {",
-				"Where(gorp.MatchKeys[Key, Device](keys...)).",
+				") gorp.Update[Key, *Device] {",
+				"Where(gorp.MatchKeys[Key, *Device](keys...)).",
 				"e.Shelf = v",
 			)
 	})
@@ -508,7 +626,7 @@ var _ = Describe("@ref", func() {
 		),
 		Entry(
 			"a UUID key",
-			`spare label.Key = "" @ref on_delete detach @ref kind use`,
+			`spare label.Key = 0 @ref on_delete detach @ref kind use`,
 			"(label.Key{})",
 		),
 	)
@@ -680,8 +798,8 @@ var _ = Describe("@ref", func() {
 		`), "device", loader, p)
 			ExpectContent(resp, "retrieve.gen.go").
 				ToContain(
-					"owner *gorp.TargetReference[Key, Device]",
-					"owner: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, Device]{",
+					"owner *gorp.TargetReference[Key, *Device]",
+					"owner: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, *Device]{",
 					`Tables:   []string{"rack", "device"},`,
 					"Unique:   true,",
 					"return []gorp.Target{resourceTarget(*e.Owner)}",
@@ -750,6 +868,46 @@ var _ = Describe("@ref", func() {
 				}
 			}`,
 			"@ref field rack can be acyclic only when it references its own type"),
+		Entry("to an owner with kind use", `rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      use
+					owner
+				}
+			}`,
+			"@ref field rack needs kind place to name the owner"),
+		Entry("to several owners", `racks rack.Key[] {
+				@ref {
+					on_delete detach
+					kind      place
+					owner
+				}
+			}`,
+			"@ref field racks needs to hold one key, directly on the record, to name "+
+				"the owner"),
+		Entry("to an owner of its own type", `parent Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}`,
+			"@ref field parent cannot name an owner of its own type"),
+		Entry("to a second owner", `rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}
+			spare rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}`,
+			"@ref fields rack and spare both name the owner, and a record has one"),
 		Entry("with an index", `rack rack.Key {
 				@ref on_delete restrict
 				@ref kind use
@@ -839,6 +997,38 @@ var _ = Describe("@ref", func() {
 		},
 	)
 
+	It("Should accept a key type that two types of one resource share", func() {
+		loader.Add("schemas/rack_api", `
+			import "schemas/rack"
+
+			@go output "core/pkg/api/rack"
+
+			APIRack struct {
+				key rack.Key {
+					@key
+				}
+				@resource type "rack"
+			}
+		`)
+		req := MustGenerateRequest(`
+			import "schemas/rack"
+			import "schemas/rack_api"
+
+			@go output "core/pkg/service/device"
+
+			Device struct {
+				key string {
+					@key
+				}
+				rack rack.Key @ref on_delete restrict @ref kind use
+				api  rack_api.APIRack?
+				@resource type "device"
+				@retrieve
+			}
+		`, "device", loader)
+		MustSucceed(p.Generate(req))
+	})
+
 	It(
 		"Should reject a reference on a type that no table stores",
 		func() {
@@ -896,12 +1086,12 @@ var _ = Describe("@ref", func() {
 			`, "@retrieve indexes"), "status", loader, p)
 				ExpectContent(resp, "retrieve.gen.go").
 					ToContain(
-						"labels *gorp.KeyReference[Key, Status[any], label.Key]",
-						"owner *gorp.TargetReference[Key, Status[any]]",
+						"labels *gorp.KeyReference[Key, *Status[any], label.Key]",
+						"owner *gorp.TargetReference[Key, *Status[any]]",
 						"Targets: func(e *Status[any]) []label.Key {",
 						"Detach: func(e *Status[any], t label.Key) {",
 						"Targets: func(e *Status[any]) []gorp.Target {",
-						"func (i indexes) references() []gorp.Reference[Key, Status[any]]",
+						"func (i indexes) references() []gorp.Reference[Key, *Status[any]]",
 						"func resourceTarget(id resource.ID) gorp.Target {",
 						`"context"`,
 					).
@@ -949,7 +1139,7 @@ var _ = Describe("@ref", func() {
 			`, "alias", loader, p)
 			ExpectContent(resp, "retrieve.gen.go").
 				ToContain(
-					"tag *gorp.KeyReference[string, Alias, label.Key]",
+					"tag *gorp.KeyReference[string, *Alias, label.Key]",
 					`"github.com/synnaxlabs/synnax/core/pkg/service/label"`,
 				)
 		})
@@ -1052,7 +1242,7 @@ var _ = Describe("@ref", func() {
 				rack rack.Key = 0 @ref on_delete restrict @ref kind use
 			`).
 				ToContain(
-					"func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig]",
+					"func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig]",
 					`Name:     "rack",`,
 					`Table:    "rack",`,
 					"OnDelete: gorp.Restrict,",
@@ -1086,9 +1276,10 @@ var _ = Describe("@ref", func() {
 						"e *ReadConfig,",
 						"t swatch.Key,",
 						"var target swatch.Swatch",
-						"if err := gorp.NewRetrieve[swatch.Key, swatch.Swatch]().",
-						"Where(gorp.MatchKeys[swatch.Key, swatch.Swatch](t)).",
-						"Entry(&target).",
+						"if err := gorp.BindValue(",
+						"gorp.NewRetrieve[swatch.Key, *swatch.Swatch]().",
+						"Where(gorp.MatchKeys[swatch.Key, *swatch.Swatch](t)),",
+						"&target,",
 						"if e.Fill != nil {",
 						"if v2, ok := e.Fill.Variant.(swatch.NamedRef); ok && v2.Key == t {",
 						"e.Fill.Variant = target.Inline()",
@@ -1110,6 +1301,62 @@ var _ = Describe("@ref", func() {
 					"e.Fills[i3].Variant = target.Inline()",
 				).
 				ToNotContain("Detach:", `"slices"`)
+		})
+
+		It(
+			"Should reset a required union with a missing target to its default",
+			func() {
+				generate(`
+				Label struct {
+					fill swatch.Ref = { type = "fixed", value = "red" }
+				}
+			`, `
+				label Label
+				title Label = { fill = { type = "fixed", value = "blue" } }
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t swatch.Key) {",
+						"if v3, ok := e.Label.Fill.Variant.(swatch.NamedRef); ok && v3.Key == t {",
+						"var d4 ReadConfig",
+						"d4.SetDefaults()",
+						"e.Label.Fill = d4.Label.Fill",
+						"e.Title.Fill = d4.Title.Fill",
+					)
+			},
+		)
+
+		It("Should take the default of the element that holds the union", func() {
+			generate(`
+				Label struct {
+					fill swatch.Ref = { type = "fixed", value = "red" }
+				}
+				Marker union on type {
+					spot { label Label }
+					plain {}
+				}
+			`, `
+				labels  Label[]
+				by_name map<string, Label>
+				label   Label?
+				markers Marker[]
+			`).
+				ToContain(
+					"var d7 Label",
+					"d7.SetDefaults()",
+					"e.Labels[i5].Fill = d7.Fill",
+					"var d9 Label",
+					"v6.Fill = d9.Fill",
+					"e.ByName[k7] = v6",
+					"var d4 Label",
+					"e.Label.Fill = d4.Fill",
+					"var d10 SpotMarker",
+					"v8.Label.Fill = d10.Label.Fill",
+					"e.Markers[i7].Variant = v8",
+				)
+		})
+
+		It("Should not detach from a required union with no default", func() {
+			generate("", "fill swatch.Ref").ToNotContain("Detach:")
 		})
 
 		It(
@@ -1162,7 +1409,7 @@ var _ = Describe("@ref", func() {
 
 		It("Should reset a zero UUID key to its composite zero", func() {
 			generate("", `
-				tag label.Key = "" @ref on_delete restrict @ref kind use
+				tag label.Key = 0 @ref on_delete restrict @ref kind use
 			`).
 				ToContain("if e.Tag != (label.Key{}) {", "e.Tag = label.Key{}")
 		})
@@ -1193,6 +1440,28 @@ var _ = Describe("@ref", func() {
 				inner Inner?
 			`).
 				ToContain("if e.Inner != nil {", "if e.Inner.Channel != 0 {")
+		})
+
+		It("Should check an optional fixed-size array of structs for nil before it "+
+			"ranges over it", func() {
+			generate(`
+				Inner struct {
+					channel channel.Key? @ref on_delete detach @ref kind use
+				}
+			`, `
+				inners Inner[4]?
+			`).
+				ToPreserveOrder(
+					"Targets: func(e *ReadConfig) []channel.Key {",
+					"if e.Inners != nil {",
+					"for _, v1 := range e.Inners {",
+				).
+				ToPreserveOrder(
+					"Retarget: func(",
+					"if e.Inners != nil {",
+					"for i",
+				).
+				ToBeValidGoSource()
 		})
 
 		It("Should hold no reference through a field that the codec omits", func() {
@@ -1642,6 +1911,28 @@ var _ = Describe("@ref", func() {
 				)
 		})
 
+		It("Should detach a nested optional resource ID with code that parses", func() {
+			generate(`
+				Inner struct {
+					owner resource.ID? {
+						@ref {
+							on_delete detach
+							kind      use
+							types     rack
+						}
+					}
+				}
+			`, `
+				inner Inner
+				rack  rack.Key = 0 @ref on_delete restrict @ref kind use
+			`).
+				ToBeValidGoSource().
+				ToContain(
+					"if e.Inner.Owner != nil && (gorp.Target{Table: string((*e.Inner." +
+						"Owner).Type), Key: (*e.Inner.Owner).Key}) == t {",
+				)
+		})
+
 		It(
 			"Should drop the map entries that hold a required key in each variant",
 			func() {
@@ -1711,6 +2002,213 @@ var _ = Describe("@ref", func() {
 					"return false",
 				)
 		})
+
+		It(
+			"Should reset a union to its empty default in place of dropping its element",
+			func() {
+				generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Tag struct {
+					name    string
+					command Command = none
+				}
+			`, `
+				tags Tag[]
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {\n"+
+							"\t\t\t\tfor i3 := range e.Tags {\n"+
+							"switch v4 := e.Tags[i3].Command.Variant.(type) {\n"+
+							"case ChannelCommand:\n"+
+							"if v4.Channel == t {\n"+
+							"e.Tags[i3].Command.Variant = NoneCommand{}\n",
+						"Drop: func(e *ReadConfig, t channel.Key) {\n"+
+							"\t\t\t\te.Tags = slices.DeleteFunc(",
+					)
+			},
+		)
+
+		It(
+			"Should drop the element when the union field has no empty default",
+			func() {
+				generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Tag struct {
+					name    string
+					command Command
+				}
+			`, `
+				tags Tag[]
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {\n" +
+							"\t\t\t\te.Tags = slices.DeleteFunc(",
+					).
+					ToNotContain("Variant = NoneCommand{}")
+			},
+		)
+
+		It(
+			"Should reset a union in each value of a map and write the value back",
+			func() {
+				generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Tag struct {
+					command Command = none
+				}
+			`, `
+				tags map<string, Tag> = {}
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {\n" +
+							"\t\t\t\tfor k4, v3 := range e.Tags {\n" +
+							"switch v5 := v3.Command.Variant.(type) {\n" +
+							"case ChannelCommand:\n" +
+							"if v5.Channel == t {\n" +
+							"v3.Command.Variant = NoneCommand{}\n" +
+							"}\n}\n" +
+							"e.Tags[k4] = v3\n",
+					)
+			},
+		)
+
+		It(
+			"Should reset a top-level union and accept a detach reference there",
+			func() {
+				generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete detach @ref kind use
+					}
+				}
+			`, `
+				command Command = none
+			`).
+					ToContain(
+						"OnDelete: gorp.Detach,",
+						"Detach: func(e *ReadConfig, t channel.Key) {\n"+
+							"\t\t\t\tswitch v2 := e.Command.Variant.(type) {\n"+
+							"case ChannelCommand:\n"+
+							"if v2.Channel == t {\n"+
+							"e.Command.Variant = NoneCommand{}\n",
+					)
+			},
+		)
+
+		It("Should not reset an optional union field", func() {
+			generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Tag struct {
+					command Command?
+				}
+			`, `
+				tags Tag[]
+			`).
+				ToContain(
+					"Detach: func(e *ReadConfig, t channel.Key) {\n" +
+						"\t\t\t\te.Tags = slices.DeleteFunc(",
+				).
+				ToNotContain("Variant = NoneCommand{}")
+		})
+
+		It("Should not reset to a default variant that has fields", func() {
+			generate(`
+				Command union on type {
+					none {
+						reason string = ""
+					}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Tag struct {
+					command Command = none
+				}
+			`, `
+				tags Tag[]
+			`).
+				ToContain(
+					"Detach: func(e *ReadConfig, t channel.Key) {\n" +
+						"\t\t\t\te.Tags = slices.DeleteFunc(",
+				).
+				ToNotContain("Variant = NoneCommand{}")
+		})
+
+		It(
+			"Should drop the element of an array inside the variant in place of a reset",
+			func() {
+				generate(`
+				Binding struct {
+					channel channel.Key @ref on_delete restrict @ref kind use
+				}
+				Command union on type {
+					none {}
+					channels {
+						bindings Binding[]
+					}
+				}
+				Tag struct {
+					command Command = none
+				}
+			`, `
+				tags Tag[]
+			`).
+					ToContain("Bindings = slices.DeleteFunc(").
+					ToNotContain("Variant = NoneCommand{}")
+			},
+		)
+
+		It(
+			"Should drop the sites it cannot reset and reset the others of one reference",
+			func() {
+				generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Entry union on type {
+					kept {
+						command Command = none
+					}
+					strict {
+						command Command
+					}
+				}
+			`, `
+				entries Entry[]
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {\n"+
+							"\t\t\t\te.Entries = slices.DeleteFunc(",
+						"case StrictEntry:",
+						"case KeptEntry:",
+						".Command.Variant = NoneCommand{}",
+					)
+			},
+		)
 
 		It("Should retarget a key in every variant of a union", func() {
 			generate(`
@@ -1817,7 +2315,7 @@ var _ = Describe("@ref", func() {
 					}
 				`, "modbus", loader, p)
 				ExpectContent(resp, "retrieve.gen.go").ToContain(
-					"func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig]",
+					"func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig]",
 					`Name:     "rack",`,
 					"case SerialReadConfig:",
 				)
@@ -2030,7 +2528,7 @@ var _ = Describe("@ref", func() {
 				}
 			`, "device", loader, p)
 				ExpectContent(resp, "retrieve.gen.go").ToContain(
-					"innerRack *gorp.KeyReference[Key, Device, rack.Key]",
+					"innerRack *gorp.KeyReference[Key, *Device, rack.Key]",
 					"innerRack: gorp.NewKeyReference(",
 					`Name:     "inner.rack",`,
 					"e.Inner = slices.DeleteFunc(",

@@ -12,9 +12,9 @@
 package v5
 
 import (
+	server "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
-	http "github.com/synnaxlabs/x/http/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
 
@@ -23,7 +23,12 @@ func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(rc.Key[:])
 	w.Bool(rc.AutoStart)
 	w.Bool(rc.DataSavingDisabled)
-	w.String(rc.Device)
+	if rc.Device != nil {
+		w.Bool(true)
+		w.Write((*rc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Float64(float64(rc.Rate))
 	w.Bool(rc.Endpoints != nil)
 	if rc.Endpoints != nil {
@@ -50,8 +55,18 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 	if rc.DataSavingDisabled, err = r.Bool(); err != nil {
 		return err
 	}
-	if rc.Device, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv server.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			rc.Device = &hv
+		}
 	}
 	{
 		rawV, err := r.Float64()
@@ -88,30 +103,17 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 func (re ReadEndpoint) EncodeOrc(w *orc.Writer) error {
 	w.String(re.Key)
 	w.Bool(re.Disabled)
-	w.String(string(re.Method))
-	w.String(re.Path)
-	w.Bool(re.Headers != nil)
-	if re.Headers != nil {
-		w.Uint32(uint32(len(re.Headers)))
-		for i := range re.Headers {
-			if err := re.Headers[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
-	w.Bool(re.QueryParams != nil)
-	if re.QueryParams != nil {
-		w.Uint32(uint32(len(re.QueryParams)))
-		for i := range re.QueryParams {
-			if err := re.QueryParams[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
-	w.String(re.Body)
 	if re.ICD != nil {
 		w.Bool(true)
 		w.Write((*re.ICD)[:])
+	} else {
+		w.Bool(false)
+	}
+	if re.Request != nil {
+		w.Bool(true)
+		if err := re.Request.EncodeOrc(w); err != nil {
+			return err
+		}
 	} else {
 		w.Bool(false)
 	}
@@ -137,55 +139,6 @@ func (re *ReadEndpoint) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		re.Method = http.Method(rawV)
-	}
-	if re.Path, err = r.String(); err != nil {
-		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			re.Headers = make([]http.Header, n)
-			for i := range re.Headers {
-				if err = re.Headers[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			re.QueryParams = make([]http.QueryParam, n)
-			for i := range re.QueryParams {
-				if err = re.QueryParams[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	if re.Body, err = r.String(); err != nil {
-		return err
-	}
-	{
 		present, err := r.Bool()
 		if err != nil {
 			return err
@@ -196,6 +149,19 @@ func (re *ReadEndpoint) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			re.ICD = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv icd.WriteMessage
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			re.Request = &hv
 		}
 	}
 	{
@@ -223,7 +189,12 @@ func (re *ReadEndpoint) DecodeOrc(r *orc.Reader) error {
 func (wc WriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(wc.Key[:])
 	w.Bool(wc.AutoStart)
-	w.String(wc.Device)
+	if wc.Device != nil {
+		w.Bool(true)
+		w.Write((*wc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(wc.Endpoints != nil)
 	if wc.Endpoints != nil {
 		w.Uint32(uint32(len(wc.Endpoints)))
@@ -245,8 +216,18 @@ func (wc *WriteConfig) DecodeOrc(r *orc.Reader) error {
 	if wc.AutoStart, err = r.Bool(); err != nil {
 		return err
 	}
-	if wc.Device, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv server.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			wc.Device = &hv
+		}
 	}
 	{
 		present, err := r.Bool()
@@ -273,26 +254,6 @@ func (wc *WriteConfig) DecodeOrc(r *orc.Reader) error {
 func (we WriteEndpoint) EncodeOrc(w *orc.Writer) error {
 	w.String(we.Key)
 	w.Bool(we.Disabled)
-	w.String(string(we.Method))
-	w.String(we.Path)
-	w.Bool(we.Headers != nil)
-	if we.Headers != nil {
-		w.Uint32(uint32(len(we.Headers)))
-		for i := range we.Headers {
-			if err := we.Headers[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
-	w.Bool(we.QueryParams != nil)
-	if we.QueryParams != nil {
-		w.Uint32(uint32(len(we.QueryParams)))
-		for i := range we.QueryParams {
-			if err := we.QueryParams[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
 	if we.ICD != nil {
 		w.Bool(true)
 		w.Write((*we.ICD)[:])
@@ -318,52 +279,6 @@ func (we *WriteEndpoint) DecodeOrc(r *orc.Reader) error {
 	}
 	if we.Disabled, err = r.Bool(); err != nil {
 		return err
-	}
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		we.Method = http.Method(rawV)
-	}
-	if we.Path, err = r.String(); err != nil {
-		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			we.Headers = make([]http.Header, n)
-			for i := range we.Headers {
-				if err = we.Headers[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			we.QueryParams = make([]http.QueryParam, n)
-			for i := range we.QueryParams {
-				if err = we.QueryParams[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
 	}
 	{
 		present, err := r.Bool()

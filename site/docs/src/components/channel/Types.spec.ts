@@ -10,13 +10,13 @@
 // @vitest-environment node
 
 import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { elements, text, withClass } from "@synnaxlabs/site-common/testutil/hast";
+import { experimental_AstroContainer } from "astro/container";
 import type { Element, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Channel } from "@/components/channel";
-import { elements, text, withClass } from "@/testutil/hast";
 
 interface TypeProps {
   name?: string;
@@ -43,10 +43,10 @@ const chips = (root: Root): Element[][] =>
 const icon = (tab: Element): unknown =>
   elements(tab).find((node) => node.tagName === "svg")?.properties.dataType;
 
-let container: AstroContainer;
+let container: experimental_AstroContainer;
 
 beforeAll(async () => {
-  container = await AstroContainer.create();
+  container = await experimental_AstroContainer.create();
   container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
 });
 
@@ -102,6 +102,18 @@ describe("Channel.Types", () => {
     it("should show the icon of each type on its chip", async () => {
       const [set] = chips(await render(VOLTAGE, CURRENT));
       expect(set.map(icon)).toEqual(["ai_voltage", "ai_current"]);
+    });
+
+    it("should show no icon on the chip of a type with no icon", async () => {
+      const pane = await container.renderToString(Channel.Type, {
+        props: {
+          ...VOLTAGE,
+          reference: { label: "Manual", href: "https://example.com" },
+        },
+        slots: { default: '<p>Reads a value.</p><svg data-type="body"></svg>' },
+      });
+      const [[chip]] = chips(await renderTypes(pane));
+      expect(elements(chip).filter((node) => node.tagName === "svg")).toEqual([]);
     });
   });
 

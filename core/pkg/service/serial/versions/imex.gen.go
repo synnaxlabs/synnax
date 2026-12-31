@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/versions/v0"
@@ -29,6 +30,40 @@ const Latest = v0.Version
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "serial_port"},
+		{Path: "entries.*.icd", Type: "icd"},
+		{Path: "entries.*.messages.*.bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.bindings.*.scale", Type: "scale"},
+		{Path: "entries.*.messages.*.bindings.*.raw.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.scale", Type: "scale"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.raw.channel", Type: "channel"},
+		{
+			Path:     "entries.*.start_request.bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.start_request.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "entries.*.start_request.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.start_request.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "entries.*.requests.*.message.bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.requests.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "entries.*.requests.*.message.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.requests.*.message.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -36,10 +71,11 @@ func decodeReadConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (ReadConfig, error) {
 	switch version {
 	case v0.Version:
-		return imex.DecodeBlob[ReadConfig](data, "serial.ReadConfig", version)
+		return imex.DecodeBlob[ReadConfig](data, "serial.ReadConfig", version, opts...)
 	}
 	return ReadConfig{}, imex.NewErrUnsupportedVersion("serial.ReadConfig", version, Latest)
 }
@@ -49,6 +85,22 @@ func decodeReadConfig(
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "serial_port"},
+		{Path: "targets.*.icd", Type: "icd"},
+		{
+			Path:     "targets.*.message.bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "targets.*.message.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeWriteConfig,
 }
 
@@ -56,10 +108,32 @@ func decodeWriteConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (WriteConfig, error) {
 	switch version {
 	case v0.Version:
-		return imex.DecodeBlob[WriteConfig](data, "serial.WriteConfig", version)
+		return imex.DecodeBlob[WriteConfig](data, "serial.WriteConfig", version, opts...)
 	}
 	return WriteConfig{}, imex.NewErrUnsupportedVersion("serial.WriteConfig", version, Latest)
+}
+
+// ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
+// migrates them to the current shape.
+var ScanConfigLadder = imex.Ladder[ScanConfig]{
+	First:  v0.Version,
+	Latest: Latest,
+	Decode: decodeScanConfig,
+}
+
+func decodeScanConfig(
+	ctx context.Context,
+	version imex.Version,
+	data msgpack.EncodedJSON,
+	opts ...json.Options,
+) (ScanConfig, error) {
+	switch version {
+	case v0.Version:
+		return imex.DecodeBlob[ScanConfig](data, "serial.ScanConfig", version, opts...)
+	}
+	return ScanConfig{}, imex.NewErrUnsupportedVersion("serial.ScanConfig", version, Latest)
 }

@@ -18,11 +18,6 @@
 //   - Strata: Execution stratification for deterministic, glitch-free reactive
 //     execution
 //
-// The IR serves as the bridge between the semantic analyzer (which produces a symbol
-// table and type information) and the WebAssembly compiler (which generates executable
-// code). It captures all necessary information for code generation, optimization, and
-// runtime execution of Arc programs.
-//
 // # Compilation Pipeline
 //
 // The IR fits into the Arc compilation pipeline as follows:
@@ -54,31 +49,44 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/tree"
 )
 
-// InlinePrefix names the synthetic scopes lowered from inline stage/sequence flow
+// AnonymousPrefix names the synthetic scopes lowered from anonymous stage/sequence flow
 // targets, so the analyzer can detect and resolve them by key.
-const InlinePrefix = "__inline_"
+const AnonymousPrefix = "__inline_"
 
-// Parameter naming conventions for IR nodes and functions.
 const (
 	// DefaultOutputParam is the parameter name for single-output functions.
-	// Use this for unary operations like neg, sqrt, etc.
 	DefaultOutputParam = "output"
 	// DefaultInputParam is the parameter name for single-input functions.
-	// Use this for unary operations that take one input.
 	DefaultInputParam = "input"
 	// LHSInputParam is the left-hand side parameter name for binary operators.
-	// Use this as the first operand name in operations like add, multiply, etc.
 	LHSInputParam = "a"
 	// RHSInputParam is the right-hand side parameter name for binary operators.
-	// Use this as the second operand name in operations like add, multiply, etc.
 	RHSInputParam = "b"
 	// DoneParam names the pseudo-output a node marks after its body runs, so a
 	// transition on it can complete a step whose node has no outputs.
 	DoneParam = "$done"
 )
+
+// WithRuntimeUnits returns a copy of i with only the units that a runtime reads, as
+// types.ParamsWithRuntimeUnits does. Two programs that differ only in the other units
+// do the same.
+func (i IR) WithRuntimeUnits() IR {
+	i.Functions = lo.Map(i.Functions, func(f Function, _ int) Function {
+		f.Inputs = types.ParamsWithRuntimeUnits(f.Inputs)
+		f.Outputs = types.ParamsWithRuntimeUnits(f.Outputs)
+		return f
+	})
+	i.Nodes = lo.Map(i.Nodes, func(n Node, _ int) Node {
+		n.Inputs = types.ParamsWithRuntimeUnits(n.Inputs)
+		n.Outputs = types.ParamsWithRuntimeUnits(n.Outputs)
+		return n
+	})
+	return i
+}
 
 func (i *IR) IsZero() bool {
 	return len(i.Functions) == 0 &&
@@ -118,7 +126,7 @@ func (i *IR) stringWithPrefix(prefix string) string {
 	}
 
 	if hasRoot {
-		i.writeRoot(&b, prefix, true)
+		i.writeRoot(&b, prefix)
 	}
 
 	return b.String()
@@ -164,10 +172,10 @@ func (i *IR) writeEdges(b *strings.Builder, prefix string, last bool) {
 	}
 }
 
-func (i *IR) writeRoot(b *strings.Builder, prefix string, last bool) {
+func (i *IR) writeRoot(b *strings.Builder, prefix string) {
 	b.WriteString(prefix)
-	b.WriteString(tree.Prefix(last))
+	b.WriteString(tree.Prefix(true))
 	b.WriteString("Root\n")
-	childPrefix := prefix + tree.Indent(last)
+	childPrefix := prefix + tree.Indent(true)
 	b.WriteString(i.Root.stringWithPrefix(childPrefix))
 }

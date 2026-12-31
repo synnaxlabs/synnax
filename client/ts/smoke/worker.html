@@ -1,0 +1,23 @@
+<!--
+  Copyright 2026 Synnax Labs, Inc.
+
+  Use of this software is governed by the Business Source License included in the file
+  licenses/BSL.txt.
+
+  As of the Change Date specified in that file, in accordance with the Business Source
+  License, use of this software will be governed by the Apache License, Version 2.0,
+  included in the file licenses/APL.txt.
+  -->
+
+<!doctype html>
+<script type="module">
+    const env = encodeURIComponent(JSON.stringify(globalThis.smokeEnv));
+    const worker = new Worker(`./worker.mjs?env=${env}`, { type: "module" });
+    worker.addEventListener("message", ({ data }) => {
+        if (data !== true) throw new Error(`The worker failed: ${data}`);
+        globalThis.smoked = true;
+    });
+    worker.addEventListener("error", (e) => {
+        throw new Error(`The worker failed: ${e.message}`);
+    });
+</script>

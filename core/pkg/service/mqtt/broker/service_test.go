@@ -18,11 +18,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -30,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -49,19 +47,9 @@ var _ = Describe("Service", func() {
 		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, 1)
+		stat = env.Status
+		rackSvc = env.Rack
 		secrets = secrettestutil.OpenService(
 			ctx,
 			db,
@@ -92,7 +80,7 @@ var _ = Describe("Service", func() {
 		)).To(Succeed())
 	})
 
-	createRack := func(ctx context.Context, integrations ...string) rack.Key {
+	createRack := func(ctx context.Context, integrations ...rack.Integration) rack.Key {
 		GinkgoHelper()
 		r := rack.Rack{Name: "Other", Integrations: integrations}
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
@@ -106,52 +94,10 @@ var _ = Describe("Service", func() {
 		b.Address = net.Address{Host: "mqtt.example.com"}
 		return b
 	}
-	plainRead := func(topic, pointer string, message uuid.UUID) broker.Read {
-		return broker.Read{Variant: broker.PlainRead{
-			Topic:   topic,
-			Message: message,
-			Pointer: pointer,
-			Index:   1,
-			Channel: 2,
-		}}
-	}
-	sparkplugRead := func(device, tag string) broker.Read {
-		return broker.Read{Variant: broker.SparkplugRead{
-			Group:    "Plant",
-			EdgeNode: "Line1",
-			Device:   device,
-			Tag:      tag,
-			Index:    1,
-			Channel:  2,
-		}}
-	}
-	plainWrite := func(topic string, field uuid.UUID) broker.Write {
-		return broker.Write{Variant: broker.PlainWrite{
-			Topic:   topic,
-			Field:   field,
-			Channel: 3,
-		}}
-	}
-	sparkplugWrite := func(tag string) broker.Write {
-		return broker.Write{Variant: broker.SparkplugWrite{
-			Group:    "Plant",
-			EdgeNode: "Line1",
-			Tag:      tag,
-			Channel:  3,
-		}}
-	}
-	edgeCommand := func(tag string) broker.EdgeCommand {
-		return broker.EdgeCommand{
-			Group:    "Plant",
-			EdgeNode: "Synnax",
-			Tag:      tag,
-			Channel:  4,
-		}
-	}
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Broker password"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
@@ -159,7 +105,7 @@ var _ = Describe("Service", func() {
 	createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Broker password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "password.txt",
 			Rack:     r,
 		}}
@@ -179,7 +125,7 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name: "Broker CA",
+			Name: uuid.New().String(),
 			Path: "/certs/ca.pem",
 			Rack: r,
 		}
@@ -262,6 +208,17 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[broker.Key]{
+				Keys: []broker.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("Create", func() {
 		It("Should mint a key, store the broker, and write a pending status", func(
 			ctx SpecContext,
@@ -295,7 +252,7 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, b.Key).Name).To(Equal(b.Name))
 		})
 
-		It("Should store every kind of binding", func(ctx SpecContext) {
+		It("Should store the Sparkplug role and groups", func(ctx SpecContext) {
 			b := newBroker()
 			b.Sparkplug = broker.Sparkplug{
 				Mode: broker.SparkplugMode{
@@ -303,45 +260,8 @@ var _ = Describe("Service", func() {
 				},
 				Groups: []string{"Plant"},
 			}
-			b.Reads = []broker.Read{
-				plainRead("plant/temp", "/t", uuid.New()),
-				sparkplugRead("", "Pressure"),
-			}
-			b.Writes = []broker.Write{
-				plainWrite("plant/valve", uuid.New()),
-				sparkplugWrite("Speed"),
-			}
-			b.EdgeCommands = []broker.EdgeCommand{edgeCommand("Setpoint")}
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 			Expect(retrieve(ctx, b.Key)).To(Equal(b))
-		})
-
-		It("Should accept bindings that differ in one part of their key", func(
-			ctx SpecContext,
-		) {
-			b := newBroker()
-			message := uuid.New()
-			b.Reads = []broker.Read{
-				plainRead("plant/temp", "/t", message),
-				plainRead("plant/temp", "/p", message),
-				plainRead("plant/temp", "/t", uuid.New()),
-				plainRead("plant/other", "/t", message),
-				sparkplugRead("", "Pressure"),
-				sparkplugRead("Pump", "Pressure"),
-			}
-			field := uuid.New()
-			b.Writes = []broker.Write{
-				plainWrite("plant/valve", field),
-				plainWrite("plant/valve", uuid.New()),
-				plainWrite("plant/pump", field),
-				sparkplugWrite("Speed"),
-				sparkplugWrite("Mode"),
-			}
-			b.EdgeCommands = []broker.EdgeCommand{
-				edgeCommand("Setpoint"),
-				edgeCommand("Mode"),
-			}
-			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 		})
 
 		DescribeTable(
@@ -368,38 +288,6 @@ var _ = Describe("Service", func() {
 			Entry("an empty Sparkplug group", func(b *broker.Broker) {
 				b.Sparkplug.Groups = []string{""}
 			}, "groups"),
-			Entry("a duplicate plain read", func(b *broker.Broker) {
-				m := uuid.New()
-				b.Reads = []broker.Read{
-					plainRead("plant/temp", "/t", m),
-					plainRead("plant/temp", "/t", m),
-				}
-			}, "reads.1"),
-			Entry("a duplicate Sparkplug read", func(b *broker.Broker) {
-				b.Reads = []broker.Read{
-					sparkplugRead("Pump", "Pressure"),
-					sparkplugRead("Pump", "Pressure"),
-				}
-			}, "reads.1"),
-			Entry("a duplicate plain write", func(b *broker.Broker) {
-				f := uuid.New()
-				b.Writes = []broker.Write{
-					plainWrite("plant/valve", f),
-					plainWrite("plant/valve", f),
-				}
-			}, "writes.1"),
-			Entry("a duplicate Sparkplug write", func(b *broker.Broker) {
-				b.Writes = []broker.Write{
-					sparkplugWrite("Speed"),
-					sparkplugWrite("Speed"),
-				}
-			}, "writes.1"),
-			Entry("a duplicate edge command", func(b *broker.Broker) {
-				b.EdgeCommands = []broker.EdgeCommand{
-					edgeCommand("Setpoint"),
-					edgeCommand("Setpoint"),
-				}
-			}, "edge_commands.1"),
 		)
 
 		It("Should reject a rack that does not run MQTT", func(ctx SpecContext) {
@@ -483,7 +371,7 @@ var _ = Describe("Service", func() {
 			b.Transport = transport(new(uuid.New()), nil)
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("transport.certificates")),
+				MatchError(ContainSubstring("transport.server_trust.certificate")),
 			))
 		})
 
@@ -595,12 +483,10 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, b.Key).Address.Port).To(BeNil())
 		})
 
-		It("Should write the connection and keep the bindings", func(
+		It("Should write the client ID and the keep alive interval", func(
 			ctx SpecContext,
 		) {
-			b := newBroker()
-			b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
-			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
+			b := create(ctx)
 			Expect(svc.NewWriter(tx).Apply(
 				ctx,
 				b.Key,
@@ -610,28 +496,6 @@ var _ = Describe("Service", func() {
 			got := retrieve(ctx, b.Key)
 			Expect(got.ClientID).To(HaveValue(Equal("plant-core")))
 			Expect(got.KeepAlive).To(Equal(60 * telem.Second))
-			Expect(got.Reads).To(Equal(b.Reads))
-		})
-
-		It("Should write the bindings and keep the connection", func(
-			ctx SpecContext,
-		) {
-			b := create(ctx)
-			reads := []broker.Read{sparkplugRead("", "Pressure")}
-			writes := []broker.Write{sparkplugWrite("Speed")}
-			edgeCommands := []broker.EdgeCommand{edgeCommand("Setpoint")}
-			Expect(svc.NewWriter(tx).Apply(
-				ctx,
-				b.Key,
-				set("reads", reads),
-				set("writes", writes),
-				set("edge_commands", edgeCommands),
-			)).To(Succeed())
-			got := retrieve(ctx, b.Key)
-			Expect(got.Address).To(Equal(b.Address))
-			Expect(got.Reads).To(Equal(reads))
-			Expect(got.Writes).To(Equal(writes))
-			Expect(got.EdgeCommands).To(Equal(edgeCommands))
 		})
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
@@ -684,10 +548,6 @@ var _ = Describe("Service", func() {
 			},
 			Entry("an empty name", set("name", "")),
 			Entry("a fractional keep alive", set("keep_alive", 2500*telem.Millisecond)),
-			Entry("a duplicate edge command", set("edge_commands", []broker.EdgeCommand{
-				edgeCommand("Setpoint"),
-				edgeCommand("Setpoint"),
-			})),
 		)
 
 		It("Should apply none of the actions when one fails", func(ctx SpecContext) {
@@ -756,31 +616,13 @@ var _ = Describe("Service", func() {
 			})
 		}
 
-		DescribeTable(
-			"Should walk the brokers by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, broker.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"brokers",
+			broker.OrderByName,
+			func(dir gorp.Direction) broker.Order {
+				return broker.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := broker.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
-			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+			names,
 		)
 
 		DescribeTable(
@@ -857,4 +699,35 @@ var _ = Describe("Service", func() {
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"broker",
+		func() racktestutil.Groups[broker.Key, broker.Action] {
+			return racktestutil.Groups[broker.Key, broker.Action]{
+				Tx:           tx,
+				Racks:        rackSvc,
+				Integrations: []rack.Integration{broker.Integration},
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (broker.Key, rack.Key, error) {
+					e := newBroker()
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) broker.Action {
+					return broker.NewSetAction(
+						broker.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key broker.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

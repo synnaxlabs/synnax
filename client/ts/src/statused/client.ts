@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array, type destructor, type patch } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
+import { group } from "@/group";
+import { project } from "@/project";
 import { query } from "@/query";
 import type { resource } from "@/resource";
 import type { status } from "@/status";
@@ -40,25 +42,42 @@ export interface Config {
 type Request = query.Params & { includeStatus?: boolean };
 
 /**
+ * RequestZ is the schema that reads keys, or a request in either of its two forms. The
+ * declaration of each client names it, so it does not write out what it infers.
+ */
+export interface RequestZ<R extends z.ZodType, FilterOut, FilterIn> extends z.ZodType<
+  ReturnType<typeof query.keysRequest<Key>> | z.output<R> | FilterOut,
+  Key[] | z.input<R> | FilterIn
+> {}
+
+/**
  * @returns the schemas that read the retrieve params of a resource that owns a status:
  * the schemas of {@link util.createStatusRetrieveSchemas}, and multiZ, which reads keys
  * or a request.
- * @param filter - The schema of the filter fields that a request may hold at its top.
+ * @param fields - Builds the schema of the filter fields that a request may hold at its
+ * top from the members of request but where.
  */
-export const createSchemas = <RequestOut, RequestIn, FilterOut, FilterIn>(
+export const createSchemas = <
+  R extends z.ZodObject<z.ZodRawShape & { where: z.ZodType }>,
+  FilterOut,
+  FilterIn,
+>(
   key: z.ZodType<Key, Key>,
-  request: z.ZodType<RequestOut, RequestIn>,
-  filter: z.ZodType<FilterOut, FilterIn>,
-) => {
-  const schemas = util.createStatusRetrieveSchemas({ key, request, filter });
-  return {
-    ...schemas,
-    multiZ: z.union([query.keysRequestZ(key), schemas.requestParamsZ]),
-  };
+  request: R & z.ZodType<z.output<R>, z.input<R>>,
+  fields: (members: Omit<R["shape"], "where">) => z.ZodType<FilterOut, FilterIn>,
+): Schemas<RequestZ<R, FilterOut, FilterIn>> => {
+  const shape: R["shape"] = request.shape;
+  const { where: _, ...members } = shape;
+  const { requestParamsZ, ...schemas } = util.createStatusRetrieveSchemas({
+    key,
+    request,
+    filter: fields(members),
+  });
+  return { ...schemas, multiZ: z.union([query.keysRequestZ(key), requestParamsZ]) };
 };
 
 /** Schemas are the schemas that {@link createSchemas} returns. */
-export interface Schemas<Z extends z.ZodType<Request>> {
+export interface Schemas<Z extends z.ZodType> {
   retrieveParamsZ: z.ZodType;
   singleQueryZ: z.ZodType<
     util.SingleStatusParams<Key>,
@@ -66,6 +85,38 @@ export interface Schemas<Z extends z.ZodType<Request>> {
   >;
   multiZ: Z;
 }
+
+/** strip drops the status of a resource. */
+const strip = <S extends Stored>({
+  status: _,
+  ...record
+}: S & { status?: unknown }): S => record as S;
+
+/** The typed lines of a Where of a resource that has a group and a project. */
+const MEMBER_LINES = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
+
+/**
+ * Filters holds the generated filter functions of a resource that has a group and a
+ * project.
+ */
+export interface Filters<R, W, C, O> {
+  cursor: (record: R, order?: O) => C;
+  compareCursors: (a: C, b: C, order?: O) => number;
+  matches: (lines: typeof MEMBER_LINES, record: R, where?: W) => boolean;
+  serverComputed: (lines: typeof MEMBER_LINES, where?: W) => boolean;
+}
+
+/**
+ * @returns the request functions of {@link Spec} for a resource that has a group and a
+ * project. They check the group and project lines of a where.
+ */
+export const grouped = <R, W, C, O>(filters: Filters<R, W, C, O>) => ({
+  list: { cursor: filters.cursor, compare: filters.compareCursors },
+  matches: (record: R, req: { where?: W }) =>
+    filters.matches(MEMBER_LINES, record, req.where),
+  serverComputed: (req: { where?: W }) =>
+    filters.serverComputed(MEMBER_LINES, req.where),
+});
 
 /**
  * Spec describes one resource type that owns a status: its names, routes, and the
@@ -97,8 +148,6 @@ export interface Spec<
   statusZ: z.ZodType<St>;
   retrieveResponseZ: z.ZodType<{ seq: number } & Record<P, (S & { status?: St })[]>>;
   resourceID: (key: Key) => resource.ID;
-  /** strip drops the status of a resource. */
-  strip: (record: S & { status?: St }) => S;
   /** request holds the generated filter functions of the resource. */
   request: Pick<
     query.RetrieverParams<Z, Key, S, S & { status?: St }>["request"],
@@ -151,7 +200,7 @@ export class Client<
 
   constructor(cfg: Config, schemas: Schemas<Z>, spec: Spec<Z, S, St, A, P>) {
     const { cache, statuses } = cfg;
-    const { name, strip, keyZ } = spec;
+    const { name, keyZ } = spec;
     const affectedKeys = (event: query.TableEvent<status.Key, status.Status>) =>
       statuses.ownerKeys(event, spec.type);
     const store = cache.createTable<Key, S>({
@@ -172,10 +221,7 @@ export class Client<
     const dispatcher = new actions.Controller<Key, S, A>({
       store,
       listed: (action) => actions.changesField(action, spec.listFields),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send,
       reduce: spec.actions.reduceAll,
       createOf: (action) => {
@@ -239,25 +285,40 @@ export class Client<
   }
 
   /**
-   * Creates the resources. The Core gives each new resource a status. The doc of each
-   * client names that status and the checks of the Core.
+   * Creates the resources. The doc of each client names the status, if any, that the
+   * Core gives a new resource, and the checks of the Core.
    * @throws {Error} if a resource does not parse, before any send.
    * @throws {ValidationError} if the Core refuses a resource.
    */
-  async create(record: New, opts?: query.WriteOptions): Promise<S & { status?: St }>;
+  async create(record: New, opts?: query.CreateOptions): Promise<S & { status?: St }>;
   async create(
     records: New[],
-    opts?: query.WriteOptions,
+    opts?: query.CreateOptions,
   ): Promise<(S & { status?: St })[]>;
   async create(
     records: New | New[],
-    opts: query.WriteOptions = {},
+    opts: query.CreateOptions = {},
   ): Promise<(S & { status?: St }) | (S & { status?: St })[]> {
     const { spec } = this;
     const isSingle = !Array.isArray(records);
     const normalized = array.toArray(records).map((r) => spec.recordZ.parse(r));
-    const rollbacks = [this.store.set(normalized.map(spec.strip))];
-    const recordsZ = spec.recordZ.array();
+    const created = await this.createParsed(normalized, normalized, spec.recordZ, opts);
+    return isSingle ? created[0] : created;
+  }
+
+  /**
+   * Creates the parsed resources, and sends inputs, read by inputZ, as the resources
+   * of the create request. A client whose create route takes more than each resource
+   * sends inputs that hold it.
+   */
+  protected async createParsed<I>(
+    records: (S & { status?: St })[],
+    inputs: I[],
+    inputZ: z.ZodType<I>,
+    opts: query.CreateOptions,
+  ): Promise<(S & { status?: St })[]> {
+    const { spec } = this;
+    const rollbacks = [this.store.set(records.map(strip))];
     // The Core leaves the status out of the reply and streams it.
     const commit = async (dispatchKey?: string) =>
       (
@@ -267,12 +328,17 @@ export class Client<
           commit: async () =>
             await this.cfg.unary.send(
               `${spec.path}/create`,
-              { [spec.records]: normalized, dispatchKey },
+              {
+                [spec.records]: inputs,
+                dispatchKey,
+                renameIfTaken: opts.renameIfTaken,
+              },
               z.object({
-                [spec.records]: recordsZ,
+                [spec.records]: inputZ.array(),
                 dispatchKey: z.string().optional(),
+                renameIfTaken: z.boolean().optional(),
               }),
-              z.object({ [spec.records]: recordsZ }),
+              z.object({ [spec.records]: spec.recordZ.array() }),
             ),
         })
       )[spec.records];
@@ -280,11 +346,11 @@ export class Client<
       spec.createUnkeyed === true
         ? await commit()
         : await this.dispatcher.create(
-            normalized.map(({ key }) => key),
+            records.map(({ key }) => key),
             commit,
           );
-    this.store.set(created.map(spec.strip));
-    return isSingle ? created[0] : created;
+    this.store.set(created.map(strip));
+    return created;
   }
 
   /**
@@ -297,6 +363,19 @@ export class Client<
    */
   async dispatch(key: Key, actions: A | A[]): Promise<void> {
     await this.dispatcher.send(key, array.toArray(actions));
+  }
+
+  /**
+   * Builds the batch entry that dispatches the actions to the resource. The entry
+   * applies the actions to the cached resource until the Core echoes them.
+   */
+  protected dispatchRequest<B extends A>(key: Key, actions: B[]) {
+    return this.dispatcher.request(
+      `${this.spec.path}/dispatch`,
+      key,
+      actions,
+      this.spec.actions.dispatchResZ,
+    );
   }
 
   /**
@@ -316,6 +395,32 @@ export class Client<
           z.object({}),
         ),
     });
+  }
+
+  /**
+   * Asks the Core to give the resource under key the hardware of the one under
+   * replacement and to delete the replacement, then caches the result. The replacement
+   * stays in the cache until the Core answers, since a replace can wait for tasks to
+   * stop.
+   */
+  protected async replaceRequest(key: Key, replacement: Key): Promise<void> {
+    const { keyZ, path } = this.spec;
+    await this.cfg.unary.send(
+      `${path}/replace`,
+      { key, replacement },
+      z.object({ key: keyZ, replacement: keyZ }),
+      z.object({}),
+    );
+    await this.cacheReplaced(key, replacement);
+  }
+
+  /**
+   * Caches the answer of a replace: the resource under replacement is gone, and the one
+   * under key has its hardware.
+   */
+  protected async cacheReplaced(key: Key, replacement: Key): Promise<void> {
+    this.store.delete([replacement]);
+    await this.fetchThrough({ ...query.keysRequest([key]), includeStatus: true });
   }
 
   /**
@@ -344,7 +449,7 @@ export class Client<
   private async fetchThrough(req: unknown): Promise<(S & { status?: St })[]> {
     const { spec } = this;
     return await util.fetchWithStatuses(
-      { store: this.store, statuses: this.cfg.statuses.store, strip: spec.strip },
+      { store: this.store, statuses: this.cfg.statuses.store, strip },
       async () => {
         const res = await this.cfg.unary.send(
           `${spec.path}/retrieve`,
@@ -355,5 +460,33 @@ export class Client<
         return { records: res[spec.records], seq: res.seq };
       },
     );
+  }
+}
+
+/** GroupedClient is a {@link Client} of resources that sit in groups under a rack. */
+export class GroupedClient<
+  Z extends z.ZodType<Request>,
+  S extends Stored,
+  St extends status.Status,
+  A extends { type: string },
+  New,
+  P extends string,
+> extends Client<Z, S, St, A | patch.Action, New, P> {
+  /**
+   * Builds requests that move records between groups. The group must sit under the
+   * rack of each one.
+   */
+  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
+    (key, acts) => this.dispatchRequest(key, acts),
+  );
+  readonly setGroup: group.SetGroup<Key>;
+
+  constructor(
+    cfg: Config,
+    schemas: Schemas<Z>,
+    spec: Spec<Z, S, St, A | patch.Action, P>,
+  ) {
+    super(cfg, schemas, spec);
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 }

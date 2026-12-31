@@ -13,6 +13,7 @@ import (
 	"context"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
@@ -28,26 +29,26 @@ var _ = Describe("Writer in concurrent transactions", func() {
 	svctestutil.ItKeepsConcurrentMoves("log", moves)
 })
 
-// moves returns the parts of svc that the shared move specs use.
-func moves() svctestutil.Moves[log.Key, log.Log, log.Action, log.Writer] {
-	return svctestutil.Moves[log.Key, log.Log, log.Action, log.Writer]{
+func moves() svctestutil.Moves[log.Key, *log.Log, log.Action, log.Writer] {
+	return svctestutil.Moves[log.Key, *log.Log, log.Action, log.Writer]{
 		DB:        db,
 		Groups:    groupSvc,
 		Projects:  projectSvc,
 		Project:   proj.Key,
 		NewWriter: svc.NewWriter,
-		New: func(name string, p project.Key) log.Log {
-			return defaults.Fill(log.Log{Name: name, Project: &p})
+		New: func(name string, p project.Key) *log.Log {
+			return new(defaults.Fill(log.Log{Name: name, Project: &p}))
 		},
 		Retrieve: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			key log.Key,
-		) (e log.Log, err error) {
-			err = svc.NewRetrieve().Where(log.MatchKeys(key)).Entry(&e).Exec(ctx, snap)
+		) (e *log.Log, err error) {
+			e = new(log.Log)
+			err = svc.NewRetrieve().Where(log.MatchKeys(key)).Entry(e).Exec(ctx, snap)
 			return e, err
 		},
-		Location: func(e log.Log) (*group.Key, *project.Key) {
+		Location: func(e *log.Log) (*group.Key, *project.Key) {
 			return e.Group, e.Project
 		},
 		SetGroup:   setGroup,
@@ -61,13 +62,14 @@ func moves() svctestutil.Moves[log.Key, log.Log, log.Action, log.Writer] {
 			snap gorp.Snapshot,
 			keys []log.Key,
 			grouped bool,
-		) (es []log.Log, err error) {
-			err = svc.NewRetrieve().
+		) ([]*log.Log, error) {
+			var es []log.Log
+			err := svc.NewRetrieve().
 				Where(log.MatchKeys(keys...)).
 				Where(log.MatchHasGroup(grouped)).
 				Entries(&es).
 				Exec(ctx, snap)
-			return es, err
+			return lo.ToSlicePtr(es), err
 		},
 		OnAction:      svc.OnAction,
 		MoveGroups:    svc.MoveGroups,

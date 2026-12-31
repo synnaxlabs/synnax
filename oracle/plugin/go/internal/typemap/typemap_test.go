@@ -21,7 +21,7 @@ import (
 var _ = Describe("PrimitiveGoType", func() {
 	DescribeTable("should map supported primitives",
 		func(input, expected string) {
-			goType := MustBeOk(typemap.PrimitiveGoType(input))
+			goType := MustBeOK(typemap.PrimitiveGoType(input))
 			Expect(goType).To(Equal(expected))
 		},
 		Entry("string", "string", "string"),
@@ -47,17 +47,6 @@ var _ = Describe("PrimitiveGoType", func() {
 	It("should return false for unsupported primitives", func() {
 		_, ok := typemap.PrimitiveGoType("unknown_type")
 		Expect(ok).To(BeFalse())
-	})
-})
-
-var _ = Describe("IsUUID", func() {
-	It("should return true for uuid", func() {
-		Expect(typemap.IsUUID("uuid")).To(BeTrue())
-	})
-
-	It("should return false for other types", func() {
-		Expect(typemap.IsUUID("string")).To(BeFalse())
-		Expect(typemap.IsUUID("int32")).To(BeFalse())
 	})
 })
 
@@ -422,6 +411,17 @@ var _ = Describe("GoTypeRefName", func() {
 				},
 			},
 			{
+				Name:          "Wrapper",
+				QualifiedName: "test.Wrapper",
+				Form: resolution.DistinctForm{
+					TypeParams: []resolution.TypeParam{t},
+					Base: resolution.TypeRef{
+						Name:     "test.Box",
+						TypeArgs: []resolution.TypeRef{{Name: "T", TypeParam: &t}},
+					},
+				},
+			},
+			{
 				Name:          "Key",
 				QualifiedName: "test.Key",
 				Form: resolution.DistinctForm{
@@ -467,6 +467,10 @@ var _ = Describe("GoTypeRefName", func() {
 			TypeArgs: []resolution.TypeRef{key},
 		}, "Alias[Key]"),
 		Entry("a distinct type", key, "Key"),
+		Entry("a generic distinct type", resolution.TypeRef{
+			Name:     "test.Wrapper",
+			TypeArgs: []resolution.TypeRef{key},
+		}, "Wrapper[Key]"),
 	)
 
 	It("Should fail for a reference that does not resolve", func() {
@@ -808,6 +812,25 @@ var _ = Describe("ResolveGoSliceElemType", func() {
 			table,
 			goTypeName,
 		)).To(Equal("[]Box[string]"))
+	})
+
+	It("should keep the size of an alias of a fixed-size array", func() {
+		table := resolution.NewTable()
+		quad := resolution.TypeRef{
+			Name:      "Array",
+			TypeArgs:  []resolution.TypeRef{{Name: "float64"}},
+			ArraySize: new(int64(4)),
+		}
+		Expect(table.Add(resolution.Type{
+			Name:          "Quad",
+			QualifiedName: "test.Quad",
+			Form:          resolution.AliasForm{Target: quad},
+		})).To(Succeed())
+		Expect(typemap.ResolveGoSliceElemType(
+			resolution.TypeRef{Name: "test.Quad"},
+			table,
+			goTypeName,
+		)).To(Equal("[4]float64"))
 	})
 
 	It("should render a type parameter element", func() {

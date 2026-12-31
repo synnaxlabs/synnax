@@ -17,6 +17,73 @@ import (
 )
 
 // Patch applies the path action at c, which is not done, to the value.
+func (rc *ReadChannel) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&rc.BaseChannel.Key, c.Next())
+	case "name":
+		return patch.Value(&rc.BaseChannel.Name, c.Next())
+	case "disabled":
+		return patch.Value(&rc.BaseChannel.Disabled, c.Next())
+	case "node_id":
+		return patch.Value(&rc.BaseChannel.NodeID, c.Next())
+	case "node_name":
+		return patch.Value(&rc.BaseChannel.NodeName, c.Next())
+	case "data_type":
+		return patch.OptionalValue(&rc.BaseChannel.DataType, c.Next())
+	case "channel":
+		return patch.Value(&rc.Channel, c.Next())
+	case "field":
+		return patch.Value(&rc.Field, c.Next())
+	case "scale":
+		return patch.OptionalValue(&rc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || rc.Raw == nil {
+			return patch.OptionalValue(&rc.Raw, c)
+		}
+		next := *rc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		rc.Raw = &next
+		return nil
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (rc *ReadChannel) PatchKey() string { return rc.BaseChannel.Key }
+
+// HashContent writes the content of the value to h, without its keys.
+func (rc *ReadChannel) HashContent(h *content.Hash) {
+	h.String(rc.BaseChannel.Name)
+	h.Bool(rc.BaseChannel.Disabled)
+	h.String(rc.BaseChannel.NodeID)
+	h.String(rc.BaseChannel.NodeName)
+	if rc.BaseChannel.DataType == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*rc.BaseChannel.DataType))
+	}
+	h.Uint(uint64(rc.Channel))
+	h.String(rc.Field)
+	if rc.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*rc.Scale)[:])
+	}
+	if rc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		rc.Raw.HashContent(h)
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (rc *ReadConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
@@ -27,11 +94,11 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&rc.ReadConfig.PersistConfig.DataSavingDisabled, c.Next())
 	case "sample_rate":
 		return patch.Defaulted(&rc.ReadConfig.SampleRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.SampleRate = def.ReadConfig.SampleRate
+			rc.ReadConfig.SampleRate = max(def.ReadConfig.SampleRate, rc.ReadConfig.StreamRate)
 		})
 	case "stream_rate":
 		return patch.Defaulted(&rc.ReadConfig.StreamRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
+			rc.ReadConfig.StreamRate = min(def.ReadConfig.StreamRate, rc.ReadConfig.SampleRate)
 		})
 	case "device":
 		return patch.OptionalValue(&rc.Device, c.Next())
@@ -44,6 +111,16 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 		return rc.Sampling.Patch(c)
 	case "channels":
 		return patch.List(&rc.Channels, c.Next())
+	case "time":
+		if c = c.Next(); c.Done() || rc.Time == nil {
+			return patch.OptionalValue(&rc.Time, c)
+		}
+		next := *rc.Time
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		rc.Time = &next
+		return nil
 	case "nan_fill_enabled":
 		return patch.Value(&rc.NaNFillEnabled, c.Next())
 	default:
@@ -68,18 +145,83 @@ func (rc *ReadConfig) HashContent(h *content.Hash) {
 	for i0 := range rc.Channels {
 		rc.Channels[i0].HashContent(h)
 	}
+	if rc.Time == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		rc.Time.HashContent(h)
+	}
 	h.Bool(rc.NaNFillEnabled)
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (tn *TimeNode) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "node_id":
+		return patch.Value(&tn.NodeID, c.Next())
+	case "node_name":
+		return patch.Value(&tn.NodeName, c.Next())
+	case "field":
+		return patch.Value(&tn.Field, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (tn *TimeNode) HashContent(h *content.Hash) {
+	h.String(tn.NodeID)
+	h.String(tn.NodeName)
+	h.String(tn.Field)
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (wc *WriteChannel) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&wc.BaseChannel.Key, c.Next())
+	case "name":
+		return patch.Value(&wc.BaseChannel.Name, c.Next())
+	case "disabled":
+		return patch.Value(&wc.BaseChannel.Disabled, c.Next())
+	case "node_id":
+		return patch.Value(&wc.BaseChannel.NodeID, c.Next())
+	case "node_name":
+		return patch.Value(&wc.BaseChannel.NodeName, c.Next())
+	case "data_type":
+		return patch.OptionalValue(&wc.BaseChannel.DataType, c.Next())
+	case "cmd_channel":
+		return patch.Value(&wc.CmdChannel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (wc *WriteChannel) PatchKey() string { return wc.BaseChannel.Key }
+
+// HashContent writes the content of the value to h, without its keys.
+func (wc *WriteChannel) HashContent(h *content.Hash) {
+	h.String(wc.BaseChannel.Name)
+	h.Bool(wc.BaseChannel.Disabled)
+	h.String(wc.BaseChannel.NodeID)
+	h.String(wc.BaseChannel.NodeName)
+	if wc.BaseChannel.DataType == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*wc.BaseChannel.DataType))
+	}
+	h.Uint(uint64(wc.CmdChannel))
 }
 
 // Patch applies the path action at c, which is not done, to the value.
 func (wc *WriteConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
-		return patch.Value(&wc.PersistConfig.StartConfig.KeyedConfig.Key, c.Next())
+		return patch.Value(&wc.StartConfig.KeyedConfig.Key, c.Next())
 	case "auto_start":
-		return patch.Value(&wc.PersistConfig.StartConfig.AutoStart, c.Next())
-	case "data_saving_disabled":
-		return patch.Value(&wc.PersistConfig.DataSavingDisabled, c.Next())
+		return patch.Value(&wc.StartConfig.AutoStart, c.Next())
 	case "device":
 		return patch.OptionalValue(&wc.Device, c.Next())
 	case "channels":
@@ -91,8 +233,7 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (wc *WriteConfig) HashContent(h *content.Hash) {
-	h.Bool(wc.PersistConfig.StartConfig.AutoStart)
-	h.Bool(wc.PersistConfig.DataSavingDisabled)
+	h.Bool(wc.StartConfig.AutoStart)
 	if wc.Device == nil {
 		h.Bool(false)
 	} else {

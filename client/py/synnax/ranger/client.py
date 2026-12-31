@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import functools
 import warnings
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, Literal, overload, override
+from uuid import UUID
 
 import numpy as np
 from pydantic import JsonValue, PrivateAttr
@@ -27,9 +28,12 @@ from synnax.exceptions import (
     ValidationError,
 )
 from synnax.framer.frame import K
-from synnax.ranger import actions_gen, kv
+from synnax.ranger import actions_gen
+from synnax.ranger.metadata import Client as MetadataClient
 from synnax.ranger.retrieve import Retriever
 from synnax.ranger.types_gen import (
+    AttachWarning,
+    Configuration,
     Cursor,
     Key,
     Order,
@@ -46,6 +50,8 @@ from synnax.signals.signals import Registry
 from synnax.state import Latest
 from synnax.telem import (
     CrudeSeries,
+    CrudeTimeRange,
+    CrudeTimeSpan,
     CrudeTimestamp,
     DataType,
     MultiSeries,
@@ -54,7 +60,7 @@ from synnax.telem import (
     TimeSpan,
     Timestamp,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import key_of, request_where, returns_one, sole
 from x import filter
 from x.interop import ArrayOperators
 from x.lists import normalize
@@ -72,8 +78,12 @@ def _remove(key: str, path: list[str] | None = None) -> actions_gen.RemoveAction
     return actions_gen.remove(actions_gen.RemovePayload(path=path or [], key=key))
 
 
-def _insert(path: list[str], value: JsonValue) -> actions_gen.InsertAction:
-    return actions_gen.insert(actions_gen.InsertPayload(path=path, value=value))
+def _insert(
+    path: list[str], value: JsonValue, after: str | None = None
+) -> actions_gen.InsertAction:
+    return actions_gen.insert(
+        actions_gen.InsertPayload(path=path, value=value, after=after)
+    )
 
 
 # A string holds every 64-bit timestamp exactly.
@@ -83,13 +93,10 @@ def _nanoseconds(time: CrudeTimestamp) -> str:
 
 class _InternalScopedChannel(ArrayOperators, channel.Payload):
     _cached_range: Range | None = PrivateAttr(None)
-    """The range that this channel belongs to."""
     _cached_frame_client: framer.Client | None = PrivateAttr(None)
-    """The frame client for executing read operations."""
     _cache: MultiSeries | None = PrivateAttr(None)
     """An internal cache to prevent repeated reads from the same channel."""
     _time: MultiSeries | None = PrivateAttr(None)
-    """The cached time of the channel's samples."""
 
     # ArrayOperators clears __hash__, but writes can key data by channel payload.
     __hash__ = channel.Payload.__hash__
@@ -118,17 +125,13 @@ class _InternalScopedChannel(ArrayOperators, channel.Payload):
     def __array__(
         self, dtype: np.dtype | None = None, copy: bool | None = None
     ) -> np.ndarray:
-        """Converts the channel to a numpy array. This method is necessary
-        for numpy interop."""
         return self.read().__array__(dtype, copy)
 
     def __getitem__(self, index: int) -> SampleValue:
         return self.read().__getitem__(index)
 
     def to_numpy(self) -> np.ndarray:
-        """Converts the channel to a numpy array. This method is necessary
-        for matplotlib interop.
-        """
+        """Converts the channel to a numpy array for matplotlib interop."""
         return self.read().to_numpy()
 
     @property
@@ -164,15 +167,11 @@ class _InternalScopedChannel(ArrayOperators, channel.Payload):
 
 
 class ScopedChannel(ArrayOperators):
-    """A channel that is scoped to a particular range. This class is returned when
-    accessing the channel as a key or property on a range. This channel has direct
-    interoperability with numpy arrays, meaning that it can be passed as an argument
-    to any function/method that accepts a numpy array.
+    """A channel scoped to a range, returned when a range is indexed or accessed by
+    attribute. It can be passed to any function that accepts a numpy array.
 
-    It's very important to note that if the property accessor matches multiple channels,
-    this class will contain all of them, and, as a result, single channel operations
-    will fail. However, you can use the __iter__ method to iterate over the channels
-    in the returned values.
+    When the query matches several channels, it holds all of them and single-channel
+    operations fail. Iterate over it to reach each channel.
     """
 
     _internal: list[_InternalScopedChannel]
@@ -199,8 +198,6 @@ class ScopedChannel(ArrayOperators):
     def __array__(
         self, dtype: np.dtype | None = None, copy: bool | None = None
     ) -> np.ndarray:
-        """Converts the scoped channel to a numpy array. This method is necessary
-        for numpy interop."""
         self._guard()
         return self._internal[0].__array__(dtype, copy)
 
@@ -209,8 +206,7 @@ class ScopedChannel(ArrayOperators):
         return self._internal[0].__getitem__(index)
 
     def to_numpy(self) -> np.ndarray:
-        """Converts the scoped channel to a numpy array. This method is necessary
-        for matplotlib interop."""
+        """Converts the scoped channel to a numpy array for matplotlib interop."""
         return self.__array__()
 
     @property
@@ -227,16 +223,6 @@ class ScopedChannel(ArrayOperators):
     def data_type(self) -> DataType:
         self._guard()
         return self._internal[0].data_type
-
-    @property
-    def is_index(self) -> bool:
-        self._guard()
-        return self._internal[0].is_index
-
-    @property
-    def index(self) -> channel.Key:
-        self._guard()
-        return self._internal[0].index
 
     @property
     def leaseholder(self) -> node.Key:
@@ -272,7 +258,7 @@ class _Clients:
 
     _cached_frame_client: framer.Client | None
     _channels: channel.Retriever | None
-    _kv: kv.Client | None
+    _metadata: MetadataClient | None
     _cache: dict[channel.Key, _InternalScopedChannel]
     _scoped: dict[channel.Key | str, ScopedChannel]
     _cached_client: Client | None
@@ -294,28 +280,26 @@ class Range(Payload, _Clients):
         self,
         *,
         name: str,
-        time_range: TimeRange,
+        time_range: CrudeTimeRange,
         key: Key = NIL,
         color: color_.Crude | color_.Ref | None = None,
         labels: Sequence[label.Key] = (),
         parent: Key | Payload | None = None,
         has_children: bool = False,
+        configuration: Configuration | None = None,
         _frame_client: framer.Client | None = None,
         _channel_retriever: channel.Retriever | None = None,
-        _kv: kv.Client | None = None,
+        _metadata: MetadataClient | None = None,
         _client: Client | None = None,
         _label_client: label.Client | None = None,
     ):
-        """Initializes a new Range using the given parameters. It's important to note
-        that this does not create the Range in the cluster. To create the range, call
-        client.ranges.create(range).
+        """Initializes a new Range. This does not create the range in the cluster. To
+        create it, call client.ranges.create(range).
 
         :param name: A human-readable name for the range. This should represent the data
             that the range contains i.e. "Hotfire 1", "Print 22", or "Tank Burst Test.".
-        :param time_range: The time region spanned by the range. Note that this range
-            is start inclusive and end exclusive i.e. the start represents the timestamp
-            of just before or at the first data point in the range, and the end
-            represents the timestamp of the just after the last data point in the range.
+        :param time_range: The time region spanned by the range, start inclusive and end
+            exclusive.
         :param key: A UUID that uniquely identifies the range. This is typically not
             set by the user, and is generated by the cluster upon creating the range.
         :param color: An optional display color: a reference, or a color such as
@@ -325,6 +309,8 @@ class Range(Payload, _Clients):
         :param parent: The parent range, or its key. None means the range has no parent.
         :param has_children: Whether other ranges are nested in the range. The Core
             sets it on each retrieve, and it is never stored.
+        :param configuration: The configuration that a person attached to the range. The
+            Core sets it, and a create ignores it.
         :param _frame_client: The backing client for reading and writing data to
             and from the cluster. This is provided by Synnax during calls to
             .ranges.create() and .ranges.retrieve(), and should not be set by the user.
@@ -334,16 +320,17 @@ class Range(Payload, _Clients):
         """
         super().__init__(
             name=name,
-            time_range=time_range,
+            time_range=TimeRange(time_range),
             key=key,
             color=None if color is None else color_.to_ref(color),
             labels=list(labels),
-            parent=parent.key if isinstance(parent, Payload) else parent,
+            parent=key_of("range", parent) if isinstance(parent, Payload) else parent,
             has_children=has_children,
+            configuration=configuration,
         )
         self._cached_frame_client = _frame_client
         self._channels = _channel_retriever
-        self._kv = _kv
+        self._metadata = _metadata
         self._cached_client = _client
         self._cached_label_client = _label_client
         self._cache = {}
@@ -394,14 +381,14 @@ class Range(Payload, _Clients):
         return resource_id(self.key)
 
     @property
-    def metadata(self) -> kv.Client:
-        """The key-value metadata of the range."""
-        if self._kv is None:
+    def metadata(self) -> MetadataClient:
+        """The metadata of the range."""
+        if self._metadata is None:
             raise _RANGE_NOT_CREATED
-        return self._kv
+        return self._metadata
 
     @property
-    def meta_data(self) -> kv.Client:
+    def meta_data(self) -> MetadataClient:
         """Deprecated: use metadata. The next minor release removes it."""
         warnings.warn(
             "Range.meta_data is deprecated. Use Range.metadata.",
@@ -443,21 +430,43 @@ class Range(Payload, _Clients):
             labels=self.labels,
             parent=self.parent,
             has_children=self.has_children,
+            configuration=self.configuration,
         )
 
     @overload
     def write(
-        self, channels: channel.Params, series: CrudeSeries | list[CrudeSeries]
+        self,
+        channels: channel.Params,
+        series: CrudeSeries | list[CrudeSeries],
+        *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
     ) -> None: ...
 
     @overload
-    def write(self, channels: framer.CrudeFrame[K]) -> None: ...
+    def write(
+        self, channels: framer.CrudeFrame[K], *, arrival_timed: bool = False
+    ) -> None: ...
+
+    @overload
+    def write(
+        self,
+        channels: Mapping[channel.Key | str, CrudeSeries],
+        *,
+        arrival_timed: bool = False,
+    ) -> None: ...
 
     def write(
         self,
         channels: channel.Params | framer.CrudeFrame[K],
         series: CrudeSeries | list[CrudeSeries] | None = None,
+        *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
     ) -> None:
+        """Writes telemetry to the channels, starting at the start of the range. The
+        parameters are those of Client.write.
+        """
         start = self.time_range.start
         if not isinstance(channels, (int, str, channel.Payload, Sequence)):
             if series is not None:
@@ -465,17 +474,23 @@ class Range(Payload, _Clients):
                     "channels must be a channel key, name, or list when series is "
                     "provided"
                 )
-            self._frame_client.write(start, channels)
+            if time is not None:
+                raise ValidationError(
+                    'time is only for a write of one channel. Put "time" in the data.'
+                )
+            self._frame_client.write(start, channels, arrival_timed=arrival_timed)
             return
         if series is None:
             raise ValidationError(f"No series provided for channels {channels}")
-        self._frame_client.write(start, channels, series)
+        self._frame_client.write(
+            start, channels, series, time=time, arrival_timed=arrival_timed
+        )
 
     def create_child_range(
         self,
         *,
         name: str,
-        time_range: TimeRange,
+        time_range: CrudeTimeRange,
         color: color_.Crude | color_.Ref | None = None,
         key: Key = NIL,
     ) -> Range:
@@ -483,8 +498,15 @@ class Range(Payload, _Clients):
             Range(name=name, time_range=time_range, color=color, key=key, parent=self)
         )
 
-    @property
-    def children(self) -> list[Range]:
+    def retrieve_parent(self) -> Range | None:
+        """Retrieves the parent of the range from the Core.
+
+        :returns: The parent range, or None when the range has no parent.
+        :raises NotFoundError: If the range does not exist in the Core.
+        """
+        return self._client.retrieve_parent(self.key)
+
+    def retrieve_children(self) -> list[Range]:
         """Retrieves the ranges whose parent is this range from the Core."""
         return self._client.retrieve(parents=[self.key])
 
@@ -501,7 +523,10 @@ class Range(Payload, _Clients):
 
         :param labels: The keys of the labels to add.
         """
-        self._client.dispatch(self.key, [_insert(["labels"], str(k)) for k in labels])
+        # An after key that no entry has puts the entry last, in the order of labels.
+        self._client.dispatch(
+            self.key, [_insert(["labels"], str(k), str(k)) for k in labels]
+        )
 
     def remove_label(self, *labels: label.Key) -> None:
         """Removes labels from the range.
@@ -509,6 +534,19 @@ class Range(Payload, _Clients):
         :param labels: The keys of the labels to remove.
         """
         self._client.dispatch(self.key, [_remove(str(k), ["labels"]) for k in labels])
+
+    def attach_configuration(self) -> list[AttachWarning]:
+        """Attaches the configuration of the Core to the range: the commit that each
+        unit last applied. A unit is one project, or the Global tier. It replaces the
+        configuration that the range had. Read it later from ``configuration`` on a
+        range that you retrieve again.
+
+        :returns: A warning for each unit that has applied no commit, and for each one
+            whose commit the Core could not fetch from the Git host. It leaves out the
+            units that you cannot retrieve.
+        :raises ValidationError: If no unit has applied a commit.
+        """
+        return self._client.attach_configuration(self.key)
 
 
 class Client:
@@ -544,7 +582,7 @@ class Client:
         self,
         *,
         name: str,
-        time_range: TimeRange,
+        time_range: CrudeTimeRange,
         color: color_.Crude | color_.Ref | None = None,
         retrieve_if_name_exists: bool = False,
         labels: Sequence[label.Key] = (),
@@ -557,9 +595,10 @@ class Client:
         :param name: The name of the range
         :param time_range: The time range of the range. This time range must be valid
         i.e. its start time must be less than or equal to its end time.
-        :param retrieve_if_name_exists: If true, this method will retrieve the range
-        if it already exists. This method will throw a ValidationError
-        if the range already exists and has a DIFFERENT time range.
+        :param retrieve_if_name_exists: If true, returns the existing range with the
+        same name instead of creating one. When several ranges have that name, returns
+        the one with the same time range, and raises NotFoundError or
+        MultipleFoundError when none or several match.
         :param labels: The keys of the labels to attach to the range.
         :param parent: The parent range, or its key.
         """
@@ -575,9 +614,10 @@ class Client:
         visible to all clients.
 
         :param ranges: The range to create
-        :param retrieve_if_name_exists: If true, this method will retrieve the range
-        if it already exists. This method will throw a ValidationError if the range
-        already exists and has a DIFFERENT time range.
+        :param retrieve_if_name_exists: If true, returns the existing range with the
+        same name instead of creating one. When several ranges have that name, returns
+        the one with the same time range, and raises NotFoundError or
+        MultipleFoundError when none or several match.
         """
 
     @overload
@@ -591,9 +631,8 @@ class Client:
         visible to all clients.
 
         :param ranges: The ranges to create
-        :param retrieve_if_name_exists: If true, this method will retrieve the range
-        if it already exists. This method will throw a ValidationError if the range
-        already exists and has a DIFFERENT time range.
+        :param retrieve_if_name_exists: If true, returns every existing range with one
+        of the given names, and creates only the ranges whose names do not exist.
         """
 
     def create(
@@ -602,7 +641,7 @@ class Client:
         *,
         key: Key = NIL,
         name: str = "",
-        time_range: TimeRange | None = None,
+        time_range: CrudeTimeRange | None = None,
         color: color_.Crude | color_.Ref | None = None,
         retrieve_if_name_exists: bool = False,
         labels: Sequence[label.Key] = (),
@@ -661,14 +700,14 @@ class Client:
         *,
         key: Key,
         name: filter.StringInput = ...,
-        overlaps: TimeRange = ...,
+        overlaps: CrudeTimeRange = ...,
         labels: label.Key | list[label.Key] = ...,
         parents: Key | list[Key] = ...,
         ancestors: Key | list[Key] = ...,
         nested: bool = ...,
         labeled: bool = ...,
         stages: Stage | list[Stage] = ...,
-        recent: TimeSpan = ...,
+        recent: CrudeTimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -683,14 +722,14 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         name: str,
-        overlaps: TimeRange = ...,
+        overlaps: CrudeTimeRange = ...,
         labels: label.Key | list[label.Key] = ...,
         parents: Key | list[Key] = ...,
         ancestors: Key | list[Key] = ...,
         nested: bool = ...,
         labeled: bool = ...,
         stages: Stage | list[Stage] = ...,
-        recent: TimeSpan = ...,
+        recent: CrudeTimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -705,21 +744,21 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         name: filter.StringInput = ...,
-        overlaps: TimeRange = ...,
+        overlaps: CrudeTimeRange = ...,
         labels: label.Key | list[label.Key] = ...,
         parents: Key | list[Key] = ...,
         ancestors: Key | list[Key] = ...,
         nested: bool = ...,
         labeled: bool = ...,
         stages: Stage | list[Stage] = ...,
-        recent: TimeSpan = ...,
+        recent: CrudeTimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
         where: Where | None = ...,
         names: list[str] | tuple[str, ...] | None = ...,
         keys: list[Key] | tuple[Key, ...] | None = ...,
-        overlaps_with: TimeRange | None = ...,
+        overlaps_with: CrudeTimeRange | None = ...,
         has_labels: list[label.Key] | None = ...,
         search_term: str = ...,
         one: Literal[True],
@@ -731,21 +770,21 @@ class Client:
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
-        overlaps: TimeRange = ...,
+        overlaps: CrudeTimeRange = ...,
         labels: label.Key | list[label.Key] = ...,
         parents: Key | list[Key] = ...,
         ancestors: Key | list[Key] = ...,
         nested: bool = ...,
         labeled: bool = ...,
         stages: Stage | list[Stage] = ...,
-        recent: TimeSpan = ...,
+        recent: CrudeTimeSpan = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
         where: Where | None = ...,
         names: list[str] | tuple[str, ...] | None = ...,
         keys: list[Key] | tuple[Key, ...] | None = ...,
-        overlaps_with: TimeRange | None = ...,
+        overlaps_with: CrudeTimeRange | None = ...,
         has_labels: list[label.Key] | None = ...,
         search_term: str = ...,
         limit: int | None = ...,
@@ -761,7 +800,7 @@ class Client:
         where: Where | None = None,
         names: list[str] | tuple[str, ...] | None = None,
         keys: list[Key] | tuple[Key, ...] | None = None,
-        overlaps_with: TimeRange | None = None,
+        overlaps_with: CrudeTimeRange | None = None,
         has_labels: list[label.Key] | None = None,
         search_term: str = "",
         limit: int | None = None,
@@ -789,7 +828,7 @@ class Client:
         :param stages: Keeps ranges in this stage, or in any stage in the list, at the
             Core's clock.
         :param recent: Keeps ranges that overlap the span ending now, or starting now if
-            negative.
+            negative. A number counts nanoseconds, as in a range record.
         :param and_: Keeps ranges that match every filter in the list.
         :param or_: Keeps ranges that match any filter in the list.
         :param not_: Keeps ranges that do not match the filter.
@@ -812,10 +851,14 @@ class Client:
             beside a limit or a cursor.
         """
         single = returns_one(fields, one, limit=limit, after=after)
+        if fields.get("recent") is not None:
+            fields["recent"] = TimeSpan(fields["recent"])
+        if fields.get("overlaps") is not None:
+            fields["overlaps"] = TimeRange(fields["overlaps"])
         flat = Where(
             key=None if keys is None else filter.Set[Key](in_=list(keys)),
             name=None if names is None else filter.String(in_=list(names)),
-            overlaps=overlaps_with,
+            overlaps=None if overlaps_with is None else TimeRange(overlaps_with),
             labels=has_labels,
         )
         req = RetrieveRequest(
@@ -865,7 +908,7 @@ class Client:
         """
         self.dispatch(key, _set(["time_range", "end"], _nanoseconds(end)))
 
-    def set_time_range(self, key: Key, time_range: TimeRange) -> None:
+    def set_time_range(self, key: Key, time_range: CrudeTimeRange) -> None:
         """Sets the start and end of a range.
 
         :param key: The key of the range.
@@ -873,6 +916,7 @@ class Client:
         :raises NotFoundError: If no range has the given key.
         :raises ValidationError: If the start is after the end.
         """
+        time_range = TimeRange(time_range)
         value: JsonValue = {
             "start": _nanoseconds(time_range.start),
             "end": _nanoseconds(time_range.end),
@@ -901,13 +945,47 @@ class Client:
         :param parent: The parent range, or its key.
         :raises NotFoundError: If no range has the given key.
         :raises ValidationError: If the parent is the range itself or a range nested
-            in it.
+            in it, or if it is a range that was not created.
         """
         if parent is None:
             self.dispatch(key, _remove("parent"))
             return
-        parent_key = parent.key if isinstance(parent, Payload) else parent
+        parent_key = key_of("range", parent) if isinstance(parent, Payload) else parent
         self.dispatch(key, _set(["parent"], str(parent_key)))
+
+    def get_metadata(self, key: Key | str) -> MetadataClient:
+        """Returns a client for the metadata of the range with the given key. It
+        does not check that the range exists.
+
+        :raises ValueError: If key is a string that is not a UUID.
+        """
+        return MetadataClient(rng=UUID(str(key)), client=self._unary_client)
+
+    def retrieve_parent(self, key: Key) -> Range | None:
+        """Retrieves the parent of a range.
+
+        :param key: The key of the range.
+        :returns: The parent range, or None when the range has no parent.
+        :raises NotFoundError: If no range has the given key.
+        """
+        parent = self.retrieve(key=key).parent
+        if parent is None:
+            return None
+        return self.retrieve(key=parent)
+
+    def attach_configuration(self, key: Key) -> list[AttachWarning]:
+        """Attaches the configuration of the Core to a range: the commit that each unit
+        last applied. A unit is one project, or the Global tier. It replaces the
+        configuration that the range had.
+
+        :param key: The key of the range.
+        :returns: A warning for each unit that has applied no commit, and for each one
+            whose commit the Core could not fetch from the Git host. It leaves out the
+            units that you cannot retrieve.
+        :raises NotFoundError: If no range has the given key.
+        :raises ValidationError: If no unit has applied a commit.
+        """
+        return self._writer.attach_configuration(key)
 
     def search(
         self,
@@ -923,7 +1001,7 @@ class Client:
                 **dict(r),
                 _frame_client=self._frame_client,
                 _channel_retriever=self._channels,
-                _kv=kv.Client(rng=r.key, client=self._unary_client),
+                _metadata=self.get_metadata(r.key),
                 _client=self,
                 _label_client=self._labels,
             )
@@ -933,6 +1011,9 @@ class Client:
     def on_create(self, f: Callable[[Range], None]) -> Callable[[Latest], None]:
         @functools.wraps(f)
         def wrapper(state: Latest) -> None:
-            f(self._sugar([Payload.model_validate(state[_RANGE_SET_CHANNEL])])[0])
+            # One commit sets every range it holds in one frame.
+            samples = state.series(_RANGE_SET_CHANNEL)
+            for r in self._sugar([Payload.model_validate(s) for s in samples]):
+                f(r)
 
         return self._signals.on([_RANGE_SET_CHANNEL], filter_f=lambda s: True)(wrapper)

@@ -8,12 +8,18 @@
 # included in the file licenses/APL.txt.
 
 version: "2"
+run:
+  modules-download-mode: readonly # Lint must not change go.mod.
 # Reports only issues on lines changed since the merge base with main, so a function
 # that grows without a change to its func line is not caught. Pass
 # --new-from-merge-base= to lint the whole module. The setting stays until the existing
 # complexity findings reach zero (SY-6110).
 issues:
   new-from-merge-base: origin/main
+  # Show every finding. The defaults hide some, so a cleanup needs several runs.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
 linters:
   default: all
   enable:
@@ -24,6 +30,10 @@ linters:
     - errmatch
     - teardown
     - wrapverb
+    - errvar
+    - receive
+    - fprint
+    - ginkgohelper
   disable:
     # Deprecated: replaced by exhaustruct_v5, gomodguard_v2, and wsl_v5.
     - exhaustruct
@@ -66,6 +76,7 @@ linters:
     - contextcheck # SY-6109
     - fatcontext # SY-6109
     - noctx # SY-6109
+    - configmarker # On once the existing config fields have markers.
   settings:
     asasalint:
       use-builtin-exclusions: false
@@ -91,6 +102,9 @@ linters:
     errchkjson:
       report-no-exported: true
     exhaustive:
+      check:
+        - switch
+      default-case-required: true
       # Kind and ASN.1 tag enums; each switch handles a subset on purpose.
       # golangci-lint v2 renamed ignore-enum-types to ignore-types
       # (pkg/config/linters_settings.go).
@@ -103,6 +117,8 @@ linters:
       forbid:
         - pattern: ^fmt\.Errorf$
           msg: use errors.Newf or errors.Wrapf from github.com/synnaxlabs/x/errors
+        - pattern: ^(fmt\.Print(|f|ln)|print|println)$
+          msg: write to an injected io.Writer, such as cmd.OutOrStdout()
     ginkgolinter:
       forbid-focus-container: true
       force-expect-to: true
@@ -122,6 +138,7 @@ linters:
         - G402 # Broker trust is a user setting: MQTT can skip certificate checks.
         - G404 # Seeded specs need a reproducible math/rand; no secret comes from it.
         - G407 # gosec reads the nil nonce that NewGCMWithRandomNonce requires as fixed.
+        - G504 # net/http/cgi drops the Proxy header since Go 1.6.3.
         - G505 # SHA-1 makes v5 UUIDs and certificate fingerprints, not security checks.
         - G710 # Redirects keep the request path; gosec flags any path from a request.
       config:
@@ -141,6 +158,9 @@ linters:
       ignore-rules:
         - performnace
         - teh
+    reassign:
+      patterns:
+        - ".*"
     recvcheck:
       # Decode and patch methods write to their receiver, so they take a pointer even
       # on a value type. MarshalJSONTo takes a value even on a pointer type, as the
@@ -189,8 +209,7 @@ linters:
       os-setenv: true
       os-temp-dir: true
     staticcheck:
-      # ST1000 (package comments) waits for its findings to be fixed.
-      checks: ["all", "-ST1000"]
+      checks: ["all"]
       dot-import-whitelist:
         - github.com/onsi/ginkgo/v2
         - github.com/onsi/gomega
@@ -204,8 +223,8 @@ linters:
       must:
         type: "module"
         description: >
-          Detects errors that a test captures in a variable before it asserts on them,
-          which MustSucceed or Expect(f()).Error() replace.
+          Detects errors and ok values that a test captures in a variable before it
+          asserts on them, which MustSucceed, MustBeOK, or Expect(f()).Error() replace.
       set:
         type: "module"
         description: >
@@ -236,7 +255,36 @@ linters:
         type: "module"
         description: >
           Forbids formatting an error argument of errors.Newf with a verb other than %w.
-          Only %w makes the argument a cause that errors.Is and errors.As find.
+          Only %w makes the argument a cause that errors.Is and errors.As find. Also
+          flags fmt.Sprintf or fmt.Sprint inside errors.Wrap or errors.New, and suggests
+          errors.Wrapf or errors.Newf.
+      errvar:
+        type: "module"
+        description: >
+          Requires an Err prefix on each exported package-level variable of type error
+          and an err prefix on each unexported one.
+      receive:
+        type: "module"
+        description: >
+          Forbids a bare channel receive in the body of a Ginkgo node. Eventually with
+          Receive or BeClosed fails the spec when no value comes.
+      fprint:
+        type: "module"
+        description: >
+          Forbids dropping the error of fmt.Fprint, fmt.Fprintf, and fmt.Fprintln,
+          except on a *strings.Builder or a *bytes.Buffer.
+      ginkgohelper:
+        type: "module"
+        description: >
+          Requires a test helper that calls Expect, Eventually, Fail, or a testutil
+          assertion such as MustSucceed to open with GinkgoHelper(), so that a failure
+          names the spec that called the helper.
+      configmarker:
+        type: "module"
+        description: >
+          Requires each exported or embedded field of a config, a type T with the
+          methods Override(T) T and Validate() error, to end its doc comment with a
+          blank // line and a [REQUIRED] or [OPTIONAL] line.
   exclusions:
     rules:
       # golangci-lint loads a module plugin only through register.Plugin in init().

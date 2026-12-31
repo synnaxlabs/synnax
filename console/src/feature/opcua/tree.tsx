@@ -13,6 +13,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Server } from "@/feature/opcua/server";
 import { Task } from "@/feature/opcua/task";
 import { Device } from "@/platform/device";
+import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
 
 const TreeItem = Device.createStatusTreeItem({
@@ -24,6 +25,9 @@ const TreeItem = Device.createStatusTreeItem({
   useDelete: Server.useDelete,
   useRename: Server.useRename,
   useConnectModal: Server.useConnectModal,
+  children: Device.listChannels,
+  canDrop: Device.canDropChannels,
+  useDrop: Device.useDropChannels,
   location: {
     value: ({ connection }) => connection.endpoint,
     format: Server.NETWORK.location,
@@ -43,3 +47,5 @@ const TreeItem = Device.createStatusTreeItem({
 });
 
 export const TREE_ITEMS = { opcua_server: TreeItem } satisfies Tree.Items;
+
+export const GROUP_MEMBER = Group.createMember("opcua_server", (c) => c.opcua.servers);

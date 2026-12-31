@@ -135,7 +135,7 @@ TASK_GOLDENS = [
     "pagerduty_alert",
 ]
 
-VERSION_REJECTION = "newer than this Core supports"
+VERSION_REJECTION = "and the file has version 99"
 
 REJECTIONS = [
     ("lineplot/versions/testdata/import_bad_version.json", VERSION_REJECTION),
@@ -240,7 +240,7 @@ class ImportGoldens(ConsoleCase):
         path = get_core_fixture_path(relative_path)
         # The Console reads the chosen file lazily, so it must outlive the import.
         with named_envelope_copy(path, name=name) as tmp_path:
-            self.console.layout.choose_import_file(tmp_path)
+            self.console.layout.import_files(tmp_path)
             self.console.arc.wait_for_item(name)
         tab = self.console.layout.get_tab(name)
         if tab.is_visible():
@@ -260,7 +260,7 @@ class ImportGoldens(ConsoleCase):
                 shutil.copyfile(src, path)
                 paths.append(path)
                 names.append(name)
-            self.console.layout.choose_import_file(paths)
+            self.console.layout.import_files(paths)
             for name in names:
                 self.console.tasks.wait_for(name)
         # Every import opens a resource tab; drop them all before cleanup.
@@ -338,7 +338,7 @@ class ImportGoldens(ConsoleCase):
         with self._group_bundle(directory, name) as zip_path:
             toolbar.import_group(zip_path)
             if not self.console.notifications.wait_for(
-                "Imported symbol group", name=name
+                "Imported symbol folder", name=name
             ):
                 raise AssertionError(
                     f"Import of group {name!r} did not surface a success notification"

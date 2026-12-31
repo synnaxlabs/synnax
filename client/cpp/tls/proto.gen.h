@@ -190,7 +190,7 @@ server_trust_from_proto(const ::service::tls::pb::ServerTrust &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "ServerTrust: no variant set")
+                x::errors::Error(x::errors::DECODE, "ServerTrust: no variant set")
             };
     }
 }
@@ -230,7 +230,7 @@ transport_from_proto(const ::service::tls::pb::Transport &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "Transport: no variant set")
+                x::errors::Error(x::errors::DECODE, "Transport: no variant set")
             };
     }
 }

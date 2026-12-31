@@ -17,10 +17,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
-	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	arctestutil "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -80,7 +80,7 @@ var _ = Describe("Deployed program reference changes", func() {
 			return svc.Arc.NewWriter(tx).Create(ctx, &d.arc)
 		})).To(Succeed())
 		d.task = task.Task{
-			Rack:   d.rack.Key,
+			Rack:   new(d.rack.Key),
 			Name:   "deployed_check",
 			Type:   arc.TaskType,
 			Config: msgpack.EncodedJSON{"arc_key": d.arc.Base().Key.String()},
@@ -88,15 +88,10 @@ var _ = Describe("Deployed program reference changes", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Task.NewWriter(tx).Create(ctx, &d.task)
 		})).To(Succeed())
-		Eventually(func(g Gomega) {
-			var a arc.Arc
-			g.Expect(svc.Arc.NewRetrieve().
-				Where(arc.MatchKeys(d.arc.Base().Key)).
-				Entry(&a).
-				Exec(ctx, db)).To(Succeed())
-			g.Expect(a.Base().Reads).To(Equal([]channel.Key{d.chs[0].Key()}))
-			g.Expect(a.Base().Writes).To(Equal([]channel.Key{d.chs[1].Key()}))
-		}).WithTimeout(10 * time.Second).Should(Succeed())
+		arctestutil.AwaitLists(ctx, svc.Arc, db, d.arc.Base().Key, SatisfyAll(
+			HaveField("Reads", Equal([]channel.Key{d.chs[0].Key()})),
+			HaveField("Writes", Equal([]channel.Key{d.chs[1].Key()})),
+		))
 		return d
 	}
 	deploy := func(ctx SpecContext, d deployment) {
@@ -117,20 +112,10 @@ var _ = Describe("Deployed program reference changes", func() {
 			svcframer.ResourceIDs(channel.Keys{references.Key()}),
 			granted...,
 		)...)
-		client, server := freightertestutil.NewStreams[
-			apiframer.StreamerRequest,
-			apiframer.StreamerResponse,
-		](ctx)
-		done := make(chan error, 1)
-		go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
-		DeferCleanup(func() {
-			Expect(client.CloseSend()).To(Succeed())
-			Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
-		})
-		Expect(client.Send(apiframer.StreamerRequest{
-			Keys: channel.Keys{references.Key()},
-		})).To(Succeed())
-		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+		client := openStream(
+			subjectCtx(ctx, u.ResourceID()),
+			apiframer.StreamerRequest{Keys: channel.Keys{references.Key()}},
+		)
 		forget()
 		key := references.Key()
 		stopped := make(chan struct{})
@@ -157,7 +142,6 @@ var _ = Describe("Deployed program reference changes", func() {
 			Eventually(stopped).WithTimeout(5 * time.Second).Should(BeClosed())
 		})
 	}
-	// received returns the targets of each response since open.
 	received := func() []string {
 		mu.Lock()
 		defer mu.Unlock()

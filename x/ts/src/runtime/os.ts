@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 export const OPERATING_SYSTEMS = ["macOS", "Windows", "Linux"] as const;
 const LOWERCASE_OPERATING_SYSTEMS = ["macos", "windows", "linux"] as const;
@@ -35,7 +35,10 @@ export type OS = (typeof OPERATING_SYSTEMS)[number];
  */
 export const getOS = (): OS | undefined => {
   if (typeof window === "undefined") return undefined;
-  const userAgent = window.navigator.userAgent.toLowerCase();
+  // React Native has a window and a navigator, but no user agent.
+  const agent: unknown = Reflect.get(window.navigator, "userAgent");
+  if (typeof agent !== "string") return undefined;
+  const userAgent = agent.toLowerCase();
   if (userAgent.includes("mac")) return "macOS";
   if (userAgent.includes("win")) return "Windows";
   if (userAgent.includes("linux")) return "Linux";

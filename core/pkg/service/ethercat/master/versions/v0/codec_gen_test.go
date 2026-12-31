@@ -18,9 +18,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master/versions/v0"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -42,6 +45,8 @@ var _ = Describe("Codec", func() {
 				Interface:   "test_4",
 				NetworkName: "test_5",
 				Slaves:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")},
+				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			}),
 			Entry("zero values", v0.Master{
 				Key:         uuid.Nil(),
@@ -50,6 +55,8 @@ var _ = Describe("Codec", func() {
 				Interface:   "",
 				NetworkName: "",
 				Slaves:      []uuid.UUID{},
+				Group:       nil,
+				Project:     nil,
 			}),
 			Entry("empty collections", v0.Master{
 				Key:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -58,8 +65,14 @@ var _ = Describe("Codec", func() {
 				Interface:   "test_4",
 				NetworkName: "test_5",
 				Slaves:      []uuid.UUID{},
+				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Master]()).To(Equal("ethercat_master"))
+			Expect(types.Name[*v0.Master]()).To(Equal("ethercat_master"))
+		})
 	})
 })
 
@@ -71,6 +84,8 @@ func BenchmarkEncodeDecodeMaster(b *testing.B) {
 		Interface:   "test_4",
 		NetworkName: "test_5",
 		Slaves:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")},
+		Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+		Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -96,6 +111,8 @@ func FuzzDecodeMaster(f *testing.F) {
 			Interface:   "test_4",
 			NetworkName: "test_5",
 			Slaves:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")},
+			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -111,6 +128,8 @@ func FuzzDecodeMaster(f *testing.F) {
 			Interface:   "",
 			NetworkName: "",
 			Slaves:      []uuid.UUID{},
+			Group:       nil,
+			Project:     nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -126,6 +145,8 @@ func FuzzDecodeMaster(f *testing.F) {
 			Interface:   "test_4",
 			NetworkName: "test_5",
 			Slaves:      []uuid.UUID{},
+			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

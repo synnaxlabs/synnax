@@ -36,9 +36,7 @@ func getLiteral(text string) parser.ILiteralContext {
 // Helper to parse a numeric literal from text.
 func parseNumeric(text string, targetType types.Type) (literal.ParsedValue, error) {
 	GinkgoHelper()
-	lit := getLiteral(text)
-	numLit := lit.NumericLiteral()
-	return literal.ParseNumeric(numLit, targetType)
+	return literal.Parse(getLiteral(text), targetType)
 }
 
 var _ = Describe("Literal Parser", func() {
@@ -207,18 +205,31 @@ var _ = Describe("Literal Parser", func() {
 
 	Describe("Unit literals", func() {
 		Context("With no target type", func() {
-			DescribeTable("Should keep the number as written",
-				func(text string, expected any, kind types.Kind) {
+			DescribeTable(
+				"Should keep the number as written",
+				func(text string, expected any, kind types.Kind, unit string) {
 					parsed := MustSucceed(literal.Parse(getLiteral(text), types.Type{}))
 					Expect(parsed.Value).To(Equal(expected))
 					Expect(parsed.Type.Kind).To(Equal(kind))
-					Expect(parsed.Type.Unit).ToNot(BeNil())
+					Expect(parsed.Type.Unit).To(HaveValue(HaveField("Name", unit)))
 				},
-				Entry("an integer duration", "10s", telem.TimeSpan(10), types.KindI64),
-				Entry("an integer mass", "100kg", int64(100), types.KindI64),
-				Entry("an integer pressure", "100psi", int64(100), types.KindI64),
-				Entry("a float length", "5.0km", 5.0, types.KindF64),
-				Entry("a float mass", "100.5kg", 100.5, types.KindF64),
+				Entry(
+					"an integer duration",
+					"10s",
+					telem.TimeSpan(10),
+					types.KindI64,
+					"s",
+				),
+				Entry("an integer mass", "100kg", int64(100), types.KindI64, "kg"),
+				Entry(
+					"an integer pressure",
+					"100psi",
+					int64(100),
+					types.KindI64,
+					"psi",
+				),
+				Entry("a float length", "5.0km", 5.0, types.KindF64, "km"),
+				Entry("a float mass", "100.5kg", 100.5, types.KindF64, "kg"),
 			)
 		})
 
@@ -246,6 +257,40 @@ var _ = Describe("Literal Parser", func() {
 				Expect(parsed.Value).To(Equal(telem.Microsecond))
 				Expect(parsed.Type.Kind).To(Equal(types.KindI64))
 			})
+
+			DescribeTable("Should keep each digit of an integer above 2^53",
+				func(text string, target types.Type, expected any) {
+					parsed := MustSucceed(literal.Parse(getLiteral(text), target))
+					Expect(parsed.Value).To(Equal(expected))
+				},
+				Entry("a duration in the same unit",
+					"1765432100123456789ns",
+					types.TimeSpan(),
+					telem.TimeSpan(1765432100123456789),
+				),
+				Entry("a duration that a whole factor scales",
+					"9007199254740993us",
+					types.TimeSpan(),
+					telem.TimeSpan(9007199254740993000),
+				),
+				Entry("a duration with no target",
+					"1765432100123456789ns",
+					types.Type{},
+					telem.TimeSpan(1765432100123456789),
+				),
+				Entry("an unsigned integer",
+					"9007199254740993khz",
+					types.U64(),
+					uint64(9007199254740993),
+				),
+			)
+
+			It("Should keep each digit of a negated integer above 2^53", func() {
+				expr := MustSucceed(parser.ParseExpression("-1765432100123456789ns"))
+				Expect(
+					MustSucceed(literal.ParseConst(expr, types.TimeSpan())).Value,
+				).To(Equal(telem.TimeSpan(-1765432100123456789)))
+			})
 		})
 
 		Context("With a type variable target", func() {
@@ -255,7 +300,7 @@ var _ = Describe("Literal Parser", func() {
 					lit := getLiteral(text)
 					name := lit.NumericLiteral().IDENTIFIER().GetText()
 					target := types.Variable("lit", &constraint)
-					target.Unit = MustBeOk(units.Resolve(name))
+					target.Unit = MustBeOK(units.Resolve(name))
 					Expect(
 						MustSucceed(literal.Parse(lit, target)).Value,
 					).To(Equal(expected))
@@ -303,7 +348,7 @@ var _ = Describe("Literal Parser", func() {
 			DescribeTable("Should drop the part of a unit that the target cannot hold",
 				func(text, unit string, expected any, truncated bool) {
 					target := types.I64()
-					target.Unit = MustBeOk(units.Resolve(unit))
+					target.Unit = MustBeOK(units.Resolve(unit))
 					parsed := MustSucceed(literal.Parse(getLiteral(text), target))
 					Expect(parsed.Value).To(Equal(expected))
 					Expect(parsed.Truncated).To(Equal(truncated))
@@ -319,30 +364,45 @@ var _ = Describe("Literal Parser", func() {
 				Entry("a whole factor", "5s", "ms", telem.TimeSpan(5000), false),
 				Entry("a float that a whole factor makes whole",
 					"1.5s", "ms", telem.TimeSpan(1500), false),
+				Entry("a remainder far under the value",
+					"10000000999ns", "us", telem.TimeSpan(10000000), true),
+			)
+
+			It(
+				"Should drop the remainder of a large value in a 32-bit integer",
+				func() {
+					target := types.I32()
+					target.Unit = MustBeOK(units.Resolve("s"))
+					parsed := MustSucceed(
+						literal.Parse(getLiteral("5999999999ns"), target),
+					)
+					Expect(parsed.Value).To(Equal(int32(5)))
+					Expect(parsed.Truncated).To(BeTrue())
+				},
 			)
 
 			It("Should return an error for a float that a whole factor leaves in parts",
 				func() {
 					target := types.I64()
-					target.Unit = MustBeOk(units.Resolve("ms"))
+					target.Unit = MustBeOK(units.Resolve("ms"))
 					Expect(literal.Parse(getLiteral("1.0005s"), target)).
 						Error().To(MatchError(ContainSubstring("fractional part")))
 				})
 		})
 
 		Context(
-			"ParseNumeric Go-like constant semantics (error on fractional)",
+			"Parse Go-like constant semantics (error on fractional)",
 			func() {
 				It("Should error when converting non-exact value to i64", func() {
 					lit := getLiteral("100.5kg")
-					Expect(literal.ParseNumeric(lit.NumericLiteral(), types.I64())).
+					Expect(literal.Parse(lit, types.I64())).
 						Error().To(MatchError(ContainSubstring("fractional part")))
 				})
 
 				It("Should succeed when converting exact float literal to i32", func() {
 					lit := getLiteral("1.0km")
 					parsed := MustSucceed(
-						literal.ParseNumeric(lit.NumericLiteral(), types.I32()),
+						literal.Parse(lit, types.I32()),
 					)
 					Expect(parsed.Value).To(Equal(int32(1)))
 				})
@@ -750,6 +810,40 @@ var _ = Describe("Literal Parser", func() {
 			Expect(parseSigned("129", true, types.I8())).
 				Error().To(MatchError(ContainSubstring("out of range for i8")))
 		})
+
+		DescribeTable("Should reject a series, channel, string, or bool target",
+			func(text string, target types.Type, message string) {
+				Expect(parseSigned(text, false, target)).
+					Error().To(MatchError(ContainSubstring(message)))
+			},
+			Entry("integer into a series", "5", types.Series(types.I64()),
+				"cannot assign integer to series i64"),
+			Entry("float into a series", "1.5", types.Series(types.F64()),
+				"cannot assign float to series f64"),
+			Entry("integer with a unit into a series", "5ms", types.Series(types.I64()),
+				"cannot assign integer to series i64"),
+			Entry("integer into a channel", "5", types.Chan(types.I64()),
+				"cannot assign integer to chan i64"),
+			Entry("integer into a string", "5", types.String(),
+				"cannot assign integer to str"),
+			Entry("float into a string", "1.5", types.String(),
+				"cannot assign float to str"),
+			Entry("integer into a bool", "1", types.Bool(),
+				"cannot assign integer to bool"),
+			Entry("float into a bool", "0.5", types.Bool(),
+				"cannot assign float to bool"),
+			Entry("integer with a unit into a bool", "5ms", types.Bool(),
+				"cannot assign integer to bool"),
+		)
+
+		DescribeTable("Should accept a target that can hold a number",
+			func(target types.Type) {
+				Expect(MustSucceed(parseSigned("5", false, target)).Value).
+					To(Equal(int64(5)))
+			},
+			Entry("no target", types.Type{}),
+			Entry("a type variable", types.Variable("T", nil)),
+		)
 	})
 
 	Describe("IsExactInteger", func() {
@@ -775,7 +869,7 @@ var _ = Describe("Literal Parser", func() {
 		}
 
 		DescribeTable(
-			"parses a bare or single-negated literal to a range-checked value",
+			"parses a bare or negated literal to a range-checked value",
 			func(text string, target types.Type, expected any) {
 				parsed := MustSucceed(parse(text, target))
 				Expect(parsed.Value).To(Equal(expected))
@@ -783,6 +877,8 @@ var _ = Describe("Literal Parser", func() {
 			Entry("bare positive integer", "5", types.I64(), int64(5)),
 			Entry("bare string", `"hi"`, types.String(), "hi"),
 			Entry("negated integer", "-5", types.I64(), int64(-5)),
+			Entry("doubly negated integer", "--5", types.I64(), int64(5)),
+			Entry("triply negated integer", "---5", types.I64(), int64(-5)),
 			Entry("i8 type minimum", "-128", types.I8(), int8(-128)),
 			Entry("i16 type minimum", "-32768", types.I16(), int16(-32768)),
 			Entry("i32 type minimum", "-2147483648", types.I32(), int32(-2147483648)),
@@ -933,6 +1029,7 @@ var _ = Describe("Literal Parser", func() {
 var _ = Describe("Convert", func() {
 	var (
 		ns  = &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"}
+		us  = &types.Unit{Dimensions: types.DimTime, Scale: 1e3, Name: "us"}
 		ms  = &types.Unit{Dimensions: types.DimTime, Scale: 1e6, Name: "ms"}
 		s   = &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
 		hz  = &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}
@@ -941,6 +1038,8 @@ var _ = Describe("Convert", func() {
 		bar = &types.Unit{Dimensions: types.DimPressure, Scale: 1e5, Name: "bar"}
 		pk  = &types.Unit{Dimensions: types.DimTemperature, Scale: 1e-12, Name: "pK"}
 		k   = &types.Unit{Dimensions: types.DimTemperature, Scale: 1, Name: "K"}
+		m   = &types.Unit{Dimensions: types.DimLength, Scale: 1, Name: "m"}
+		inc = &types.Unit{Dimensions: types.DimLength, Scale: 0.0254, Name: "in"}
 	)
 	in := func(t types.Type, unit *types.Unit) types.Type {
 		t.Unit = unit
@@ -1047,18 +1146,73 @@ var _ = Describe("Convert", func() {
 	)
 
 	It("Should reject a time above i64 as an i64", func() {
-		Expect(literal.Convert(math.MaxUint64, ns, in(types.I64(), ns))).Error().
+		Expect(
+			literal.Convert(float64(math.MaxUint64), ns, in(types.I64(), ns)),
+		).Error().
 			To(MatchError(ContainSubstring("out of range for i64")))
 	})
 
 	It("Should reject a unit of another dimension", func() {
-		Expect(literal.Convert(1, s, in(types.I64(), pa))).Error().
+		Expect(literal.Convert(1.0, s, in(types.I64(), pa))).Error().
 			To(MatchError(units.ErrIncompatibleDimensions))
 	})
 
 	It("Should reject a time span that goes to a rate", func() {
-		Expect(literal.Convert(1, s, in(types.I64(), hz))).Error().
+		Expect(literal.Convert(1.0, s, in(types.I64(), hz))).Error().
 			To(MatchError(units.ErrIncompatibleDimensions))
+	})
+
+	DescribeTable("Should keep each digit of an integer above 2^53",
+		func(value any, from *types.Unit, target types.Type, want any) {
+			parsed := MustSucceed(literal.Convert(value, from, target))
+			Expect(parsed.Value).To(Equal(want))
+		},
+		Entry("a time span",
+			telem.TimeSpan(9007199254740993), us, in(types.I64(), ns),
+			telem.TimeSpan(9007199254740993000),
+		),
+		Entry("an int64",
+			int64(-90071992547413), bar, in(types.I64(), pa),
+			int64(-9007199254741300000),
+		),
+		Entry("a uint64",
+			uint64(9007199254740993), khz, in(types.U64(), hz),
+			uint64(9007199254740993000),
+		),
+	)
+
+	DescribeTable("Should convert an integer as it converts a float",
+		func(value any, from *types.Unit, target types.Type, want any, trunc bool) {
+			parsed := MustSucceed(literal.Convert(value, from, target))
+			Expect(parsed.Value).To(Equal(want))
+			Expect(parsed.Truncated).To(Equal(trunc))
+		},
+		Entry("an integer with a remainder",
+			int64(1500), ms, in(types.I64(), s), telem.TimeSpan(1), true),
+		Entry("a rate to its period",
+			int64(10), hz, in(types.I64(), ns), telem.TimeSpan(100000000), false),
+		Entry("an integer to a float", int64(1500), ms, in(types.F64(), s), 1.5, false),
+		Entry("a float", 2.5, s, in(types.I64(), ms), telem.TimeSpan(2500), false),
+		Entry("a remainder far under the value", int64(10000000999), ns,
+			in(types.I64(), us), telem.TimeSpan(10000000), true),
+		Entry("a negative remainder far under the value", int64(-10000000999), ns,
+			in(types.I64(), us), telem.TimeSpan(-10000000), true),
+		Entry("a larger unit with no remainder", int64(10000000000), ns,
+			in(types.I64(), us), telem.TimeSpan(10000000), false),
+		Entry("a float with a remainder far under the value", 5999999999.0, ns,
+			in(types.I32(), s), int32(5), true),
+		Entry("a float that a factor leaves off a whole value", 15e9, ns,
+			in(types.I64(), s), telem.TimeSpan(15), false),
+		Entry("an integer through a factor with no whole inverse", int64(1000000001),
+			inc, in(types.I64(), m), int64(25400000), true),
+		Entry("a whole value through a factor with no whole inverse", int64(1000000000),
+			inc, in(types.I64(), m), int64(25400000), false),
+	)
+
+	It("Should reject a product above i64", func() {
+		Expect(
+			literal.Convert(int64(math.MaxInt64/2), s, in(types.I64(), ns)),
+		).Error().To(MatchError(ContainSubstring("out of range for i64")))
 	})
 })
 

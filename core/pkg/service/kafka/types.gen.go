@@ -257,7 +257,7 @@ func (u SASL) Mechanism() SASLType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u SASL) Validate() error {
-	v := validate.New("SASL")
+	v := validate.New()
 	v.Ternary("mechanism", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -302,7 +302,7 @@ func (p *Properties) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Properties) Validate() error {
-	v := validate.New("Properties")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(p.Sasl.Validate(), "sasl") })
 	return v.Error()
 }

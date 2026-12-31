@@ -13,33 +13,57 @@
 # `control.sh start` then starts the runners.
 #
 # Each runner is a systemd service that takes one job, then exits. Before each start,
-# root gives it a fresh copy of the runner install, an empty home, and a one-time
-# registration from GitHub. Each runner runs as its own user with no sudo. So nothing a
-# job leaves, a file or a process, reaches another job.
+# root gives it a fresh slot folder, an empty home, and a one-time registration from
+# GitHub. The slot mounts the runner install read-only. Each runner runs as its own user
+# with no sudo. So nothing a job leaves, a file or a process, reaches another job.
 
 set -euxo pipefail
 
+# A SHA-256 comes from the vendor's release page or checksum file. Change it with its
+# version. The two keys sign the APT repositories of GitHub CLI and NodeSource: when a
+# vendor replaces its key, confirm the new fingerprint, then change the hash.
 NODE_MAJOR=26
-UV_VERSION=0.13.0
-PNPM_VERSION=12.21.0
+GH_KEY_SHA256=6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b
+NODE_KEY_SHA256=b42e0321dabdc24e892115da705cf061167eac12a317f23d329862d0aa0a271d
+UV_VERSION=0.13.17
+UV_SHA256=aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c
+# AWS publishes no hash. Check the .sig file of the archive against the key in the AWS
+# CLI install guide, then hash the archive.
+AWS_CLI_VERSION=2.44.10
+AWS_CLI_SHA256=63c906355a263ac275dad2bc812e2c22652822575b72ee521c3771a6b7c15765
+PNPM_VERSION=12.30.1
 export DEBIAN_FRONTEND=noninteractive
+DOWNLOADS=$(mktemp -d)
+
+# Downloads URL $1 to file $2, and fails unless its SHA-256 is $3.
+fetch() {
+    curl -fsSL -o "$2" "$1"
+    echo "$3  $2" | sha256sum -c -
+}
 
 apt-get update
 apt-get install -y git curl unzip jq python3 openssl
-curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-    -o /usr/share/keyrings/githubcli-archive-keyring.gpg
+fetch https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+    /usr/share/keyrings/githubcli-archive-keyring.gpg "$GH_KEY_SHA256"
 echo "deb [signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg]" \
     "https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/gh.list
-curl -fsSL "https://deb.nodesource.com/setup_$NODE_MAJOR.x" | bash -
+fetch https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+    /usr/share/keyrings/nodesource.asc "$NODE_KEY_SHA256"
+echo "deb [signed-by=/usr/share/keyrings/nodesource.asc]" \
+    "https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" \
+    > /etc/apt/sources.list.d/nodesource.list
+apt-get update
 apt-get install -y gh nodejs
 npm install -g "pnpm@$PNPM_VERSION"
-curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" \
-    | env UV_INSTALL_DIR=/usr/local/bin sh
+UV_URL=https://github.com/astral-sh/uv/releases/download/$UV_VERSION
+fetch "$UV_URL/uv-x86_64-unknown-linux-gnu.tar.gz" "$DOWNLOADS/uv.tgz" "$UV_SHA256"
+tar -C /usr/local/bin --strip-components=1 --no-same-owner -xzf "$DOWNLOADS/uv.tgz"
 # Root reads the App secret with the AWS CLI, and Check - Runners reads the seats.
-curl -fsSL -o /tmp/awscli.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
-unzip -q /tmp/awscli.zip -d /tmp
-/tmp/aws/install
-rm -rf /tmp/awscli.zip /tmp/aws
+fetch "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-$AWS_CLI_VERSION.zip" \
+    "$DOWNLOADS/awscli.zip" "$AWS_CLI_SHA256"
+unzip -q "$DOWNLOADS/awscli.zip" -d "$DOWNLOADS"
+"$DOWNLOADS/aws/install"
+rm -rf "$DOWNLOADS"
 
 # Many runners start a job at once, so swap absorbs a burst of memory use.
 if [ ! -e /swapfile ]; then
@@ -75,32 +99,57 @@ ExecStart=/usr/local/bin/control-imds.sh
 WantedBy=multi-user.target
 EOF
 
-# Keeps the root-owned runner install at the latest release, so a runner never spends
-# a job updating its own copy. It swaps the install under the lock that
-# control-prepare.sh copies it under.
+# Keeps the root-owned runner install at the latest release. Each release gets its own
+# folder, and /opt/actions-runner links to the newest. A slot mounts bin and externals
+# through the link when it starts, so an idle slot keeps the release it started with:
+# the update deletes a release only when no slot mounts it.
 cat > /usr/local/bin/control-update.sh << 'EOF'
 #!/bin/bash
 set -euo pipefail
 install=/opt/actions-runner
-latest=$(curl -fsS https://api.github.com/repos/actions/runner/releases/latest \
-    | jq -r .tag_name)
+release=$(curl -fsS https://api.github.com/repos/actions/runner/releases/latest)
+latest=$(jq -r .tag_name <<< "$release")
 latest=${latest#v}
 if [ "$(cat "$install/.control-version" 2> /dev/null)" = "$latest" ]; then
     exit 0
 fi
+file=actions-runner-linux-x64-$latest.tar.gz
+# GitHub refuses an old runner, so no version is pinned. The API gives the hash.
+digest=$(jq -er --arg file "$file" \
+    '.assets[] | select(.name == $file) | .digest' <<< "$release")
+archive=$(mktemp)
+trap 'rm -f "$archive"' EXIT
+curl -fsSL -o "$archive" \
+    "https://github.com/actions/runner/releases/download/v$latest/$file"
+echo "${digest#sha256:}  $archive" | sha256sum -c -
 new=$(mktemp -d /opt/actions-runner.XXXXXX)
-url=https://github.com/actions/runner/releases/download/v$latest
-curl -fsSL "$url/actions-runner-linux-x64-$latest.tar.gz" | tar -C "$new" -xz
+target=$install-$latest
+# The slots mount these files, so root must own them, not the uid in the archive.
+tar -C "$new" --no-same-owner -xzf "$archive"
 "$new/bin/installdependencies.sh" > /dev/null
 echo "$latest" > "$new/.control-version"
 chmod 755 "$new"
 mkdir -p /var/lib/control-runner
 exec 9> /var/lib/control-runner/install.lock
 flock 9
-rm -rf "$install.old"
-if [ -d "$install" ]; then mv "$install" "$install.old"; fi
-mv "$new" "$install"
-rm -rf "$install.old"
+# A host from before the release folders has a plain folder here.
+if [ -d "$install" ] && [ ! -L "$install" ]; then
+    old=$install-$(cat "$install/.control-version" 2> /dev/null || echo old)
+    rm -rf "$old"
+    mv "$install" "$old"
+    ln -s "$old" "$install"
+fi
+previous=$(readlink -f "$install" 2> /dev/null || true)
+rm -rf "$target"
+mv "$new" "$target"
+ln -sfn "$target" "$install.new"
+mv -T "$install.new" "$install"
+for d in "$install"-*; do
+    case $d in "$target" | "$previous") continue ;; esac
+    # A started slot mounts its release until it exits, however many updates pass.
+    if grep -qsF " $d/" /proc/[0-9]*/mountinfo; then continue; fi
+    rm -rf "$d"
+done
 EOF
 cat > /etc/systemd/system/control-update.service << 'EOF'
 [Unit]
@@ -118,9 +167,9 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
-# Gives runner slot $1 a fresh install, an empty home, and a one-time registration in
-# the control-runners group. systemd runs it as root before each start. The GitHub App
-# in the synnax-control-runner/github-app secret mints the registration.
+# Gives runner slot $1 a fresh slot folder, an empty home, and a one-time registration
+# in the control-runners group. systemd runs it as root before each start. The GitHub
+# App in the synnax-control-runner/github-app secret mints the registration.
 cat > /usr/local/bin/control-prepare.sh << 'EOF'
 #!/bin/bash
 set -euo pipefail
@@ -202,14 +251,24 @@ id -u "$user" > /dev/null 2>&1 \
 # systemd mounts both folders into the namespace of the service, so a folder can be
 # emptied but not removed.
 mkdir -p "$dir" "/home/$user"
-find "$dir" "/home/${user:?}" -mindepth 1 -delete
+# The service mounts bin and externals (680 MB in 9,000 files) read-only from the
+# root-owned install, so a slot, which rebuilds after each job, does not copy them.
+for d in bin externals; do
+    mountpoint -q "$dir/$d" || rm -rf "${dir:?}/$d"
+done
+find "$dir" -mindepth 1 -maxdepth 1 ! -name bin ! -name externals -exec rm -rf {} +
+find "/home/${user:?}" -mindepth 1 -delete
 install -d -o "$user" -g "$user" -m 700 "/home/$user"
+mkdir -p "$dir/bin" "$dir/externals"
 (
     flock 9
-    cp -a /opt/actions-runner/. "$dir/"
+    find /opt/actions-runner/ -mindepth 1 -maxdepth 1 ! -name bin ! -name externals \
+        -exec cp -a -t "$dir/" {} +
 ) 9> "$state/install.lock"
 echo PATH=/usr/local/bin:/usr/bin:/bin > "$dir/.env"
-chown -R "$user:$user" "$dir"
+chown "$user:$user" "$dir"
+find "$dir" -mindepth 1 -maxdepth 1 ! -name bin ! -name externals \
+    -exec chown -R "$user:$user" {} +
 chmod 700 "$dir"
 install -o "$user" -g "$user" -m 600 /dev/null "$dir/.jitconfig"
 jq -r .encoded_jit_config <<< "$resp" > "$dir/.jitconfig"
@@ -253,6 +312,8 @@ ProtectProc=invisible
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/opt/control-runners/control-%i /home/control-%i
+BindReadOnlyPaths=/opt/actions-runner/bin:/opt/control-runners/control-%i/bin
+BindReadOnlyPaths=/opt/actions-runner/externals:/opt/control-runners/control-%i/externals
 UMask=0077
 [Install]
 WantedBy=multi-user.target

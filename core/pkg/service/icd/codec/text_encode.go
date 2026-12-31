@@ -134,7 +134,7 @@ func newTextEncoder(m TextMessage, report Report) (*TextEncoder, error) {
 		if !ok {
 			binding = -1
 		}
-		if err = e.addField(i, f, binding, m, fixed, report); err != nil {
+		if err := e.addField(i, f, binding, m, fixed, report); err != nil {
 			return nil, err
 		}
 	}
@@ -267,7 +267,7 @@ func (f *textEncodeField) bind(binding int, bindings []Binding) error {
 		if f.defaulted {
 			return nil
 		}
-		return errors.Wrap(validate.ErrValidation, "needs a channel or a default")
+		return ErrUnfilled
 	}
 	if err := icd.CheckScale(f.base.Scale); err != nil {
 		return errors.Wrap(validate.ErrValidation, err.Error())
@@ -373,8 +373,10 @@ func (f *textEncodeField) append(dst, sample []byte) ([]byte, error) {
 		return f.appendFloat(dst, f.float(sample))
 	case payload.KindString, payload.KindTimestamp, payload.KindJSON,
 		payload.KindUUID, payload.KindBytes:
+		fallthrough
+	default:
+		panic(errors.Newf("codec: %s channels never write text fields", f.kind))
 	}
-	panic(errors.Newf("codec: %s channels never write text fields", f.kind))
 }
 
 // appendFloat appends the text of v, a float sample, to dst.

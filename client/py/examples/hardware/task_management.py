@@ -22,9 +22,9 @@ Key features demonstrated:
 
 Before running this example:
 1. Start the Modbus simulator server:
-   uv run python driver/modbus/dev/server.py
+   uv run python examples/modbus/server.py
 
-2. Connect the Modbus device in Synnax Console:
+2. Connect the Modbus server in the Synnax Console:
    - Host: localhost (127.0.0.1)
    - Port: 5020
    - Name: "Modbus Server"
@@ -47,31 +47,18 @@ print("=" * 70)
 print("Modbus Task Management Example")
 print()
 
-# ============================================================================
-# Step 1: Create channels and an initial Modbus read task
-# ============================================================================
 print("Step 1: Creating initial Modbus read task")
 print("-" * 70)
-
-# Create an index channel for timestamps
-modbus_time = client.channels.create(
-    name="modbus_mgmt_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
 
 # Create data channels for two input registers
 input_reg_0 = client.channels.create(
     name="modbus_mgmt_reg_0",
-    index=modbus_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )
 
 input_reg_1 = client.channels.create(
     name="modbus_mgmt_reg_1",
-    index=modbus_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )
@@ -101,9 +88,6 @@ print("  Stream rate: 10 Hz")
 print("  Channels: 2 input registers")
 print()
 
-# ============================================================================
-# Step 2: Retrieve the task and modify its configuration
-# ============================================================================
 print("\nStep 2: Retrieving task and modifying configuration")
 print("-" * 70)
 
@@ -128,9 +112,6 @@ print("  Stream rate:  5 Hz (modified)")
 print("  Auto-start:   Enabled (task is now running)")
 print()
 
-# ============================================================================
-# Step 3: List all tasks on the rack
-# ============================================================================
 print("\nStep 3: Listing all tasks on the rack")
 print("-" * 70)
 
@@ -175,9 +156,6 @@ print("  Stopping task...")
 modified_task.stop()
 print("  ✓ Task stopped")
 
-# ============================================================================
-# Step 4: Delete the task
-# ============================================================================
 print("\nStep 4: Deleting the task")
 print("-" * 70)
 

@@ -9,10 +9,12 @@
 
 #pragma once
 
+#include <algorithm>
 #include <charconv>
 #include <concepts>
 #include <limits>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -22,6 +24,7 @@
 
 #include "x/cpp/caseconv/caseconv.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/strings/strings.h"
 
 namespace x::args {
 /// @brief Parser provides a simple command-line argument parsing utility that
@@ -32,10 +35,11 @@ namespace x::args {
 /// 2. Optional arguments: Can have default values if not provided
 /// 3. Flags: Boolean values that are true if present, false if not
 ///
-/// Arguments can be specified in three formats:
+/// Arguments can be specified in two formats:
 /// - Long form: --argument-name=value or --argument-name value
-/// - Short form: -a=value or -a value
-/// - Snake case is automatically converted to kebab case: my_arg -> --my-arg
+/// - Short form, for a name of one letter only: -a=value or -a value
+///
+/// A name in snake case is converted to kebab case: my_arg -> --my-arg.
 ///
 /// You're required to specify both the short and long form for an argument. So you
 /// need to do p.flag("--arm", "-a") to match "-a" as well as "--arm". "--arm" won't
@@ -74,43 +78,45 @@ class Parser {
             stripped = name.substr(name[0] == '-' && name[1] == '-' ? 2 : 1);
 
         const std::string kebab = caseconv::snake_to_kebab(stripped);
-        return {"-" + kebab, "--" + kebab};
+        const bool letter = kebab.size() == 1 && kebab != "-";
+        return {letter ? "-" + kebab : "", "--" + kebab};
     }
 
-    static bool matches_arg(
-        const std::string &arg,
-        const ArgVariants &norm,
-        const bool check_equals = true
-    ) {
-        if (arg == norm.single_dash || arg == norm.double_dash) return true;
-        if (check_equals) {
-            return arg.compare(
-                       0,
-                       norm.double_dash.length() + 1,
-                       norm.double_dash + "="
-                   ) == 0 ||
-                   arg.compare(
-                       0,
-                       norm.single_dash.length() + 1,
-                       norm.single_dash + "="
-                   ) == 0;
-        }
-        return false;
+    static bool matches_arg(const std::string &arg, const ArgVariants &norm) {
+        if (arg.empty()) return false;
+        return arg == norm.single_dash || arg == norm.double_dash;
     }
+
+    /// @brief adds the names to the ones that reject_unread accepts. It writes nothing
+    /// for a name it has, so threads can read the same names at once after the first
+    /// read of each.
+    template<typename... Args>
+    static void record(std::set<std::string> &read, const Args &...names) {
+        for (const auto &name: {names...}) {
+            const auto dashed = normalize_arg_name(name).double_dash;
+            if (!read.contains(dashed)) read.insert(dashed);
+        }
+    }
+
+    std::set<std::string> read_fields;
+    std::set<std::string> read_flags;
+    size_t read_positions = 1;
 
     template<typename... Args>
     std::pair<std::string, bool> find_arg(const Args &...names) {
+        record(this->read_fields, names...);
         std::pair<std::string, bool> last_found = {"", false};
         for (size_t i = 0; i < this->argv.size(); i++) {
             const std::string &arg = this->argv[i];
             for (const auto &name: {names...}) {
                 auto norm = normalize_arg_name(name);
-                std::string prefix = norm.double_dash + "=";
-                if (arg.starts_with(prefix)) {
+                if (arg.starts_with(norm.double_dash + "=") ||
+                    (!norm.single_dash.empty() &&
+                     arg.starts_with(norm.single_dash + "="))) {
                     last_found = {arg.substr(arg.find('=') + 1), true};
                     continue;
                 }
-                if (matches_arg(arg, norm, false) && i + 1 < this->argv.size()) {
+                if (matches_arg(arg, norm) && i + 1 < this->argv.size()) {
                     last_found = {this->argv[i + 1], true};
                 }
             }
@@ -204,9 +210,12 @@ class Parser {
                 return read_float<T>(value);
             else if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>)
                 return parse_integer<T>(value, name, error_msg).first;
-            else if constexpr (std::is_same_v<T, bool>)
-                return value == "true" || value == "1";
-            else if constexpr (std::is_same_v<T, const char *>)
+            else if constexpr (std::is_same_v<T, bool>) {
+                const auto parsed = strings::parse_bool(value);
+                if (!parsed)
+                    this->field_err(name, "must be true, false, yes, no, 1, or 0");
+                return parsed.value_or(false);
+            } else if constexpr (std::is_same_v<T, const char *>)
                 return value.c_str();
             else if constexpr (std::is_same_v<T, std::vector<int>>) {
                 const auto strings = split_by_comma(value);
@@ -247,6 +256,7 @@ class Parser {
 
     template<typename... Args>
     bool has_arg(const Args &...names) {
+        record(this->read_flags, names...);
         for (const auto &arg: this->argv) {
             for (const auto &name: {names...}) {
                 if (matches_arg(arg, normalize_arg_name(name))) return true;
@@ -313,10 +323,50 @@ public:
     /// @returns true if no errors have been accumulated.
     [[nodiscard]] bool ok() const { return this->errors.empty(); }
 
-    /// @brief checks if a flag is present in the command line arguments.
+    /// @brief checks if a flag is present in the command line arguments. A flag takes
+    /// no value, so --name=value does not set it.
     template<typename... Args>
     [[nodiscard]] bool flag(const Args &...names) {
         return has_arg(names...);
+    }
+
+    /// @brief binds an error to the first argument that no call to field, flag, or at
+    /// has read, that has no value but needs one, or that has a value but takes none.
+    /// Call it after every read. The error never holds a value, which can be a secret.
+    void reject_unread() {
+        std::string last = "the command";
+        for (size_t i = this->read_positions; i < this->argv.size(); i++) {
+            const std::string &arg = this->argv[i];
+            if (!arg.starts_with('-')) {
+                this->field_err(last, "unexpected argument after it");
+                return;
+            }
+            const auto equals = arg.find('=');
+            const bool has_value = equals != std::string::npos;
+            const std::string name = arg.substr(0, equals);
+            const bool long_form = name.starts_with("--");
+            const std::string dashed = long_form ? name : "-" + name;
+            const bool field = this->read_fields.contains(dashed);
+            const bool flag = this->read_flags.contains(dashed);
+            last = name;
+            if (!field && !flag) {
+                this->field_err(name, "unknown option");
+                return;
+            }
+            if (!long_form && name.size() != 2) {
+                this->field_err(name, "unknown option, use " + dashed);
+                return;
+            }
+            if (!field && has_value) {
+                this->field_err(name, "takes no value");
+                return;
+            }
+            if (!field || has_value) continue;
+            if (++i == this->argv.size()) {
+                this->field_err(name, "needs a value");
+                return;
+            }
+        }
     }
 
     /// @brief returns the first error encountered during parsing, or NIL.
@@ -331,6 +381,10 @@ public:
             this->field_err("index", error_msg);
             return "";
         }
+        this->read_positions = std::max(
+            this->read_positions,
+            static_cast<size_t>(index) + 1
+        );
         return this->argv[index];
     }
 };

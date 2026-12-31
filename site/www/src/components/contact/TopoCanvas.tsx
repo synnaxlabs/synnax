@@ -26,7 +26,7 @@ const initNoise = (seed: number): void => {
   for (let i = 0; i < 256; i++) p[i] = i;
   let s = seed;
   for (let i = 255; i > 0; i--) {
-    s = (s * 16807 + 0) % 2147483647;
+    s = (s * 16807) % 2147483647;
     const j = s % (i + 1);
     [p[i], p[j]] = [p[j], p[i]];
   }
@@ -157,7 +157,6 @@ const chainSegments = (segments: Array<[Point, Point]>): Point[][] => {
   const EPS = 1e-6;
   const key = (p: Point): string => `${p[0].toFixed(4)},${p[1].toFixed(4)}`;
 
-  // Build adjacency: each endpoint maps to list of segment indices
   const adj = new Map<string, number[]>();
   for (let i = 0; i < segments.length; i++)
     for (const pt of segments[i]) {
@@ -175,7 +174,6 @@ const chainSegments = (segments: Array<[Point, Point]>): Point[][] => {
     used[i] = 1;
     const path: Point[] = [segments[i][0], segments[i][1]];
 
-    // Extend forward
     let extended = true;
     while (extended) {
       extended = false;
@@ -202,7 +200,6 @@ const chainSegments = (segments: Array<[Point, Point]>): Point[][] => {
       }
     }
 
-    // Extend backward
     extended = true;
     while (extended) {
       extended = false;
@@ -274,7 +271,6 @@ export const TopoCanvas = (): ReactElement => {
             OCTAVES,
           );
 
-      // Color noise field
       initNoise(COLOR_SEED);
       const colorField = new Float64Array(gw * gh);
       for (let gy = 0; gy < gh; gy++)
@@ -302,7 +298,6 @@ export const TopoCanvas = (): ReactElement => {
         const paths = chainSegments(segments);
 
         for (const path of paths) {
-          // Determine color from midpoint of path
           const mid = path[Math.floor(path.length / 2)];
           const mx = Math.floor(mid[0]);
           const my = Math.floor(mid[1]);
@@ -320,9 +315,8 @@ export const TopoCanvas = (): ReactElement => {
     };
 
     draw();
-    const onResize = (): void => draw();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    window.addEventListener("resize", draw);
+    return () => window.removeEventListener("resize", draw);
   }, []);
 
   return <canvas ref={canvasRef} className="contact-topo" />;

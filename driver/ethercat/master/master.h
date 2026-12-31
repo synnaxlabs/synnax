@@ -33,7 +33,7 @@
 
 namespace driver::ethercat::master {
 /// @brief the distributed clock epoch, 2000-01-01, as a Unix timestamp.
-inline const x::telem::TimeStamp DC_EPOCH(x::telem::SECOND * 946684800);
+inline const x::telem::Timestamp DC_EPOCH(x::telem::SECOND * 946684800);
 
 /// @brief the most frames that a master keeps in flight after a send(), so a caller
 /// can reserve room for their results.
@@ -217,7 +217,7 @@ public:
     /// clock is not aligned to the host clock. Valid after a receive() that returns
     /// NIL, or errors::WORKING_COUNTER_ERROR while the slaves move to OP. After that, a
     /// short frame can miss the reference clock and leave the previous time.
-    [[nodiscard]] virtual std::optional<x::telem::TimeStamp> dc_time() const = 0;
+    [[nodiscard]] virtual std::optional<x::telem::Timestamp> dc_time() const = 0;
 
     /// @brief reads the condition of each enabled slave. Safe to call from one thread
     /// while another runs receive() and send(). Valid between activate() and
@@ -226,10 +226,14 @@ public:
     [[nodiscard]] virtual std::vector<slave::Health>
     check(const x::breaker::Breaker &breaker) = 0;
 
-    /// @brief asks each slave that the latest check() found out of OP to return to it.
-    /// Takes no further step once breaker stops. Can block for seconds while a slave
-    /// restores its clock. Call it from the thread that calls check().
-    virtual void recover(const x::breaker::Breaker &breaker) = 0;
+    /// @brief takes the next step to bring the slaves that the latest check() found out
+    /// of OP back to it. A round of calls gives each of these slaves its step, and at
+    /// most one step of a call blocks. That step can block for seconds, such as while a
+    /// slave restores its clock. Takes no further step once breaker stops. Call it from
+    /// the thread that calls check().
+    /// @returns true when the caller should call check() and recover() again at once,
+    /// or false when it should wait before that.
+    virtual bool recover(const x::breaker::Breaker &breaker) = 0;
 
     /// @brief writes parameters to the slave at position, in order. On a running bus, a
     /// master that can also adds them to the startup parameters of the slave, so it

@@ -11,16 +11,22 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <string>
 #include <type_traits>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include "wasmtime.hh"
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/local_shared.h"
+#include "x/cpp/telem/sample_value.h"
+#include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/ir/ir.h"
@@ -58,6 +64,9 @@ T int_pow(T base, T exp) {
     return static_cast<T>(result);
 }
 
+/// @brief the most resets that wait for an input sample at or after their stamps.
+inline constexpr size_t MOST_RESETS = size_t{1} << 16;
+
 /// @brief Aggregator is a reduction node that computes running statistics (avg, min,
 /// max) over input data with optional reset via duration, count, or signal.
 class Aggregator : public runtime::node::Node {
@@ -65,16 +74,42 @@ public:
     enum class Op { Avg, Min, Max };
 
 private:
+    /// @brief the last sample of the input that an absolute window value reduces.
+    struct WindowEnd {
+        x::telem::Timestamp stamp;
+        x::telem::Alignment alignment;
+        x::telem::TimeRange time_range;
+    };
+
     runtime::state::Node state;
     types::Kind kind;
     Op op;
     int64_t sample_count = 0;
-    /// @brief the running sum of an average, cleared when the count restarts.
+    /// @brief the running sum of a float average, cleared when the count restarts.
     double sum = 0;
-    x::telem::TimeStamp start_time{0};
-    x::telem::TimeStamp last_reset_time{0};
+    /// @brief the high and low words of the exact 128-bit running sum of an integer
+    /// average. Each sample is XORed with a bias that maps signed values onto unsigned
+    /// ones in order.
+    uint64_t sum_hi = 0;
+    uint64_t sum_lo = 0;
+    x::telem::Timestamp start_time{0};
+    x::telem::Timestamp last_reset_time{0};
     size_t input_idx;
     std::optional<size_t> reset_idx;
+    /// @brief reduces by sample time: see Module::Module.
+    bool sample_time;
+    /// @brief the stamps of the true reset samples that no input sample has reached
+    /// yet, oldest first.
+    std::vector<x::telem::Timestamp> resets;
+    /// @brief the stamp of the first sample of the reduction by sample time.
+    x::telem::Timestamp first_stamp{0};
+    /// @brief the reduction of the current absolute window.
+    x::telem::Series acc{x::telem::FLOAT64_T, 0};
+    /// @brief the values of the absolute windows that no pass has emitted yet, where
+    /// each ends, and the number emitted.
+    std::vector<x::telem::SampleValue> windows;
+    std::vector<WindowEnd> ends;
+    size_t emitted = 0;
 
 public:
     Aggregator(
@@ -82,109 +117,70 @@ public:
         types::Kind kind,
         Op op,
         size_t input_idx,
-        std::optional<size_t> reset_idx
+        std::optional<size_t> reset_idx,
+        bool sample_time = false
     ):
         state(std::move(state)),
         kind(kind),
         op(op),
         input_idx(input_idx),
-        reset_idx(reset_idx) {}
+        reset_idx(reset_idx),
+        sample_time(sample_time) {}
 
     x::errors::Error next(runtime::node::Context &ctx) override {
-        if (!this->state.refresh_inputs()) return x::errors::NIL;
-        const auto &input_time = this->state.input_time(this->input_idx);
-        if (this->start_time == x::telem::TimeStamp(0) && !input_time->empty())
-            this->start_time = x::telem::TimeStamp(input_time->at<int64_t>(0));
-
-        bool should_reset = false;
-
-        if (this->reset_idx.has_value()) {
-            const auto &reset_data = this->state.input(*this->reset_idx);
-            const auto &reset_time = this->state.input_time(*this->reset_idx);
-            for (size_t i = 0; i < reset_data->size(); i++) {
-                auto ts = x::telem::TimeStamp(reset_time->at<int64_t>(i));
-                if (ts > this->last_reset_time && reset_data->at<bool>(i))
-                    should_reset = true;
-            }
-            if (!reset_time->empty())
-                this->last_reset_time = x::telem::TimeStamp(
-                    reset_time->at<int64_t>(-1)
-                );
-        }
-
+        const bool refreshed = this->state.refresh_inputs();
         const auto duration = x::telem::TimeSpan(
             this->state.numeric_input<int64_t>("duration")
         );
-        if (duration > x::telem::TimeSpan(0) && !input_time->empty()) {
-            auto current_time = x::telem::TimeStamp(input_time->at<int64_t>(-1));
-            if (x::telem::TimeSpan(current_time - this->start_time) >= duration) {
-                should_reset = true;
-                this->start_time = current_time;
-            }
+        if (this->sample_time && duration > x::telem::TimeSpan(0) &&
+            this->state.has_time(this->input_idx)) {
+            if (refreshed) this->reduce_windows(ctx, duration);
+            this->emit_window(ctx);
+            return x::errors::NIL;
         }
-
-        const auto count = this->state.numeric_input<int64_t>("count");
-        if (count > 0 && this->sample_count >= count) should_reset = true;
-
-        if (should_reset) {
-            this->sample_count = 0;
-            this->state.output(0)->resize(0);
-        }
-
+        if (!refreshed) return x::errors::NIL;
+        const auto &input_time = this->state.input_time(this->input_idx);
+        if (this->start_time == x::telem::Timestamp(0) && !input_time->empty())
+            this->start_time = x::telem::Timestamp(input_time->at<int64_t>(0));
+        this->take_resets(ctx);
+        const bool timed = this->state.has_time(this->input_idx);
+        // By sample time, a reset waits for a new sample at or after its stamp, so a
+        // pass that brings only a reset folds nothing. Arc flows apply it on arrival
+        // instead. A pass with no new sample and no true reset folds nothing either
+        // way.
+        const bool by_stamp = this->sample_time && timed;
+        if (this->state.input_stale(this->input_idx) &&
+            (by_stamp || this->resets.empty()))
+            return x::errors::NIL;
         const auto &input_data = this->state.input(this->input_idx);
         if (input_data->empty()) return x::errors::NIL;
+        auto &output = this->state.output(0);
+        this->reduce_running(*input_data, *input_time, duration, by_stamp, *output);
 
-        switch (this->kind) {
-            case types::Kind::F64:
-                this->reduce<double>(input_data);
-                break;
-            case types::Kind::F32:
-                this->reduce<float>(input_data);
-                break;
-            case types::Kind::I64:
-                this->reduce<int64_t>(input_data);
-                break;
-            case types::Kind::I32:
-                this->reduce<int32_t>(input_data);
-                break;
-            case types::Kind::I16:
-                this->reduce<int16_t>(input_data);
-                break;
-            case types::Kind::I8:
-                this->reduce<int8_t>(input_data);
-                break;
-            case types::Kind::U64:
-                this->reduce<uint64_t>(input_data);
-                break;
-            case types::Kind::U32:
-                this->reduce<uint32_t>(input_data);
-                break;
-            case types::Kind::U16:
-                this->reduce<uint16_t>(input_data);
-                break;
-            case types::Kind::U8:
-                this->reduce<uint8_t>(input_data);
-                break;
-            default:
-                break;
-        }
-
-        if (this->state.has_time(this->input_idx))
+        if (timed)
             *this->state.output_time(0) = x::telem::Series(
-                std::vector<int64_t>{input_time->at<int64_t>(-1)}
+                input_time->at<x::telem::Timestamp>(-1)
             );
         else
             this->state.stamp_cycle(ctx.cycle.now, 0);
 
-        auto &output = this->state.output(0);
         auto &output_time = this->state.output_time(0);
         auto alignment = input_data->alignment;
         auto time_range = input_data->time_range;
-        if (this->reset_idx.has_value()) {
+        if (by_stamp) {
+            const auto end = sample_bounds(
+                *input_data,
+                *input_time,
+                input_data->size() - 1
+            );
+            alignment = end.alignment;
+            time_range = end.time_range;
+        }
+        if (this->reset_idx.has_value() && !this->sample_time) {
             const auto &reset_data = this->state.input(*this->reset_idx);
             alignment += reset_data->alignment;
-            if (reset_data->time_range.start != x::telem::TimeStamp(0) &&
-                (time_range.start == x::telem::TimeStamp(0) ||
+            if (reset_data->time_range.start != x::telem::Timestamp(0) &&
+                (time_range.start == x::telem::Timestamp(0) ||
                  reset_data->time_range.start < time_range.start))
                 time_range.start = reset_data->time_range.start;
             if (reset_data->time_range.end > time_range.end)
@@ -201,8 +197,14 @@ public:
     void reset(runtime::node::Context &) override {
         this->state.reset();
         this->sample_count = 0;
-        this->start_time = x::telem::TimeStamp(0);
-        this->last_reset_time = x::telem::TimeStamp(0);
+        this->start_time = x::telem::Timestamp(0);
+        this->last_reset_time = x::telem::Timestamp(0);
+        this->resets.clear();
+        this->first_stamp = x::telem::Timestamp(0);
+        this->acc.resize(0);
+        this->windows.clear();
+        this->ends.clear();
+        this->emitted = 0;
     }
 
     [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {
@@ -210,55 +212,374 @@ public:
     }
 
 private:
-    template<typename T>
-    void reduce(const runtime::state::Series &input_data) {
-        const auto n = static_cast<int64_t>(input_data->size());
-        const bool fresh = this->sample_count == 0;
-        switch (this->op) {
-            case Op::Avg:
-                this->reduce_avg<T>(input_data, n, fresh);
-                break;
-            case Op::Min:
-                this->reduce_min<T>(input_data, n, fresh);
-                break;
-            case Op::Max:
-                this->reduce_max<T>(input_data, n, fresh);
-                break;
+    /// @brief folds data, stamped by stamps, into the running reduction in out. It
+    /// restarts the reduction at each window end, count, and pending reset inside data.
+    /// by_stamp applies a reset at its stamp, not before the first sample of data.
+    void reduce_running(
+        const x::telem::Series &data,
+        const x::telem::Series &stamps,
+        const x::telem::TimeSpan duration,
+        const bool by_stamp,
+        x::telem::Series &out
+    ) {
+        const auto count = this->state.numeric_input<int64_t>("count");
+        const bool windowed = duration > x::telem::TimeSpan(0) && !stamps.empty();
+        const auto n = data.size();
+        for (size_t first = 0; first < n;) {
+            auto stamp = x::telem::Timestamp::max();
+            if (windowed) {
+                stamp = stamp_at(stamps, first);
+                // A window that starts at the first stamp ends at the first sample a
+                // duration or more after its start, and the next window starts there.
+                if (x::telem::TimeSpan(stamp - this->start_time) >= duration) {
+                    this->clear(out);
+                    this->start_time = stamp;
+                }
+            }
+            stamp = by_stamp ? stamp_at(stamps, first) : x::telem::Timestamp::max();
+            this->restart(stamp, count, out);
+            if (by_stamp && this->sample_count == 0) this->first_stamp = stamp;
+            auto end = this->part_end(stamps, first, n, count);
+            if (windowed) end = search(stamps, first, end, this->start_time + duration);
+            this->fold(data, first, end, out);
+            first = end;
         }
-        this->sample_count += n;
     }
 
-    template<typename T>
-    void reduce_avg(const runtime::state::Series &input_data, int64_t n, bool fresh) {
-        if (fresh) this->sum = 0;
-        for (int64_t i = 0; i < n; i++)
-            this->sum += static_cast<double>(input_data->at<T>(i));
-        const auto total = this->sample_count + n;
-        *this->state.output(0) = x::telem::Series(
-            static_cast<T>(this->sum / static_cast<double>(total))
+    /// @brief reduces the new samples of the input, splitting them where an absolute
+    /// window of duration ends, and adds the value of each part to the windows to emit.
+    void
+    reduce_windows(runtime::node::Context &ctx, const x::telem::TimeSpan duration) {
+        this->take_resets(ctx);
+        if (this->state.input_stale(this->input_idx)) return;
+        const auto &data = *this->state.input(this->input_idx);
+        const auto &stamps = *this->state.input_time(this->input_idx);
+        const auto count = this->state.numeric_input<int64_t>("count");
+        const auto span = duration.nanoseconds();
+        const auto n = data.size();
+        for (size_t first = 0; first < n;) {
+            const auto stamp = stamp_at(stamps, first);
+            const auto start = x::telem::Timestamp(
+                stamp.nanoseconds() - stamp.nanoseconds() % span
+            );
+            if (this->start_time < start) {
+                this->start_time = start;
+                this->clear(this->acc);
+            }
+            this->restart(stamp, count, this->acc);
+            if (this->sample_count == 0) this->first_stamp = stamp;
+            auto end = search(stamps, first, n, this->start_time + duration);
+            end = this->part_end(stamps, first, end, count);
+            this->fold(data, first, end, this->acc);
+            this->windows.push_back(this->acc.at(0));
+            this->ends.push_back(sample_bounds(data, stamps, end - 1));
+            first = end;
+        }
+    }
+
+    /// @brief emits the oldest window value that no pass has emitted. While more
+    /// remain, it wakes the node on a timer that fires at once, so the runtime starts a
+    /// cycle with no new input.
+    void emit_window(runtime::node::Context &ctx) {
+        if (this->emitted == this->ends.size()) return;
+        auto &output = this->state.output(0);
+        auto &output_time = this->state.output_time(0);
+        const auto &end = this->ends[this->emitted];
+        *output = x::telem::Series(this->windows[this->emitted]);
+        *output_time = x::telem::Series(end.stamp);
+        output->alignment = end.alignment;
+        output->time_range = end.time_range;
+        output_time->alignment = end.alignment;
+        output_time->time_range = end.time_range;
+        this->state.emit(ctx.mark_changed, 0);
+        if (++this->emitted < this->ends.size()) {
+            ctx.mark_self_changed();
+            ctx.set_deadline(ctx.cycle.elapsed, x::telem::TimeSpan::max());
+            return;
+        }
+        this->windows.clear();
+        this->ends.clear();
+        this->emitted = 0;
+    }
+
+    /// @brief adds the stamp of each true sample of the reset input that is newer than
+    /// its last sample to the pending resets. Past MOST_RESETS, it reports an error and
+    /// drops the oldest.
+    void take_resets(runtime::node::Context &ctx) {
+        if (!this->reset_idx.has_value()) return;
+        const auto &reset_data = this->state.input(*this->reset_idx);
+        const auto &reset_time = this->state.input_time(*this->reset_idx);
+        for (size_t i = 0; i < reset_data->size(); i++) {
+            const auto ts = stamp_at(*reset_time, i);
+            if (ts > this->last_reset_time && reset_data->at<bool>(static_cast<int>(i)))
+                this->resets.push_back(ts);
+        }
+        if (!reset_time->empty())
+            this->last_reset_time = x::telem::Timestamp(reset_time->at<int64_t>(-1));
+        if (this->resets.size() <= MOST_RESETS) return;
+        const auto over = this->resets.size() - MOST_RESETS;
+        ctx.report_error(
+            x::errors::Error(
+                x::errors::VALIDATION,
+                "more than " + std::to_string(MOST_RESETS) +
+                    " resets wait for an input sample at or after their stamps, so the "
+                    "oldest " +
+                    std::to_string(over) + " were dropped"
+            )
+        );
+        this->resets.erase(
+            this->resets.begin(),
+            this->resets.begin() + static_cast<std::ptrdiff_t>(over)
         );
     }
 
-    template<typename T>
-    void reduce_min(const runtime::state::Series &input_data, int64_t n, bool fresh) {
-        T new_min = input_data->at<T>(0);
-        for (int64_t i = 1; i < n; i++) {
-            auto val = input_data->at<T>(i);
-            if (val < new_min) new_min = val;
+    /// @brief reports whether a pending reset applies at a sample stamped stamp: a
+    /// reset applies at the first sample at or after its own stamp. It drops each reset
+    /// at or before stamp. One at or before first_stamp changes nothing, since the
+    /// reduction starts at or after the sample it applies at.
+    bool reset_at(const x::telem::Timestamp stamp) {
+        size_t n = 0;
+        while (n < this->resets.size() && this->resets[n] <= stamp)
+            n++;
+        const bool applies = n > 0 && this->resets[n - 1] > this->first_stamp;
+        this->resets.erase(
+            this->resets.begin(),
+            this->resets.begin() + static_cast<std::ptrdiff_t>(n)
+        );
+        return applies;
+    }
+
+    /// @brief clears the reduction in out before the sample stamped stamp when a
+    /// pending reset applies there, or when count samples have filled it.
+    void restart(
+        const x::telem::Timestamp stamp,
+        const int64_t count,
+        x::telem::Series &out
+    ) {
+        if (this->reset_at(stamp) || (count > 0 && this->sample_count >= count))
+            this->clear(out);
+    }
+
+    /// @brief clears the reduction in out, so the next sample starts a new one.
+    void clear(x::telem::Series &out) {
+        this->sample_count = 0;
+        out.resize(0);
+    }
+
+    /// @brief returns the index after the last sample from first, before end, that
+    /// folds before the reduction restarts: the sample before a pending reset's stamp,
+    /// or the one that fills count. restart must run at first, so the part holds at
+    /// least one sample.
+    size_t part_end(
+        const x::telem::Series &stamps,
+        const size_t first,
+        size_t end,
+        const int64_t count
+    ) const {
+        if (!this->resets.empty()) end = search(stamps, first, end, this->resets[0]);
+        if (const auto rem = count - this->sample_count;
+            count > 0 && std::cmp_less(rem, end - first))
+            end = first + static_cast<size_t>(rem);
+        return end;
+    }
+
+    /// @brief returns the stamp of stamps at i.
+    static x::telem::Timestamp
+    stamp_at(const x::telem::Series &stamps, const size_t i) {
+        return x::telem::Timestamp(stamps.at<int64_t>(static_cast<int>(i)));
+    }
+
+    /// @brief returns the first index from first before end whose stamp is at or after
+    /// bound, or end when none is.
+    static size_t search(
+        const x::telem::Series &stamps,
+        size_t first,
+        size_t end,
+        const x::telem::Timestamp bound
+    ) {
+        while (first < end) {
+            const auto mid = first + (end - first) / 2;
+            if (stamp_at(stamps, mid) >= bound)
+                end = mid;
+            else
+                first = mid + 1;
         }
-        auto &output = this->state.output(0);
-        if (fresh || new_min < output->at<T>(0)) *output = x::telem::Series(new_min);
+        return first;
+    }
+
+    /// @brief returns the bounds of the sample of data at i: its alignment and a time
+    /// range of its stamp alone.
+    static WindowEnd sample_bounds(
+        const x::telem::Series &data,
+        const x::telem::Series &stamps,
+        const size_t i
+    ) {
+        const auto stamp = stamp_at(stamps, i);
+        const auto multiple = std::max<std::uint64_t>(data.alignment_multiple, 1);
+        return WindowEnd{
+            .stamp = stamp,
+            .alignment = data.alignment + x::telem::Alignment(i * multiple),
+            .time_range = x::telem::TimeRange(stamp, stamp + x::telem::TimeSpan(1)),
+        };
+    }
+
+    /// @brief folds the samples of input_data from first up to end into the reduction
+    /// in out.
+    void fold(
+        const x::telem::Series &input_data,
+        const size_t first,
+        const size_t end,
+        x::telem::Series &out
+    ) {
+        switch (this->kind) {
+            case types::Kind::F64:
+                this->reduce<double>(input_data, first, end, out);
+                break;
+            case types::Kind::F32:
+                this->reduce<float>(input_data, first, end, out);
+                break;
+            case types::Kind::I64:
+                this->reduce<int64_t>(input_data, first, end, out);
+                break;
+            case types::Kind::I32:
+                this->reduce<int32_t>(input_data, first, end, out);
+                break;
+            case types::Kind::I16:
+                this->reduce<int16_t>(input_data, first, end, out);
+                break;
+            case types::Kind::I8:
+                this->reduce<int8_t>(input_data, first, end, out);
+                break;
+            case types::Kind::U64:
+                this->reduce<uint64_t>(input_data, first, end, out);
+                break;
+            case types::Kind::U32:
+                this->reduce<uint32_t>(input_data, first, end, out);
+                break;
+            case types::Kind::U16:
+                this->reduce<uint16_t>(input_data, first, end, out);
+                break;
+            case types::Kind::U8:
+                this->reduce<uint8_t>(input_data, first, end, out);
+                break;
+            default:
+                break;
+        }
     }
 
     template<typename T>
-    void reduce_max(const runtime::state::Series &input_data, int64_t n, bool fresh) {
-        T new_max = input_data->at<T>(0);
-        for (int64_t i = 1; i < n; i++) {
-            auto val = input_data->at<T>(i);
+    void reduce(
+        const x::telem::Series &input_data,
+        const size_t first,
+        const size_t end,
+        x::telem::Series &out
+    ) {
+        const bool fresh = this->sample_count == 0;
+        switch (this->op) {
+            case Op::Avg:
+                this->reduce_avg<T>(input_data, first, end, fresh, out);
+                break;
+            case Op::Min:
+                this->reduce_min<T>(input_data, first, end, fresh, out);
+                break;
+            case Op::Max:
+                this->reduce_max<T>(input_data, first, end, fresh, out);
+                break;
+        }
+        this->sample_count += static_cast<int64_t>(end - first);
+    }
+
+    template<typename T>
+    void reduce_avg(
+        const x::telem::Series &input_data,
+        const size_t first,
+        const size_t end,
+        const bool fresh,
+        x::telem::Series &out
+    ) {
+        const auto total = this->sample_count + static_cast<int64_t>(end - first);
+        if constexpr (std::is_floating_point_v<T>) {
+            if (fresh) this->sum = 0;
+            for (auto i = first; i < end; i++)
+                this->sum += static_cast<double>(input_data.at<T>(static_cast<int>(i)));
+            out = x::telem::Series(
+                static_cast<T>(this->sum / static_cast<double>(total))
+            );
+        } else {
+            constexpr uint64_t bias = std::is_signed_v<T> ? uint64_t{1} << 63 : 0;
+            if (fresh) this->sum_hi = this->sum_lo = 0;
+            for (auto i = first; i < end; i++) {
+                const auto v = static_cast<uint64_t>(
+                                   input_data.at<T>(static_cast<int>(i))
+                               ) ^
+                               bias;
+                this->sum_lo += v;
+                if (this->sum_lo < v) this->sum_hi++;
+            }
+            auto [quo, rem] = div_128(
+                this->sum_hi,
+                this->sum_lo,
+                static_cast<uint64_t>(total)
+            );
+            if constexpr (std::is_signed_v<T>) {
+                // The quotient is the floor of the mean, so a negative mean with a
+                // remainder moves up to truncate toward zero.
+                auto avg = static_cast<int64_t>(quo ^ bias);
+                if (avg < 0 && rem != 0) avg++;
+                out = x::telem::Series(static_cast<T>(avg));
+            } else
+                out = x::telem::Series(static_cast<T>(quo));
+        }
+    }
+
+    /// @brief divides the 128-bit value hi:lo by d, where hi < d.
+    /// @returns the quotient and the remainder.
+    static std::pair<uint64_t, uint64_t>
+    div_128(const uint64_t hi, const uint64_t lo, const uint64_t d) {
+        uint64_t quo = 0;
+        uint64_t rem = hi;
+        for (int i = 63; i >= 0; i--) {
+            const bool carry = (rem >> 63) != 0;
+            rem = (rem << 1) | ((lo >> i) & 1U);
+            quo <<= 1;
+            if (carry || rem >= d) {
+                rem -= d;
+                quo |= 1U;
+            }
+        }
+        return {quo, rem};
+    }
+
+    template<typename T>
+    void reduce_min(
+        const x::telem::Series &input_data,
+        const size_t first,
+        const size_t end,
+        const bool fresh,
+        x::telem::Series &out
+    ) {
+        T new_min = input_data.at<T>(static_cast<int>(first));
+        for (auto i = first + 1; i < end; i++) {
+            auto val = input_data.at<T>(static_cast<int>(i));
+            if (val < new_min) new_min = val;
+        }
+        if (fresh || new_min < out.at<T>(0)) out = x::telem::Series(new_min);
+    }
+
+    template<typename T>
+    void reduce_max(
+        const x::telem::Series &input_data,
+        const size_t first,
+        const size_t end,
+        const bool fresh,
+        x::telem::Series &out
+    ) {
+        T new_max = input_data.at<T>(static_cast<int>(first));
+        for (auto i = first + 1; i < end; i++) {
+            auto val = input_data.at<T>(static_cast<int>(i));
             if (val > new_max) new_max = val;
         }
-        auto &output = this->state.output(0);
-        if (fresh || new_max > output->at<T>(0)) *output = x::telem::Series(new_max);
+        if (fresh || new_max > out.at<T>(0)) out = x::telem::Series(new_max);
     }
 };
 
@@ -268,7 +589,7 @@ class Derivative : public runtime::node::Node {
     runtime::state::Node state;
     types::Kind kind;
     size_t input_idx;
-    double prev_value = 0.0;
+    x::telem::SampleValue prev_value = 0.0;
     int64_t prev_timestamp_ns = 0;
     bool has_prev = false;
 
@@ -332,6 +653,20 @@ public:
     }
 
 private:
+    /// @brief returns a - b. It subtracts 64-bit integers exactly and rounds once,
+    /// since a double cannot hold every one of them.
+    template<typename T>
+    static double diff(const T a, const T b) {
+        if constexpr (std::is_integral_v<T> && sizeof(T) == sizeof(uint64_t)) {
+            // The unsigned difference cannot overflow.
+            const auto ua = static_cast<uint64_t>(a);
+            const auto ub = static_cast<uint64_t>(b);
+            return a >= b ? static_cast<double>(ua - ub)
+                          : -static_cast<double>(ub - ua);
+        } else
+            return static_cast<double>(a) - static_cast<double>(b);
+    }
+
     template<typename T>
     void compute(
         const runtime::state::Series &input_data,
@@ -343,8 +678,9 @@ private:
         auto &output_time = this->state.output_time(0);
         output->resize(n);
         output_time->resize(n);
+        T prev = this->has_prev ? std::get<T>(this->prev_value) : T{};
         for (int64_t i = 0; i < n; i++) {
-            const auto current_val = static_cast<double>(input_data->at<T>(i));
+            const auto current_val = input_data->at<T>(static_cast<int>(i));
             const auto current_ts = input_time->at<int64_t>(static_cast<int>(i));
             output_time->set(static_cast<int>(i), current_ts);
             if (!this->has_prev) {
@@ -359,13 +695,14 @@ private:
                 else
                     output->set(
                         static_cast<int>(i),
-                        (current_val - this->prev_value) / dt_seconds
+                        diff(current_val, prev) / dt_seconds
                     );
             }
-            this->prev_value = current_val;
+            prev = current_val;
             this->prev_timestamp_ns = current_ts;
             this->has_prev = true;
         }
+        this->prev_value = prev;
         output->alignment = input_data->alignment;
         output->time_range = input_data->time_range;
         output_time->alignment = input_data->alignment;
@@ -602,7 +939,20 @@ private:
 };
 
 class Module : public stl::Module {
+    bool sample_time;
+
 public:
+    /// @param sample_time makes avg, min, and max reduce by sample time, as a
+    /// calculation does. Each duration window starts at a multiple of the duration, so
+    /// it holds the same samples however its input splits into series. A series that
+    /// reaches more than one window gives the value of each, one per pass, with the
+    /// stamp and bounds of its last sample in that window. A true reset sample applies
+    /// at the first input sample at or after its own stamp. A reset that arrives after
+    /// such a sample applies at the next input sample, since the samples before it are
+    /// already folded, unless the reduction started at or after its stamp. When false,
+    /// a reset applies when it arrives, as an Arc flow needs.
+    explicit Module(const bool sample_time = false): sample_time(sample_time) {}
+
     [[nodiscard]] std::string module_name() const override { return MODULE_NAME; }
 
     void bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) override {
@@ -616,12 +966,12 @@ public:
         bind_int<int16_t>(linker, "i16");
         bind_int<int32_t>(linker, "i32");
         bind_int<int64_t>(linker, "i64");
-        bind_signed_unary<int8_t>(linker, "i8");
-        bind_signed_unary<int16_t>(linker, "i16");
-        bind_signed_unary<int32_t>(linker, "i32");
-        bind_signed_unary<int64_t>(linker, "i64");
-        bind_float_unary<float>(linker, "f32");
-        bind_float_unary<double>(linker, "f64");
+        bind_neg<int8_t>(linker, "i8");
+        bind_neg<int16_t>(linker, "i16");
+        bind_neg<int32_t>(linker, "i32");
+        bind_neg<int64_t>(linker, "i64");
+        bind_neg<float>(linker, "f32");
+        bind_neg<double>(linker, "f64");
     }
 
     [[nodiscard]] bool handles(const std::string &node_type) const override {
@@ -707,7 +1057,7 @@ public:
             cfg.state.init_input(
                 ri,
                 x::mem::make_local_shared<x::telem::Series>(false),
-                x::mem::make_local_shared<x::telem::Series>(x::telem::TimeStamp(1))
+                x::mem::make_local_shared<x::telem::Series>(x::telem::Timestamp(1))
             );
         }
 
@@ -716,7 +1066,8 @@ public:
             kind,
             op,
             input_idx,
-            reset_idx
+            reset_idx,
+            this->sample_time
         );
         return {std::move(node), x::errors::NIL};
     }
@@ -734,6 +1085,13 @@ private:
                         std::pow(static_cast<T>(a), static_cast<T>(b))
                     );
                 }
+            )
+            .unwrap();
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                "mod_" + suffix,
+                [](W a, W b) -> W { return std::fmod(a, b); }
             )
             .unwrap();
     }
@@ -755,19 +1113,7 @@ private:
     }
 
     template<typename T>
-    static void bind_signed_unary(wasmtime::Linker &linker, const std::string &suffix) {
-        using W = WasmType<T>::type;
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "neg_" + suffix,
-                [](W a) -> W { return static_cast<W>(-static_cast<T>(a)); }
-            )
-            .unwrap();
-    }
-
-    template<typename T>
-    static void bind_float_unary(wasmtime::Linker &linker, const std::string &suffix) {
+    static void bind_neg(wasmtime::Linker &linker, const std::string &suffix) {
         using W = WasmType<T>::type;
         linker
             .func_wrap(

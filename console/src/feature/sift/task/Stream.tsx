@@ -9,19 +9,19 @@
 
 import "@/feature/sift/task/Stream.css";
 
-import type { channel, Synnax as Client } from "@synnaxlabs/client";
+import type { Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import type { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Status as PStatus } from "@synnaxlabs/pluto";
+import { Status as PStatus } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Asset } from "@/feature/sift/asset";
+import { Channels } from "@/feature/sift/channels";
 import {
   deployStreamConfigZ,
   PROGRESS_KEY_PREFIX,
@@ -36,20 +36,12 @@ import { Task } from "@/platform/task";
 const path = deep.path<Task.Values<StreamSchemas>>();
 
 const Properties = () => (
-  <Asset.Destination path={path.config.asset} devicePath={path.config.device} grow />
+  <Asset.Destination
+    path={path.config.asset}
+    environmentPath={path.config.device}
+    grow
+  />
 );
-
-// Sift stores only persisted data channels. The Core sends each index on its own.
-const CHANNEL_QUERY: Channel.ListQuery = {
-  where: { virtual: false, isIndex: { eq: false }, builtin: { eq: false } },
-};
-
-// The query keeps calculated channels, which the Core does not store.
-const isStored = (ch: channel.Channel): boolean => !ch.isCalculated;
-
-const CHANNEL_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
-  placeholder: "Select channels to send",
-};
 
 const Progress = () => {
   const key = PForm.useFieldValue(path.key);
@@ -71,48 +63,37 @@ const Progress = () => {
 };
 
 const Form: FC = () => (
-  <PForm.Sections className={CSS.B("sift-stream")}>
-    <PForm.Section title="Data">
-      <PForm.Field path={path.config.channels} label="Channels" required>
-        {({ value, onChange, preview }) => (
-          <Channel.SelectMultiple
-            value={value}
-            onChange={onChange}
-            preview={preview}
-            query={CHANNEL_QUERY}
-            filter={isStored}
-            triggerProps={CHANNEL_TRIGGER_PROPS}
-            full="x"
-          />
-        )}
-      </PForm.Field>
-    </PForm.Section>
-    <PForm.Section title="Runs">
-      <PForm.Field
-        path={path.config.labels}
-        label="Labels"
-        helpText="A range with one of these labels becomes a Sift run."
-      >
-        {({ value, onChange, preview }) => (
-          <Label.SelectMultiple
-            value={value}
-            onChange={onChange}
-            preview={preview}
-            full="x"
-          />
-        )}
-      </PForm.Field>
-    </PForm.Section>
-    <Progress />
-  </PForm.Sections>
+  <div className={CSS.B("sift-stream")}>
+    <Channels.Field path={path.config.channels} />
+    <PForm.Sections className={CSS.BE("sift-stream", "details")}>
+      <PForm.Section title="Runs">
+        <PForm.Field
+          path={path.config.labels}
+          label="Labels"
+          helpText="A range with one of these labels becomes a Sift run"
+        >
+          {({ value, onChange, preview }) => (
+            <Label.SelectMultiple
+              value={value}
+              onChange={onChange}
+              preview={preview}
+              full="x"
+            />
+          )}
+        </PForm.Field>
+      </PForm.Section>
+      <Progress />
+    </PForm.Sections>
+  </div>
 );
 
 const onConfigure: Task.OnConfigure<StreamSchemas["config"]> = async (
-  client: Client,
+  client: Synnax,
   config,
 ) => {
-  const dev = await client.devices.retrieve({ key: config.device });
-  return [config, dev.rack];
+  if (config.device == null) throw new Error("Select an environment for the task");
+  const env = await client.sift.environments.retrieve({ key: config.device });
+  return [config, env.rack];
 };
 
 export const Stream = Task.wrapForm({

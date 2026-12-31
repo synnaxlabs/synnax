@@ -7,42 +7,30 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
-import type { Draft } from "immer";
-import { z } from "zod";
+import { zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import {
   type Action,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
 } from "@/modbus/server/actions.gen";
-import {
-  connectionZ,
-  readZ,
-  requestPolicyZ,
-  type Server,
-  writeZ,
-} from "@/modbus/server/types.gen";
+import { connectionZ, requestPolicyZ, type Server } from "@/modbus/server/types.gen";
 import { rack } from "@/rack";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   connection: connectionZ,
   requestPolicy: requestPolicyZ,
-  reads: readZ.array(),
-  writes: writeZ.array(),
+  group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
-
-const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
 
 const handlers: Handlers = {
   create: (state, { server }) => actions.replace(state, server),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

@@ -9,7 +9,14 @@
 
 package errors
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
+
+func New(msg string) error { return errors.New(msg) }
+
+func Wrap(err error, msg string) error { return fmt.Errorf("%s: %w", msg, err) }
 
 func Newf(format string, args ...any) error { return fmt.Errorf(format, args...) }
 

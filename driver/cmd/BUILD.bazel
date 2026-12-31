@@ -8,6 +8,7 @@
 # included in the file licenses/APL.txt.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "cmd",
@@ -15,10 +16,10 @@ cc_library(
         "clear.cpp",
         "exec.cpp",
         "login.cpp",
+        "openssl.cpp",
         "service.cpp",
         "start.cpp",
         "version.cpp",
-        "//driver/version",
     ],
     hdrs = ["cmd.h"],
     linkopts = select({
@@ -36,6 +37,7 @@ cc_library(
     deps = [
         "//driver/daemon",
         "//driver/rack",
+        "//driver/version",
         "//x/cpp/args",
         "//x/cpp/breaker",
         "//x/cpp/cli",
@@ -45,5 +47,25 @@ cc_library(
         "//x/cpp/shutdown",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:globals",
+        "@openssl//:fipsinstall",
+    ],
+)
+
+cc_test(
+    name = "openssl_test",
+    size = "small",
+    srcs = ["openssl_test.cpp"],
+    deps = [
+        ":cmd",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "exec_test",
+    srcs = ["exec_test.cpp"],
+    deps = [
+        ":cmd",
+        "@googletest//:gtest_main",
     ],
 )

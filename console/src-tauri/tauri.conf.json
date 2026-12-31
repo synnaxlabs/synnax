@@ -16,6 +16,7 @@
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
+      "icons/icon.icon",
       "icons/icon.ico"
     ],
     "createUpdaterArtifacts": true,
@@ -44,7 +45,6 @@
       "requireSignedVersion": true,
       "dangerousInsecureTransportProtocol": true
     },
-    "deep-link": { "mobile": [], "desktop": { "schemes": ["synnax"] } },
     "fs": { "scopeDroppedPaths": false }
   },
   "app": {
@@ -54,7 +54,7 @@
         "fullscreen": false,
         "height": 810,
         "resizable": true,
-        "title": "Synnax",
+        "title": "Synnax Console",
         "width": 1080,
         "minWidth": 625,
         "minHeight": 425,

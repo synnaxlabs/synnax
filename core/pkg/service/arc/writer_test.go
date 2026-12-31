@@ -92,7 +92,7 @@ var _ = Describe("Writer", func() {
 			Expect(a.Base().Key).To(Equal(key))
 		})
 
-		It("Should put the Arc in the root directory", func(ctx SpecContext) {
+		It("Should put the Arc in the root folder", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			a := newAutomation(
 				arc.Base{
@@ -101,9 +101,9 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			Expect(svc.NewWriter(tx).Create(ctx, &a)).To(Succeed())
-			root := rootDirectory(ctx, tx)
+			root := rootFolder(ctx, tx)
 			Expect(root.Name).To(Equal("Arcs"))
-			Expect(a.Base().Directory).To(HaveValue(Equal(root.Key)))
+			Expect(a.Base().Folder).To(HaveValue(Equal(root.Key)))
 		})
 
 		It("Should reject an Arc that is neither an automation nor a module", func(
@@ -290,13 +290,13 @@ var _ = Describe("Writer", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 
 			t := &task.Task{
-				Rack:   testRack.Key,
+				Rack:   new(testRack.Key),
 				Name:   "child-task",
 				Type:   arc.TaskType,
 				Config: msgpack.EncodedJSON{"arc_key": a.Base().Key.String()},
 			}
 			other := &task.Task{
-				Rack:   testRack.Key,
+				Rack:   new(testRack.Key),
 				Name:   "other-arc-task",
 				Type:   arc.TaskType,
 				Config: msgpack.EncodedJSON{"arc_key": b.Base().Key.String()},
@@ -324,7 +324,7 @@ var _ = Describe("Writer", func() {
 				})
 				Expect(svc.NewWriter(tx).Create(ctx, &a)).To(Succeed())
 				t := &task.Task{
-					Rack:   testRack.Key,
+					Rack:   new(testRack.Key),
 					Name:   "child-task",
 					Type:   arc.TaskType,
 					Config: msgpack.EncodedJSON{"arc_key": a.Base().Key.String()},
@@ -368,13 +368,13 @@ var _ = Describe("Writer", func() {
 
 				cfg := msgpack.EncodedJSON{"arc_key": a.Base().Key.String()}
 				t1 := &task.Task{
-					Rack:   testRack.Key,
+					Rack:   new(testRack.Key),
 					Name:   "child-task-1",
 					Type:   arc.TaskType,
 					Config: cfg,
 				}
 				t2 := &task.Task{
-					Rack:   testRack.Key,
+					Rack:   new(testRack.Key),
 					Name:   "child-task-2",
 					Type:   arc.TaskType,
 					Config: cfg,

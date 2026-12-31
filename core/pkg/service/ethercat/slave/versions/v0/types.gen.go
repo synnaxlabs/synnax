@@ -14,19 +14,17 @@ package v0
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"reflect"
 	"regexp"
 	"strconv"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	master "github.com/synnaxlabs/synnax/pkg/service/ethercat/master/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
-	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 var validatePattern0 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
@@ -83,7 +81,7 @@ type OpModeChoice struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OpModeChoice) Validate() error {
-	v := validate.New("OpModeChoice")
+	v := validate.New()
 	if o.Sync0Cycle != nil {
 		v.GreaterThanEq("sync0_cycle", *o.Sync0Cycle, 1)
 		v.LessThanEq("sync0_cycle", *o.Sync0Cycle, 4294967295)
@@ -114,7 +112,7 @@ type PDOEntry struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PDOEntry) Validate() error {
-	v := validate.New("PDOEntry")
+	v := validate.New()
 	v.GreaterThanEq("bit_length", p.BitLength, 1)
 	return v.Error()
 }
@@ -129,7 +127,7 @@ type InputEntry struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InputEntry) Validate() error {
-	v := validate.New("InputEntry")
+	v := validate.New()
 	v.GreaterThanEq("pdo_index", i.PDOIndex, 6656)
 	v.LessThanEq("pdo_index", i.PDOIndex, 7167)
 	v.Exec(i.PDOEntry.Validate)
@@ -146,7 +144,7 @@ type OutputEntry struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OutputEntry) Validate() error {
-	v := validate.New("OutputEntry")
+	v := validate.New()
 	v.GreaterThanEq("pdo_index", o.PDOIndex, 5632)
 	v.LessThanEq("pdo_index", o.PDOIndex, 6143)
 	v.Exec(o.PDOEntry.Validate)
@@ -164,83 +162,13 @@ type PDOs struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PDOs) Validate() error {
-	v := validate.New("PDOs")
+	v := validate.New()
 	for i := range p.Inputs {
 		v.Exec(func() error { return validate.PathedError(p.Inputs[i].Validate(), "inputs", strconv.Itoa(i)) })
 	}
 	for i := range p.Outputs {
 		v.Exec(func() error { return validate.PathedError(p.Outputs[i].Validate(), "outputs", strconv.Itoa(i)) })
 	}
-	return v.Error()
-}
-
-// Samples is which samples of an input entry a channel holds.
-type Samples string
-
-const (
-	// SamplesRaw are the samples that the slave sends.
-	SamplesRaw Samples = "raw"
-	// SamplesCalibrated are the raw samples after the gain and offset of the slave.
-	SamplesCalibrated Samples = "calibrated"
-	// SamplesScaled are the raw samples after the scale of the task.
-	SamplesScaled Samples = "scaled"
-	// SamplesCalibratedScaled are the calibrated samples after the scale of the task.
-	SamplesCalibratedScaled Samples = "calibrated_scaled"
-)
-
-// IsValid reports whether s is one of the defined Samples
-// values.
-func (s Samples) IsValid() bool {
-	switch s {
-	case SamplesRaw, SamplesCalibrated, SamplesScaled, SamplesCalibratedScaled:
-		return true
-	default:
-		return false
-	}
-}
-
-// ReadBinding is the channel that a slave maps for one input entry.
-type ReadBinding struct {
-	// Index is the CoE object dictionary index of the input entry.
-	Index uint16 `json:"index" msgpack:"index"`
-	// SubIndex is the CoE object dictionary sub-index of the input entry.
-	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
-	// Samples is which samples of the entry the channel holds.
-	Samples Samples `json:"samples" msgpack:"samples"`
-	// Channel is the channel that holds the samples of the entry.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (r *ReadBinding) SetDefaults() {
-	r.Samples = SamplesRaw
-}
-
-// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
-// schema defaults, so an omitted member takes its default and a zero stays.
-func (r *ReadBinding) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain ReadBinding
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
-}
-
-// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (r *ReadBinding) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain ReadBinding
-	if reflect.ValueOf(*r).IsZero() {
-		r.SetDefaults()
-	}
-	return dec.Decode((*plain)(r))
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r ReadBinding) Validate() error {
-	v := validate.New("ReadBinding")
-	v.Ternaryf("samples", !r.Samples.IsValid(), "invalid samples: %v", r.Samples)
-	v.NonZero("channel", r.Channel)
 	return v.Error()
 }
 
@@ -594,7 +522,7 @@ func (u StartupParameter) DataType() StartupParameterType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u StartupParameter) Validate() error {
-	v := validate.New("StartupParameter")
+	v := validate.New()
 	v.Ternary("data_type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -662,26 +590,6 @@ func (u *StartupParameter) SetBase(base StartupParameterBase) {
 	default:
 		panic(errors.Newf("StartupParameter: cannot set the base of variant %T", variant))
 	}
-}
-
-// WriteBinding is the pair of channels that a slave maps for one output entry.
-type WriteBinding struct {
-	// Index is the CoE object dictionary index of the output entry.
-	Index uint16 `json:"index" msgpack:"index"`
-	// SubIndex is the CoE object dictionary sub-index of the output entry.
-	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
-	// Command is the channel that commands the entry.
-	Command channel.Key `json:"command" msgpack:"command"`
-	// State is the channel that holds the state of the entry.
-	State *channel.Key `json:"state,omitzero" msgpack:"state,omitempty"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (w WriteBinding) Validate() error {
-	v := validate.New("WriteBinding")
-	v.NonZero("command", w.Command)
-	return v.Error()
 }
 
 // Address is the address of a CoE object of a slave.
@@ -804,7 +712,7 @@ type CatalogMode struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CatalogMode) Validate() error {
-	v := validate.New("CatalogMode")
+	v := validate.New()
 	if c.Bus != nil {
 		v.GreaterThanEq("bus", *c.Bus, 1)
 		v.LessThanEq("bus", *c.Bus, 2)
@@ -831,7 +739,7 @@ type Settings struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Settings) Validate() error {
-	v := validate.New("Settings")
+	v := validate.New()
 	if s.Mode != nil {
 		v.Exec(func() error { return validate.PathedError(s.Mode.Validate(), "mode") })
 	}
@@ -876,23 +784,17 @@ type Slave struct {
 	OpMode *OpModeChoice `json:"op_mode,omitzero" msgpack:"op_mode,omitempty"`
 	// StartupParameters are the CoE objects the Driver writes to the slave in PRE-OP.
 	StartupParameters []StartupParameter `json:"startup_parameters" msgpack:"startup_parameters"`
-	// ReadIndex is the index channel of the channels that the slave reads into.
-	ReadIndex *channel.Key `json:"read_index,omitzero" msgpack:"read_index,omitempty"`
-	// WriteStateIndex is the index channel of the state channels of the slave's
-	// outputs.
-	WriteStateIndex *channel.Key `json:"write_state_index,omitzero" msgpack:"write_state_index,omitempty"`
-	// ReadBindings are the channels of the input entries.
-	ReadBindings []ReadBinding `json:"read_bindings" msgpack:"read_bindings"`
-	// WriteBindings are the channels of the output entries.
-	WriteBindings []WriteBinding `json:"write_bindings" msgpack:"write_bindings"`
 	// Status is the current operational status of the slave.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Project is the project that holds the slave. Absent when the slave is global. A
+	// slave of a master in a project is always in that project.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Slave) Validate() error {
-	v := validate.New("Slave")
+	v := validate.New()
 	v.NotEmptyString("name", s.Name)
 	v.LessThanEq("serial", s.Serial, 9007199254740991)
 	v.Ternary("identifier", !validatePattern0.MatchString(string(s.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
@@ -906,16 +808,6 @@ func (s Slave) Validate() error {
 	for i := range s.StartupParameters {
 		v.Exec(func() error {
 			return validate.PathedError(s.StartupParameters[i].Validate(), "startup_parameters", strconv.Itoa(i))
-		})
-	}
-	for i := range s.ReadBindings {
-		v.Exec(func() error {
-			return validate.PathedError(s.ReadBindings[i].Validate(), "read_bindings", strconv.Itoa(i))
-		})
-	}
-	for i := range s.WriteBindings {
-		v.Exec(func() error {
-			return validate.PathedError(s.WriteBindings[i].Validate(), "write_bindings", strconv.Itoa(i))
 		})
 	}
 	return v.Error()

@@ -61,7 +61,6 @@ type Generator struct {
 	IncludeHand bool
 }
 
-// allows reports whether outputPath passes the generator's PathFilter.
 func (g *Generator) allows(outputPath string) bool {
 	return g.PathFilter == nil || g.PathFilter(outputPath)
 }
@@ -252,7 +251,7 @@ func (gen *generation) emit(ctx *GenerateContext) error {
 
 // take removes and returns the types that c holds for outputPath. c may be nil.
 func take(c *Collector, outputPath string) []resolution.Type {
-	if c == nil || !c.Has(outputPath) {
+	if c == nil {
 		return nil
 	}
 	return c.Remove(outputPath)

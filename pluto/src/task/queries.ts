@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type query, rack, task } from "@synnaxlabs/client";
-import { array, type optional, verbs } from "@synnaxlabs/x";
-import { z } from "zod";
+import { group, project, type query, rack, task } from "@synnaxlabs/client";
+import { array, errors, type optional, verbs } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -46,10 +46,6 @@ export const createRetrieve = <S extends task.Schemas = task.Schemas>(schemas?: 
 
 export const { use, useEnsure, useResult, useTombstone, createSelector } =
   createRetrieve();
-
-export interface KeyParams {
-  key: task.Key;
-}
 
 export const useName = createSelector(({ name }) => name);
 
@@ -95,42 +91,53 @@ const createFormSchema = <S extends task.Schemas = task.Schemas>(
   z.object({
     key: task.keyZ.optional(),
     name: z.string(),
-    rack: rack.keyZ,
+    rack: rack.keyZ.optional(),
     type: schemas.type,
     config: schemas.config,
     configHash: z.string(),
-    // The Core writes the status, so the user cannot fix a status that fails a check.
+    project: project.keyZ.optional(),
+    channelGroup: group.keyZ.optional(),
+    // The Core writes these, so the user cannot fix one that fails a check.
+    tares: z.unknown(),
     status: z.unknown(),
   }) as unknown as FormSchema<S>;
 
 export interface FormSchema<S extends task.Schemas = task.Schemas> extends z.ZodType<{
   key?: task.Key;
   name: string;
-  rack: rack.Key;
+  rack?: rack.Key;
   type: z.infer<S["type"]>;
   config: z.infer<S["config"]>;
   configHash: string;
+  project?: project.Key;
+  /** The folder of the channels that deploying creates. */
+  channelGroup?: group.Key;
+  tares: task.Tare[];
   status?: task.Status<S["statusData"]>;
 }> {}
 
 export interface CreateFormParams<S extends task.Schemas = task.Schemas> {
   schemas: S;
+  /** The fields that a rule joins, as {@link Flux.LinkedFields}. */
+  linked?: Flux.LinkedFields<z.infer<FormSchema<S>>>[];
 }
 
 export interface InitialValues<
   S extends task.Schemas = task.Schemas,
 > extends optional.Optional<
   task.Payload<S>,
-  "key" | "rack" | "internal" | "configHash"
+  "key" | "rack" | "internal" | "configHash" | "tares"
 > {}
 
 /** Builds the hook for a task's form. */
 export const createForm = <S extends task.Schemas = task.Schemas>({
   schemas,
+  linked,
 }: CreateFormParams<S>) =>
   Flux.createDocumentForm<task.Key, task.Task, FormSchema<S>>({
     name: RESOURCE_NAME,
     schema: createFormSchema(schemas),
+    linked,
     domain: (client) => client.tasks,
     useEnsure,
     // The cache holds every task untyped. Parsing would cost a full parse on each
@@ -142,6 +149,9 @@ export const createForm = <S extends task.Schemas = task.Schemas>({
       type: payload.type as z.infer<S["type"]>,
       config: payload.config as z.infer<S["config"]>,
       configHash: payload.configHash ?? "",
+      project: payload.project,
+      channelGroup: payload.channelGroup,
+      tares: payload.tares,
       status: payload.status,
     }),
   });
@@ -173,19 +183,6 @@ export const { useUpdate: useRename } = Flux.createUpdate<UseRenameParams>({
 
 export type CommandParams = task.NewCommand | task.NewCommand[];
 
-const START_STOP_COMMANDS = new Set(["stop", "start"]);
-
-export const shouldExecuteCommand = <StatusData extends z.ZodType = z.ZodNever>(
-  status: task.Status<StatusData>,
-  command: string,
-): boolean => {
-  if (!START_STOP_COMMANDS.has(command)) return true;
-  return (
-    (status.details.running && command === "stop") ||
-    (!status.details.running && command === "start")
-  );
-};
-
 const SEND_VERBS: verbs.Verbs = {
   present: "send",
   participle: "sending",
@@ -200,7 +197,13 @@ export const { useUpdate: useCommand } = Flux.createUpdate<CommandParams>({
     const keys = commands.map(({ task }) => task);
     // Warm the cache so command listeners can update the tasks' statuses.
     await client.tasks.retrieve({ key: keys, includeStatus: true });
-    await client.tasks.executeCommand({ commands });
+    try {
+      await client.tasks.executeCommand({ commands });
+    } catch (e) {
+      // The user replaced the start, for example with a stop, so nothing failed.
+      if (task.StartSupersededError.matches(e)) return false;
+      throw errors.fromUnknown(e);
+    }
     return data;
   },
 });

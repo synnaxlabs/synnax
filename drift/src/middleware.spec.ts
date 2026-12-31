@@ -153,7 +153,7 @@ describe("middleware", () => {
           return getDefault(STORE_CHECKS);
         },
       });
-      expect(curry).toHaveBeenCalled();
+      expect(curry).toHaveBeenCalledOnce();
     });
   });
 });

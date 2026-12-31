@@ -100,10 +100,39 @@ func sampleText(dt telem.DataType, data []byte) string {
 		return strconv.Itoa(int(data[0]))
 	case telem.Float32T, telem.Int32T, telem.Int16T, telem.Int8T, telem.Uint32T,
 		telem.Uint16T, telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
-		telem.JSONT, telem.BooleanT:
+		telem.JSONT, telem.BooleanT, telem.VideoT:
+		fallthrough
+	default:
+		Fail("no sample text for data type " + string(dt))
+		return ""
 	}
-	Fail("no sample text for data type " + string(dt))
-	return ""
+}
+
+// releasedCANIdentifiers are the identifiers of the messages in can.hex and can.json,
+// as this version reads them.
+var releasedCANIdentifiers = []icd.CANIdentifier{
+	{ID: 0x101, Transport: icd.Transport{Variant: icd.FrameTransport{}}},
+	{
+		ID:        0x18FECA00,
+		Extended:  true,
+		Fd:        true,
+		Mask:      new(uint32(0x03FFFF00)),
+		Transport: icd.Transport{Variant: icd.FrameTransport{}},
+	},
+	{
+		ID:              0x7FF,
+		Fd:              true,
+		BitrateSwitched: true,
+		Transport:       icd.Transport{Variant: icd.FrameTransport{}},
+	},
+}
+
+// canIdentifiers returns the CAN identifier of each of messages.
+func canIdentifiers(messages []icd.Message) []icd.CANIdentifier {
+	GinkgoHelper()
+	return lo.Map(messages, func(m icd.Message, _ int) icd.CANIdentifier {
+		return canIdentifier(m)
+	})
 }
 
 var _ = Describe("Upgrade", func() {
@@ -114,7 +143,7 @@ var _ = Describe("Upgrade", func() {
 
 	It("Should read a stored v0 ICD with no framing", func(ctx SpecContext) {
 		upgradeDB := openDB()
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: upgradeDB}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: upgradeDB}))
 		field := v0.BinaryField{
 			Key:             uuid.New(),
 			Name:            "speed",
@@ -137,7 +166,7 @@ var _ = Describe("Upgrade", func() {
 				}},
 			}},
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, upgradeDB)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, upgradeDB)).
 			To(Succeed())
 		upgradeSvc, _ := openService(ctx, upgradeDB, imex.NewService())
 		Expect(retrieveICD(ctx, upgradeSvc, upgradeDB, old.Key)).To(Equal(icd.ICD{
@@ -172,9 +201,9 @@ var _ = Describe("Upgrade of the ICDs that 0.62.0 stored", func() {
 	) (*gorp.DB, *icd.Service, *enumeration.Service, icd.ICD) {
 		GinkgoHelper()
 		upgradeDB := openDB()
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: upgradeDB}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: upgradeDB}))
 		old := decodeReleased(name)
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, upgradeDB)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, upgradeDB)).
 			To(Succeed())
 		upgradeSvc, upgradeEnums := openService(ctx, upgradeDB, imex.NewService())
 		ic := retrieveICD(ctx, upgradeSvc, upgradeDB, old.Key)
@@ -200,6 +229,15 @@ var _ = Describe("Upgrade of the ICDs that 0.62.0 stored", func() {
 					" references it through enumeration: validation error"),
 			))
 		})
+
+	It(
+		"Should give each CAN identifier the frame transport and keep its other parts",
+		func(ctx SpecContext) {
+			_, _, _, ic := open(ctx, "can.hex")
+			Expect(canIdentifiers(ic.Messages)).To(Equal(releasedCANIdentifiers))
+			Expect(icd.Check(ic, nil)).To(BeEmpty())
+		},
+	)
 
 	DescribeTable("Should decode the documents of a 0.62.0 decode fixture",
 		func(

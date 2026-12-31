@@ -14,14 +14,11 @@ package panel
 import (
 	"context"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/panel/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -33,9 +30,18 @@ import (
 
 // ServiceConfig is the configuration for creating a Service.
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
+	// Signals publishes changes to the panels.
+	//
+	// [OPTIONAL]
 	Signals *signals.Provider
-	DB      *gorp.DB
+	// DB is the database that stores the panels.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -50,7 +56,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("panel")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -58,7 +64,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Panel]
+	table   *gorp.Table[Key, *Panel]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -78,7 +84,7 @@ func OpenService(
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Panel]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Panel]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -86,9 +92,9 @@ func OpenService(
 		Migrations: versions.Migrations,
 		// A named color delete rewrites the panel outside any panel write, so the
 		// service sends the panel as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, p Panel) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, p *Panel) error {
 			s.state.Dispatcher().
-				Attach(tx, p.Key, NewCreateAction(CreatePayload{Panel: p}))
+				Attach(tx, p.Key, NewCreateAction(CreatePayload{Panel: *p}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,
@@ -107,7 +113,7 @@ func OpenService(
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Panel]{
+	if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Panel]{
 		Changes:     s.table.Changes,
 		Resource:    ResourceID,
 		SetDisabled: new(true),
@@ -145,37 +151,26 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// NumberDuplicateNames gives a free name to each stored panel whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// Idempotency returns the idempotency index of panels.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		indexes: s.indexes,
 		gorp:    s.table.NewRetrieve(),
 	}
-}
-
-// MoveGroups moves the panels in groups into the project top, in tx, after those groups
-// move under top. It returns a validation error when one of the groups holds a panel
-// and top is not a project.
-func (s *Service) MoveGroups(
-	ctx context.Context,
-	tx gorp.Tx,
-	groups []group.Key,
-	top *resource.ID,
-) error {
-	var moved []Panel
-	if err := s.NewRetrieve().
-		Where(MatchGroups(groups...)).
-		Entries(&moved).
-		Exec(ctx, tx); err != nil || len(moved) == 0 {
-		return err
-	}
-	p, err := project.TopParentProject(top, resource.TypePanel)
-	if err != nil {
-		return err
-	}
-	keys := lo.Map(moved, func(e Panel, _ int) Key { return e.Key })
-	return s.NewWriter(tx).setProject(ctx, *p, keys...)
 }

@@ -7,12 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, connection, ProviderLinkedError, user } from "@synnaxlabs/client";
+import {
+  channel,
+  connection,
+  installation,
+  ProviderLinkedError,
+  type Synnax as Client,
+  user,
+} from "@synnaxlabs/client";
 import {
   createProxiedTestClient,
   createTestClient,
   createTestUser,
   FAST_RETRY,
+  TEST_CREDENTIALS,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Access, Credential, Synnax } from "@synnaxlabs/pluto";
@@ -29,9 +37,17 @@ import {
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-const mocks = vi.hoisted((): { engine: "web" | "tauri"; coreSelectable?: boolean } => ({
-  engine: "web",
-}));
+import type { Runtime } from "@/session/runtime";
+
+const mocks = vi.hoisted(
+  (): {
+    engine: "web" | "tauri";
+    coreSelectable?: boolean;
+    tlsProxyError?: Runtime.TLSProxyError;
+  } => ({
+    engine: "web",
+  }),
+);
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -40,12 +56,15 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 
 import { Auth } from "@/feature/auth";
 import { Core } from "@/feature/core";
+import { Core as PlatformCore } from "@/platform/core";
 import {
+  createHold,
   LOCAL_SUBJECT,
   type OIDCServer,
   serveOIDC,
 } from "@/platform/core/server/testutil";
 import { findButton } from "@/platform/modals/testutil";
+import type { Trust } from "@/platform/trust";
 import { Session } from "@/session";
 import {
   CONNECTION_PARAMS,
@@ -57,10 +76,13 @@ import {
   createConsoleWrapper,
   createSessionConsoleWrapper,
   createStatusConsoleWrapper,
+  disableActEnvironment,
+  expectProxyReason,
   pinLocationOrigin,
   renderSuspended,
   renderWithConsole,
   type TestStore,
+  TLS_PROXY_ERROR,
 } from "@/testutil";
 
 const LOCAL = createCore("Local", { username: "", password: "" });
@@ -90,7 +112,9 @@ const renderGuard = async (selected?: string, core = LOCAL): Promise<TestStore> 
 
 const DEAD_KEY = "dead";
 
-const renderUnreachable = async (): Promise<void> => {
+const renderUnreachable = async (
+  props: Partial<Session.Core.Core> = {},
+): Promise<void> => {
   const { wrapper } = await createSessionConsoleWrapper({
     client: null,
     preloadedState: {
@@ -101,6 +125,7 @@ const renderUnreachable = async (): Promise<void> => {
             key: DEAD_KEY,
             host: "localhost",
             port: 9098,
+            ...props,
           }),
         },
         order: [DEAD_KEY],
@@ -294,7 +319,7 @@ describe("auth guard", () => {
       ]);
       const core = store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY];
       expect(core.oidc).toBeUndefined();
-      expect(Session.Core.selectSelectedKey(store.getState())).toBe(CORE_KEY);
+      expect(Session.Core.selectSelected(store.getState())?.key).toBe(CORE_KEY);
       expect(window.location.search).toBe("");
       expect(screen.getByText("authenticated content")).toBeTruthy();
       expect(screen.getByText(`Settings section: ${SECTION}`)).toBeTruthy();
@@ -335,7 +360,7 @@ describe("auth guard", () => {
       );
       expect(statuses()).not.toContain("Failed to link account");
       expect(server.linked).toEqual([]);
-      expect(Session.Core.selectSelectedKey(store.getState())).toBe(CORE_KEY);
+      expect(Session.Core.selectSelected(store.getState())?.key).toBe(CORE_KEY);
       expect(screen.getByText("authenticated content")).toBeTruthy();
       expect(screen.getByText(`Settings section: ${SECTION}`)).toBeTruthy();
     });
@@ -374,6 +399,245 @@ describe("auth guard", () => {
     });
   });
 
+  describe("an invite's return", () => {
+    const CODE = "syi_code";
+    const REDEEM = "/auth/oidc/invite/redeem";
+
+    const beginReturn = (): void => {
+      sessionStorage.setItem(
+        "synnax-oidc-login",
+        JSON.stringify({
+          purpose: "invite",
+          invite: CODE,
+          core: CORE_KEY,
+          provider: "company-sso",
+          verifier: "verifier",
+          state: "state",
+          redirectUri: "https://core.example.com/",
+        }),
+      );
+      window.history.replaceState(null, "", "/?code=abc&state=state");
+      onTestFinished(() => {
+        sessionStorage.clear();
+        window.history.replaceState(null, "", "/");
+      });
+    };
+
+    const renderReturn = async (server: OIDCServer) => {
+      const core = { ...LOCAL, ...server.address };
+      beginReturn();
+      let statuses: Status.NotificationSpec[] = [];
+      const { wrapper, store } = await createStatusConsoleWrapper({
+        client: null,
+        status: connection.DEFAULT_STATUS,
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: {
+            ...Session.Core.ZERO_SLICE_STATE,
+            cores: { [CORE_KEY]: core },
+          },
+        },
+      });
+      render(
+        <>
+          <CaptureStatuses onStatuses={(next) => (statuses = next)} />
+          <Auth.Guard>
+            <span>authenticated content</span>
+          </Auth.Guard>
+        </>,
+        { wrapper },
+      );
+      return { core, store, statuses: () => statuses };
+    };
+
+    // On a page the Core serves, with the Core selected and the production params.
+    const renderServedReturn = async (server: OIDCServer): Promise<Client[]> => {
+      const { host, port } = server.address;
+      pinLocationOrigin(`http://${host}:${port}`, "?code=abc&state=state");
+      beginReturn();
+      disableActEnvironment();
+      const { wrapper: Console } = await createConsoleWrapper({
+        client: null,
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: {
+            ...Session.Core.ZERO_SLICE_STATE,
+            cores: { [CORE_KEY]: { ...LOCAL, ...server.address } },
+            selected: CORE_KEY,
+          },
+        },
+      });
+      const ConnParamsProvider = ({ children }: PropsWithChildren): ReactElement => {
+        const connParams = PlatformCore.useConnParams();
+        return <Synnax.Provider connParams={connParams}>{children}</Synnax.Provider>;
+      };
+      const clients: Client[] = [];
+      const RecordClient = (): null => {
+        const client = Synnax.use();
+        if (client != null && clients.at(-1) !== client) clients.push(client);
+        return null;
+      };
+      render(
+        <Console>
+          <ConnParamsProvider>
+            <Auth.Guard>
+              <RecordClient />
+            </Auth.Guard>
+          </ConnParamsProvider>
+        </Console>,
+      );
+      return clients;
+    };
+
+    it("should redeem the code instead of logging in or linking", async () => {
+      const server = await serveOIDC();
+      const { store } = await renderReturn(server);
+      await waitFor(() =>
+        expect(Session.Core.selectSelected(store.getState())?.key).toBe(CORE_KEY),
+      );
+      expect(server.redeemed).toEqual([
+        expect.objectContaining({
+          token: CODE,
+          cookie: false,
+          credentials: expect.objectContaining({ code: "abc" }),
+        }),
+      ]);
+      expect(server.sessionsCreated).toBe(0);
+      expect(server.linked).toEqual([]);
+      const record = store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY];
+      expect(record.oidc).toBeUndefined();
+      expect(record.token).toBe("sys_invited");
+      expect(window.location.search).toBe("");
+    });
+
+    it("should leave the session to a cookie on a page the Core serves", async () => {
+      const server = await serveOIDC();
+      pinLocationOrigin(
+        `http://${server.address.host}:${server.address.port}`,
+        "?code=abc&state=state",
+      );
+      const { store } = await renderReturn(server);
+      await waitFor(() =>
+        expect(Session.Core.selectSelected(store.getState())?.key).toBe(CORE_KEY),
+      );
+      expect(server.redeemed[0].cookie).toBe(true);
+      const record = store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY];
+      expect(record.token).toBeUndefined();
+    });
+
+    it("should replace a client that rejected the expired cookie", async () => {
+      const hold = createHold(REDEEM);
+      const clients = await renderServedReturn(
+        await serveOIDC({ cookieExpired: true, hold }),
+      );
+      await waitFor(() =>
+        expect(clients[0]?.connection.status.details.error).toBeInstanceOf(Error),
+      );
+      hold.release();
+      await waitFor(() => expect(clients).toHaveLength(2));
+      await waitFor(() => expect(clients[1].auth.authenticated).toBe(true));
+    });
+
+    // The previous user's cache and change stream must not reach the invited user.
+    it("should replace a client that another tab's cookie connected", async () => {
+      const hold = createHold(REDEEM);
+      const clients = await renderServedReturn(await serveOIDC({ hold }));
+      await waitFor(() => expect(clients[0]?.auth.authenticated).toBe(true));
+      hold.release();
+      await waitFor(() => expect(clients).toHaveLength(2));
+    });
+
+    it("should keep an edit made while the code redeems", async () => {
+      const hold = createHold(REDEEM);
+      const { core, store } = await renderReturn(await serveOIDC({ hold }));
+      act(() => {
+        store.dispatch(Session.Core.set({ ...core, name: "Renamed" }));
+      });
+      hold.release();
+      await waitFor(() =>
+        expect(Session.Core.selectSelected(store.getState())?.key).toBe(CORE_KEY),
+      );
+      const record = store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY];
+      expect(record.name).toBe("Renamed");
+      expect(record.token).toBe("sys_invited");
+    });
+
+    it.each([
+      ["is removed", (core: Session.Core.Core) => Session.Core.remove(core.key)],
+      [
+        "moves",
+        (core: Session.Core.Core) => Session.Core.set({ ...core, port: core.port + 1 }),
+      ],
+    ])("should stop when the Core %s while the code redeems", async (_, change) => {
+      const hold = createHold(REDEEM);
+      const { core, store, statuses } = await renderReturn(await serveOIDC({ hold }));
+      act(() => {
+        store.dispatch(change(core));
+      });
+      const changed = store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY];
+      hold.release();
+      await waitFor(() =>
+        expect(statuses()).toContainEqual(
+          expect.objectContaining({
+            message: "Failed to redeem invite code",
+            description: expect.stringContaining("Log in again."),
+          }),
+        ),
+      );
+      const { cores } = store.getState()[Session.Core.SLICE_NAME];
+      expect(cores[CORE_KEY]).toEqual(changed);
+      expect(store.getState().core.selected).toBeUndefined();
+    });
+
+    it("should explain a refused code and open no session", async () => {
+      const server = await serveOIDC({ inviteRefused: true });
+      const { store, statuses } = await renderReturn(server);
+      await waitFor(() =>
+        expect(statuses()).toContainEqual(
+          expect.objectContaining({
+            message: "Failed to redeem invite code",
+            description: expect.stringMatching(
+              /^This invite code is not valid\. Ask your administrator for a new one\.: /,
+            ),
+          }),
+        ),
+      );
+      expect(store.getState().core.selected).toBeUndefined();
+      const record = store.getState()[Session.Core.SLICE_NAME].cores[CORE_KEY];
+      expect(record.token).toBeUndefined();
+    });
+  });
+
+  it.each([
+    ["shows the session without an invite", null, true],
+    ["shows the login surface over the session for an invite", "syi_code", false],
+  ])("should %s", async (_, code, sessionShown) => {
+    // a Core with a password has a login, so only the invite can hide the session
+    const loggedIn = { ...LOCAL, ...TEST_CREDENTIALS };
+    await renderWithConsole(
+      <Auth.Guard>
+        <span>authenticated content</span>
+      </Auth.Guard>,
+      {
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: {
+            ...Session.Core.ZERO_SLICE_STATE,
+            cores: { [CORE_KEY]: loggedIn },
+            selected: CORE_KEY,
+          },
+          [Session.Link.SLICE_NAME]: {
+            ...Session.Link.ZERO_SLICE_STATE,
+            invite: code == null ? null : { core: CORE_KEY, code },
+          },
+        },
+      },
+    );
+    if (sessionShown)
+      expect(await screen.findByText("authenticated content")).toBeTruthy();
+    else {
+      expect(await screen.findByLabelText("Invite code")).toBeTruthy();
+      expect(screen.queryByText("authenticated content")).toBeNull();
+    }
+  });
+
   it("should render the login screen when no Core is selected", async () => {
     await renderGuard();
     expect(screen.getAllByText("Log in").length).toBeGreaterThan(0);
@@ -383,17 +647,17 @@ describe("auth guard", () => {
   it("should select the Core after a successful login", async () => {
     pinLocationOrigin(`http://${CONNECTION_PARAMS.host}:${CONNECTION_PARAMS.port}`);
     const store = await renderGuard();
-    submitCredentials("synnax", "seldon");
+    submitCredentials(TEST_CREDENTIALS.username, TEST_CREDENTIALS.password);
     // A session sees one served Core, so every login lands on that one entry rather
     // than minting another.
     await waitFor(() =>
-      expect(Session.Core.selectSelectedKey(store.getState())).toBe(
+      expect(Session.Core.selectSelected(store.getState())?.key).toBe(
         Session.Core.SERVED_KEY,
       ),
     );
     expect(await screen.findByText("authenticated content")).toBeTruthy();
     const state = store.getState();
-    const key = Session.Core.selectSelectedKey(state);
+    const key = Session.Core.selectSelected(state)?.key;
     if (key == null) throw new Error("no Core selected");
     const core = Session.Core.selectState(state, key);
     expect(core?.username).toBe("synnax");
@@ -415,13 +679,13 @@ describe("auth guard", () => {
     );
     submitCredentials("synnax", uniqueName("wrong"));
     await waitFor(() =>
-      expect(Session.Core.selectSelectedKey(store.getState())).toBeDefined(),
+      expect(Session.Core.selectSelected(store.getState())?.key).toBeDefined(),
     );
-    const key = Session.Core.selectSelectedKey(store.getState());
+    const key = Session.Core.selectSelected(store.getState())?.key;
     expect(await screen.findByText("Incorrect username or password.")).toBeTruthy();
     expect(screen.getAllByText("Log in").length).toBeGreaterThan(0);
     expect(screen.queryByText("authenticated content")).toBeNull();
-    submitCredentials("synnax", "seldon");
+    submitCredentials(TEST_CREDENTIALS.username, TEST_CREDENTIALS.password);
     await waitFor(
       () => expect(document.querySelector(".lyra--status-success")).toBeTruthy(),
       { timeout: 10000 },
@@ -434,7 +698,7 @@ describe("auth guard", () => {
     expect(screen.queryByText("Incorrect username or password.")).toBeNull();
     // A retry after a rejected login reuses the served entry rather than minting a
     // duplicate.
-    const selected = Session.Core.selectSelectedKey(store.getState());
+    const selected = Session.Core.selectSelected(store.getState())?.key;
     expect(selected).toBe(key);
     const added = Object.values(store.getState()[Session.Core.SLICE_NAME].cores)
       .map(({ key: k }) => k)
@@ -448,6 +712,53 @@ describe("auth guard", () => {
     expect(screen.getAllByText("localhost:9098").length).toBeGreaterThan(0);
     expect(screen.queryByText("Preparing your workspace...")).toBeNull();
     expect(screen.queryByText("authenticated content")).toBeNull();
+  });
+
+  it("should give why the CNSA 2.0 proxy did not start for a cnsa2 Core", async () => {
+    mocks.tlsProxyError = TLS_PROXY_ERROR;
+    onTestFinished(() => {
+      mocks.tlsProxyError = undefined;
+    });
+    await renderUnreachable({ insecure: false, cnsa2: true });
+    expect(
+      await screen.findByText("CNSA 2.0 proxy not running", {}, { timeout: 10000 }),
+    ).toBeTruthy();
+    expectProxyReason(document.body);
+  });
+
+  describe("a desktop Console and a certificate", () => {
+    const CA = "a1".repeat(32);
+    const answer = (certificate: Trust.Certificate): void => {
+      mocks.engine = "tauri";
+      onTestFinished(() => {
+        mocks.engine = "web";
+        clearMocks();
+      });
+      mockWindows("main");
+      mockIPC((cmd) => (cmd === "core_certificate" ? certificate : null));
+    };
+
+    it("should say that the certificate of the Core changed", async () => {
+      answer({ state: "changed" });
+      await renderUnreachable({ insecure: false, ca: CA });
+      expect(
+        await screen.findByText(
+          "The certificate of the Core changed",
+          {},
+          { timeout: 10000 },
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText("The codes match")).toBeNull();
+    });
+
+    it("should let a person compare the code of a Core they forgot", async () => {
+      answer({ state: "unknown", ca: CA });
+      await renderUnreachable({ insecure: false });
+      expect(
+        await screen.findByText("The codes match", {}, { timeout: 10000 }),
+      ).toBeTruthy();
+      expect(screen.getByText(installation.certificateCode(CA))).toBeTruthy();
+    });
   });
 
   it("should not offer to edit the connection in a browser", async () => {
@@ -570,7 +881,7 @@ describe("connection guard permissions", () => {
     expect(screen.queryByText("authenticated content")).toBeNull();
   });
 
-  const PASSWORD = "password123";
+  const PASSWORD = "synnax-password";
 
   const createUserWithRole = async (
     client: ReturnType<typeof createTestClient>,

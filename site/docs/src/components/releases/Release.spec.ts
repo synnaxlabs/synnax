@@ -9,12 +9,11 @@
 
 // @vitest-environment node
 
-import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { describe, expect, it } from "vitest";
 
-import { Releases as Components } from "@/components/releases";
-import { type Release, Releases } from "@/util/releases";
+import { Releases } from "@/components/releases";
+import { renderWithReleases } from "@/testutil/releases";
+import type { Release } from "@/util/releases";
 
 const RELEASES: Release[] = [
   {
@@ -22,28 +21,21 @@ const RELEASES: Release[] = [
     prerelease: false,
     draft: false,
     published_at: "2026-11-12T05:57:37Z",
+    assets: [],
   },
   {
     tag_name: "core/v0.62.0-rc.1",
     prerelease: true,
     draft: false,
     published_at: "2026-11-20T05:57:37Z",
+    assets: [],
   },
 ];
 
 const CORE_TAG = "https://github.com/synnaxlabs/synnax/tree/core/v";
 
-const render = async (props: { version: string; date?: string }): Promise<string> => {
-  const container = await AstroContainer.create();
-  container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
-  const releases = new Releases({
-    fetch: async () => new Response(JSON.stringify(RELEASES)),
-  });
-  return await container.renderToString(Components.Release, {
-    locals: { releases },
-    props: { title: "Notes", ...props },
-  });
-};
+const render = async (props: { version: string; date?: string }): Promise<string> =>
+  await renderWithReleases(Releases.Release, RELEASES, { title: "Notes", ...props });
 
 describe("Release", () => {
   it("should date the notes from the stable Core release", async () => {

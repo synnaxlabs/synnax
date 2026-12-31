@@ -7,6 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Token types that share a color read as one group in the editor. Every color reads at
+// 4.5:1 on the backgrounds of Arc code, though not on selected text.
+const COLORS = {
+  text: { dark: "#dadada", light: "#292929" },
+  comment: { dark: "#7F8794", light: "#6B7281" },
+  keyword: { dark: "#ED4979", light: "#B92048" },
+  body: { dark: "#A662FF", light: "#903AFF" },
+  function: { dark: "#627BFF", light: "#3470CC" },
+  type: { dark: "#4EC9B0", light: "#01806E" },
+  channel: { dark: "#61AFEF", light: "#0076BC" },
+  constant: { dark: "#98C379", light: "#008400" },
+};
+
 /**
  * Colors for every semantic token type the Arc analyzer emits, each paired with the
  * grammar scopes that must render in the same color. Editors color from the semantic
@@ -15,8 +28,7 @@
  */
 export const tokens = {
   keyword: {
-    dark: "#CC255F",
-    light: "#CC255F",
+    ...COLORS.keyword,
     scopes: [
       "keyword.control.arc",
       "keyword.other.arc",
@@ -25,8 +37,7 @@ export const tokens = {
     ],
   },
   operator: {
-    dark: "#dadada",
-    light: "#292929",
+    ...COLORS.text,
     scopes: [
       "keyword.operator.arithmetic.arc",
       "keyword.operator.comparison.arc",
@@ -37,66 +48,33 @@ export const tokens = {
     ],
   },
   statefulVariable: {
-    dark: "#dadada",
-    light: "#292929",
+    ...COLORS.text,
     scopes: ["keyword.operator.assignment.stateful.arc"],
   },
-  edgeConditional: {
-    dark: "#E06C75",
-    light: "#BE3E4A",
-    scopes: ["keyword.operator.transition.arc"],
-  },
-  edgeContinuous: {
-    dark: "#56c8d8",
-    light: "#0097A7",
-    scopes: ["keyword.operator.flow.arc"],
-  },
+  edgeConditional: { ...COLORS.keyword, scopes: ["keyword.operator.transition.arc"] },
+  edgeContinuous: { ...COLORS.type, scopes: ["keyword.operator.flow.arc"] },
   string: {
-    dark: "#98C379",
-    light: "#0A7D00",
+    ...COLORS.constant,
     scopes: ["string.quoted.arc", "constant.character.escape.arc"],
   },
   stringPlaceholder: {
-    dark: "#CC255F",
-    light: "#CC255F",
+    ...COLORS.function,
     scopes: [
       "punctuation.definition.template-expression.begin.arc",
       "punctuation.definition.template-expression.end.arc",
     ],
   },
-  number: {
-    dark: "#98C379",
-    light: "#0A7D00",
-    scopes: ["constant.numeric"],
-  },
-  boolean: {
-    dark: "#98C379",
-    light: "#0A7D00",
-    scopes: ["constant.language.boolean.arc"],
-  },
+  number: { ...COLORS.constant, scopes: ["constant.numeric"] },
+  boolean: { ...COLORS.constant, scopes: ["constant.language.boolean.arc"] },
   type: {
-    dark: "#4EC9B0",
-    light: "#267F99",
+    ...COLORS.type,
     scopes: ["support.type.primitive.arc", "support.type.composite.arc"],
   },
-  channel: {
-    dark: "#61AFEF",
-    light: "#0070C1",
-    scopes: ["support.type.channel.arc"],
-  },
-  namespace: {
-    dark: "#E5C07B",
-    light: "#9C5404",
-    scopes: ["entity.name.namespace.arc"],
-  },
-  comment: {
-    dark: "#5C6370",
-    light: "#9DA5B4",
-    scopes: ["comment"],
-  },
+  channel: { ...COLORS.channel, scopes: ["support.type.channel.arc"] },
+  namespace: { ...COLORS.text, scopes: ["entity.name.namespace.arc"] },
+  comment: { ...COLORS.comment, scopes: ["comment"] },
   function: {
-    dark: "#556bf8",
-    light: "#3774D0",
+    ...COLORS.function,
     scopes: [
       "entity.name.function.arc",
       "support.function.builtin.arc",
@@ -105,50 +83,17 @@ export const tokens = {
     ],
   },
   stage: {
-    dark: "#dadada",
-    light: "#292929",
+    ...COLORS.body,
     scopes: ["support.function.builtin.stage.arc", "entity.name.type.stage.arc"],
   },
-  sequence: {
-    dark: "#dadada",
-    light: "#292929",
-    scopes: ["entity.name.type.sequence.arc"],
-  },
-  variable: {
-    dark: "#dadada",
-    light: "#292929",
-    scopes: ["variable.other.arc"],
-  },
-  channelVariable: {
-    dark: "#61AFEF",
-    light: "#0070C1",
-    scopes: [],
-  },
-  block: {
-    dark: "#dadada",
-    light: "#292929",
-    scopes: [],
-  },
-  parameter: {
-    dark: "#dadada",
-    light: "#292929",
-    scopes: [],
-  },
-  input: {
-    dark: "#dadada",
-    light: "#292929",
-    scopes: [],
-  },
-  output: {
-    dark: "#dadada",
-    light: "#292929",
-    scopes: [],
-  },
-  constant: {
-    dark: "#dadada",
-    light: "#292929",
-    scopes: [],
-  },
+  sequence: { ...COLORS.body, scopes: ["entity.name.type.sequence.arc"] },
+  variable: { ...COLORS.text, scopes: ["variable.other.arc"] },
+  channelVariable: { ...COLORS.channel, scopes: [] },
+  block: { ...COLORS.text, scopes: [] },
+  parameter: { ...COLORS.text, scopes: [] },
+  input: { ...COLORS.text, scopes: [] },
+  output: { ...COLORS.text, scopes: [] },
+  constant: { ...COLORS.constant, scopes: [] },
 } as const;
 
 /** SemanticTokenType enumerates the semantic token kinds the Arc analyzer emits. */

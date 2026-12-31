@@ -20,9 +20,14 @@ import (
 var _ = Describe("TimeStamp", func() {
 	Describe("Now", func() {
 		It("Should return the current time", func() {
-			Expect(
-				telem.Now().Time(),
-			).To(BeTemporally("~", time.Now(), 20*time.Millisecond))
+			// time.Now moves only on each system tick on Windows, so each bound
+			// gets one tick of slack.
+			const tick = 20 * time.Millisecond
+			before := time.Now()
+			now := telem.Now().Time()
+			after := time.Now()
+			Expect(now).To(BeTemporally(">=", before.Add(-tick)))
+			Expect(now).To(BeTemporally("<=", after.Add(tick)))
 		})
 
 		It("Should advance in steps finer than 0.1 ms", func() {
@@ -67,7 +72,7 @@ var _ = Describe("TimeStamp", func() {
 			now := telem.Now()
 			elapsed := telem.Since(now)
 			Expect(elapsed).To(BeNumerically(">=", 0))
-			Expect(elapsed).To(BeNumerically("<", telem.Millisecond))
+			Expect(elapsed).To(BeNumerically("<=", now.Span(telem.Now())))
 		})
 
 		It("Should return a negative TimeSpan for a timestamp in the future", func() {

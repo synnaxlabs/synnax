@@ -36,19 +36,12 @@ var _ = Describe("Python Actions Plugin", func() {
 		p = actions.New(actions.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("py/actions"))
-		})
-
-		It("Should filter on py domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"py"}))
-		})
-
-		It("Should require py/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"py/types"}))
-		})
-	})
+	DescribePlugin(
+		actions.New(actions.DefaultOptions()),
+		"py/actions",
+		[]string{"py"},
+		[]string{"py/types"},
+	)
 
 	Describe("Generate", func() {
 		DescribeTable("Should not emit an actions_gen.py file",
@@ -84,6 +77,29 @@ var _ = Describe("Python Actions Plugin", func() {
 				}
 			`),
 		)
+
+		It("Should reject two types with actions in one output", func() {
+			source := `
+				@py output "client/py/synnax/counter"
+
+				Counter struct {
+					key uuid
+
+					action Reset {}
+				}
+
+				Gauge struct {
+					key uuid
+
+					action Clear {}
+				}
+			`
+			req := MustGenerateRequest(source, "counter", loader)
+			Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+				"client/py/synnax/counter: only one type with actions is allowed " +
+					"per output, found counter.Counter and counter.Gauge",
+			)))
+		})
 
 		It("Should emit a payload model and an envelope per action", func() {
 			resp := MustGenerate(`
@@ -124,6 +140,40 @@ var _ = Describe("Python Actions Plugin", func() {
 			)
 		})
 
+		It(
+			"Should hide the secret of a payload in the payload and the envelope",
+			func() {
+				resp := MustGenerate(`
+				@py output "client/py/synnax/counter"
+
+				Login struct { password string { @sensitive } }
+
+				Counter struct {
+					key uuid
+
+					action Unlock { code string { @sensitive } }
+
+					action SignIn { login Login }
+
+					action Borrow = Login
+
+					action Reset { note string }
+				}
+			`, "counter", loader, p)
+				ExpectContent(resp, "actions_gen.py").ToContain(
+					"from x.sensitive import SensitiveModel",
+					"class UnlockPayload(SensitiveModel):",
+					"code: str = Field(repr=False)",
+					"class UnlockAction(SensitiveModel):",
+					"class SignInPayload(SensitiveModel):",
+					"class SignInAction(SensitiveModel):",
+					"class BorrowAction(SensitiveModel):",
+					"class ResetPayload(BaseModel):",
+					"class ResetAction(BaseModel):",
+				)
+			},
+		)
+
 		It("Should import a type of the namespace from the types module", func() {
 			resp := MustGenerate(`
 				@py output "client/py/synnax/counter"
@@ -142,6 +192,32 @@ var _ = Describe("Python Actions Plugin", func() {
 				"from synnax.counter.types_gen import Payload",
 				"counter: Payload",
 			)
+		})
+
+		It("Should import the struct that a generic alias names", func() {
+			resp := MustGenerate(`
+				@py output "client/py/synnax/counter"
+
+				Box struct<T> {
+					value T
+				}
+
+				Boxed<T> = Box<T>
+
+				Counter struct {
+					key uuid
+
+					action Set {
+						boxed Boxed<int32>
+					}
+				}
+			`, "counter", loader, p)
+			ExpectContent(resp, "actions_gen.py").
+				ToContain(
+					"from synnax.counter.types_gen import Box\n",
+					"boxed: Box[int]",
+				).
+				ToNotContain("import Boxed")
 		})
 
 		It("Should import a type of another namespace through its module", func() {
@@ -343,6 +419,66 @@ var _ = Describe("Python Actions Plugin", func() {
 			ExpectContent(resp, "actions_gen.py").
 				ToContain("class SetValuePayload(BaseModel):").
 				ToNotContain("secret")
+		})
+
+		It("Should import the namespace types that a payload default names", func() {
+			resp := MustGenerate(`
+				@py output "client/py/synnax/counter"
+
+				Inner struct {
+					x    int32
+					mode Mode
+				}
+
+				Outer struct {
+					inner Inner
+					scale Scale
+				}
+
+				Mode enum {
+					a = 1
+					b = 2
+				}
+
+				Item struct {
+					level Level
+				}
+
+				Level enum {
+					low = 1
+				}
+
+				Scale union on type {
+					linear {
+						slope float64
+					}
+					log {}
+					exp {}
+				}
+
+				Counter struct {
+					key uuid
+
+					action Set {
+						outer Outer  = { inner = { x = 1, mode = b }, scale = exp }
+						scale Scale  = { type = "linear", slope = 2 }
+						log   Scale  = log
+						items Item[] = [{ level = low }]
+					}
+				}
+			`, "counter", loader, p)
+			ExpectContent(resp, "actions_gen.py").ToContain(
+				"from synnax.counter.types_gen import Inner\n",
+				"from synnax.counter.types_gen import Mode\n",
+				"from synnax.counter.types_gen import LinearScale\n",
+				"from synnax.counter.types_gen import LogScale\n",
+				"from synnax.counter.types_gen import ExpScale\n",
+				"from synnax.counter.types_gen import Level\n",
+				`Outer(inner=Inner(x=1, mode=Mode.b), scale=ExpScale(type="exp"))`,
+				`LinearScale(type="linear", slope=2)`,
+				`LogScale(type="log")`,
+				"[Item(level=Level.low)]",
+			)
 		})
 
 		It("Should fail when a generated name hides a type of the namespace", func() {

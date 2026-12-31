@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
     channel as channel_,
@@ -22,18 +22,19 @@ from synnax import (
     enumeration as enumeration_,
     group as group_,
     project as project_,
+    text as text_,
+    vis,
 )
 from synnax.resource import ID
 from synnax.schematic import symbol
 from x import (
     border,
-    color as color__,
-    control as control_,
     filter,
     notation as notation_,
     spatial,
     telem,
-    text as text_,
+    text as text__,
+    validate,
 )
 from x.filter import shorthand
 
@@ -48,6 +49,25 @@ FLEX_ALIGNMENT_STRETCH: Literal["stretch"] = "stretch"
 
 FlexAlignment = Literal["start", "center", "end", "stretch"]
 
+ENDS_PLAIN: Literal["plain"] = "plain"
+
+ENDS_WELDED: Literal["welded"] = "welded"
+
+ENDS_FLANGED: Literal["flanged"] = "flanged"
+
+ENDS_SOCKET_WELD: Literal["socket_weld"] = "socket_weld"
+
+ENDS_TRI_CLAMP: Literal["tri_clamp"] = "tri_clamp"
+
+ENDS_GROOVED: Literal["grooved"] = "grooved"
+
+ENDS_COMPRESSION: Literal["compression"] = "compression"
+
+
+Ends = Literal[
+    "plain", "welded", "flanged", "socket_weld", "tri_clamp", "grooved", "compression"
+]
+
 PAGE_TYPE_SCHEMATIC: Literal["schematic"] = "schematic"
 
 PAGE_TYPE_LINEPLOT: Literal["lineplot"] = "lineplot"
@@ -59,10 +79,34 @@ PAGE_TYPE_TABLE: Literal["table"] = "table"
 
 PageType = Literal["schematic", "lineplot", "log", "table"]
 
-ORDER_FIELD_NAME: Literal["name"] = "name"
+WALL_KIND_SEALED: Literal["sealed"] = "sealed"
+
+WALL_KIND_SHIELD: Literal["shield"] = "shield"
+
+WALL_KIND_ENCLOSURE: Literal["enclosure"] = "enclosure"
+
+WALL_KIND_SCOPE: Literal["scope"] = "scope"
 
 
-OrderField = Literal["name"]
+WallKind = Literal["sealed", "shield", "enclosure", "scope"]
+
+ITEM_KIND_LABEL: Literal["label"] = "label"
+
+ITEM_KIND_READOUT: Literal["readout"] = "readout"
+
+ITEM_KIND_CONTROL: Literal["control"] = "control"
+
+
+ItemKind = Literal["label", "readout", "control"]
+
+SIDE_ALIGN_START: Literal["start"] = "start"
+
+SIDE_ALIGN_CENTER: Literal["center"] = "center"
+
+SIDE_ALIGN_END: Literal["end"] = "end"
+
+
+SideAlign = Literal["start", "center", "end"]
 
 COMPONENT_SIZE_TINY: Literal["tiny"] = "tiny"
 
@@ -77,14 +121,41 @@ COMPONENT_SIZE_HUGE: Literal["huge"] = "huge"
 
 ComponentSize = Literal["tiny", "small", "medium", "large", "huge"]
 
-BUTTON_MODE_FIRE: Literal["fire"] = "fire"
-
-BUTTON_MODE_MOMENTARY: Literal["momentary"] = "momentary"
-
-BUTTON_MODE_PULSE: Literal["pulse"] = "pulse"
+ORDER_FIELD_NAME: Literal["name"] = "name"
 
 
-ButtonMode = Literal["fire", "momentary", "pulse"]
+OrderField = Literal["name"]
+
+VESSEL_SHAPE_VERTICAL: Literal["vertical"] = "vertical"
+
+VESSEL_SHAPE_HORIZONTAL: Literal["horizontal"] = "horizontal"
+
+VESSEL_SHAPE_SPHERE: Literal["sphere"] = "sphere"
+
+
+VesselShape = Literal["vertical", "horizontal", "sphere"]
+
+VESSEL_HEADS_FLAT: Literal["flat"] = "flat"
+
+VESSEL_HEADS_DISHED: Literal["dished"] = "dished"
+
+VESSEL_HEADS_ROUND: Literal["round"] = "round"
+
+VESSEL_HEADS_CONE: Literal["cone"] = "cone"
+
+
+VesselHeads = Literal["flat", "dished", "round", "cone"]
+
+VESSEL_SUPPORTS_LEGS: Literal["legs"] = "legs"
+
+VESSEL_SUPPORTS_SKIRT: Literal["skirt"] = "skirt"
+
+VESSEL_SUPPORTS_SADDLES: Literal["saddles"] = "saddles"
+
+VESSEL_SUPPORTS_LUGS: Literal["lugs"] = "lugs"
+
+
+VesselSupports = Literal["legs", "skirt", "saddles", "lugs"]
 
 Key: TypeAlias = UUID
 
@@ -118,41 +189,91 @@ class LabelConfig(BaseModel):
     """Is the text label configuration shared by schematic symbols.
 
     Attributes:
-        label: Is the text content of the label.
-        level: Is the typography level of the label text.
-        orientation: Is the placement of the label relative to the symbol.
         direction: Is the axis along which the label text flows.
         max_inline_size: Is the maximum inline size of the label in pixels before
             wrapping.
         align: Is the alignment of the label text within its box.
+        text: Is the text that the label draws in place of the node's name. Empty draws
+            the name.
+        text_style: Is the size and weight of the label text.
+        text_color: Is the color of the label text, a named color or a fixed color.
+            Absent uses the color of the text style, or else the text color of the
+            theme.
+        hidden: Hides the label.
     """
 
-    label: str = ""
-    level: text_.Level = "h5"
-    orientation: spatial.Location = "top"
     direction: spatial.Direction = "x"
     max_inline_size: int = Field(default=150, ge=1, le=65535)
     align: FlexAlignment = "center"
+    text: str = ""
+    text_style: text_.Ref = Field(
+        default_factory=lambda: text_.NamedRef(
+            type="named", key=UUID("53b88f4a-efdf-4134-8473-fe70bbf77182")
+        )
+    )
+    text_color: color_.Ref | None = None
+    hidden: bool = False
 
 
 class ControlStateConfig(BaseModel):
-    """Is the control authority and state display configuration for actuated symbols.
+    """Is the display configuration of the control state of a symbol.
 
     Attributes:
-        authority: Is the control authority requested when the symbol acquires its
-            command channel. Defaults to absolute authority when unset.
-        hidden: Hides the control state widget.
-        chip_hidden: Hides the authority chip.
-        indicator_hidden: Hides the state indicator.
-        orientation: Is the placement of the control state widget relative to the
-            symbol.
+        hidden: Hides the control state of the symbol.
     """
 
-    authority: control_.Authority | None = Field(default=None, ge=0, le=255)
     hidden: bool = False
-    chip_hidden: bool = False
-    indicator_hidden: bool = False
-    orientation: spatial.Location = "bottom"
+
+
+class ReadoutConfig(BaseModel):
+    """Is the configuration of the readout that shows a symbol's state, beside the
+    symbol. ReadoutNodeConfig is the readout that stands alone.
+
+    Attributes:
+        hidden: Hides the readout. Absent follows the symbol: the readout of a valve
+            state or a rate shows, and every other readout hides.
+    """
+
+    hidden: bool | None = None
+
+
+class ScaleIndicatorConfig(vis.NumericTelemConfig, vis.StalenessConfig):
+    """Is a live level indicator driven by a channel, extended by symbols that show a
+    level against a numeric range.
+
+    Attributes:
+        bounds: Is the numeric range the indicator maps onto its extent.
+        level_color: Is the color of the filled portion, the caret, and the value
+            readout border, a named color or a fixed color.
+        axis_color: Is the color of the axis and its ticks, a named color or a fixed
+            color.
+        text_color: Is the color of the tick labels, a named color or a fixed color.
+        units: Is the unit suffix displayed after each tick label.
+        level_hidden: Hides the filled portion.
+        caret_hidden: Hides the caret marking the current value.
+        scale_hidden: Hides the axis and its tick labels.
+        side: Is the edge the axis is drawn along.
+        caret_side: Is the edge the value readout sits on.
+        text_style: Is the size and weight of the tick labels.
+    """
+
+    bounds: spatial.Endpoints = Field(
+        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
+    )
+    level_color: color_.Ref | None = None
+    axis_color: color_.Ref | None = None
+    text_color: color_.Ref | None = None
+    units: str = ""
+    level_hidden: bool = False
+    caret_hidden: bool = False
+    scale_hidden: bool = False
+    side: spatial.OuterLocation = "right"
+    caret_side: spatial.OuterLocation = "right"
+    text_style: text_.Ref = Field(
+        default_factory=lambda: text_.NamedRef(
+            type="named", key=UUID("6e63e43e-025b-432c-97ff-b6c4ec14578a")
+        )
+    )
 
 
 class Page(BaseModel):
@@ -165,36 +286,6 @@ class Page(BaseModel):
 
     type: PageType
     key: str
-
-
-class StalenessConfig(BaseModel):
-    """Is the staleness detection shared by every symbol that reads a channel.
-
-    Attributes:
-        staleness_timeout: Is the span after which the value is considered stale.
-    """
-
-    staleness_timeout: telem.TimeSpan = Field(
-        default=telem.TimeSpan(5000000000), ge=1000000000, le=9007199254740991
-    )
-
-
-class NumericTelemConfig(BaseModel):
-    """Is the numeric read and formatting shared by symbols that display a channel's
-    value as a number.
-
-    Attributes:
-        channel: Is the channel whose value the symbol displays, or 0 when it displays
-            none.
-        rolling_average: Is the number of samples in the rolling average.
-        precision: Is the number of decimal places shown, from 0 to 17. Absent shows 2.
-        notation: Is the numeric notation used to format the value.
-    """
-
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    rolling_average: int = Field(default=1, ge=1, le=65535)
-    precision: int | None = Field(default=None, ge=0, le=17)
-    notation: notation_.Notation = "standard"
 
 
 class ScaledConfig(BaseModel):
@@ -211,7 +302,8 @@ class FormatConfig(BaseModel):
     """Is how a node shows a number.
 
     Attributes:
-        units: Is the unit suffix shown after the value. Absent shows none.
+        units: Is the unit suffix shown after the value. Absent shows none, or a percent
+            sign in the readout of a rate from 0 to 100.
         precision: Is the number of decimal places shown, from 0 to 17. Absent shows 2.
         notation: Is the notation of the value. Absent shows standard notation.
     """
@@ -245,6 +337,68 @@ class EdgeLabelPosition(BaseModel):
 
     along: float = Field(ge=0, le=1, allow_inf_nan=False)
     below: bool = False
+
+
+class Nozzle(BaseModel):
+    """Is a short pipe in the wall of a tank, where a pipe connects.
+
+    Attributes:
+        edge: Is the side of the tank that the nozzle leaves from.
+        at: Is where the nozzle sits along its edge, as a share of the tank's width on
+            the top or bottom, or of its height on the left or right, from the top left.
+        blind: Is true when a blind flange closes the nozzle, so it stays when no pipe
+            holds it.
+        ends: Is how a pipe joins the nozzle. Absent takes the tank's ends.
+    """
+
+    edge: spatial.OuterLocation
+    at: float = Field(ge=0, le=1, allow_inf_nan=False)
+    blind: bool = False
+    ends: Ends | None = None
+
+
+class Wall(BaseModel):
+    """Is the wall of a container: a group box that holds parts inside it.
+
+    Attributes:
+        kind: Is what the wall is, which sets the mark where a line crosses it.
+        outline: Is the symbol that draws the wall around the container.
+        dimensions: Is the size of the container in pixels.
+    """
+
+    kind: WallKind
+    outline: symbol.Ref
+    dimensions: spatial.Dimensions
+
+
+class PlacedItem(BaseModel):
+    """Places one item around a symbol.
+
+    Attributes:
+        item: Is the item that this entry places.
+        side: Is the side of the symbol that the item sits on, before the symbol flips
+            and turns.
+        nudge: Is how far the item sits from its place on the side in pixels, before the
+            symbol flips and turns.
+    """
+
+    item: ItemKind
+    side: spatial.Location
+    nudge: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
+
+
+class SideLayout(BaseModel):
+    """Lays out the items on one side of a symbol.
+
+    Attributes:
+        side: Is the side that this entry lays out, before the symbol flips and turns.
+        direction: Is y to stack the items, and x to set them side by side.
+        align: Is where the items line up along the side.
+    """
+
+    side: spatial.Location
+    direction: spatial.Direction
+    align: SideAlign = "center"
 
 
 class Order(BaseModel):
@@ -340,73 +494,55 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
-class LabeledConfig(BaseModel):
-    """Is the base configuration for any symbol that carries a label.
-
-    Attributes:
-        label: Is the symbol's label configuration.
-        orientation: Is the orientation of the symbol's primitive within the diagram.
-    """
-
-    label: LabelConfig = Field(default_factory=lambda: LabelConfig())
-    orientation: spatial.OuterLocation = "left"
-
-
-class ScaleIndicatorConfig(NumericTelemConfig, StalenessConfig):
-    """Is a live level indicator driven by a channel, extended by symbols that show a
-    level against a numeric range.
-
-    Attributes:
-        bounds: Is the numeric range the indicator maps onto its extent.
-        level_color: Is the color of the filled portion, the caret, and the value
-            readout border, a named color or a fixed color.
-        axis_color: Is the color of the axis and its ticks, a named color or a fixed
-            color.
-        text_color: Is the color of the tick labels, a named color or a fixed color.
-        units: Is the unit suffix displayed after each tick label.
-        level_hidden: Hides the filled portion.
-        caret_hidden: Hides the caret marking the current value.
-        scale_hidden: Hides the axis and its tick labels.
-        side: Is the edge the axis is drawn along.
-        caret_side: Is the edge the value readout sits on.
-        level: Is the typography level of the tick labels.
-    """
-
-    bounds: spatial.Endpoints = Field(
-        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
-    )
-    level_color: color_.Ref | None = None
-    axis_color: color_.Ref | None = None
-    text_color: color_.Ref | None = None
-    units: str = ""
-    level_hidden: bool = False
-    caret_hidden: bool = False
-    scale_hidden: bool = False
-    side: spatial.OuterLocation = "right"
-    caret_side: spatial.OuterLocation = "right"
-    level: text_.Level = "small"
-
-
 class EdgeLabel(BaseModel):
     """Is the text written along an edge.
 
     Attributes:
-        text: Is the text of the label. Empty shows no label.
-        level: Is the typography level, and so the size, of the label text.
+        text: Is the text that the label draws in place of the edge's name. Empty draws
+            the name.
+        hidden: Hides the label.
+        text_style: Is the size and weight of the label text.
+        text_color: Is the color of the label text, a named color or a fixed color.
+            Absent uses the color of the text style, or else the color of the line.
         positions: Are the copies of the label that a person placed. Empty places one
             copy automatically.
     """
 
     text: str = ""
-    level: text_.Level = "small"
+    hidden: bool = False
+    text_style: text_.Ref = Field(
+        default_factory=lambda: text_.NamedRef(
+            type="named", key=UUID("6e63e43e-025b-432c-97ff-b6c4ec14578a")
+        )
+    )
+    text_color: color_.Ref | None = None
     positions: list[EdgeLabelPosition] = Field(default_factory=list)
 
 
-class StateBinding(FormatConfig):
-    """Is how one node reads one state of its symbol.
+class Places(BaseModel):
+    """Is where the label, the readout, and the control state of a symbol sit.
 
     Attributes:
-        key: Is the key of the state of the symbol that the binding sets.
+        items: Are the items that a person moved, in the order they sit on their side.
+            An item with no entry sits at its default place.
+        sides: Are the sides that a person laid out. A side with no entry stacks its
+            items above and below the symbol, sets them side by side at its left and
+            right, and centers them.
+    """
+
+    items: Annotated[list[PlacedItem], AfterValidator(validate.unique("item"))] = Field(
+        default_factory=list
+    )
+    sides: Annotated[list[SideLayout], AfterValidator(validate.unique("side"))] = Field(
+        default_factory=list
+    )
+
+
+class StateBinding(FormatConfig):
+    """Is how a node or line reads one state.
+
+    Attributes:
+        key: Is the key of the state that the binding sets.
         source: Is where the state reads its value, or nowhere.
         enumeration: Replaces the enumeration of the state.
         match: Replaces the match of the state.
@@ -442,7 +578,21 @@ class RetrieveRequest(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=4294967295)
 
 
-class SegmentedEdgeConfig(BaseModel):
+class LabeledConfig(BaseModel):
+    """Is the base configuration for any symbol that carries a label.
+
+    Attributes:
+        label: Is the symbol's label configuration.
+        orientation: Is the orientation of the symbol's primitive within the diagram.
+        places: Is where the items around the symbol sit.
+    """
+
+    label: LabelConfig = Field(default_factory=lambda: LabelConfig())
+    orientation: spatial.OuterLocation = "left"
+    places: Places = Field(default_factory=lambda: Places())
+
+
+class SegmentedEdgeConfig(vis.StalenessConfig):
     """Is the configuration shared by every segmented edge variant.
 
     Attributes:
@@ -455,6 +605,7 @@ class SegmentedEdgeConfig(BaseModel):
             edge follows segments, or the router draws the whole edge when segments is
             empty too.
         label: Is the text written along the edge.
+        states: Binds the states of the line to channels.
     """
 
     stroke_color: color_.Ref | None = None
@@ -462,310 +613,97 @@ class SegmentedEdgeConfig(BaseModel):
     stroke_width: int = Field(default=2, ge=1, le=20)
     bends: list[spatial.XY] = Field(default_factory=list)
     label: EdgeLabel = Field(default_factory=lambda: EdgeLabel())
+    states: list[StateBinding] = Field(default_factory=list)
 
 
-class BoxNodeConfig(LabeledConfig):
-    """Is the configuration for box annotation symbols."""
+class ButtonSymbolConfig(LabeledConfig, vis.ButtonConfig):
+    """Is a button on a schematic.
 
-    variant: Literal["box"] = "box"
-    stroke_color: color_.Ref | None = None
-    fill_color: color_.Ref | None = None
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=125, height=200)
-    )
-    border_radius: int | None = Field(default=None, ge=0, le=65535)
-    stroke_width: int | None = Field(default=None, ge=0, le=20)
+    Attributes:
+        size: Is the rendered size preset of the button.
+        control: Is the control state display configuration.
+    """
 
-
-class ButtonNodeConfig(LabeledConfig):
-    """Is the configuration for button symbols."""
-
-    variant: Literal["button"] = "button"
     size: ComponentSize = "medium"
-    on_click_delay: telem.TimeSpan = Field(
-        default=telem.TimeSpan(0), ge=0, le=2147483647000000
-    )
-    command_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    mode: ButtonMode = "fire"
-    fill_color: color_.Ref | None = None
     control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
 
 
-class CircleNodeConfig(LabeledConfig):
-    """Is the configuration for circle annotation symbols."""
+class InputSymbolConfig(LabeledConfig, vis.SettableConfig):
+    """Is a field on a schematic that sends the text a person types.
 
-    variant: Literal["circle"] = "circle"
-    radius: int = Field(default=20, ge=1, le=65535)
-    stroke_color: color_.Ref | None = None
-    fill_color: color_.Ref | None = None
-    stroke_width: int | None = Field(default=None, ge=0, le=20)
+    Attributes:
+        disabled: Is true when the control takes no input.
+        size: Is the rendered size preset of the input.
+        dimensions: Is the rendered size of the input in pixels. Zero sizes it to its
+            content.
+        control: Is the control state display configuration.
+        inline_size: Is the width of the field in pixels, not counting the Set button.
+    """
+
+    disabled: bool = False
+    size: ComponentSize = "medium"
+    dimensions: spatial.Dimensions = Field(
+        default_factory=lambda: spatial.Dimensions(width=0, height=0)
+    )
+    control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
+    inline_size: int = Field(default=150, ge=1, le=65535)
 
 
-class GaugeNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
-    """Is the configuration for gauge symbols."""
+class SelectSymbolConfig(LabeledConfig, vis.SelectConfig):
+    """Is a list on a schematic to pick a value from.
 
-    variant: Literal["gauge"] = "gauge"
-    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
+    Attributes:
+        disabled: Is true when the control takes no input.
+        size: Is the rendered size preset of the select.
+        control: Is the control state display configuration.
+        inline_size: Is the width of the field in pixels, not counting the Set button.
+    """
+
+    disabled: bool = False
+    size: ComponentSize = "medium"
+    control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
+    inline_size: int = Field(default=100, ge=1, le=65535)
+
+
+class SetpointSymbolConfig(LabeledConfig, vis.SetpointConfig):
+    """Is a number on a schematic that a person sets.
+
+    Attributes:
+        disabled: Is true when the control takes no input.
+        size: Is the rendered size preset of the setpoint.
+        dimensions: Is the rendered size of the setpoint in pixels. Zero sizes it to its
+            content.
+        control: Is the control state display configuration.
+        inline_size: Is the width of the field in pixels, not counting the Set button.
+    """
+
+    disabled: bool = False
+    size: ComponentSize = "medium"
+    dimensions: spatial.Dimensions = Field(
+        default_factory=lambda: spatial.Dimensions(width=0, height=0)
+    )
+    control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
+    inline_size: int = Field(default=100, ge=1, le=65535)
+
+
+class GaugeSymbolConfig(LabeledConfig, vis.NumericTelemConfig, vis.StalenessConfig):
+    """Is a gauge on a schematic.
+
+    Attributes:
+        stroke_color: Is the color of the gauge arc, a named color or a fixed color.
+        bounds: Is the numeric range displayed by the gauge.
+        bar_width: Is the thickness of the gauge arc in pixels.
+        units: Is the unit suffix displayed after the value.
+        level: Is the typography level of the displayed value.
+    """
+
     stroke_color: color_.Ref | None = None
     bounds: spatial.Endpoints = Field(
         default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
     )
     bar_width: int = Field(default=10, ge=1, le=65535)
-    location: spatial.LocationXY = Field(
-        default_factory=lambda: spatial.LocationXY(x="left", y="center")
-    )
     units: str = ""
-    level: text_.Level = "h5"
-
-
-class InputNodeConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for free-form input symbols."""
-
-    variant: Literal["input"] = "input"
-    size: ComponentSize = "medium"
-    command_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=0, height=0)
-    )
-    fill_color: color_.Ref | None = None
-    disabled: bool = False
-    inline_size: int = Field(default=150, ge=1, le=65535)
-    on_click_delay: telem.TimeSpan = Field(
-        default=telem.TimeSpan(0), ge=0, le=2147483647000000
-    )
-    control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
-
-
-class LineNodeConfig(BaseModel):
-    """Is the configuration for straight line symbols."""
-
-    variant: Literal["line"] = "line"
-    stroke_color: color_.Ref | None = None
-    start: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
-    end: spatial.XY = Field(default_factory=lambda: spatial.XY(x=100, y=0))
-    stroke_width: int = Field(default=2, ge=1, le=20)
-
-
-class OffPageReferenceNodeConfig(LabeledConfig):
-    """Is the configuration for off-page reference symbols."""
-
-    variant: Literal["off_page_reference"] = "off_page_reference"
-    orientation: spatial.OuterLocation = "right"
-    fill_color: color_.Ref | None = None
-    page: Page = Field(default_factory=lambda: Page(type="schematic", key=""))
-    double_click_navigation_disabled: bool = False
-
-
-class PolygonNodeConfig(LabeledConfig):
-    """Is the configuration for polygon annotation symbols."""
-
-    variant: Literal["polygon"] = "polygon"
-    num_sides: int = Field(default=6, ge=3, le=255)
-    side_length: int = Field(default=20, ge=1, le=65535)
-    rotation: float = 0
-    border_radius: int = Field(default=0, ge=0, le=65535)
-    stroke_color: color_.Ref | None = None
-    fill_color: color_.Ref | None = None
-    stroke_width: int | None = Field(default=None, ge=0, le=20)
-
-
-class SelectNodeConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for select symbols."""
-
-    variant: Literal["select"] = "select"
-    size: ComponentSize = "medium"
-    command_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    fill_color: color_.Ref | None = None
-    enumeration: enumeration_.Key | None = None
-    inline_size: int = Field(default=100, ge=1, le=65535)
-    disabled: bool = False
-    on_click_delay: telem.TimeSpan = Field(
-        default=telem.TimeSpan(0), ge=0, le=2147483647000000
-    )
-    control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
-
-
-class ScaleNodeConfig(LabeledConfig, ScaleIndicatorConfig):
-    """Is the configuration for standalone scale symbols."""
-
-    variant: Literal["scale"] = "scale"
-    orientation: spatial.OuterLocation = "top"
-    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=34, height=160)
-    )
-
-
-class SetpointNodeConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for numeric setpoint symbols."""
-
-    variant: Literal["setpoint"] = "setpoint"
-    size: ComponentSize = "medium"
-    command_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=0, height=0)
-    )
-    fill_color: color_.Ref | None = None
-    units: str = ""
-    disabled: bool = False
-    inline_size: int = Field(default=100, ge=1, le=65535)
-    on_click_delay: telem.TimeSpan = Field(
-        default=telem.TimeSpan(0), ge=0, le=2147483647000000
-    )
-    control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
-
-
-class StateIndicatorNodeConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for multi-state indicator symbols."""
-
-    variant: Literal["state_indicator"] = "state_indicator"
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    stroke_color: color_.Ref | None = None
-    enumeration: enumeration_.Key | None = None
-    inline_size: int = Field(default=100, ge=1, le=65535)
-    size: ComponentSize = "medium"
-
-
-class StringDisplayNodeConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for live string display symbols."""
-
-    variant: Literal["string_display"] = "string_display"
-    stroke_color: color_.Ref | None = None
-    text_color: color_.Ref | None = None
-    tooltip: list[str] = Field(default_factory=list)
-    inline_size: int = Field(default=100, ge=1, le=65535)
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    level: text_.Level = "h4"
-
-
-class TextBoxNodeConfig(LabeledConfig):
-    """Is the configuration for text box annotation symbols."""
-
-    variant: Literal["text_box"] = "text_box"
-    text_color: color_.Ref | None = None
-    inline_size: int = Field(default=75, ge=1, le=65535)
-    align: FlexAlignment = "center"
-    auto_fit_disabled: bool = False
-    level: text_.Level = "p"
-    value: str = ""
-
-
-class ValueNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
-    """Is the configuration for live telemetry value symbols."""
-
-    variant: Literal["value"] = "value"
-    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
-    stroke_color: color_.Ref | None = None
-    text_color: color_.Ref | None = None
-    fill_color: color_.Ref | None = None
-    tooltip: list[str] = Field(default_factory=list)
-    redline: color__.Scale = Field(default_factory=lambda: color__.Scale())
-    units: str = ""
-    inline_size: int = Field(default=70, ge=1, le=65535)
-    level: text_.Level = "h4"
-    location: spatial.LocationXY = Field(
-        default_factory=lambda: spatial.LocationXY(x="left", y="center")
-    )
-
-
-class CylinderNodeConfig(LabeledConfig, ScaledConfig):
-    """Is the configuration for cylinder vessel symbols."""
-
-    variant: Literal["cylinder"] = "cylinder"
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=66, height=181)
-    )
-    border_radius: border.Radius | None = None
-    stroke_color: color_.Ref | None = None
-    fill_color: color_.Ref | None = None
-
-
-class TankNodeConfig(LabeledConfig):
-    """Is the configuration for tank vessel symbols."""
-
-    variant: Literal["tank"] = "tank"
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    rolling_average: int = Field(default=1, ge=1, le=65535)
-    precision: int | None = Field(default=None, ge=0, le=17)
-    notation: notation_.Notation = "standard"
-    staleness_timeout: telem.TimeSpan = Field(
-        default=telem.TimeSpan(5000000000), ge=1000000000, le=9007199254740991
-    )
-    bounds: spatial.Endpoints = Field(
-        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
-    )
-    level_color: color_.Ref | None = None
-    axis_color: color_.Ref | None = None
-    text_color: color_.Ref | None = None
-    units: str = ""
-    level_hidden: bool = False
-    caret_side: spatial.OuterLocation = "right"
-    level: text_.Level = "small"
-    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
-    stroke_color: color_.Ref | None = None
-    fill_color: color_.Ref | None = None
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=125, height=200)
-    )
-    border_radius: border.Radius | None = None
-    caret_visible: bool = False
-    scale_visible: bool = False
-    side: spatial.OuterLocation = "left"
-
-
-class GroupBoxNodeConfig(BaseModel):
-    """Is the configuration for a group box, the symbol that bounds a set of grouped
-    symbols. Groups nest: a member may itself be a group.
-    """
-
-    variant: Literal["group_box"] = "group_box"
-    name: str = ""
-
-
-class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
-    """Is the configuration for a node that draws a symbol."""
-
-    variant: Literal["symbol"] = "symbol"
-    spec: symbol.Ref
-    color: color_.Ref | None = None
-    disabled: bool = False
-    motion_disabled: bool = False
-    on_click_delay: telem.TimeSpan = Field(
-        default=telem.TimeSpan(0), ge=0, le=2147483647000000
-    )
-    states: list[StateBinding] = Field(default_factory=list)
-    commands: list[CommandBinding] = Field(default_factory=list)
-    control: ControlStateConfig | None = None
-    mirrored: bool = False
-
-
-# Is the configuration of one node. The variant selects the symbol rendered for
-# the node and the fields that accompany it.
-NodeConfig = Annotated[
-    BoxNodeConfig
-    | ButtonNodeConfig
-    | CircleNodeConfig
-    | GaugeNodeConfig
-    | InputNodeConfig
-    | LineNodeConfig
-    | OffPageReferenceNodeConfig
-    | PolygonNodeConfig
-    | SelectNodeConfig
-    | ScaleNodeConfig
-    | SetpointNodeConfig
-    | StateIndicatorNodeConfig
-    | StringDisplayNodeConfig
-    | TextBoxNodeConfig
-    | ValueNodeConfig
-    | CylinderNodeConfig
-    | TankNodeConfig
-    | GroupBoxNodeConfig
-    | SymbolNodeConfig,
-    Field(discriminator="variant"),
-]
+    level: text__.Level = "h5"
 
 
 class PipeEdgeConfig(SegmentedEdgeConfig):
@@ -826,6 +764,18 @@ class CapillaryEdgeConfig(SegmentedEdgeConfig):
     variant: Literal["capillary"] = "capillary"
 
 
+class VacuumEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for vacuum lines."""
+
+    variant: Literal["vacuum"] = "vacuum"
+
+
+class PowerEdgeConfig(SegmentedEdgeConfig):
+    """Is the configuration for power lines."""
+
+    variant: Literal["power"] = "power"
+
+
 # Is the configuration of one edge. The variant selects the visual style of the
 # connection.
 EdgeConfig = Annotated[
@@ -837,9 +787,303 @@ EdgeConfig = Annotated[
     | DataEdgeConfig
     | ConnectionEdgeConfig
     | HoseEdgeConfig
-    | CapillaryEdgeConfig,
+    | CapillaryEdgeConfig
+    | VacuumEdgeConfig
+    | PowerEdgeConfig,
     Field(discriminator="variant"),
 ]
+
+
+class BoxNodeConfig(LabeledConfig):
+    """Is the configuration for box annotation symbols."""
+
+    variant: Literal["box"] = "box"
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
+    dimensions: spatial.Dimensions = Field(
+        default_factory=lambda: spatial.Dimensions(width=125, height=200)
+    )
+    border_radius: int | None = Field(default=None, ge=0, le=65535)
+    stroke_width: int | None = Field(default=None, ge=0, le=20)
+
+
+class ButtonNodeConfig(ButtonSymbolConfig):
+    """Is the configuration for button symbols."""
+
+    variant: Literal["button"] = "button"
+
+
+class CircleNodeConfig(LabeledConfig):
+    """Is the configuration for circle annotation symbols."""
+
+    variant: Literal["circle"] = "circle"
+    radius: int = Field(default=20, ge=1, le=65535)
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
+    stroke_width: int | None = Field(default=None, ge=0, le=20)
+
+
+class GaugeNodeConfig(GaugeSymbolConfig):
+    """Is the configuration for gauge symbols."""
+
+    variant: Literal["gauge"] = "gauge"
+
+
+class InputNodeConfig(InputSymbolConfig):
+    """Is the configuration for free-form input symbols."""
+
+    variant: Literal["input"] = "input"
+
+
+class LineNodeConfig(BaseModel):
+    """Is the configuration for straight line symbols."""
+
+    variant: Literal["line"] = "line"
+    stroke_color: color_.Ref | None = None
+    start: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
+    end: spatial.XY = Field(default_factory=lambda: spatial.XY(x=100, y=0))
+    stroke_width: int = Field(default=2, ge=1, le=20)
+
+
+class OffPageReferenceNodeConfig(LabeledConfig):
+    """Is the configuration for off-page reference symbols."""
+
+    variant: Literal["off_page_reference"] = "off_page_reference"
+    orientation: spatial.OuterLocation = "right"
+    fill_color: color_.Ref | None = None
+    page: Page = Field(default_factory=lambda: Page(type="schematic", key=""))
+    double_click_navigation_disabled: bool = False
+
+
+class PolygonNodeConfig(LabeledConfig):
+    """Is the configuration for polygon annotation symbols."""
+
+    variant: Literal["polygon"] = "polygon"
+    num_sides: int = Field(default=6, ge=3, le=255)
+    side_length: int = Field(default=20, ge=1, le=65535)
+    rotation: float = 0
+    border_radius: int = Field(default=0, ge=0, le=65535)
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
+    stroke_width: int | None = Field(default=None, ge=0, le=20)
+
+
+class SelectNodeConfig(SelectSymbolConfig):
+    """Is the configuration for select symbols."""
+
+    variant: Literal["select"] = "select"
+
+
+class ScaleNodeConfig(LabeledConfig, ScaleIndicatorConfig):
+    """Is the configuration for standalone scale symbols."""
+
+    variant: Literal["scale"] = "scale"
+    orientation: spatial.OuterLocation = "top"
+    dimensions: spatial.Dimensions = Field(
+        default_factory=lambda: spatial.Dimensions(width=34, height=160)
+    )
+
+
+class SetpointNodeConfig(SetpointSymbolConfig):
+    """Is the configuration for numeric setpoint symbols."""
+
+    variant: Literal["setpoint"] = "setpoint"
+
+
+class TextBoxNodeConfig(LabeledConfig):
+    """Is the configuration for text box annotation symbols."""
+
+    variant: Literal["text_box"] = "text_box"
+    text_color: color_.Ref | None = None
+    inline_size: int = Field(default=75, ge=1, le=65535)
+    align: FlexAlignment = "center"
+    auto_fit_disabled: bool = False
+    value: str = ""
+    text_style: text_.Ref = Field(
+        default_factory=lambda: text_.NamedRef(
+            type="named", key=UUID("53b88f4a-efdf-4134-8473-fe70bbf77182")
+        )
+    )
+
+
+class ReadoutNodeConfig(LabeledConfig, vis.ReadoutConfig):
+    """Is the configuration for a symbol that shows a channel. ReadoutConfig is the
+    readout of a symbol node.
+    """
+
+    variant: Literal["readout"] = "readout"
+    fill_color: color_.Ref | None = None
+    stroke_color: color_.Ref | None = None
+    inline_size: int | None = Field(default=None, ge=1, le=65535)
+    text_style: text_.Ref = Field(
+        default_factory=lambda: text_.NamedRef(
+            type="named", key=UUID("6872c917-96da-4ec1-9353-f997de10c101")
+        )
+    )
+
+
+class CylinderNodeConfig(LabeledConfig, ScaledConfig):
+    """Is the configuration for cylinder vessel symbols."""
+
+    variant: Literal["cylinder"] = "cylinder"
+    dimensions: spatial.Dimensions = Field(
+        default_factory=lambda: spatial.Dimensions(width=66, height=181)
+    )
+    border_radius: border.Radius | None = None
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
+
+
+class TankNodeConfig(LabeledConfig):
+    """Is the configuration for tank vessel symbols."""
+
+    variant: Literal["tank"] = "tank"
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    rolling_average: int = Field(default=1, ge=1, le=65535)
+    precision: int | None = Field(default=None, ge=0, le=17)
+    notation: notation_.Notation = "standard"
+    staleness_timeout: telem.TimeSpan = Field(
+        default=telem.TimeSpan(30000000000), ge=1000000000, le=9007199254740991
+    )
+    bounds: spatial.Endpoints = Field(
+        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
+    )
+    level_color: color_.Ref | None = None
+    axis_color: color_.Ref | None = None
+    text_color: color_.Ref | None = None
+    units: str = ""
+    level_hidden: bool = False
+    caret_side: spatial.OuterLocation = "right"
+    text_style: text_.Ref = Field(
+        default_factory=lambda: text_.NamedRef(
+            type="named", key=UUID("6e63e43e-025b-432c-97ff-b6c4ec14578a")
+        )
+    )
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
+    dimensions: spatial.Dimensions = Field(
+        default_factory=lambda: spatial.Dimensions(width=125, height=200)
+    )
+    border_radius: border.Radius | None = None
+    shape: VesselShape | None = None
+    heads: VesselHeads | None = None
+    supports: VesselSupports | None = None
+    nozzles: dict[str, Nozzle] = Field(default_factory=dict)
+    caret_visible: bool = False
+    scale_visible: bool = False
+    side: spatial.OuterLocation = "left"
+    jacket_coverage: float | None = Field(
+        default=None, ge=10, le=100, allow_inf_nan=False
+    )
+    ends: Ends | None = None
+
+
+class GroupBoxNodeConfig(BaseModel):
+    """Is the configuration for a group box, the symbol that bounds a set of grouped
+    symbols. Groups nest: a member may itself be a group.
+    """
+
+    variant: Literal["group_box"] = "group_box"
+    assembly: bool | None = None
+    wall: Wall | None = None
+
+
+class SymbolNodeConfig(LabeledConfig, ScaledConfig, vis.StalenessConfig):
+    """Is the configuration for a node that draws a symbol."""
+
+    variant: Literal["symbol"] = "symbol"
+    shaft_length: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_diameter: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_spacing: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    probe_depth: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    impeller_height: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    stack_height: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    port_spacing: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    mounting_height: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    coil_depth: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    coil_span: float | None = Field(
+        default=None, ge=0.100000, le=10000, allow_inf_nan=False
+    )
+    turns: int | None = Field(default=None, ge=1, le=12)
+    tube_size: int | None = Field(default=None, ge=1, le=4)
+    spec: symbol.Ref
+    ends: Ends | None = None
+    color: color_.Ref | None = None
+    disabled: bool = False
+    motion_disabled: bool = False
+    on_click_delay: telem.TimeSpan = Field(
+        default=telem.TimeSpan(0), ge=0, le=2147483647000000
+    )
+    states: list[StateBinding] = Field(default_factory=list)
+    commands: list[CommandBinding] = Field(default_factory=list)
+    control: ControlStateConfig | None = None
+    readout: ReadoutConfig = Field(default_factory=lambda: ReadoutConfig())
+    mirrored: bool = False
+
+
+# Is the configuration of one node. The variant selects the symbol rendered for
+# the node and the fields that accompany it.
+NodeConfig = Annotated[
+    BoxNodeConfig
+    | ButtonNodeConfig
+    | CircleNodeConfig
+    | GaugeNodeConfig
+    | InputNodeConfig
+    | LineNodeConfig
+    | OffPageReferenceNodeConfig
+    | PolygonNodeConfig
+    | SelectNodeConfig
+    | ScaleNodeConfig
+    | SetpointNodeConfig
+    | TextBoxNodeConfig
+    | ReadoutNodeConfig
+    | CylinderNodeConfig
+    | TankNodeConfig
+    | GroupBoxNodeConfig
+    | SymbolNodeConfig,
+    Field(discriminator="variant"),
+]
+
+
+class Edge(BaseModel):
+    """Is a connection between two nodes in the schematic.
+
+    Attributes:
+        key: Is the key of the edge, unique among the nodes and edges of the schematic.
+        source: Is the source endpoint of the edge.
+        target: Is the target endpoint of the edge.
+        z_index: Is the stacking rank of the edge among the other edges. Where two edges
+            cross, the edge of higher rank passes over. Between edges of equal rank, the
+            wider edge passes over, then the flatter one.
+        name: Is the name of the edge. Its label draws the name unless the label has its
+            own text.
+        config: Is the style of the connection and the path it traces.
+    """
+
+    key: str
+    source: Handle
+    target: Handle
+    z_index: int = Field(default=0, ge=-32768, le=32767)
+    name: str = ""
+    config: EdgeConfig
 
 
 class Node(BaseModel):
@@ -856,6 +1100,8 @@ class Node(BaseModel):
             node is at the top level.
         locked: Is true when the node stays in place. A locked group box also holds its
             members in place.
+        name: Is the name of the node. Its label draws the name unless the label has its
+            own text.
     """
 
     key: str
@@ -864,26 +1110,7 @@ class Node(BaseModel):
     config: NodeConfig
     parent: str | None = None
     locked: bool = False
-
-
-class Edge(BaseModel):
-    """Is a connection between two nodes in the schematic.
-
-    Attributes:
-        key: Is the key of the edge, unique among the nodes and edges of the schematic.
-        source: Is the source endpoint of the edge.
-        target: Is the target endpoint of the edge.
-        z_index: Is the stacking rank of the edge among the other edges. Where two edges
-            cross, the edge of higher rank passes over. Between edges of equal rank, the
-            wider edge passes over, then the flatter one.
-        config: Is the style of the connection and the path it traces.
-    """
-
-    key: str
-    source: Handle
-    target: Handle
-    z_index: int = Field(default=0, ge=-32768, le=32767)
-    config: EdgeConfig
+    name: str = ""
 
 
 class Schematic(BaseModel):
@@ -898,6 +1125,8 @@ class Schematic(BaseModel):
         edges: Contains all connections between nodes.
         group: Is the group the schematic sits in, if any.
         project: Is the project that holds the schematic.
+        ends: Is how pipes join a symbol or tank that sets no ends of its own. Absent
+            draws plain ends.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -906,6 +1135,7 @@ class Schematic(BaseModel):
     edges: list[Edge] = Field(default_factory=list)
     group: group_.Key | None = None
     project: project_.Key | None = None
+    ends: Ends | None = None
 
     @_override
     def __hash__(self) -> int:

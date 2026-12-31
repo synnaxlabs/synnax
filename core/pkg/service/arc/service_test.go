@@ -29,7 +29,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -78,7 +78,8 @@ var _ = Describe("CompileProgram", func() {
 
 		result := MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
 		Expect(result.Key).To(Equal(a.Base().Key))
-		Expect(result.Program.IR).ToNot(BeNil())
+		add := MustBeOK(result.Program.Functions.Find("add"))
+		Expect(add.Inputs).To(HaveLen(2))
 	})
 
 	It("Should refuse a module, which never runs", func(ctx SpecContext) {
@@ -147,17 +148,35 @@ var _ = Describe("CompileProgram", func() {
 })
 
 var _ = Describe("OpenService", func() {
-	It("Should refuse a config with no group service", func(ctx SpecContext) {
-		Expect(arc.OpenService(ctx, arc.ServiceConfig{
-			DB:         db,
-			Table:      arcTable,
-			Channel:    channelSvc,
-			Task:       taskSvc,
-			MatchTasks: arcTaskSvc.MatchArcs,
-			Status:     statusSvc,
-			ImEx:       imex.NewService(),
-		})).Error().To(MatchError(ContainSubstring("group: must be non-nil")))
-	})
+	DescribeTable(
+		"Should refuse a config with no service",
+		func(ctx SpecContext, unset func(*arc.ServiceConfig), msg string) {
+			cfg := arc.ServiceConfig{
+				DB:          db,
+				Table:       arcTable,
+				Channel:     channelSvc,
+				Group:       groupSvc,
+				Task:        taskSvc,
+				MatchTasks:  arcTaskSvc.MatchArcs,
+				Status:      statusSvc,
+				Calculation: calculationSvc,
+				ImEx:        imex.NewService(),
+			}
+			unset(&cfg)
+			Expect(arc.OpenService(ctx, cfg)).Error().
+				To(MatchError(ContainSubstring(msg)))
+		},
+		Entry(
+			"group",
+			func(c *arc.ServiceConfig) { c.Group = nil },
+			"group: must be non-nil",
+		),
+		Entry(
+			"calculation",
+			func(c *arc.ServiceConfig) { c.Calculation = nil },
+			"calculation: must be non-nil",
+		),
+	)
 
 	DescribeTable(
 		"Should refuse a local channel limit out of bounds",
@@ -170,6 +189,7 @@ var _ = Describe("OpenService", func() {
 				Task:              taskSvc,
 				MatchTasks:        arcTaskSvc.MatchArcs,
 				Status:            statusSvc,
+				Calculation:       calculationSvc,
 				ImEx:              imex.NewService(),
 				LocalChannelLimit: limit,
 			})).Error().To(MatchError(ContainSubstring("local_channel_limit: " + msg)))
@@ -332,6 +352,7 @@ var _ = Describe("NewLSP", func() {
 			})
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			OpenArcDocument(server, ctx, docURI, source)
 			return server, client
 		}
@@ -347,6 +368,25 @@ var _ = Describe("NewLSP", func() {
 			Expect(client.Diagnostics()).To(HaveLen(1))
 			Expect(DiagnosticMessage(client.Diagnostics()[0])).
 				To(ContainSubstring("undefined symbol: lsp_hidden_ch"))
+		})
+
+		It("Should name a similar channel that the subject can read in a hint", func(
+			ctx SpecContext,
+		) {
+			Eventually(func(g Gomega) {
+				_, client := open(
+					ctx,
+					hide(hidden.ResourceID()),
+					"func test() {\n\ta := lsp_visible_c\n}",
+				)
+				g.Expect(client.Diagnostics()).To(ConsistOf(HaveField(
+					"RelatedInformation",
+					ContainElement(HaveField(
+						"Message",
+						ContainSubstring("did you mean: lsp_visible_ch"),
+					)),
+				)))
+			}).Should(Succeed())
 		})
 
 		It("Should leave a hidden channel out of completion", func(ctx SpecContext) {
@@ -408,11 +448,11 @@ var _ = Describe("NewLSP", func() {
 				Name:   "lsp_automation_path",
 				Source: textSource("func f() {}"),
 			})
-			lib := directory.Directory{Name: "lsp_lib"}
+			lib := folder.Folder{Name: "lsp_lib"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.NewWriter(tx)
-				root := rootDirectory(ctx, tx).Key
-				if err := w.CreateDirectory(ctx, &lib, root); err != nil {
+				root := rootFolder(ctx, tx).Key
+				if err := w.CreateFolder(ctx, &lib, root); err != nil {
 					return err
 				}
 				for _, a := range []*arc.Arc{&listed, &hiddenModule, &graph, &automation} {
@@ -434,7 +474,7 @@ var _ = Describe("NewLSP", func() {
 					); err != nil {
 						return err
 					}
-					return w.DeleteDirectory(ctx, lib.Key)
+					return w.DeleteFolder(ctx, lib.Key)
 				})).To(Succeed())
 			})
 			server, _ := open(ctx, hide(hiddenModule.ResourceID()), "import lsp_")
@@ -503,6 +543,17 @@ var _ = Describe("Channel names", func() {
 				To(Succeed())
 		})
 	})
+	create := func(ctx SpecContext, a *arc.Arc) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, a)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
+			})).To(Succeed())
+		})
+	}
 	compileRead := func(ctx SpecContext, arcName, name string) error {
 		GinkgoHelper()
 		a := newAutomation(arc.Base{
@@ -511,14 +562,7 @@ var _ = Describe("Channel names", func() {
 				Text: text.Text{Raw: "func f() {\n\tx := " + name + "\n}"},
 			}},
 		})
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
-			})).To(Succeed())
-		})
+		create(ctx, &a)
 		_, err := svc.CompileProgram(ctx, a.Base().Key)
 		return err
 	}
@@ -532,8 +576,85 @@ var _ = Describe("Channel names", func() {
 		})).
 			To(Succeed())
 		Expect(compileRead(ctx, "names_new", "new_root_ch_3")).To(Succeed())
-		Expect(compileRead(ctx, "names_old", "new_root_ch")).
-			To(MatchError(ContainSubstring("undefined symbol: new_root_ch\n")))
+		Expect(compileRead(ctx, "names_old", "new_root_ch")).To(MatchError(SatisfyAll(
+			ContainSubstring("undefined symbol: new_root_ch\n"),
+			ContainSubstring(`no channel has the name "new_root_ch". open it in the `+
+				`editor to see similar names`),
+			Not(ContainSubstring("new_root_ch_3")),
+		)))
+	})
+
+	It("Should name no channel in the stored hint of a member that an imported "+
+		"module does not hold", func(ctx SpecContext) {
+		m := newModule(arc.Base{
+			Name: "names_pumps",
+			Source: arc.Source{
+				Variant: arc.TextSource{Text: text.Text{Raw: "func f() {}"}},
+			},
+		})
+		create(ctx, &m)
+		a := newAutomation(arc.Base{
+			Name: "names_member",
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: "import names_pumps\n\nfunc g() {\n\tx := names_pumps.new_root_c\n}",
+			}}},
+		})
+		create(ctx, &a)
+		Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring("undefined symbol: new_root_c\n"),
+			Not(ContainSubstring("new_root_ch")),
+		)))
+	})
+
+	It("Should name no channel in the stored hint of a member that an imported "+
+		"module does not hold", func(ctx SpecContext) {
+		m := newModule(arc.Base{
+			Name: "names_pumps",
+			Source: arc.Source{
+				Variant: arc.TextSource{Text: text.Text{Raw: "func f() {}"}},
+			},
+		})
+		create(ctx, &m)
+		a := newAutomation(arc.Base{
+			Name: "names_member",
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: "import names_pumps\n\nfunc g() {\n\tx := names_pumps.new_root_c\n}",
+			}}},
+		})
+		create(ctx, &a)
+		Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring("undefined symbol: new_root_c\n"),
+			Not(ContainSubstring("new_root_ch")),
+		)))
+	})
+})
+
+var _ = Describe("Run", func() {
+	var s *arc.Service
+	BeforeEach(func(ctx SpecContext) {
+		s = MustSucceed(arc.OpenService(ctx, arc.ServiceConfig{
+			DB:               db,
+			Table:            arcTable,
+			Channel:          channelSvc,
+			Group:            groupSvc,
+			Task:             taskSvc,
+			MatchTasks:       arcTaskSvc.MatchArcs,
+			Status:           statusSvc,
+			Calculation:      calculationSvc,
+			ImEx:             imex.NewService(),
+			TaskSyncDebounce: 5 * telem.Millisecond,
+		}))
+		DeferCleanup(func() { Expect(s.Close()).To(Succeed()) })
+	})
+
+	It("Should return an error from a second Run", func(ctx SpecContext) {
+		StartRun(s.Run)
+		Expect(s.Run(ctx)).To(MatchError(ContainSubstring("twice")))
+	})
+
+	It("Should refuse to close while Run runs", func() {
+		StartRun(s.Run)
+		Expect(s.Close()).To(MatchError(ContainSubstring("while Run runs")))
 	})
 })
 
@@ -549,10 +670,12 @@ var _ = Describe("LocalChannelLimit", func() {
 			Task:              taskSvc,
 			MatchTasks:        arcTaskSvc.MatchArcs,
 			Status:            statusSvc,
+			Calculation:       calculationSvc,
 			ImEx:              imex.NewService(),
 			TaskSyncDebounce:  5 * telem.Millisecond,
 			LocalChannelLimit: 1,
 		}))
+		StartRun(limited.Run)
 		a := newAutomation(arc.Base{
 			Name: "local_channel_limit",
 			Source: arc.Source{Variant: arc.TextSource{
@@ -603,41 +726,17 @@ var _ = Describe("TaskKeys", func() {
 })
 
 var _ = Describe("Build", func() {
-	type compileFunc = func(
-		context.Context,
-		arc.AutomationArc,
-		*symbol.Symbol,
-		...arclang.Option,
-	) (arclang.Program, error)
 	// compileText compiles the text of a, as the Service does by default.
 	compileText := func(
 		ctx context.Context,
 		a arc.AutomationArc,
 		root *symbol.Symbol,
-		opts ...arclang.Option,
 	) (arclang.Program, error) {
 		src, ok := a.Source.Variant.(arc.TextSource)
 		if !ok {
 			return arclang.Program{}, errors.Newf("source is a %T", a.Source.Variant)
 		}
-		return arclang.CompileText(ctx, src.Text.Materialize(), root, opts...)
-	}
-	// openService opens a second Service over the suite's DB that compiles with
-	// compile.
-	openService := func(ctx SpecContext, compile compileFunc) *arc.Service {
-		GinkgoHelper()
-		return MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
-			DB:               db,
-			Table:            arcTable,
-			Channel:          channelSvc,
-			Group:            groupSvc,
-			Task:             taskSvc,
-			MatchTasks:       arcTaskSvc.MatchArcs,
-			Status:           statusSvc,
-			ImEx:             imex.NewService(),
-			TaskSyncDebounce: 5 * telem.Millisecond,
-			Compile:          compile,
-		}))
+		return arclang.CompileText(ctx, src.Text.Materialize(), root)
 	}
 	createAutomation := func(ctx SpecContext, s *arc.Service) arc.Arc {
 		GinkgoHelper()
@@ -679,18 +778,6 @@ var _ = Describe("Build", func() {
 		compiled := MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
 		return MustSucceed(arc.HashProgram(*compiled.Program))
 	}
-	configHash := func(ctx SpecContext, key task.Key) func() string {
-		return func() string {
-			var tsk task.Task
-			if err := taskSvc.NewRetrieve().
-				Where(task.MatchKeys(key)).
-				Entry(&tsk).
-				Exec(ctx, db); err != nil {
-				return ""
-			}
-			return tsk.ConfigHash
-		}
-	}
 	// counting compiles as compileText does and counts in compiles each compile that a
 	// deploy makes. A resync compiles on a context of its own, so it is not counted.
 	counting := func(compiles *atomic.Int32) compileFunc {
@@ -698,12 +785,11 @@ var _ = Describe("Build", func() {
 			ctx context.Context,
 			a arc.AutomationArc,
 			root *symbol.Symbol,
-			opts ...arclang.Option,
 		) (arclang.Program, error) {
 			if ctx.Value(deployMarker{}) != nil {
 				compiles.Add(1)
 			}
-			return compileText(ctx, a, root, opts...)
+			return compileText(ctx, a, root)
 		}
 	}
 	// programOf returns the program hash in the config of the task with key.
@@ -793,14 +879,13 @@ var _ = Describe("Build", func() {
 			ctx context.Context,
 			a arc.AutomationArc,
 			root *symbol.Symbol,
-			opts ...arclang.Option,
 		) (arclang.Program, error) {
 			if lockHeld(ctx) {
 				locked.Add(1)
 			}
 			// The count rises after the lock check, so locked is final once it does.
 			compiles.Add(1)
-			return compileText(ctx, a, root, opts...)
+			return compileText(ctx, a, root)
 		})
 		createTempChannel(ctx, "build_out")
 		a := createAutomation(ctx, s)
@@ -832,10 +917,9 @@ var _ = Describe("Build", func() {
 			ctx context.Context,
 			a arc.AutomationArc,
 			root *symbol.Symbol,
-			opts ...arclang.Option,
 		) (arclang.Program, error) {
 			defer GinkgoRecover()
-			prog, err := compileText(ctx, a, root, opts...)
+			prog, err := compileText(ctx, a, root)
 			if changes.Add(-1) >= 0 {
 				if late.Key() != 0 {
 					deleteChannel(ctx, late)
@@ -881,7 +965,6 @@ var _ = Describe("Build", func() {
 			ctx context.Context,
 			a arc.AutomationArc,
 			root *symbol.Symbol,
-			opts ...arclang.Option,
 		) (arclang.Program, error) {
 			if blocked.CompareAndSwap(true, false) {
 				entered <- struct{}{}
@@ -891,7 +974,7 @@ var _ = Describe("Build", func() {
 					return arclang.Program{}, ctx.Err()
 				}
 			}
-			return compileText(ctx, a, root, opts...)
+			return compileText(ctx, a, root)
 		})
 		a := createAutomation(ctx, s)
 		tsk := deploy(ctx, s, a, arc.Build{})
@@ -914,12 +997,18 @@ var _ = Describe("Build", func() {
 		Eventually(done).Should(Receive(BeNil()))
 		Eventually(done).Should(Receive(BeNil()))
 		unblock()
-		Eventually(configHash(ctx, tsk.Key)).ShouldNot(Equal(tsk.ConfigHash))
-		var stored task.Task
-		Expect(taskSvc.NewRetrieve().
-			Where(task.MatchKeys(tsk.Key)).
-			Entry(&stored).
-			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Config).To(HaveKeyWithValue("hash", programHash(ctx, a)))
+		Eventually(programOf(ctx, tsk.Key)).Should(Equal(programHash(ctx, a)))
+	})
+})
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the index", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		rec := gorp.IdempotencyRecord[arc.Key]{
+			Keys: []arc.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 	})
 })

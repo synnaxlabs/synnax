@@ -66,7 +66,9 @@ Twelve more variants pass the symbol test and keep their variants: `tank`, `cyli
 `select`, `button`, and `off_page_reference`. Each needs only a new variant or an
 optional field in §4.1, such as a stretch rule, a text look, a `hold` action, or a
 generated drawing, so none forces a migration of stored symbols. A readout moves into
-`symbol` only after a text render benchmark passes in WebKit.
+`symbol` only after a text render benchmark passes in WebKit. Since 2026-12-20, one
+variant, `readout`, replaces `value`, `string_display`, and `state_indicator`, and the
+upgrade converts them (RFC 0131 decision 14).
 
 ### 4.1 Stored shape
 
@@ -314,11 +316,14 @@ clickable built-in has one enumeration state, `active`, which is 0 at rest and 1
 driven, and its built-in enumeration names the two values. Its two `fixed` commands are
 `deactivate`, which writes 0, and `activate`, which writes 1, named to match, such as
 Close and Open. When `tank` moves into `symbol` (§4.0), it gets the number state `level`
-and the command `set`, which asks, and joins the Core list then. "Change symbol" between
-any two clickable built-ins keeps their channels. The Core's code lists each built-in
-symbol by name, with its state keys and types, and its command keys with the state that
-each targets, and a read-only route returns the list. Pluto keeps the drawings. A
-shipped key never changes, and a shipped built-in name never changes.
+and the command `set`, which asks, and joins the Core list then. _(Amended by
+[RFC 0131](0131-schematic-design-language.md) §4.4: `tank` keeps its own variant and
+gains optional vessel fields, because nozzle positions differ on every copy, so it does
+not move into `symbol`.)_ "Change symbol" between any two clickable built-ins keeps
+their channels. The Core's code lists each built-in symbol by name, with its state keys
+and types, and its command keys with the state that each targets, and a read-only route
+returns the list. Pluto keeps the drawings. A shipped key never changes, and a shipped
+built-in name never changes.
 
 ### 4.4 Edits and customization
 

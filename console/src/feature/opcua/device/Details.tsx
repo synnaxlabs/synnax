@@ -41,7 +41,7 @@ import {
 import {
   executeScanCommand,
   type ScanTarget,
-  targetParams,
+  targetArgs,
 } from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
 
@@ -238,16 +238,12 @@ export const Details = ({
       await reading.current;
       if (signal.aborted) return;
       const current = targetRef.current;
-      const read = targetParams(client, current).then(
-        async ({ args, ...grant }) =>
-          await executeScanCommand(client, current.rack, {
-            type: READ_NODE_COMMAND_TYPE,
-            args: { ...args, node_id: nodeId, field },
-            schema: nodeDetailsZ,
-            timeout: current.readNodeTimeout,
-            ...grant,
-          }),
-      );
+      const read = executeScanCommand(client, current.rack, {
+        type: READ_NODE_COMMAND_TYPE,
+        args: { ...targetArgs(current), node_id: nodeId, field },
+        schema: nodeDetailsZ,
+        timeout: current.readNodeTimeout,
+      });
       reading.current = read.catch(() => undefined);
       let next: State;
       try {
@@ -313,7 +309,12 @@ export const Details = ({
     if (!draggable || details == null) return;
     startDrag({
       event,
-      items: [createHaulItem({ ...details.node, key: nodeIdentity(details.node) })],
+      items: [
+        createHaulItem(
+          { ...details.node, key: nodeIdentity(details.node) },
+          target.key,
+        ),
+      ],
       preview: <HaulPreview node={details.node} />,
     });
   };
@@ -326,11 +327,7 @@ export const Details = ({
           draggable={draggable}
           onDragStart={handleDragStart}
         >
-          <Caret.Animated
-            enabled={!collapsed}
-            enabledLoc="bottom"
-            disabledLoc="right"
-          />
+          <Caret.Disclosure open={!collapsed} />
           {name ?? (fresh ? details?.node.name : undefined) ?? nodeId}
         </Header.ButtonTitle>
         {!collapsed && (

@@ -17,7 +17,6 @@ import (
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Key is a unique identifier for the device
@@ -60,16 +59,4 @@ type Device struct {
 	// Parent is the key of the device that holds this device, such as the NI chassis of
 	// a module. Empty for a device that sits directly on its rack.
 	Parent *Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (d Device) Validate() error {
-	v := validate.New("Device")
-	v.NonZero("rack", d.Rack)
-	v.NotEmptyString("location", d.Location)
-	v.NotEmptyString("make", d.Make)
-	v.NotEmptyString("model", d.Model)
-	v.NotEmptyString("name", d.Name)
-	return v.Error()
 }

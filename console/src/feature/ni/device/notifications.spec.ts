@@ -22,8 +22,12 @@ const client = createTestClient();
 // change stream.
 const driver = createTestClient();
 
-const renderListener = async (listening: Synnax = client) =>
-  await renderDeviceListener(NI.Device.useListenForChanges, listening);
+const renderListener = async (listening: Synnax = createTestClient()) =>
+  await renderDeviceListener(
+    NI.Device.useListenForChanges,
+    NI.Device.ADAPTER.useFound,
+    listening,
+  );
 
 describe("NI.Device.useListenForChanges", async () => {
   const rack = await driver.racks.create({ name: uniqueName("ni_rack") });
@@ -90,7 +94,7 @@ describe("NI.Device.useListenForChanges", async () => {
   });
 
   it("should not notify for a device that this client writes", async () => {
-    const { statuses } = await renderListener();
+    const { statuses } = await renderListener(client);
     const model = uniqueName("model");
     await create(model, undefined, client);
     const other = uniqueName("model");
@@ -134,6 +138,30 @@ describe("NI.Device.useListenForChanges", async () => {
       expect(
         await NI.Device.NOTIFICATION_RULE.inUse?.({ client, key: uuid.create() }),
       ).toBe(false);
+    });
+  });
+
+  describe("SCANNER.hasConfiguredDevice", () => {
+    const createOnRack = async (identifier?: string): Promise<number> => {
+      const r = await driver.racks.create({ name: uniqueName("ni_rack") });
+      await driver.ni.devices.create({
+        rack: r.key,
+        name: uniqueName("ni_dev"),
+        resourceName: id.create(),
+        model: uniqueName("model"),
+        identifier,
+      });
+      return r.key;
+    };
+
+    it("should find a rack with a device that has an identifier", async () => {
+      const r = await createOnRack("dev1");
+      expect(await NI.Device.SCANNER.hasConfiguredDevice(client, r)).toBe(true);
+    });
+
+    it("should not find a rack whose devices have no identifier", async () => {
+      const r = await createOnRack();
+      expect(await NI.Device.SCANNER.hasConfiguredDevice(client, r)).toBe(false);
     });
   });
 });

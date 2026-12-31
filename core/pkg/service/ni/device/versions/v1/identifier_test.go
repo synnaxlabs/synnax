@@ -25,7 +25,7 @@ var _ = Describe("IdentifierMigration", func() {
 		func(ctx SpecContext, stored, want string) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.Device]{DB: db}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.Device]{DB: db}))
 			d := v1.Device{
 				Key:        uuid.New(),
 				Rack:       1,
@@ -33,7 +33,7 @@ var _ = Describe("IdentifierMigration", func() {
 				Model:      "PXI-6255",
 				Identifier: stored,
 			}
-			Expect(gorp.NewCreate[v1.Key, v1.Device]().Entry(&d).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v1.Key, *v1.Device]().Entry(&d).Exec(ctx, db)).
 				To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
@@ -41,9 +41,8 @@ var _ = Describe("IdentifierMigration", func() {
 				Migrations: []gorp.Migration{v1.IdentifierMigration},
 			})).To(Succeed())
 			var got v1.Device
-			Expect(gorp.NewRetrieve[v1.Key, v1.Device]().
-				Where(gorp.MatchKeys[v1.Key, v1.Device](d.Key)).
-				Entry(&got).
+			Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Device]().
+				Where(gorp.MatchKeys[v1.Key, *v1.Device](d.Key)), &got).
 				Exec(ctx, db)).To(Succeed())
 			Expect(got.Identifier).To(Equal(want))
 			Expect(got.Name).To(Equal("PXI-6255"))

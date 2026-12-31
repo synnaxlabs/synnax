@@ -31,6 +31,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -45,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("file.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -53,7 +56,7 @@ func (c ServiceConfig) Validate() error {
 // Service owns the stored configuration records of the file browser task type.
 type Service struct {
 	// Browser stores file browser task configuration records.
-	Browser *config.Service[BrowserConfig]
+	Browser *config.Service[BrowserConfig, *BrowserConfig]
 	closer  xio.MultiCloser
 }
 
@@ -69,10 +72,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Browser, err = config.OpenService(
-		ctx, config.ServiceConfig[BrowserConfig]{
+		ctx, config.ServiceConfig[BrowserConfig, *BrowserConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            browserTaskType,
+			Type:            BrowserTaskType,
 			Ladder:          versions.BrowserConfigLadder,
 			SetEntryKey:     (*BrowserConfig).SetKey,
 			PatchEntry:      (*BrowserConfig).Patch,

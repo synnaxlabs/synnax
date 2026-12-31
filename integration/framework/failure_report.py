@@ -31,8 +31,8 @@ from pydantic import BaseModel, Field, JsonValue, ValidationError
 
 from framework.models import STATUS, Test
 
-# Maximum entries to render per section. Beyond this an agent gets diminishing
-# returns and the markdown becomes noisy.
+# Maximum entries to render per section. Beyond this an agent gets diminishing returns
+# and the markdown becomes noisy.
 _MAX_ACTIONS = 12
 _MAX_CONSOLE_ERRORS = 10
 _MAX_NETWORK_FAILURES = 10
@@ -287,12 +287,16 @@ def _render_test(idx: int, test: Test, run_dir: Path) -> list[str]:
         out.append("</details>")
         out.append("")
 
-    summary = _parse_trace(bundle / "trace.zip") if bundle else None
-    if summary is not None:
+    # A test that opens several Consoles records a trace for each.
+    traces = sorted(bundle.glob("trace*.zip")) if bundle else []
+    summaries = [(p.name, s) for p in traces if (s := _parse_trace(p)) is not None]
+    for name, summary in summaries:
+        if len(summaries) > 1:
+            out.extend([f"**`{name}`**", ""])
         out.extend(_render_actions(summary))
         out.extend(_render_console(summary))
         out.extend(_render_network(summary))
-    else:
+    if not summaries:
         out.append("_No trace.zip recorded for this test._")
         out.append("")
 
@@ -438,10 +442,7 @@ def _code_snippet_from_traceback(tb_text: str) -> str | None:
     file_path = Path(target["file"])
     if not file_path.exists():
         return None
-    try:
-        lineno = int(target["line"])
-    except ValueError:
-        return None
+    lineno = int(target["line"])
     try:
         source = file_path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
@@ -465,17 +466,12 @@ def _truncate(text: str, limit: int) -> str:
 
 
 def safe_render(run_dir: Path, *, tests: list[Test]) -> Path | None:
-    """Render the report, swallowing any unexpected error.
-
-    Failure-report generation must never break the run's exit path. On any
-    unexpected exception the conductor logs the failure but the bundle is still
-    valid.
-    """
+    """Render the report. On an unexpected error, write the traceback to
+    ``all-failures.error.txt`` and return None, so the run still exits."""
     try:
         return _render_failure_report(run_dir, tests)
     except Exception:
-        # Surface the traceback into the bundle so the next debugging session
-        # can find it, rather than silently losing it.
+        # Write the traceback into the bundle so the next debugging session finds it.
         try:
             (run_dir / "all-failures.error.txt").write_text(
                 _tb.format_exc(), encoding="utf-8"

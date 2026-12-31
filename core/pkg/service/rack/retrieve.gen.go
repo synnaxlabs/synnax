@@ -31,10 +31,10 @@ const tableName = "rack"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, Rack, string]
-	group  *gorp.KeyReference[Key, Rack, group.Key]
-	role   *gorp.KeyReference[Key, Rack, role.Key]
-	search *gorp.SearchIndex[Key, Rack]
+	name   *gorp.SortedIndex[Key, *Rack, string]
+	group  *gorp.KeyReference[Key, *Rack, group.Key]
+	role   *gorp.KeyReference[Key, *Rack, role.Key]
+	search *gorp.SearchIndex[Key, *Rack]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -42,11 +42,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Rack, string](
+		name: gorp.NewSortedIndex[Key, *Rack, string](
 			"name",
 			func(e *Rack) string { return compare.TextKey(string(e.Name)) },
 		),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Rack, group.Key]{
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Rack, group.Key]{
 			Name:     "group",
 			Table:    "group",
 			OnDelete: gorp.Detach,
@@ -72,7 +72,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		role: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Rack, role.Key]{
+		role: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Rack, role.Key]{
 			Name:     "role",
 			Table:    "role",
 			OnDelete: gorp.Restrict,
@@ -92,7 +92,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Rack](
+		search: gorp.NewSearchIndex[Key, *Rack](
 			"search",
 			func(e *Rack) []string {
 				return []string{e.Name}
@@ -103,8 +103,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Rack] {
-	return []gorp.Index[Key, Rack]{
+func (i indexes) all() []gorp.Index[Key, *Rack] {
+	return []gorp.Index[Key, *Rack]{
 		i.name,
 		i.search,
 	}
@@ -112,8 +112,8 @@ func (i indexes) all() []gorp.Index[Key, Rack] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Rack] {
-	return []gorp.Reference[Key, Rack]{
+func (i indexes) references() []gorp.Reference[Key, *Rack] {
+	return []gorp.Reference[Key, *Rack]{
 		i.group,
 		i.role,
 	}
@@ -122,13 +122,13 @@ func (i indexes) references() []gorp.Reference[Key, Rack] {
 // MatchSearch matches the racks whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Rack] {
+	return func(r Retrieve) gorp.Filter[Key, *Rack] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Rack]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Rack]
 
 // OrderBy walks the racks in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -138,7 +138,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Rack] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Rack] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -150,7 +150,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Rack] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Rack] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -167,27 +167,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Rack]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Rack]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Rack) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Rack](f)
+	return gorp.MatchBound[Retrieve, Key, *Rack](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Rack](fs...)
+	return gorp.AndBound[Retrieve, Key, *Rack](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Rack](fs...)
+	return gorp.OrBound[Retrieve, Key, *Rack](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Rack](f)
+	return gorp.NotBound[Retrieve, Key, *Rack](f)
 }
 
 // Search filters the racks to those whose text matches
@@ -205,8 +205,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Rack] {
-		return gorp.MatchKeys[Key, Rack](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Rack] {
+		return gorp.MatchKeys[Key, *Rack](keys...)
 	}
 }
 
@@ -214,7 +214,7 @@ func MatchKeys(keys ...Key) Filter {
 // racks whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Rack] {
+	return func(r Retrieve) gorp.Filter[Key, *Rack] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -232,7 +232,7 @@ func MatchNames(vals ...string) Filter {
 // MatchEmbedded returns a filter for racks by their
 // Embedded field.
 func MatchEmbedded(v bool) Filter {
-	return func(Retrieve) gorp.Filter[Key, Rack] {
+	return func(Retrieve) gorp.Filter[Key, *Rack] {
 		return gorp.Match(func(_ gorp.Context, e *Rack) (bool, error) {
 			return e.Embedded == v, nil
 		})
@@ -241,8 +241,8 @@ func MatchEmbedded(v bool) Filter {
 
 // MatchIntegration returns a filter for racks whose
 // Integrations contains the provided value.
-func MatchIntegration(v string) Filter {
-	return func(Retrieve) gorp.Filter[Key, Rack] {
+func MatchIntegration(v Integration) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Rack] {
 		return gorp.Match(func(_ gorp.Context, e *Rack) (bool, error) {
 			return slices.Contains(e.Integrations, v), nil
 		})
@@ -253,7 +253,7 @@ func MatchIntegration(v string) Filter {
 // whose Group matches any of the provided
 // values.
 func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Rack] {
+	return func(r Retrieve) gorp.Filter[Key, *Rack] {
 		return r.indexes.group.Filter(vals...)
 	}
 }
@@ -261,7 +261,7 @@ func MatchGroups(vals ...group.Key) Filter {
 // MatchHasGroup returns a filter for racks whose
 // Group holds a target when has is true, and holds none when has is false.
 func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Rack] {
+	return func(r Retrieve) gorp.Filter[Key, *Rack] {
 		return r.indexes.group.FilterHolding(has)
 	}
 }
@@ -269,13 +269,13 @@ func MatchHasGroup(has bool) Filter {
 // setGroup returns an update that sets the Group of the
 // racks with keys to v.
 func setGroup(
-	table *gorp.Table[Key, Rack],
+	table *gorp.Table[Key, *Rack],
 	v *group.Key,
 	keys ...Key,
-) gorp.Update[Key, Rack] {
+) gorp.Update[Key, *Rack] {
 	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Rack](keys...)).
-		Change(func(_ gorp.Context, e Rack) Rack {
+		Where(gorp.MatchKeys[Key, *Rack](keys...)).
+		Change(func(_ gorp.Context, e *Rack) *Rack {
 			e.Group = v
 			return e
 		})
@@ -285,7 +285,7 @@ func setGroup(
 // whose Role matches any of the provided
 // values.
 func MatchRoles(vals ...role.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Rack] {
+	return func(r Retrieve) gorp.Filter[Key, *Rack] {
 		return r.indexes.role.Filter(vals...)
 	}
 }
@@ -303,14 +303,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple racks match, the first one is
 // used.
 func (r Retrieve) Entry(e *Rack) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of racks as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Rack) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

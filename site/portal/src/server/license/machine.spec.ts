@@ -9,10 +9,10 @@
 
 import { uuid } from "@synnaxlabs/x";
 import { eq } from "drizzle-orm";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { MAX_NAME_LENGTH } from "@/server/license/limits";
 import { readName, rename } from "@/server/license/machine";
 import { HASH_A, NOW } from "@/server/license/testutil";
@@ -34,11 +34,7 @@ describe("machine.readName", () => {
 });
 
 describe("machine.rename", () => {
-  let store: Memory;
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-  beforeEach(async () => await store.clear());
+  const store = useMemory();
 
   const createMachine = async (name: string | null) => {
     const org = await createOrganization(store, { kind: "team", clerkOrgID: "org_a" });

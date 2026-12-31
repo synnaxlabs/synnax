@@ -69,9 +69,9 @@ var _ = Describe("StagedMigration", func() {
 	stage := func(ctx SpecContext, task, value string) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
-		Expect(gorp.WrapWriter[uuid.UUID, stagedConfig](sdb).Set(
+		Expect(gorp.WrapWriter[uuid.UUID, *stagedConfig](sdb).Set(
 			ctx,
-			stagedConfig{Key: key},
+			&stagedConfig{Key: key},
 		)).To(Succeed())
 		stageValue(ctx, key, value)
 		names[key] = task
@@ -110,9 +110,8 @@ var _ = Describe("StagedMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) stagedConfig {
 		GinkgoHelper()
 		var cfg stagedConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, stagedConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, stagedConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *stagedConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *stagedConfig](key)), &cfg).
 			Exec(ctx, sdb)).To(Succeed())
 		return cfg
 	}
@@ -195,5 +194,33 @@ var _ = Describe("StagedMigration", func() {
 		Expect(run(ctx)).To(MatchError("config " + key.String() + ": bad value"))
 		Expect(isStaged(key)).To(BeTrue())
 		Expect(read(ctx, key)).To(Equal(stagedConfig{Key: key}))
+	})
+})
+
+var _ = Describe("EachStaged", func() {
+	const prefix = "sy_config_test_each/"
+
+	It("Should visit each config that has a staged value, and change neither", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		StartRun(db.Run)
+		staged, plain, gone := uuid.New(), uuid.New(), uuid.New()
+		Expect(gorp.WrapWriter[uuid.UUID, *stagedConfig](db).Set(
+			ctx, &stagedConfig{Key: staged}, &stagedConfig{Key: plain},
+		)).To(Succeed())
+		for _, key := range []uuid.UUID{staged, gone} {
+			Expect(db.Set(ctx, []byte(prefix+key.String()), []byte(`"pump"`))).
+				To(Succeed())
+		}
+		for range 2 {
+			seen := make(map[uuid.UUID]string)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return config.EachStaged(ctx, tx, prefix,
+					func(cfg *stagedConfig, value string) { seen[cfg.Key] = value },
+				)
+			})).To(Succeed())
+			Expect(seen).To(Equal(map[uuid.UUID]string{staged: "pump"}))
+		}
 	})
 })

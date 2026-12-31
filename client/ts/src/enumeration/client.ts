@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, zod } from "@synnaxlabs/x";
-import z from "zod";
+import { array, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import type { batch } from "@/batch";
@@ -19,6 +19,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/enumeration/actions.gen";
 import {
   type Enumeration,
@@ -40,7 +41,9 @@ import {
   serverComputed,
   shortcutZ,
 } from "@/enumeration/where.gen";
+import { project } from "@/project";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_enumeration_action_set";
 export const DELETE_CHANNEL_NAME = "sy_enumeration_delete";
@@ -48,6 +51,7 @@ export const DELETE_CHANNEL_NAME = "sy_enumeration_delete";
 const createReqZ = z.object({
   enumerations: enumerationZ.array(),
   dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ enumerations: enumerationZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -55,10 +59,7 @@ const replaceReqZ = z.object({ from: keyZ, to: keyZ });
 const retrieveBuiltinsResZ = z.object({ enumerations: enumerationZ.array() });
 const emptyZ = z.object({});
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 /** Names one enumeration. */
 export type RetrieveSingleParams = {
@@ -118,13 +119,10 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Enumeration, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(unary, "/enumeration/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       createOf,
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
@@ -136,11 +134,13 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
-        // A matching enumeration whose uses the client does not hold fetches the query
-        // again.
         matches: (enumeration, req) =>
-          uses.match(enumeration, req, matches(enumeration, req.where)),
-        serverComputed: (req) => serverComputed(req.where),
+          uses.match(
+            enumeration,
+            req,
+            matches(project.MEMBER_LINES, enumeration, req.where),
+          ),
+        serverComputed: (req) => serverComputed(project.MEMBER_LINES, req.where),
         triggers: [uses.trigger],
       },
       compose: (record, q) => uses.compose(record, q),
@@ -154,39 +154,41 @@ export class Client extends query.Retriever<
 
   async create(
     enumeration: New,
-    opts?: query.WriteOptions<Enumeration[]>,
+    opts?: query.CreateOptions<Enumeration[]>,
   ): Promise<Enumeration>;
   async create(
     enumerations: New[],
-    opts?: query.WriteOptions<Enumeration[]>,
+    opts?: query.CreateOptions<Enumeration[]>,
   ): Promise<Enumeration[]>;
   async create(
     enumerations: New | New[],
-    opts: query.WriteOptions<Enumeration[]> = {},
+    opts: query.CreateOptions<Enumeration[]> = {},
   ): Promise<Enumeration | Enumeration[]> {
     const isMany = Array.isArray(enumerations);
     const optimistic = array
       .toArray(enumerations)
       .map((e) => zod.parse(enumerationZ, e, { label: "enumeration" }));
     const keys = optimistic.map(({ key }) => key);
-    const res = await query.optimistic({
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.unary.send(
+            "/enumeration/create",
+            {
+              enumerations: optimistic,
+              dispatchKey,
+              renameIfTaken: opts.renameIfTaken,
+            },
+            createReqZ,
+            createResZ,
+          )
+        ).enumerations,
       // The uses land first, so a query that asks for them lists each new record.
-      rollbacks: [this.uses.created(keys), this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          keys,
-          async (dispatchKey) =>
-            await this.unary.send(
-              "/enumeration/create",
-              { enumerations: optimistic, dispatchKey },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.enumerations);
-    return isMany ? res.enumerations : res.enumerations[0];
+      [this.uses.created(keys)],
+    );
+    return isMany ? created : created[0];
   }
 
   /**
@@ -194,7 +196,10 @@ export class Client extends query.Retriever<
    * `client.batch.send`. Its cache write holds the enumerations.
    * @throws {ValidationError} if an enumeration has a bad shape.
    */
-  createRequest(enumerations: New | New[]): batch.Request<z.infer<typeof createReqZ>> {
+  createRequest(
+    enumerations: New | New[],
+    { renameIfTaken }: query.NameOptions = {},
+  ): batch.Request<z.infer<typeof createReqZ>> {
     const parsed = array
       .toArray(enumerations)
       .map((e) => zod.parse(enumerationZ, e, { label: "enumeration" }));
@@ -202,7 +207,7 @@ export class Client extends query.Retriever<
     const req = this.dispatcher.createRequest(
       "/enumeration/create",
       keys,
-      (dispatchKey) => ({ enumerations: parsed, dispatchKey }),
+      (dispatchKey) => ({ enumerations: parsed, dispatchKey, renameIfTaken }),
     );
     return {
       ...req,
@@ -224,6 +229,10 @@ export class Client extends query.Retriever<
         );
       },
     };
+  }
+
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
   /**

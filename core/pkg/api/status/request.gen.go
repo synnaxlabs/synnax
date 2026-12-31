@@ -57,7 +57,7 @@ func ApplyRetrieve(r RetrieveRequest, q servicestatus.Retrieve[any]) (servicesta
 		q = q.Where(servicestatus.MatchSearch(r.SearchTerm))
 	}
 	if r.Order != nil {
-		o, err := r.order()
+		o, err := retrieveOrder(r)
 		if err != nil {
 			return servicestatus.Retrieve[any]{}, err
 		}
@@ -75,9 +75,9 @@ func ApplyRetrieve(r RetrieveRequest, q servicestatus.Retrieve[any]) (servicesta
 	return q, nil
 }
 
-// order returns the walk that the request's order selects, starting past the request's
-// cursor when it has one.
-func (r RetrieveRequest) order() (servicestatus.Order[any], error) {
+// retrieveOrder returns the walk that the order of r selects, starting past the cursor
+// of r when it has one.
+func retrieveOrder(r RetrieveRequest) (servicestatus.Order[any], error) {
 	dir := gorp.DirectionAsc
 	if r.Order.Descending {
 		dir = gorp.DirectionDesc
@@ -100,6 +100,58 @@ func (r RetrieveRequest) order() (servicestatus.Order[any], error) {
 		return servicestatus.OrderByNameAfter(
 			dir,
 			*r.After.Name,
+			r.After.Key,
+		), nil
+	case OrderFieldVariant:
+		if r.After == nil {
+			return servicestatus.OrderByVariant(dir), nil
+		}
+		if err := r.After.Validate(); err != nil {
+			return nil, validate.PathedError(err, "after")
+		}
+		if r.After.Variant == nil {
+			return nil, validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"is required to resume an order by variant",
+				),
+				"after",
+				"variant",
+			)
+		}
+		if r.After.Name == nil {
+			return nil, validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"is required to resume an order by variant",
+				),
+				"after",
+				"name",
+			)
+		}
+		return servicestatus.OrderByVariantAfter(
+			dir,
+			*r.After.Variant,
+			*r.After.Name,
+			r.After.Key,
+		), nil
+	case OrderFieldTime:
+		if r.After == nil {
+			return servicestatus.OrderByTime(dir), nil
+		}
+		if r.After.Time == nil {
+			return nil, validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"is required to resume an order by time",
+				),
+				"after",
+				"time",
+			)
+		}
+		return servicestatus.OrderByTimeAfter(
+			dir,
+			*r.After.Time,
 			r.After.Key,
 		), nil
 	}

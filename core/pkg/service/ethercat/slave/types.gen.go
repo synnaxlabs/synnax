@@ -14,6 +14,7 @@ package slave
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -46,23 +47,6 @@ type OutputEntry = versions.OutputEntry
 
 // PDOs holds the PDO entries of a slave.
 type PDOs = versions.PDOs
-
-// Samples is which samples of an input entry a channel holds.
-type Samples = versions.Samples
-
-const (
-	// SamplesRaw are the samples that the slave sends.
-	SamplesRaw Samples = versions.SamplesRaw
-	// SamplesCalibrated are the raw samples after the gain and offset of the slave.
-	SamplesCalibrated Samples = versions.SamplesCalibrated
-	// SamplesScaled are the raw samples after the scale of the task.
-	SamplesScaled Samples = versions.SamplesScaled
-	// SamplesCalibratedScaled are the calibrated samples after the scale of the task.
-	SamplesCalibratedScaled Samples = versions.SamplesCalibratedScaled
-)
-
-// ReadBinding is the channel that a slave maps for one input entry.
-type ReadBinding = versions.ReadBinding
 
 // StartupParameterBase carries the fields that every startup parameter shares.
 type StartupParameterBase = versions.StartupParameterBase
@@ -132,9 +116,6 @@ type Float32StartupParameter = versions.Float32StartupParameter
 // Float64StartupParameter writes a float64 value.
 type Float64StartupParameter = versions.Float64StartupParameter
 
-// WriteBinding is the pair of channels that a slave maps for one output entry.
-type WriteBinding = versions.WriteBinding
-
 // Address is the address of a CoE object of a slave.
 type Address = versions.Address
 
@@ -190,6 +171,8 @@ type Where struct {
 	Master *filter.Set[master.Key] `json:"master,omitzero" msgpack:"master,omitempty"`
 	// Rack selects by rack.
 	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	// Projects matches the slaves in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }
 
 // Identity holds the slave fields that the scanner owns.
@@ -220,7 +203,7 @@ type Identity struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i Identity) Validate() error {
-	v := validate.New("Identity")
+	v := validate.New()
 	v.NonZero("rack", i.Rack)
 	v.NonZero("master", i.Master)
 	v.Exec(func() error { return validate.PathedError(i.PDOs.Validate(), "pdos") })

@@ -52,7 +52,7 @@ type Base struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b Base) Validate() error {
-	v := validate.New("Base")
+	v := validate.New()
 	v.NotEmptyString("name", b.Name)
 	return v.Error()
 }
@@ -78,7 +78,7 @@ func (StoredCertificate) isCertificateVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StoredCertificate) Validate() error {
-	v := validate.New("StoredCertificate")
+	v := validate.New()
 	v.Exec(s.Base.Validate)
 	return v.Error()
 }
@@ -100,7 +100,7 @@ func (FileCertificate) isCertificateVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FileCertificate) Validate() error {
-	v := validate.New("FileCertificate")
+	v := validate.New()
 	v.Exec(f.Base.Validate)
 	return v.Error()
 }
@@ -194,7 +194,7 @@ func (u Certificate) Source() secret.Source {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Certificate) Validate() error {
-	v := validate.New("Certificate")
+	v := validate.New()
 	v.Ternary("source", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case StoredCertificate:

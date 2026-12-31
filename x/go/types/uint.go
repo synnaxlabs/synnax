@@ -9,12 +9,10 @@
 
 package types
 
-// Uint12 is a 12-bit precision unsigned integer that uses uint16 as it's underlying
-// type. It is designed to represent values with a maximum precision of 2^12 (4096).
+// Uint12 is a 12-bit unsigned integer stored in a uint16. Its maximum is 2^12 - 1.
 type Uint12 uint16
 
-// Uint20 is a 20-bit precision unsigned integer that uses uint20 as it's underlying
-// type. It is designed to represent values with a maximum precision of 2^20 (1048576).
+// Uint20 is a 20-bit unsigned integer stored in a uint32. Its maximum is 2^20 - 1.
 type Uint20 uint32
 
 // BoolToUint8 returns uint8(1) if b is true and uint8(0) if b is false.

@@ -37,7 +37,7 @@ struct Session {
     x::uuid::UUID credential;
     /// @brief last_active is the last time a request used the session, to the nearest
     /// quarter of the idle timeout.
-    ::x::telem::TimeStamp last_active = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp last_active = x::telem::Timestamp(0);
 
     static Session parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

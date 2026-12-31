@@ -15,13 +15,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	arcfolder "github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -33,41 +34,43 @@ func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.K
 	GinkgoHelper()
 	Expect(MustSucceed(svcarc.OpenTable(ctx, svcarc.TableConfig{DB: n.DB})).Close()).
 		To(Succeed())
-	isRoot := func(_ gorp.Context, d *directory.Directory) (bool, error) {
+	isRoot := func(_ gorp.Context, d *arcfolder.Folder) (bool, error) {
 		return d.Parent == nil, nil
 	}
-	var root directory.Directory
-	Expect(gorp.NewRetrieve[directory.Key, directory.Directory]().
-		Where(gorp.Match(isRoot)).
-		Entry(&root).
+	var root arcfolder.Folder
+	Expect(gorp.BindValue(gorp.NewRetrieve[arcfolder.Key, *arcfolder.Folder]().
+		Where(gorp.Match(isRoot)), &root).
 		Exec(ctx, n.DB)).To(Succeed())
 	a := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
-		Key:       uuid.New(),
-		Name:      "graph",
-		Directory: &root.Key,
+		Key:    uuid.New(),
+		Name:   "graph",
+		Folder: &root.Key,
 		Source: svcarc.Source{Variant: svcarc.GraphSource{Graph: graph.Graph{
 			Functions: fns,
 		}}},
 	}}}
-	Expect(gorp.WrapWriter[svcarc.Key, svcarc.Arc](n.DB).Set(ctx, a)).To(Succeed())
+	Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, &a)).To(Succeed())
 	return a.Base().Key
 }
 
-// bodiesOf returns the body of each graph function of the Arc with key.
+// bodiesOf returns the body of each graph function of the Arc with key, which the
+// upgrade writes as text when it can.
 func bodiesOf(ctx context.Context, n testutil.Node, key svcarc.Key) []string {
 	GinkgoHelper()
 	var a svcarc.Arc
-	Expect(gorp.NewRetrieve[svcarc.Key, svcarc.Arc]().
-		Where(gorp.MatchKeys[svcarc.Key, svcarc.Arc](key)).
-		Entry(&a).
+	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 		Exec(ctx, n.DB)).To(Succeed())
-	src, ok := a.Base().Source.Variant.(svcarc.GraphSource)
-	Expect(ok).To(BeTrue())
-	bodies := make([]string, len(src.Graph.Functions))
-	for i, f := range src.Graph.Functions {
-		bodies[i] = f.Body.Raw
+	switch src := a.Base().Source.Variant.(type) {
+	case svcarc.TextSource:
+		return graphBodies(src.Text.Materialize().Raw)
+	case svcarc.GraphSource:
+		return lo.Map(src.Graph.Functions, func(f ir.Function, _ int) string {
+			return f.Body.Raw
+		})
 	}
-	return bodies
+	Fail("unexpected source")
+	return nil
 }
 
 // keptStatuses returns each status that reports an old name kept in text.
@@ -77,9 +80,8 @@ func keptStatuses(ctx context.Context, n testutil.Node) []status.Status[any] {
 		return s.Message == "Kept an old channel name in text", nil
 	}
 	var statuses []status.Status[any]
-	Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-		Where(gorp.Match(isKept)).
-		Entries(&statuses).
+	Expect(gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]]().
+		Where(gorp.Match(isKept)), &statuses).
 		Exec(ctx, n.DB)).To(Succeed())
 	return statuses
 }
@@ -123,7 +125,7 @@ var _ = Describe("Text upgrade", func() {
 		Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
 	})
 
-	It("Should keep a graph body when a sibling function holds the new name, as "+
+	It("Should write the new name in quotes when a sibling function holds it, as "+
 		"v0.62 bound each body with every function of the graph in scope", func(
 		ctx SpecContext,
 	) {
@@ -134,30 +136,32 @@ var _ = Describe("Text upgrade", func() {
 			{Key: "f", Body: ir.Body{Raw: "{ return Metrics * 2 }"}},
 		})
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(bodiesOf(ctx, n, key)[1]).To(Equal("{ return Metrics * 2 }"))
-		Expect(keptStatuses(ctx, n)).To(ConsistOf(HaveField(
-			"Description",
-			`The upgrade renamed channel "Metrics" to "Metrics_2", but the text of `+
-				`function "f" of Arc "graph" still reads the old name at line 1, `+
-				`column 10, because a symbol that the text declares holds one of `+
-				`these names there. Edit the text so that it reads the channel.`,
-		)))
+		Expect(bodiesOf(ctx, n, key)[1]).To(Equal("{ return 'Metrics_2' * 2 }"))
+		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	})
 
-	It("Should report a kept reference of an Arc by the name of the Arc", func(
-		ctx SpecContext,
-	) {
+	It("Should report a kept reference of an Arc by the name of the Arc, and of a "+
+		"graph by its function too", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		storeMetrics(ctx, n)
-		storeArcs(ctx, n, []string{"Metrics_2 := 1.0\nx := Metrics"}, nil)
+		storeArcs(ctx, n, []string{"x := Metrics * 1.0\nMetrics := 2.0"}, nil)
+		storeGraph(ctx, n, ir.Functions{{
+			Key:  "f",
+			Body: ir.Body{Raw: "{\n\ty := Metrics * 1.0\n\tMetrics := 2.0\n}"},
+		}})
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(keptStatuses(ctx, n)).To(ConsistOf(HaveField(
-			"Description",
-			`The upgrade renamed channel "Metrics" to "Metrics_2", but the text of `+
-				`Arc "text" still reads the old name at line 2, column 6, because a `+
-				`symbol that the text declares holds one of these names there. Edit `+
-				`the text so that it reads the channel.`,
-		)))
+		const why = "because a symbol that the text declares later also holds that " +
+			"name. To use the symbol, declare it above that line. To use the channel, " +
+			"rename the symbol, then write the new name, or its path when the " +
+			"channel is in a folder."
+		Expect(keptStatuses(ctx, n)).To(ConsistOf(
+			HaveField("Description", `The upgrade renamed channel "Metrics" to `+
+				`"Metrics_2", but the text of Arc "text" still reads the old name at `+
+				`line 1, column 6, `+why),
+			HaveField("Description", `The upgrade renamed channel "Metrics" to `+
+				`"Metrics_2", but the text of function "f" of Arc "graph" still `+
+				`reads the old name at line 2, column 7, `+why),
+		))
 	})
 
 	DescribeTable("Should write the new name into a graph body beside a function "+

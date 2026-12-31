@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type device,
   DisconnectedError,
   type panel,
   type rack,
@@ -23,25 +22,23 @@ import { Panel } from "@/platform/panel";
 import type { GetInitialValues } from "@/platform/task/Form";
 
 export interface CreateParams {
-  deviceKey?: device.Key;
+  deviceKey?: string;
   /** The devices of a task that uses several, in place of deviceKey. */
-  deviceKeys?: device.Key[];
+  deviceKeys?: string[];
   rackKey?: rack.Key;
   config?: unknown;
 }
 
 export interface CreateUseCreateParams<S extends task.Schemas = task.Schemas> {
   getInitialValues: GetInitialValues<S>;
-  /** The make of the devices the task runs on. */
-  deviceMake?: string;
   /**
    * Lists at most `limit` devices the task can run on, on the given rack if there is
-   * one. Used in place of deviceMake.
+   * one.
    */
   retrieveDevices?: (
     client: Synnax,
     params: { rack?: rack.Key; limit: number },
-  ) => Promise<Array<{ key: device.Key; configured: boolean }>>;
+  ) => Promise<Array<{ key: string; configured: boolean }>>;
 }
 
 export interface UseCreateProps {
@@ -53,7 +50,7 @@ export interface UseCreate {
 }
 
 /**
- * Creates a draft task row of the given type: rack 0 unless a rack or device rack is
+ * Creates a draft task row of the given type: no rack unless a rack or device rack is
  * given, no start command issued. With no device and no config, the task takes the
  * only device it can run on, if exactly one exists and it is configured. The write is
  * untyped: a draft holds a work-in-progress config, so the type's config schema is
@@ -63,7 +60,6 @@ export interface UseCreate {
 const create = async <S extends task.Schemas = task.Schemas>({
   client,
   getInitialValues,
-  deviceMake,
   retrieveDevices,
   deviceKey,
   deviceKeys,
@@ -71,13 +67,13 @@ const create = async <S extends task.Schemas = task.Schemas>({
   config,
 }: CreateParams &
   CreateUseCreateParams<S> & { client: Synnax }): Promise<task.Task> => {
-  const retrieve: CreateUseCreateParams["retrieveDevices"] =
-    retrieveDevices ??
-    (deviceMake == null
-      ? undefined
-      : async (c, { limit }) => await c.devices.retrieve({ make: deviceMake, limit }));
-  if (deviceKey == null && deviceKeys == null && config == null && retrieve != null) {
-    const devices = await retrieve(client, { rack: rackKey, limit: 2 });
+  if (
+    deviceKey == null &&
+    deviceKeys == null &&
+    config == null &&
+    retrieveDevices != null
+  ) {
+    const devices = await retrieveDevices(client, { rack: rackKey, limit: 2 });
     // Picking a device in the form opens its configure dialog; a preset one skips it.
     if (devices.length === 1 && devices[0].configured) deviceKey = devices[0].key;
   }
@@ -92,7 +88,11 @@ const create = async <S extends task.Schemas = task.Schemas>({
     deviceKeys: array.toArray(deviceKeys ?? deviceKey),
     config,
   });
-  return await client.tasks.create({ ...initial, rack: rackKey ?? initial.rack ?? 0 });
+  return await client.tasks.create(
+    { ...initial, rack: rackKey ?? initial.rack },
+    undefined,
+    { renameIfTaken: true },
+  );
 };
 
 /**
@@ -102,25 +102,20 @@ const create = async <S extends task.Schemas = task.Schemas>({
  */
 export const createUseCreate = <S extends task.Schemas = task.Schemas>({
   getInitialValues,
-  deviceMake,
   retrieveDevices,
 }: CreateUseCreateParams<S>): UseCreate => {
   const useCreate: UseCreate = ({ tabKey }: UseCreateProps = {}) => {
     const client = PSynnax.use();
     const openTab = Panel.useOpenTab();
     const handleError = Status.useErrorHandler();
-    return ({ deviceKey, deviceKeys, rackKey, config }: CreateParams = {}) => {
+    return (params: CreateParams = {}) => {
       handleError(async () => {
         if (client == null) throw new DisconnectedError();
         const created = await create({
+          ...params,
           client,
           getInitialValues,
-          deviceMake,
           retrieveDevices,
-          deviceKey,
-          deviceKeys,
-          rackKey,
-          config,
         });
         openTab({
           variant: "resource",

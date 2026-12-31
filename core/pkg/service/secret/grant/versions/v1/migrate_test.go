@@ -30,22 +30,22 @@ var _ = Describe("Migration", func() {
 	It("Should give a stored grant an empty command", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Grant]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Grant]{DB: db}))
 		old := v0.Grant{
 			Key:       uuid.New(),
 			Subject:   resource.ID{Type: resource.TypeRack, Key: "65537"},
 			Secrets:   []secret.Key{uuid.New()},
 			ExpiresAt: telem.TimeStamp(5),
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.Grant]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.Grant]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.Grant]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.Grant]{
 			DB: db, Migrations: []gorp.Migration{v1.Migration},
 		}))
 		var got v1.Grant
-		Expect(gorp.NewRetrieve[v1.Key, v1.Grant]().
-			Where(gorp.MatchKeys[v1.Key, v1.Grant](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Grant]().
+			Where(gorp.MatchKeys[v1.Key, *v1.Grant](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(v1.Grant{
 			Key:       old.Key,
 			Subject:   old.Subject,

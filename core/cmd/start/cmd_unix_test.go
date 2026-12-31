@@ -19,6 +19,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"syscall"
 	"time"
 
@@ -31,16 +32,18 @@ import (
 )
 
 var _ = Describe("Start", func() {
-	// holdShutdown opens a request to the Core at addr and leaves its body unsent. The
-	// Core waits on the request when it shuts down, until its 5s read timeout from the
-	// request ends it, so stop signals sent in that window reach a shutting-down Core.
+	// holdShutdown opens a request to a route of the Core at addr that reads its body,
+	// and leaves the body unsent. The Core waits on the request when it shuts down,
+	// until its 10s read timeout from the request ends it, so stop signals sent in that
+	// window reach a shutting-down Core.
 	holdShutdown := func(addr string) {
 		GinkgoHelper()
 		conn := MustSucceed(net.Dial("tcp", addr))
 		DeferCleanup(conn.Close)
 		MustSucceed(io.WriteString(
 			conn,
-			"POST / HTTP/1.1\r\nHost: core\r\nContent-Length: 1\r\n"+
+			"POST /api/v1/auth/methods HTTP/1.1\r\nHost: core\r\n"+
+				"Content-Type: application/json\r\nContent-Length: 1\r\n"+
 				"Expect: 100-continue\r\n\r\n",
 		))
 		Expect(conn.SetReadDeadline(time.Now().Add(5 * time.Second))).To(Succeed())
@@ -77,17 +80,6 @@ var _ = Describe("Start", func() {
 		Eventually(session, 30*time.Second).Should(gexec.Exit(1))
 		Expect(session.Out).To(gbytes.Say("second stop signal"))
 	})
-
-	It(
-		"Should shut down cleanly on the stop keyword followed by a closed stdin",
-		func() {
-			session, stdin, _ := startCore("--stop-on-stdin-close")
-			MustSucceed(io.WriteString(stdin, "stop\n"))
-			Expect(stdin.Close()).To(Succeed())
-			Eventually(session, 30*time.Second).Should(gexec.Exit(0))
-			Expect(session.Out).To(gbytes.Say("Synnax has shut down"))
-		},
-	)
 
 	It("Should shut down cleanly on one signal after the stop keyword", func() {
 		session, stdin, _ := startCore()
@@ -127,6 +119,15 @@ var _ = Describe("Start", func() {
 			startCore("--secrets-key", key, "--secrets-key-file", path)
 			Expect(path).ToNot(BeAnExistingFile())
 		})
+	})
+
+	It("Should print a generated password for a Core in memory", func() {
+		data := GinkgoT().TempDir()
+		session, _, _ := startCore("--password", "", "--data", data)
+		Expect(regexp.MustCompile(
+			`generated root password for synnax: [A-Z2-7]{26}\n.*in memory`,
+		).Match(session.Err.Contents())).To(BeTrue())
+		Expect(filepath.Join(data, "root-password")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should refuse a secrets folder that does not exist", func() {

@@ -14,9 +14,12 @@ package v2
 import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
+	filter "github.com/synnaxlabs/x/filter/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
+	"uuid"
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
@@ -29,16 +32,6 @@ func (c Channel) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(c.LocalIndex))
 	w.Bool(c.Virtual)
 	w.Int64(int64(c.Concurrency))
-	w.Bool(c.Operations != nil)
-	if c.Operations != nil {
-		w.Uint32(uint32(len(c.Operations)))
-		for i := range c.Operations {
-			if err := c.Operations[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
-	w.String(c.Expression)
 	if c.Group != nil {
 		w.Bool(true)
 		w.Write((*c.Group)[:])
@@ -95,27 +88,6 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		c.Concurrency = control.Concurrency(rawV)
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			c.Operations = make([]Operation, n)
-			for i := range c.Operations {
-				if err = c.Operations[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	if c.Expression, err = r.String(); err != nil {
-		return err
 	}
 	{
 		present, err := r.Bool()
@@ -180,6 +152,85 @@ func (pd *PendingDrop) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (rc RetiredClock) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(rc.Key))
+	w.String(rc.Path)
+	if rc.Extra != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*rc.Extra))
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(rc.Copied)
+	w.Bool(rc.Users != nil)
+	if rc.Users != nil {
+		w.Uint32(uint32(len(rc.Users)))
+		for i := range rc.Users {
+			w.Uint32(uint32(rc.Users[i]))
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rc *RetiredClock) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		rc.Key = Key(rawV)
+	}
+	if rc.Path, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = Key(rawV)
+			}
+			rc.Extra = &hv
+		}
+	}
+	if rc.Copied, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			rc.Users = make([]Key, n)
+			for i := range rc.Users {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					rc.Users[i] = Key(rawV)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (t Tombstone) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(t.Key))
 	w.String(t.Name)
@@ -189,6 +240,13 @@ func (t Tombstone) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if t.Project != nil {
+		w.Bool(true)
+		w.Write((*t.Project)[:])
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(t.Labeled)
 	return nil
 }
 
@@ -216,6 +274,394 @@ func (t *Tombstone) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			t.Group = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			t.Project = &hv
+		}
+	}
+	if t.Labeled, err = r.Bool(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (wv Where) EncodeOrc(w *orc.Writer) error {
+	if wv.And != nil {
+		w.Bool(true)
+		w.Uint32(uint32(len(wv.And)))
+		for j := range wv.And {
+			if err := wv.And[j].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Or != nil {
+		w.Bool(true)
+		w.Uint32(uint32(len(wv.Or)))
+		for j := range wv.Or {
+			if err := wv.Or[j].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Not != nil {
+		w.Bool(true)
+		if err := wv.Not.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Key != nil {
+		w.Bool(true)
+		if err := wv.Key.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Name != nil {
+		w.Bool(true)
+		if err := wv.Name.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Leaseholder != nil {
+		w.Bool(true)
+		if err := wv.Leaseholder.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.DataType != nil {
+		w.Bool(true)
+		if err := wv.DataType.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.IsIndex != nil {
+		w.Bool(true)
+		if err := wv.IsIndex.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Builtin != nil {
+		w.Bool(true)
+		if err := wv.Builtin.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Virtual != nil {
+		w.Bool(true)
+		w.Bool(*wv.Virtual)
+	} else {
+		w.Bool(false)
+	}
+	if wv.Path != nil {
+		w.Bool(true)
+		if err := wv.Path.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Groups != nil {
+		w.Bool(true)
+		w.Uint32(uint32(len(wv.Groups)))
+		for j := range wv.Groups {
+			w.Write(wv.Groups[j][:])
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Within != nil {
+		w.Bool(true)
+		w.Uint32(uint32(len(wv.Within)))
+		for j := range wv.Within {
+			w.Write(wv.Within[j][:])
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Grouped != nil {
+		w.Bool(true)
+		w.Bool(*wv.Grouped)
+	} else {
+		w.Bool(false)
+	}
+	if wv.Calculated != nil {
+		w.Bool(true)
+		w.Bool(*wv.Calculated)
+	} else {
+		w.Bool(false)
+	}
+	if wv.Used != nil {
+		w.Bool(true)
+		if err := wv.Used.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (wv *Where) DecodeOrc(r *orc.Reader) error {
+	if err := r.PushDepth(orc.MaxDecodeDepth); err != nil {
+		return err
+	}
+	defer r.PopDepth()
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			wv.And = make([]Where, n)
+			for j := range wv.And {
+				if err = wv.And[j].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			wv.Or = make([]Where, n)
+			for j := range wv.Or {
+				if err = wv.Or[j].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Where
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			wv.Not = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv filter.Set[Key]
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			wv.Key = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv filter.String
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			wv.Name = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv filter.Set[node.Key]
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			wv.Leaseholder = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv filter.Set[telem.DataType]
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			wv.DataType = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv filter.Bool
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			wv.IsIndex = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv filter.Bool
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			wv.Builtin = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv bool
+			if hv, err = r.Bool(); err != nil {
+				return err
+			}
+			wv.Virtual = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv filter.Set[string]
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			wv.Path = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			wv.Groups = make([]uuid.UUID, n)
+			for j := range wv.Groups {
+				if _, err := r.Read(wv.Groups[j][:]); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			wv.Within = make([]uuid.UUID, n)
+			for j := range wv.Within {
+				if _, err := r.Read(wv.Within[j][:]); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv bool
+			if hv, err = r.Bool(); err != nil {
+				return err
+			}
+			wv.Grouped = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv bool
+			if hv, err = r.Bool(); err != nil {
+				return err
+			}
+			wv.Calculated = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv filter.Bool
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			wv.Used = &hv
 		}
 	}
 	return nil

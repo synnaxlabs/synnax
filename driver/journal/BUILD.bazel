@@ -30,7 +30,9 @@ cc_test(
     data = glob(["testdata/*.bin"]),
     deps = [
         ":journal",
+        "//x/cpp/fs",
         "//x/cpp/fs:file",
+        "//x/cpp/fs/testutil",
         "//x/cpp/testutil",
         "@abseil-cpp//absl/crc:crc32c",
         "@googletest//:gtest_main",

@@ -32,7 +32,7 @@ inline Range Range::parse(x::json::Parser parser) {
         .name = parser.field<std::string>("name"),
         .has_children = parser.field<bool>("has_children", false),
         .time_range = parser.field<::x::telem::TimeRange>("time_range"),
-        .color = parser.has("color")
+        .color = parser.has("color") && !parser.field<x::json::json>("color").is_null()
                    ? std::optional<::synnax::color::Ref>(
                          ::synnax::color::parse_ref(parser.child("color"))
                      )
@@ -122,10 +122,10 @@ inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
         .name = parser.field<std::optional<std::string>>("name"),
-        .time_range_start = parser.field<std::optional<::x::telem::TimeStamp>>(
+        .time_range_start = parser.field<std::optional<::x::telem::Timestamp>>(
             "time_range_start"
         ),
-        .time_range_end = parser.field<std::optional<::x::telem::TimeStamp>>(
+        .time_range_end = parser.field<std::optional<::x::telem::Timestamp>>(
             "time_range_end"
         ),
     };

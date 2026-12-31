@@ -11,23 +11,20 @@ import { type actions, schematic } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { box, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
-import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
+import { useEffect, useRef } from "react";
 
+import { Assembly } from "@/schematic/assembly";
+import { Group } from "@/schematic/group";
+import { Order } from "@/schematic/order";
 import { type Land, useRegistry } from "@/schematic/placement/placement";
-import { useDispatch } from "@/schematic/queries";
+import { useDispatch, useRead } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { Diagram } from "@/vis/diagram";
 
-/** GAP is the space between a node and one placed beside it: one major grid step. */
+/** GAP is the space between a node and one placed beside it. */
 const GAP = Diagram.snap.MAJOR_GRID;
 
-export interface PlacerHandle {
-  /** @returns the shift that puts a copy of the nodes to their right, on the grid. */
-  besideOf: (keys: string[]) => xy.XY;
-}
-
 export interface PlacerProps {
-  ref?: Ref<PlacerHandle>;
   /** Called with the key of each node the placer lands, on the next frame. */
   onLand: (key: string) => void;
 }
@@ -36,6 +33,8 @@ export interface PlacerProps {
 interface Landing {
   key: string;
   tx: actions.Transaction<schematic.Action>;
+  members: schematic.Node[];
+  findParent: boolean;
 }
 
 /** The last node landed, where it landed, and the row of nodes that it ends. */
@@ -50,31 +49,19 @@ interface Landed {
  * Placer lands each node that the views of the schematic add with no position. A node
  * lands to the right of the node landed before it while that node stays where it
  * landed. When the node does not fit in the view there, it starts a new row below,
- * under the first node of the row. Else it lands at the center of the view. It snaps
- * as a drag does. The add and the move are one undo step. Render it inside the
- * diagram.
+ * under the first node of the row. Else it lands at the center of the view. It snaps as
+ * a drag does. The add and the move are one undo step. Render it inside the diagram.
  */
-export const Placer = ({ ref, onLand }: PlacerProps): null => {
+export const Placer = ({ onLand }: PlacerProps): null => {
   const key = Scope.use();
   const registry = useRegistry();
   const { nodesStore, viewportStore } = useReactFlowStoreApi();
   const { beginTransaction } = useDispatch();
+  const read = useRead();
   const { snap } = Diagram.useContext();
   const snapRef = useSyncedRef(snap);
   const onLandRef = useSyncedRef(onLand);
   const landedRef = useRef<Landed | null>(null);
-
-  const besideOf = (keys: string[]): xy.XY => {
-    const { nodeLookup } = nodesStore.getState();
-    const boxes = keys.flatMap((k) => {
-      const node = nodeLookup.get(k);
-      return node == null ? [] : [Diagram.internalNodeBox(node)];
-    });
-    const width = boxes.length === 0 ? 0 : box.width(box.bound(boxes));
-    const { GRID } = Diagram.snap;
-    return { x: Math.ceil((width + GAP) / GRID) * GRID, y: 0 };
-  };
-  useImperativeHandle(ref, () => ({ besideOf }));
 
   useEffect(() => {
     if (registry == null) return;
@@ -141,10 +128,36 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
       while (landings.length > 0) {
         const node = nodeLookup.get(landings[0].key);
         if (node?.measured.width == null) return;
-        const { key: nodeKey, tx } = landings[0];
+        const { key: nodeKey, tx, members, findParent } = landings[0];
+        if (members.some((m) => nodeLookup.get(m.key)?.measured.width == null)) return;
         landings.shift();
         const { position, row } = landingOf(node);
-        tx.add(schematic.setNodePosition({ key: nodeKey, position }));
+        const moves: schematic.Action[] = [
+          schematic.setNodePosition({ key: nodeKey, position }),
+        ];
+        if (findParent) {
+          const current = read();
+          if (current != null) {
+            const { width = 0, height = 0 } = node.measured;
+            const center = box.center(box.construct(position, { width, height }));
+            moves.push(
+              ...Group.settleActions({
+                nodes: current.nodes,
+                moved: [nodeKey],
+                centerOf: () => center,
+              }),
+            );
+          }
+        }
+        const delta = xy.sub(position, node.position);
+        for (const m of members)
+          moves.push(
+            schematic.setNodePosition({
+              key: m.key,
+              position: xy.translate(m.position, delta),
+            }),
+          );
+        tx.add(moves);
         void tx.commit();
         landedRef.current = { key: nodeKey, position, row };
         // React Flow measures a node in a ResizeObserver callback. A selection there
@@ -158,9 +171,21 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
     };
 
     const land: Land = (node) => {
+      const current = read();
+      if (current == null) return;
+      const position = box.center(view());
+      const actions = Order.stackNew(
+        current,
+        Assembly.placement({ ...node, position }),
+      );
+      const members = actions.flatMap((a) =>
+        a.type === "set_node" && a.setNode.node.parent === node.key
+          ? [a.setNode.node]
+          : [],
+      );
       const tx = beginTransaction({ key });
-      tx.add(schematic.setNode({ node: { ...node, position: box.center(view()) } }));
-      landings.push({ key: node.key, tx });
+      tx.add(actions);
+      landings.push({ key: node.key, tx, members, findParent: node.parent == null });
     };
 
     const unsubscribe = nodesStore.subscribe(check);
@@ -171,6 +196,15 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
       landings.forEach(({ tx }) => tx.abort());
       frames.forEach(cancelAnimationFrame);
     };
-  }, [registry, key, nodesStore, viewportStore, beginTransaction, snapRef, onLandRef]);
+  }, [
+    registry,
+    key,
+    read,
+    nodesStore,
+    viewportStore,
+    beginTransaction,
+    snapRef,
+    onLandRef,
+  ]);
   return null;
 };

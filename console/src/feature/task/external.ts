@@ -14,11 +14,13 @@ import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
+import { Logix } from "@/feature/logix";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
+import { RTSP } from "@/feature/rtsp";
 import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { Selector, SELECTOR_TAB_TYPE } from "@/feature/task/Selector";
@@ -31,6 +33,7 @@ import {
 } from "@/feature/task/types";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import type { Command } from "@/platform/command";
 import type { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
@@ -58,15 +61,18 @@ export const COMMANDS: Command.Command[] = [
   ...HTTP.Task.COMMANDS,
   ...Kafka.Task.COMMANDS,
   ...LabJack.Task.COMMANDS,
+  ...Logix.Task.COMMANDS,
   ...Modbus.Task.COMMANDS,
   ...MQTT.Task.COMMANDS,
   ...NI.Task.COMMANDS,
   ...OPCUA.Task.COMMANDS,
   ...PagerDuty.Task.COMMANDS,
+  ...RTSP.Task.COMMANDS,
   ...Sift.Task.COMMANDS,
   ...Serial.Task.COMMANDS,
   ...TCP.Task.COMMANDS,
   ...UDP.Task.COMMANDS,
+  ...WebSocket.Task.COMMANDS,
   ...CAN.Task.COMMANDS,
 ];
 

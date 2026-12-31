@@ -9,22 +9,17 @@
 
 #pragma once
 
-#include <functional>
 #include <memory>
 #include <string>
-#include <utility>
-#include <vector>
 
-#include "client/cpp/can/types.gen.h"
-#include "x/cpp/errors/errors.h"
+#include "client/cpp/rack/types.gen.h"
 
-#include "driver/can/frame.h"
+#include "driver/can/port.h"
 #include "driver/task/task.h"
-#include "driver/transport/transport.h"
 
 namespace driver::can {
 /// @brief INTEGRATION_NAME is the name of the CAN integration.
-const std::string INTEGRATION_NAME = "can";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_CAN;
 
 /// @brief READ_TASK_TYPE is the type of the task that reads ICD messages from the
 /// frames of a CAN bus.
@@ -34,19 +29,19 @@ const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 /// a CAN bus.
 const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 
-/// @brief Open opens a socket on the CAN interface of a device, in which each read and
-/// write is one frame in the layout of frame.h.
-/// @param filters the frames that the socket reads. Empty reads no frames.
-/// @returns transport::UNREACHABLE_ERROR while the interface is missing, down, or
-/// bus-off, and transport::CONFIG_ERROR when its settings differ from props.
-using Open = std::function<
-    std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>(
-        const synnax::can::Properties &props,
-        const std::vector<Filter> &filters
-    )>;
+/// @brief SCAN_TASK_TYPE is the type of the task that lists the CAN interfaces of the
+/// host.
+const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
 
-/// @brief creates the factory of the tasks that read and send ICD messages on CAN
-/// buses. Each task opens a socket of its own with open, so the tasks on one bus do not
-/// take turns.
-std::unique_ptr<task::Factory> create_factory(const Open &open);
+/// @brief SCAN_TASK_NAME is the name of the scan task that the Driver adds to its rack.
+const std::string SCAN_TASK_NAME = "CAN Scanner";
+
+/// @brief LIST_INTERFACES_CMD_TYPE is the command that makes the scan task list the
+/// interfaces that the backend finds.
+const std::string LIST_INTERFACES_CMD_TYPE = "list_interfaces";
+
+/// @brief creates the factory of the CAN tasks, and adds the scan task to the rack.
+/// The tasks that read and send ICD messages on one bus share one session, which opens
+/// the interface of the bus through backend once, and reads and sends its frames.
+std::unique_ptr<task::Factory> create_factory(std::shared_ptr<Backend> backend);
 }

@@ -17,7 +17,9 @@ USAGE_TAG tag the agent alone.
 
 Run on Sandbox-Windows by the Deploy - Runners workflow. The install starts each stopped
 runner and leaves it up. It keeps the scaler off until it ends, so the scaler stops no
-runner before its install, and stops the idle ones after.
+runner before its install, and stops the idle ones after. A stopped runner that AWS has
+no capacity to start is skipped with a warning: agent_boot.py updates its agent when it
+starts, but only a later install updates its start scripts and services.
 """
 
 import argparse
@@ -30,12 +32,20 @@ from typing import Protocol, TypedDict
 from urllib.request import Request, urlopen
 
 import synnax as sy
+from botocore.exceptions import ClientError
 from mypy_boto3_ssm.type_defs import CommandInvocationTypeDef
 
 from agent_log import WINDOWS_RUNNER_DIRS
 from aws import AWS
-from common import Samples, Writes, add_connection_args, connect, parameter_store
-from scaler import SCALER_CMD, SCALER_ENABLED
+from common import (
+    GONE,
+    Samples,
+    Writes,
+    add_connection_args,
+    connect,
+    parameter_store,
+)
+from scaler import BEAT_WINDOW, SCALER_CMD, SCALER_ENABLED
 
 SOURCE = "https://raw.githubusercontent.com/synnaxlabs/synnax/{}/scripts/runners"
 IMDS = "http://169.254.169.254/latest"
@@ -43,12 +53,10 @@ POLL = 5 * sy.TimeSpan.SECOND
 # Long enough for a stopped Windows runner to boot and take the commands.
 TIMEOUT = 15 * sy.TimeSpan.MINUTE
 UNFINISHED = {"Pending", "InProgress", "Delayed"}
-GONE = {"shutting-down", "terminated"}
+NO_CAPACITY = "InsufficientInstanceCapacity"
 # Tags a host that has no GitHub runner with the name its agent reports under.
 USAGE_TAG = "RunnerAgent"
 NAME = re.compile(r"[A-Za-z0-9_]+")
-# The controller beats the scaler state every 5 s while it runs.
-BEAT_WINDOW = 30 * sy.TimeSpan.SECOND
 SWITCH_TIMEOUT = 1 * sy.TimeSpan.MINUTE
 
 # The runner name prefix and the labels each pool's runners register with, by the Name
@@ -212,6 +220,13 @@ def invocation(aws: Fleet, *, region: str, command: str, iid: str) -> tuple[str,
     return found[0]["Status"], plugins[0]["Output"].strip() if plugins else ""
 
 
+def reason(e: Exception) -> str:
+    """The AWS error code of an error, or its type when AWS did not send it."""
+    if isinstance(e, ClientError):
+        return e.response["Error"]["Code"]
+    return type(e).__name__
+
+
 def run(
     aws: Fleet,
     *,
@@ -221,7 +236,8 @@ def run(
 ) -> bool:
     """Runs the Linux and Windows commands that commands gives for each runner's
     instance info on every running runner, and prints a line for each runner. With
-    start_stopped, it first starts each stopped runner and leaves it up. With
+    start_stopped, it first starts each stopped runner and leaves it up, and skips a
+    runner that AWS has no capacity for with a warning on the workflow run. With
     usage_hosts, it also covers each host that has USAGE_TAG, and never starts one.
 
     :returns: whether the commands succeeded on every runner they were meant for.
@@ -231,6 +247,7 @@ def run(
     sent: dict[str, str] = {}
     started: set[str] = set()
     skipped: set[str] = set()
+    no_capacity: list[str] = []
     timer = sy.Timer()
     while True:
         runners = {
@@ -255,18 +272,22 @@ def run(
                 # SSM rejects an instance until its SSM agent is up.
                 except Exception as e:
                     if late:
-                        results[iid] = f"not sent, {type(e).__name__}"
+                        results[iid] = f"not sent, {reason(e)}"
             elif (
                 not start_stopped or info["state"] in GONE or USAGE_TAG in info["tags"]
             ):
                 results[iid] = info["state"]
                 skipped.add(iid)
             elif info["state"] == "stopped" and iid not in started:
-                started.add(iid)
                 try:
                     aws.ec2[info["region"]].start_instances(InstanceIds=[iid])
+                    started.add(iid)
                 except Exception as e:
-                    results[iid] = f"not started, {type(e).__name__}"
+                    code = reason(e)
+                    results[iid] = f"not started, {code}"
+                    if code == NO_CAPACITY:
+                        skipped.add(iid)
+                        no_capacity.append(iid)
             elif late:
                 results[iid] = info["state"]
         if all(iid in results for iid in runners):
@@ -278,6 +299,12 @@ def run(
             print(outputs[iid])
     if started:
         print(f"Started {len(started)} runners. The scaler stops the idle ones.")
+    if no_capacity:
+        print(
+            f"::warning::AWS has no capacity to start {', '.join(no_capacity)}. "
+            "Each one updates its agent when it starts, but keeps its old start "
+            "scripts and services. Deploy the agents again once they can start."
+        )
     return all(results[i] == "Success" for i in runners if i not in skipped)
 
 
@@ -309,7 +336,14 @@ def scaler_paused(client: Core) -> Iterator[None]:
 
     :raises TimeoutError: if the controller does not turn the scaler off.
     """
-    if not scaler_enabled(client):
+    enabled = scaler_enabled(client)
+    if enabled is False:
+        print(
+            "The scaler was off before the deploy and stays off after it. Turn it on "
+            f"with {SCALER_CMD}.",
+            flush=True,
+        )
+    if not enabled:
         yield
         return
     switch_scaler(client, enabled=False)

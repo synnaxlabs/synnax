@@ -29,8 +29,8 @@ TEST(FromServer, TCP) {
     ASSERT_EQ(cfg.host, "plc");
     ASSERT_EQ(cfg.port, 1502);
     ASSERT_EQ(cfg.unit_id, 3);
-    ASSERT_TRUE(cfg.swap_bytes);
-    ASSERT_FALSE(cfg.swap_words);
+    ASSERT_TRUE(cfg.bytes_swapped);
+    ASSERT_FALSE(cfg.words_swapped);
     ASSERT_EQ(cfg.timeout, x::telem::SECOND * 2);
     ASSERT_EQ(cfg.retries, 4U);
 }
@@ -58,7 +58,7 @@ TEST(FromServer, RTU) {
     ASSERT_EQ(cfg.serial.parity, 'N');
     ASSERT_EQ(cfg.serial.stop_bits, 2);
     ASSERT_EQ(cfg.unit_id, 17);
-    ASSERT_TRUE(cfg.swap_words);
+    ASSERT_TRUE(cfg.words_swapped);
 }
 
 /// @brief it should map each parity to its libmodbus character.
@@ -84,12 +84,18 @@ TEST(FromServer, UnknownParity) {
 TEST(FromServer, RequestPolicy) {
     srv::RequestPolicy policy;
     policy.max_read_registers = 60;
+    policy.max_write_registers = 30;
+    policy.max_read_bits = 100;
+    policy.max_write_bits = 50;
     policy.max_gap = 4;
     policy.write_function = srv::WRITE_FUNCTION_SINGLE;
     policy.mask_write_supported = true;
     policy.delay = x::telem::MILLISECOND * 20;
     const auto cfg = from_server(policy);
     ASSERT_EQ(cfg.max_registers, 60U);
+    ASSERT_EQ(cfg.max_write_registers, 30U);
+    ASSERT_EQ(cfg.max_read_bits, 100U);
+    ASSERT_EQ(cfg.max_write_bits, 50U);
     ASSERT_EQ(cfg.max_gap, 4U);
     ASSERT_EQ(cfg.write_codes, WriteCodes::Single);
     ASSERT_TRUE(cfg.mask_write_supported);

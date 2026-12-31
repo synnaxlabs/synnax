@@ -11,14 +11,14 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Kafka } from "@/feature/kafka";
-import { createTestDevice } from "@/platform/device/testutil";
+import { createRack, createTypedCluster } from "@/feature/kafka/testutil";
 import { createWithHook } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
 describe("Kafka.Task create", () => {
-  it("should create a read task on the given device", async () => {
-    const dev = await createTestDevice(client);
+  it("should create a read task on the given cluster", async () => {
+    const dev = await createTypedCluster(client, (await createRack(client)).key);
     const tsk = await createWithHook(
       Kafka.Task.useCreateRead,
       Kafka.Task.READ_SCHEMAS,
@@ -26,7 +26,7 @@ describe("Kafka.Task create", () => {
         deviceKey: dev.key,
       },
     );
-    expect(tsk.name).toBe("Kafka read task");
+    expect(tsk.name).toMatch(/^Kafka read task( \(\d+\))?$/);
     expect(tsk.config.device).toBe(dev.key);
   });
 
@@ -44,14 +44,14 @@ describe("Kafka.Task create", () => {
     expect(tsk.config.topics.map(({ name }) => name)).toEqual(["pressure"]);
   });
 
-  it("should create a write task on the given device", async () => {
-    const dev = await createTestDevice(client);
+  it("should create a write task on the given cluster", async () => {
+    const dev = await createTypedCluster(client, (await createRack(client)).key);
     const tsk = await createWithHook(
       Kafka.Task.useCreateWrite,
       Kafka.Task.WRITE_SCHEMAS,
       { deviceKey: dev.key },
     );
-    expect(tsk.name).toBe("Kafka write task");
+    expect(tsk.name).toMatch(/^Kafka write task( \(\d+\))?$/);
     expect(tsk.config.device).toBe(dev.key);
   });
 
@@ -63,5 +63,13 @@ describe("Kafka.Task create", () => {
       { config },
     );
     expect(tsk.config.autoStart).toBe(true);
+  });
+
+  it("should leave the cluster empty when several clusters exist", async () => {
+    const rack = await createRack(client);
+    await createTypedCluster(client, rack.key);
+    await createTypedCluster(client, rack.key);
+    const tsk = await createWithHook(Kafka.Task.useCreateRead, Kafka.Task.READ_SCHEMAS);
+    expect(tsk.config.device).toBeUndefined();
   });
 });

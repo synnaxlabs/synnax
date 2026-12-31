@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { bus, device, icd } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import type { bus, icd } from "@synnaxlabs/client";
+import { Form } from "@synnaxlabs/lyra/form";
 import { deep, type record } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import type { z } from "zod";
@@ -25,7 +25,8 @@ import { ICD } from "@/platform/icd";
 
 /** The config of a task that reads the ICD entries of one device. */
 export interface ReadConfig extends record.Unknown {
-  device: device.Key;
+  /** The device of the task. A typed device can be absent until the user picks one. */
+  device?: string;
   entries: bus.ReadEntry[];
 }
 
@@ -36,8 +37,11 @@ export type ReadSchemas<Config extends z.ZodType<ReadConfig> = z.ZodType<ReadCon
 const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.entries;
 
 const useRedeployTooltip = () => {
-  const entries = PForm.useFieldValue(ENTRIES);
-  return ICD.useRedeployTooltip(entries.map(({ icd }) => icd));
+  const entries = Form.useFieldValue(ENTRIES);
+  return ICD.useRedeployTooltip(
+    entries.map(({ icd }) => icd),
+    { deploysDevice: true, scales: ICD.scalesOf(entries) },
+  );
 };
 
 export interface CreateReadParams<
@@ -46,36 +50,25 @@ export interface CreateReadParams<
 > {
   device: DeviceModule<D>;
   schemas: ReadSchemas<Config>;
-  /** Hides the poll of each entry, for a device that sends on its own. */
-  pollUnsupported?: boolean;
   /** The type of identifier that each message needs, such as a CAN ID. */
   identifier?: icd.IdentifierType;
 }
 
-/**
- * Returns the form of a read task. A deploy gives each field that an enabled entry
- * reads a channel.
- */
+/** Returns the form of a read task. */
 export const createRead = <D extends FormDevice, Config extends ConfigZ<ReadConfig>>({
   device,
   schemas,
-  pollUnsupported = false,
   identifier,
 }: CreateReadParams<D, Config>) => {
   const Content = ({ device: dev }: Device.TaskFormContentProps<D>): ReactElement => (
     <ICD.RequireIdentifier type={identifier}>
-      <ICD.Entries
-        device={{ name: dev.name, read: device.channels.of(dev).read }}
-        pollUnsupported={pollUnsupported}
-      />
+      <ICD.Entries device={dev} />
     </ICD.RequireIdentifier>
   );
   return createForm({
     device,
     schemas,
     Content,
-    configure: async (client, { entries }, dev) =>
-      await ICD.configureEntries(client, entries, dev, dev.read),
     useRedeployTooltip,
   });
 };

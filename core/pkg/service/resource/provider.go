@@ -42,26 +42,16 @@ type Provider interface {
 		limit int,
 		except func(ID) bool,
 	) ([]Resource, error)
+	// Placed returns every record that List can return, with its places.
+	Placed(ctx context.Context, snap gorp.Snapshot) ([]Placed, error)
 }
 
-// SearchIndex searches idx as Provider.Search does. id returns the ID of the entry with
-// a key.
-func SearchIndex[K gorp.Key, E gorp.Entry[K]](
-	ctx context.Context,
-	snap gorp.Snapshot,
-	idx *gorp.SearchIndex[K, E],
-	id func(K) ID,
-	q search.Query[ID],
-) (search.Result[ID], error) {
-	res, err := idx.Search(ctx, snap, search.Query[K]{
-		Term:   q.Term,
-		Except: func(key K) bool { return q.Except != nil && q.Except(id(key)) },
-		Limit:  q.Limit,
-	})
-	if err != nil {
-		return search.Result[ID]{}, err
-	}
-	return search.MapKeys(res, id), nil
+// Placed is a record with its places.
+type Placed struct {
+	Resource
+	// Places are the records that say where the record sits, such as its group and its
+	// project.
+	Places []ID
 }
 
 // TableProviderConfig is the configuration for a TableProvider.
@@ -75,11 +65,11 @@ type TableProviderConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// Key parses the key of the record that a resource ID names.
 	Key func(ID) (K, error)
 	// Name returns the name of a record.
-	Name func(*E) string
+	Name func(E) string
 	// Hidden returns whether Search and List leave a record out. Search checks only the
 	// records of the keys it returns, so Hidden holds only for an index with no
 	// secondary text. Nil hides nothing.
-	Hidden func(*E) bool
+	Hidden func(E) bool
 	// HiddenKey returns whether Search and List leave out the record with a key. Search
 	// leaves the key out before it ranks, so the key never shapes a result. Nil hides
 	// nothing.
@@ -120,7 +110,7 @@ func (p *TableProvider[K, E]) Search(
 		}
 		// The index can still hold a key whose record a commit just deleted.
 		var entries []E
-		if err = p.cfg.Table.NewRetrieve().
+		if err := p.cfg.Table.NewRetrieve().
 			Where(gorp.MatchKeys[K, E](res.Keys...)).
 			SkipMissingKeys().
 			Entries(&entries).
@@ -129,7 +119,7 @@ func (p *TableProvider[K, E]) Search(
 		}
 		n := len(hidden)
 		for _, e := range entries {
-			if p.cfg.Hidden(&e) {
+			if p.cfg.Hidden(e) {
 				hidden.Add(e.GorpKey())
 			}
 		}
@@ -185,10 +175,9 @@ func (p *TableProvider[K, E]) List(
 ) ([]Resource, error) {
 	q := p.cfg.Table.NewRetrieve().Limit(limit)
 	if except != nil || p.cfg.Hidden != nil || p.cfg.HiddenKey != nil {
-		q = q.Where(gorp.Match(func(_ gorp.Context, e *E) (bool, error) {
-			key := (*e).GorpKey()
-			hidden := p.hiddenKey(key) || (p.cfg.Hidden != nil && p.cfg.Hidden(e))
-			return !hidden && (except == nil || !except(p.cfg.ID(key))), nil
+		q = q.Where(gorp.Match(func(_ gorp.Context, e E) (bool, error) {
+			return !p.hidden(e) &&
+				(except == nil || !except(p.cfg.ID(e.GorpKey()))), nil
 		}))
 	}
 	var entries []E
@@ -198,12 +187,42 @@ func (p *TableProvider[K, E]) List(
 	return p.resources(entries), nil
 }
 
+// Placed implements Provider. It returns the records in the order of their keys.
+func (p *TableProvider[K, E]) Placed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) ([]Placed, error) {
+	var entries []E
+	if err := p.cfg.Table.NewRetrieve().Entries(&entries).Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	placed := make([]Placed, 0, len(entries))
+	for _, e := range entries {
+		if p.hidden(e) {
+			continue
+		}
+		r := Placed{ID: p.cfg.ID(e.GorpKey()), Name: p.cfg.Name(e)}
+		for _, l := range p.cfg.Table.LinksIn(e) {
+			if l.Kind == gorp.Place {
+				r.Places = append(r.Places, targetID(l.Target))
+			}
+		}
+		placed = append(placed, r)
+	}
+	return placed, nil
+}
+
+// hidden returns whether List leaves e out.
+func (p *TableProvider[K, E]) hidden(e E) bool {
+	return p.hiddenKey(e.GorpKey()) || (p.cfg.Hidden != nil && p.cfg.Hidden(e))
+}
+
 func (p *TableProvider[K, E]) hiddenKey(key K) bool {
 	return p.cfg.HiddenKey != nil && p.cfg.HiddenKey(key)
 }
 
 func (p *TableProvider[K, E]) resources(entries []E) []Resource {
 	return lo.Map(entries, func(e E, _ int) Resource {
-		return Resource{ID: p.cfg.ID(e.GorpKey()), Name: p.cfg.Name(&e)}
+		return Resource{ID: p.cfg.ID(e.GorpKey()), Name: p.cfg.Name(e)}
 	})
 }

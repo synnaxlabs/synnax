@@ -15,6 +15,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { Button } from "@/button";
 import { Component } from "@/component";
 import { List } from "@/list";
+import { renderKeyItem } from "@/list/testutil";
 import { createRenderCounter, mockGeometry } from "@/testutil";
 
 const removalObservers = new Set<RemovalResizeObserver>();
@@ -64,13 +65,7 @@ describe("List", () => {
           const result = render(
             <List.Frame data={["1", "2", "3"]} virtual={context.virtual}>
               <List.Scroll>
-                <List.Items>
-                  {({ key, ...rest }: List.ItemProps<string>) => (
-                    <List.Item key={key} {...rest}>
-                      {key}
-                    </List.Item>
-                  )}
-                </List.Items>
+                <List.Items>{renderKeyItem}</List.Items>
               </List.Scroll>
             </List.Frame>,
           );
@@ -169,6 +164,24 @@ describe("List", () => {
           expect(result.getByText("one")).toBeTruthy();
           expect(result.getByText("two")).toBeTruthy();
           expect(result.getByText("three")).toBeTruthy();
+        });
+
+        it("should leave no item on screen when two that repeat a key go", () => {
+          const list = (data: string[]): ReactElement => (
+            <List.Frame data={data} virtual={context.virtual}>
+              <List.Scroll>
+                <List.Items>{renderKeyItem}</List.Items>
+              </List.Scroll>
+            </List.Frame>
+          );
+          const error = vi.spyOn(console, "error").mockImplementation(() => {});
+          const result = render(list(["twin", "twin", "own"]));
+          expect(result.getAllByText("twin")).toHaveLength(2);
+          result.rerender(list(["own"]));
+          expect(result.queryAllByText("twin")).toHaveLength(0);
+          expect(result.getAllByText("own")).toHaveLength(1);
+          expect(error).not.toHaveBeenCalled();
+          error.mockRestore();
         });
 
         it("should allow the caller to pass a subscription function for whenever the item content changes", () => {
@@ -310,13 +323,7 @@ describe("List", () => {
       render(
         <List.Frame data={DATA} virtual itemHeight={ITEM_HEIGHT} overscan={overscan}>
           <List.Scroll>
-            <List.Items>
-              {({ key, ...rest }: List.ItemProps<string>) => (
-                <List.Item key={key} {...rest}>
-                  {key}
-                </List.Item>
-              )}
-            </List.Items>
+            <List.Items>{renderKeyItem}</List.Items>
           </List.Scroll>
         </List.Frame>,
       );
@@ -421,13 +428,7 @@ describe("List", () => {
           onFetchMore={onFetchMore}
         >
           <List.Scroll>
-            <List.Items>
-              {({ key, ...rest }: List.ItemProps<string>) => (
-                <List.Item key={key} {...rest}>
-                  {key}
-                </List.Item>
-              )}
-            </List.Items>
+            <List.Items>{renderKeyItem}</List.Items>
           </List.Scroll>
         </List.Frame>
       );
@@ -571,13 +572,7 @@ describe("List", () => {
           <List.Frame data={DATA} virtual itemHeight={ITEM_HEIGHT}>
             <Reader />
             <List.Scroll>
-              <List.Items>
-                {({ key, ...rest }: List.ItemProps<string>) => (
-                  <List.Item key={key} {...rest}>
-                    {key}
-                  </List.Item>
-                )}
-              </List.Items>
+              <List.Items>{renderKeyItem}</List.Items>
             </List.Scroll>
           </List.Frame>,
         );
@@ -848,7 +843,7 @@ describe("List", () => {
         </List.Frame>,
       );
       act(() => scrollToIndex?.(2));
-      expect(scrolled).toEqual(["2"]);
+      expect(scrolled).toEqual(["3"]);
     });
   });
 
@@ -857,13 +852,7 @@ describe("List", () => {
       render(
         <List.Frame data={["1"]}>
           <List.Scroll animateHeight={animateHeight}>
-            <List.Items>
-              {({ key, ...rest }: List.ItemProps<string>) => (
-                <List.Item key={key} {...rest}>
-                  {key}
-                </List.Item>
-              )}
-            </List.Items>
+            <List.Items>{renderKeyItem}</List.Items>
           </List.Scroll>
         </List.Frame>,
       )
@@ -893,6 +882,25 @@ describe("List", () => {
       }
     }
 
+    // Reports the sentinel as visible, as a scroll to the end of the list does.
+    const intersect = (): void => {
+      act(() => {
+        mockObserverCallback(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
+    };
+
+    const renderPaged = (fetchMore: () => void) =>
+      render(
+        <List.Frame data={["1", "2", "3"]} virtual={false} onFetchMore={fetchMore}>
+          <List.Scroll>
+            <List.Items>{({ key }) => <div key={key}>{key}</div>}</List.Items>
+          </List.Scroll>
+        </List.Frame>,
+      );
+
     beforeAll(() => mockGeometry(100, 100));
 
     beforeEach(() => {
@@ -906,62 +914,29 @@ describe("List", () => {
 
     it("should create an IntersectionObserver for the sentinel element", () => {
       const fetchMore = vi.fn();
-      render(
-        <List.Frame data={["1", "2", "3"]} virtual={false} onFetchMore={fetchMore}>
-          <List.Scroll>
-            <List.Items>{({ key }) => <div key={key}>{key}</div>}</List.Items>
-          </List.Scroll>
-        </List.Frame>,
-      );
+      renderPaged(fetchMore);
       expect(mockObserve).toHaveBeenCalled();
     });
 
     it("should call onFetchMore when sentinel intersects", () => {
       const fetchMore = vi.fn();
-      render(
-        <List.Frame data={["1", "2", "3"]} virtual={false} onFetchMore={fetchMore}>
-          <List.Scroll>
-            <List.Items>{({ key }) => <div key={key}>{key}</div>}</List.Items>
-          </List.Scroll>
-        </List.Frame>,
-      );
+      renderPaged(fetchMore);
       expect(fetchMore).toHaveBeenCalledTimes(1);
 
-      act(() => {
-        mockObserverCallback(
-          [{ isIntersecting: true } as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
+      intersect();
 
       expect(fetchMore).toHaveBeenCalledTimes(2);
     });
 
     it("should not call onFetchMore multiple times while fetching", () => {
       const fetchMore = vi.fn();
-      render(
-        <List.Frame data={["1", "2", "3"]} virtual={false} onFetchMore={fetchMore}>
-          <List.Scroll>
-            <List.Items>{({ key }) => <div key={key}>{key}</div>}</List.Items>
-          </List.Scroll>
-        </List.Frame>,
-      );
+      renderPaged(fetchMore);
       expect(fetchMore).toHaveBeenCalledTimes(1);
 
-      act(() => {
-        mockObserverCallback(
-          [{ isIntersecting: true } as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
+      intersect();
       expect(fetchMore).toHaveBeenCalledTimes(2);
 
-      act(() => {
-        mockObserverCallback(
-          [{ isIntersecting: true } as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
+      intersect();
       expect(fetchMore).toHaveBeenCalledTimes(2);
     });
 
@@ -978,42 +953,21 @@ describe("List", () => {
       const { rerender } = render(<Component data={["1", "2", "3"]} />);
       expect(fetchMore).toHaveBeenCalledTimes(1);
 
-      act(() => {
-        mockObserverCallback(
-          [{ isIntersecting: true } as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
+      intersect();
       expect(fetchMore).toHaveBeenCalledTimes(2);
 
-      act(() => {
-        mockObserverCallback(
-          [{ isIntersecting: true } as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
+      intersect();
       expect(fetchMore).toHaveBeenCalledTimes(2);
 
       rerender(<Component data={["1", "2", "3", "4", "5"]} />);
 
-      act(() => {
-        mockObserverCallback(
-          [{ isIntersecting: true } as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
+      intersect();
       expect(fetchMore).toHaveBeenCalledTimes(3);
     });
 
     it("should not call onFetchMore when sentinel is not intersecting", () => {
       const fetchMore = vi.fn();
-      render(
-        <List.Frame data={["1", "2", "3"]} virtual={false} onFetchMore={fetchMore}>
-          <List.Scroll>
-            <List.Items>{({ key }) => <div key={key}>{key}</div>}</List.Items>
-          </List.Scroll>
-        </List.Frame>,
-      );
+      renderPaged(fetchMore);
       expect(fetchMore).toHaveBeenCalledTimes(1);
 
       act(() => {
@@ -1027,13 +981,7 @@ describe("List", () => {
 
     it("should disconnect observer on unmount", () => {
       const fetchMore = vi.fn();
-      const { unmount } = render(
-        <List.Frame data={["1", "2", "3"]} virtual={false} onFetchMore={fetchMore}>
-          <List.Scroll>
-            <List.Items>{({ key }) => <div key={key}>{key}</div>}</List.Items>
-          </List.Scroll>
-        </List.Frame>,
-      );
+      const { unmount } = renderPaged(fetchMore);
 
       unmount();
       expect(mockDisconnect).toHaveBeenCalled();

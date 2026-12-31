@@ -7,11 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "surface.sh"
 
@@ -19,7 +19,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "surface.sh"
 class Compare:
     """Runs surface.sh over two checkouts, with uv and go faked to print report.txt.
     The fake affected command prints affected.txt of the head, and fails when the head
-    holds affected-fails."""
+    holds affected-fails. The fake dump command prints fail.txt and exits 3 when the
+    checkout holds it."""
 
     def __init__(self, tmp_path: Path) -> None:
         self.base = tmp_path / "base"
@@ -27,32 +28,33 @@ class Compare:
         self.out = tmp_path / "out"
         self.base.mkdir()
         self.head.mkdir()
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
-        uv = bin_dir / "uv"
-        uv.write_text("#!/bin/sh\ncat report.txt\n")
-        uv.chmod(0o755)
-        go = bin_dir / "go"
-        go.write_text(
+        go = (
             "#!/bin/sh\n"
             'case "$*" in\n'
             "*affected*)\n"
             "  [ -f ../affected-fails ] && exit 1\n"
             "  cat ../affected.txt 2>/dev/null; exit 0 ;;\n"
-            "*dump*) cat ../report.txt ;;\n"
+            "*dump*)\n"
+            "  [ -f ../fail.txt ] && { cat ../fail.txt >&2; exit 3; }\n"
+            "  cat ../report.txt ;;\n"
             "esac\n"
         )
-        go.chmod(0o755)
+        stubs = {"uv": "#!/bin/sh\ncat report.txt\n", "go": go}
+        bin_dir = write_stubs(tmp_path / "bin", stubs)
         (self.base / "core").mkdir()
         (self.head / "core").mkdir()
-        self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+        self.stderr = ""
+        self.env = stub_env(bin_dir)
 
     def run(self, surface: str = "driver") -> int:
-        return subprocess.run(
+        result = subprocess.run(
             [str(SCRIPT), surface, str(self.base), str(self.head), str(self.out)],
             env=self.env,
             capture_output=True,
-        ).returncode
+            text=True,
+        )
+        self.stderr = result.stderr
+        return result.returncode
 
     @property
     def status(self) -> str:
@@ -88,6 +90,29 @@ class TestSurface:
         (compare.head / "report.txt").write_text("a\n")
         assert compare.run() == 0
         assert compare.status == "error"
+
+    def test_writes_the_exit_status_and_output_of_a_failed_report(
+        self, compare: Compare
+    ) -> None:
+        (compare.head / "report.txt").write_text("a\n")
+        (compare.head / "affected.txt").write_text("gorp/bind.go\n")
+        (compare.base / "fail.txt").write_text("no space left on device\n")
+        assert compare.run("core") == 0
+        diff = (compare.out / "diff").read_text()
+        assert diff.startswith("The base report failed with exit status 3:\n")
+        assert "no space left on device" in diff
+
+    def test_prints_a_failed_base_report_and_exits_zero_when_its_files_fail(
+        self, compare: Compare
+    ) -> None:
+        (compare.head / "affected.txt").write_text("gorp/bind.go\n")
+        (compare.head / "report.txt").write_text("a\n")
+        (compare.base / "fail.txt").write_text("no space left on device\n")
+        (compare.out / "status").mkdir(parents=True)
+        (compare.out / "diff").mkdir()
+        assert compare.run("core") == 0
+        assert "The base report failed with exit status 3:" in compare.stderr
+        assert "no space left on device" in compare.stderr
 
     def test_exits_non_zero_when_the_head_report_fails(self, compare: Compare) -> None:
         (compare.base / "report.txt").write_text("a\n")

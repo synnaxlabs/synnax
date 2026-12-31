@@ -14,7 +14,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, useId } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { schema } from "@/server/db";
 import { MAX_LABEL_LENGTH, VERSION_PATTERN } from "@/server/license/limits";

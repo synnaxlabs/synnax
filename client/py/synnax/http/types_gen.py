@@ -16,8 +16,9 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import device as device_, icd as icd_, task
-from x import http, telem
+from synnax import icd as icd_, task
+from synnax.http import server
+from x import telem
 
 
 class ReadEndpoint(BaseModel):
@@ -26,24 +27,18 @@ class ReadEndpoint(BaseModel):
     Attributes:
         key: Uniquely identifies the endpoint within the task.
         disabled: Is true when the endpoint is excluded from the task.
-        method: Is the HTTP method used to poll the endpoint.
-        path: Is the URL path appended to the device's base URL.
-        headers: Contains additional headers merged into the request.
-        query_params: Contains query parameters appended to the request URL.
-        body: Is a static body sent with each request. Empty sends no body.
-        icd: Is the key of the ICD that holds the messages of the endpoint. Absent when
-            the endpoint reads no messages.
-        messages: Are the messages that the response body is read as.
+        icd: Is the key of the ICD that holds the request and the replies of the
+            endpoint. Absent when the endpoint has no request.
+        request: Is the message of the ICD that the task sends as the request, with the
+            values of its parameters and fields. Absent while the endpoint is a draft.
+        messages: Are the replies of the request that the task reads the response body
+            as.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
-    method: http.Method = "GET"
-    path: http.Path = ""
-    headers: list[http.Header] = Field(default_factory=list)
-    query_params: list[http.QueryParam] = Field(default_factory=list)
-    body: str = ""
     icd: icd_.Key | None = None
+    request: icd_.WriteMessage | None = None
     messages: list[icd_.ReadMessage] = Field(default_factory=list)
 
     @_override
@@ -57,22 +52,15 @@ class WriteEndpoint(BaseModel):
     Attributes:
         key: Uniquely identifies the endpoint within the task.
         disabled: Is true when the endpoint is excluded from the task.
-        method: Is the HTTP method used to send the request.
-        path: Is the URL path appended to the device's base URL.
-        headers: Contains additional headers merged into the request.
-        query_params: Contains query parameters appended to the request URL.
         icd: Is the key of the ICD that holds the message of the endpoint. Absent when
             the endpoint sends no message.
-        message: Is the message whose document is the request body. A command on any
-            bound channel sends one request.
+        message: Is the message of the ICD that the task sends as the request, with the
+            values of its parameters and fields. A command on any bound channel sends
+            one request.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
-    method: http.Method = "POST"
-    path: http.Path = ""
-    headers: list[http.Header] = Field(default_factory=list)
-    query_params: list[http.QueryParam] = Field(default_factory=list)
     icd: icd_.Key | None = None
     message: icd_.WriteMessage | None = None
 
@@ -94,15 +82,16 @@ class ReadConfig(task.PersistConfig):
     device and writes extracted JSON values to Synnax channels.
 
     Attributes:
-        device: Is the key of the HTTP server device to poll.
+        device: Is the key of the HTTP server the task polls, if any.
         rate: Is the polling rate applied to all endpoints, in Hertz.
         endpoints: Contains the endpoints to poll.
         nan_fill_enabled: Is true when a float field that is missing or fails to convert
-            is written as NaN. When false, the task skips every field that shares the
-            endpoint and index channel with it.
+            is written as NaN. When false, the task skips every field of the response
+            that writes a stored channel, or only the field when it writes a virtual
+            channel. Fields that different multiplexor values select skip separately.
     """
 
-    device: device_.Key = ""
+    device: server.Key | None = None
     rate: telem.Rate = Field(default=telem.Rate(1), gt=0, le=10000, allow_inf_nan=False)
     endpoints: list[ReadEndpoint] = Field(default_factory=list)
     nan_fill_enabled: bool = False
@@ -117,11 +106,11 @@ class WriteConfig(task.StartConfig):
     written to an endpoint's command channel.
 
     Attributes:
-        device: Is the key of the HTTP server device to write to.
+        device: Is the key of the HTTP server the task writes to, if any.
         endpoints: Contains the endpoints to write to.
     """
 
-    device: device_.Key = ""
+    device: server.Key | None = None
     endpoints: list[WriteEndpoint] = Field(default_factory=list)
 
     @_override

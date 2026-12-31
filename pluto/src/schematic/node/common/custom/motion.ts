@@ -10,27 +10,72 @@
 import type { schematic } from "@synnaxlabs/client";
 import { deep, type dimensions, type location, TimeSpan, xy } from "@synnaxlabs/x";
 
+import type { Cycle } from "@/schematic/node/common/custom/builtin";
 import type { Loop, Mover } from "@/schematic/node/common/custom/loop";
-import { matched } from "@/schematic/node/common/custom/paint";
-
-/** Reading is what one state of a symbol reads. */
-export interface Reading {
-  /** value is the value of the state, or NaN while it is unknown. */
-  value: number;
-  /** stale is true while the data of the state is stale. */
-  stale?: boolean;
-}
+import { applies, type Readings } from "@/schematic/node/common/custom/state";
 
 export interface MotionParams {
   loop: Loop;
   /** reduced is true under the operating system's Reduce motion setting. */
   reduced: boolean;
-  /**
-   * readings holds the reading of each state by key. A state with no reading reads as
-   * a state with no source: its default entry, or fraction 0.
-   */
-  readings: Record<string, Reading>;
+  /** A number state with no reading, or with no data, reads as fraction 0. */
+  readings: Readings;
   disabled: boolean;
+}
+
+/** Moves a built-in cycle on the same clock as the stored motions. */
+export class CycleMotion implements Mover {
+  private turns = 0;
+  private last?: number;
+  private velocity?: number;
+  private target = 0;
+  private readonly part: ReturnType<Cycle["mount"]>;
+
+  constructor(
+    readonly loop: Loop,
+    drawing: SVGGElement,
+    readonly cycle: Cycle,
+  ) {
+    this.part = cycle.mount(drawing);
+  }
+
+  update(
+    spec: schematic.symbol.Spec,
+    { readings, reduced, disabled }: MotionParams,
+  ): void {
+    const next = this.cycle.speed(spec, readings);
+    if (next == null || reduced || disabled) {
+      this.last = undefined;
+      this.velocity = undefined;
+      this.loop.delete(this);
+      return;
+    }
+    this.target = next;
+    this.velocity ??= next;
+    if (next !== 0 || this.velocity !== 0) this.loop.add(this);
+  }
+
+  step(now: number): boolean {
+    // Ignore long pauses while the window was hidden.
+    const dt = Math.min(0.1, (now - (this.last ?? now)) / 1000);
+    this.last = now;
+    const k = 1 - Math.exp(-dt / this.cycle.ease);
+    const v = this.velocity ?? 0;
+    this.velocity = v + (this.target - v) * k;
+    if (Math.abs(this.velocity - this.target) < 0.001) this.velocity = this.target;
+    if (this.velocity === 0 && this.target === 0) {
+      this.last = undefined;
+      return false;
+    }
+    this.turns = (((this.turns + dt * this.velocity) % 1) + 1) % 1;
+    this.part.draw(this.turns);
+    return true;
+  }
+
+  stop(): void {
+    this.loop.delete(this);
+    this.part.restore();
+  }
 }
 
 /** @returns whether a look moves its part. */
@@ -271,11 +316,12 @@ interface Space {
   rest: Map<Element, DOMMatrix>;
 }
 
-// toDrawing maps the coordinates of the parent of el to the coordinates of drawing.
+// toDrawing maps the coordinates of the parent of el to the coordinates of the parent
+// of drawing, in which the box starts at zero.
 const toDrawing = (el: Element, { drawing, rest }: Space): DOMMatrix => {
   const m = new DOMMatrix();
-  if (el === drawing) return m;
-  for (let a: Element | null = el.parentElement; a != null && a !== drawing;) {
+  const top = drawing.parentElement;
+  for (let a: Element | null = el.parentElement; a != null && a !== top;) {
     const t = rest.get(a);
     if (t != null) m.preMultiplySelf(t);
     a = a.parentElement;
@@ -357,19 +403,19 @@ const center = (elements: SVGElement[], space: Space): xy.XY | undefined => {
 
 interface Context {
   states: Map<string, schematic.symbol.State>;
-  readings: Record<string, Reading>;
+  readings: Readings;
   frozen: boolean;
 }
 
 // stops is true while a reading is stale or unknown.
 const stops = ({ readings }: Context, key: string): boolean => {
-  const reading = readings[key];
+  const reading = readings.get(key);
   return reading != null && (reading.stale === true || Number.isNaN(reading.value));
 };
 
 const fraction = ({ states, readings }: Context, key: string): number => {
   const state = states.get(key);
-  const value = readings[key]?.value ?? NaN;
+  const value = readings.get(key)?.value ?? NaN;
   if (state?.type !== "number" || Number.isNaN(value)) return 0;
   const { lower, upper } = state.bounds;
   // The Core refuses these bounds, but a draft in the editor can hold them.
@@ -391,14 +437,6 @@ interface Effects {
   hidden: boolean;
 }
 
-const applies = (look: schematic.symbol.Look, ctx: Context): boolean => {
-  if (look.when == null) return true;
-  const state = ctx.states.get(look.when.state);
-  if (state == null) return false;
-  const value = ctx.readings[look.when.state]?.value ?? NaN;
-  return look.when.values.includes(matched(state, value));
-};
-
 // resolve returns the motions that the looks in effect give each part, by part key. A
 // later look replaces an earlier motion of its kind only. The key undefined is the
 // whole drawing.
@@ -406,7 +444,9 @@ const resolve = (
   looks: schematic.symbol.Look[],
   ctx: Context,
 ): Map<string | undefined, Effects> => {
-  const applied = new Set(looks.filter((look) => applies(look, ctx)));
+  const applied = new Set(
+    looks.filter((look) => applies(look, ctx.states, ctx.readings)),
+  );
   const effects = new Map<string | undefined, Effects>();
   for (const [order, look] of looks.entries()) {
     if (!applied.has(look) || (look.motion == null && look.blink == null)) continue;
@@ -494,7 +534,7 @@ class Track {
   // target while state is stale. Otherwise it starts a transition to the fraction. A
   // part that does not move draws again, for a look whose fields changed.
   private follow(ctx: Context, state: string, fresh: boolean): void {
-    const reading = ctx.readings[state];
+    const reading = ctx.readings.get(state);
     const held = !fresh && reading?.stale === true;
     const f = held ? this.target : fraction(ctx, state);
     if (!held && (fresh || ctx.frozen || Number.isNaN(reading?.value ?? 0))) {
@@ -630,7 +670,7 @@ export class Motion {
     box: dimensions.Dimensions,
   ) {
     const rest = new Map<Element, DOMMatrix>();
-    for (const el of drawing.querySelectorAll("[transform]"))
+    for (const el of [drawing, ...drawing.querySelectorAll("[transform]")])
       rest.set(el, transformOf(el));
     this.space = { drawing, box, rest };
   }

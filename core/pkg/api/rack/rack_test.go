@@ -14,11 +14,13 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"slices"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -26,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
@@ -111,6 +114,61 @@ func createRackWithStatus(ctx SpecContext, name string) rack.Rack {
 }
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			grantAll(ctx, u, newRackNeeds(rackType)...)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), rackType)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apirack.CreateResponse, error) {
+			return create(
+				KeyedCtx(AuthedCtx(ctx, u), key),
+				apirack.CreateRequest{Racks: []rack.Rack{{Name: name}}},
+			)
+		}
+
+		It("Should return the same rack for a retry", func(ctx SpecContext) {
+			name := "New-" + key
+			first := MustSucceed(send(ctx, name))
+			second := MustSucceed(send(ctx, name))
+			Expect(second.Racks).To(HaveLen(1))
+			Expect(second.Racks[0].Key).To(Equal(first.Racks[0].Key))
+			Expect(second.Racks[0].Status).ToNot(BeNil())
+			var racks []rack.Rack
+			Expect(svc.Rack.NewRetrieve().
+				Where(rack.MatchNames(name)).
+				Entries(&racks).
+				Exec(ctx, db)).To(Succeed())
+			Expect(racks).To(HaveLen(1))
+		})
+
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "New"))
+			rec := &Recorder[rack.Key, rack.Action]{}
+			DeferCleanup(svc.Rack.Actions().OnChange(rec.Record))
+			MustSucceed(send(ctx, "New"))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted rack", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, "New"))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Rack.NewWriter(tx).Delete(ctx, nil, first.Racks[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, "New")).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "New"))
+			Expect(send(ctx, "Other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {
@@ -202,7 +260,9 @@ var _ = Describe("Create", func() {
 				})},
 			},
 		))
-		Expect(retrieveRack(ctx, r.Key).Integrations).To(Equal([]string{"ni"}))
+		Expect(
+			retrieveRack(ctx, r.Key).Integrations,
+		).To(Equal([]rack.Integration{"ni"}))
 	})
 	It(
 		"Should not let a rack with the Driver role create a rack",
@@ -304,7 +364,7 @@ var _ = Describe("Dispatch rename", func() {
 		ctx SpecContext,
 	) {
 		u := CreateUser(ctx, db, svc)
-		r := rack.Rack{Name: "Before", Integrations: []string{"ni"}}
+		r := rack.Rack{Name: "Before", Integrations: []rack.Integration{"ni"}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Rack.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -321,7 +381,7 @@ var _ = Describe("Dispatch rename", func() {
 		))
 		renamed := retrieveRack(ctx, r.Key)
 		Expect(renamed.Name).To(Equal("After"))
-		Expect(renamed.Integrations).To(Equal([]string{"ni"}))
+		Expect(renamed.Integrations).To(Equal([]rack.Integration{"ni"}))
 	})
 	It("Should keep the embedded flag of the embedded rack", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
@@ -539,7 +599,7 @@ var _ = Describe("Delete", func() {
 		var key string
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			_, key, err = svc.APIKey.NewWriter(tx).
-				Create(ctx, r.ResourceID(), "driver", 0)
+				Create(ctx, r.ResourceID(), "driver", apikey.Expiry{})
 			return err
 		})).To(Succeed())
 		_, token := MustSucceed2(svc.Auth.LogIn(ctx, auth.Proof{
@@ -596,7 +656,7 @@ var _ = Describe("Delete", func() {
 			Model:    "model",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Device.NewWriter(tx).Create(ctx, &d)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &d)
 		})).To(Succeed())
 		Expect(del(
 			deleterOf(ctx, r),
@@ -620,7 +680,7 @@ var _ = Describe("Delete", func() {
 				return svc.Rack.NewWriter(tx).Create(ctx, &r)
 			})).To(Succeed())
 			t := task.Task{
-				Rack: r.Key,
+				Rack: new(r.Key),
 				Name: "User Task",
 				Type: pagerduty.AlertTaskType,
 			}
@@ -643,7 +703,7 @@ var _ = Describe("Delete", func() {
 			return svc.Rack.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
 		t := task.Task{
-			Rack:     r.Key,
+			Rack:     new(r.Key),
 			Name:     "Scanner",
 			Type:     pagerduty.AlertTaskType,
 			Internal: true,

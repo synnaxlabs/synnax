@@ -64,8 +64,8 @@ export const Palette = (): ReactElement => {
       bordered={false}
     >
       <Button.Button
-        onClick={() => setVisible(true)}
-        className={CSS.cls(CSS.BE("palette", "btn"))}
+        onClick={() => open("")}
+        className={CSS.BE("palette", "btn")}
         variant="outlined"
         align="center"
         justify="center"
@@ -78,7 +78,12 @@ export const Palette = (): ReactElement => {
       >
         <Icon.Search />
       </Button.Button>
-      <Dialog.Dialog className={CSS.BE("palette", "content")} pack rounded="small">
+      <Dialog.Dialog
+        aria-label="Command palette"
+        className={CSS.BE("palette", "content")}
+        pack
+        rounded="small"
+      >
         <List value={value} inputPlaceholder={inputPlaceholder} onChange={setValue} />
       </Dialog.Dialog>
     </Dialog.Frame>

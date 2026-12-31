@@ -7,9 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <utility>
+
+#include "google/protobuf/empty.pb.h"
+
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/opcua/server/proto.gen.h"
 #include "client/cpp/opcua/server/server.h"
+
+#include "core/pkg/api/opcua/server/pb/opcua_server.pb.h"
+#include "core/pkg/transport/grpc/opcua/server/server.pb.h"
 
 namespace synnax::opcua::server {
 Client::Client(
@@ -38,22 +46,12 @@ x::errors::Error Client::create(Server &server) const {
     return x::errors::NIL;
 }
 
-std::pair<std::vector<Action>, x::errors::Error>
+x::errors::Error
 Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
     ::grpc::opcua_server::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions)
-        req.add_actions(to_json(action).dump());
-    auto [res, err] = this->dispatch_client->send("/opcua/server/dispatch", req);
-    if (err) return {{}, err};
-    std::vector<Action> added;
-    added.reserve(res.actions_size());
-    for (const auto &encoded: res.actions()) {
-        const x::json::Parser parser(encoded);
-        added.push_back(parse_action(parser));
-        if (const auto parse_err = parser.error()) return {{}, parse_err};
-    }
-    return {std::move(added), x::errors::NIL};
+    if (const auto err = common::add_actions(req, actions)) return err;
+    return this->dispatch_client->send("/opcua/server/dispatch", req).second;
 }
 
 std::pair<Server, x::errors::Error>
@@ -77,18 +75,9 @@ std::pair<Server, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Server{}, errors::paged_one_error()};
-    auto [servers, err] = this->retrieve(where, options);
-    if (err) return {Server{}, err};
-    if (const auto one_err = errors::check_one(
-            "OPC UA server",
-            where.to_json(),
-            options.search_term,
-            servers.size()
-        ))
-        return {Server{}, one_err};
-    return {std::move(servers[0]), x::errors::NIL};
+    return errors::retrieve_one("OPC UA server", where, options, [&] {
+        return this->retrieve(where, options);
+    });
 }
 
 x::errors::Error Client::del(const std::vector<Key> &keys) const {

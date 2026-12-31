@@ -123,7 +123,7 @@ jobs:
       TEST_MATRIX:
         ${{ steps.set-outputs.outputs.CUSTOM_MATRIX ||
         steps.test-matrix.outputs.TEST_MATRIX }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -148,8 +148,6 @@ jobs:
           GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           SKIP_BUILD: ${{ github.event.inputs.SKIP_BUILD || 'false' }}
           REF_RUN_ID: ${{ github.event.inputs.REF_RUN_ID || '' }}
-          # Matches flags_enabled of the build job.
-          FLAGS_ENABLED: true
           PLATFORMS:
             ${{ inputs.ubuntu && inputs.windows && 'all' || inputs.windows && 'windows'
             || 'linux' }}
@@ -190,12 +188,10 @@ jobs:
       docker: false
       driver: true
       console: true
-      # The suite tests the work that flags hide in the Console build. Matches
-      # FLAGS_ENABLED of the cache check.
-      flags_enabled: true
       core: true
       use_simple_artifact_names: true
       lto_disabled: true
+      version_skew: true
       driver_ref_run_id: ${{ needs.setup.outputs.DRIVER_REF_RUN_ID }}
       console_ref_run_id: ${{ needs.setup.outputs.CONSOLE_REF_RUN_ID }}
       core_ref_run_id: ${{ needs.setup.outputs.CORE_REF_RUN_ID }}
@@ -215,7 +211,8 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # A free test bot takes the oldest queued job, so in a merge group the Ubuntu test bot
-  # jobs wait here until the groups ahead queued theirs.
+  # jobs wait here until the groups ahead queued theirs. The wait only polls, so it runs
+  # on a control runner and leaves the hosted runners to the tests.
   turn:
     name: Wait for turn
     needs: [setup, build]
@@ -223,13 +220,36 @@ jobs:
       ${{ github.event_name == 'merge_group' && inputs.ubuntu && !cancelled() &&
       needs.setup.result == 'success' && (needs.build.result == 'success' ||
       needs.build.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 60
     permissions:
       actions: read
+      checks: read
       contents: read
     steps:
       - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: .github/scripts
@@ -289,6 +309,87 @@ jobs:
       PAGERDUTY_ROUTING_KEY: ${{ secrets.PAGERDUTY_ROUTING_KEY }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
+  # The Core image of the Console tests embeds no Driver, so there the Core itself runs
+  # the Arc programs of the sample project. This job runs that spec on a Core whose
+  # embedded Driver runs them.
+  sample-project:
+    name: Sample project with Driver (ubuntu)
+    needs: [setup, build]
+    if:
+      ${{ inputs.ubuntu && !cancelled() && needs.setup.result == 'success' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    env:
+      NODE_OPTIONS: "--max_old_space_size=4096"
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download Core artifact
+        uses: ./.github/actions/download-run-artifact
+        with:
+          name: synnax-core-linux
+          path: binaries
+          run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
+
+      - name: Set up the Core binary
+        run: |
+          mkdir -p "$HOME/synnax-binaries"
+          mv binaries/synnax-v* "$HOME/synnax-binaries/synnax"
+          chmod +x "$HOME/synnax-binaries/synnax"
+
+      - name: Start Core
+        timeout-minutes: 1
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        run: integration/scripts/start_core.sh
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Install browsers
+        uses: ./.github/actions/setup-browsers
+        timeout-minutes: 10
+        with:
+          package: console
+
+      - name: Test
+        timeout-minutes: 10
+        env:
+          SYNNAX_TEST_CACHE_KEY: ${{ github.run_id }}-${{ github.run_attempt }}-driver
+          SYNNAX_TEST_DRIVER: true
+        run: >-
+          pnpm test:console --log-order=stream --log-prefix=none -- --run --project
+          desktop-sample-chromium
+
+      - name: Collect the failure diagnostics
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/diagnostics"
+          cp "$HOME/synnax-data/synnax-core.log" "$RUNNER_TEMP/diagnostics/" || true
+          if [ -d console/.vitest/attachments ]; then
+            cp -R console/.vitest/attachments "$RUNNER_TEMP/diagnostics/attachments"
+          fi
+
+      - name: Upload the failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sample-project-diagnostics
+          path: ${{ runner.temp }}/diagnostics
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
   binary-checks:
     name: Binary checks (${{ matrix.display }})
     needs: [setup, build]
@@ -307,26 +408,85 @@ jobs:
         include: ${{ fromJSON(needs.setup.outputs.BINARY_CHECK_MATRIX) }}
     steps:
       - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          sparse-checkout: integration/scripts
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+            integration/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+            integration/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+            integration/scripts
           persist-credentials: false
 
       - name: Download Core artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-core-${{ matrix.os-name }}
           path: binaries
           run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Download Driver artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-driver-${{ matrix.os-name }}
           path: binaries
           run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
-          github-token: ${{ github.token }}
+
+      - name: Download release-stamped Driver artifact
+        uses: ./.github/actions/download-run-artifact
+        with:
+          name: synnax-driver-release-${{ matrix.os-name }}
+          path: skew-binaries
+          run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
+
+      # The outage tests need a Driver that a Core on the next minor refuses.
+      - name: Check skewed versions
+        shell: bash
+        env:
+          EXE: ${{ matrix.executable }}
+          OS_NAME: ${{ matrix.os-name }}
+        run: |
+          chmod +x skew-binaries/* binaries/synnax-v*
+          minor() { grep -oE "$1"'[0-9]+\.[0-9]+' | head -1 | sed -E "s/^$1//"; }
+          driver=$("skew-binaries/synnax-driver-release-$OS_NAME$EXE" version 2>&1 \
+            | minor 'Synnax Driver v')
+          if [ -z "$driver" ] || [ "$driver" = 0.0 ]; then
+            echo "::error::Want a Driver stamped with a release version, got $driver"
+            exit 1
+          fi
+          cores=(binaries/synnax-v*"$EXE")
+          core=$("${cores[0]}" version | minor 'Synnax ')
+          echo "Driver $driver, Core $core"
+          if [ "$core" != "${driver%.*}.$((${driver#*.} + 1))" ]; then
+            echo "::error::Want a Core one minor above the Driver"
+            exit 1
+          fi
 
       - name: Set up binaries
         shell: bash

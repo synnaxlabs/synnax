@@ -174,8 +174,8 @@ type Connection struct {
 	// session_timeout is the timeout of the session.
 	SessionTimeout int64 `protobuf:"varint,6,opt,name=session_timeout,json=sessionTimeout,proto3" json:"session_timeout,omitempty"`
 	// read_node_timeout is the longest time that reading the details of one node may
-	// take. Absent for the Driver default of 20 seconds.
-	ReadNodeTimeout *int64 `protobuf:"varint,7,opt,name=read_node_timeout,json=readNodeTimeout,proto3,oneof" json:"read_node_timeout,omitempty"`
+	// take.
+	ReadNodeTimeout int64 `protobuf:"varint,7,opt,name=read_node_timeout,json=readNodeTimeout,proto3" json:"read_node_timeout,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -253,157 +253,8 @@ func (x *Connection) GetSessionTimeout() int64 {
 }
 
 func (x *Connection) GetReadNodeTimeout() int64 {
-	if x != nil && x.ReadNodeTimeout != nil {
-		return *x.ReadNodeTimeout
-	}
-	return 0
-}
-
-// Read binds a node, or a member of its structure value, to a channel.
-type Read struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// key is the channel key as a string, which keys the binding in the list.
-	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-	// identifier alone in namespace 0.
-	Node string `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
-	// field is the path to a member of the node's structure value. Names join with '.',
-	// and '&' escapes the next character. Empty binds the whole value.
-	Field string `protobuf:"bytes,3,opt,name=field,proto3" json:"field,omitempty"`
-	// index is the index channel of the channel.
-	Index uint32 `protobuf:"varint,4,opt,name=index,proto3" json:"index,omitempty"`
-	// channel is the channel that holds the samples of the node.
-	Channel       uint32 `protobuf:"varint,5,opt,name=channel,proto3" json:"channel,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Read) Reset() {
-	*x = Read{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Read) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Read) ProtoMessage() {}
-
-func (x *Read) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[2]
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Read.ProtoReflect.Descriptor instead.
-func (*Read) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *Read) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *Read) GetNode() string {
-	if x != nil {
-		return x.Node
-	}
-	return ""
-}
-
-func (x *Read) GetField() string {
-	if x != nil {
-		return x.Field
-	}
-	return ""
-}
-
-func (x *Read) GetIndex() uint32 {
-	if x != nil {
-		return x.Index
-	}
-	return 0
-}
-
-func (x *Read) GetChannel() uint32 {
-	if x != nil {
-		return x.Channel
-	}
-	return 0
-}
-
-// Write binds a node to the channel that commands it.
-type Write struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// key is the channel key as a string, which keys the binding in the list.
-	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-	// identifier alone in namespace 0.
-	Node string `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
-	// channel is the channel that commands the node.
-	Channel       uint32 `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Write) Reset() {
-	*x = Write{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Write) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Write) ProtoMessage() {}
-
-func (x *Write) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Write.ProtoReflect.Descriptor instead.
-func (*Write) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *Write) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *Write) GetNode() string {
-	if x != nil {
-		return x.Node
-	}
-	return ""
-}
-
-func (x *Write) GetChannel() uint32 {
-	if x != nil {
-		return x.Channel
+		return x.ReadNodeTimeout
 	}
 	return 0
 }
@@ -423,7 +274,7 @@ type StatusDetails struct {
 
 func (x *StatusDetails) Reset() {
 	*x = StatusDetails{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[4]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -435,7 +286,7 @@ func (x *StatusDetails) String() string {
 func (*StatusDetails) ProtoMessage() {}
 
 func (x *StatusDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[4]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -448,7 +299,7 @@ func (x *StatusDetails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusDetails.ProtoReflect.Descriptor instead.
 func (*StatusDetails) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{4}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *StatusDetails) GetRack() uint32 {
@@ -483,21 +334,17 @@ type Server struct {
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// connection holds the settings that the Driver connects with.
 	Connection *Connection `protobuf:"bytes,4,opt,name=connection,proto3" json:"connection,omitempty"`
-	// reads bind the nodes that read tasks sample to channels.
-	Reads []*Read `protobuf:"bytes,5,rep,name=reads,proto3" json:"reads,omitempty"`
-	// writes bind the nodes that write tasks command to channels.
-	Writes []*Write `protobuf:"bytes,6,rep,name=writes,proto3" json:"writes,omitempty"`
-	// unresolved hold the bindings that wait for the scan task to resolve them.
-	Unresolved []*Unresolved `protobuf:"bytes,7,rep,name=unresolved,proto3" json:"unresolved,omitempty"`
 	// status is the current connection status of the server.
-	Status        *pb.Status `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,5,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// group is the group the server sits in, if any.
+	Group         *string `protobuf:"bytes,6,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Server) Reset() {
 	*x = Server{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[5]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -509,7 +356,7 @@ func (x *Server) String() string {
 func (*Server) ProtoMessage() {}
 
 func (x *Server) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[5]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -522,7 +369,7 @@ func (x *Server) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Server.ProtoReflect.Descriptor instead.
 func (*Server) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{5}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Server) GetKey() string {
@@ -553,32 +400,18 @@ func (x *Server) GetConnection() *Connection {
 	return nil
 }
 
-func (x *Server) GetReads() []*Read {
-	if x != nil {
-		return x.Reads
-	}
-	return nil
-}
-
-func (x *Server) GetWrites() []*Write {
-	if x != nil {
-		return x.Writes
-	}
-	return nil
-}
-
-func (x *Server) GetUnresolved() []*Unresolved {
-	if x != nil {
-		return x.Unresolved
-	}
-	return nil
-}
-
 func (x *Server) GetStatus() *pb.Status {
 	if x != nil {
 		return x.Status
 	}
 	return nil
+}
+
+func (x *Server) GetGroup() string {
+	if x != nil && x.Group != nil {
+		return *x.Group
+	}
+	return ""
 }
 
 type WhereList struct {
@@ -590,7 +423,7 @@ type WhereList struct {
 
 func (x *WhereList) Reset() {
 	*x = WhereList{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[6]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -602,7 +435,7 @@ func (x *WhereList) String() string {
 func (*WhereList) ProtoMessage() {}
 
 func (x *WhereList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[6]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -615,7 +448,7 @@ func (x *WhereList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WhereList.ProtoReflect.Descriptor instead.
 func (*WhereList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{6}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *WhereList) GetValues() []*Where {
@@ -634,7 +467,7 @@ type UuidList struct {
 
 func (x *UuidList) Reset() {
 	*x = UuidList{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[7]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -646,7 +479,7 @@ func (x *UuidList) String() string {
 func (*UuidList) ProtoMessage() {}
 
 func (x *UuidList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[7]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -659,7 +492,7 @@ func (x *UuidList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UuidList.ProtoReflect.Descriptor instead.
 func (*UuidList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{7}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *UuidList) GetValues() []string {
@@ -683,7 +516,7 @@ type UuidSet struct {
 
 func (x *UuidSet) Reset() {
 	*x = UuidSet{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[8]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -695,7 +528,7 @@ func (x *UuidSet) String() string {
 func (*UuidSet) ProtoMessage() {}
 
 func (x *UuidSet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[8]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -708,7 +541,7 @@ func (x *UuidSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UuidSet.ProtoReflect.Descriptor instead.
 func (*UuidSet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{8}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *UuidSet) GetEq() string {
@@ -734,7 +567,7 @@ type RackKeyList struct {
 
 func (x *RackKeyList) Reset() {
 	*x = RackKeyList{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[9]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -746,7 +579,7 @@ func (x *RackKeyList) String() string {
 func (*RackKeyList) ProtoMessage() {}
 
 func (x *RackKeyList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[9]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -759,7 +592,7 @@ func (x *RackKeyList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RackKeyList.ProtoReflect.Descriptor instead.
 func (*RackKeyList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{9}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RackKeyList) GetValues() []uint32 {
@@ -783,7 +616,7 @@ type RackKeySet struct {
 
 func (x *RackKeySet) Reset() {
 	*x = RackKeySet{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[10]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -795,7 +628,7 @@ func (x *RackKeySet) String() string {
 func (*RackKeySet) ProtoMessage() {}
 
 func (x *RackKeySet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[10]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -808,7 +641,7 @@ func (x *RackKeySet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RackKeySet.ProtoReflect.Descriptor instead.
 func (*RackKeySet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{10}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RackKeySet) GetEq() uint32 {
@@ -821,6 +654,50 @@ func (x *RackKeySet) GetEq() uint32 {
 func (x *RackKeySet) GetIn() *RackKeyList {
 	if x != nil {
 		return x.In
+	}
+	return nil
+}
+
+type GroupKeyList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GroupKeyList) Reset() {
+	*x = GroupKeyList{}
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GroupKeyList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GroupKeyList) ProtoMessage() {}
+
+func (x *GroupKeyList) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GroupKeyList.ProtoReflect.Descriptor instead.
+func (*GroupKeyList) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GroupKeyList) GetValues() []string {
+	if x != nil {
+		return x.Values
 	}
 	return nil
 }
@@ -839,14 +716,18 @@ type Where struct {
 	// name selects by name.
 	Name *pb1.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// rack selects by rack.
-	Rack          *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	// groups matches the servers in any of the given groups.
+	Groups *GroupKeyList `protobuf:"bytes,7,opt,name=groups,proto3" json:"groups,omitempty"`
+	// grouped matches the servers in a group, or in no group when false.
+	Grouped       *bool `protobuf:"varint,8,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Where) Reset() {
 	*x = Where{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[11]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -858,7 +739,7 @@ func (x *Where) String() string {
 func (*Where) ProtoMessage() {}
 
 func (x *Where) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[11]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -871,7 +752,7 @@ func (x *Where) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Where.ProtoReflect.Descriptor instead.
 func (*Where) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{11}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Where) GetAnd() *WhereList {
@@ -916,6 +797,20 @@ func (x *Where) GetRack() *RackKeySet {
 	return nil
 }
 
+func (x *Where) GetGroups() *GroupKeyList {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *Where) GetGrouped() bool {
+	if x != nil && x.Grouped != nil {
+		return *x.Grouped
+	}
+	return false
+}
+
 type AuthAnonymousPayload struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -924,7 +819,7 @@ type AuthAnonymousPayload struct {
 
 func (x *AuthAnonymousPayload) Reset() {
 	*x = AuthAnonymousPayload{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[12]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -936,7 +831,7 @@ func (x *AuthAnonymousPayload) String() string {
 func (*AuthAnonymousPayload) ProtoMessage() {}
 
 func (x *AuthAnonymousPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[12]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -949,7 +844,7 @@ func (x *AuthAnonymousPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthAnonymousPayload.ProtoReflect.Descriptor instead.
 func (*AuthAnonymousPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{12}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{11}
 }
 
 type AuthUsernamePayload struct {
@@ -964,7 +859,7 @@ type AuthUsernamePayload struct {
 
 func (x *AuthUsernamePayload) Reset() {
 	*x = AuthUsernamePayload{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[13]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -976,7 +871,7 @@ func (x *AuthUsernamePayload) String() string {
 func (*AuthUsernamePayload) ProtoMessage() {}
 
 func (x *AuthUsernamePayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[13]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -989,7 +884,7 @@ func (x *AuthUsernamePayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthUsernamePayload.ProtoReflect.Descriptor instead.
 func (*AuthUsernamePayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{13}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AuthUsernamePayload) GetUsername() string {
@@ -1017,7 +912,7 @@ type AuthCertificatePayload struct {
 
 func (x *AuthCertificatePayload) Reset() {
 	*x = AuthCertificatePayload{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[14]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1029,7 +924,7 @@ func (x *AuthCertificatePayload) String() string {
 func (*AuthCertificatePayload) ProtoMessage() {}
 
 func (x *AuthCertificatePayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[14]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1042,7 +937,7 @@ func (x *AuthCertificatePayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthCertificatePayload.ProtoReflect.Descriptor instead.
 func (*AuthCertificatePayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{14}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AuthCertificatePayload) GetCertificate() string {
@@ -1060,7 +955,7 @@ type TrustFirstUsePayload struct {
 
 func (x *TrustFirstUsePayload) Reset() {
 	*x = TrustFirstUsePayload{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[15]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1072,7 +967,7 @@ func (x *TrustFirstUsePayload) String() string {
 func (*TrustFirstUsePayload) ProtoMessage() {}
 
 func (x *TrustFirstUsePayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[15]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1085,20 +980,23 @@ func (x *TrustFirstUsePayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustFirstUsePayload.ProtoReflect.Descriptor instead.
 func (*TrustFirstUsePayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{15}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{14}
 }
 
 type TrustPinnedPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// certificate is the only server certificate that the Driver trusts.
-	Certificate   string `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	Certificate string `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	// unconfirmed is true when the Driver pinned the certificate itself and no person has
+	// confirmed it yet.
+	Unconfirmed   bool `protobuf:"varint,2,opt,name=unconfirmed,proto3" json:"unconfirmed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TrustPinnedPayload) Reset() {
 	*x = TrustPinnedPayload{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[16]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1110,7 +1008,7 @@ func (x *TrustPinnedPayload) String() string {
 func (*TrustPinnedPayload) ProtoMessage() {}
 
 func (x *TrustPinnedPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[16]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1123,7 +1021,7 @@ func (x *TrustPinnedPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustPinnedPayload.ProtoReflect.Descriptor instead.
 func (*TrustPinnedPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{16}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TrustPinnedPayload) GetCertificate() string {
@@ -1131,6 +1029,13 @@ func (x *TrustPinnedPayload) GetCertificate() string {
 		return x.Certificate
 	}
 	return ""
+}
+
+func (x *TrustPinnedPayload) GetUnconfirmed() bool {
+	if x != nil {
+		return x.Unconfirmed
+	}
+	return false
 }
 
 type TrustValidationDisabledPayload struct {
@@ -1141,7 +1046,7 @@ type TrustValidationDisabledPayload struct {
 
 func (x *TrustValidationDisabledPayload) Reset() {
 	*x = TrustValidationDisabledPayload{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[17]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1153,7 +1058,7 @@ func (x *TrustValidationDisabledPayload) String() string {
 func (*TrustValidationDisabledPayload) ProtoMessage() {}
 
 func (x *TrustValidationDisabledPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[17]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1166,7 +1071,7 @@ func (x *TrustValidationDisabledPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustValidationDisabledPayload.ProtoReflect.Descriptor instead.
 func (*TrustValidationDisabledPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{17}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{16}
 }
 
 type SecurityNonePayload struct {
@@ -1177,7 +1082,7 @@ type SecurityNonePayload struct {
 
 func (x *SecurityNonePayload) Reset() {
 	*x = SecurityNonePayload{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[18]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1189,7 +1094,7 @@ func (x *SecurityNonePayload) String() string {
 func (*SecurityNonePayload) ProtoMessage() {}
 
 func (x *SecurityNonePayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[18]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1202,7 +1107,7 @@ func (x *SecurityNonePayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecurityNonePayload.ProtoReflect.Descriptor instead.
 func (*SecurityNonePayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{18}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{17}
 }
 
 type SecuritySignPayload struct {
@@ -1220,7 +1125,7 @@ type SecuritySignPayload struct {
 
 func (x *SecuritySignPayload) Reset() {
 	*x = SecuritySignPayload{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[19]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1232,7 +1137,7 @@ func (x *SecuritySignPayload) String() string {
 func (*SecuritySignPayload) ProtoMessage() {}
 
 func (x *SecuritySignPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[19]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1245,7 +1150,7 @@ func (x *SecuritySignPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecuritySignPayload.ProtoReflect.Descriptor instead.
 func (*SecuritySignPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{19}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *SecuritySignPayload) GetPolicy() SecurityPolicy {
@@ -1284,7 +1189,7 @@ type SecuritySignAndEncryptPayload struct {
 
 func (x *SecuritySignAndEncryptPayload) Reset() {
 	*x = SecuritySignAndEncryptPayload{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[20]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1296,7 +1201,7 @@ func (x *SecuritySignAndEncryptPayload) String() string {
 func (*SecuritySignAndEncryptPayload) ProtoMessage() {}
 
 func (x *SecuritySignAndEncryptPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[20]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1309,7 +1214,7 @@ func (x *SecuritySignAndEncryptPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecuritySignAndEncryptPayload.ProtoReflect.Descriptor instead.
 func (*SecuritySignAndEncryptPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{20}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SecuritySignAndEncryptPayload) GetPolicy() SecurityPolicy {
@@ -1333,153 +1238,6 @@ func (x *SecuritySignAndEncryptPayload) GetServerTrust() *Trust {
 	return nil
 }
 
-type UnresolvedReadPayload struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// key is the channel key as a string, which keys the binding in the list.
-	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-	// identifier alone in namespace 0.
-	Node string `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
-	// field is the path to a member of the node's structure value. Names join with '.',
-	// and '&' escapes the next character. Empty binds the whole value.
-	Field string `protobuf:"bytes,3,opt,name=field,proto3" json:"field,omitempty"`
-	// index is the index channel of the channel.
-	Index uint32 `protobuf:"varint,4,opt,name=index,proto3" json:"index,omitempty"`
-	// channel is the channel that holds the samples of the node.
-	Channel       uint32 `protobuf:"varint,5,opt,name=channel,proto3" json:"channel,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UnresolvedReadPayload) Reset() {
-	*x = UnresolvedReadPayload{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[21]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UnresolvedReadPayload) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UnresolvedReadPayload) ProtoMessage() {}
-
-func (x *UnresolvedReadPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[21]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UnresolvedReadPayload.ProtoReflect.Descriptor instead.
-func (*UnresolvedReadPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{21}
-}
-
-func (x *UnresolvedReadPayload) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *UnresolvedReadPayload) GetNode() string {
-	if x != nil {
-		return x.Node
-	}
-	return ""
-}
-
-func (x *UnresolvedReadPayload) GetField() string {
-	if x != nil {
-		return x.Field
-	}
-	return ""
-}
-
-func (x *UnresolvedReadPayload) GetIndex() uint32 {
-	if x != nil {
-		return x.Index
-	}
-	return 0
-}
-
-func (x *UnresolvedReadPayload) GetChannel() uint32 {
-	if x != nil {
-		return x.Channel
-	}
-	return 0
-}
-
-type UnresolvedWritePayload struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// key is the channel key as a string, which keys the binding in the list.
-	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-	// identifier alone in namespace 0.
-	Node string `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
-	// channel is the channel that commands the node.
-	Channel       uint32 `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UnresolvedWritePayload) Reset() {
-	*x = UnresolvedWritePayload{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[22]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UnresolvedWritePayload) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UnresolvedWritePayload) ProtoMessage() {}
-
-func (x *UnresolvedWritePayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[22]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UnresolvedWritePayload.ProtoReflect.Descriptor instead.
-func (*UnresolvedWritePayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{22}
-}
-
-func (x *UnresolvedWritePayload) GetKey() string {
-	if x != nil {
-		return x.Key
-	}
-	return ""
-}
-
-func (x *UnresolvedWritePayload) GetNode() string {
-	if x != nil {
-		return x.Node
-	}
-	return ""
-}
-
-func (x *UnresolvedWritePayload) GetChannel() uint32 {
-	if x != nil {
-		return x.Channel
-	}
-	return 0
-}
-
 // Auth is how the Driver logs in to the server.
 type Auth struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1495,7 +1253,7 @@ type Auth struct {
 
 func (x *Auth) Reset() {
 	*x = Auth{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[23]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1507,7 +1265,7 @@ func (x *Auth) String() string {
 func (*Auth) ProtoMessage() {}
 
 func (x *Auth) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[23]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1520,7 +1278,7 @@ func (x *Auth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Auth.ProtoReflect.Descriptor instead.
 func (*Auth) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{23}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Auth) GetVariant() isAuth_Variant {
@@ -1594,7 +1352,7 @@ type Trust struct {
 
 func (x *Trust) Reset() {
 	*x = Trust{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[24]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1606,7 +1364,7 @@ func (x *Trust) String() string {
 func (*Trust) ProtoMessage() {}
 
 func (x *Trust) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[24]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1619,7 +1377,7 @@ func (x *Trust) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Trust.ProtoReflect.Descriptor instead.
 func (*Trust) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{24}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Trust) GetVariant() isTrust_Variant {
@@ -1693,7 +1451,7 @@ type Security struct {
 
 func (x *Security) Reset() {
 	*x = Security{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[25]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1705,7 +1463,7 @@ func (x *Security) String() string {
 func (*Security) ProtoMessage() {}
 
 func (x *Security) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[25]
+	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1718,7 +1476,7 @@ func (x *Security) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Security.ProtoReflect.Descriptor instead.
 func (*Security) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{25}
+	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Security) GetVariant() isSecurity_Variant {
@@ -1777,91 +1535,6 @@ func (*Security_Sign) isSecurity_Variant() {}
 
 func (*Security_SignAndEncrypt) isSecurity_Variant() {}
 
-// Unresolved is a binding whose node ID names its namespace by index, as
-// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
-// it connects to the server.
-type Unresolved struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Types that are valid to be assigned to Variant:
-	//
-	//	*Unresolved_Read
-	//	*Unresolved_Write
-	Variant       isUnresolved_Variant `protobuf_oneof:"variant"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Unresolved) Reset() {
-	*x = Unresolved{}
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[26]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Unresolved) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Unresolved) ProtoMessage() {}
-
-func (x *Unresolved) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[26]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Unresolved.ProtoReflect.Descriptor instead.
-func (*Unresolved) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP(), []int{26}
-}
-
-func (x *Unresolved) GetVariant() isUnresolved_Variant {
-	if x != nil {
-		return x.Variant
-	}
-	return nil
-}
-
-func (x *Unresolved) GetRead() *UnresolvedReadPayload {
-	if x != nil {
-		if x, ok := x.Variant.(*Unresolved_Read); ok {
-			return x.Read
-		}
-	}
-	return nil
-}
-
-func (x *Unresolved) GetWrite() *UnresolvedWritePayload {
-	if x != nil {
-		if x, ok := x.Variant.(*Unresolved_Write); ok {
-			return x.Write
-		}
-	}
-	return nil
-}
-
-type isUnresolved_Variant interface {
-	isUnresolved_Variant()
-}
-
-type Unresolved_Read struct {
-	Read *UnresolvedReadPayload `protobuf:"bytes,1,opt,name=read,proto3,oneof"`
-}
-
-type Unresolved_Write struct {
-	Write *UnresolvedWritePayload `protobuf:"bytes,2,opt,name=write,proto3,oneof"`
-}
-
-func (*Unresolved_Read) isUnresolved_Variant() {}
-
-func (*Unresolved_Write) isUnresolved_Variant() {}
-
 var File_core_pkg_service_opcua_server_pb_opcua_server_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
@@ -1871,7 +1544,7 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\x06policy\x18\x01 \x01(\x0e2'.service.opcua_server.pb.SecurityPolicyR\x06policy\x122\n" +
 	"\x12client_certificate\x18\x02 \x01(\tH\x00R\x11clientCertificate\x88\x01\x01\x12A\n" +
 	"\fserver_trust\x18\x03 \x01(\v2\x1e.service.opcua_server.pb.TrustR\vserverTrustB\x15\n" +
-	"\x13_client_certificate\"\xe9\x02\n" +
+	"\x13_client_certificate\"\xce\x02\n" +
 	"\n" +
 	"Connection\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x121\n" +
@@ -1879,37 +1552,23 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\bsecurity\x18\x03 \x01(\v2!.service.opcua_server.pb.SecurityR\bsecurity\x12%\n" +
 	"\x0eclient_timeout\x18\x04 \x01(\x03R\rclientTimeout\x126\n" +
 	"\x17secure_channel_lifetime\x18\x05 \x01(\x03R\x15secureChannelLifetime\x12'\n" +
-	"\x0fsession_timeout\x18\x06 \x01(\x03R\x0esessionTimeout\x12/\n" +
-	"\x11read_node_timeout\x18\a \x01(\x03H\x00R\x0freadNodeTimeout\x88\x01\x01B\x14\n" +
-	"\x12_read_node_timeout\"r\n" +
-	"\x04Read\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04node\x18\x02 \x01(\tR\x04node\x12\x14\n" +
-	"\x05field\x18\x03 \x01(\tR\x05field\x12\x14\n" +
-	"\x05index\x18\x04 \x01(\rR\x05index\x12\x18\n" +
-	"\achannel\x18\x05 \x01(\rR\achannel\"G\n" +
-	"\x05Write\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04node\x18\x02 \x01(\tR\x04node\x12\x18\n" +
-	"\achannel\x18\x03 \x01(\rR\achannel\"Y\n" +
+	"\x0fsession_timeout\x18\x06 \x01(\x03R\x0esessionTimeout\x12*\n" +
+	"\x11read_node_timeout\x18\a \x01(\x03R\x0freadNodeTimeout\"Y\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xfc\x02\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xf5\x01\n" +
 	"\x06Server\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12C\n" +
 	"\n" +
 	"connection\x18\x04 \x01(\v2#.service.opcua_server.pb.ConnectionR\n" +
-	"connection\x123\n" +
-	"\x05reads\x18\x05 \x03(\v2\x1d.service.opcua_server.pb.ReadR\x05reads\x126\n" +
-	"\x06writes\x18\x06 \x03(\v2\x1e.service.opcua_server.pb.WriteR\x06writes\x12C\n" +
-	"\n" +
-	"unresolved\x18\a \x03(\v2#.service.opcua_server.pb.UnresolvedR\n" +
-	"unresolved\x126\n" +
-	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01B\t\n" +
-	"\a_status\"C\n" +
+	"connection\x126\n" +
+	"\x06status\x18\x05 \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\x06 \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\a_statusB\b\n" +
+	"\x06_groupJ\x04\b\a\x10\b\"C\n" +
 	"\tWhereList\x126\n" +
 	"\x06values\x18\x01 \x03(\v2\x1e.service.opcua_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -1924,18 +1583,25 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x124\n" +
 	"\x02in\x18\x02 \x01(\v2$.service.opcua_server.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xef\x02\n" +
+	"\x03_eq\"&\n" +
+	"\fGroupKeyList\x12\x16\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xdf\x03\n" +
 	"\x05Where\x124\n" +
 	"\x03and\x18\x01 \x01(\v2\".service.opcua_server.pb.WhereListR\x03and\x122\n" +
 	"\x02or\x18\x02 \x01(\v2\".service.opcua_server.pb.WhereListR\x02or\x125\n" +
 	"\x03not\x18\x03 \x01(\v2\x1e.service.opcua_server.pb.WhereH\x00R\x03not\x88\x01\x01\x127\n" +
 	"\x03key\x18\x04 \x01(\v2 .service.opcua_server.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12<\n" +
-	"\x04rack\x18\x06 \x01(\v2#.service.opcua_server.pb.RackKeySetH\x03R\x04rack\x88\x01\x01B\x06\n" +
+	"\x04rack\x18\x06 \x01(\v2#.service.opcua_server.pb.RackKeySetH\x03R\x04rack\x88\x01\x01\x12=\n" +
+	"\x06groups\x18\a \x01(\v2%.service.opcua_server.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\b \x01(\bH\x04R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\a\n" +
-	"\x05_rack\"\x16\n" +
+	"\x05_rackB\n" +
+	"\n" +
+	"\b_groupedJ\x04\b\t\x10\n" +
+	"\"\x16\n" +
 	"\x14AuthAnonymousPayload\"_\n" +
 	"\x13AuthUsernamePayload\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1f\n" +
@@ -1943,9 +1609,10 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\t_password\":\n" +
 	"\x16AuthCertificatePayload\x12 \n" +
 	"\vcertificate\x18\x01 \x01(\tR\vcertificate\"\x16\n" +
-	"\x14TrustFirstUsePayload\"6\n" +
+	"\x14TrustFirstUsePayload\"X\n" +
 	"\x12TrustPinnedPayload\x12 \n" +
-	"\vcertificate\x18\x01 \x01(\tR\vcertificate\" \n" +
+	"\vcertificate\x18\x01 \x01(\tR\vcertificate\x12 \n" +
+	"\vunconfirmed\x18\x02 \x01(\bR\vunconfirmed\" \n" +
 	"\x1eTrustValidationDisabledPayload\"\x15\n" +
 	"\x13SecurityNonePayload\"\xe4\x01\n" +
 	"\x13SecuritySignPayload\x12?\n" +
@@ -1957,17 +1624,7 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\x06policy\x18\x01 \x01(\x0e2'.service.opcua_server.pb.SecurityPolicyR\x06policy\x122\n" +
 	"\x12client_certificate\x18\x02 \x01(\tH\x00R\x11clientCertificate\x88\x01\x01\x12A\n" +
 	"\fserver_trust\x18\x03 \x01(\v2\x1e.service.opcua_server.pb.TrustR\vserverTrustB\x15\n" +
-	"\x13_client_certificate\"\x83\x01\n" +
-	"\x15UnresolvedReadPayload\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04node\x18\x02 \x01(\tR\x04node\x12\x14\n" +
-	"\x05field\x18\x03 \x01(\tR\x05field\x12\x14\n" +
-	"\x05index\x18\x04 \x01(\rR\x05index\x12\x18\n" +
-	"\achannel\x18\x05 \x01(\rR\achannel\"X\n" +
-	"\x16UnresolvedWritePayload\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04node\x18\x02 \x01(\tR\x04node\x12\x18\n" +
-	"\achannel\x18\x03 \x01(\rR\achannel\"\x81\x02\n" +
+	"\x13_client_certificate\"\x81\x02\n" +
 	"\x04Auth\x12M\n" +
 	"\tanonymous\x18\x01 \x01(\v2-.service.opcua_server.pb.AuthAnonymousPayloadH\x00R\tanonymous\x12J\n" +
 	"\busername\x18\x02 \x01(\v2,.service.opcua_server.pb.AuthUsernamePayloadH\x00R\busername\x12S\n" +
@@ -1982,11 +1639,6 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\x04none\x18\x01 \x01(\v2,.service.opcua_server.pb.SecurityNonePayloadH\x00R\x04none\x12B\n" +
 	"\x04sign\x18\x02 \x01(\v2,.service.opcua_server.pb.SecuritySignPayloadH\x00R\x04sign\x12b\n" +
 	"\x10sign_and_encrypt\x18\x03 \x01(\v26.service.opcua_server.pb.SecuritySignAndEncryptPayloadH\x00R\x0esignAndEncryptB\t\n" +
-	"\avariant\"\xa6\x01\n" +
-	"\n" +
-	"Unresolved\x12D\n" +
-	"\x04read\x18\x01 \x01(\v2..service.opcua_server.pb.UnresolvedReadPayloadH\x00R\x04read\x12G\n" +
-	"\x05write\x18\x02 \x01(\v2/.service.opcua_server.pb.UnresolvedWritePayloadH\x00R\x05writeB\t\n" +
 	"\avariant*\xf8\x01\n" +
 	"\x0eSecurityPolicy\x12\x1f\n" +
 	"\x1bSECURITY_POLICY_UNSPECIFIED\x10\x00\x12$\n" +
@@ -2010,78 +1662,70 @@ func file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDescGZIP() []by
 }
 
 var file_core_pkg_service_opcua_server_pb_opcua_server_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_core_pkg_service_opcua_server_pb_opcua_server_proto_goTypes = []any{
 	(SecurityPolicy)(0),                    // 0: service.opcua_server.pb.SecurityPolicy
 	(*SecuredChannel)(nil),                 // 1: service.opcua_server.pb.SecuredChannel
 	(*Connection)(nil),                     // 2: service.opcua_server.pb.Connection
-	(*Read)(nil),                           // 3: service.opcua_server.pb.Read
-	(*Write)(nil),                          // 4: service.opcua_server.pb.Write
-	(*StatusDetails)(nil),                  // 5: service.opcua_server.pb.StatusDetails
-	(*Server)(nil),                         // 6: service.opcua_server.pb.Server
-	(*WhereList)(nil),                      // 7: service.opcua_server.pb.WhereList
-	(*UuidList)(nil),                       // 8: service.opcua_server.pb.UuidList
-	(*UuidSet)(nil),                        // 9: service.opcua_server.pb.UuidSet
-	(*RackKeyList)(nil),                    // 10: service.opcua_server.pb.RackKeyList
-	(*RackKeySet)(nil),                     // 11: service.opcua_server.pb.RackKeySet
-	(*Where)(nil),                          // 12: service.opcua_server.pb.Where
-	(*AuthAnonymousPayload)(nil),           // 13: service.opcua_server.pb.AuthAnonymousPayload
-	(*AuthUsernamePayload)(nil),            // 14: service.opcua_server.pb.AuthUsernamePayload
-	(*AuthCertificatePayload)(nil),         // 15: service.opcua_server.pb.AuthCertificatePayload
-	(*TrustFirstUsePayload)(nil),           // 16: service.opcua_server.pb.TrustFirstUsePayload
-	(*TrustPinnedPayload)(nil),             // 17: service.opcua_server.pb.TrustPinnedPayload
-	(*TrustValidationDisabledPayload)(nil), // 18: service.opcua_server.pb.TrustValidationDisabledPayload
-	(*SecurityNonePayload)(nil),            // 19: service.opcua_server.pb.SecurityNonePayload
-	(*SecuritySignPayload)(nil),            // 20: service.opcua_server.pb.SecuritySignPayload
-	(*SecuritySignAndEncryptPayload)(nil),  // 21: service.opcua_server.pb.SecuritySignAndEncryptPayload
-	(*UnresolvedReadPayload)(nil),          // 22: service.opcua_server.pb.UnresolvedReadPayload
-	(*UnresolvedWritePayload)(nil),         // 23: service.opcua_server.pb.UnresolvedWritePayload
-	(*Auth)(nil),                           // 24: service.opcua_server.pb.Auth
-	(*Trust)(nil),                          // 25: service.opcua_server.pb.Trust
-	(*Security)(nil),                       // 26: service.opcua_server.pb.Security
-	(*Unresolved)(nil),                     // 27: service.opcua_server.pb.Unresolved
-	(*pb.Status)(nil),                      // 28: service.status.pb.Status
-	(*pb1.String)(nil),                     // 29: x.filter.pb.String
+	(*StatusDetails)(nil),                  // 3: service.opcua_server.pb.StatusDetails
+	(*Server)(nil),                         // 4: service.opcua_server.pb.Server
+	(*WhereList)(nil),                      // 5: service.opcua_server.pb.WhereList
+	(*UuidList)(nil),                       // 6: service.opcua_server.pb.UuidList
+	(*UuidSet)(nil),                        // 7: service.opcua_server.pb.UuidSet
+	(*RackKeyList)(nil),                    // 8: service.opcua_server.pb.RackKeyList
+	(*RackKeySet)(nil),                     // 9: service.opcua_server.pb.RackKeySet
+	(*GroupKeyList)(nil),                   // 10: service.opcua_server.pb.GroupKeyList
+	(*Where)(nil),                          // 11: service.opcua_server.pb.Where
+	(*AuthAnonymousPayload)(nil),           // 12: service.opcua_server.pb.AuthAnonymousPayload
+	(*AuthUsernamePayload)(nil),            // 13: service.opcua_server.pb.AuthUsernamePayload
+	(*AuthCertificatePayload)(nil),         // 14: service.opcua_server.pb.AuthCertificatePayload
+	(*TrustFirstUsePayload)(nil),           // 15: service.opcua_server.pb.TrustFirstUsePayload
+	(*TrustPinnedPayload)(nil),             // 16: service.opcua_server.pb.TrustPinnedPayload
+	(*TrustValidationDisabledPayload)(nil), // 17: service.opcua_server.pb.TrustValidationDisabledPayload
+	(*SecurityNonePayload)(nil),            // 18: service.opcua_server.pb.SecurityNonePayload
+	(*SecuritySignPayload)(nil),            // 19: service.opcua_server.pb.SecuritySignPayload
+	(*SecuritySignAndEncryptPayload)(nil),  // 20: service.opcua_server.pb.SecuritySignAndEncryptPayload
+	(*Auth)(nil),                           // 21: service.opcua_server.pb.Auth
+	(*Trust)(nil),                          // 22: service.opcua_server.pb.Trust
+	(*Security)(nil),                       // 23: service.opcua_server.pb.Security
+	(*pb.Status)(nil),                      // 24: service.status.pb.Status
+	(*pb1.String)(nil),                     // 25: x.filter.pb.String
 }
 var file_core_pkg_service_opcua_server_pb_opcua_server_proto_depIdxs = []int32{
 	0,  // 0: service.opcua_server.pb.SecuredChannel.policy:type_name -> service.opcua_server.pb.SecurityPolicy
-	25, // 1: service.opcua_server.pb.SecuredChannel.server_trust:type_name -> service.opcua_server.pb.Trust
-	24, // 2: service.opcua_server.pb.Connection.auth:type_name -> service.opcua_server.pb.Auth
-	26, // 3: service.opcua_server.pb.Connection.security:type_name -> service.opcua_server.pb.Security
+	22, // 1: service.opcua_server.pb.SecuredChannel.server_trust:type_name -> service.opcua_server.pb.Trust
+	21, // 2: service.opcua_server.pb.Connection.auth:type_name -> service.opcua_server.pb.Auth
+	23, // 3: service.opcua_server.pb.Connection.security:type_name -> service.opcua_server.pb.Security
 	2,  // 4: service.opcua_server.pb.Server.connection:type_name -> service.opcua_server.pb.Connection
-	3,  // 5: service.opcua_server.pb.Server.reads:type_name -> service.opcua_server.pb.Read
-	4,  // 6: service.opcua_server.pb.Server.writes:type_name -> service.opcua_server.pb.Write
-	27, // 7: service.opcua_server.pb.Server.unresolved:type_name -> service.opcua_server.pb.Unresolved
-	28, // 8: service.opcua_server.pb.Server.status:type_name -> service.status.pb.Status
-	12, // 9: service.opcua_server.pb.WhereList.values:type_name -> service.opcua_server.pb.Where
-	8,  // 10: service.opcua_server.pb.UuidSet.in:type_name -> service.opcua_server.pb.UuidList
-	10, // 11: service.opcua_server.pb.RackKeySet.in:type_name -> service.opcua_server.pb.RackKeyList
-	7,  // 12: service.opcua_server.pb.Where.and:type_name -> service.opcua_server.pb.WhereList
-	7,  // 13: service.opcua_server.pb.Where.or:type_name -> service.opcua_server.pb.WhereList
-	12, // 14: service.opcua_server.pb.Where.not:type_name -> service.opcua_server.pb.Where
-	9,  // 15: service.opcua_server.pb.Where.key:type_name -> service.opcua_server.pb.UuidSet
-	29, // 16: service.opcua_server.pb.Where.name:type_name -> x.filter.pb.String
-	11, // 17: service.opcua_server.pb.Where.rack:type_name -> service.opcua_server.pb.RackKeySet
-	0,  // 18: service.opcua_server.pb.SecuritySignPayload.policy:type_name -> service.opcua_server.pb.SecurityPolicy
-	25, // 19: service.opcua_server.pb.SecuritySignPayload.server_trust:type_name -> service.opcua_server.pb.Trust
-	0,  // 20: service.opcua_server.pb.SecuritySignAndEncryptPayload.policy:type_name -> service.opcua_server.pb.SecurityPolicy
-	25, // 21: service.opcua_server.pb.SecuritySignAndEncryptPayload.server_trust:type_name -> service.opcua_server.pb.Trust
-	13, // 22: service.opcua_server.pb.Auth.anonymous:type_name -> service.opcua_server.pb.AuthAnonymousPayload
-	14, // 23: service.opcua_server.pb.Auth.username:type_name -> service.opcua_server.pb.AuthUsernamePayload
-	15, // 24: service.opcua_server.pb.Auth.certificate:type_name -> service.opcua_server.pb.AuthCertificatePayload
-	16, // 25: service.opcua_server.pb.Trust.first_use:type_name -> service.opcua_server.pb.TrustFirstUsePayload
-	17, // 26: service.opcua_server.pb.Trust.pinned:type_name -> service.opcua_server.pb.TrustPinnedPayload
-	18, // 27: service.opcua_server.pb.Trust.validation_disabled:type_name -> service.opcua_server.pb.TrustValidationDisabledPayload
-	19, // 28: service.opcua_server.pb.Security.none:type_name -> service.opcua_server.pb.SecurityNonePayload
-	20, // 29: service.opcua_server.pb.Security.sign:type_name -> service.opcua_server.pb.SecuritySignPayload
-	21, // 30: service.opcua_server.pb.Security.sign_and_encrypt:type_name -> service.opcua_server.pb.SecuritySignAndEncryptPayload
-	22, // 31: service.opcua_server.pb.Unresolved.read:type_name -> service.opcua_server.pb.UnresolvedReadPayload
-	23, // 32: service.opcua_server.pb.Unresolved.write:type_name -> service.opcua_server.pb.UnresolvedWritePayload
-	33, // [33:33] is the sub-list for method output_type
-	33, // [33:33] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	24, // 5: service.opcua_server.pb.Server.status:type_name -> service.status.pb.Status
+	11, // 6: service.opcua_server.pb.WhereList.values:type_name -> service.opcua_server.pb.Where
+	6,  // 7: service.opcua_server.pb.UuidSet.in:type_name -> service.opcua_server.pb.UuidList
+	8,  // 8: service.opcua_server.pb.RackKeySet.in:type_name -> service.opcua_server.pb.RackKeyList
+	5,  // 9: service.opcua_server.pb.Where.and:type_name -> service.opcua_server.pb.WhereList
+	5,  // 10: service.opcua_server.pb.Where.or:type_name -> service.opcua_server.pb.WhereList
+	11, // 11: service.opcua_server.pb.Where.not:type_name -> service.opcua_server.pb.Where
+	7,  // 12: service.opcua_server.pb.Where.key:type_name -> service.opcua_server.pb.UuidSet
+	25, // 13: service.opcua_server.pb.Where.name:type_name -> x.filter.pb.String
+	9,  // 14: service.opcua_server.pb.Where.rack:type_name -> service.opcua_server.pb.RackKeySet
+	10, // 15: service.opcua_server.pb.Where.groups:type_name -> service.opcua_server.pb.GroupKeyList
+	0,  // 16: service.opcua_server.pb.SecuritySignPayload.policy:type_name -> service.opcua_server.pb.SecurityPolicy
+	22, // 17: service.opcua_server.pb.SecuritySignPayload.server_trust:type_name -> service.opcua_server.pb.Trust
+	0,  // 18: service.opcua_server.pb.SecuritySignAndEncryptPayload.policy:type_name -> service.opcua_server.pb.SecurityPolicy
+	22, // 19: service.opcua_server.pb.SecuritySignAndEncryptPayload.server_trust:type_name -> service.opcua_server.pb.Trust
+	12, // 20: service.opcua_server.pb.Auth.anonymous:type_name -> service.opcua_server.pb.AuthAnonymousPayload
+	13, // 21: service.opcua_server.pb.Auth.username:type_name -> service.opcua_server.pb.AuthUsernamePayload
+	14, // 22: service.opcua_server.pb.Auth.certificate:type_name -> service.opcua_server.pb.AuthCertificatePayload
+	15, // 23: service.opcua_server.pb.Trust.first_use:type_name -> service.opcua_server.pb.TrustFirstUsePayload
+	16, // 24: service.opcua_server.pb.Trust.pinned:type_name -> service.opcua_server.pb.TrustPinnedPayload
+	17, // 25: service.opcua_server.pb.Trust.validation_disabled:type_name -> service.opcua_server.pb.TrustValidationDisabledPayload
+	18, // 26: service.opcua_server.pb.Security.none:type_name -> service.opcua_server.pb.SecurityNonePayload
+	19, // 27: service.opcua_server.pb.Security.sign:type_name -> service.opcua_server.pb.SecuritySignPayload
+	20, // 28: service.opcua_server.pb.Security.sign_and_encrypt:type_name -> service.opcua_server.pb.SecuritySignAndEncryptPayload
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_opcua_server_pb_opcua_server_proto_init() }
@@ -2090,32 +1734,27 @@ func file_core_pkg_service_opcua_server_pb_opcua_server_proto_init() {
 		return
 	}
 	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[0].OneofWrappers = []any{}
-	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[1].OneofWrappers = []any{}
-	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[5].OneofWrappers = []any{}
+	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[3].OneofWrappers = []any{}
+	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[6].OneofWrappers = []any{}
 	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[8].OneofWrappers = []any{}
 	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[10].OneofWrappers = []any{}
-	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[11].OneofWrappers = []any{}
-	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[13].OneofWrappers = []any{}
+	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[12].OneofWrappers = []any{}
+	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[18].OneofWrappers = []any{}
 	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[19].OneofWrappers = []any{}
-	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[20].OneofWrappers = []any{}
-	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[23].OneofWrappers = []any{
+	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[20].OneofWrappers = []any{
 		(*Auth_Anonymous)(nil),
 		(*Auth_Username)(nil),
 		(*Auth_Certificate)(nil),
 	}
-	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[24].OneofWrappers = []any{
+	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[21].OneofWrappers = []any{
 		(*Trust_FirstUse)(nil),
 		(*Trust_Pinned)(nil),
 		(*Trust_ValidationDisabled)(nil),
 	}
-	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[25].OneofWrappers = []any{
+	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[22].OneofWrappers = []any{
 		(*Security_None)(nil),
 		(*Security_Sign)(nil),
 		(*Security_SignAndEncrypt)(nil),
-	}
-	file_core_pkg_service_opcua_server_pb_opcua_server_proto_msgTypes[26].OneofWrappers = []any{
-		(*Unresolved_Read)(nil),
-		(*Unresolved_Write)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2123,7 +1762,7 @@ func file_core_pkg_service_opcua_server_pb_opcua_server_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc), len(file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   27,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

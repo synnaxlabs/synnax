@@ -132,7 +132,7 @@ var _ = Describe("WriteTask", func() {
 			Channels: channel.Keys{cmdCh.Key()},
 			Task:     t,
 		}}, cfgs...)...))
-		DeferCleanup(func() { Expect(wt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(wt.Stop(ctx)).To(Succeed()) })
 		StartRun(wt.Run)
 		return wt
 	}
@@ -245,7 +245,7 @@ var _ = Describe("WriteTask", func() {
 			wt := open()
 			for range 50 {
 				Expect(wt.Start(ctx, driver.NoCommand)).To(Succeed())
-				Expect(wt.Stop()).To(Succeed())
+				Expect(wt.Stop(ctx)).To(Succeed())
 			}
 		})
 

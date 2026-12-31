@@ -13,19 +13,21 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/graph"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -33,9 +35,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var (
@@ -54,31 +54,50 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
-	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
-	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
+	groupSvc := channeltestutil.OpenGroups(ctx, node.DB)
+	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
+	creator = calctestutil.Creator{
+		DB:      db,
+		Channel: channelSvc,
+		Calculation: MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+			DB:      db,
+			Channel: channelSvc,
+		})),
+	}
 })
+
+// add adds ch to g with the calculation that writes it.
+func add(ctx context.Context, g *graph.Graph, ch channel.Channel) error {
+	GinkgoHelper()
+	return g.Add(ctx, ch, MustSucceed(creator.CalculationOf(ctx, ch.Key())))
+}
+
+// update updates ch in g with the calculation that writes it.
+func update(ctx context.Context, g *graph.Graph, ch channel.Channel) error {
+	GinkgoHelper()
+	return g.Update(ctx, ch, MustSucceed(creator.CalculationOf(ctx, ch.Key())))
+}
+
+// rename gives the channel with key the name name.
+func rename(ctx context.Context, key channel.Key, name string) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Rename(ctx, key, name, false)
+	})).To(Succeed())
+}
 
 // setExpression applies a set of expr to the expression of ch, then reads ch back.
 func setExpression(ctx context.Context, ch *channel.Channel, expr string) {
 	GinkgoHelper()
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		_, err := channelSvc.NewWriter(tx).Apply(ctx, ch.Key(), channel.NewSetAction(
-			channel.SetPayload{Path: []string{"expression"}, Value: expr},
-		))
-		return err
-	})).To(Succeed())
+	Expect(
+		creator.Apply(
+			ctx,
+			ch.Key(),
+			calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: expr},
+			),
+		),
+	).To(Succeed())
 	Expect(channelSvc.NewRetrieve().
 		Where(channel.MatchKeys(ch.Key())).
 		Entry(ch).
@@ -89,8 +108,9 @@ var _ = Describe("Graph", func() {
 	var g *graph.Graph
 	BeforeEach(func() {
 		g = MustSucceed(graph.New(graph.Config{
-			Channel: channelSvc,
-			DB:      db,
+			Channel:     channelSvc,
+			Calculation: creator.Calculation,
+			DB:          db,
 		}))
 	})
 	Describe("Add", func() {
@@ -106,7 +126,7 @@ var _ = Describe("Graph", func() {
 				DataType:   telem.Int64T,
 				Expression: "return base1 * 2",
 			}))
-			Expect(g.Add(ctx, calc)).To(Succeed())
+			Expect(add(ctx, g, calc)).To(Succeed())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
 		})
@@ -128,26 +148,34 @@ var _ = Describe("Graph", func() {
 				DataType:   telem.Int64T,
 				Expression: "return calc2 * 2",
 			}))
-			Expect(g.Add(ctx, calc2)).To(Succeed())
+			Expect(add(ctx, g, calc2)).To(Succeed())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
 			Expect(grouped[0]).To(HaveLen(2))
 		})
 
 		It("Should detect circular dependencies", func(ctx SpecContext) {
+			base := channel.Channel{
+				Name:     "circ_base",
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}
+			channeltestutil.Create(ctx, db, channelSvc, &base)
 			calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "circ1",
 				DataType:   telem.Int64T,
-				Expression: "return 1",
+				Expression: "return circ_base",
 			}))
-			MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			calc2 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "circ2",
 				DataType:   telem.Int64T,
 				Expression: "return circ1",
 			}))
-			setExpression(ctx, &calc1, "return circ2")
+			// A save refuses a cycle, but renames can still close one.
+			rename(ctx, base.Key(), "circ_base_old")
+			rename(ctx, calc2.Key(), "circ_base")
 			Expect(
-				g.Add(ctx, calc1),
+				add(ctx, g, calc1),
 			).To(MatchError(graph.ErrCycle))
 		})
 
@@ -163,8 +191,8 @@ var _ = Describe("Graph", func() {
 				DataType:   telem.Int64T,
 				Expression: "return base3",
 			}))
-			Expect(g.Add(ctx, calc)).To(Succeed())
-			Expect(g.Add(ctx, calc)).To(Succeed())
+			Expect(add(ctx, g, calc)).To(Succeed())
+			Expect(add(ctx, g, calc)).To(Succeed())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
 			for _, mods := range grouped {
@@ -199,9 +227,9 @@ var _ = Describe("Graph", func() {
 					Expression: "return base5 - 1",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[0])).To(Succeed())
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
-			Expect(g.Add(ctx, calcs[2])).To(Succeed())
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[2])).To(Succeed())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(2))
 		})
@@ -236,10 +264,10 @@ var _ = Describe("Graph", func() {
 					Expression: "return splitsuma + splitsumb",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[0])).To(Succeed())
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
 			Expect(g.CalculateGrouped()).To(HaveLen(2))
-			Expect(g.Add(ctx, calcs[2])).To(Succeed())
+			Expect(add(ctx, g, calcs[2])).To(Succeed())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
 			for _, mods := range grouped {
@@ -268,8 +296,8 @@ var _ = Describe("Graph", func() {
 					Expression: "return base6 + base7",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[0])).To(Succeed())
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
 		})
@@ -282,9 +310,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &base)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &base)
 				calculations := make([]calctestutil.Calculation, 8)
 				for i := range calculations {
 					calculations[i] = calctestutil.Calculation{
@@ -295,7 +321,7 @@ var _ = Describe("Graph", func() {
 				}
 				calcs := MustSucceed(creator.CreateMany(ctx, calculations))
 				for _, calc := range calcs {
-					Expect(g.Add(ctx, calc)).To(Succeed())
+					Expect(add(ctx, g, calc)).To(Succeed())
 				}
 				keys := channel.KeysFromChannels(calcs)
 				slices.Sort(keys)
@@ -319,9 +345,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &base)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &base)
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 					{
 						Name:       "calc_nested_order_a",
@@ -340,14 +364,14 @@ var _ = Describe("Graph", func() {
 					},
 				}))
 				for _, calc := range calcs {
-					Expect(g.Add(ctx, calc)).To(Succeed())
+					Expect(add(ctx, g, calc)).To(Succeed())
 				}
 				setExpression(
 					ctx,
 					&calcs[0],
 					"return calc_nested_order_b + calc_nested_order_c",
 				)
-				Expect(g.Update(ctx, calcs[0])).To(Succeed())
+				Expect(update(ctx, g, calcs[0])).To(Succeed())
 				order := func() []channel.Key {
 					GinkgoHelper()
 					grouped := g.CalculateGrouped()
@@ -371,7 +395,7 @@ var _ = Describe("Graph", func() {
 		)
 	})
 
-	Describe("Examined", func() {
+	Describe("TakeExamined", func() {
 		// createNested creates exam_<prefix>_base, the calculated channel
 		// exam_<prefix>_inner = base + 1, and exam_<prefix>_outer = inner * 2.
 		createNested := func(
@@ -383,36 +407,20 @@ var _ = Describe("Graph", func() {
 			base = channel.Channel{
 				Name: name + "_base", DataType: telem.Int64T, Virtual: true,
 			}
-			inner = channel.Channel{
-				Name:       name + "_inner",
-				DataType:   telem.Int64T,
-				Virtual:    true,
-				Expression: "return " + name + "_base + 1",
-			}
-			outer = channel.Channel{
-				Name:       name + "_outer",
-				DataType:   telem.Int64T,
-				Virtual:    true,
-				Expression: "return " + name + "_inner * 2",
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := channelSvc.NewWriter(tx)
-				for _, ch := range []*channel.Channel{&base, &inner, &outer} {
-					if err := w.Create(ctx, ch); err != nil {
-						return err
-					}
-				}
-				return nil
-			})).To(Succeed())
-			return base, inner, outer
+			channeltestutil.Create(ctx, db, channelSvc, &base)
+			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
+				{Name: name + "_inner", Expression: "return " + name + "_base + 1"},
+				{Name: name + "_outer", Expression: "return " + name + "_inner * 2"},
+			}))
+			return base, calcs[0], calcs[1]
 		}
 
 		It(
 			"Should hold a channel, its nested dependency, and their inputs",
 			func(ctx SpecContext) {
 				base, inner, outer := createNested(ctx, "ok")
-				Expect(g.Add(ctx, outer)).To(Succeed())
-				examined := g.Examined()
+				Expect(add(ctx, g, outer)).To(Succeed())
+				examined := g.TakeExamined()
 				Expect(examined).To(HaveKey(outer.Key()))
 				Expect(examined).To(HaveKey(inner.Key()))
 				Expect(examined).To(HaveKey(base.Key()))
@@ -431,10 +439,12 @@ var _ = Describe("Graph", func() {
 						false,
 					)
 				})).To(Succeed())
-				_, invalid := errors.AsType[*diagnostics.Diagnostics](g.Add(ctx, outer))
+				_, invalid := errors.AsType[*diagnostics.Diagnostics](
+					add(ctx, g, outer),
+				)
 				Expect(invalid).To(BeTrue())
 				Expect(g.CalculatedKeys()).To(BeEmpty())
-				examined := g.Examined()
+				examined := g.TakeExamined()
 				Expect(examined).To(HaveKey(outer.Key()))
 				Expect(examined).To(HaveKey(inner.Key()))
 				Expect(examined).ToNot(HaveKey(base.Key()))
@@ -442,33 +452,76 @@ var _ = Describe("Graph", func() {
 		)
 
 		It(
+			"Should hold the reads of an expression that analyzes but does not compile",
+			func(ctx SpecContext) {
+				_, inner, outer := createNested(ctx, "uncompiled")
+				compileErr := errors.New("bad program")
+				g = MustSucceed(graph.New(graph.Config{
+					Channel:     channelSvc,
+					Calculation: creator.Calculation,
+					DB:          db,
+					Compile: func(
+						context.Context,
+						*gorp.DB,
+						...compiler.Config,
+					) (compiler.Module, error) {
+						return compiler.Module{}, compileErr
+					},
+				}))
+				Expect(add(ctx, g, outer)).To(MatchError(compileErr))
+				Expect(g.TakeExamined().Slice()).
+					To(ConsistOf(outer.Key(), inner.Key()))
+			},
+		)
+
+		It(
 			"Should hold the channels of an Add that finds a cycle",
 			func(ctx SpecContext) {
-				first := channel.Channel{
-					Name:       "exam_cycle_1",
-					DataType:   telem.Int64T,
-					Virtual:    true,
-					Expression: "return 1",
+				base := channel.Channel{
+					Name:     "exam_cycle_base",
+					DataType: telem.Int64T,
+					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &first)
-				})).To(Succeed())
-				second := channel.Channel{
-					Name:       "exam_cycle_2",
-					DataType:   telem.Int64T,
-					Virtual:    true,
-					Expression: "return exam_cycle_1",
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &second)
-				})).To(Succeed())
-				setExpression(ctx, &first, "return exam_cycle_2")
-				Expect(g.Add(ctx, first)).To(MatchError(graph.ErrCycle))
-				examined := g.Examined()
+				channeltestutil.Create(ctx, db, channelSvc, &base)
+				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
+					{Name: "exam_cycle_1", Expression: "return exam_cycle_base"},
+					{Name: "exam_cycle_2", Expression: "return exam_cycle_1"},
+				}))
+				first, second := calcs[0], calcs[1]
+				// A save refuses a cycle, but renames can still close one.
+				rename(ctx, base.Key(), "exam_cycle_base_old")
+				rename(ctx, second.Key(), "exam_cycle_base")
+				Expect(add(ctx, g, first)).To(MatchError(graph.ErrCycle))
+				examined := g.TakeExamined()
 				Expect(examined).To(HaveKey(first.Key()))
 				Expect(examined).To(HaveKey(second.Key()))
 			},
 		)
+
+		It(
+			"Should hold the channels between the ends of a cycle",
+			func(ctx SpecContext) {
+				base, inner, outer := createNested(ctx, "between")
+				last := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "exam_between_last",
+					Expression: "return exam_between_outer",
+				}))
+				Expect(add(ctx, g, last)).To(Succeed())
+				g.TakeExamined()
+				rename(ctx, base.Key(), "exam_between_old")
+				rename(ctx, last.Key(), "exam_between_base")
+				// inner now reads last, which reads it through outer.
+				Expect(update(ctx, g, inner)).To(MatchError(graph.ErrCycle))
+				Expect(g.TakeExamined()).To(HaveKey(outer.Key()))
+			},
+		)
+
+		It("Should hold nothing after a call", func(ctx SpecContext) {
+			_, _, outer := createNested(ctx, "taken")
+			Expect(add(ctx, g, outer)).To(Succeed())
+			Expect(g.TakeExamined()).ToNot(BeEmpty())
+			Expect(g.TakeExamined()).To(BeEmpty())
+		})
 	})
 
 	Describe("CalculateFlat", func() {
@@ -496,7 +549,7 @@ var _ = Describe("Graph", func() {
 					Expression: "return flat2 + 1",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[2])).To(Succeed())
+			Expect(add(ctx, g, calcs[2])).To(Succeed())
 			flat := g.CalculateFlat()
 			Expect(flat).To(HaveLen(3))
 			Expect(flat[0].Channel.Name).To(Equal("flat1"))
@@ -521,7 +574,7 @@ var _ = Describe("Graph", func() {
 			}
 			calcs := MustSucceed(creator.CreateMany(ctx, calculations))
 			for _, c := range calcs {
-				Expect(g.Add(ctx, c)).To(Succeed())
+				Expect(add(ctx, g, c)).To(Succeed())
 			}
 			keys := func() []channel.Key {
 				return lo.Map(
@@ -555,8 +608,8 @@ var _ = Describe("Graph", func() {
 				DataType:   telem.Int64T,
 				Expression: "return base8",
 			}))
-			Expect(g.Add(ctx, calc)).To(Succeed())
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(add(ctx, g, calc)).To(Succeed())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(BeEmpty())
 		})
@@ -580,18 +633,18 @@ var _ = Describe("Graph", func() {
 					Expression: "return base9 * 2",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[0])).To(Succeed())
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
-			Expect(MustSucceed(g.Remove(calcs[0].Key()))).To(BeTrue())
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
+			Expect(g.Remove(calcs[0].Key())).To(BeTrue())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
-			Expect(MustSucceed(g.Remove(calcs[1].Key()))).To(BeTrue())
+			Expect(g.Remove(calcs[1].Key())).To(BeTrue())
 			grouped = g.CalculateGrouped()
 			Expect(grouped).To(BeEmpty())
 		})
 
 		It("Should return false for non-existent channel", func() {
-			Expect(MustSucceed(g.Remove(channel.Key(99999)))).To(BeFalse())
+			Expect(g.Remove(channel.Key(99999))).To(BeFalse())
 		})
 	})
 
@@ -608,12 +661,12 @@ var _ = Describe("Graph", func() {
 				DataType:   telem.Int64T,
 				Expression: "return base12",
 			}))
-			Expect(g.Add(ctx, calc)).To(Succeed())
-			Expect(g.Add(ctx, calc)).To(Succeed())
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(add(ctx, g, calc)).To(Succeed())
+			Expect(add(ctx, g, calc)).To(Succeed())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			grouped = g.CalculateGrouped()
 			Expect(grouped).To(BeEmpty())
 		})
@@ -638,10 +691,10 @@ var _ = Describe("Graph", func() {
 						Expression: "return calc17 * 2",
 					},
 				}))
-				Expect(g.Add(ctx, calcs[1])).To(Succeed())
+				Expect(add(ctx, g, calcs[1])).To(Succeed())
 				grouped := g.CalculateGrouped()
 				Expect(grouped[0]).To(HaveLen(2))
-				Expect(MustSucceed(g.Remove(calcs[1].Key()))).To(BeTrue())
+				Expect(g.Remove(calcs[1].Key())).To(BeTrue())
 				grouped = g.CalculateGrouped()
 				Expect(grouped).To(BeEmpty())
 			},
@@ -672,14 +725,14 @@ var _ = Describe("Graph", func() {
 						Expression: "return calc19 * 2",
 					},
 				}))
-				Expect(g.Add(ctx, calcs[1])).To(Succeed())
-				Expect(g.Add(ctx, calcs[2])).To(Succeed())
+				Expect(add(ctx, g, calcs[1])).To(Succeed())
+				Expect(add(ctx, g, calcs[2])).To(Succeed())
 				grouped := g.CalculateGrouped()
 				Expect(grouped[0]).To(HaveLen(3))
-				Expect(MustSucceed(g.Remove(calcs[1].Key()))).To(BeTrue())
+				Expect(g.Remove(calcs[1].Key())).To(BeTrue())
 				grouped = g.CalculateGrouped()
 				Expect(grouped[0]).To(HaveLen(2))
-				Expect(MustSucceed(g.Remove(calcs[2].Key()))).To(BeTrue())
+				Expect(g.Remove(calcs[2].Key())).To(BeTrue())
 				grouped = g.CalculateGrouped()
 				Expect(grouped).To(BeEmpty())
 			},
@@ -703,12 +756,12 @@ var _ = Describe("Graph", func() {
 					Expression: "return calc22 + 1",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[0])).To(Succeed())
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
-			Expect(MustSucceed(g.Remove(calcs[1].Key()))).To(BeTrue())
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
+			Expect(g.Remove(calcs[1].Key())).To(BeTrue())
 			grouped := g.CalculateGrouped()
 			Expect(grouped[0]).To(HaveLen(1))
-			Expect(MustSucceed(g.Remove(calcs[0].Key()))).To(BeTrue())
+			Expect(g.Remove(calcs[0].Key())).To(BeTrue())
 			grouped = g.CalculateGrouped()
 			Expect(grouped).To(BeEmpty())
 		})
@@ -734,7 +787,7 @@ var _ = Describe("Graph", func() {
 					Expression: "return calc24 * 2",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
 
 			keys := g.CalculatedKeys()
 			Expect(keys).To(HaveLen(2))
@@ -760,13 +813,13 @@ var _ = Describe("Graph", func() {
 				DataType:   telem.Int64T,
 				Expression: "return base17",
 			}))
-			Expect(g.Add(ctx, calc)).To(Succeed())
+			Expect(add(ctx, g, calc)).To(Succeed())
 
 			keys := g.CalculatedKeys()
 			Expect(keys).To(HaveLen(1))
 			Expect(keys.Contains(calc.Key())).To(BeTrue())
 
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			keys = g.CalculatedKeys()
 			Expect(keys).To(BeEmpty())
 		})
@@ -781,9 +834,7 @@ var _ = Describe("Graph", func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &base)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &base)
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
 					Name:       "contains_calc_a",
@@ -796,7 +847,7 @@ var _ = Describe("Graph", func() {
 					Expression: "return contains_calc_a * 2",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
 			Expect(g.Contains(calcs[0].Key())).To(BeTrue())
 			Expect(g.Contains(calcs[1].Key())).To(BeTrue())
 			Expect(g.Contains(base.Key())).To(BeFalse())
@@ -808,16 +859,14 @@ var _ = Describe("Graph", func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &base)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &base)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "contains_removed_calc",
 				DataType:   telem.Int64T,
 				Expression: "return contains_removed_base",
 			}))
-			Expect(g.Add(ctx, calc)).To(Succeed())
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(add(ctx, g, calc)).To(Succeed())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			Expect(g.Contains(calc.Key())).To(BeFalse())
 		})
 	})
@@ -845,8 +894,8 @@ var _ = Describe("Graph", func() {
 					Expression: "return basekeys_b",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[0])).To(Succeed())
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
 			Expect(MustSucceed(g.BaseKeys(calcs[0].Key())).Slice()).
 				To(ConsistOf(bases[0].Key()))
 			Expect(MustSucceed(g.BaseKeys(calcs[1].Key())).Slice()).
@@ -872,7 +921,7 @@ var _ = Describe("Graph", func() {
 				DataType:   telem.Int64T,
 				Expression: "return basekeys_inner * 2",
 			}))
-			Expect(g.Add(ctx, outer)).To(Succeed())
+			Expect(add(ctx, g, outer)).To(Succeed())
 			Expect(MustSucceed(g.BaseKeys(outer.Key())).Slice()).
 				To(ConsistOf(bases[0].Key()))
 		})
@@ -890,9 +939,9 @@ var _ = Describe("Graph", func() {
 				DataType:   telem.Int64T,
 				Expression: "return basekeys_old",
 			}))
-			Expect(g.Add(ctx, calc)).To(Succeed())
+			Expect(add(ctx, g, calc)).To(Succeed())
 			setExpression(ctx, &calc, "return basekeys_new")
-			Expect(g.Update(ctx, calc)).To(Succeed())
+			Expect(update(ctx, g, calc)).To(Succeed())
 			Expect(MustSucceed(g.BaseKeys(calc.Key())).Slice()).
 				To(ConsistOf(bases[1].Key()))
 		})
@@ -924,8 +973,8 @@ var _ = Describe("Graph", func() {
 					Expression: "return base18 + base19",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[0])).To(Succeed())
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
 
 			baseKeys := g.ConcreteBaseKeys()
 			Expect(baseKeys).To(HaveLen(2))
@@ -954,7 +1003,7 @@ var _ = Describe("Graph", func() {
 					Expression: "return calc29 * 2",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
 
 			baseKeys := g.ConcreteBaseKeys()
 			Expect(baseKeys.Contains(bases[0].Key())).To(BeTrue())
@@ -987,18 +1036,58 @@ var _ = Describe("Graph", func() {
 					Expression: "return base22",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[0])).To(Succeed())
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
 
 			baseKeys := g.ConcreteBaseKeys()
 			Expect(baseKeys).To(HaveLen(2))
 
-			Expect(MustSucceed(g.Remove(calcs[0].Key()))).To(BeTrue())
+			Expect(g.Remove(calcs[0].Key())).To(BeTrue())
 			baseKeys = g.ConcreteBaseKeys()
 			Expect(baseKeys).To(HaveLen(1))
 			Expect(baseKeys.Contains(bases[1].Key())).To(BeTrue())
 			Expect(baseKeys.Contains(bases[0].Key())).To(BeFalse())
 		})
+	})
+
+	Describe("Dependents", func() {
+		It("Should return each reader of a calculated channel, dependencies first",
+			func(ctx SpecContext) {
+				base := channel.Channel{
+					Name: "read_base", DataType: telem.Int64T, Virtual: true,
+				}
+				channeltestutil.Create(ctx, db, channelSvc, &base)
+				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
+					{
+						Name:       "read_root",
+						DataType:   telem.Int64T,
+						Expression: "return read_base",
+					},
+					{
+						Name:       "read_direct",
+						DataType:   telem.Int64T,
+						Expression: "return read_root * 2",
+					},
+					{
+						Name:       "read_through",
+						DataType:   telem.Int64T,
+						Expression: "return read_direct * 2",
+					},
+					{
+						Name:       "read_other",
+						DataType:   telem.Int64T,
+						Expression: "return read_base * 2",
+					},
+				}))
+				Expect(g.Dependents(calcs[0].Key())).To(BeEmpty())
+				for _, calc := range calcs[1:] {
+					Expect(add(ctx, g, calc)).To(Succeed())
+				}
+				Expect(g.Dependents(calcs[0].Key())).
+					To(Equal(channel.Keys{calcs[1].Key(), calcs[2].Key()}))
+				Expect(g.Dependents(calcs[2].Key())).To(BeEmpty())
+			},
+		)
 	})
 
 	Describe("Update", func() {
@@ -1016,10 +1105,10 @@ var _ = Describe("Graph", func() {
 					DataType:   telem.Int64T,
 					Expression: "return upbase1 * 2",
 				}))
-				Expect(g.Add(ctx, calc)).To(Succeed())
+				Expect(add(ctx, g, calc)).To(Succeed())
 
 				setExpression(ctx, &calc, "return upbase1 * 4")
-				Expect(g.Update(ctx, calc)).To(Succeed())
+				Expect(update(ctx, g, calc)).To(Succeed())
 				grouped := g.CalculateGrouped()
 				Expect(grouped).To(HaveLen(1))
 				baseKeys := g.ConcreteBaseKeys()
@@ -1041,10 +1130,10 @@ var _ = Describe("Graph", func() {
 				DataType:   telem.Int64T,
 				Expression: "return upbase2",
 			}))
-			Expect(g.Add(ctx, calc)).To(Succeed())
+			Expect(add(ctx, g, calc)).To(Succeed())
 
 			setExpression(ctx, &calc, "return upbase2 + upbase3")
-			Expect(g.Update(ctx, calc)).To(Succeed())
+			Expect(update(ctx, g, calc)).To(Succeed())
 			baseKeys := g.ConcreteBaseKeys()
 			Expect(baseKeys).To(HaveLen(2))
 			Expect(baseKeys.Contains(bases[0].Key())).To(BeTrue())
@@ -1064,10 +1153,10 @@ var _ = Describe("Graph", func() {
 				DataType:   telem.Int64T,
 				Expression: "return upbase4 + upbase5",
 			}))
-			Expect(g.Add(ctx, calc)).To(Succeed())
+			Expect(add(ctx, g, calc)).To(Succeed())
 
 			setExpression(ctx, &calc, "return upbase4")
-			Expect(g.Update(ctx, calc)).To(Succeed())
+			Expect(update(ctx, g, calc)).To(Succeed())
 			baseKeys := g.ConcreteBaseKeys()
 			Expect(baseKeys).To(HaveLen(1))
 			Expect(baseKeys.Contains(bases[0].Key())).To(BeTrue())
@@ -1094,17 +1183,48 @@ var _ = Describe("Graph", func() {
 					Expression: "return upbase7",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[0])).To(Succeed())
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
 
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(2))
 
 			setExpression(ctx, &calcs[0], "return upbase7")
-			Expect(g.Update(ctx, calcs[0])).To(Succeed())
+			Expect(update(ctx, g, calcs[0])).To(Succeed())
 			grouped = g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
 		})
+
+		It(
+			"Should keep a calculation in its group when an update changes no read",
+			func(ctx SpecContext) {
+				bases := []channel.Channel{
+					{Name: "fitbase1", DataType: telem.Int64T, Virtual: true},
+					{Name: "fitbase2", DataType: telem.Int64T, Virtual: true},
+					{Name: "fitbase3", DataType: telem.Int64T, Virtual: true},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
+				})).To(Succeed())
+				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
+					{Name: "fitcalc1", Expression: "return fitbase1 + fitbase2"},
+					{Name: "fitcalc2", Expression: "return fitbase1 + fitbase3"},
+					{Name: "fitcalc3", Expression: "return fitbase1"},
+				}))
+				for _, calc := range calcs {
+					Expect(add(ctx, g, calc)).To(Succeed())
+				}
+				before := g.CalculateGrouped()
+				Expect(before).To(HaveLen(2))
+				// Both groups fit the third calculation equally well.
+				for range 20 {
+					Expect(update(ctx, g, calcs[2])).To(Succeed())
+					for id, mods := range g.CalculateGrouped() {
+						Expect(mods).To(HaveLen(len(before[id])))
+					}
+				}
+			},
+		)
 
 		It("Should move the dependents of a channel that changes group", func(
 			ctx SpecContext,
@@ -1133,11 +1253,11 @@ var _ = Describe("Graph", func() {
 					Expression: "return dragbase2",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
-			Expect(g.Add(ctx, calcs[2])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[2])).To(Succeed())
 			Expect(g.CalculateGrouped()).To(HaveLen(2))
 			setExpression(ctx, &calcs[0], "return dragbase2")
-			Expect(g.Update(ctx, calcs[0])).To(Succeed())
+			Expect(update(ctx, g, calcs[0])).To(Succeed())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
 			for _, mods := range grouped {
@@ -1157,15 +1277,15 @@ var _ = Describe("Graph", func() {
 				DataType:   telem.Int64T,
 				Expression: "return upbase8",
 			}))
-			Expect(g.Add(ctx, calc)).To(Succeed())
-			Expect(g.Add(ctx, calc)).To(Succeed())
+			Expect(add(ctx, g, calc)).To(Succeed())
+			Expect(add(ctx, g, calc)).To(Succeed())
 
 			setExpression(ctx, &calc, "return upbase8 * 3")
-			Expect(g.Update(ctx, calc)).To(Succeed())
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(update(ctx, g, calc)).To(Succeed())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			grouped = g.CalculateGrouped()
 			Expect(grouped).To(BeEmpty())
 		})
@@ -1191,10 +1311,10 @@ var _ = Describe("Graph", func() {
 						Expression: "return upbase9",
 					},
 				}))
-				Expect(g.Add(ctx, calcs[1])).To(Succeed())
+				Expect(add(ctx, g, calcs[1])).To(Succeed())
 
 				setExpression(ctx, &calcs[1], "return upcalc7 + 1")
-				Expect(g.Update(ctx, calcs[1])).To(Succeed())
+				Expect(update(ctx, g, calcs[1])).To(Succeed())
 				flat := g.CalculateFlat()
 				Expect(flat).To(HaveLen(2))
 				Expect(flat[0].Channel.Name).To(Equal("upcalc7"))
@@ -1221,13 +1341,13 @@ var _ = Describe("Graph", func() {
 					Expression: "return upcalc9 + 1",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
 
 			calcKeys := g.CalculatedKeys()
 			Expect(calcKeys).To(HaveLen(2))
 
 			setExpression(ctx, &calcs[1], "return upbase10")
-			Expect(g.Update(ctx, calcs[1])).To(Succeed())
+			Expect(update(ctx, g, calcs[1])).To(Succeed())
 			calcKeys = g.CalculatedKeys()
 			Expect(calcKeys).To(HaveLen(1))
 			Expect(calcKeys.Contains(calcs[1].Key())).To(BeTrue())
@@ -1240,7 +1360,7 @@ var _ = Describe("Graph", func() {
 				DataType:   telem.Int64T,
 				Expression: "return 1 + 1",
 			}))
-			Expect(g.Update(ctx, calc)).To(MatchError(query.ErrNotFound))
+			Expect(update(ctx, g, calc)).To(MatchError(query.ErrNotFound))
 		})
 
 		It("Should detect circular dependency during update", func(ctx SpecContext) {
@@ -1262,13 +1382,101 @@ var _ = Describe("Graph", func() {
 					Expression: "return upcirc1",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[0])).To(Succeed())
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
 
-			setExpression(ctx, &calcs[0], "return upcirc2")
-			Expect(
-				g.Update(ctx, calcs[0]),
-			).To(MatchError(ContainSubstring("circular dependency")))
+			rename(ctx, bases[0].Key(), "upbase12_old")
+			rename(ctx, calcs[1].Key(), "upbase12")
+			Expect(update(ctx, g, calcs[0])).To(MatchError(graph.ErrCycle))
+		})
+
+		It("Should refuse a read of a dependent that waits for its own update", func(
+			ctx SpecContext,
+		) {
+			raw := channel.Channel{
+				Name:     "swap_raw",
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+			channeltestutil.Create(ctx, db, channelSvc, &raw)
+			low := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "swap_low",
+				Expression: "return swap_raw * 2.0",
+			}))
+			high := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "swap_high",
+				Expression: "return f64(swap_low) * 2.0",
+			}))
+			Expect(add(ctx, g, high)).To(Succeed())
+			// The two calculations trade places, and low changes its type, so its
+			// update compiles high again.
+			setExpression(ctx, &high, "return swap_raw")
+			setExpression(ctx, &low, "return f32(swap_high)")
+			Expect(update(ctx, g, low)).To(MatchError(graph.ErrCycle))
+			Expect(update(ctx, g, high)).To(Succeed())
+			Expect(g.CalculatedKeys().Slice()).To(ConsistOf(high.Key()))
+		})
+
+		It("Should refuse a new input that reads a dependent that waits", func(
+			ctx SpecContext,
+		) {
+			raw := channel.Channel{
+				Name:     "via_raw",
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+			channeltestutil.Create(ctx, db, channelSvc, &raw)
+			low := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "via_low",
+				Expression: "return via_raw * 2.0",
+			}))
+			high := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "via_high",
+				Expression: "return f64(via_low) * 2.0",
+			}))
+			Expect(add(ctx, g, low)).To(Succeed())
+			Expect(add(ctx, g, high)).To(Succeed())
+			// low now reads high through mid, which the graph does not hold yet.
+			setExpression(ctx, &high, "return via_raw")
+			mid := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "via_mid",
+				Expression: "return via_high * 2.0",
+			}))
+			setExpression(ctx, &low, "return f32(via_mid)")
+			Expect(update(ctx, g, low)).To(MatchError(graph.ErrCycle))
+			Expect(g.CalculatedKeys().Slice()).To(ConsistOf(low.Key(), high.Key()))
+			Expect(update(ctx, g, high)).To(Succeed())
+			Expect(update(ctx, g, low)).To(Succeed())
+			Expect(g.CalculatedKeys().Slice()).To(ConsistOf(
+				low.Key(),
+				mid.Key(),
+				high.Key(),
+			))
+		})
+
+		It("Should update a channel when an input of another member is deleted", func(
+			ctx SpecContext,
+		) {
+			inputs := []channel.Channel{
+				{Name: "gone_a", DataType: telem.Int64T, Virtual: true},
+				{Name: "gone_x", DataType: telem.Int64T, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
+			})).To(Succeed())
+			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
+				{Name: "gone_both", Expression: "return gone_a + gone_x"},
+				{Name: "gone_one", Expression: "return gone_a"},
+			}))
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
+			Expect(g.CalculateGrouped()).To(HaveLen(1))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Delete(ctx, inputs[1].Key(), false)
+			})).To(Succeed())
+			setExpression(ctx, &calcs[1], "return gone_a * 3")
+			Expect(update(ctx, g, calcs[1])).To(Succeed())
+			Expect(g.CalculateGrouped()).To(HaveLen(1))
 		})
 
 		It("Should not remove shared calculated dependencies", func(ctx SpecContext) {
@@ -1295,14 +1503,14 @@ var _ = Describe("Graph", func() {
 					Expression: "return upcalc11 * 3",
 				},
 			}))
-			Expect(g.Add(ctx, calcs[1])).To(Succeed())
-			Expect(g.Add(ctx, calcs[2])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
+			Expect(add(ctx, g, calcs[2])).To(Succeed())
 
 			calcKeys := g.CalculatedKeys()
 			Expect(calcKeys).To(HaveLen(3))
 
 			setExpression(ctx, &calcs[1], "return upbase13")
-			Expect(g.Update(ctx, calcs[1])).To(Succeed())
+			Expect(update(ctx, g, calcs[1])).To(Succeed())
 			calcKeys = g.CalculatedKeys()
 			Expect(calcKeys).To(HaveLen(3))
 			Expect(calcKeys.Contains(calcs[0].Key())).To(BeTrue())
@@ -1315,9 +1523,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 
 				calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "cascade_calc1",
@@ -1331,7 +1537,7 @@ var _ = Describe("Graph", func() {
 					Expression: "return cascade_calc1 * 2",
 				}))
 
-				Expect(g.Add(ctx, calc2)).To(Succeed())
+				Expect(add(ctx, g, calc2)).To(Succeed())
 				flat := g.CalculateFlat()
 				Expect(flat).To(HaveLen(2))
 
@@ -1341,9 +1547,84 @@ var _ = Describe("Graph", func() {
 				// stored DataType is f32 but calc1 now provides f64, the expression
 				// `cascade_calc1 * 2` resolves to f64 which doesn't match calc2's
 				// f32 return type. The graph should surface this as an error.
-				Expect(g.Update(ctx, calc1)).
+				Expect(update(ctx, g, calc1)).
 					Error().To(MatchError(ContainSubstring("cannot return")))
 			},
+		)
+		// timing is what times the output of a module.
+		type timing struct{ clock, primary channel.Key }
+		DescribeTable(
+			"Should recompile downstream calcs when the upstream clock changes",
+			func(
+				ctx SpecContext,
+				prefix, expression string,
+				want func(up, mid channel.Key) []timing,
+			) {
+				inputs := []channel.Channel{
+					{Name: prefix + "_a", DataType: telem.Int64T},
+					{Name: prefix + "_b", DataType: telem.Int64T},
+					{Name: prefix + "_v", DataType: telem.Int64T, Virtual: true},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
+				})).To(Succeed())
+				upstream := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_up",
+					Expression: "return " + prefix + "_a",
+				}))
+				mid := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_mid",
+					Expression: "return " + prefix + "_up * 2",
+				}))
+				down := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_down",
+					Expression: "return " + prefix + "_mid * 2",
+				}))
+				timings := func() []timing {
+					flat := g.CalculateFlat()
+					out := make([]timing, len(flat))
+					for i, m := range flat {
+						out[i] = timing{clock: m.Clock, primary: m.Primary}
+					}
+					return out
+				}
+				// A stored channel times the chain. No module names its clock, since
+				// storage can move the channel to another one.
+				stored := []timing{
+					{primary: inputs[0].Key()},
+					{primary: upstream.Key()},
+					{primary: mid.Key()},
+				}
+				Expect(add(ctx, g, down)).To(Succeed())
+				Expect(timings()).To(Equal(stored))
+				setExpression(ctx, &upstream, expression)
+				Expect(update(ctx, g, upstream)).To(Succeed())
+				Expect(timings()).To(Equal(want(upstream.Key(), mid.Key())))
+				setExpression(ctx, &upstream, "return "+prefix+"_a")
+				Expect(update(ctx, g, upstream)).To(Succeed())
+				Expect(timings()).To(Equal(stored))
+			},
+			Entry(
+				"to a clock of its own",
+				"clock_own",
+				"return clock_own_a + clock_own_b",
+				func(up, mid channel.Key) []timing {
+					own := compiler.OwnClock(up)
+					return []timing{
+						{
+							clock: own,
+						},
+						{clock: own, primary: up},
+						{clock: own, primary: mid},
+					}
+				},
+			),
+			Entry(
+				"to none",
+				"clock_none",
+				"return clock_none_v",
+				func(_, _ channel.Key) []timing { return make([]timing, 3) },
+			),
 		)
 		It(
 			"Should cascade recompilation through a three-level chain",
@@ -1353,9 +1634,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 
 				calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "chain3_c1",
@@ -1375,14 +1654,14 @@ var _ = Describe("Graph", func() {
 					Expression: "return chain3_c2 + 3.0",
 				}))
 
-				Expect(g.Add(ctx, calc3)).To(Succeed())
+				Expect(add(ctx, g, calc3)).To(Succeed())
 				Expect(g.CalculateFlat()).To(HaveLen(3))
 
 				// Change calc1 to f32 output. This should cascade through
 				// calc2 and calc3 and fail because calc2 declares f64 return
 				// but calc1 now provides f32.
 				setExpression(ctx, &calc1, "return f32(chain3_raw)")
-				Expect(g.Update(ctx, calc1)).To(MatchError(ContainSubstring(
+				Expect(update(ctx, g, calc1)).To(MatchError(ContainSubstring(
 					"failed to recompile dependent channel",
 				)))
 			},
@@ -1395,9 +1674,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 
 				left := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "diamond_left",
@@ -1417,14 +1694,14 @@ var _ = Describe("Graph", func() {
 					Expression: "return diamond_left + diamond_right",
 				}))
 
-				Expect(g.Add(ctx, bottom)).To(Succeed())
+				Expect(add(ctx, g, bottom)).To(Succeed())
 				flat := g.CalculateFlat()
 				Expect(flat).To(HaveLen(3))
 
 				// Change left to f32 output. This should cascade to bottom
 				// but not affect right, since right depends on raw, not left.
 				setExpression(ctx, &left, "return f32(diamond_raw)")
-				Expect(g.Update(ctx, left)).To(MatchError(ContainSubstring(
+				Expect(update(ctx, g, left)).To(MatchError(ContainSubstring(
 					"failed to recompile dependent channel",
 				)))
 
@@ -1440,8 +1717,9 @@ var _ = Describe("Graph", func() {
 					compiled []channel.Key
 				)
 				g = MustSucceed(graph.New(graph.Config{
-					Channel: channelSvc,
-					DB:      db,
+					Channel:     channelSvc,
+					Calculation: creator.Calculation,
+					DB:          db,
 					Compile: func(
 						ctx context.Context,
 						db *gorp.DB,
@@ -1449,7 +1727,7 @@ var _ = Describe("Graph", func() {
 					) (compiler.Module, error) {
 						compiled = append(compiled, cfgs[0].Channel.Key())
 						if cfgs[0].Channel.Key() == failing {
-							return compiler.Module{}, channel.ErrLookupsChanged
+							return compiler.Module{}, resolver.ErrLookupsChanged
 						}
 						return compiler.Compile(ctx, db, cfgs...)
 					},
@@ -1459,9 +1737,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 				parent := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "rollback_parent",
 					DataType:   telem.Float64T,
@@ -1472,7 +1748,7 @@ var _ = Describe("Graph", func() {
 					DataType:   telem.Float64T,
 					Expression: "return f64(rollback_parent) * 2.0",
 				}))
-				Expect(g.Add(ctx, child)).To(Succeed())
+				Expect(add(ctx, g, child)).To(Succeed())
 				dataTypes := func() map[channel.Key]telem.DataType {
 					return lo.SliceToMap(
 						g.CalculateFlat(),
@@ -1485,12 +1761,12 @@ var _ = Describe("Graph", func() {
 
 				setExpression(ctx, &parent, "return f32(rollback_raw)")
 				failing = child.Key()
-				Expect(g.Update(ctx, parent)).
-					To(MatchError(channel.ErrLookupsChanged))
+				Expect(update(ctx, g, parent)).
+					To(MatchError(resolver.ErrLookupsChanged))
 				Expect(dataTypes()).To(Equal(before))
 
 				failing, compiled = 0, nil
-				Expect(g.Update(ctx, parent)).To(Succeed())
+				Expect(update(ctx, g, parent)).To(Succeed())
 				Expect(compiled).To(Equal([]channel.Key{parent.Key(), child.Key()}))
 				Expect(dataTypes()[parent.Key()]).To(Equal(telem.Float32T))
 			},
@@ -1503,17 +1779,15 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "lone_calc",
 					DataType:   telem.Float64T,
 					Expression: "return lone_raw * 2.0",
 				}))
-				Expect(g.Add(ctx, calc)).To(Succeed())
+				Expect(add(ctx, g, calc)).To(Succeed())
 				setExpression(ctx, &calc, "return f32(lone_raw)")
-				Expect(g.Update(ctx, calc)).To(Succeed())
+				Expect(update(ctx, g, calc)).To(Succeed())
 				flat := g.CalculateFlat()
 				Expect(flat).To(HaveLen(1))
 				Expect(flat[0].Channel.DataType).To(Equal(telem.Float32T))
@@ -1524,15 +1798,16 @@ var _ = Describe("Graph", func() {
 			func(ctx SpecContext) {
 				var failing channel.Key
 				g = MustSucceed(graph.New(graph.Config{
-					Channel: channelSvc,
-					DB:      db,
+					Channel:     channelSvc,
+					Calculation: creator.Calculation,
+					DB:          db,
 					Compile: func(
 						ctx context.Context,
 						db *gorp.DB,
 						cfgs ...compiler.Config,
 					) (compiler.Module, error) {
 						if cfgs[0].Channel.Key() == failing {
-							return compiler.Module{}, channel.ErrLookupsChanged
+							return compiler.Module{}, resolver.ErrLookupsChanged
 						}
 						return compiler.Compile(ctx, db, cfgs...)
 					},
@@ -1542,9 +1817,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 				deps := make([]channel.Channel, 2)
 				for i, calc := range []calctestutil.Calculation{
 					{
@@ -1568,11 +1841,11 @@ var _ = Describe("Graph", func() {
 
 				for _, dep := range deps {
 					failing = dep.Key()
-					Expect(g.Add(ctx, sum)).To(MatchError(channel.ErrLookupsChanged))
+					Expect(add(ctx, g, sum)).To(MatchError(resolver.ErrLookupsChanged))
 					Expect(g.CalculatedKeys()).To(BeEmpty())
 				}
 				failing = 0
-				Expect(g.Add(ctx, sum)).To(Succeed())
+				Expect(add(ctx, g, sum)).To(Succeed())
 				Expect(g.CalculatedKeys()).To(HaveLen(3))
 				Expect(g.Remove(sum.Key())).To(BeTrue())
 				Expect(g.CalculatedKeys()).To(BeEmpty())
@@ -1584,9 +1857,7 @@ var _ = Describe("Graph", func() {
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &raw)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &raw)
 
 			calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "nocascade_c1",
@@ -1600,13 +1871,13 @@ var _ = Describe("Graph", func() {
 				Expression: "return nocascade_c1 + 2.0",
 			}))
 
-			Expect(g.Add(ctx, calc2)).To(Succeed())
+			Expect(add(ctx, g, calc2)).To(Succeed())
 			Expect(g.CalculateFlat()).To(HaveLen(2))
 
 			// Change calc1's expression but keep the same DataType.
 			// This should NOT trigger cascade recompilation.
 			setExpression(ctx, &calc1, "return nocascade_raw + 99.0")
-			Expect(g.Update(ctx, calc1)).To(Succeed())
+			Expect(update(ctx, g, calc1)).To(Succeed())
 			Expect(g.CalculateFlat()).To(HaveLen(2))
 		})
 		It(
@@ -1617,9 +1888,7 @@ var _ = Describe("Graph", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &raw)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &raw)
 
 				calc1 := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "rb_c1",
@@ -1644,7 +1913,7 @@ var _ = Describe("Graph", func() {
 					Expression: "return rb_c1 + rb_c2",
 				}))
 
-				Expect(g.Add(ctx, calc3)).To(Succeed())
+				Expect(add(ctx, g, calc3)).To(Succeed())
 				flat := g.CalculateFlat()
 				Expect(flat).To(HaveLen(3))
 
@@ -1662,7 +1931,7 @@ var _ = Describe("Graph", func() {
 				// calc2 recompiles successfully (explicit cast handles i64),
 				// but calc3 fails (i64 + f64 is a type mismatch).
 				setExpression(ctx, &calc1, "return i64(rb_raw)")
-				Expect(g.Update(ctx, calc1)).To(MatchError(ContainSubstring(
+				Expect(update(ctx, g, calc1)).To(MatchError(ContainSubstring(
 					"failed to recompile dependent channel",
 				)))
 
@@ -1678,20 +1947,74 @@ var _ = Describe("Graph", func() {
 		)
 	})
 
+	Describe("A read that a calculation writes later", func() {
+		// calculate makes expression the calculation that writes ch.
+		calculate := func(ctx SpecContext, ch channel.Channel, expression string) {
+			GinkgoHelper()
+			c := calculation.Calculation{Output: ch.Key(), Expression: expression}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return creator.Calculation.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+		}
+
+		It("Should not stop the update of another member of the group", func(
+			ctx SpecContext,
+		) {
+			inputs := []channel.Channel{
+				{Name: "later_a", DataType: telem.Int64T, Virtual: true},
+				{Name: "later_x", DataType: telem.Int64T, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
+			})).To(Succeed())
+			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
+				{Name: "later_both", Expression: "return later_a + later_x"},
+				{Name: "later_one", Expression: "return later_a"},
+			}))
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
+			Expect(g.CalculateGrouped()).To(HaveLen(1))
+			calculate(ctx, inputs[1], "return later_a * 2")
+			setExpression(ctx, &calcs[1], "return later_a * 3")
+			Expect(update(ctx, g, calcs[1])).To(Succeed())
+			Expect(g.CalculateGrouped()).To(HaveLen(1))
+		})
+
+		It("Should refuse a calculation that closes a cycle through it", func(
+			ctx SpecContext,
+		) {
+			inputs := []channel.Channel{
+				{Name: "close_x", DataType: telem.Int64T, Virtual: true},
+				{Name: "close_z", DataType: telem.Int64T, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
+			})).To(Succeed())
+			reader := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name: "close_reader", Expression: "return close_x",
+			}))
+			Expect(add(ctx, g, reader)).To(Succeed())
+			// A save refuses a cycle, but renames can still close one.
+			calculate(ctx, inputs[0], "return close_z")
+			rename(ctx, inputs[1].Key(), "close_z_old")
+			rename(ctx, reader.Key(), "close_z")
+			Expect(add(ctx, g, inputs[0])).To(MatchError(graph.ErrCycle))
+			Expect(g.CalculateGrouped()).To(HaveLen(1))
+		})
+	})
+
 	Describe("Error Messages", func() {
 		It(
 			"Should include channel name in Add compilation errors",
 			func(ctx SpecContext) {
 				calc := channel.Channel{
-					Name:       "bad_calc_add",
-					DataType:   telem.Int64T,
-					Virtual:    true,
-					Expression: "return invalid_syntax {{",
+					Name:     "bad_calc_add",
+					DataType: telem.Int64T,
+					Virtual:  true,
 				}
-				Expect(
-					g.Add(ctx, calc),
-				).Error().
-					To(MatchError(ContainSubstring("bad_calc_add")))
+				Expect(g.Add(ctx, calc, calculation.Calculation{
+					Expression: "return invalid_syntax {{",
+				})).To(MatchError(ContainSubstring("bad_calc_add")))
 			},
 		)
 
@@ -1709,10 +2032,12 @@ var _ = Describe("Graph", func() {
 					DataType:   telem.Int64T,
 					Expression: "return err_base * 2",
 				}))
-				Expect(g.Add(ctx, calc)).To(Succeed())
-				calc.Expression = "return invalid_syntax {{"
+				Expect(add(ctx, g, calc)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, bases[0].Key(), false)
+				})).To(Succeed())
 				Expect(
-					g.Update(ctx, calc),
+					update(ctx, g, calc),
 				).Error().
 					To(MatchError(ContainSubstring("bad_calc_update")))
 			},
@@ -1721,13 +2046,11 @@ var _ = Describe("Graph", func() {
 		DescribeTable(
 			"Should log a compile error that the caller does not retry",
 			func(ctx SpecContext, compileErr error, logged int) {
-				core, logs := observer.New(zapcore.ErrorLevel)
-				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-					ZapLogger: zap.New(core),
-				}))
+				ins, logs := ObservedInstrumentation(zapcore.ErrorLevel)
 				g = MustSucceed(graph.New(graph.Config{
-					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					Instrumentation: ins,
 					Channel:         channelSvc,
+					Calculation:     creator.Calculation,
 					DB:              db,
 					Compile: func(
 						context.Context,
@@ -1737,18 +2060,17 @@ var _ = Describe("Graph", func() {
 						return compiler.Module{}, compileErr
 					},
 				}))
-				calc := channel.Channel{
-					Name:       "logged_calc",
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "logged_calc_" + uuid.New().String()[:8],
 					DataType:   telem.Float64T,
-					Virtual:    true,
 					Expression: "return 1.0",
-				}
-				Expect(g.Add(ctx, calc)).To(MatchError(compileErr))
+				}))
+				Expect(add(ctx, g, calc)).To(MatchError(compileErr))
 				failures := logs.FilterMessage("failed to compile calculated channel")
 				Expect(failures.Len()).To(Equal(logged))
 			},
 			Entry("a compile failure", errors.New("bad expression"), 1),
-			Entry("changed lookups", channel.ErrLookupsChanged, 0),
+			Entry("changed lookups", resolver.ErrLookupsChanged, 0),
 		)
 	})
 })

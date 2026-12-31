@@ -17,8 +17,8 @@ import {
   zod,
 } from "@synnaxlabs/x";
 import { type Draft, freeze, produce } from "immer";
-import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import { describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 
@@ -229,6 +229,20 @@ describe("applyPath", () => {
       set: { path, value, guards: [] },
     });
 
+    it("should remove an optional field that a set of null clears", () => {
+      const optionalZ = decodedZ.extend({ note: z.string().optional() });
+      let next: z.infer<typeof optionalZ> = { ...DOC, note: "draft" };
+      next = produce(next, (draft) => {
+        actions.applyPath(draft, setAt(["note"], null), optionalZ);
+      });
+      expect(next).not.toHaveProperty("note");
+    });
+
+    it("should keep a null that a set places in a required field", () => {
+      const { next } = applyTo(DOC, setAt(["name"], null));
+      expect(next.name).toBeNull();
+    });
+
     it("should decode a nested timestamp that a set places", () => {
       const { next } = applyTo(
         DOC,
@@ -250,6 +264,22 @@ describe("applyPath", () => {
       });
       expect(next.fields[1].default).toBeInstanceOf(TimeStamp);
       expect(next.fields[1].default).toEqual(TimeStamp.seconds(2));
+    });
+
+    it("should place a string that an insert adds to a list of strings", () => {
+      const tagsZ = z.object({ tags: z.string().array() });
+      const next = produce({ tags: ["a"] }, (draft) => {
+        actions.applyPath(
+          draft,
+          {
+            type: "insert",
+            insert: { path: ["tags"], value: "b", after: "a", guards: [] },
+          },
+          tagsZ,
+        );
+      });
+      expect(next.tags).toEqual(["a", "b"]);
+      expect(Object.keys(next.tags)).toEqual(["0", "1"]);
     });
 
     it("should decode a nested time span that a set places", () => {
@@ -413,6 +443,12 @@ describe("applyField", () => {
   it("should remove a field that parses to undefined", () => {
     const { next } = apply(setAt(["group"], null));
     expect(next).toEqual({ key: "a", maxSize: 1 });
+  });
+
+  it("should throw when a required field is set to null", () => {
+    expect(() => apply(setAt(["max_size"], null))).toThrow(
+      "Failed to parse maxSize (1 issue)",
+    );
   });
 
   it.each([[["key"]], [["missing"]], [["constructor"]], [["__proto__"]], [[]]])(
@@ -655,6 +691,22 @@ describe("createReduceAll", () => {
     ]);
   });
 
+  it("Should copy the plain values of an action, and share the others", () => {
+    const own = new Map([["a", 1]]);
+    // A parsed text can hold a field with this name, which an assignment would lose.
+    const nested: unknown = JSON.parse('{"__proto__": {"list": [{"n": 1}]}}');
+    const action = { payload: { own, nested } };
+    let seen = action;
+    const reduce = actions.createReduceAll<object, typeof action>((_, given) => {
+      seen = given;
+      return actions.NO_OP_RESULT;
+    });
+    reduce({}, [action]);
+    expect(JSON.stringify(seen.payload.nested)).toBe(JSON.stringify(nested));
+    expect(seen.payload.nested).not.toBe(nested);
+    expect(seen.payload.own).toBe(own);
+  });
+
   it("Should leave the source state untouched after produce", () => {
     const before = JSON.parse(JSON.stringify(initial));
     reduceAll(initial, [
@@ -663,6 +715,62 @@ describe("createReduceAll", () => {
       setItemAction("c", 3),
     ]);
     expect(initial).toEqual(before);
+  });
+});
+
+describe("createEncodeAll", () => {
+  interface Doc {
+    values: Record<string, number>;
+  }
+
+  type Action =
+    { type: "set"; key: string; value: number } | { type: "add"; key: string };
+
+  const set = (key: string, value: number): Action => ({ type: "set", key, value });
+  const add = (key: string): Action => ({ type: "add", key });
+
+  const START: Doc = { values: { a: 0 } };
+
+  const setup = () => {
+    const reduce = vi.fn(
+      actions.createReduceAll<Doc, Action>((draft, action) => {
+        draft.values[action.key] = action.type === "set" ? action.value : 0;
+        return actions.NO_OP_RESULT;
+      }),
+    );
+    /** The values of the doc that each action encodes against. */
+    const seen: Doc["values"][] = [];
+    const encodeAll = actions.createEncodeAll(reduce, (doc: Doc, action: Action) => {
+      seen.push({ ...doc.values });
+      return { ...action, key: action.key.toLowerCase() };
+    });
+    return { reduce, seen, encodeAll };
+  };
+
+  it("should encode a path action against the doc that the ones before it make", () => {
+    const { seen, encodeAll } = setup();
+    const encoded = encodeAll(START, [add("B"), set("A", 1), set("B", 2)]);
+    expect(encoded).toEqual([add("b"), set("a", 1), set("b", 2)]);
+    expect(seen).toEqual([{ a: 0 }, { a: 0, b: 0 }, { a: 1, b: 0 }]);
+    expect(START).toEqual({ values: { a: 0 } });
+  });
+
+  it("should reduce a batch once, however many path actions it has", () => {
+    const { reduce, encodeAll } = setup();
+    const batch = Array.from({ length: 50 }, (_, i) => [add(`k${i}`), set(`k${i}`, i)]);
+    expect(encodeAll(START, batch.flat())).toEqual(batch.flat());
+    expect(reduce).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["one path action", [set("a", 1)]],
+    ["no path action", [add("b"), add("c")]],
+    ["a path action only at the start", [set("a", 1), add("b")]],
+    ["no action", []],
+  ])("should not reduce a batch with %s", (_, batch) => {
+    const { reduce, encodeAll } = setup();
+    expect(encodeAll(START, batch)).toEqual(batch);
+    expect(reduce).not.toHaveBeenCalled();
   });
 });
 
@@ -689,13 +797,13 @@ describe("scopedZ", () => {
   it("Should reject negative seq", () => {
     expect(() =>
       schema.parse({ key: "abc", dispatchKey: "dk", seq: -1, actions: [] }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 
   it("Should reject non-integer seq", () => {
     expect(() =>
       schema.parse({ key: "abc", dispatchKey: "dk", seq: 1.5, actions: [] }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 
   it("Should reject envelopes whose actions fail the inner schema", () => {
@@ -705,7 +813,7 @@ describe("scopedZ", () => {
         dispatchKey: "dk",
         actions: [{ kind: 7 }],
       }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 });
 
@@ -723,7 +831,7 @@ describe("dispatchReqZ", () => {
   });
 
   it("Should reject a body missing dispatchKey", () => {
-    expect(() => schema.parse({ key: "abc", actions: [] })).toThrow();
+    expect(() => schema.parse({ key: "abc", actions: [] })).toThrow(z.ZodError);
   });
 });
 

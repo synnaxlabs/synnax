@@ -31,6 +31,7 @@ cc_library(
         ],
     }),
     hdrs = [
+        "irq.h",
         "rt.h",
     ],
     visibility = ["//visibility:public"],
@@ -50,6 +51,21 @@ cc_test(
     deps = [
         "//x/cpp/telem",
         "//x/cpp/testutil",
+        "//x/cpp/thread/rt",
+        "@abseil-cpp//absl/log:scoped_mock_log",
+        "@googletest//:gtest_main",
+    ] + select({
+        "@platforms//os:linux": ["//x/cpp/testutil:syscall"],
+        "//conditions:default": [],
+    }),
+)
+
+cc_test(
+    name = "irq_test",
+    srcs = [
+        "irq_test.cpp",
+    ],
+    deps = [
         "//x/cpp/thread/rt",
         "@googletest//:gtest_main",
     ],

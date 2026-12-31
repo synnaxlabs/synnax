@@ -34,6 +34,7 @@ cp "$WORK/foreign/node.crt" "$WORK/foreign/node.key" "$WORK/certs/"
 echo "Starting Synnax with an externally issued certificate on localhost:$PORT..."
 "$BINARY" start \
     -m \
+    --password synnax-test-password \
     -d "$WORK/data" \
     --listen "localhost:$PORT" \
     --certs-dir "$WORK/certs" \

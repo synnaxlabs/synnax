@@ -7,14 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, git, init_repo, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "release_notes.sh"
 PULL = "https://github.com/synnaxlabs/synnax/pull"
@@ -36,23 +35,15 @@ class Harness:
     def __init__(self, *, path: Path, body: str = GENERATED) -> None:
         self.path = path / "repo"
         self.path.mkdir()
-        self.git("init", "-q", "-b", "main")
-        self.git("config", "user.email", "ci@synnaxlabs.com")
-        self.git("config", "user.name", "ci")
+        init_repo(self.path)
         self.files = 0
         self.commit("root")
         self.gh = FakeGH(path)
         self.gh.serve("api */releases/generate-notes", {"body": body})
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(self.gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax")
 
     def git(self, *args: str) -> str:
-        return subprocess.run(
-            ["git", *args], cwd=self.path, check=True, capture_output=True, text=True
-        ).stdout.strip()
+        return git(self.path, *args)
 
     def commit(self, message: str) -> str:
         """Commits a new file and returns the commit's SHA."""
@@ -155,7 +146,7 @@ class TestReleaseNotes:
             if line.startswith("* ")
         )
 
-    def test_ends_a_cut_list_with_an_entry(self, tmp_path: Path) -> None:
+    def test_ends_a_cut_list_with_an_entry(self, harness: Harness) -> None:
         changelog = (
             "**Full Changelog**: https://github.com/synnaxlabs/synnax/compare/a...b"
         )
@@ -163,9 +154,8 @@ class TestReleaseNotes:
         for width in range(10, 60):
             category = f"### {'C' * width}\n* Fix a read by @someone in {PULL}/1\n"
             body = f"## What's Changed\n{category * 3000}\n{changelog}\n"
-            path = tmp_path / str(width)
-            path.mkdir()
-            notes = Harness(path=path, body=body).run("driver/v0.1.1", "abc", "c.yml")
+            harness.gh.serve("api */releases/generate-notes", {"body": body})
+            notes = harness.run("driver/v0.1.1", "abc", "c.yml")
             kept = notes.split("\n\n_The list is cut short")[0].splitlines()
             assert kept[-1].startswith("* ")
             endings.add(kept[-2][:3])

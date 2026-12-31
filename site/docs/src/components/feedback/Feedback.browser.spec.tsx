@@ -50,6 +50,11 @@ describe("feedback", () => {
   const disabled = (send: HTMLButtonElement): boolean =>
     send.getAttribute("aria-disabled") === "true";
 
+  it("names its dialog", () => {
+    open();
+    expect(screen.getByRole("dialog", { name: "Feedback" })).toBeDefined();
+  });
+
   it("disables send until every field is filled", () => {
     const send = open();
     expect(disabled(send)).toBe(true);
@@ -78,6 +83,19 @@ describe("feedback", () => {
     expect(body.get("name")).toBe("Gaal");
     expect(body.get("email")).toBe("gaal@streeling.edu");
     expect(body.get("description")).toBe("Rename undone on deploy");
+  });
+
+  it("tells the reader and stops loading when the network fails", async () => {
+    fetch.mockRejectedValue(new TypeError("Failed to fetch"));
+    const alert = vi.fn();
+    vi.stubGlobal("alert", alert);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const send = open();
+    fill("Gaal", "gaal@streeling.edu", "Rename undone on deploy");
+    fireEvent.click(send);
+    await waitFor(() => expect(alert).toHaveBeenCalledOnce());
+    await waitFor(() => expect(disabled(send)).toBe(false));
+    error.mockRestore();
   });
 
   describe("after a successful send", () => {

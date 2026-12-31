@@ -11,12 +11,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, override as _override
+from typing import Annotated, Literal, Self, override as _override
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from synnax import channel as channel_, task
+from synnax import channel as channel_, scale as scale_, task
 from synnax.ethercat import slave
 from x import telem
 
@@ -28,7 +28,7 @@ class BaseReadChannel(BaseModel):
         key: Uniquely identifies the channel within the task.
         name: Is the human-readable channel name.
         disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
+        channel: Is the Synnax channel that samples are written to.
         device: Is the key of the slave the channel reads from, if any.
     """
 
@@ -106,7 +106,8 @@ class EntryReadChannel(BaseReadChannel):
     sub_index: int = Field(ge=0, le=255)
     data_type: telem.DataType | None = Field(default=None, min_length=1)
     calibrated: bool = False
-    scale: task.Scale = Field(default_factory=lambda: task.NoneScale(type="none"))
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 class UnresolvedReadChannel(BaseReadChannel):
@@ -175,9 +176,11 @@ class WriteConfig(task.PersistConfig):
         channels: Are the channels the task drives.
     """
 
-    state_rate: telem.Rate = Field(default=telem.Rate(25), gt=0, allow_inf_nan=False)
+    state_rate: telem.Rate = Field(
+        default=telem.Rate(25), gt=0, le=1000000000, allow_inf_nan=False
+    )
     execution_rate: telem.Rate = Field(
-        default=telem.Rate(1000), gt=0, allow_inf_nan=False
+        default=telem.Rate(1000), gt=0, le=1000000000, allow_inf_nan=False
     )
     channels: list[WriteChannel] = Field(default_factory=list)
 
@@ -201,3 +204,17 @@ class ReadConfig(task.ReadConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100000000:
+            raise ValueError(
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
+            )
+        return self

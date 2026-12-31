@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-# Suppress WebSocket keepalive ping warnings
 import warnings
 
 warnings.filterwarnings("ignore", message=".*keepalive ping.*")
@@ -36,8 +35,7 @@ from framework.recorder import Notifications, TaskStatus
 from framework.streamer import Streamer
 from framework.telemetry import Sample, TelemetryWriter
 from framework.utils import (
-    create_indexed_channel,
-    create_time_index,
+    create_channel,
     read_latest_value,
 )
 from framework.websocket import is_websocket_error, suppress_websocket_errors
@@ -89,21 +87,14 @@ class Config(TypedDict):
 
 
 class TestCase(ABC):
-    """
-    Parent class for all test cases in the integration test framework.
-
-    This class handles the connection to Synnax server and provides
-    three key lifecycle methods that can be overridden by subclasses:
+    """Parent class for all test cases in the integration test framework. It connects
+    to the Core and gives three lifecycle methods for subclasses to override:
 
     - setup(): Configure, add channels and subscriptions
-
     - run(): The main test logic (NOT async!)
-
     - teardown(): Cleanup, unload configs, open vents, etc.
-
     """
 
-    # Configuration constants
     DEFAULT_READ_TIMEOUT: sy.CrudeTimeSpan = 1 * sy.TimeSpan.SECOND
     # Paces should_stop and every `while self.should_continue` control loop.
     STOP_POLL_RATE: sy.TimeSpan = 200 * sy.TimeSpan.MILLISECOND
@@ -116,9 +107,8 @@ class TestCase(ABC):
     # Opt-in: when True, the base lifecycle records cluster status notifications
     # for the duration of the test so wait_for_notification can match them.
     collect_notifications: bool = False
-    # Opt-in: when True, the base lifecycle records per-task status updates for
-    # the duration of the test so wait_for_task_status / task_is_running can
-    # read them.
+    # Opt-in: when True, the base lifecycle records per-task status updates for the
+    # duration of the test so wait_for_task_status / task_is_running can read them.
     collect_task_status: bool = False
 
     log_client: LogClient
@@ -157,8 +147,6 @@ class TestCase(ABC):
         # name ends in its unit, such as wait_20ms_spread_ms.
         self.metrics: dict[str, float] = {}
 
-        # Cache channel name strings
-        self._ch_time = f"{self.name}_time"
         self._ch_uptime = f"{self.name}_uptime"
         self._ch_state = f"{self.name}_state"
         self._ch_log = f"{self.name}_log"
@@ -186,11 +174,7 @@ class TestCase(ABC):
         self._should_stop = False
         self.is_running = True
 
-        self.time_index = create_time_index(self.client, self._ch_time)
-
-        self.tlm: dict[str, Sample] = {
-            self._ch_time: sy.Timestamp.now(),
-        }
+        self.tlm: dict[str, Sample] = {"time": sy.Timestamp.now()}
 
         self.add_channel(name="uptime", data_type=sy.DataType.UINT32, initial_value=0)
         self.add_channel(
@@ -200,12 +184,11 @@ class TestCase(ABC):
     def _update_tlm(
         self, tlm: dict[str, Sample], now: sy.Timestamp, uptime: float
     ) -> None:
-        tlm[self._ch_time] = now
+        tlm["time"] = now
         tlm[self._ch_uptime] = uptime
         tlm[self._ch_state] = self._status.value
 
         if self._status.value >= STATUS.FAILED.value:
-            tlm[self._ch_state] = self._status.value
             self._should_stop = True
 
     def _handle_writer_error(self, e: Exception) -> None:
@@ -224,7 +207,7 @@ class TestCase(ABC):
         self._telemetry_writer = TelemetryWriter(
             client=self.client,
             tlm=self.tlm,
-            channels=list(self.tlm.keys()),
+            channels=[name for name in self.tlm if name != "time"],
             update=self._update_tlm,
             should_stop=lambda: self._should_stop,
             rate=self.TELEMETRY_RATE,
@@ -252,7 +235,6 @@ class TestCase(ABC):
     def _wait_for_client_completion(
         self, timeout: sy.CrudeTimeSpan = 5 * sy.TimeSpan.SECOND
     ) -> None:
-        """Wait for client threads to complete."""
         timeout_secs = sy.TimeSpan.from_seconds(timeout).seconds
         self.streamer.join(timeout=timeout_secs)
         if self._telemetry_writer is not None:
@@ -260,7 +242,6 @@ class TestCase(ABC):
 
     def _check_expectation(self) -> None:
         """Check if test met expected outcome and handle failures gracefully."""
-        # Convert PENDING to PASSED if no final status set
         if self._status == STATUS.PENDING:
             self.STATUS = STATUS.PASSED
 
@@ -297,9 +278,7 @@ class TestCase(ABC):
         """Create a telemetry channel with name {self.name}_{name}."""
         tlm_name = f"{self.name}_{name}" if append_name else name
 
-        create_indexed_channel(
-            self.client, tlm_name, data_type=data_type, index_key=self.time_index.key
-        )
+        create_channel(self.client, tlm_name, data_type=data_type)
 
         self.tlm[tlm_name] = initial_value
 
@@ -331,9 +310,7 @@ class TestCase(ABC):
 
     @abstractmethod
     def run(self) -> None:
-        """
-        Main test logic.
-        """
+        """Main test logic."""
         raise NotImplementedError("Subclasses must implement the run() method")
 
     @contextmanager
@@ -344,8 +321,8 @@ class TestCase(ABC):
         try:
             yield
         except Exception as e:
-            self.log(f"Failed to {action}: {e}")
             failure = f"Failed to {action}: {e}"
+            self.log(failure)
             if self._error_message is None:
                 self._error_message = failure
                 self._error_traceback = traceback.format_exc()
@@ -553,26 +530,22 @@ class TestCase(ABC):
 
     @property
     def name(self) -> str:
-        """Get the name of the test case."""
         return self._name
 
     @name.setter
     def name(self, value: str) -> None:
-        """Set the name of the test case."""
         self._name = value
 
     @property
     def STATUS(self) -> STATUS:
-        """Get the current test status."""
         return self._status
 
     @STATUS.setter
     def STATUS(self, value: STATUS) -> None:
         """Set the test status and update telemetry if client is running."""
-        # Only allow status changes to higher-priority statuses
+        # A status can only change to a status of equal or higher priority.
         if value.value >= self._status.value:
             self._status = value
-            # Update telemetry if client thread is running
             if hasattr(self, "tlm") and self.is_client_running():
                 try:
                     self.tlm[self._ch_state] = value.value
@@ -583,22 +556,18 @@ class TestCase(ABC):
 
     @property
     def uptime(self) -> float:
-        """Get the uptime of the test case."""
         return float(self.tlm.get(self._ch_uptime, -1))
 
     @property
     def time(self) -> float:
-        """Get the uptime of the test case."""
-        return float(self.tlm.get(self._ch_time, -1))
+        return float(self.tlm.get("time", -1))
 
     @property
     def state(self) -> float:
-        """Get the state of the test case."""
         return float(self.tlm.get(self._ch_state, -1))
 
     @property
     def manual_timeout(self) -> sy.CrudeTimeSpan | None:
-        """Get the manual timeout of the test case."""
         return self._manual_timeout
 
     @property
@@ -614,7 +583,6 @@ class TestCase(ABC):
         return not self.should_stop
 
     def set_manual_timeout(self, value: sy.CrudeTimeSpan) -> None:
-        """Set the manual timeout of the test case."""
         self._manual_timeout = value
         self.log(f"Manual timeout set ({sy.TimeSpan.from_seconds(value)})")
 
@@ -644,7 +612,6 @@ class TestCase(ABC):
         self.log(f"Configured with: {', '.join(log_parts)}")
 
     def is_client_running(self) -> bool:
-        """Check if client threads are running."""
         return self._telemetry_writer is not None and self._telemetry_writer.is_alive()
 
     def fail(self, message: str | None = None) -> NoReturn:
@@ -665,8 +632,8 @@ class TestCase(ABC):
             phase_started = now
 
         try:
-            # The status is set here, not in the overrides, so it is set even when
-            # a subclass does not call super().
+            # The status is set here, not in the overrides, so it is set even when a
+            # subclass does not call super().
             self.STATUS = STATUS.INITIALIZING
             self.setup()
             log_phase("setup")
@@ -705,10 +672,8 @@ class TestCase(ABC):
             # in a finally of their own.
             try:
                 phase_started = sy.Timestamp.now()
-                try:
+                with self._try_to("tear down"):
                     self.teardown()
-                except Exception as teardown_error:
-                    self.log(f"Teardown error: {teardown_error}")
                 log_phase("teardown")
                 if self._notifications is not None:
                     self._notifications.close()

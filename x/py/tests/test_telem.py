@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from hypothesis import given, strategies as st
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 import x.telem as sy
 from x.exceptions import ContiguityError
@@ -190,6 +190,13 @@ class TestTimestamp:
         ts = sy.Timestamp(timedelta(days=19045, microseconds=123457))
         assert ts == 1645488000123457000
 
+    def test_is_max(self) -> None:
+        """Should return True only for Timestamp.MAX"""
+        assert sy.Timestamp.MAX.is_max
+        assert sy.Timestamp(2**63 - 1).is_max
+        assert not sy.Timestamp(2**63 - 2).is_max
+        assert not sy.Timestamp.ZERO.is_max
+
     def test_after_false(self) -> None:
         """Should return true if the timestamp is after the given timestamp"""
         ts = sy.Timestamp(1000)
@@ -256,6 +263,12 @@ class TestTimestamp:
         rng = ts1.span_range(ts2)
         assert rng.span == 2 * sy.TimeSpan.MICROSECOND
 
+    def test_span_range_crude_span(self) -> None:
+        """Should accept the span as an integer number of nanoseconds"""
+        rng = sy.Timestamp(1000).span_range(2000)
+        assert isinstance(rng, sy.TimeRange)
+        assert rng.span == 2 * sy.TimeSpan.MICROSECOND
+
     def test_range(self) -> None:
         """Should return a rng of timestamps between two timestamps"""
         ts1 = sy.Timestamp(1000)
@@ -268,6 +281,48 @@ class TestTimestamp:
         ts1 = sy.Timestamp(1645562510000000000)
         assert ts1.datetime(tz=UTC) == datetime(2022, 2, 22, 20, 41, 50, tzinfo=UTC)
 
+    @pytest.mark.parametrize(
+        ("ts", "expected"),
+        [
+            (sy.Timestamp(-sy.TimeSpan.DAY), datetime(1969, 12, 31, tzinfo=UTC)),
+            (sy.Timestamp(-1), datetime(1970, 1, 1, tzinfo=UTC)),
+            (
+                sy.Timestamp(-(2**63)),
+                datetime(1677, 9, 21, 0, 12, 43, 145224, tzinfo=UTC),
+            ),
+        ],
+    )
+    def test_datetime_before_epoch(self, ts: sy.Timestamp, expected: datetime) -> None:
+        """Should convert a timestamp before 1970 to a datetime in UTC and in local
+        time
+        """
+        assert ts.datetime(tz=UTC) == expected
+        local = ts.datetime()
+        assert local == expected
+        assert local.utcoffset() is not None
+        assert local.utcoffset() == datetime.fromisoformat(str(ts)).utcoffset()
+
+    def test_str_before_epoch(self) -> None:
+        """Should print a timestamp before 1970 in local time"""
+        ts = sy.Timestamp(-sy.TimeSpan.DAY)
+        assert datetime.fromisoformat(str(ts)) == datetime(1969, 12, 31, tzinfo=UTC)
+
+    def test_naive_datetime_before_epoch(self) -> None:
+        """Should read a naive datetime before 1970 as local time"""
+        naive = datetime(1969, 7, 20, 20, 17, 40, tzinfo=UTC).replace(tzinfo=None)
+        ts = sy.Timestamp(naive)
+        assert ts < 0
+        assert ts.datetime().replace(tzinfo=None) == naive
+
+    @pytest.mark.parametrize(
+        ("ns", "us"),
+        [(1_500, 2), (2_500, 2), (2_501, 3), (-1_500, -2), (-2_500, -2), (999, 1)],
+    )
+    def test_datetime_rounds_to_microseconds(self, ns: int, us: int) -> None:
+        """Should round nanoseconds to the nearest microsecond, ties to even"""
+        expected = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us)
+        assert sy.Timestamp(ns).datetime(tz=UTC) == expected
+
     def test_trunc(self) -> None:
         """Should correctly return the truncation of a standard sy.TimeSpan divisor"""
         ts1 = sy.Timestamp(1 * sy.TimeSpan.DAY + 1 * sy.TimeSpan.HOUR)
@@ -276,6 +331,51 @@ class TestTimestamp:
 
 @pytest.mark.telem
 class TestTimeRange:
+    @pytest.mark.parametrize(
+        "crude",
+        [
+            (1000, 2000),
+            {"start": 1000, "end": 2000},
+            sy.TimeRange(1000, 2000),
+        ],
+    )
+    def test_construction_from_crude(self, crude: sy.CrudeTimeRange) -> None:
+        """Should build a TimeRange from a tuple, a mapping, or a TimeRange"""
+        tr = sy.TimeRange(crude)
+        assert tr.start == sy.Timestamp(1000)
+        assert tr.end == sy.Timestamp(2000)
+
+    def test_construction_from_short_tuple(self) -> None:
+        """Should raise a ValueError for a tuple that is not (start, end)"""
+        short: Any = (1000,)
+        with pytest.raises(ValueError, match="unpack"):
+            sy.TimeRange(short)
+
+    def test_clamp_crude(self) -> None:
+        """Should clamp by a bound given as a tuple or a mapping"""
+        tr = sy.TimeRange(0, 3000)
+        assert tr.clamp((1000, 2000)) == sy.TimeRange(1000, 2000)
+        assert tr.clamp({"start": 1000, "end": 2000}) == sy.TimeRange(1000, 2000)
+
+    def test_overlaps_with_crude(self) -> None:
+        """Should compare against a range given as a tuple or a mapping"""
+        tr = sy.TimeRange(0, 3000)
+        assert tr.overlaps_with((1000, 4000))
+        assert not tr.overlaps_with({"start": 3000, "end": 4000})
+
+    def test_contains_crude_range(self) -> None:
+        """Should check a range given as a tuple or a mapping"""
+        tr = sy.TimeRange(0, 3000)
+        assert tr.contains((1000, 2000))
+        assert not tr.contains({"start": 1000, "end": 4000})
+
+    def test_is_open_ended(self) -> None:
+        """Should return True only when the end is Timestamp.MAX"""
+        assert sy.TimeRange.MAX.is_open_ended
+        assert sy.TimeRange(sy.Timestamp.MAX, sy.Timestamp.MAX).is_open_ended
+        assert not sy.TimeRange(0, 2**63 - 2).is_open_ended
+        assert not sy.TimeRange.ZERO.is_open_ended
+
     def test_construction_from_datetime(self) -> None:
         """Should initialize a sy.TimeRange from a datetime"""
         dt = datetime(2020, 1, 1, 0, 0, 0).astimezone()
@@ -300,7 +400,7 @@ class TestTimeRange:
         tr = sy.TimeRange(0, 1000)
         assert tr.contains(sy.Timestamp(500))
 
-    def test_doesnt_contain_stamp(self) -> None:
+    def test_does_not_contain_stamp(self) -> None:
         """Should return false if the range doesn't contain a timestamp"""
         tr = sy.TimeRange(0, 1000)
         assert not tr.contains(sy.Timestamp(1500))
@@ -402,10 +502,9 @@ class TestTimeRange:
 class TestTimeSpan:
     def test_since(self) -> None:
         """Should return the sy.TimeSpan since the given timestamp"""
-        now = sy.Timestamp.now()
-        one_sec_ago = now - 1 * sy.TimeSpan.SECOND
-        assert sy.TimeSpan.since(one_sec_ago) < 1002 * sy.TimeSpan.MILLISECOND
-        assert sy.TimeSpan.since(one_sec_ago) > 998 * sy.TimeSpan.MILLISECOND
+        start = sy.Timestamp.now() - sy.TimeSpan.SECOND
+        elapsed = sy.TimeSpan.since(start)
+        assert sy.TimeSpan.SECOND <= elapsed <= start.span(sy.Timestamp.now())
 
     @pytest.mark.parametrize(
         ("crude", "expected"),
@@ -525,7 +624,7 @@ class TestTimeSpan:
                 "1d 10m 100ms",
             ),
             (10 * sy.TimeSpan.HOUR + 10 * sy.TimeSpan.NANOSECOND, "10h 10ns"),
-            (sy.TimeSpan.ZERO, "0ns"),
+            (sy.TimeSpan.ZERO, "0s"),
         ],
     )
     def test_str(self, span: sy.TimeSpan, expected: str) -> None:
@@ -551,6 +650,9 @@ class TestTimeSpan:
             (np.float64(0.5), 500 * sy.TimeSpan.MILLISECOND),
             (sy.Rate(2), 500 * sy.TimeSpan.MILLISECOND),
             (timedelta(seconds=3), 3 * sy.TimeSpan.SECOND),
+            (np.timedelta64(3, "s"), 3 * sy.TimeSpan.SECOND),
+            (np.timedelta64(250, "ms"), 250 * sy.TimeSpan.MILLISECOND),
+            (np.timedelta64(250, "ns"), 250 * sy.TimeSpan.NANOSECOND),
             (sy.Timestamp(1000), sy.TimeSpan.MICROSECOND),
         ],
     )
@@ -790,6 +892,23 @@ class TestRate:
             == 5 * sy.TimeSpan.SECOND
         )
 
+    def test_byte_size_crude_density(self) -> None:
+        """Should accept the density as an integer"""
+        size = sy.Rate(1.0).byte_size(5 * sy.TimeSpan.SECOND, density=8)
+        assert isinstance(size, sy.Size)
+        assert size == 40
+
+    def test_byte_span_crude_size_and_density(self) -> None:
+        """Should accept the size and the density as integers"""
+        span = sy.Rate(1.0).size_span(40, density=8)
+        assert isinstance(span, sy.TimeSpan)
+        assert span == 5 * sy.TimeSpan.SECOND
+
+    def test_byte_span_fractional_size(self) -> None:
+        """Should raise a ContiguityError for a size with a fraction"""
+        with pytest.raises(ContiguityError):
+            sy.Rate(1.0).size_span(40.5, density=8)
+
     def test_span_exact(self) -> None:
         """Should compute the span without truncating the period first"""
         assert sy.Rate(3).span(3_000_000_000) == 10**9 * sy.TimeSpan.SECOND
@@ -864,6 +983,18 @@ class TestRate:
         assert type(total) is sy.Rate
         assert total == 1001.0
 
+    @pytest.mark.parametrize(
+        ("hz", "expected"),
+        [
+            (0, "0.0 Hz"),
+            (0.5, "2s per cycle"),
+            (10, "10.0 Hz"),
+        ],
+    )
+    def test_str(self, hz: float, expected: str) -> None:
+        """Should format a rate, including a zero rate, which has no period"""
+        assert str(sy.Rate(hz)) == expected
+
 
 @pytest.mark.telem
 class TestDensity:
@@ -884,6 +1015,10 @@ class TestDataType:
             (np.int16, sy.DataType.INT16),
             ("int32", sy.DataType.INT32),
             ("int64", sy.DataType.INT64),
+            (int, sy.DataType.INT64),
+            (5, sy.DataType.INT64),
+            ([1, 2], sy.DataType.INT64),
+            (float, sy.DataType.FLOAT64),
             (np.float32(1), sy.DataType.FLOAT32),
             ({"a": 1}, sy.DataType.JSON),
             (["a"], sy.DataType.STRING),
@@ -936,6 +1071,7 @@ class TestDataType:
             (sy.DataType.STRING, True),
             (sy.DataType.JSON, True),
             (sy.DataType.BYTES, True),
+            (sy.DataType.VIDEO, True),
             (sy.DataType.BOOLEAN, False),
             (sy.DataType.UUID, False),
             (sy.DataType.TIMESTAMP, False),
@@ -978,6 +1114,7 @@ class TestDataType:
             sy.DataType.STRING,
             sy.DataType.JSON,
             sy.DataType.BYTES,
+            sy.DataType.VIDEO,
         }
         assert len(sy.DataType.ALL) == len(set(sy.DataType.ALL))
 
@@ -1028,12 +1165,33 @@ class TestSize:
     def test_construction(self, crude: sy.CrudeSize, expected: sy.Size) -> None:
         assert sy.Size(crude) == expected
 
+    def test_units(self) -> None:
+        """Should count in steps of 1,000, as the other clients and the Console do"""
+        size = sy.Size(2_500_000_000_000)
+        assert size == sy.Size.TB * 2 + sy.Size.GB * 500
+        assert (size.tb, size.tb_int) == (2.5, 2)
+        assert (size.gb, size.gb_int) == (2500, 2500)
+        assert size.mb == 2_500_000
+        assert size.kb == 2_500_000_000
+
+    def test_model_field(self) -> None:
+        """Should be a field of a model that reads and writes a number"""
+
+        class Model(BaseModel):
+            size: sy.Size
+
+        model = Model.model_validate_json('{"size": 1000}')
+        assert model.size == sy.Size.KB
+        assert type(model.size) is sy.Size
+        assert model.model_dump_json() == '{"size":1000}'
+
     @pytest.mark.parametrize(
         ("value", "expected"),
         [
-            (sy.Size.GB + sy.Size.MB * 500, "1gb 500mb"),
-            (sy.Size.GB * 0, "0b"),
-            (sy.Size(2048), "2kb"),
+            (sy.Size.GB + sy.Size.MB * 500, "1GB 500MB"),
+            (sy.Size.GB * 0, "0B"),
+            (sy.Size(2048), "2KB 48B"),
+            (sy.Size(1_002_003_004_005), "1TB 2GB 3MB 4KB 5B"),
         ],
     )
     def test_str(self, value: sy.Size, expected: str) -> None:
@@ -1047,6 +1205,27 @@ class TestSize:
         (np.array([1, 2, 3]), "s", "ms", 1000),
         (np.array([1, 2, 3]), "ms", "ms", 1),
         (np.array([sy.Timestamp(0).datetime().isoformat()]), "iso", "ns", 0),
+        (np.array(["1969-12-31T00:00:00+00:00"]), "iso", "ns", -sy.TimeSpan.DAY),
+        (np.array(["1969-12-31T00:00:00+00:00"]), "iso", "s", -86_400),
+        (
+            np.array([sy.Timestamp(-sy.TimeSpan.DAY).datetime().isoformat()]),
+            "iso",
+            "ns",
+            -sy.TimeSpan.DAY,
+        ),
+        (
+            np.array(
+                [
+                    sy.Timestamp(-sy.TimeSpan.DAY)
+                    .datetime()
+                    .replace(tzinfo=None)
+                    .isoformat()
+                ]
+            ),
+            "iso",
+            "ns",
+            -sy.TimeSpan.DAY,
+        ),
         (np.array([1_700_000_000_123_456_789]), "ns", "ns", 1_700_000_000_123_456_789),
     ],
 )
@@ -1145,6 +1324,13 @@ class TestAlignment:
         align1 = sy.Alignment(2, 5)
         align2 = sy.Alignment(3, 10)
         result = align1.add(align2)
+        assert result.domain_index == 5
+        assert result.sample_index == 15
+
+    def test_add_crude(self) -> None:
+        """Should add an alignment given as a tuple"""
+        result = sy.Alignment(2, 5).add((3, 10))
+        assert isinstance(result, sy.Alignment)
         assert result.domain_index == 5
         assert result.sample_index == 15
 
@@ -1391,6 +1577,23 @@ class TestTimeProperties:
             assert t <= wide
             assert not t > wide
 
+    @pytest.mark.parametrize("ftype", [np.float16, np.float32, np.longdouble])
+    def test_compare_with_narrow_numpy_float(self, ftype: type[np.floating]) -> None:
+        """Should compare with a NumPy float that is not a Python float by its exact
+        value
+        """
+        half = ftype(1.5)
+        for t in (sy.Timestamp(1), sy.TimeSpan(1)):
+            assert t < half
+            assert t != half
+            assert not t >= half
+        for t in (sy.Timestamp(2), sy.TimeSpan(2)):
+            assert t > half
+        tenth = ftype(0.1)
+        assert sy.Timestamp(0) < tenth
+        assert sy.Timestamp(1) > tenth
+        assert sy.Timestamp(0) < ftype("inf")
+
     @given(_INT64)
     def test_numpy_number_eq(self, value: int) -> None:
         """Should equal a NumPy number that holds the same value"""
@@ -1439,6 +1642,7 @@ class TestDataTypeCode:
             (sy.DataType.BYTES, 14),
             (sy.DataType.JSON, 15),
             (sy.DataType.BOOLEAN, 16),
+            (sy.DataType.VIDEO, 17),
         ],
     )
     def test_code_round_trip(self, data_type: sy.DataType, code: int) -> None:
@@ -1453,8 +1657,18 @@ class TestDataTypeCode:
 
     def test_code_with_no_data_type(self) -> None:
         """Should map a code with no data type to None"""
-        for code in (0, 17, 255):
+        for code in (0, 18, 255):
             assert sy.data_type_of(code) is None
+
+    def test_code_of_crude(self) -> None:
+        """Should take the code of a data type given as a string or a NumPy type"""
+        assert sy.code_of("float64") == sy.code_of(sy.DataType.FLOAT64)
+        assert sy.code_of(np.int32) == sy.code_of(sy.DataType.INT32)
+
+    def test_code_of_unknown_name(self) -> None:
+        """Should raise a ValueError for a name that is no data type"""
+        with pytest.raises(ValueError, match="not a valid data type"):
+            sy.code_of("float")
 
 
 _WIDEN_PATH = pathlib.Path(__file__).parents[2] / "testdata" / "telem" / "widen.json"
@@ -1466,7 +1680,7 @@ _WIDEN_CASES = json.loads(_WIDEN_PATH.read_text())["cases"]
 class TestDataTypeWiden:
     def test_every_pair(self) -> None:
         """Should hold every pair of data types"""
-        assert len(_WIDEN_CASES) == 256
+        assert len(_WIDEN_CASES) == 289
 
     @pytest.mark.parametrize(
         "case", _WIDEN_CASES, ids=[f"{c['a']}-{c['b']}" for c in _WIDEN_CASES]
@@ -1482,3 +1696,13 @@ class TestDataTypeWiden:
                 a.widen(b)
         else:
             assert a.widen(b) == case["widened"]
+
+    def test_widen_crude(self) -> None:
+        """Should widen against a data type given as a string or a NumPy type"""
+        assert sy.DataType.INT64.widen("float64") == sy.DataType.FLOAT64
+        assert sy.DataType.BOOLEAN.widen(np.int32) == sy.DataType.INT32
+
+    def test_widen_unknown_name(self) -> None:
+        """Should raise a ValueError for a name that is no data type"""
+        with pytest.raises(ValueError, match="not a valid data type"):
+            sy.DataType.INT64.widen("float")

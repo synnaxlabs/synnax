@@ -9,9 +9,10 @@
 
 import { color, type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
+import { channel } from "@/channel";
 import { ranger } from "@/ranger";
 import { status } from "@/status";
 import {
@@ -20,7 +21,14 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/view/actions.gen";
-import { rangeLayoutZ, rangeSortZ, type Type, type View } from "@/view/types.gen";
+import {
+  channelGroupingZ,
+  rangeLayoutZ,
+  rangeSortZ,
+  statusSortZ,
+  type Type,
+  type View,
+} from "@/view/types.gen";
 
 const BASE = {
   name: z.string(),
@@ -28,8 +36,6 @@ const BASE = {
   color: zod.nullToUndefined(color.colorZ),
 };
 
-// The fields that path actions edit for each type of view, checked for shape only. The
-// Core validates them.
 const DOCUMENTS: Record<Type, z.ZodObject> = {
   range: z.object({
     ...BASE,
@@ -37,7 +43,16 @@ const DOCUMENTS: Record<Type, z.ZodObject> = {
     sort: rangeSortZ,
     layout: rangeLayoutZ,
   }),
-  status: z.object({ ...BASE, where: zod.nullToUndefined(status.whereZ) }),
+  status: z.object({
+    ...BASE,
+    where: zod.nullToUndefined(status.whereZ),
+    sort: statusSortZ,
+  }),
+  channel: z.object({
+    ...BASE,
+    where: zod.nullToUndefined(channel.whereZ),
+    grouping: channelGroupingZ,
+  }),
 };
 
 const applyPath = (state: Draft<View>, action: patch.Action): HandlerResult =>
@@ -50,7 +65,8 @@ const handlers: Handlers = {
 
 /**
  * Applies actions to a view in order. Path actions edit only the view's name, icon,
- * color, and filter, and the sort and layout of a range view.
+ * color, and filter, the sort and layout of a range view, the sort of a status view,
+ * and the layout of a channel view.
  * @throws {Error} if the view cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

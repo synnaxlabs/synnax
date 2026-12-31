@@ -20,13 +20,14 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 // runLog runs the harness on the pointer log, where a commit is durable once its writer
 // closes, and returns its counts. A refusal is allowed only where the profile allows
-// one, and only with the corruption error.
+// one, and only with the corruption error. NewCorruption allows no refused Open.
 func runLog(
 	ctx context.Context,
 	ack crash.Ack,
@@ -34,8 +35,22 @@ func runLog(
 	ordered bool,
 ) crash.Result {
 	GinkgoHelper()
+	return runLogOn(ctx, openCrashEngine, ack, profile, ordered)
+}
+
+// runLogOn runs the harness as runLog does, on the engines of open.
+func runLogOn(
+	ctx context.Context,
+	open func(
+		ack crash.Ack,
+		opts ...func() cesium.Option,
+	) func(context.Context, xfs.FS) (crash.Engine, error),
+	ack crash.Ack,
+	profile crash.Profile,
+	ordered bool,
+) crash.Result {
+	GinkgoHelper()
 	opts := []func() cesium.Option{
-		cesium.WithPointerLog,
 		func() cesium.Option { return cesium.WithRandom(rand.NewPCG(1, 2)) },
 		// The smallest log keeps the scan of the log at each recovery short.
 		func() cesium.Option {
@@ -47,12 +62,17 @@ func runLog(
 		opts = append(opts, cesium.WithReadsChecked)
 	}
 	return MustSucceed(crash.Run(ctx, crash.Config{
-		Open:           openCrashEngine(ack, opts...),
+		Open:           open(ack, opts...),
 		Commits:        8,
 		Stride:         1,
 		Profile:        profile,
 		EntriesOrdered: ordered,
 		Corrupt: func(err error) bool {
+			// A torn tail does not refuse the open: Open hands it to the error handler
+			// and goes on.
+			if profile == crash.NewCorruption && errors.Is(err, errOpenRefused) {
+				return false
+			}
 			return errors.Is(err, place.ErrCorrupt)
 		},
 	}))
@@ -71,8 +91,9 @@ func faultsReads(profile crash.Profile) bool {
 		return true
 	case crash.Strict, crash.Partial, crash.SyncErrors, crash.FullDisk:
 		return false
+	default:
+		panic(fmt.Sprintf("crash profile %d", profile))
 	}
-	panic(fmt.Sprintf("crash profile %d", profile))
 }
 
 var _ = DescribeTable("Crash harness, pointer log",

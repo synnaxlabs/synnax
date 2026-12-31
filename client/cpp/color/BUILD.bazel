@@ -16,6 +16,7 @@ cc_library(
         "proto.gen.h",
         "types.gen.h",
     ],
+    implementation_deps = ["//x/go/color:color_grpc"],
     visibility = ["//visibility:public"],
     deps = [
         "//core/pkg/service/color:color_grpc",
@@ -24,6 +25,5 @@ cc_library(
         "//x/cpp/json",
         "//x/cpp/pb",
         "//x/cpp/uuid",
-        "//x/go/color:color_grpc",
     ],
 )

@@ -177,16 +177,13 @@ func compileIndexedAssignment(
 ) error {
 	elemType := scope.Type.Unwrap()
 
-	// Step 1: Push series handle onto stack
 	emitSetElementTarget(ctx, scope)
 
-	// Step 2: Compile and push index expression
 	indexExpressions := indexOrSlice.AllExpression()
 	if err := expression.CompileIndex(ctx, indexExpressions[0]); err != nil {
 		return errors.Wrap(err, "failed to compile index expression")
 	}
 
-	// Step 3: Compile and push value expression
 	exprType, err := expression.Compile(
 		ctx.Child(ctx.AST.Expression()).WithHint(elemType),
 	)
@@ -200,13 +197,12 @@ func compileIndexedAssignment(
 	}
 
 	// Stack is now: [series_handle, index, value]
-	// Step 4: Call series_set_element_<type>(handle, index, value) -> handle
 	emitSetElement(ctx, scope, elemType)
 	return nil
 }
 
-// emitSetElementTarget pushes the series handle of an indexed write, after the state
-// ID when the series is stateful.
+// emitSetElementTarget pushes the series handle of an indexed write, after the state ID
+// when the series is stateful.
 func emitSetElementTarget(
 	ctx context.Context[parser.IAssignmentContext],
 	scope *symbol.Symbol,
@@ -233,31 +229,49 @@ func emitSetElement(
 	ctx.Writer.WriteOpcode(wasm.OpDrop)
 }
 
-// compileCompoundValue compiles the value that op joins to the target on the stack.
+// compileCompoundValue compiles the value that op joins to the target on the stack. It
+// returns the type of the value, and the type that op calculates in.
 func compileCompoundValue(
 	ctx context.Context[parser.IAssignmentContext],
 	op string,
 	target types.Type,
-) (types.Type, error) {
+) (exprType, calc types.Type, err error) {
 	var (
-		expr     = ctx.AST.Expression()
-		elem     = target.Unwrap()
-		exprType types.Type
-		err      error
+		expr = ctx.AST.Expression()
+		elem = target.Unwrap()
 	)
 	if op == "*" || op == "/" {
-		exprType, _, err = expression.CompileOperand(
-			ctx, target, expr, expression.Compile,
+		right, err := expression.CompileOperand(
+			ctx, op, target, expr, expression.Compile,
 		)
-		elem.Unit = exprType.Unwrap().Unit
+		if err != nil {
+			return types.Type{}, types.Type{}, err
+		}
+		if right.Calculation.Kind != elem.Kind {
+			return right.Type, right.Calculation, nil
+		}
+		exprType, elem.Unit = right.Type, right.Type.Unwrap().Unit
 	} else {
+		if op == "%" && target.Kind != types.KindSeries {
+			calc, ok, err := expression.CompileRemainder(ctx, target, expr)
+			if err != nil {
+				return types.Type{}, types.Type{}, err
+			}
+			if ok {
+				return elem, calc, nil
+			}
+		}
 		exprType, err = expression.Compile(ctx.Child(expr).WithHint(elem))
+		if err != nil {
+			return types.Type{}, types.Type{}, err
+		}
 	}
-	if err != nil || exprType.Kind == types.KindSeries ||
-		types.Equal(elem, exprType) {
-		return exprType, err
+	if exprType.Kind != types.KindSeries && !types.Equal(elem, exprType) {
+		if err = expression.EmitCast(ctx, exprType, elem); err != nil {
+			return types.Type{}, types.Type{}, err
+		}
 	}
-	return exprType, expression.EmitCast(ctx, exprType, elem)
+	return exprType, elem, nil
 }
 
 // compileIndexedCompoundAssignment handles indexed compound assignment statements
@@ -274,15 +288,15 @@ func compileIndexedCompoundAssignment(
 	indexExprs := indexOrSlice.AllExpression()
 	op := compoundOpToString(compoundOp)
 
-	// Step 1: Push handle and index for eventual set_element call
+	// Push the handle and the index for the set_element call at the end.
 	emitSetElementTarget(ctx, scope)
 	if err := expression.CompileIndex(ctx, indexExprs[0]); err != nil {
 		return errors.Wrap(err, "failed to compile index expression")
 	}
 	// Stack: [handle, index]
 
-	// Step 2: Read current value via series_index(handle, index)
-	// We compile the index expression again (safe since index expressions are pure)
+	// Read the current value with series_index. An index expression is pure, so a
+	// second compile of it is safe.
 	ctx.Writer.WriteLocalGet(scope.ID)
 	if err := expression.CompileIndex(ctx, indexExprs[0]); err != nil {
 		return errors.Wrap(err, "failed to compile index expression")
@@ -290,18 +304,18 @@ func compileIndexedCompoundAssignment(
 	ctx.Resolver.EmitSeriesIndex(ctx.Writer, ctx.WriterID, elemType)
 	// Stack: [handle, index, current_value]
 
-	// Step 3: Compile RHS expression
-	_, err := compileCompoundValue(ctx, op, elemType)
+	_, calc, err := compileCompoundValue(ctx, op, elemType)
 	if err != nil {
 		return errors.Wrap(err, "failed to compile value expression")
 	}
 	// Stack: [handle, index, current_value, expr_value]
 
-	// Step 4: Apply binary operation
 	if elemType.Kind == types.KindString && op == "+" {
 		ctx.Resolver.EmitStringConcat(ctx.Writer, ctx.WriterID)
 	} else {
-		if err = ctx.Writer.WriteArithmetic(op, elemType); err != nil {
+		if err = expression.EmitScalarArithmetic(
+			ctx, op, calc, elemType,
+		); err != nil {
 			return err
 		}
 	}
@@ -329,7 +343,7 @@ func compileSeriesCompoundAssignment(
 
 	ctx.Writer.WriteLocalGet(scope.ID)
 
-	exprType, err := compileCompoundValue(ctx, op, varType)
+	exprType, _, err := compileCompoundValue(ctx, op, varType)
 	if err != nil {
 		return errors.Wrap(err, "failed to compile value expression")
 	}
@@ -355,7 +369,7 @@ func compileSeriesCompoundAssignment(
 	case symbol.KindChannel, symbol.KindFunction, symbol.KindBlock, symbol.KindOutput,
 		symbol.KindSequence, symbol.KindStage, symbol.KindConstant, symbol.KindLoop,
 		symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
-		symbol.KindAmbient:
+		symbol.KindAmbient, symbol.KindStruct:
 		fallthrough
 	default:
 		return errors.Newf("compound assignment not supported for %v", sym.Kind)
@@ -383,7 +397,7 @@ func compileCompoundAssignment(
 	op := compoundOpToString(compoundOp)
 	ctx.Writer.WriteLocalGet(scope.ID)
 
-	_, err := compileCompoundValue(ctx, op, varType)
+	_, calc, err := compileCompoundValue(ctx, op, varType)
 	if err != nil {
 		return err
 	}
@@ -391,7 +405,7 @@ func compileCompoundAssignment(
 	if varType.Kind == types.KindString && op == "+" {
 		ctx.Resolver.EmitStringConcat(ctx.Writer, ctx.WriterID)
 	} else {
-		if err = ctx.Writer.WriteArithmetic(op, varType); err != nil {
+		if err = expression.EmitScalarArithmetic(ctx, op, calc, varType); err != nil {
 			return err
 		}
 	}
@@ -426,7 +440,7 @@ func emitCompoundStore(
 	case symbol.KindChannel, symbol.KindFunction, symbol.KindBlock,
 		symbol.KindSequence, symbol.KindStage, symbol.KindConstant, symbol.KindLoop,
 		symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
-		symbol.KindAmbient:
+		symbol.KindAmbient, symbol.KindStruct:
 		fallthrough
 	default:
 		return errors.Newf("compound assignment not supported for %v", scope.Kind)
@@ -530,7 +544,8 @@ func emitAssignmentStore(
 		}
 	case symbol.KindFunction, symbol.KindBlock, symbol.KindSequence, symbol.KindStage,
 		symbol.KindConstant, symbol.KindLoop, symbol.KindLoopVariable,
-		symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient:
+		symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient,
+		symbol.KindStruct:
 		fallthrough
 	default:
 		return errors.Newf("cannot assign to %v '%s'", scope.Kind, name)
@@ -551,10 +566,8 @@ func compileOutputAssignment(
 ) error {
 	// Value is already on stack from expression compilation
 
-	// Step 1: Store in local variable
 	ctx.Writer.WriteLocalSet(scope.ID)
 
-	// Step 2: Find the output index
 	outputIndex := slices.IndexFunc(ctx.Outputs, func(p types.Param) bool {
 		return p.Name == outputName
 	})
@@ -562,10 +575,8 @@ func compileOutputAssignment(
 		return errors.Newf("output '%s' not found in outputs list", outputName)
 	}
 
-	// Step 3: Calculate memory offset for this output
 	offset := outputOffset(ctx.Outputs, ctx.OutputMemoryBase, outputIndex)
 
-	// Step 4: Write value to output memory
 	// Store instruction needs: [address, value]
 	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](offset))
 	ctx.Writer.WriteLocalGet(scope.ID)
@@ -575,11 +586,8 @@ func compileOutputAssignment(
 		return err
 	}
 
-	// Step 5: Set the dirty flag bit
 	// dirty_flags |= (1 << outputIndex)
-	// Store instruction needs: [address, value]
 	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](ctx.OutputMemoryBase))
-	// Load current flags, compute new value, store
 	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](ctx.OutputMemoryBase))
 	ctx.Writer.WriteMemoryOp(wasm.OpI64Load, 3, 0)
 	ctx.Writer.WriteI64Const(1)
@@ -596,7 +604,7 @@ func compileOutputAssignment(
 func outputOffset(outputs types.Params, base uint32, index int) uint32 {
 	offset := base + 8
 	for i := range index {
-		if outputs[i].Type.Kind == types.KindString {
+		if outputs[i].Type.IsHandle() {
 			offset += 4
 		} else {
 			offset += xmath.MustNarrow[uint32](outputs[i].Type.Density())
@@ -620,12 +628,12 @@ func emitOutputStore(w *wasm.Writer, t types.Type) error {
 		w.WriteMemoryOp(wasm.OpF32Store, 2, 0)
 	case types.KindF64:
 		w.WriteMemoryOp(wasm.OpF64Store, 3, 0)
-	case types.KindString:
+	case types.KindString, types.KindSeries:
 		w.WriteMemoryOp(wasm.OpI32Store, 2, 0)
-	case types.KindInvalid, types.KindChan, types.KindSeries, types.KindVariable,
+	case types.KindInvalid, types.KindChan, types.KindVariable,
 		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef:
+		types.KindStage, types.KindVarRef, types.KindStruct:
 		fallthrough
 	default:
 		return errors.Newf("unsupported output type %v", t)

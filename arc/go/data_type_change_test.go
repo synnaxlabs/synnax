@@ -85,11 +85,7 @@ var _ = Describe("A string channel that changes to a number type", func() {
 		h.Ingest(101, telem.NewSeriesV[uint8](1))
 		h.Tick(ctx, telem.Millisecond)
 		out, _ := h.Flush()
-		series := out.Get(102).Series
-		written := make([]string, 0, len(series))
-		for _, s := range series {
-			written = append(written, s.Unmarshal[string]()...)
-		}
+		written := readAll[string](out, 102)
 		Expect(written).To(BeEmpty())
 	})
 })

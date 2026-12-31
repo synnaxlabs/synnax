@@ -8,9 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { EOF, Unreachable } from "@synnaxlabs/freighter";
-import { DataType, disposable, Series, sleep, TimeSpan } from "@synnaxlabs/x";
+import {
+  DataType,
+  disposable,
+  scheduler,
+  Series,
+  sleep,
+  TimeSpan,
+} from "@synnaxlabs/x";
 import { describe, expect, it, type Mock, vi } from "vitest";
-import z from "zod";
+import * as z from "zod";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
@@ -342,6 +349,107 @@ describe("openStreamer", () => {
       await expect.poll(() => onError.mock.calls.length).toBeGreaterThan(0);
       expect(onChange).not.toHaveBeenCalled();
       await closeStreamer();
+    });
+
+    it("gives onChange the skimmed value, and parses the samples that skim leaves", async () => {
+      const onChange = vi.fn();
+      const parsed = vi.fn();
+      const schema = z
+        .object({ fullName: z.string() })
+        .superRefine((value) => parsed(value));
+      const skim = vi.fn((raw: unknown) =>
+        (raw as { full_name: string }).full_name === "short"
+          ? { fullName: "skimmed" }
+          : undefined,
+      );
+      const samples = new Series({
+        data: [{ full_name: "short" }, { full_name: "whole" }],
+        dataType: DataType.JSON,
+      });
+      const close = await openStreamer(
+        createCacheArgs({
+          openStreamer: createFrameStreamer([new framer.Frame({ test: samples })]),
+          listeners: [
+            { channel: "test", records: "documents", schema, skim, onChange },
+          ],
+        }),
+      );
+      await expect.poll(() => onChange.mock.calls.length).toBe(1);
+      expect(skim).toHaveBeenCalledWith({ full_name: "short" });
+      expect(onChange).toHaveBeenCalledWith([
+        { fullName: "skimmed" },
+        { fullName: "whole" },
+      ]);
+      expect(parsed).toHaveBeenCalledExactlyOnceWith({ fullName: "whole" });
+      await close();
+    });
+
+    it("gives each listener of a channel the same decoded sample", async () => {
+      const skims = [vi.fn((raw: unknown) => raw), vi.fn((raw: unknown) => raw)];
+      const onChange = vi.fn();
+      const close = await openStreamer(
+        createCacheArgs({
+          openStreamer: createFrameStreamer([
+            new framer.Frame({
+              test: new Series({ data: [{ key: "k" }], dataType: DataType.JSON }),
+            }),
+          ]),
+          listeners: skims.map((skim) => ({
+            channel: "test",
+            records: "documents",
+            schema: z.unknown(),
+            skim,
+            onChange,
+          })),
+        }),
+      );
+      await expect.poll(() => onChange.mock.calls.length).toBe(2);
+      expect(skims[0].mock.calls[0][0]).toEqual({ key: "k" });
+      expect(skims[1].mock.calls[0][0]).toBe(skims[0].mock.calls[0][0]);
+      await close();
+    });
+
+    it("gives a large sample to parseSliced, and a small one to the schema", async () => {
+      const onChange = vi.fn();
+      const text = "x".repeat(300 * 1024);
+      const parseSliced = vi.fn(async () => ({ fullName: "sliced" }));
+      const close = await openStreamer(
+        createCacheArgs({
+          openStreamer: createFrameStreamer([
+            new framer.Frame({
+              test: new Series({
+                data: [{ full_name: text }, { full_name: "small" }],
+                dataType: DataType.JSON,
+              }),
+            }),
+          ]),
+          listeners: [
+            {
+              channel: "test",
+              records: "documents",
+              schema: z.object({ fullName: z.string() }),
+              parseSliced,
+              onChange,
+            },
+            {
+              channel: "test",
+              records: "documents",
+              schema: z.object({ fullName: z.string() }),
+              onChange,
+            },
+          ],
+        }),
+      );
+      await expect.poll(() => onChange.mock.calls.length).toBe(2);
+      expect(parseSliced).toHaveBeenCalledExactlyOnceWith(
+        { full_name: text },
+        expect.any(scheduler.Slicer),
+      );
+      expect(onChange.mock.calls).toEqual([
+        [[{ fullName: "sliced" }, { fullName: "small" }]],
+        [[{ fullName: text }, { fullName: "small" }]],
+      ]);
+      await close();
     });
 
     it("should continue streaming after a listener throws an error", async () => {
@@ -1044,91 +1152,49 @@ describe("openStreamer", () => {
   });
 
   describe("Data Type Handling", () => {
-    it("should handle JSON data type parsing with schema validation", async () => {
+    const expectStreamed = async (
+      schema: z.ZodType,
+      series: Series,
+      expected: unknown[],
+    ): Promise<void> => {
       const onChange = vi.fn();
-      const schema = z.object({
-        name: z.string(),
-        age: z.number(),
-        active: z.boolean(),
-      });
-
-      const jsonData = [
-        { name: "Alice", age: 30, active: true },
-        { name: "Bob", age: 25, active: false },
-      ];
-
-      const frames = [
-        new framer.Frame({
-          test: new Series({ data: jsonData, dataType: DataType.JSON }),
-        }),
-      ];
-
       const closeStreamer = await openStreamer(
         createCacheArgs({
           listeners: createListeners("test", schema, onChange),
-          openStreamer: createFrameStreamer(frames),
+          openStreamer: createFrameStreamer([new framer.Frame({ test: series })]),
         }),
       );
-
       await expect.poll(() => onChange.mock.calls.length).toBe(1);
+      expect(onChange.mock.calls[0][0]).toEqual(expected);
+      await closeStreamer();
+    };
 
-      expect(onChange.mock.calls[0][0]).toEqual([
+    it("should handle JSON data type parsing with schema validation", async () => {
+      const data = [
         { name: "Alice", age: 30, active: true },
         { name: "Bob", age: 25, active: false },
-      ]);
-
-      await closeStreamer();
+      ];
+      await expectStreamed(
+        z.object({ name: z.string(), age: z.number(), active: z.boolean() }),
+        new Series({ data, dataType: DataType.JSON }),
+        data,
+      );
     });
 
     it("should handle non-JSON data types with schema parsing", async () => {
-      const onChange = vi.fn();
-      const schema = z.number();
-
-      const frames = [
-        new framer.Frame({
-          test: new Series({ data: [42, 84], dataType: DataType.FLOAT64 }),
-        }),
-      ];
-
-      const closeStreamer = await openStreamer(
-        createCacheArgs({
-          listeners: createListeners("test", schema, onChange),
-          openStreamer: createFrameStreamer(frames),
-        }),
+      await expectStreamed(
+        z.number(),
+        new Series({ data: [42, 84], dataType: DataType.FLOAT64 }),
+        [42, 84],
       );
-
-      await expect.poll(() => onChange.mock.calls.length).toBe(1);
-
-      expect(onChange.mock.calls[0][0]).toEqual([42, 84]);
-
-      await closeStreamer();
     });
 
     it("should handle string data types with schema validation", async () => {
-      const onChange = vi.fn();
-      const schema = z.string();
-
-      const frames = [
-        new framer.Frame({
-          test: new Series({
-            data: ["hello", "world"],
-            dataType: DataType.STRING,
-          }),
-        }),
-      ];
-
-      const closeStreamer = await openStreamer(
-        createCacheArgs({
-          listeners: createListeners("test", schema, onChange),
-          openStreamer: createFrameStreamer(frames),
-        }),
+      await expectStreamed(
+        z.string(),
+        new Series({ data: ["hello", "world"], dataType: DataType.STRING }),
+        ["hello", "world"],
       );
-
-      await expect.poll(() => onChange.mock.calls.length).toBe(1);
-
-      expect(onChange.mock.calls[0][0]).toEqual(["hello", "world"]);
-
-      await closeStreamer();
     });
 
     it("should handle empty series gracefully", async () => {

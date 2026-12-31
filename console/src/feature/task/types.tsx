@@ -16,18 +16,22 @@ import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
+import { Logix } from "@/feature/logix";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
+import { RTSP } from "@/feature/rtsp";
 import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import type { Task } from "@/platform/task";
 
 export const INTEGRATIONS: Task.Integration[] = [
+  Logix.Task.INTEGRATION,
   EtherCAT.Task.INTEGRATION,
   HTTP.Task.INTEGRATION,
   Kafka.Task.INTEGRATION,
@@ -37,10 +41,12 @@ export const INTEGRATIONS: Task.Integration[] = [
   NI.Task.INTEGRATION,
   OPCUA.Task.INTEGRATION,
   PagerDuty.Task.INTEGRATION,
+  RTSP.Task.INTEGRATION,
   Sift.Task.INTEGRATION,
   Serial.Task.INTEGRATION,
   TCP.Task.INTEGRATION,
   UDP.Task.INTEGRATION,
+  WebSocket.Task.INTEGRATION,
   CAN.Task.INTEGRATION,
 ];
 

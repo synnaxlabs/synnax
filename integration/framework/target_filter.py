@@ -59,11 +59,11 @@ def parse_target(target: str) -> TargetFilter:
         "console/lifecycle/label"  -> file=console, sequence_filter="lifecycle",
                                       case_filter="label"
 
-    2-part paths treat the second segment as a case_filter (substring),
-    so "driver/modbus" matches cases like "driver/modbus_read".
+    2-part paths treat the second segment as a case_filter (substring), so
+    "driver/modbus" matches cases like "driver/modbus_read".
 
-    3-part paths use the second segment as a sequence_filter and the third
-    as a case_filter.
+    3-part paths use the second segment as a sequence_filter and the third as a
+    case_filter.
 
     "..." at any position is treated as a wildcard (no filter).
     """

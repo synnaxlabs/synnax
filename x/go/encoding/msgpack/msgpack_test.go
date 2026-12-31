@@ -14,6 +14,8 @@ import (
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
+	"math"
 	"reflect"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -78,16 +80,28 @@ var _ = Describe("Codec", func() {
 			Value int
 		}
 		Expect(xmsgpack.Codec.Encode(custom{Chan: make(chan int)})).Error().
-			To(MatchError(
-				SatisfyAll(
-					ContainSubstring("failed to encode value"),
-					ContainSubstring("kind=struct, type=msgpack_test.custom"),
-				),
-			))
+			To(MatchError(ContainSubstring("failed to encode msgpack_test.custom")))
+	})
+	It("Should keep the value out of encoding errors", func() {
+		type credentials struct {
+			Password string
+			Chan     chan int
+		}
+		value := credentials{Password: "fake-secret", Chan: make(chan int)}
+		noSecret := SatisfyAll(
+			MatchError(ContainSubstring("failed to encode msgpack_test.credentials")),
+			WithTransform(
+				func(err error) string { return fmt.Sprintf("%+v", err) },
+				Not(ContainSubstring("fake-secret")),
+			),
+		)
+		Expect(xmsgpack.Codec.Encode(value)).Error().To(noSecret)
+		Expect(xmsgpack.Codec.Encode(&value)).Error().To(noSecret)
+		Expect(xmsgpack.Codec.EncodeStream(&bytes.Buffer{}, value)).To(noSecret)
 	})
 	It("Should include a stack trace on encoding errors", func() {
 		_, err := xmsgpack.Codec.Encode(make(chan int))
-		Expect(err).To(MatchError(ContainSubstring("failed to encode value")))
+		Expect(err).To(MatchError(ContainSubstring("failed to encode chan int")))
 		stack := errors.GetStackTrace(err)
 		Expect(stack.String()).ToNot(BeEmpty())
 		Expect(stack.String()).To(ContainSubstring(".go"))
@@ -356,7 +370,7 @@ var _ = Describe("EncodedJSON", func() {
 			type config struct {
 				Count int `json:"count"`
 			}
-			semErr := MustBeOk(
+			semErr := MustBeOK(
 				errors.AsType[*json.SemanticError](m.Unmarshal(&config{})),
 			)
 			Expect(semErr.JSONPointer).To(Equal(jsontext.Pointer("/count")))
@@ -425,6 +439,18 @@ var _ = Describe("UnmarshalUint32", func() {
 		Entry("uint64 overflow", uint64(5000000000)),
 		Entry("int64 overflow", int64(5000000000)),
 		Entry("float64 overflow", float64(5000000000)),
+		Entry("float64 at 2^32", float64(1<<32)),
+		Entry("float32 at 2^32", float32(1<<32)),
+		Entry("float64 positive infinity", math.Inf(1)),
+		Entry("float32 positive infinity", float32(math.Inf(1))),
+	)
+	DescribeTable("Should return an error for NaN",
+		func(value any) {
+			Expect(xmsgpack.UnmarshalUint32(decoderOf(value))).Error().
+				To(MatchError(ContainSubstring("out of uint32 range")))
+		},
+		Entry("float64", math.NaN()),
+		Entry("float32", float32(math.NaN())),
 	)
 })
 
@@ -472,4 +498,21 @@ var _ = Describe("UnmarshalUint64", func() {
 		Entry("negative float64", float64(-1.5)),
 		Entry("negative float32", float32(-1.5)),
 	)
+	DescribeTable("Should return an error for a float outside the uint64 range",
+		func(value any) {
+			Expect(xmsgpack.UnmarshalUint64(decoderOf(value))).Error().
+				To(MatchError(ContainSubstring("out of uint64 range")))
+		},
+		Entry("float64 at 2^64", math.Pow(2, 64)),
+		Entry("float64 above 2^64", float64(1e20)),
+		Entry("float64 positive infinity", math.Inf(1)),
+		Entry("float64 NaN", math.NaN()),
+		Entry("float32 at 2^64", float32(math.Pow(2, 64))),
+		Entry("float32 positive infinity", float32(math.Inf(1))),
+		Entry("float32 NaN", float32(math.NaN())),
+	)
+	It("Should decode the largest float64 below 2^64", func() {
+		Expect(xmsgpack.UnmarshalUint64(decoderOf(math.Nextafter(math.Pow(2, 64), 0)))).
+			To(Equal(uint64(math.MaxUint64 - 2047)))
+	})
 })

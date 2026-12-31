@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cmath>
 #include <cstring>
 
 #include "gtest/gtest.h"
@@ -441,12 +442,82 @@ TEST(WritePdoFromValue, TwentyFourBitWithBitOffsetPreservesOtherBits) {
     EXPECT_EQ(buffer[3], 0xFC);
 }
 
+/// @brief it should write a negative float to a 24-bit entry as zero.
+TEST(WritePdoFromValue, TwentyFourBitNegativeFloatSaturatesToZero) {
+    uint8_t buffer[] = {0x11, 0x22, 0x33, 0xA5};
+    write_pdo_from_value(buffer, 0, 24, x::telem::FLOAT32_T, -5.0f);
+    EXPECT_EQ(buffer[0], 0x00);
+    EXPECT_EQ(buffer[1], 0x00);
+    EXPECT_EQ(buffer[2], 0x00);
+    EXPECT_EQ(buffer[3], 0xA5);
+}
+
+/// @brief it should write a NaN float to a 24-bit entry as zero.
+TEST(WritePdoFromValue, TwentyFourBitNaNFloatWritesZero) {
+    uint8_t buffer[] = {0x11, 0x22, 0x33, 0xA5};
+    write_pdo_from_value(buffer, 0, 24, x::telem::FLOAT32_T, std::nanf(""));
+    EXPECT_EQ(buffer[0], 0x00);
+    EXPECT_EQ(buffer[1], 0x00);
+    EXPECT_EQ(buffer[2], 0x00);
+    EXPECT_EQ(buffer[3], 0xA5);
+}
+
+/// @brief it should write a float above the 24-bit range as the largest value.
+TEST(WritePdoFromValue, TwentyFourBitLargeFloatSaturatesToMax) {
+    uint8_t buffer[] = {0x00, 0x00, 0x00, 0xA5};
+    write_pdo_from_value(buffer, 0, 24, x::telem::FLOAT32_T, 1e10f);
+    EXPECT_EQ(buffer[0], 0xFF);
+    EXPECT_EQ(buffer[1], 0xFF);
+    EXPECT_EQ(buffer[2], 0xFF);
+    EXPECT_EQ(buffer[3], 0xA5);
+}
+
+/// @brief it should write a negative integer to a 24-bit entry in two's complement.
+TEST(WritePdoFromValue, TwentyFourBitNegativeInteger) {
+    uint8_t buffer[] = {0x00, 0x00, 0x00, 0xA5};
+    write_pdo_from_value(buffer, 0, 24, x::telem::INT32_T, int32_t{-5});
+    EXPECT_EQ(buffer[0], 0xFB);
+    EXPECT_EQ(buffer[1], 0xFF);
+    EXPECT_EQ(buffer[2], 0xFF);
+    EXPECT_EQ(buffer[3], 0xA5);
+}
+
 /// @brief it should leave the bits after a 12-bit entry to the next entry.
 TEST(WritePdoFromValue, TwelveBitKeepsTheNextEntry) {
     uint8_t buffer[] = {0x00, 0xF0};
     write_pdo_from_value(buffer, 0, 12, x::telem::INT16_T, int16_t{0x0ABC});
     EXPECT_EQ(buffer[0], 0xBC);
     EXPECT_EQ(buffer[1], 0xFA);
+}
+
+/// @brief it should write a 64-bit value into an entry wider than 64 bits, zero the
+/// rest of the entry, and keep the bits of the next entry.
+TEST(WritePdoFromValue, WiderThan64BitsKeepsTheNextEntry) {
+    uint8_t buffer[11];
+    std::memset(buffer, 0xFF, sizeof(buffer));
+    write_pdo_from_value(
+        buffer,
+        4,
+        72,
+        x::telem::UINT64_T,
+        uint64_t{0x0123456789ABCDEF}
+    );
+    EXPECT_EQ(buffer[0], 0xFF);
+    EXPECT_EQ(buffer[1], 0xDE);
+    EXPECT_EQ(buffer[8], 0x00);
+    EXPECT_EQ(buffer[9], 0xF0);
+    EXPECT_EQ(buffer[10], 0xFF);
+}
+
+/// @brief it should zero the bits of an aligned entry past the 64 bits of its value.
+TEST(WritePdoFromValue, WiderThan64BitsAligned) {
+    uint8_t buffer[10];
+    std::memset(buffer, 0xFF, sizeof(buffer));
+    write_pdo_from_value(buffer, 0, 72, x::telem::UINT64_T, uint64_t{1});
+    EXPECT_EQ(buffer[0], 0x01);
+    for (size_t i = 1; i < 9; ++i)
+        EXPECT_EQ(buffer[i], 0x00) << i;
+    EXPECT_EQ(buffer[9], 0xFF);
 }
 
 /// @brief it should write the low 12 bits of a negative value.
@@ -519,12 +590,50 @@ TEST(WholeRatio, RejectsRatesThatDoNotDivide) {
     EXPECT_EQ(whole_ratio(x::telem::Rate(1000), x::telem::Rate(1000)), 1u);
 }
 
+/// @brief it should reject a ratio that a size_t cannot hold exactly.
+TEST(WholeRatio, RejectsRatiosTooLargeToHold) {
+    EXPECT_EQ(whole_ratio(x::telem::Rate(1e300), x::telem::Rate(1)), std::nullopt);
+    EXPECT_EQ(whole_ratio(x::telem::Rate(1e17), x::telem::Rate(1)), std::nullopt);
+    EXPECT_EQ(
+        whole_ratio(x::telem::Rate(1e15), x::telem::Rate(1)),
+        1'000'000'000'000'000u
+    );
+}
+
 TEST(ReadWriteRoundTrip, SingleBit) {
     uint8_t buffer[] = {0x00};
     write_pdo_from_value(buffer, 3, 1, x::telem::UINT8_T, uint8_t{1});
     x::telem::Series series(x::telem::UINT8_T, 1);
     decode(buffer, 3, 1, x::telem::UINT8_T, series);
     EXPECT_EQ(series.at<uint8_t>(0), 1);
+}
+
+/// @brief it should copy only the bits of the entry.
+TEST(CopyPDO, CopiesOnlyTheBitsOfTheEntry) {
+    const uint8_t src[] = {0xFF, 0xFF, 0xFF};
+    uint8_t bit[] = {0x00, 0x00, 0x00};
+    copy_pdo(bit, src, 3, 1);
+    EXPECT_EQ(bit[0], 0x08);
+    EXPECT_EQ(bit[1], 0x00);
+
+    uint8_t spanning[] = {0x00, 0x00, 0x00};
+    copy_pdo(spanning, src, 6, 4);
+    EXPECT_EQ(spanning[0], 0xC0);
+    EXPECT_EQ(spanning[1], 0x03);
+    EXPECT_EQ(spanning[2], 0x00);
+
+    uint8_t whole[] = {0x00, 0x00, 0x00};
+    copy_pdo(whole, src, 0, 16);
+    EXPECT_EQ(whole[0], 0xFF);
+    EXPECT_EQ(whole[1], 0xFF);
+    EXPECT_EQ(whole[2], 0x00);
+
+    const uint8_t zeros[] = {0x00, 0x00, 0x00};
+    uint8_t cleared[] = {0xFF, 0xFF, 0xFF};
+    copy_pdo(cleared, zeros, 4, 12);
+    EXPECT_EQ(cleared[0], 0x0F);
+    EXPECT_EQ(cleared[1], 0x00);
+    EXPECT_EQ(cleared[2], 0xFF);
 }
 
 TEST(ReadWriteRoundTrip, FourBitsSpanning) {

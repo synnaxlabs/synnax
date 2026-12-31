@@ -9,18 +9,15 @@
 
 package ranger
 
-import (
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/resource"
 
 // Resources returns the resource.Provider of ranges.
-func (s *Service) Resources() *resource.TableProvider[Key, Range] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Range]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Range] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Range]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
-		Key:    keyFromResourceID,
+		Key:    resource.ParseUUIDKey,
 		Name:   func(r *Range) string { return r.Name },
 	})
 }
@@ -28,14 +25,4 @@ func (s *Service) Resources() *resource.TableProvider[Key, Range] {
 // ResourceID returns the resource ID of the range with key.
 func ResourceID(key Key) resource.ID {
 	return resource.ID{Type: resource.TypeRange, Key: key.String()}
-}
-
-func keyFromResourceID(id resource.ID) (Key, error) { return resource.ParseUUIDKey(id) }
-
-// KeysFromResourceIDs converts a slice of resource IDs to a slice of keys, returning an
-// error if any of the IDs are invalid.
-func KeysFromResourceIDs(ids []resource.ID) ([]Key, error) {
-	return lo.MapErr(ids, func(id resource.ID, _ int) (Key, error) {
-		return keyFromResourceID(id)
-	})
 }

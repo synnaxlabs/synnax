@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -18,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -149,6 +151,9 @@ public:
     std::uint32_t alignment_multiple = 0;
     /// @brief the key of the clock that timed the samples. Zero means no clock.
     std::uint32_t clock = 0;
+    /// @brief the key of the unit of the samples, among the units of their channel.
+    /// Zero means no unit.
+    std::uint16_t unit_key = 0;
 
 private:
     /// @brief validates that the count samples from index are within the series. A
@@ -186,7 +191,8 @@ private:
         time_range(other.time_range),
         alignment(other.alignment),
         alignment_multiple(other.alignment_multiple),
-        clock(other.clock) {
+        clock(other.clock),
+        unit_key(other.unit_key) {
         memcpy(this->buffer.get(), other.buffer.get(), other.byte_size());
     }
 
@@ -203,7 +209,8 @@ private:
         time_range(other.time_range),
         alignment(other.alignment),
         alignment_multiple(other.alignment_multiple),
-        clock(other.clock) {}
+        clock(other.clock),
+        unit_key(other.unit_key) {}
 
     /// @brief division that wraps a signed minimum divided by -1, which would
     /// otherwise raise SIGFPE on x86-64. The caller handles a zero divisor.
@@ -286,7 +293,7 @@ private:
             apply_numeric_op<double, T>(rhs, op);
         else if (dt == FLOAT32_T)
             apply_numeric_op<float, T>(rhs, op);
-        else if (dt == INT64_T)
+        else if (dt == INT64_T || dt == TIMESTAMP_T)
             apply_numeric_op<int64_t, T>(rhs, op);
         else if (dt == INT32_T)
             apply_numeric_op<int32_t, T>(rhs, op);
@@ -328,7 +335,7 @@ private:
             apply_binary_op_typed<double>(other, result, op);
         else if (dt == FLOAT32_T)
             apply_binary_op_typed<float>(other, result, op);
-        else if (dt == INT64_T)
+        else if (dt == INT64_T || dt == TIMESTAMP_T)
             apply_binary_op_typed<int64_t>(other, result, op);
         else if (dt == INT32_T)
             apply_binary_op_typed<int32_t>(other, result, op);
@@ -372,7 +379,7 @@ private:
             apply_comparison_op_typed<double>(other, result, op);
         else if (dt == FLOAT32_T)
             apply_comparison_op_typed<float>(other, result, op);
-        else if (dt == INT64_T)
+        else if (dt == INT64_T || dt == TIMESTAMP_T)
             apply_comparison_op_typed<int64_t>(other, result, op);
         else if (dt == INT32_T)
             apply_comparison_op_typed<int32_t>(other, result, op);
@@ -410,7 +417,7 @@ private:
             apply_unary_op_typed<double>(result, op);
         else if (dt == FLOAT32_T)
             apply_unary_op_typed<float>(result, op);
-        else if (dt == INT64_T)
+        else if (dt == INT64_T || dt == TIMESTAMP_T)
             apply_unary_op_typed<int64_t>(result, op);
         else if (dt == INT32_T)
             apply_unary_op_typed<int32_t>(result, op);
@@ -448,7 +455,7 @@ private:
             apply_scalar_comparison_op_typed<double>(scalar, result, op);
         else if (dt == FLOAT32_T)
             apply_scalar_comparison_op_typed<float>(scalar, result, op);
-        else if (dt == INT64_T)
+        else if (dt == INT64_T || dt == TIMESTAMP_T)
             apply_scalar_comparison_op_typed<int64_t>(scalar, result, op);
         else if (dt == INT32_T)
             apply_scalar_comparison_op_typed<int32_t>(scalar, result, op);
@@ -535,7 +542,7 @@ private:
             apply_reverse_scalar_op_typed<double>(scalar, result, op);
         else if (dt == FLOAT32_T)
             apply_reverse_scalar_op_typed<float>(scalar, result, op);
-        else if (dt == INT64_T)
+        else if (dt == INT64_T || dt == TIMESTAMP_T)
             apply_reverse_scalar_op_typed<int64_t>(scalar, result, op);
         else if (dt == INT32_T)
             apply_reverse_scalar_op_typed<int32_t>(scalar, result, op);
@@ -561,8 +568,8 @@ public:
 
     /// @brief returns the size of the series in bytes.
     [[nodiscard]] size_t byte_size() const {
-        if (this->data_type().is_variable()) return this->cached_byte_size;
-        return this->size() * this->data_type().density();
+        if (this->type.is_variable()) return this->cached_byte_size;
+        return this->size() * this->type.density();
     }
 
     /// @brief returns true if the series is empty.
@@ -594,7 +601,8 @@ public:
         time_range(other.time_range),
         alignment(other.alignment),
         alignment_multiple(other.alignment_multiple),
-        clock(other.clock) {
+        clock(other.clock),
+        unit_key(other.unit_key) {
         other.buffer = nullptr;
     }
 
@@ -611,6 +619,7 @@ public:
             alignment = other.alignment;
             alignment_multiple = other.alignment_multiple;
             clock = other.clock;
+            unit_key = other.unit_key;
             other.buffer = nullptr;
         }
         return *this;
@@ -684,7 +693,7 @@ public:
 
     /// @brief constructs a series with a data type of TIMESTAMP containing the given
     /// vector of timestamps.
-    explicit Series(const std::vector<TimeStamp> &d):
+    explicit Series(const std::vector<Timestamp> &d):
         type(TIMESTAMP_T),
         capacity(d.size()),
         sample_count(d.size()),
@@ -702,7 +711,7 @@ public:
     /// @brief constructs a series of size 1 with a data type of TIMESTAMP from the
     /// given timestamp.
     /// @param v the timestamp to be used.
-    explicit Series(const TimeStamp v):
+    explicit Series(const Timestamp v):
         type(TIMESTAMP_T),
         capacity(1),
         sample_count(1),
@@ -856,6 +865,22 @@ public:
     }
 
 private:
+    /// @brief calls f with each sample of a string, JSON, or bytes series that holds
+    /// size bytes from ptr, and stops before a sample whose length passes the end.
+    /// @returns the size of the samples and their length prefixes.
+    template<typename F>
+    static size_t each_sample(const std::byte *ptr, const size_t size, const F &f) {
+        size_t pos = 0;
+        while (size - pos >= VARIABLE_LENGTH_PREFIX_SIZE) {
+            const size_t start = pos + VARIABLE_LENGTH_PREFIX_SIZE;
+            const size_t len = read_u32_le(ptr + pos);
+            if (len > size - start) break;
+            f(std::string_view(reinterpret_cast<const char *>(ptr + start), len));
+            pos = start + len;
+        }
+        return pos;
+    }
+
     /// @brief private constructor for protobuf deserialization
     explicit Series(const pb::Series &pb, const TimeRange &tr):
         type(pb.data_type()),
@@ -865,19 +890,17 @@ private:
         time_range(tr),
         alignment(pb.alignment()),
         alignment_multiple(pb.alignment_multiple()),
-        clock(pb.clock()) {
+        clock(pb.clock()),
+        unit_key(static_cast<std::uint16_t>(pb.unit_key())) {
         // Calculate size based on data type
         if (!this->type.is_variable()) {
             this->sample_count = pb.data().size() / this->type.density();
-        } else {
-            const auto *ptr = reinterpret_cast<const std::byte *>(pb.data().data());
-            const auto *end = ptr + pb.data().size();
-            while (ptr + VARIABLE_LENGTH_PREFIX_SIZE <= end) {
-                const uint32_t len = read_u32_le(ptr);
-                ptr += 4 + len;
-                ++this->sample_count;
-            }
-        }
+        } else
+            this->cached_byte_size = each_sample(
+                reinterpret_cast<const std::byte *>(pb.data().data()),
+                pb.data().size(),
+                [this](std::string_view) { ++this->sample_count; }
+            );
         this->capacity = this->sample_count;
 
         // Copy data
@@ -931,11 +954,11 @@ public:
     }
     // NOLINTEND(bugprone-signed-char-misuse)
 
-    /// @brief sets a TimeStamp at an index.
+    /// @brief sets a Timestamp at an index.
     /// @param index the index to set the timestamp at. If negative, the index is
     /// treated as an offset from the end of the series.
     /// @param value the timestamp value to set.
-    void set(const int &index, const TimeStamp value) {
+    void set(const int &index, const Timestamp value) {
         this->set(index, value.nanoseconds());
     }
 
@@ -953,14 +976,14 @@ public:
         if (std::holds_alternative<std::string>(val)) {
             throw std::runtime_error("cannot set string value on non-string series");
         }
-        if (std::holds_alternative<TimeStamp>(val)) {
-            this->set(index, std::get<TimeStamp>(val));
+        if (std::holds_alternative<Timestamp>(val)) {
+            this->set(index, std::get<Timestamp>(val));
             return;
         }
         std::visit(
             [this, index]<typename T>(const T &v) {
                 if constexpr (
-                    !std::is_same_v<T, std::string> && !std::is_same_v<T, TimeStamp>
+                    !std::is_same_v<T, std::string> && !std::is_same_v<T, Timestamp>
                 ) {
                     this->set(index, v);
                 }
@@ -1053,12 +1076,6 @@ public:
             std::is_same_v<T, std::string> || std::is_same_v<T, const char *> ||
             std::is_same_v<T, char *>
         ) {
-            if (!this->data_type().is_variable())
-                throw std::runtime_error(
-                    "cannot write a string to a series of a fixed-length data type"
-                );
-            this->ensure_exclusive();
-
             const char *str_data = nullptr;
             size_t str_len = 0;
             if constexpr (std::is_same_v<T, std::string>) {
@@ -1069,26 +1086,14 @@ public:
                 str_len = strlen(d);
             }
 
-            const auto needed = this->cached_byte_size + VARIABLE_LENGTH_PREFIX_SIZE +
-                                str_len;
-            if (needed > this->byte_cap())
-                this->reserve_bytes(std::max(needed, 2 * this->byte_cap()));
-            write_u32_le(
-                this->buffer.get() + this->cached_byte_size,
-                static_cast<uint32_t>(str_len)
-            );
-            memcpy(this->buffer.get() + this->cached_byte_size + 4, str_data, str_len);
-            this->cached_byte_size += str_len + VARIABLE_LENGTH_PREFIX_SIZE;
-            this->sample_count++;
-            this->capacity = this->sample_count;
-            return 1;
-        } else if constexpr (std::is_same_v<T, TimeStamp>)
+            return this->write_bytes({str_data, str_len});
+        } else if constexpr (std::is_same_v<T, Timestamp>)
             return this->write(d.nanoseconds());
         else {
             static_assert(
                 std::is_arithmetic_v<T>,
                 "generic argument to write must be a numeric type, string, or "
-                "TimeStamp"
+                "Timestamp"
             );
             this->validate_density<T>();
             if (this->size() >= this->cap()) return 0;
@@ -1099,10 +1104,33 @@ public:
         }
     }
 
+    /// @brief writes one sample that holds bytes to a string, JSON, or bytes series,
+    /// and grows its buffer to fit the sample.
+    /// @returns 1, the number of samples written.
+    /// @throws std::runtime_error if the data type of the series has a fixed length.
+    size_t write_bytes(const std::string_view bytes) {
+        if (!this->data_type().is_variable())
+            throw std::runtime_error(
+                "cannot write a string to a series of a fixed-length data type"
+            );
+        this->ensure_exclusive();
+        const auto needed = this->cached_byte_size + VARIABLE_LENGTH_PREFIX_SIZE +
+                            bytes.size();
+        if (needed > this->byte_cap())
+            this->reserve_bytes(std::max(needed, 2 * this->byte_cap()));
+        auto *dst = this->buffer.get() + this->cached_byte_size;
+        write_u32_le(dst, static_cast<uint32_t>(bytes.size()));
+        memcpy(dst + VARIABLE_LENGTH_PREFIX_SIZE, bytes.data(), bytes.size());
+        this->cached_byte_size = needed;
+        this->sample_count++;
+        this->capacity = this->sample_count;
+        return 1;
+    }
+
     /// @brief Optimized hot path for writing timestamps to the series.
     /// @param ts the timestamp to write
     /// @returns 1 if the timestamp was written, 0 if the series is at capacity
-    size_t write(const TimeStamp &ts) { return this->write(ts.nanoseconds()); }
+    size_t write(const Timestamp &ts) { return this->write(ts.nanoseconds()); }
 
     /// @brief writes the given array of numeric data to the series.
     /// @param d the array of numeric data to be written.
@@ -1137,17 +1165,24 @@ public:
             throw std::runtime_error(
                 "cannot convert a series of a fixed-length data type to strings"
             );
-        std::vector<std::string> v;
-        v.reserve(this->size());
-        const auto *ptr = this->buffer.get();
-        const auto *end = ptr + this->byte_size();
-        while (ptr + VARIABLE_LENGTH_PREFIX_SIZE <= end) {
-            const uint32_t len = read_u32_le(ptr);
-            ptr += 4;
-            v.emplace_back(reinterpret_cast<const char *>(ptr), len);
-            ptr += len;
-        }
-        return v;
+        std::vector<std::string_view> views;
+        this->view_samples(views);
+        return {views.begin(), views.end()};
+    }
+
+    /// @brief sets views to the samples of a string, JSON, or bytes series, without a
+    /// copy of their bytes. The next write to the series invalidates the views.
+    /// @throws std::runtime_error if the data type of the series has a fixed length.
+    void view_samples(std::vector<std::string_view> &views) const {
+        if (!this->data_type().is_variable())
+            throw std::runtime_error(
+                "cannot view a series of a fixed-length data type as strings"
+            );
+        views.clear();
+        views.reserve(this->size());
+        each_sample(this->buffer.get(), this->byte_size(), [&views](const auto sample) {
+            views.push_back(sample);
+        });
     }
 
     /// @brief returns the data as a vector of UUIDs. This method can only be used
@@ -1219,8 +1254,8 @@ public:
                 ++j;
             }
             return value;
-        } else if constexpr (std::is_same_v<T, TimeStamp>)
-            return TimeStamp(this->at<int64_t>(index));
+        } else if constexpr (std::is_same_v<T, Timestamp>)
+            return Timestamp(this->at<int64_t>(index));
         else if constexpr (std::is_same_v<T, x::uuid::UUID>) {
             if (!this->data_type().matches({UUID_T}))
                 throw std::runtime_error("cannot bind a UUID on a non-UUID series");
@@ -1264,7 +1299,7 @@ public:
         if (dt == UINT16_T) return this->at<uint16_t>(index);
         if (dt == UINT8_T) return this->at<uint8_t>(index);
         if (dt == BOOLEAN_T) return this->at<uint8_t>(index);
-        if (dt == TIMESTAMP_T) return this->at<TimeStamp>(index);
+        if (dt == TIMESTAMP_T) return this->at<Timestamp>(index);
         if (dt.is_variable()) return this->at<std::string>(index);
         throw std::runtime_error("unsupported data type for at: " + dt.name());
     }
@@ -1304,7 +1339,28 @@ public:
             output_partial_vector(os, s.values<uint32_t>());
         else if (dt == FLOAT64_T)
             output_partial_vector(os, s.values<double>());
-        else
+        else if (dt == INT8_T) {
+            const auto values = s.values<int8_t>();
+            output_partial_vector(
+                os,
+                std::vector<int16_t>(values.begin(), values.end())
+            );
+        } else if (dt == UUID_T)
+            output_partial_vector(os, s.uuids());
+        else if (dt == BYTES_T || dt == VIDEO_T) {
+            constexpr char digits[] = "0123456789abcdef";
+            std::vector<std::string> hex;
+            for (const auto &blob: s.strings()) {
+                std::string h;
+                h.reserve(blob.size() * 2);
+                for (const unsigned char b: blob) {
+                    h += digits[b >> 4];
+                    h += digits[b & 0xF];
+                }
+                hex.push_back(std::move(h));
+            }
+            output_partial_vector(os, hex);
+        } else
             os << "unknown data type";
         os << "])";
         return os;
@@ -1317,8 +1373,8 @@ public:
     /// @param inclusive Whether to include the end timestamp as the last value
     /// @returns The number of timestamps written
     size_t write_linspace(
-        const TimeStamp &start,
-        const TimeStamp &end,
+        const Timestamp &start,
+        const Timestamp &end,
         const size_t count,
         const bool inclusive = false
     ) {
@@ -1351,8 +1407,8 @@ public:
     /// in the series.
     /// @return A Series containing evenly spaced timestamps
     static Series linspace(
-        const TimeStamp &start,
-        const TimeStamp &end,
+        const Timestamp &start,
+        const Timestamp &end,
         const size_t count,
         const bool inclusive = false
     ) {
@@ -1432,7 +1488,9 @@ public:
     /// @brief returns a series of data_type built from bytes, which holds
     /// byte_count(data_type, len) bytes: len samples of a fixed type, len bytes of
     /// length-prefixed samples of a variable type, or len booleans packed one to a
-    /// bit, lowest bit first.
+    /// bit, lowest bit first. When the length of a sample of a variable type passes the
+    /// end of bytes, the series holds the samples before it, so its byte_size() is less
+    /// than len.
     static Series from_bytes(
         const DataType &data_type,
         const size_t len,
@@ -1471,6 +1529,20 @@ public:
     void divide_inplace(const T &rhs) const {
         if (rhs == 0) throw std::runtime_error("division by zero");
         cast_and_apply_numeric_op(rhs, Divide());
+    }
+
+    /// @brief returns the samples of the series, to change in place. A shallow copy of
+    /// the series keeps its samples. The next write to the series invalidates the span.
+    /// @throws std::runtime_error if T is not the C++ type of a sample of the series.
+    template<typename T>
+    [[nodiscard]] std::span<T> samples_inplace() const {
+        if (const auto dt = DataType::infer<T>(); this->data_type() != dt)
+            throw std::runtime_error(
+                "cannot change the samples of a " + this->data_type().name() +
+                " series as " + dt.name()
+            );
+        this->ensure_exclusive();
+        return {reinterpret_cast<T *>(this->buffer.get()), this->size()};
     }
 
     /// @brief replaces each value v with f(v). f takes and returns a double, and the
@@ -1522,27 +1594,18 @@ public:
     }
 
     /// @brief Series-Series division operator. Returns a new Series.
-    /// @throws std::runtime_error if series lengths or types don't match.
+    /// @throws std::runtime_error if series lengths or types don't match, or if an
+    /// element of other is zero in an integer series.
     Series operator/(const Series &other) const {
-        return apply_binary_op(other, [](auto a, auto b) {
-            if constexpr (std::is_integral_v<decltype(a)>)
-                return wrapping_div(a, b);
-            else
-                return a / b;
-        });
+        return apply_binary_op(other, Divide());
     }
 
     /// @brief Series-Series modulo operator. Returns a new Series.
     /// Uses % for integer types, std::fmod for floating-point types.
-    /// @throws std::runtime_error if series lengths or types don't match.
+    /// @throws std::runtime_error if series lengths or types don't match, or if an
+    /// element of other is zero in an integer series.
     Series operator%(const Series &other) const {
-        return apply_binary_op(other, [](auto a, auto b) {
-            if constexpr (std::is_integral_v<decltype(a)>) {
-                return wrapping_mod(a, b);
-            } else {
-                return std::fmod(a, b);
-            }
-        });
+        return apply_binary_op(other, Modulo());
     }
 
     /// @brief Series + scalar operator. Returns a new Series.
@@ -1740,23 +1803,37 @@ public:
         });
     }
 
-    /// @brief returns a one-sample series holding the last sample. Throws when empty.
-    [[nodiscard]] Series last() const {
-        const auto v = this->at(-1);
-        Series out = this->data_type().is_variable()
-                       ? Series(std::get<std::string>(v), this->data_type())
-                       : Series(v);
-        out.type = this->data_type();
-        const auto offset = static_cast<std::uint32_t>(this->size() - 1);
+    /// @brief returns sample i as a series of one sample, with the alignment of the
+    /// sample and the time range, clock, and unit of this series. A negative i counts
+    /// from the end.
+    /// @throws std::runtime_error when i is out of bounds.
+    [[nodiscard]] Series sample(const int i) const {
+        const auto offset = this->validate_bounds(i);
+        const auto &dt = this->data_type();
+        Series out(dt, 1);
+        if (dt.is_variable())
+            out.write(this->at<std::string>(i));
+        else
+            out.write(
+                reinterpret_cast<const std::uint8_t *>(this->data()) +
+                    (offset * dt.density()),
+                1
+            );
         out.alignment = Alignment(
             this->alignment.domain_index(),
-            this->alignment.sample_index() + offset
+            this->alignment.sample_index() +
+                static_cast<std::uint32_t>(offset) *
+                    std::max<std::uint32_t>(this->alignment_multiple, 1)
         );
         out.time_range = this->time_range;
         out.alignment_multiple = this->alignment_multiple;
         out.clock = this->clock;
+        out.unit_key = this->unit_key;
         return out;
     }
+
+    /// @brief returns a one-sample series holding the last sample. Throws when empty.
+    [[nodiscard]] Series last() const { return this->sample(-1); }
 
     /// @brief deep copies the series, including its buffer. This function
     /// should be called explicitly (as opposed to an implicit copy constructor) to
@@ -1810,6 +1887,7 @@ public:
         this->alignment = src.alignment;
         this->alignment_multiple = src.alignment_multiple;
         this->clock = src.clock;
+        this->unit_key = src.unit_key;
     }
 
     void resize(size_t new_size) {
@@ -2017,8 +2095,9 @@ public:
     }
 
     /// @brief fills the series with data from the given binary reader. Reads until
-    /// the series is full or the reader is exhausted, whichever comes first. Returns
-    /// the total number of samples read.
+    /// the series is full or the reader is exhausted, whichever comes first. A string,
+    /// JSON, or bytes series keeps only the samples that are whole.
+    /// @returns the number of bytes read.
     size_t fill_from(binary::Reader &reader) {
         this->ensure_exclusive();
         const auto room = this->byte_cap() - this->byte_size();
@@ -2026,13 +2105,11 @@ public:
         this->cached_byte_size += n_read;
         if (this->data_type().is_variable()) {
             this->sample_count = 0;
-            const auto *ptr = this->buffer.get();
-            const auto *end = ptr + this->byte_size();
-            while (ptr + VARIABLE_LENGTH_PREFIX_SIZE <= end) {
-                const uint32_t len = read_u32_le(ptr);
-                ptr += 4 + len;
-                ++this->sample_count;
-            }
+            this->cached_byte_size = each_sample(
+                this->buffer.get(),
+                this->byte_size(),
+                [this](std::string_view) { ++this->sample_count; }
+            );
         } else
             this->sample_count += n_read / this->data_type().density();
         return n_read;

@@ -28,7 +28,7 @@ import { Icon } from "@/icon";
 import { Input } from "@/input";
 import { List } from "@/list";
 import { nodeText, useMatches, usePathChildren } from "@/menu/filter";
-import { CLOSES_ATTRIBUTE, CONTEXT_SELECTED, CONTEXT_TARGET } from "@/menu/types";
+import { CLOSES_ATTRIBUTE } from "@/menu/types";
 import { useItemState, useReselectNoop, useSelectedAmong } from "@/select/Context";
 import {
   type ItemOptions,
@@ -205,13 +205,7 @@ const ButtonItem = <K extends record.Key>({
       id={itemKey.toString()}
       onChange={onSelect}
       value={selected}
-      className={CSS.cls(
-        className,
-        CSS.B("select-btn"),
-        CSS.selected(selected),
-        selected && CONTEXT_SELECTED,
-        CONTEXT_TARGET,
-      )}
+      className={CSS.cls(className, CSS.B("select-btn"), CSS.selected(selected))}
     />
   );
 };
@@ -346,11 +340,14 @@ const CREATE_KEY = "lyra-select-create";
 export interface CreateItemProps {
   /** The name of what the item creates, such as "label". */
   resourceName: string;
-  /** Whether every create happens in a modal, a search term included. */
+  /**
+   * Whether every create leaves the select, a search term included, as one in a modal
+   * does.
+   */
   modal?: boolean;
   /**
-   * Called on a click or Enter with the trimmed search term. A create in a modal, as
-   * from an empty term, closes the dialog and any menu that holds it.
+   * Called on a click or Enter with the trimmed search term. A create that leaves the
+   * select, as from an empty term, closes the dialog and any menu that holds it.
    */
   onCreate: (name: string) => void;
 }
@@ -410,7 +407,7 @@ const OpenCreateItem = <
   const fixed = useHasName(name);
   const listed = data.some((k) => getItem?.(k)?.name.toLowerCase() === lower);
   if (name !== "" && (fixed || listed || picked === lower)) return null;
-  const text = name === "" ? `New ${resourceName}` : `Create ${resourceName} "${name}"`;
+  const text = `Create ${resourceName}${name === "" ? "" : ` "${name}"`}`;
   const leaves = modal || name === "";
   const handleCreate = (next: string): void => {
     if (!leaves) setPicked(lower);
@@ -422,10 +419,10 @@ const OpenCreateItem = <
 };
 
 /**
- * A pinned option that creates an item from the search. It reads "New label" with no
- * search and Create label "text" with one, and it hides while an option, fixed or not,
- * has that name in any case. It never changes the selection, so `onCreate` picks what
- * it creates.
+ * A pinned option that creates an item from the search. It reads "Create label" with
+ * no search and Create label "text" with one, and it hides while an option, fixed or
+ * not, has that name in any case. It never changes the selection, so `onCreate` picks
+ * what it creates.
  */
 export const CreateItem = <
   K extends record.Key,

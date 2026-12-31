@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apipolicy "github.com/synnaxlabs/synnax/pkg/api/access/policy"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -56,7 +57,10 @@ func createEditor(ctx SpecContext, action access.Action, roles ...role.Key) user
 	u := CreateUser(ctx, db, svc)
 	grantOn(ctx, u.ResourceID(), action, policyType)
 	if len(roles) > 0 {
-		grantOn(ctx, u.ResourceID(), access.ActionUpdate, role.ResourceIDs(roles)...)
+		ids := lo.Map(roles, func(k role.Key, _ int) resource.ID {
+			return role.ResourceID(k)
+		})
+		grantOn(ctx, u.ResourceID(), access.ActionUpdate, ids...)
 	}
 	return u
 }

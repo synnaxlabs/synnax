@@ -15,6 +15,7 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/x/set"
+	"golang.org/x/text/unicode/norm"
 )
 
 // IsLiteral checks if an expression is a single literal value (optionally negated)
@@ -118,11 +119,34 @@ func GetLiteralNode(node antlr.ParserRuleContext) ILiteralContext {
 	return nil
 }
 
+// GetMultiplicative returns the multiplicative expression that node reduces to after
+// removing parentheses and unary minus, or nil when node applies any other operator.
+func GetMultiplicative(node antlr.ParserRuleContext) IMultiplicativeExpressionContext {
+	for node != nil {
+		if product, ok := node.(IMultiplicativeExpressionContext); ok &&
+			len(product.AllUnaryExpression()) > 1 {
+			return product
+		}
+		switch ctx := node.(type) {
+		case IPrimaryExpressionContext:
+			if ctx.LPAREN() == nil || ctx.Expression() == nil {
+				return nil
+			}
+			node = ctx.Expression()
+		default:
+			node = literalOperand(node)
+		}
+	}
+	return nil
+}
+
 // literalOperand returns the operand of node that can hold its literal: the only
 // operand of a binary chain, the operand of a negation, or the wrapped expression.
 // Returns nil when node applies any other operator.
 func literalOperand(node antlr.ParserRuleContext) antlr.ParserRuleContext {
 	switch ctx := node.(type) {
+	case IExpressionContext:
+		return ctx.LogicalOrExpression()
 	case ILogicalOrExpressionContext:
 		return soleOperand(ctx.AllLogicalAndExpression())
 	case ILogicalAndExpressionContext:
@@ -235,6 +259,20 @@ func ExpressionName(expr IExpressionContext) Name {
 	return PrimaryName(postfix.PrimaryExpression())
 }
 
+// ExpressionCall returns the name and the call of an expr that is one call of a name.
+func ExpressionCall(expr IExpressionContext) (Name, IFunctionCallSuffixContext) {
+	postfix := getPostfixExpression(expr)
+	if postfix == nil || len(postfix.AllFunctionCallSuffix()) != 1 ||
+		len(postfix.AllIndexOrSlice()) > 0 || postfix.PrimaryExpression() == nil {
+		return Name{}, nil
+	}
+	name := PrimaryName(postfix.PrimaryExpression())
+	if name.Head == "" {
+		return Name{}, nil
+	}
+	return name, postfix.FunctionCallSuffix(0)
+}
+
 // CollectNamedPrimaries returns the primary expressions in expr that read a name,
 // bare or qualified, one per name, in source order. A format string in fmtStrings
 // gives the names that its placeholders read.
@@ -268,6 +306,31 @@ func CollectNamedPrimaries(
 	}
 	walk(expr)
 	return primaries
+}
+
+// Unparen returns the expression in the parentheses that wrap all of expr, or expr.
+func Unparen(expr IExpressionContext) IExpressionContext {
+	for {
+		postfix := getPostfixExpression(expr)
+		if postfix == nil || postfix.GetChildCount() != 1 {
+			return expr
+		}
+		primary := postfix.PrimaryExpression()
+		if primary == nil || primary.LPAREN() == nil || primary.Expression() == nil {
+			return expr
+		}
+		expr = primary.Expression()
+	}
+}
+
+// StructValueOf returns the struct value that is the whole of expr, or nil.
+func StructValueOf(expr IExpressionContext) IStructValueContext {
+	postfix := getPostfixExpression(Unparen(expr))
+	if postfix == nil || postfix.GetChildCount() != 1 ||
+		postfix.PrimaryExpression() == nil {
+		return nil
+	}
+	return postfix.PrimaryExpression().StructValue()
 }
 
 // GetPrimaryExpression extracts the primary expression from an expression that has no
@@ -362,6 +425,90 @@ func isFloatType(t ITypeContext) bool {
 	return primitive.NumericType().FloatType() != nil
 }
 
+// Declaration is a stage or a sequence declaration.
+type Declaration interface {
+	antlr.ParserRuleContext
+	IDENTIFIER() antlr.TerminalNode
+	LPAREN() antlr.TerminalNode
+	RPAREN() antlr.TerminalNode
+	InputList() IInputListContext
+	Body() IBodyContext
+}
+
+// BodyVariable returns the variable that declares the stage or sequence decl, or nil.
+func BodyVariable(decl antlr.ParserRuleContext) ILocalVariableContext {
+	if decl == nil {
+		return nil
+	}
+	value, ok := decl.GetParent().(IVariableBodyContext)
+	if !ok {
+		return nil
+	}
+	local, _ := value.GetParent().(ILocalVariableContext)
+	return local
+}
+
+// VariableBody returns the stage or sequence that the variable declaration v declares.
+func VariableBody(v IVariableDeclarationContext) Declaration {
+	if v == nil || v.LocalVariable() == nil || v.LocalVariable().VariableBody() == nil {
+		return nil
+	}
+	body := v.LocalVariable().VariableBody()
+	if stage := body.StageDeclaration(); stage != nil {
+		return stage
+	}
+	return body.SequenceDeclaration()
+}
+
+// DeclarationOf returns the stage or sequence that node declares, or nil.
+func DeclarationOf(node interface {
+	StageDeclaration() IStageDeclarationContext
+	SequenceDeclaration() ISequenceDeclarationContext
+},
+) Declaration {
+	if stage := node.StageDeclaration(); stage != nil {
+		return stage
+	}
+	if sequence := node.SequenceDeclaration(); sequence != nil {
+		return sequence
+	}
+	return nil
+}
+
+// BodyItems returns the items of body, and none for a body that did not parse.
+func BodyItems(body IBodyContext) []IBodyItemContext {
+	if body == nil {
+		return nil
+	}
+	return body.AllBodyItem()
+}
+
+// InSequence reports whether the nearest stage or sequence that holds node is a
+// sequence, so that node is a step or a part of one.
+func InSequence(node antlr.Tree) bool {
+	_, ok := holder(node).(ISequenceDeclarationContext)
+	return ok
+}
+
+// InStage reports whether the nearest stage or sequence that holds node is a stage.
+func InStage(node antlr.Tree) bool {
+	_, ok := holder(node).(IStageDeclarationContext)
+	return ok
+}
+
+// holder returns the nearest stage or sequence that holds node, or nil.
+func holder(node antlr.Tree) Declaration {
+	for n := node.GetParent(); n != nil; n = n.GetParent() {
+		switch decl := n.(type) {
+		case IStageDeclarationContext:
+			return decl
+		case ISequenceDeclarationContext:
+			return decl
+		}
+	}
+	return nil
+}
+
 // QualifiedNameParts returns the first segment of a qualified identifier and the rest,
 // joined by dots: "math" and "avg" for `math.avg`, and "a" and "b.c" for `a.b.c`. It
 // reads the terminal children, so a lexer keyword (AUTHORITY first, FOR last) works.
@@ -391,6 +538,19 @@ func FunctionNameParts(fn IFunctionContext) (head, tail string) {
 	return fn.IDENTIFIER().GetText(), ""
 }
 
+// MemberPathName returns the dotted path that follows a call, or "" for no path.
+func MemberPathName(path IMemberPathContext) string {
+	if path == nil {
+		return ""
+	}
+	ids := path.AllIDENTIFIER()
+	segments := make([]string, len(ids))
+	for i, id := range ids {
+		segments[i] = id.GetText()
+	}
+	return strings.Join(segments, ".")
+}
+
 // FunctionName extracts the joined name from a function context. For
 // resolution use FunctionNameParts.
 func FunctionName(fn IFunctionContext) string {
@@ -404,62 +564,115 @@ func FunctionName(fn IFunctionContext) string {
 // Name is the name that a flow identifier, a primary expression, an assignment, or an
 // authority entry holds.
 type Name struct {
-	// Head is the first segment.
+	// Head is the first segment, or the whole path of a quoted name, in NFC.
 	Head string
 	// Tail is every segment of a qualified name after the first, joined by dots, and
 	// empty otherwise.
 	Tail string
+	// Quoted is true for a path in single quotes, which always names a channel.
+	Quoted bool
 	// Callee is true for a name that a call follows. It names a function or a module
 	// member, never a channel.
 	Callee bool
 	// text is the source of a qualified name that holds no space, which Head and Tail
 	// slice. String returns it without joining them.
 	text string
+	// start is the first token of a qualified name.
+	start antlr.Token
+}
+
+// Before returns the source on the line of n before n, or "" when n is not a qualified
+// name of a parse tree. It reads no wrapper that ParseBody adds to the source.
+func (n Name) Before() string {
+	if n.start == nil {
+		return ""
+	}
+	in, start := n.start.GetInputStream(), n.start.GetStart()
+	from := 0
+	if s, ok := in.(*configuredStream); ok {
+		from = s.bodyStart
+	}
+	// A token of ParseExpressionAt has the column of an enclosing source.
+	if from = max(from, start-n.start.GetColumn()); from >= start {
+		return ""
+	}
+	before := in.GetText(from, start-1)
+	// The lexer starts a line only after a line feed.
+	if _, after, found := strings.CutLast(before, "\r"); found {
+		return after
+	}
+	return before
 }
 
 // KeywordSegment reports whether n is a dotted name with a keyword segment, which only
-// a module member can be: no channel path with one can be read in Arc.
+// a module member can be: a channel path with one needs quotes.
 func (n Name) KeywordSegment() bool {
-	return n.Tail != "" && (n.Head == LiteralAUTHORITY || n.Tail == LiteralFOR)
+	return n.dotted() && (n.Head == LiteralAUTHORITY || n.Tail == LiteralFOR)
 }
 
-// UnreadableHint returns the hint for the dotted name of a channel with a segment that
-// cfg cannot lex as one identifier, such as a keyword, a name with a space, or a name
-// with a leading digit. The hint offers a rename of the folder or the channel that the
-// first such segment names. It returns false when cfg lexes each segment.
-func UnreadableHint(name string, cfg Config) (string, bool) {
-	segments := strings.Split(name, ".")
-	for i, segment := range segments {
-		if !readable(segment, cfg) {
-			return unreadableHint(segment, i < len(segments)-1), true
+// ChannelText returns the text that names the channel at path in Arc: path as it is
+// when Arc lexes each segment as one identifier and taken does not hold path, and path
+// in single quotes otherwise. taken holds the text that a symbol other than a channel
+// takes. The path must not be empty.
+func ChannelText(path string, taken func(string) bool) string {
+	for segment := range strings.SplitSeq(path, ".") {
+		if !readable(segment) {
+			return QuotePath(path)
 		}
 	}
-	return "", false
-}
-
-func unreadableHint(segment string, folder bool) string {
-	if folder {
-		return fmt.Sprintf(
-			"folder %q cannot be read in Arc yet. rename the folder",
-			segment,
-		)
+	if taken(path) {
+		return QuotePath(path)
 	}
-	return fmt.Sprintf(
-		"channel name %q cannot be read in Arc yet. rename the channel",
-		segment,
-	)
+	return path
 }
 
-// readable reports whether cfg lexes segment as one identifier.
-func readable(segment string, cfg Config) bool {
-	lexer := NewLexer(segment, cfg)
+// QuoteHint returns the hint to write the channel at path in single quotes.
+func QuoteHint(path string) string {
+	return "to name a channel, write " + QuotePath(path)
+}
+
+// readable reports whether Arc lexes segment as one identifier.
+func readable(segment string) bool {
+	lexer := NewLexer(segment, Config{})
 	lexer.RemoveErrorListeners()
 	t := lexer.NextToken()
 	return t.GetTokenType() == ArcLexerIDENTIFIER && t.GetText() == segment
 }
 
-// String returns the joined name: head and tail with a dot between. It returns "" for
-// the zero Name.
+var (
+	pathEscaper   = strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`, "\r", `\r`)
+	pathUnescaper = strings.NewReplacer(`\\`, `\`, `\'`, `'`, `\n`, "\n", `\r`, "\r")
+)
+
+// QuotePath returns the text that names the channel at path in single quotes. The path
+// must not be empty.
+func QuotePath(path string) string {
+	return "'" + pathEscaper.Replace(path) + "'"
+}
+
+// QuotedName returns the name that the text of a CHANNEL_PATH token holds.
+func QuotedName(text string) Name {
+	path := pathUnescaper.Replace(text[1 : len(text)-1])
+	return Name{Head: norm.NFC.String(path), Quoted: true}
+}
+
+// Bare reports whether n is one identifier, which can name any symbol.
+func (n Name) Bare() bool { return !n.Quoted && n.Tail == "" }
+
+// dotted reports whether n is identifiers with dots between them, which name a channel
+// or a member. It is false for a quoted name, even one whose path has folders.
+func (n Name) dotted() bool { return !n.Quoted && n.Tail != "" }
+
+// Text returns the Arc text that reads as n.
+func (n Name) Text() string {
+	if n.Quoted {
+		return QuotePath(n.Head)
+	}
+	return n.String()
+}
+
+// String returns the joined name: head and tail with a dot between, or the path of a
+// quoted name without its quotes. It returns "" for the zero Name.
 func (n Name) String() string {
 	if n.text != "" {
 		return n.text
@@ -475,24 +688,28 @@ func qualifiedName(qid IQualifiedIdentifierContext) Name {
 	text := start.GetInputStream().GetText(start.GetStart(), stop.GetStop())
 	if strings.ContainsAny(text, " \t\r\n/") {
 		head, tail := QualifiedNameParts(qid)
-		return Name{Head: head, Tail: tail}
+		return Name{Head: head, Tail: tail, start: start}
 	}
 	dot := strings.IndexByte(text, '.')
-	return Name{Head: text[:dot], Tail: text[dot+1:], text: text}
+	return Name{Head: text[:dot], Tail: text[dot+1:], text: text, start: start}
 }
 
 // IdentifierName returns the name of a flow identifier. A bare identifier returns its
-// name as the head; a qualified one (m.f) returns the head and the tail.
+// name as the head; a qualified one (m.f) returns the head and the tail; a quoted one
+// ('a.b') returns its path as the head.
 func IdentifierName(id IIdentifierContext) Name {
 	if qid := id.QualifiedIdentifier(); qid != nil {
 		return qualifiedName(qid)
+	}
+	if path := id.CHANNEL_PATH(); path != nil {
+		return QuotedName(path.GetText())
 	}
 	return Name{Head: id.IDENTIFIER().GetText()}
 }
 
 // PrimaryName returns the name of a primary expression. Bare (x) returns the name as
-// the head; qualified (math.avg) returns the head and the tail. It returns the zero
-// Name when the primary is not a name.
+// the head; qualified (math.avg) returns the head and the tail; quoted ('a.b') returns
+// the path as the head. It returns the zero Name when the primary is not a name.
 func PrimaryName(primary IPrimaryExpressionContext) Name {
 	if qid := primary.QualifiedIdentifier(); qid != nil {
 		n := qualifiedName(qid)
@@ -501,6 +718,11 @@ func PrimaryName(primary IPrimaryExpressionContext) Name {
 	}
 	if id := primary.IDENTIFIER(); id != nil {
 		return Name{Head: id.GetText(), Callee: isCallee(primary)}
+	}
+	if path := primary.CHANNEL_PATH(); path != nil {
+		n := QuotedName(path.GetText())
+		n.Callee = isCallee(primary)
+		return n
 	}
 	return Name{}
 }
@@ -520,6 +742,9 @@ func AssignmentName(a IAssignmentContext) Name {
 	if qid := a.QualifiedIdentifier(); qid != nil {
 		return qualifiedName(qid)
 	}
+	if path := a.CHANNEL_PATH(); path != nil {
+		return QuotedName(path.GetText())
+	}
 	return Name{Head: a.IDENTIFIER().GetText()}
 }
 
@@ -528,6 +753,9 @@ func AssignmentName(a IAssignmentContext) Name {
 func AuthorityEntryName(e IAuthorityEntryContext) Name {
 	if qid := e.QualifiedIdentifier(); qid != nil {
 		return qualifiedName(qid)
+	}
+	if path := e.CHANNEL_PATH(); path != nil {
+		return QuotedName(path.GetText())
 	}
 	if id := e.IDENTIFIER(); id != nil {
 		return Name{Head: id.GetText()}

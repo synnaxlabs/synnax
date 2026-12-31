@@ -350,6 +350,10 @@ var _ = Describe("Patch of lists, unions, and JSON values", func() {
 		Entry("a set of an entry", set(map[string]any{
 			"key": "a", "name": "Z", "span": map[string]any{"start": 5.0, "end": 6.0},
 		}, "entries", "a")),
+		Entry("a set of an entry to a struct", set(
+			entry{Key: "a", Name: "Z", Span: span{Start: 5, End: 6}},
+			"entries", "a",
+		)),
 		Entry("a set of an entry under another key", set(map[string]any{
 			"key": "b", "name": "Z", "span": map[string]any{"start": 5.0, "end": 6.0},
 		}, "entries", "a")),
@@ -407,6 +411,37 @@ var _ = Describe("Patch of lists, unions, and JSON values", func() {
 		Entry("an insert into an entry", patch.Insert{
 			Path:  []string{"entries", "a"},
 			Value: map[string]any{"key": "c"},
+		}),
+		Entry("an insert without a key through a missing entry", patch.Insert{
+			Path:  []string{"entries", "z", "name"},
+			Value: map[string]any{"name": "C"},
+		}),
+		Entry("an insert without a key under a guard that fails", patch.Insert{
+			Path:  []string{"channels", "c1", "port", "x"},
+			Value: map[string]any{"name": "C"},
+			Guards: []patch.Guard{
+				{Path: []string{"channels", "c1", "type"}, Value: "digital"},
+			},
+		}),
+		Entry(
+			"an insert without a key under a guard through a missing entry",
+			patch.Insert{
+				Path:  []string{"channels", "z", "port", "x"},
+				Value: map[string]any{"name": "C"},
+				Guards: []patch.Guard{
+					{Path: []string{"channels", "z", "type"}, Value: "analog"},
+				},
+			},
+		),
+		Entry("an insert of a struct", patch.Insert{
+			Path:  []string{"entries"},
+			Value: entry{Key: "c", Name: "C", Span: span{Start: 5, End: 6}},
+		}),
+		Entry("an insert of a struct into a JSON value", patch.Insert{
+			Path: []string{"payload", "list"},
+			Value: struct {
+				Key string `json:"key"`
+			}{Key: "y"},
 		}),
 		Entry("a move to the front", patch.Move{Path: []string{"entries"}, Key: "b"}),
 		Entry("a move after an entry", patch.Move{
@@ -621,7 +656,8 @@ var _ = Describe("Patch of lists, unions, and JSON values", func() {
 				return false, err
 			}
 			var filled bool
-			return filled, doc.Patch(c.Partial(&filled))
+			err = doc.Patch(c.Partial(&filled))
+			return filled, err
 		}
 
 		It("Should leave a zero value for a removal of a required field", func() {

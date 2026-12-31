@@ -96,7 +96,7 @@ jobs:
                     or any(.labels.nodes[]; .name == "agent/autofix"))
                 | .number' |
               while read -r pr; do
-                verdict=$(.github/scripts/agent_gate.sh "$pr" shepherd 1)
+                verdict=$(.github/scripts/agent_gate.sh "$pr" shepherd -)
                 echo "#$pr: $verdict" >&2
                 [ "${verdict%% *}" = skip ] || echo "$pr"
               done | jq -cs .)

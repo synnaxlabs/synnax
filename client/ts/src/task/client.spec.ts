@@ -18,13 +18,14 @@ import {
   uuid,
 } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
+import type { channel } from "@/channel";
 import { framer } from "@/framer";
 import { query } from "@/query";
 import { status } from "@/status";
 import { task } from "@/task";
-import { PushStreamer, testCoreAddress } from "@/testutil";
+import { PushStreamer, readsChannelSlots, testCoreAddress } from "@/testutil";
 
 // Every request fails, so the cache holds only what the stream delivers.
 const unary: UnaryClient = {
@@ -49,9 +50,18 @@ const createStreamedClient = async (recordCap?: number) => {
     unary,
     file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
     retrieveChannels: async () => [],
+    retrieveTopLevel: async () => [],
+    lookUpProject: async () => "",
   });
   const statuses = new status.Client({ unary, cache });
-  const tasks = new task.Client({ unary, framer: frames, cache, statuses });
+  const tasks = new task.Client({
+    unary,
+    framer: frames,
+    cache,
+    channels: cache.createTable({ name: "channels" }),
+    statuses,
+    lookUpChannels: async () => [],
+  });
   await cache.ensureStreaming();
   return { stream, tasks, statuses };
 };
@@ -137,12 +147,12 @@ describe("task.Client", () => {
     const untyped = (tasks: task.Client, config: record.Unknown): task.Task =>
       tasks.sugar({
         key: KEY,
-        rack: 0,
         name: "alert",
         type: "pagerduty_alert",
         config,
         configHash: "",
         internal: false,
+        tares: [],
       });
 
     it("should fill schema defaults on an untyped task", async () => {
@@ -179,6 +189,112 @@ describe("task.Client", () => {
     });
   });
 
+  describe("channel slots", () => {
+    const KEY = "3b0f6f0e-52f1-4b52-9d43-6f0c5f0b7a11";
+    const OLD_DEVICE = "7d3f1c52-0a4e-4f0b-8f0e-1f7f5a9c2b10";
+    const DEVICE = "c2a4e6f8-1b3d-4c5e-9f7a-0b2d4f6a8c0e";
+
+    // A client of its own, so no change from another spec file adds a read.
+    const createSlots = async () => {
+      let stored: task.Payload = {
+        key: KEY,
+        name: "read",
+        type: "test",
+        configHash: "1",
+        // A stored config holds the key of its task.
+        config: { key: KEY, device: OLD_DEVICE },
+        tares: [],
+        internal: false,
+      };
+      const send = vi.fn(async (target: string, req: unknown) => {
+        if (!readsChannelSlots(target, req)) throw new Error(`unexpected ${target}`);
+        const slot = { path: ["config", "channel"], name: "sensor", accepts: [] };
+        return { tasks: [{ ...stored, channelSlots: [slot] }] };
+      });
+      const cache = new query.Cache({
+        openStreamer: async () => new PushStreamer(),
+        onError: () => {},
+      });
+      onTestFinished(async () => await cache.close());
+      const unary = { use: () => {}, send } as unknown as UnaryClient;
+      const channels = cache.createTable<channel.Key, channel.Channel>({
+        name: "channels",
+      });
+      const devices = cache.createTable<string, { identifier: string }>({
+        name: "devices",
+      });
+      const tasks = new task.Client({
+        unary,
+        framer: {} as framer.Client,
+        cache,
+        channels,
+        statuses: new status.Client({ unary, cache }),
+        lookUpChannels: async () => [],
+      });
+      await cache.ensureStreaming();
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const setTask = (change: Partial<task.Payload>): void => {
+        stored = { ...stored, ...change };
+        tasks.store.set(new task.Task(stored));
+      };
+      setTask({});
+      /** Lets each read that is due end, and counts the reads so far. */
+      const reads = async (): Promise<number> => {
+        await vi.advanceTimersByTimeAsync(TimeSpan.seconds(1).milliseconds);
+        return send.mock.calls.length;
+      };
+      const subscribe = () => tasks.channelSlots.watch(KEY).onChange(() => {});
+      await tasks.channelSlots.retrieve(KEY);
+      return { channels, devices, setTask, reads, subscribe };
+    };
+
+    it("should read once for subscribers that come back, and never for none", async () => {
+      const { devices, reads, subscribe } = await createSlots();
+      expect(await reads()).toBe(1);
+      devices.set(OLD_DEVICE, { identifier: "a" });
+      expect(await reads()).toBe(1);
+      const stops = [subscribe(), subscribe()];
+      expect(await reads()).toBe(2);
+      stops.forEach((stop) => stop());
+      devices.set(OLD_DEVICE, { identifier: "b" });
+      expect(await reads()).toBe(2);
+    });
+
+    it("should read for a change to the device that the config names now", async () => {
+      const { devices, setTask, reads, subscribe } = await createSlots();
+      onTestFinished(subscribe());
+      const before = await reads();
+      setTask({ configHash: "2", config: { key: KEY, device: DEVICE } });
+      expect(await reads()).toBe(before + 1);
+      devices.set(OLD_DEVICE, { identifier: "a" });
+      expect(await reads()).toBe(before + 1);
+      devices.set(DEVICE, { identifier: "b" });
+      expect(await reads()).toBe(before + 2);
+    });
+
+    it("should read once for a change to the channel folder, not to the name", async () => {
+      const { setTask, reads, subscribe } = await createSlots();
+      onTestFinished(subscribe());
+      const before = await reads();
+      setTask({ name: "renamed" });
+      expect(await reads()).toBe(before);
+      setTask({ channelGroup: DEVICE });
+      expect(await reads()).toBe(before + 1);
+    });
+
+    it("should read once after a burst of channel changes", async () => {
+      const { channels, reads, subscribe } = await createSlots();
+      onTestFinished(subscribe());
+      const before = await reads();
+      for (let key = 1; key <= 10; key++)
+        channels.set(key, { key, name: `c${key}` } as channel.Channel);
+      expect(await reads()).toBe(before + 1);
+    });
+  });
+
   describe("record cap", () => {
     it("should keep the status of a held task when it trims statuses", async () => {
       const { stream, tasks, statuses } = await createStreamedClient(10);
@@ -207,6 +323,22 @@ describe("task.Client", () => {
 });
 
 describe("Task", () => {
+  it("should carry every stored field in its payload", () => {
+    const payload: task.Payload = {
+      key: "0a7d3c2e-6f1b-4c5d-9e8f-1a2b3c4d5e6f",
+      rack: 1,
+      project: "7c9f5a3e-4b6d-4e8f-a0b1-2c3d4e5f6a7b",
+      name: "t",
+      type: "x",
+      config: { a: 1 },
+      configHash: "h",
+      tares: [{ channel: 7, offset: 0.4, input: "in", time: new TimeStamp(1) }],
+      internal: false,
+      status: undefined,
+    };
+    expect(new task.Task(payload).payload).toEqual(payload);
+  });
+
   describe("executeCommandSync", () => {
     it("should close its streamer when the command write fails", async () => {
       const close = vi.fn();
@@ -227,6 +359,7 @@ describe("Task", () => {
           type: "x",
           config: {},
           configHash: "",
+          tares: [],
           internal: false,
         },
         undefined,

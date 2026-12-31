@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Device } from "@/platform/device";
 
@@ -64,26 +64,26 @@ describe("device types", () => {
       expect(z.validate(Device.identifierZ, "dev 1")).toBe(false);
     });
   });
+});
 
-  describe("commandStatePairZ", () => {
-    it("should parse a valid command/state pair", () => {
-      expect(Device.commandStatePairZ.parse({ command: 3, state: 4 })).toEqual({
-        command: 3,
-        state: 4,
-      });
-    });
-
-    it("should reject a pair missing a channel key", () => {
-      expect(z.validate(Device.commandStatePairZ, { command: 3 })).toBe(false);
-    });
+describe("firstFreeIdentifier", () => {
+  it("should return the first idea when no device takes it", () => {
+    expect(Device.firstFreeIdentifier(["dev", "other"], new Set())).toBe("dev");
   });
 
-  describe("ZERO_COMMAND_STATE_PAIR", () => {
-    it("should be a valid command/state pair with zeroed keys", () => {
-      expect(Device.commandStatePairZ.parse(Device.ZERO_COMMAND_STATE_PAIR)).toEqual({
-        command: 0,
-        state: 0,
-      });
-    });
+  it("should number a taken idea with the lowest free number", () => {
+    expect(Device.firstFreeIdentifier(["dev"], new Set(["dev", "dev_2"]))).toBe(
+      "dev_3",
+    );
+  });
+
+  it("should try the next idea when numbering makes the idea too long", () => {
+    expect(
+      Device.firstFreeIdentifier(["abcdefghijkl", "short"], new Set(["abcdefghijkl"])),
+    ).toBe("short");
+  });
+
+  it("should return undefined when no idea is valid", () => {
+    expect(Device.firstFreeIdentifier(["1bad"], new Set())).toBeUndefined();
   });
 });

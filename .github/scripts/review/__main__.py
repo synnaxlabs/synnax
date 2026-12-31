@@ -76,6 +76,7 @@ from review import (
     actions,
     authority,
     carry,
+    comments,
     dismiss,
     dismiss_by_title,
     dismissals,
@@ -103,7 +104,8 @@ _HUNK = re.compile(r"(?m)^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
 def claude(args: list[str], stdin: str, cwd: Path) -> Iterator[str]:
     with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tools:
         mcp = Path(tools) / "mcp.json"
-        actions.config(mcp, os.environ)
+        record = Path(tools) / "calls"
+        actions.config(mcp, os.environ, record)
         args = [*args, "--mcp-config", str(mcp)]
         env = {
             "PATH": os.environ["PATH"],
@@ -131,6 +133,8 @@ def claude(args: list[str], stdin: str, cwd: Path) -> Iterator[str]:
             with contextlib.suppress(BrokenPipeError):
                 proc.stdin.close()
             yield from proc.stdout
+        calls = record.read_text() if record.exists() else "0"
+        print(f"The actions MCP server made {calls} gh calls.", file=sys.stderr)
         if proc.returncode:
             raise subprocess.CalledProcessError(proc.returncode, args)
 
@@ -151,21 +155,12 @@ def review(target: Target, path: Path, *, replay: bool) -> None:
     dropped: list[str] = []
     # A merge can change the diff without a commit of its own in the log.
     if since is not None and not _merges(head, since, target.head):
-        new = subprocess.run(
-            [
-                *("git", "-C", str(head), "log", "--first-parent", "--no-merges"),
-                *(
-                    "--patch",
-                    "--no-color",
-                    "--no-ext-diff",
-                    "--format=commit %H%n%n%s%n",
-                ),
-                *(f"{since}..{target.head}", "--", ".", *excluded),
-            ],
-            stdout=subprocess.PIPE,
-            text=True,
-            check=True,
-        ).stdout
+        new = _patch(
+            head,
+            *("log", "--first-parent", "--no-merges", "--patch"),
+            "--format=commit %H%n%n%s%n",
+            *(f"{since}..{target.head}", "--", ".", *excluded),
+        )
     elif since is not None or rewritten:
         old = since or earlier[0]
         new = diff
@@ -181,7 +176,8 @@ def review(target: Target, path: Path, *, replay: bool) -> None:
     )
     # A replay of an old commit must not see the threads that came after it.
     found = [] if replay else threads(target, gh)
-    held = set() if replay else outside_findings(target, gh)
+    said = [] if replay else comments(target, gh)
+    held = set() if replay else outside_findings(target, gh, said=said)
     can = authority(target, gh)
     pr = PullRequest(
         number=target.pr,
@@ -190,8 +186,8 @@ def review(target: Target, path: Path, *, replay: bool) -> None:
         head=head,
         diff=diff,
         open={(th.path, th.title) for th in found if not th.resolved} | held,
-        dismissed=[] if replay else dismissals(target, gh, found, can),
-        replies=[] if replay else replies(target, gh, can),
+        dismissed=[] if replay else dismissals(target, gh, found, can, said=said),
+        replies=[] if replay else replies(target, gh, can, said=said),
         new=new,
         dropped=dropped,
         reviewed=since is not None or rewritten,
@@ -236,15 +232,16 @@ def _excluded(globs: list[str]) -> list[str]:
 
 def _diff(head: Path, base: str, commit: str, excluded: list[str]) -> str:
     """Returns the diff from the merge base of the base and a commit to the commit."""
-    return subprocess.run(
-        [
-            *("git", "-C", str(head), "diff", "--no-color", "--no-ext-diff"),
-            *(f"{base}...{commit}", "--", ".", *excluded),
-        ],
-        stdout=subprocess.PIPE,
-        text=True,
-        check=True,
-    ).stdout
+    return _patch(head, "diff", f"{base}...{commit}", "--", ".", *excluded)
+
+
+def _patch(head: Path, command: str, *args: str) -> str:
+    """Returns the output of a git command that prints patches. A byte that is not UTF-8
+    becomes an escape such as `\\xc2`, so a change of the byte still shows."""
+    git = ("git", "-C", str(head), command, "--no-color", "--no-ext-diff")
+    out = subprocess.run([*git, *args], stdout=subprocess.PIPE, check=True).stdout
+    # Text mode would also turn a carriage return into a line break.
+    return out.decode(errors="backslashreplace")
 
 
 def _fetched(head: Path, commit: str) -> bool:

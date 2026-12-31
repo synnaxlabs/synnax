@@ -32,7 +32,7 @@ func history(n uint32) *state.Snapshot {
 			DataType: 4,
 			Sealed:   true,
 			Length:   8,
-			Pointers: []state.Pointer{pointer(id, 0, at, at, 0, 8, 1)},
+			Pointers: state.NewPointers(pointer(id, 0, at, at, 0, 8, 1)),
 		})
 	}
 	open := uint64(n) + 1
@@ -84,6 +84,20 @@ func commitReplay(b *testing.B, n uint32) {
 	}
 }
 
+// runBench runs s until b ends.
+func runBench(b *testing.B, s *state.State) {
+	b.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	ran := make(chan error, 1)
+	go func() { ran <- s.Run(ctx) }()
+	b.Cleanup(func() {
+		cancel()
+		if err := <-ran; err != nil {
+			b.Error(err)
+		}
+	})
+}
+
 func commitWriter(b *testing.B, n uint32) {
 	b.Helper()
 	cfg := config(&appended{})
@@ -92,16 +106,7 @@ func commitWriter(b *testing.B, n uint32) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	ran := make(chan error, 1)
-	go func() { ran <- s.Run(context.Background()) }()
-	b.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			b.Error(err)
-		}
-		if err := <-ran; err != nil {
-			b.Error(err)
-		}
-	})
+	runBench(b, s)
 	w, err := s.OpenWriter(context.Background(), clockWriter(int64(n+1)*10, false, 5))
 	if err != nil {
 		b.Fatal(err)
@@ -111,7 +116,7 @@ func commitWriter(b *testing.B, n uint32) {
 	b.ReportAllocs()
 	for b.Loop() {
 		extendOpen(c, n, i)
-		if err = w.Commit(c); err != nil {
+		if _, err = w.Commit(nil, c); err != nil {
 			b.Fatal(err)
 		}
 		i++

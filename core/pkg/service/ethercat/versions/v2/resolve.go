@@ -147,7 +147,17 @@ func NewWriteMigration(slaves Slaves[string]) gorp.Migration {
 	)
 }
 
-func newMigration[I, O gorp.Entry[uuid.UUID]](
+func newMigration[
+	I, O any,
+	PI interface {
+		*I
+		gorp.Entry[uuid.UUID]
+	},
+	PO interface {
+		*O
+		gorp.Entry[uuid.UUID]
+	},
+](
 	key string,
 	slaves Slaves[string],
 	lift func(context.Context, I) (O, error),
@@ -157,23 +167,23 @@ func newMigration[I, O gorp.Entry[uuid.UUID]](
 		key,
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			var olds []I
-			if err := gorp.NewRetrieve[uuid.UUID, I]().
-				Entries(&olds).
+			if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, PI](), &olds).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			news := make([]O, 0, len(olds))
-			for _, old := range olds {
-				cfg, err := lift(ctx, old)
+			news := make([]PO, 0, len(olds))
+			for i := range olds {
+				key := PI(&olds[i]).GorpKey()
+				cfg, err := lift(ctx, olds[i])
 				if err != nil {
-					return errors.Wrapf(err, "config %s", old.GorpKey())
+					return errors.Wrapf(err, "config %s", key)
 				}
 				if err = resolve(ctx, tx, slaves, &cfg); err != nil {
-					return errors.Wrapf(err, "config %s", old.GorpKey())
+					return errors.Wrapf(err, "config %s", key)
 				}
-				news = append(news, cfg)
+				news = append(news, &cfg)
 			}
-			return gorp.WrapWriter[uuid.UUID, O](tx).Set(ctx, news...)
+			return gorp.WrapWriter[uuid.UUID, PO](tx).Set(ctx, news...)
 		},
 	)
 }

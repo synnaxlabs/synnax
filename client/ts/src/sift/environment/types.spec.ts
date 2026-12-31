@@ -55,6 +55,11 @@ describe("environmentZ", () => {
     expect(environment.transport).toEqual(transport);
   });
 
+  it("should parse an environment with no API key", () => {
+    const { apiKey: _, ...noKey } = ENVIRONMENT;
+    expect(sift.environment.environmentZ.parse(noKey).apiKey).toBeUndefined();
+  });
+
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
     ["no address", { address: undefined }],
@@ -62,7 +67,6 @@ describe("environmentZ", () => {
     ["port 0", { address: { host: "api.siftstack.com", port: 0 } }],
     ["an unknown transport", { transport: { type: "ssl" } }],
     ["a plaintext API key", { apiKey: "sk-123" }],
-    ["no API key", { apiKey: undefined }],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
     expect(

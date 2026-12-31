@@ -323,6 +323,16 @@
         "expected": []
       },
       {
+        "name": "an empty time range overlaps a range that starts with it",
+        "where": {
+          "overlaps": {
+            "start": 4000,
+            "end": 4000
+          }
+        },
+        "expected": ["c"]
+      },
+      {
         "name": "labels",
         "where": {
           "labels": ["00000000-0000-4000-8000-0000000000f2"]
@@ -905,256 +915,6 @@
       }
     ]
   },
-  "devices": {
-    "records": {
-      "a": {
-        "key": "dev-a",
-        "name": "PT 1",
-        "make": "NI",
-        "model": "cDAQ-9178",
-        "location": "Bay 1",
-        "rack": 65538,
-        "configured": false,
-        "properties": {}
-      },
-      "b": {
-        "key": "dev-b",
-        "name": "PT 2",
-        "make": "NI",
-        "model": "USB-6000",
-        "location": "Bay 2",
-        "rack": 65538,
-        "configured": false,
-        "properties": {}
-      },
-      "c": {
-        "key": "dev-c",
-        "name": "TC 1",
-        "make": "LabJack",
-        "model": "T7",
-        "location": "Bay 1",
-        "rack": 131073,
-        "configured": false,
-        "properties": {}
-      }
-    },
-    "cases": [
-      {
-        "name": "an empty where matches every device",
-        "where": {},
-        "expected": ["a", "b", "c"]
-      },
-      {
-        "name": "key eq",
-        "where": {
-          "key": {
-            "eq": "dev-a"
-          }
-        },
-        "expected": ["a"]
-      },
-      {
-        "name": "key in",
-        "where": {
-          "key": {
-            "in": ["dev-a", "dev-c"]
-          }
-        },
-        "expected": ["a", "c"]
-      },
-      {
-        "name": "an empty key in matches nothing",
-        "where": {
-          "key": {
-            "in": []
-          }
-        },
-        "expected": []
-      },
-      {
-        "name": "a missing key matches nothing",
-        "where": {
-          "key": {
-            "eq": "dev-z"
-          }
-        },
-        "expected": []
-      },
-      {
-        "name": "a missing key leaves the other keys",
-        "where": {
-          "key": {
-            "in": ["dev-a", "dev-z"]
-          }
-        },
-        "expected": ["a"]
-      },
-      {
-        "name": "name eq",
-        "where": {
-          "name": {
-            "eq": "PT 2"
-          }
-        },
-        "expected": ["b"]
-      },
-      {
-        "name": "name in",
-        "where": {
-          "name": {
-            "in": ["PT 1", "TC 1"]
-          }
-        },
-        "expected": ["a", "c"]
-      },
-      {
-        "name": "name regex",
-        "where": {
-          "name": {
-            "regex": "^PT"
-          }
-        },
-        "expected": ["a", "b"],
-        "server_computed": true
-      },
-      {
-        "name": "make eq",
-        "where": {
-          "make": {
-            "eq": "NI"
-          }
-        },
-        "expected": ["a", "b"]
-      },
-      {
-        "name": "make in",
-        "where": {
-          "make": {
-            "in": ["LabJack"]
-          }
-        },
-        "expected": ["c"]
-      },
-      {
-        "name": "model eq",
-        "where": {
-          "model": {
-            "eq": "T7"
-          }
-        },
-        "expected": ["c"]
-      },
-      {
-        "name": "location eq",
-        "where": {
-          "location": {
-            "eq": "Bay 1"
-          }
-        },
-        "expected": ["a", "c"]
-      },
-      {
-        "name": "rack eq",
-        "where": {
-          "rack": {
-            "eq": 65538
-          }
-        },
-        "expected": ["a", "b"]
-      },
-      {
-        "name": "rack in",
-        "where": {
-          "rack": {
-            "in": [131073]
-          }
-        },
-        "expected": ["c"]
-      },
-      {
-        "name": "the slots on one node are ANDed",
-        "where": {
-          "make": {
-            "eq": "NI"
-          },
-          "location": {
-            "eq": "Bay 1"
-          }
-        },
-        "expected": ["a"]
-      },
-      {
-        "name": "an empty and matches every device",
-        "where": {
-          "and": []
-        },
-        "expected": ["a", "b", "c"]
-      },
-      {
-        "name": "an empty or matches nothing",
-        "where": {
-          "or": []
-        },
-        "expected": []
-      },
-      {
-        "name": "and",
-        "where": {
-          "and": [
-            {
-              "make": {
-                "eq": "NI"
-              }
-            },
-            {
-              "not": {
-                "model": {
-                  "eq": "USB-6000"
-                }
-              }
-            }
-          ]
-        },
-        "expected": ["a"]
-      },
-      {
-        "name": "or",
-        "where": {
-          "or": [
-            {
-              "model": {
-                "eq": "T7"
-              }
-            },
-            {
-              "name": {
-                "eq": "PT 2"
-              }
-            }
-          ]
-        },
-        "expected": ["b", "c"]
-      },
-      {
-        "name": "not",
-        "where": {
-          "not": {
-            "make": {
-              "eq": "NI"
-            }
-          }
-        },
-        "expected": ["c"]
-      },
-      {
-        "name": "not of an empty node matches nothing",
-        "where": {
-          "not": {}
-        },
-        "expected": []
-      }
-    ]
-  },
   "tasks": {
     "records": {
       "a": {
@@ -1180,13 +940,20 @@
         "rack": 131073,
         "config": {},
         "internal": false
+      },
+      "d": {
+        "key": "00000000-0000-4000-8000-00000000000d",
+        "name": "Draft",
+        "type": "labjack_read",
+        "config": {},
+        "internal": false
       }
     },
     "cases": [
       {
         "name": "an empty where matches every task",
         "where": {},
-        "expected": ["a", "b", "c"]
+        "expected": ["a", "b", "c", "d"]
       },
       {
         "name": "key eq",
@@ -1319,6 +1086,16 @@
         "expected": ["c"]
       },
       {
+        "name": "on_rack true matches the tasks on a rack",
+        "where": { "on_rack": true },
+        "expected": ["a", "b", "c"]
+      },
+      {
+        "name": "on_rack false matches the drafts on no rack",
+        "where": { "on_rack": false },
+        "expected": ["d"]
+      },
+      {
         "name": "internal eq true",
         "where": {
           "internal": {
@@ -1334,7 +1111,7 @@
             "eq": false
           }
         },
-        "expected": ["a", "c"]
+        "expected": ["a", "c", "d"]
       },
       {
         "name": "the slots on one node are ANDed",
@@ -1353,7 +1130,7 @@
         "where": {
           "and": []
         },
-        "expected": ["a", "b", "c"]
+        "expected": ["a", "b", "c", "d"]
       },
       {
         "name": "an empty or matches nothing",
@@ -1409,7 +1186,7 @@
             }
           }
         },
-        "expected": ["c"]
+        "expected": ["c", "d"]
       },
       {
         "name": "not of an empty node matches nothing",
@@ -1427,55 +1204,41 @@
         "name": "pressure_1",
         "leaseholder": 1,
         "data_type": "float32",
-        "is_index": false,
-        "index": 1048578,
         "virtual": false,
-        "builtin": false,
-        "expression": ""
+        "builtin": false
       },
       "b": {
         "key": 1048578,
         "name": "time_1",
         "leaseholder": 1,
         "data_type": "timestamp",
-        "is_index": true,
-        "index": 1048578,
         "virtual": false,
-        "builtin": false,
-        "expression": ""
+        "builtin": false
       },
       "c": {
-        "key": 1048579,
+        "key": 4293918721,
         "name": "pressure_x2",
-        "leaseholder": 1,
+        "leaseholder": 4095,
         "data_type": "float32",
-        "is_index": false,
-        "index": 0,
         "virtual": true,
         "builtin": false,
-        "expression": "return pressure_1 * 2"
+        "calculated": true
       },
       "d": {
         "key": 1048580,
         "name": "valve_cmd",
         "leaseholder": 1,
         "data_type": "uint8",
-        "is_index": false,
-        "index": 0,
         "virtual": true,
-        "builtin": false,
-        "expression": ""
+        "builtin": false
       },
       "e": {
         "key": 2097153,
         "name": "sy_node_2_metrics",
-        "leaseholder": 2,
+        "leaseholder": 1,
         "data_type": "float64",
-        "is_index": false,
-        "index": 2097154,
         "virtual": false,
-        "builtin": true,
-        "expression": ""
+        "builtin": true
       }
     },
     "cases": [
@@ -1552,10 +1315,10 @@
         "name": "leaseholder eq",
         "where": {
           "leaseholder": {
-            "eq": 2
+            "eq": 4095
           }
         },
-        "expected": ["e"]
+        "expected": ["c"]
       },
       {
         "name": "leaseholder in",
@@ -1564,7 +1327,7 @@
             "in": [1]
           }
         },
-        "expected": ["a", "b", "c", "d"]
+        "expected": ["a", "b", "d", "e"]
       },
       {
         "name": "data_type in",
@@ -1587,15 +1350,6 @@
         "expected": ["d", "e"]
       },
       {
-        "name": "is_index eq",
-        "where": {
-          "is_index": {
-            "eq": true
-          }
-        },
-        "expected": ["b"]
-      },
-      {
         "name": "builtin eq",
         "where": {
           "builtin": {
@@ -1605,18 +1359,62 @@
         "expected": ["e"]
       },
       {
-        "name": "virtual leaves out calculated channels",
+        "name": "virtual keeps calculated channels",
         "where": {
           "virtual": true
         },
-        "expected": ["d"]
+        "expected": ["c", "d"]
       },
       {
-        "name": "not virtual keeps calculated channels",
+        "name": "not virtual leaves out calculated channels",
         "where": {
           "virtual": false
         },
+        "expected": ["a", "b", "e"]
+      },
+      {
+        "name": "calculated keeps only the outputs of calculations",
+        "where": {
+          "calculated": true
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "not calculated keeps every other channel",
+        "where": {
+          "calculated": false
+        },
+        "expected": ["a", "b", "d", "e"]
+      },
+      {
+        "name": "or of not virtual and calculated keeps the channels with data",
+        "where": {
+          "or": [
+            {
+              "virtual": false
+            },
+            {
+              "calculated": true
+            }
+          ]
+        },
         "expected": ["a", "b", "c", "e"]
+      },
+      {
+        "name": "virtual and not calculated keeps the plain virtual channels",
+        "where": {
+          "and": [
+            {
+              "virtual": true
+            },
+            {
+              "not": {
+                "calculated": true
+              }
+            }
+          ]
+        },
+        "expected": ["d"]
       },
       {
         "name": "and of data_type and virtual",
@@ -1632,7 +1430,7 @@
             }
           ]
         },
-        "expected": ["a", "c"]
+        "expected": ["a"]
       },
       {
         "name": "or of name and builtin",
@@ -1684,7 +1482,8 @@
         "serial": "01A1",
         "resource_name": "cDAQ1Mod1",
         "alias": "cDAQ1Mod1",
-        "model": "NI 9205"
+        "model": "NI 9205",
+        "chassis": "00000000-0000-4000-8000-0000000000c1"
       },
       "b": {
         "key": "00000000-0000-4000-8000-00000000000b",
@@ -1693,7 +1492,8 @@
         "serial": "01A2",
         "resource_name": "cDAQ1Mod2",
         "alias": "Renamed",
-        "model": "NI 9263"
+        "model": "NI 9263",
+        "chassis": "00000000-0000-4000-8000-0000000000c1"
       },
       "c": {
         "key": "00000000-0000-4000-8000-00000000000c",
@@ -1966,6 +1766,38 @@
           "rack": {
             "in": [131073]
           }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "chassis eq",
+        "where": {
+          "chassis": {
+            "eq": "00000000-0000-4000-8000-0000000000c1"
+          }
+        },
+        "expected": ["a", "b"]
+      },
+      {
+        "name": "a missing chassis matches nothing",
+        "where": {
+          "chassis": {
+            "in": ["00000000-0000-4000-8000-0000000000ff"]
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "nested matches the devices in a chassis",
+        "where": {
+          "nested": true
+        },
+        "expected": ["a", "b"]
+      },
+      {
+        "name": "not nested matches the standalone devices",
+        "where": {
+          "nested": false
         },
         "expected": ["c"]
       },
@@ -2889,8 +2721,7 @@
         "name": "T7 bench",
         "serial": 470010001,
         "connection": "LJM_ctUSB",
-        "model": "t7",
-        "ports": { "model": "t7" }
+        "model": "t7"
       },
       "b": {
         "key": "00000000-0000-4000-8000-00000000020b",
@@ -2898,8 +2729,7 @@
         "name": "T4 bench",
         "serial": 440010002,
         "connection": "LJM_ctETHERNET",
-        "model": "t4",
-        "ports": { "model": "t4" }
+        "model": "t4"
       },
       "c": {
         "key": "00000000-0000-4000-8000-00000000020c",
@@ -2907,8 +2737,7 @@
         "name": "T8 cart",
         "serial": 480010003,
         "connection": "LJM_ctUSB",
-        "model": "t8",
-        "ports": { "model": "t8" }
+        "model": "t8"
       }
     },
     "cases": [
@@ -3635,6 +3464,520 @@
           "not": {
             "name": {
               "contains": "Broker"
+            }
+          }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "not of an empty node matches nothing",
+        "where": {
+          "not": {}
+        },
+        "expected": []
+      }
+    ]
+  },
+  "logix_controllers": {
+    "records": {
+      "a": {
+        "key": "00000000-0000-4000-8000-00000000090a",
+        "rack": 65538,
+        "name": "Boiler PLC",
+        "address": { "host": "boiler.example.com" }
+      },
+      "b": {
+        "key": "00000000-0000-4000-8000-00000000090b",
+        "rack": 65538,
+        "name": "Pump PLC",
+        "address": { "host": "pump.example.com" }
+      },
+      "c": {
+        "key": "00000000-0000-4000-8000-00000000090c",
+        "rack": 131073,
+        "name": "Gateway",
+        "address": { "host": "gateway.example.com" }
+      }
+    },
+    "cases": [
+      {
+        "name": "an empty where matches every controller",
+        "where": {},
+        "expected": ["a", "b", "c"]
+      },
+      {
+        "name": "key eq",
+        "where": {
+          "key": {
+            "eq": "00000000-0000-4000-8000-00000000090a"
+          }
+        },
+        "expected": ["a"]
+      },
+      {
+        "name": "key in",
+        "where": {
+          "key": {
+            "in": [
+              "00000000-0000-4000-8000-00000000090a",
+              "00000000-0000-4000-8000-00000000090c"
+            ]
+          }
+        },
+        "expected": ["a", "c"]
+      },
+      {
+        "name": "an empty key in matches nothing",
+        "where": {
+          "key": {
+            "in": []
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "a missing key matches nothing",
+        "where": {
+          "key": {
+            "eq": "00000000-0000-4000-8000-0000000008ff"
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "a missing key leaves the other keys",
+        "where": {
+          "key": {
+            "in": [
+              "00000000-0000-4000-8000-00000000090a",
+              "00000000-0000-4000-8000-0000000008ff"
+            ]
+          }
+        },
+        "expected": ["a"]
+      },
+      {
+        "name": "name eq",
+        "where": {
+          "name": {
+            "eq": "Pump PLC"
+          }
+        },
+        "expected": ["b"]
+      },
+      {
+        "name": "name in",
+        "where": {
+          "name": {
+            "in": ["Boiler PLC", "Gateway"]
+          }
+        },
+        "expected": ["a", "c"]
+      },
+      {
+        "name": "name contains",
+        "where": {
+          "name": {
+            "contains": "PLC"
+          }
+        },
+        "expected": ["a", "b"]
+      },
+      {
+        "name": "name contains compares case",
+        "where": {
+          "name": {
+            "contains": "plc"
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "name starts_with",
+        "where": {
+          "name": {
+            "starts_with": "Gat"
+          }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "name eq compares case",
+        "where": {
+          "name": {
+            "eq": "boiler plc"
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "name eq ignores case",
+        "where": {
+          "name": {
+            "eq": "boiler plc",
+            "case_insensitive": true
+          }
+        },
+        "expected": ["a"]
+      },
+      {
+        "name": "name regex",
+        "where": {
+          "name": {
+            "regex": "PLC$"
+          }
+        },
+        "expected": ["a", "b"],
+        "server_computed": true
+      },
+      {
+        "name": "rack eq",
+        "where": {
+          "rack": {
+            "eq": 65538
+          }
+        },
+        "expected": ["a", "b"]
+      },
+      {
+        "name": "rack in",
+        "where": {
+          "rack": {
+            "in": [131073]
+          }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "the slots on one node are ANDed",
+        "where": {
+          "name": {
+            "contains": "PLC"
+          },
+          "rack": {
+            "eq": 65538
+          },
+          "key": {
+            "eq": "00000000-0000-4000-8000-00000000090b"
+          }
+        },
+        "expected": ["b"]
+      },
+      {
+        "name": "an empty and matches every controller",
+        "where": {
+          "and": []
+        },
+        "expected": ["a", "b", "c"]
+      },
+      {
+        "name": "an empty or matches nothing",
+        "where": {
+          "or": []
+        },
+        "expected": []
+      },
+      {
+        "name": "and",
+        "where": {
+          "and": [
+            {
+              "rack": {
+                "eq": 65538
+              }
+            },
+            {
+              "not": {
+                "name": {
+                  "eq": "Boiler PLC"
+                }
+              }
+            }
+          ]
+        },
+        "expected": ["b"]
+      },
+      {
+        "name": "or",
+        "where": {
+          "or": [
+            {
+              "rack": {
+                "eq": 131073
+              }
+            },
+            {
+              "name": {
+                "eq": "Boiler PLC"
+              }
+            }
+          ]
+        },
+        "expected": ["a", "c"]
+      },
+      {
+        "name": "not",
+        "where": {
+          "not": {
+            "name": {
+              "contains": "PLC"
+            }
+          }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "not of an empty node matches nothing",
+        "where": {
+          "not": {}
+        },
+        "expected": []
+      }
+    ]
+  },
+  "rtsp_cameras": {
+    "records": {
+      "a": {
+        "key": "00000000-0000-4000-8000-00000000080a",
+        "rack": 65538,
+        "name": "Boiler Camera",
+        "address": { "host": "boiler.example.com" }
+      },
+      "b": {
+        "key": "00000000-0000-4000-8000-00000000080b",
+        "rack": 65538,
+        "name": "Pump Camera",
+        "address": { "host": "pump.example.com" }
+      },
+      "c": {
+        "key": "00000000-0000-4000-8000-00000000080c",
+        "rack": 131073,
+        "name": "Gateway",
+        "address": { "host": "gateway.example.com" }
+      }
+    },
+    "cases": [
+      {
+        "name": "an empty where matches every camera",
+        "where": {},
+        "expected": ["a", "b", "c"]
+      },
+      {
+        "name": "key eq",
+        "where": {
+          "key": {
+            "eq": "00000000-0000-4000-8000-00000000080a"
+          }
+        },
+        "expected": ["a"]
+      },
+      {
+        "name": "key in",
+        "where": {
+          "key": {
+            "in": [
+              "00000000-0000-4000-8000-00000000080a",
+              "00000000-0000-4000-8000-00000000080c"
+            ]
+          }
+        },
+        "expected": ["a", "c"]
+      },
+      {
+        "name": "an empty key in matches nothing",
+        "where": {
+          "key": {
+            "in": []
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "a missing key matches nothing",
+        "where": {
+          "key": {
+            "eq": "00000000-0000-4000-8000-0000000008ff"
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "a missing key leaves the other keys",
+        "where": {
+          "key": {
+            "in": [
+              "00000000-0000-4000-8000-00000000080a",
+              "00000000-0000-4000-8000-0000000008ff"
+            ]
+          }
+        },
+        "expected": ["a"]
+      },
+      {
+        "name": "name eq",
+        "where": {
+          "name": {
+            "eq": "Pump Camera"
+          }
+        },
+        "expected": ["b"]
+      },
+      {
+        "name": "name in",
+        "where": {
+          "name": {
+            "in": ["Boiler Camera", "Gateway"]
+          }
+        },
+        "expected": ["a", "c"]
+      },
+      {
+        "name": "name contains",
+        "where": {
+          "name": {
+            "contains": "Camera"
+          }
+        },
+        "expected": ["a", "b"]
+      },
+      {
+        "name": "name contains compares case",
+        "where": {
+          "name": {
+            "contains": "camera"
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "name starts_with",
+        "where": {
+          "name": {
+            "starts_with": "Gat"
+          }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "name eq compares case",
+        "where": {
+          "name": {
+            "eq": "boiler camera"
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "name eq ignores case",
+        "where": {
+          "name": {
+            "eq": "boiler camera",
+            "case_insensitive": true
+          }
+        },
+        "expected": ["a"]
+      },
+      {
+        "name": "name regex",
+        "where": {
+          "name": {
+            "regex": "Camera$"
+          }
+        },
+        "expected": ["a", "b"],
+        "server_computed": true
+      },
+      {
+        "name": "rack eq",
+        "where": {
+          "rack": {
+            "eq": 65538
+          }
+        },
+        "expected": ["a", "b"]
+      },
+      {
+        "name": "rack in",
+        "where": {
+          "rack": {
+            "in": [131073]
+          }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "the slots on one node are ANDed",
+        "where": {
+          "name": {
+            "contains": "Camera"
+          },
+          "rack": {
+            "eq": 65538
+          },
+          "key": {
+            "eq": "00000000-0000-4000-8000-00000000080b"
+          }
+        },
+        "expected": ["b"]
+      },
+      {
+        "name": "an empty and matches every camera",
+        "where": {
+          "and": []
+        },
+        "expected": ["a", "b", "c"]
+      },
+      {
+        "name": "an empty or matches nothing",
+        "where": {
+          "or": []
+        },
+        "expected": []
+      },
+      {
+        "name": "and",
+        "where": {
+          "and": [
+            {
+              "rack": {
+                "eq": 65538
+              }
+            },
+            {
+              "not": {
+                "name": {
+                  "eq": "Boiler Camera"
+                }
+              }
+            }
+          ]
+        },
+        "expected": ["b"]
+      },
+      {
+        "name": "or",
+        "where": {
+          "or": [
+            {
+              "rack": {
+                "eq": 131073
+              }
+            },
+            {
+              "name": {
+                "eq": "Boiler Camera"
+              }
+            }
+          ]
+        },
+        "expected": ["a", "c"]
+      },
+      {
+        "name": "not",
+        "where": {
+          "not": {
+            "name": {
+              "contains": "Camera"
             }
           }
         },

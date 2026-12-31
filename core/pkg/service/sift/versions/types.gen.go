@@ -11,10 +11,10 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/sift/versions/v0"
+import "github.com/synnaxlabs/synnax/pkg/service/sift/versions/v1"
 
 // ScanConfig configures a Sift scan task.
-type ScanConfig = v0.ScanConfig
+type ScanConfig = v1.ScanConfig
 
 // StreamConfig configures a task that streams live data to Sift.
-type StreamConfig = v0.StreamConfig
+type StreamConfig = v1.StreamConfig

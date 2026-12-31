@@ -9,13 +9,12 @@
 
 import { icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { id } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { CAN } from "@/feature/can";
-import { createCANDevice } from "@/feature/can/testutil";
-import { createTestDevice } from "@/platform/device/testutil";
+import { createBus, createBusRack } from "@/feature/can/testutil";
 import { createTarget } from "@/platform/icd/testutil";
 import {
   awaitEditableForm,
@@ -24,7 +23,7 @@ import {
   selectFromDropdown,
 } from "@/platform/task/testutil";
 
-preloadForms(CAN.Task.FORMS);
+await preloadForms(CAN.Task.FORMS);
 
 const client = createTestClient();
 
@@ -43,21 +42,14 @@ const VALVE = icd.binaryPayloadZ.parse({
 
 describe("CAN write task form", () => {
   it("should keep the device and show why the Core refuses a listen-only one", async () => {
-    const dev = await createCANDevice(client);
-    const listening = await createTestDevice(
-      client,
-      {
-        name: uniqueName("can"),
-        make: CAN.Device.MAKE,
-        model: CAN.Device.MAKE,
-        rack: dev.rack,
-        properties: { ...CAN.Device.ZERO_PROPERTIES, port: "can1", listenOnly: true },
-      },
-      CAN.Device.SCHEMAS,
-    );
+    const dev = await createBus(client, (await createBusRack(client)).key);
+    const listening = await createBus(client, dev.rack, {
+      adapter: { backend: "socketcan", interface: "can1" },
+      listenOnly: true,
+    });
     const draft = await client.tasks.create(
       {
-        name: "write task",
+        name: `write task ${id.create()}`,
         type: CAN.Task.WRITE_TYPE,
         config: CAN.Task.WRITE_SCHEMAS.config.parse({
           device: dev.key,
@@ -73,13 +65,13 @@ describe("CAN write task form", () => {
       onStatuses,
     });
     await awaitEditableForm();
-    await selectFromDropdown(dev.name, listening.name);
+    await selectFromDropdown(dev.name, listening.name, "Search devices...");
     await waitFor(() =>
       expect(onStatuses.mock.calls.flat(2)).toContainEqual(
         expect.objectContaining({
           message: "Failed to save change",
           description: expect.stringContaining(
-            `device ${listening.name} is listen-only, so a write task cannot send on it`,
+            `CAN bus ${listening.name} is listen-only, so a write task cannot send on it`,
           ),
         }),
       ),

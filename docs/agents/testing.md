@@ -15,8 +15,8 @@ in `tests/` (Python).
 ## Live-Core tests
 
 Client (TS/Python/C++) tests, Pluto and Console live-Core specs, and Driver tests
-connect to a Core (login `synnax`/`seldon`). They read `SYNNAX_TEST_HOST` and
-`SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs never read them: the
+connect to a Core (login `synnax`/`synnax-test-password`). They read `SYNNAX_TEST_HOST`
+and `SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs never read them: the
 Vitest config reads them with `testCore()` from `@synnaxlabs/vite-plugin` and provides
 the address to every project as `synnaxTestCore`, as `console/vite.config.ts` does.
 
@@ -25,8 +25,8 @@ free port. Never use, stop, or replace a Core that you did not start.
 
 ```bash
 cd core && go build -o synnax . && cd ..
-lsof -nP -iTCP:9190 -sTCP:LISTEN          # no output means the port is free
-./core/synnax start -mi -l localhost:9190 # -m in-memory storage, -i insecure
+lsof -nP -iTCP:9190 -sTCP:LISTEN # no output means the port is free
+./core/synnax start -mi -l localhost:9190 --password synnax-test-password
 ```
 
 Start it in the background; in-memory state is lost on restart. Then set
@@ -41,11 +41,14 @@ SYNNAX_TEST_PORT=9190 bazel test //client/cpp/channel:all
 
 - `SYNNAX_TEST_PORT` does not move a Core. A Core reads `-l` (`--listen`) or
   `SYNNAX_LISTEN`.
+- `SYNNAX_TEST_DRIVER=true` makes the Console's sample project spec fail unless the
+  Core's embedded Driver runs its Arc programs. The integration workflow sets it.
 - A Core needs a license to answer API calls. It reads `SYNNAX_LICENSE_KEY`. Look for
   `license active` in its log.
 - A Core older than your branch fails specs in ways that look like regressions. Rebuild
   it after a merge.
-- `uv run tc` does not read `SYNNAX_TEST_PORT`. Give it the Core's port with `--port`.
+- `uv run tc` does not read `SYNNAX_TEST_PORT`. Give it the Core's port with `--port`,
+  and the root password with `--password synnax-test-password`.
 - A Pluto spec that changes a built-in record, such as a series color, goes in a
   `*.builtins.spec.ts` or `*.builtins.spec.tsx` file. The `builtins` project runs these
   files one at a time, after every other spec, because every spec file shares the
@@ -65,6 +68,26 @@ there. To pin it to one Core, as the browser build is, set the
 `pnpm dev:console` stays on 5173, and its single-instance plugin blocks a second one.
 Use `pnpm dev:console-vite` for parallel work.
 
+## Console speed
+
+Measure what an action in the Console costs on your branch and on `main`, on a Core that
+you started:
+
+```bash
+SYNNAX_TEST_PORT=9190 pnpm --filter @synnaxlabs/console bench --base main
+```
+
+It builds both versions, opens each in its own page, and takes turns between them. For
+each action it prints the median and the range of the CPU time, and the load of the
+machine. It advises and gates nothing.
+
+- The time is of the page's main thread in Chromium, and of the page's whole process in
+  WebKit. Do not compare the two engines. WebKit needs macOS.
+- `--engine webkit` takes one engine, and `--rounds 20` narrows a wide range.
+- `--base-dir` and `--head-dir` name builds you already have.
+- `--scenario modals` measures connect forms instead of the largest property forms. To
+  measure another screen, add a `Scenario` beside `console/bench/forms.ts`.
+
 ## Integration testing (`/integration/`)
 
 A custom Python **test conductor** orchestrates the full stack: Go server +
@@ -75,16 +98,16 @@ TS/Python/C++ clients. Console UI tests use Playwright.
 Integration tests need a running Synnax server with the embedded Console:
 
 ```bash
-VITE_FLAGS_ENABLED=true pnpm build:console-vite                         # 1. build Console web assets
-cp -r console/dist/* core/pkg/console/dist/                             # 2. copy into Core's embed dir
-cd core && go build -tags=console -ldflags="-w -s" -o synnax . && cd .. # 3.
-mkdir -p ~/synnax-data && cd ~/synnax-data                              # 4. start server (in-memory)
-./path/to/synnax start -mi &
-cd integration && uv run tc console # 5. run tests
+pnpm build:console-vite                                   # 1. build Console web assets
+cp -R console/dist/* core/pkg/console/dist/               # 2. copy into Core's embed dir
+cd core && go build -ldflags="-w -s" -o synnax . && cd .. # 3.
+mkdir -p ~/synnax-data && cd ~/synnax-data                # 4. start server (in-memory)
+./path/to/synnax start -mi --password synnax-test-password &
+cd integration && uv run tc console --password synnax-test-password # 5. run tests
 ```
 
-The `-tags=console` build tag activates `core/pkg/console/enabled.go`
-(`//go:embed all:dist`).
+The Core always embeds `core/pkg/console/dist`. It serves the Console when that
+directory holds an `index.html`, and a fallback page otherwise.
 
 ### Test conductor CLI (`uv run tc`)
 
@@ -119,6 +142,12 @@ failed cases again.
 Console test helpers in `/integration/console/`: `layout.py` (navigation, toolbars,
 keyboard), `context_menu.py`, `range/` / `tasks.py` / `statuses.py` (resource helpers),
 `case.py` (base `ConsoleCase` with Playwright setup).
+
+- Several Consoles: `ConsoleCase.open_console()` opens one more Console, with its own
+  login, on the project of the test. `tests/console/collaboration/` holds the cases.
+- A slow link: the `round_trip_ms` parameter of any Console case adds latency between
+  each Console and the Core, from when that Console is ready. `proxied = True` puts a
+  proxy on each link, in `self.proxies`, so a case can `delay`, `stall`, or `sever` one.
 
 ### Environment dependencies
 

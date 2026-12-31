@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.sift.environment")
+	v := validate.New()
 	v.NotNil("environment", c.Environment)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -74,6 +74,9 @@ type (
 	CreateRequest struct {
 		// Environments are the environments to store. A nil key mints a new one.
 		Environments []environment.Environment `json:"environments" msgpack:"environments"`
+		// RenameIfTaken gives an environment whose name is taken the first free number,
+		// such as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
 	}
 	// CreateResponse carries the created environments with their keys.
 	CreateResponse struct {
@@ -82,25 +85,62 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Environments, func(e environment.Environment, _ int) resource.ID {
+		return environment.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the Sift environments of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, environment.Key] {
+	return bind.Replay[CreateResponse, environment.Key]{
+		Index: s.cfg.Environment.Idempotency(),
+		Keys: func(res CreateResponse) []environment.Key {
+			return lo.Map(
+				res.Environments,
+				func(e environment.Environment, _ int) environment.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[environment.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Environment.NewRetrieve().
+				Where(environment.MatchKeys(rec.Keys...)).
+				Entries(&res.Environments).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Environments {
+				res.Environments[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given environments.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Environment.NewWriter(tx)
+	w := s.cfg.Environment.NewWriter(tx).WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Environments {
 		req.Environments[i].Status = nil
 		if err := w.Create(ctx, &req.Environments[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Environments: req.Environments}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to one environment. DispatchKey
-// is a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one environment.
 type DispatchRequest = actions.DispatchRequest[environment.Key, environment.Action]
 
 // Dispatch applies the action sequence to the environment atomically. Subscribers to

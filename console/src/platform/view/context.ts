@@ -9,9 +9,11 @@
 
 import type { view } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
+import type { record } from "@synnaxlabs/x";
 
 export interface FormContextValue {
   answered: boolean;
+  deselect: (key: record.Key) => void;
 }
 
 export const [FormContext, useFormContext] = context.create<FormContextValue>({
@@ -46,6 +48,9 @@ export interface SearchContextValue {
   /** The term the lists of every view are searched by. */
   term: string;
   setTerm: (term: string) => void;
+  /** Whether the open view reads the records it lists. */
+  loading: boolean;
+  setLoading: (loading: boolean) => void;
 }
 
 export const [SearchContext, useSearchContext] = context.create<SearchContextValue>({

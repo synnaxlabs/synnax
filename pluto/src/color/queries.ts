@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, type group } from "@synnaxlabs/client";
+import { color, group, type query } from "@synnaxlabs/client";
 import { array, color as xcolor, deep, fractional, verbs } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import { color as aetherColor } from "@/color/aether";
 import { Flux } from "@/flux";
@@ -44,13 +44,18 @@ export const { use: useRetrieveMultiple, useResult: useResultMultiple } =
     getCached: ({ client, query: { keys } }) => client.colors.watch(keys).getCached(),
   });
 
-const { useEnsure } = Flux.createRetrieve<RetrieveQuery, color.Named>({
+const retrieveSingle = Flux.createRetrieve<RetrieveQuery, color.Named>({
   name: RESOURCE_NAME,
   retrieve: async ({ client, query: { key } }) => await client.colors.retrieve(key),
   onChange: ({ client, query: { key } }, handler) =>
     client.colors.watch(key).onChange(handler),
   getCached: ({ client, query: { key } }) => client.colors.watch(key).getCached(),
 });
+
+const { useEnsure } = retrieveSingle;
+
+/** Returns the tombstone of a deleted color, or null while it is present. */
+export const { useTombstone } = retrieveSingle;
 
 export type ListQuery = aetherColor.ListQuery;
 
@@ -151,16 +156,15 @@ export const { useUpdate: useCreate } = Flux.createUpdate<color.New, color.Named
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
   update: async ({ client, data }) => {
-    if (data.position != null) return await client.colors.create(data);
+    const opts: query.NameOptions = { renameIfTaken: true };
+    if (data.position != null) return await client.colors.create(data, opts);
     const where = data.group == null ? { grouped: false } : { groups: [data.group] };
     const last = (await client.colors.retrieve({ where }))
       .filter((c) => c.position != null)
       .sort(color.compare)
       .at(-1);
-    return await client.colors.create({
-      ...data,
-      position: fractional.keyBetween(last?.position ?? null, null),
-    });
+    const position = fractional.keyBetween(last?.position ?? null, null);
+    return await client.colors.create({ ...data, position }, opts);
   },
 });
 
@@ -227,18 +231,28 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
   },
 });
 
-export interface CreatePaletteParams {
-  key: group.Key;
-  name: string;
-}
+export const createPaletteFormSchema = z.object({
+  key: group.keyZ.optional(),
+  name: z.string().trim().min(1, "Name is required"),
+});
 
-/** Creates a palette with no colors. */
-export const { useUpdate: useCreatePalette } = Flux.createUpdate<CreatePaletteParams>({
+export const createPaletteFormPath =
+  deep.path<z.infer<typeof createPaletteFormSchema>>();
+
+/** A form that creates a palette with no colors when the caller saves it. */
+export const useCreatePaletteForm = Flux.createForm<
+  null,
+  typeof createPaletteFormSchema
+>({
   name: "palette",
-  verbs: verbs.CREATE,
-  update: async ({ client, data }) => {
-    await client.groups.create({ ...data, scope: color.TYPE_RESOURCE_ID.type });
-    return data;
+  initialValues: { name: "" },
+  schema: createPaletteFormSchema,
+  update: async ({ client, value, set }) => {
+    const { key } = await client.groups.create({
+      name: value().name.trim(),
+      scope: color.TYPE_RESOURCE_ID.type,
+    });
+    set(createPaletteFormPath.key, key);
   },
 });
 

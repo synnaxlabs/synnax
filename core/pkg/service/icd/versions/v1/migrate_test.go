@@ -22,6 +22,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -98,7 +99,7 @@ func migrate(
 ) *enumeration.Service {
 	GinkgoHelper()
 	enums := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
-	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.ICD]{
 		DB: db,
 		Migrations: []gorp.Migration{v1.NewMigration(v1.MigrationConfig{
 			Intern: func(tx gorp.Tx) v1.Intern {
@@ -114,20 +115,20 @@ var _ = Describe("NewMigration", func() {
 	It("Should lift each stored ICD", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 		field := v0Binary(payload.KindUnsigned)
 		old := v0.ICD{
 			Key:      uuid.New(),
 			Name:     "engine",
 			Messages: []v0.Message{binaryMessage(field)},
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		migrate(ctx, db, alamos.Instrumentation{})
 		var got v1.ICD
-		Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-			Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+			Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(v1.ICD{
 			Key:  old.Key,
 			Name: "engine",
@@ -147,7 +148,7 @@ var _ = Describe("NewMigration", func() {
 	It("Should lift the value of a stored field identifier", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 		field := v0Binary(payload.KindInteger)
 		m := binaryMessage(field)
 		m.Payload.Variant = v0.BinaryPayload{
@@ -159,13 +160,13 @@ var _ = Describe("NewMigration", func() {
 			Fields: []v0.BinaryField{field},
 		}
 		old := v0.ICD{Key: uuid.New(), Name: "engine", Messages: []v0.Message{m}}
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		migrate(ctx, db, alamos.Instrumentation{})
 		var got v1.ICD
-		Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-			Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+			Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Messages[0].Payload).To(Equal(v1.Payload{
 			Variant: v1.BinaryPayload{
 				Length: new(uint16(4)),
@@ -185,7 +186,7 @@ var _ = Describe("NewMigration", func() {
 		func(ctx SpecContext, kind payload.Kind, bitLength uint8) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 			field := v0Binary(kind)
 			field.BitLength = bitLength
 			old := v0.ICD{
@@ -193,7 +194,7 @@ var _ = Describe("NewMigration", func() {
 				Name:     "engine",
 				Messages: []v0.Message{binaryMessage(field)},
 			}
-			Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
 				To(Succeed())
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -201,9 +202,9 @@ var _ = Describe("NewMigration", func() {
 			}))
 			migrate(ctx, db, alamos.New("test", alamos.WithLogger(logger)))
 			var got v1.ICD
-			Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-				Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+				Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got.Messages[0].Payload).To(Equal(v1.Payload{
 				Variant: v1.BinaryPayload{
 					Length: new(uint16(4)),
@@ -339,17 +340,28 @@ var _ = Describe("MigrateIdentifier", func() {
 		Entry("the highest int32", int32(math.MaxInt32)),
 	)
 
-	It("Should keep each part of a CAN identifier", func(ctx SpecContext) {
-		can := v0.CANIdentifier{
-			ID:              0x18FEF100,
-			Extended:        true,
-			Fd:              true,
-			BitrateSwitched: true,
-			Mask:            new(uint32(0x1FFFFF00)),
-		}
-		Expect(MustSucceed(v1.MigrateIdentifier(ctx, v0.Identifier{Variant: can}))).
-			To(Equal(v1.Identifier{Variant: v1.CANIdentifier(can)}))
-	})
+	It(
+		"Should keep each part of a CAN identifier and give it the frame transport",
+		func(ctx SpecContext) {
+			old := v0.Identifier{Variant: v0.CANIdentifier{
+				ID:              0x18FEF100,
+				Extended:        true,
+				Fd:              true,
+				BitrateSwitched: true,
+				Mask:            new(uint32(0x1FFFFF00)),
+			}}
+			Expect(MustSucceed(v1.MigrateIdentifier(ctx, old))).To(Equal(v1.Identifier{
+				Variant: v1.CANIdentifier{
+					ID:              0x18FEF100,
+					Extended:        true,
+					Fd:              true,
+					BitrateSwitched: true,
+					Mask:            new(uint32(0x1FFFFF00)),
+					Transport:       v1.Transport{Variant: v1.FrameTransport{}},
+				},
+			}))
+		},
+	)
 })
 
 var _ = Describe("MigrateTextField", func() {
@@ -431,30 +443,117 @@ var _ = Describe("MigrateJSONField", func() {
 	)
 })
 
-var _ = Describe("MigrateReadMessage", func() {
-	It(
-		"Should keep each part and drop an empty binding data type",
-		func(ctx SpecContext) {
-			index := uuid.New()
-			old := v0.ReadMessage{
-				Message: uuid.New(),
-				Index:   &index,
-				Bindings: []v0.ReadBinding{
-					{Field: index, Channel: 3},
-					{
-						Field:    uuid.New(),
-						Channel:  4,
-						DataType: telem.Int32T,
-					},
-				},
-			}
-			m := MustSucceed(v1.MigrateReadMessage(ctx, old))
-			Expect(m.Message).To(Equal(old.Message))
-			Expect(m.Index).To(Equal(old.Index))
-			Expect(m.Bindings).To(Equal([]v1.ReadBinding{
-				{Field: index, Channel: 3},
-				{Field: old.Bindings[1].Field, Channel: 4, DataType: new(telem.Int32T)},
+var _ = Describe("LiftReadMessage", func() {
+	It("Should bind no channel to the field of a removed channel", func(
+		ctx SpecContext,
+	) {
+		old := v0.ReadMessage{
+			Message: uuid.New(),
+			Bindings: []v0.ReadBinding{
+				{Field: uuid.New(), Channel: 3},
+				{Field: uuid.New(), Channel: 4},
+				{Field: uuid.New(), Channel: 5},
+			},
+		}
+		m := MustSucceed(v1.LiftReadMessage(ctx, old, nil, map[channel.Key]v0.Channel{
+			3: {DataType: telem.TimestampT, Index: true, IndexKey: 3, Removed: true},
+			4: {DataType: telem.Float32T, IndexKey: 3},
+		}))
+		Expect(m.Message).To(Equal(old.Message))
+		Expect(m.Bindings).To(Equal([]v1.ReadBinding{
+			{Field: old.Bindings[0].Field},
+			{Field: old.Bindings[1].Field, Channel: 4},
+			{Field: old.Bindings[2].Field, Channel: 5},
+		}))
+		Expect(old.Bindings[0].Channel).To(Equal(channel.Key(3)))
+	})
+
+	It("Should make the field of a removed channel the time field", func(
+		ctx SpecContext,
+	) {
+		index, value := uuid.New(), uuid.New()
+		m := MustSucceed(v1.LiftReadMessage(ctx, v0.ReadMessage{
+			Message: uuid.New(),
+			Index:   &index,
+			Bindings: []v0.ReadBinding{
+				{Field: index, Channel: 3}, {Field: value, Channel: 4},
+			},
+		}, nil, map[channel.Key]v0.Channel{3: {Removed: true}}))
+		Expect(m.Time).To(HaveValue(Equal(index)))
+		Expect(m.Bindings).To(Equal([]v1.ReadBinding{{Field: value, Channel: 4}}))
+	})
+
+	DescribeTable(
+		"Should keep the bindings of the disabled fields, with no binding for",
+		func(ctx SpecContext, gone v0.Channel) {
+			value, spare, index := uuid.New(), uuid.New(), uuid.New()
+			m := MustSucceed(v1.LiftReadMessage(ctx, v0.ReadMessage{
+				Message:  uuid.New(),
+				Bindings: []v0.ReadBinding{{Field: value, Channel: 4}},
+			}, []v0.ReadBinding{
+				{Field: spare, Channel: 5}, {Field: index, Channel: 3},
+			}, map[channel.Key]v0.Channel{3: gone}))
+			Expect(m.Bindings).To(Equal([]v1.ReadBinding{{Field: value, Channel: 4}}))
+			Expect(m.DisabledBindings).To(Equal([]v1.ReadBinding{
+				{Field: spare, Channel: 5},
 			}))
 		},
+		Entry("a removed channel", v0.Channel{Removed: true}),
+		Entry("an index channel", v0.Channel{Index: true, IndexKey: 3}),
 	)
+})
+
+var _ = Describe("MigrateReadMessage", func() {
+	It("Should keep each part and drop an empty binding data type", func(
+		ctx SpecContext,
+	) {
+		old := v0.ReadMessage{
+			Message: uuid.New(),
+			Bindings: []v0.ReadBinding{
+				{Field: uuid.New(), Channel: 3},
+				{Field: uuid.New(), Channel: 4, DataType: telem.Int32T},
+			},
+		}
+		m := MustSucceed(v1.MigrateReadMessage(ctx, old))
+		Expect(m.Message).To(Equal(old.Message))
+		Expect(m.Time).To(BeNil())
+		Expect(m.Bindings).To(Equal([]v1.ReadBinding{
+			{Field: old.Bindings[0].Field, Channel: 3},
+			{Field: old.Bindings[1].Field, Channel: 4, DataType: new(telem.Int32T)},
+		}))
+	})
+
+	DescribeTable("Should make the index field the time field with no binding, beside "+
+		"another binding", func(ctx SpecContext, index, value channel.Key) {
+		old := v0.ReadMessage{
+			Message: uuid.New(),
+			Index:   new(uuid.New()),
+		}
+		old.Bindings = []v0.ReadBinding{
+			{Field: uuid.New(), Channel: value},
+			{Field: *old.Index, Channel: index},
+		}
+		m := MustSucceed(v1.MigrateReadMessage(ctx, old))
+		Expect(m.Time).To(Equal(old.Index))
+		Expect(m.Bindings).To(Equal([]v1.ReadBinding{
+			{Field: old.Bindings[0].Field, Channel: value},
+		}))
+	},
+		Entry("on an index channel", channel.Key(3), channel.Key(4)),
+		Entry("with no channel", channel.Key(0), channel.Key(4)),
+		Entry("with no channel for either", channel.Key(0), channel.Key(0)),
+	)
+
+	It("Should keep the binding of an index field that is the only one", func(
+		ctx SpecContext,
+	) {
+		index := uuid.New()
+		m := MustSucceed(v1.MigrateReadMessage(ctx, v0.ReadMessage{
+			Message:  uuid.New(),
+			Index:    &index,
+			Bindings: []v0.ReadBinding{{Field: index}},
+		}))
+		Expect(m.Time).To(HaveValue(Equal(index)))
+		Expect(m.Bindings).To(Equal([]v1.ReadBinding{{Field: index}}))
+	})
 })

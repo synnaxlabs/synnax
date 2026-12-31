@@ -242,7 +242,7 @@ static const std::unordered_map<std::string, std::string> ERROR_DESCRIPTIONS = {
      "The LJM stream buffer was filled with stream data and stream was "
      "stopped. See "
      "https://labjack.com/support/software/api/ljm/"
-     "streaming-lots-of-9999-values"},
+     "streaming-lots-of-9999-values."},
     {"LJME_COULD_NOT_START_STREAM",
      "LJM could not start stream. Input may have incorrect or a different "
      "error may have occurred."},
@@ -403,16 +403,16 @@ static const std::unordered_map<std::string, std::string> ERROR_DESCRIPTIONS = {
     {"HW_CNTRA_NOT_AVAILABLE",
      "Counter A is being used by another system. Typically this is due to a "
      "high speed counter being enabled while trying to enable a DIO_EF clock "
-     "that requires the same resource or vise-versa"},
+     "that requires the same resource or vise-versa."},
     {"HW_CNTRB_NOT_AVAILABLE",
      "Counter B is being used by another system. Typically this is due to a "
      "high speed counter being enabled while trying to enable a DIO_EF clock "
-     "that requires the same resource or vise-versa"},
+     "that requires the same resource or vise-versa."},
     {"HW_CNTRC_NOT_AVAILABLE", "Counter C is being used by another system."},
     {"HW_CNTRD_NOT_AVAILABLE",
      "Counter D is being used by another system. Typically this is due to a "
      "high speed counter that shares a resource with the stream clock being "
-     "enabled while trying to enable stream mode or vise-versa"},
+     "enabled while trying to enable stream mode or vise-versa."},
     {"HW_DAC1_NOT_AVAILABLE",
      "DAC1 is an active stream out target and therefore unavailable."},
     {"HW_LEDS_NOT_AVAILABLE",
@@ -435,7 +435,7 @@ static const std::unordered_map<std::string, std::string> ERROR_DESCRIPTIONS = {
     {"EF_DIVISOR_VALUE_INVALID",
      "The specified divisor value is not supported. Supported values are: "
      "1,2,4,8,16,32,64,256. This code was formerly named "
-     "EF_PRESCALE_VALUE_INVALID"},
+     "EF_PRESCALE_VALUE_INVALID."},
     {"EF_PIN_RESERVED", "The pin is already in use by another system."},
     {"EF_INVALID_DIO_NUMBER",
      "The specified DIO_EF address is not supported on this device."},
@@ -571,7 +571,7 @@ static const std::unordered_map<std::string, std::string> ERROR_DESCRIPTIONS = {
      "the maximum TX buffer size. Only data up to the maximum buffer size was "
      "placed in the TX buffer."},
     {"I2C_SPEED_TOO_LOW",
-     "The throttle setting is too low, watchdog may fire. Minimum value = 46000"},
+     "The throttle setting is too low, watchdog may fire. Minimum value = 46000."},
     {"SBUS_COMM_TIME_OUT", "Slave device did not respond."},
     {"SBUS_NO_ACK", "Slave device did not acknowledge the data transfer."},
     {"SBUS_INVALID_DIO_NUM", "Attempted to set an invalid pin."},
@@ -695,6 +695,10 @@ inline const x::errors::Error STREAM_IS_ACTIVE = CRITICAL_ERROR.sub("STREAM_IS_A
 inline const x::errors::Error STREAM_NOT_RUNNING = CRITICAL_ERROR.sub(
     "STREAM_NOT_RUNNING"
 );
+/// @brief the firmware of the device is older than the register.
+inline const x::errors::Error OLD_FIRMWARE = CRITICAL_ERROR.sub("LJME_OLD_FIRMWARE");
+/// @brief the constants file of the installed LJM has no register with the name.
+inline const x::errors::Error INVALID_NAME = CRITICAL_ERROR.sub("LJME_INVALID_NAME");
 inline const x::errors::Error LJME_AUTO_IPS_FILE_NOT_FOUND = CRITICAL_ERROR.sub(
     "LJME_AUTO_IPS_FILE_NOT_FOUND"
 );

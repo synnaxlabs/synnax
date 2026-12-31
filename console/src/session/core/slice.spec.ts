@@ -17,7 +17,8 @@ const BASE: Omit<Core.Core, "key"> = {
   port: 9090,
   username: "",
   password: "",
-  secure: false,
+  insecure: true,
+  cnsa2: false,
 };
 
 const ALPHA: Core.Core = { ...BASE, key: "alpha", name: "Alpha" };
@@ -93,7 +94,7 @@ describe("set", () => {
   it.each([
     ["host", { host: "elsewhere.com" }],
     ["port", { port: 9099 }],
-    ["scheme", { secure: true }],
+    ["scheme", { insecure: false }],
   ])("should keep the cached cluster when the %s changes", (_, change) => {
     const state = reduce(
       withCores({ ...ALPHA, clusterKey: "cluster-1" }),
@@ -113,6 +114,49 @@ describe("set", () => {
   });
 });
 
+describe("set CNSA 2.0", () => {
+  it("should store a Core without CNSA 2.0 when the caller leaves it out", () => {
+    const { key: _, cnsa2: __, ...address } = ALPHA;
+    const state = reduce(Core.ZERO_SLICE_STATE, Core.set({ ...address, key: "a" }));
+    expect(state.cores.a.cnsa2).toBe(false);
+  });
+
+  it("should store CNSA 2.0 when the caller sets it", () => {
+    const state = reduce(Core.ZERO_SLICE_STATE, Core.set({ ...ALPHA, cnsa2: true }));
+    expect(state.cores[ALPHA.key].cnsa2).toBe(true);
+  });
+});
+
+describe("acceptCertificate", () => {
+  const CA = "a1".repeat(32);
+
+  it("should keep the CA of the Core and reach it over TLS", () => {
+    const state = reduce(
+      withCores({ ...ALPHA, insecure: true }, BRAVO),
+      Core.acceptCertificate({ key: ALPHA.key, ca: CA }),
+    );
+    expect(state.cores[ALPHA.key]).toMatchObject({ ca: CA, insecure: false });
+    expect(state.cores[BRAVO.key].ca).toBeUndefined();
+  });
+
+  it("should drop the CA of a missing Core", () => {
+    const state = reduce(
+      withCores(ALPHA),
+      Core.acceptCertificate({ key: BRAVO.key, ca: CA }),
+    );
+    expect(Object.keys(state.cores)).toEqual([ALPHA.key]);
+  });
+
+  it("should read a Core that an older Console saved without a CA", () => {
+    const { ca: _, ...saved } = { ...ALPHA, ca: undefined };
+    const state = Core.sliceStateZ.parse({
+      ...Core.ZERO_SLICE_STATE,
+      cores: { [ALPHA.key]: saved },
+    });
+    expect(state.cores[ALPHA.key].ca).toBeUndefined();
+  });
+});
+
 describe("setUser", () => {
   it("should label a Core with the user of its session", () => {
     const state = reduce(
@@ -120,6 +164,14 @@ describe("setUser", () => {
       Core.setUser({ key: ALPHA.key, user: "Pat" }),
     );
     expect(state.cores[ALPHA.key].user).toBe("Pat");
+  });
+
+  it("should clear the label when the user is undefined", () => {
+    const state = reduce(
+      withCores({ ...ALPHA, user: "Pat" }),
+      Core.setUser({ key: ALPHA.key }),
+    );
+    expect(state.cores[ALPHA.key].user).toBeUndefined();
   });
 
   it("should keep the label when an edit replaces the Core", () => {
@@ -169,6 +221,7 @@ describe("defaults", () => {
   it("should start with only the local Core", () => {
     expect(Object.keys(Core.ZERO_SLICE_STATE.cores)).toEqual(["LOCAL"]);
     expect(Core.ZERO_SLICE_STATE.order).toEqual(["LOCAL"]);
+    expect(Core.ZERO_SLICE_STATE.cores.LOCAL.password).toBe("");
   });
 });
 
@@ -178,7 +231,7 @@ describe("sliceStateZ", () => {
     key: "DEMO",
     name: "Demo",
     host: "demo.synnaxlabs.com",
-    secure: true,
+    insecure: false,
   };
 
   it("should drop the retired demo Core from saved state", () => {
@@ -313,28 +366,67 @@ describe("coreZ", () => {
       port: "9090",
       username: "synnax",
       password: "seldon",
-      secure: false,
+      insecure: true,
     });
     expect(parsed.port).toBe(9090);
   });
 
-  it("should read a stored record with no secure as insecure", () => {
-    const parsed = Core.coreZ.parse({
+  it.each<[string, object, boolean]>([
+    ["no TLS field", {}, true],
+    ["secure false", { secure: false }, true],
+    ["secure true", { secure: true }, false],
+    ["insecure over secure", { insecure: false, secure: false }, false],
+  ])("should read a stored record with %s", (_, tls, insecure) => {
+    const parsed = Core.storedCoreZ.parse({
       key: "k",
       name: "Alpha",
       host: "localhost",
       port: 9090,
       username: "synnax",
       password: "seldon",
+      ...tls,
     });
-    expect(parsed.secure).toBe(false);
+    expect(parsed.insecure).toBe(insecure);
+    expect(parsed).not.toHaveProperty("secure");
+  });
+
+  it("should read a password that a release before 0.61 saved as empty", () => {
+    const parsed = Core.storedCoreZ.parse({ ...ALPHA, password: "seldon" });
+    expect(parsed.password).toBe("");
+  });
+
+  // 0.62 stored secure, 0.63 stored insecure, and neither stored cnsa2.
+  it.each<[string, object]>([
+    ["0.62", { secure: true }],
+    ["0.63", { insecure: false, secure: true }],
+  ])("should read a record from %s as a Core without CNSA 2.0", (_, tls) => {
+    const parsed = Core.storedCoreZ.parse({
+      key: "k",
+      name: "Alpha",
+      host: "localhost",
+      port: 9090,
+      username: "synnax",
+      password: "",
+      ...tls,
+    });
+    expect(parsed.cnsa2).toBe(false);
+  });
+
+  it("should keep CNSA 2.0 through a store and a read", () => {
+    const state = { [Core.SLICE_NAME]: withCores({ ...ALPHA, cnsa2: true }) };
+    const stored = Core.PERSIST_EXCLUDE.reduce((s, exclude) => exclude(s), state);
+    const read = Core.sliceStateZ.parse(stored[Core.SLICE_NAME]);
+    expect(read.cores.alpha.cnsa2).toBe(true);
   });
 
   // The client's params carry behavioral fields; only the address may reach the disk.
   it("should store no field beyond the address and its cluster", () => {
     expect(Object.keys(Core.coreZ.shape).sort()).toEqual([
+      "ca",
       "clusterKey",
+      "cnsa2",
       "host",
+      "insecure",
       "key",
       "lastLogin",
       "lastTokenSave",
@@ -342,7 +434,7 @@ describe("coreZ", () => {
       "oidc",
       "password",
       "port",
-      "secure",
+      "token",
       "user",
       "username",
     ]);
@@ -350,6 +442,24 @@ describe("coreZ", () => {
 });
 
 describe("PERSIST_EXCLUDE", () => {
+  it("should write secure as the inverse of insecure in each stored Core", () => {
+    const state = {
+      [Core.SLICE_NAME]: withCores(
+        { ...ALPHA, insecure: true },
+        { ...BRAVO, insecure: false },
+      ),
+    };
+    const stored = Core.PERSIST_EXCLUDE.reduce((s, exclude) => exclude(s), state);
+    const cores = Object.values(stored[Core.SLICE_NAME].cores);
+    expect(cores.map((c) => [c.insecure, "secure" in c && c.secure])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+    const read = Core.sliceStateZ.parse(stored[Core.SLICE_NAME]);
+    expect(read.cores.alpha.insecure).toBe(true);
+    expect(read.cores.bravo.insecure).toBe(false);
+  });
+
   it("should keep every password out of the stored state", () => {
     const state = {
       [Core.SLICE_NAME]: withCores(
@@ -376,6 +486,12 @@ describe("PERSIST_EXCLUDE", () => {
     const [purge] = Core.PERSIST_EXCLUDE;
     expect(purge(state)[Core.SLICE_NAME].cores.alpha).not.toHaveProperty("oidc");
     expect(state[Core.SLICE_NAME].cores.alpha.oidc).toEqual(oidc);
+  });
+
+  it("should keep every redeemed token out of the stored state", () => {
+    const state = { [Core.SLICE_NAME]: withCores({ ...ALPHA, token: "sys_invited" }) };
+    const [purge] = Core.PERSIST_EXCLUDE;
+    expect(purge(state)[Core.SLICE_NAME].cores.alpha).not.toHaveProperty("token");
   });
 });
 

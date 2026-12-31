@@ -9,6 +9,7 @@
 
 import "@/text/Editable.css";
 
+import { strings } from "@synnaxlabs/x";
 import {
   type KeyboardEvent,
   type ReactElement,
@@ -17,20 +18,21 @@ import {
   useState,
 } from "react";
 
-import { CSS as PCSS } from "@/css";
+import { CSS } from "@/css";
 import { useCombinedRefs } from "@/hooks";
 import type { Input } from "@/input";
 import { paintHighlight } from "@/text/highlight";
 import { Text, type TextProps } from "@/text/Text";
-import { triggerReflow } from "@/util";
+import { isComposing, triggerReflow } from "@/util";
 
 /** Props for {@link Editable}. */
 export type EditableProps = Omit<TextProps<"p">, "children" | "onChange"> &
   Omit<Input.Control<string>, "onChange"> & {
     /** Receives the committed text. Return false to reject it, reverting the field to
      * the last pending commit, or to value when none is pending; the field otherwise
-     * holds the committed text until value catches up. */
-    onChange: (value: string) => void | boolean;
+     * holds the committed text until value catches up. Return a promise to decide
+     * later: a false resolve or a rejection drops the commit as {@link revert} does. */
+    onChange: (value: string) => void | boolean | Promise<boolean>;
     /** Whether a double click starts editing. Defaults to true. */
     allowDoubleClick?: boolean;
     /** Whether an empty value commits. It reverts otherwise. Defaults to false. */
@@ -42,17 +44,28 @@ export type EditableProps = Omit<TextProps<"p">, "children" | "onChange"> &
   };
 
 const NOMINAL_EXIT_KEYS = ["Escape", "Enter"];
-const BASE_CLASS = PCSS.BM("text", "editable");
-const TEXT_CLASS = PCSS.B("text");
+const BASE_CLASS = CSS.BM("text", "editable");
+const TEXT_CLASS = CSS.B("text");
 const MAX_EDIT_RETRIES = 10;
 const RENAMED_EVENT_NAME = "renamed";
 const ESCAPED_EVENT_NAME = "escaped";
 const START_EDITING_EVENT_NAME = "start-editing";
+const REVERT_EVENT_NAME = "revert";
 
 // Read-only copies of a value carry the same id as its editable copies, so a lookup by
 // id collects every copy.
 const findCopies = (id: string, within: Element | Document): Element[] =>
   Array.from(within.getElementsByClassName(TEXT_CLASS)).filter((el) => el.id === id);
+
+// startEditing starts the edit of a field. React ranks an update by the event under
+// dispatch, and a custom event ranks low: the field would take the focus after the next
+// key. So the field hands its start over, and it runs as part of the key press.
+const startEditing = (el: Element): void => {
+  let start: (() => void) | undefined;
+  const detail = (handler: () => void): void => void (start = handler);
+  el.dispatchEvent(new CustomEvent(START_EDITING_EVENT_NAME, { detail }));
+  start?.();
+};
 
 const isEditable = (el: Element): boolean => el.classList.contains(BASE_CLASS);
 
@@ -93,7 +106,7 @@ export const asyncEdit = (
         reject(new Error(`The nearest element with id ${id} is read-only`));
         return;
       }
-      el.dispatchEvent(new CustomEvent(START_EDITING_EVENT_NAME));
+      startEditing(el);
       el.setAttribute("contenteditable", "true");
       const handleRenamed = (e: Event): void => {
         el.removeEventListener(ESCAPED_EVENT_NAME, handleEscaped);
@@ -109,12 +122,22 @@ export const asyncEdit = (
     tryEdit();
   });
 
+/**
+ * Takes back a commit of text that the caller of {@link asyncEdit} does not write, so
+ * the field that committed it shows its value again. A copy of the id that holds no
+ * such commit keeps what it shows.
+ */
+export const revert = (id: string, text: string): void => {
+  for (const el of findCopies(id, document))
+    el.dispatchEvent(new CustomEvent(REVERT_EVENT_NAME, { detail: text }));
+};
+
 /** Like {@link asyncEdit}, but discards the result. */
 export const edit = (id: string, within: Element | null = null): void => {
   asyncEdit(id, within).catch(console.error);
 };
 
-const getInnerText = (el: HTMLElement): string => el.innerText.trim();
+const getInnerText = (el: HTMLElement): string => strings.trimSpace(el.innerText);
 
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/;
 
@@ -161,12 +184,17 @@ export const Editable = ({
   ...rest
 }: EditableProps): ReactElement => {
   const [editable, setEditable] = useState(false);
+  // Counts the reverts, so a revert paints the field again.
+  const [, setReverts] = useState(0);
   const ref = useRef<HTMLElement>(null);
   // Holds the texts this field committed that value has not reached yet, in commit
   // order, and the last value seen. Exiting an edit repaints from value, which lags
   // until the caller's writes land, so the last committed text stands in until value
   // reaches it. A value outside the pending texts is a remote rename.
   const committedRef = useRef<{ pending: string[]; seen: string } | null>(null);
+  // The field's text when the edit started, or null outside an edit. The browser
+  // collapses spaces in innerText, so an untouched edit can differ from the shown text.
+  const startTextRef = useRef<string | null>(null);
   // Enter and Escape give the focus back here, such as to a list that answers the arrow
   // keys.
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -203,9 +231,25 @@ export const Editable = ({
     return value;
   };
 
+  // Drops the pending commit of text, which its caller does not write, so the field
+  // shows the commit before it, or value.
+  const dropCommit = (text: string): void => {
+    const committed = committedRef.current;
+    if (committed == null) return;
+    const at = committed.pending.lastIndexOf(text);
+    if (at === -1) return;
+    committed.pending.splice(at, 1);
+    setReverts((n) => n + 1);
+  };
+
   const handleUpdate = (el: HTMLElement, forceEscape = false): void => {
+    const startText = startTextRef.current;
+    // Enter and Escape end the edit, then blur the field.
+    if (startText == null) return;
+    startTextRef.current = null;
     const innerText = getInnerText(el);
-    if (getShownText() === innerText && (innerText.length > 0 || allowEmpty)) {
+    const unchanged = innerText === getShownText() || el.textContent === startText;
+    if (unchanged && (innerText.length > 0 || allowEmpty)) {
       // An unchanged commit is a cancel: without the event, an awaiting asyncEdit
       // caller would hang forever.
       el.dispatchEvent(new Event(ESCAPED_EVENT_NAME));
@@ -218,12 +262,23 @@ export const Editable = ({
       const committed = committedRef.current ?? { pending: [], seen: value };
       committedRef.current = committed;
       committed.pending.push(innerText);
-      if (onChange?.(innerText) === false) {
+      const written = onChange?.(innerText);
+      if (written === false) {
         committed.pending.pop();
         el.innerText = getShownText();
         el.dispatchEvent(new Event(ESCAPED_EVENT_NAME));
         return;
       }
+      if (written instanceof Promise)
+        void written.then(
+          (ok) => {
+            if (!ok) dropCommit(innerText);
+          },
+          (err: unknown) => {
+            dropCommit(innerText);
+            console.error(err);
+          },
+        );
       el.dispatchEvent(new Event(RENAMED_EVENT_NAME));
     }
   };
@@ -232,6 +287,8 @@ export const Editable = ({
     if (ref.current == null) return;
     triggerReflow(ref.current);
     if (!editable || !NOMINAL_EXIT_KEYS.includes(e.key)) return;
+    // The key picks or drops a word, and the edit goes on.
+    if (isComposing(e.nativeEvent)) return;
     e.stopPropagation();
     e.preventDefault();
     const el = ref.current;
@@ -249,6 +306,7 @@ export const Editable = ({
     const { current: el } = ref;
     // An edit runs over plain text, so the tint marks go.
     el.replaceChildren(el.textContent);
+    startTextRef.current = el.textContent;
     const active = document.activeElement;
     returnFocusRef.current = active instanceof HTMLElement ? active : null;
     el.focus();
@@ -261,6 +319,8 @@ export const Editable = ({
     // Not scrollTo: WebKit ignores it until the field lays out again after a reflow.
     return () => {
       el.scrollLeft = 0;
+      // The selection of the edit goes with the text it covers.
+      el.replaceChildren(el.textContent);
     };
   }, [editable]);
 
@@ -273,9 +333,18 @@ export const Editable = ({
   // A ref callback, so each element Text renders listens before asyncEdit can find it.
   const listenForEdits = (el: HTMLElement | null) => {
     if (el == null) return;
-    const handleStartEditing = (): void => setEditable(true);
+    const handleStartEditing = (e: Event): void => {
+      if (e instanceof CustomEvent) e.detail(() => setEditable(true));
+    };
+    const handleRevert = (e: Event): void => {
+      if (e instanceof CustomEvent) dropCommit(String(e.detail));
+    };
     el.addEventListener(START_EDITING_EVENT_NAME, handleStartEditing);
-    return () => el.removeEventListener(START_EDITING_EVENT_NAME, handleStartEditing);
+    el.addEventListener(REVERT_EVENT_NAME, handleRevert);
+    return () => {
+      el.removeEventListener(START_EDITING_EVENT_NAME, handleStartEditing);
+      el.removeEventListener(REVERT_EVENT_NAME, handleRevert);
+    };
   };
 
   const combinedRef = useCombinedRefs(propsRef, ref, listenForEdits);
@@ -283,10 +352,10 @@ export const Editable = ({
   return (
     <Text
       ref={combinedRef}
-      className={PCSS.cls(
+      className={CSS.cls(
         className,
-        PCSS.BM("text", "editable"),
-        outline && PCSS.M("outline"),
+        CSS.BM("text", "editable"),
+        outline && CSS.M("outline"),
       )}
       onBlur={() => {
         setEditable(false);

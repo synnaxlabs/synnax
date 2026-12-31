@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import type { primitive } from "@/primitive";
-import { Size } from "@/telem/size";
+import { type CrudeSize, Size } from "@/telem/size";
 import {
   type CrudeValueExtension,
   isCrudeValueExtension,
@@ -33,8 +33,9 @@ export class Density extends ValueExtension<number> implements primitive.Stringe
    * @param size - The Size to calculate the value count from.
    * @returns The number of values in the given Size.
    */
-  length(size: Size): number {
-    return size.valueOf() / this.valueOf();
+  length(size: CrudeSize): number {
+    const bytes = size instanceof Size ? size : new Size(size);
+    return bytes.valueOf() / this.valueOf();
   }
 
   /** @returns A Size representing the given number of values. */

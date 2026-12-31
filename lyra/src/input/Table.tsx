@@ -30,6 +30,7 @@ import { Button } from "@/button";
 import type { Component } from "@/component";
 import { CSS } from "@/css";
 import { Haul } from "@/haul";
+import { useSyncedRef } from "@/hooks";
 import { Icon } from "@/icon";
 import { Checkbox } from "@/input/Checkbox";
 import { Numeric } from "@/input/Numeric";
@@ -112,7 +113,7 @@ export type TableColumnProps<V = unknown> =
  * Declares one column of a {@link Table}. It renders nothing itself: the table reads
  * its props to build the header and every row's cell.
  *
- * @example <Input.TableColumn name="Pre-scaled" />
+ * @example <Input.TableColumn name="Raw" />
  * @example <Input.TableColumn name="Label" type="string" />
  * @example <Input.TableColumn name="Enabled" type="boolean" />
  */
@@ -191,6 +192,8 @@ const parseCell = (text: string, column: TableColumnProps): TableCell | null => 
       return null;
     case "number":
     case undefined: {
+      // Number reads blank text as 0.
+      if (text.trim() === "") return null;
       const value = Number(text);
       return isFinite(value) ? value : null;
     }
@@ -204,12 +207,16 @@ interface PastedCell {
 }
 
 /**
- * A spreadsheet selection often carries a heading row: one with number or boolean
- * cells, none of which parse.
+ * A spreadsheet selection often carries a heading row: one with words in its number or
+ * boolean cells, and none that parse. Blank cells alone do not make a heading, since a
+ * data row can miss its values.
  */
 const isHeading = (row: PastedCell[], columns: TableColumnProps[]): boolean => {
   const typed = row.filter((_, j) => refusesWords(columns[j]));
-  return typed.length > 0 && typed.every(({ value }) => value === null);
+  return (
+    typed.some(({ text }) => text.trim() !== "") &&
+    typed.every(({ value }) => value === null)
+  );
 };
 
 /**
@@ -416,6 +423,14 @@ interface Rejection {
   kept: TableCell | undefined;
 }
 
+// Returns a stable function that calls the latest render's version of func.
+const useLatest = <Args extends unknown[]>(
+  func: (...args: Args) => void,
+): ((...args: Args) => void) => {
+  const ref = useSyncedRef(func);
+  return (...args) => ref.current(...args);
+};
+
 /**
  * An editable grid. The value is row-major: one entry per row, holding one value per
  * column. Enter and the down arrow move down a cell, and Shift+Enter and the up arrow
@@ -426,7 +441,7 @@ interface Rejection {
  *
  * @example
  * <Input.Table value={rows} onChange={setRows}>
- *   <Input.TableColumn name="Pre-scaled" />
+ *   <Input.TableColumn name="Raw" />
  *   <Input.TableColumn name="Scaled" />
  * </Input.Table>
  */
@@ -465,6 +480,8 @@ export const Table = ({
   // The key of the row whose handle a keyboard move left.
   const movedRow = useRef<string | null>(null);
   const [rejections, setRejections] = useState<Rejection[]>([]);
+  // Counts the removes, which shift the rows that have no key.
+  const [removes, setRemoves] = useState(0);
   const keys = value.map((_, i) => rowKey?.(i) ?? String(i));
   const keyAt = (y: number): string | number =>
     rowKey != null && y < value.length ? keys[y] : y;
@@ -508,6 +525,18 @@ export const Table = ({
     );
   };
 
+  // A cell can commit after the rows change, such as when an expression evaluates. The
+  // commit goes to the row that held the cell when it rendered, and drops when that row
+  // is gone, or when a remove shifted the rows and the row has no key to follow.
+  const commitCell = useLatest(
+    (x: number, row: string | number, removesAtRender: number, next: TableCell) => {
+      let y = -1;
+      if (typeof row === "string") y = keys.indexOf(row);
+      else if (removesAtRender === removes) y = row;
+      if (y !== -1 && y < value.length) handleCellChange({ x, y }, next);
+    },
+  );
+
   const handlePaste = (e: ClipboardEvent) => {
     if (preview || !inTable(e)) return;
     const block = parseBlock(
@@ -545,7 +574,10 @@ export const Table = ({
     const column = columns[at.x].name ?? "this column";
     return {
       variant: "error",
-      message: `"${rejection.text}" is not a valid value for ${column}`,
+      message:
+        rejection.text.trim() === ""
+          ? `A blank cell is not a valid value for ${column}`
+          : `"${rejection.text}" is not a valid value for ${column}`,
     };
   };
 
@@ -585,6 +617,7 @@ export const Table = ({
 
   const handleRemove = (index: number) => {
     pendingFocus.current = { y: index, select: false };
+    setRemoves((r) => r + 1);
     // Marks below the row move up with their rows, unless a key holds them.
     setRejections(
       marks.flatMap((mark) => {
@@ -673,6 +706,9 @@ export const Table = ({
     if (to != null) cellAt(to)?.focus();
   };
 
+  const lastClass = (column: number): string | undefined =>
+    column === columns.length - 1 ? CSS.BE("input", "table-last") : undefined;
+
   return (
     <div className={CSS.BE("input", "table-scroll")}>
       <table
@@ -704,7 +740,7 @@ export const Table = ({
             <tr>
               {hasGutter && <th className={CSS.BE("input", "table-gutter")} />}
               {columns.map(({ name }, i) => (
-                <th key={i} scope="col">
+                <th key={i} scope="col" className={lastClass(i)}>
                   <Text.Text level="small" weight={450} color={9}>
                     {name}
                   </Text.Text>
@@ -754,6 +790,7 @@ export const Table = ({
                   return (
                     <td
                       key={j}
+                      className={lastClass(j)}
                       onFocus={(e) => handleCellFocus(e, { x: j, y: i })}
                       onBlur={handleCellBlur}
                     >
@@ -762,7 +799,7 @@ export const Table = ({
                           column,
                           {
                             value: row[j] ?? emptyCell(column),
-                            onChange: (next) => handleCellChange({ x: j, y: i }, next),
+                            onChange: (next) => commitCell(j, keyAt(i), removes, next),
                             preview,
                             variant: "shadow",
                             "aria-label":

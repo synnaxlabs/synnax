@@ -24,8 +24,3 @@ export const renderProp =
   ): RenderProp<P, R> =>
   ({ key, ...rest }) =>
     (<Component key={key} {...(rest as P)} />) as R;
-
-/** @returns true if children is a {@link RenderProp} rather than a rendered node. */
-export const isRenderProp = <P extends Record<string, any>>(
-  children: React.ReactNode | RenderProp<P>,
-): children is RenderProp<P> => typeof children === "function";

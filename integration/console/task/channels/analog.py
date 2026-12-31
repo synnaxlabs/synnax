@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Literal, TypedDict
+from typing import TypedDict
 
 import synnax as sy
 from console.layout import LayoutClient
@@ -16,16 +16,13 @@ from console.task.channels.utils import (
     FormMixin,
 )
 
-ScaleType = Literal["none", "linear", "map", "table"]
-
 
 class OutputOptions(TypedDict, total=False):
-    """Options that every analog channel type accepts."""
+    """Options that every analog output channel type accepts."""
 
     port: int | None
     min_val: float | None
     max_val: float | None
-    custom_scale: ScaleType | None
 
 
 class Options(OutputOptions, total=False):
@@ -47,7 +44,6 @@ class Analog(FormMixin):
         terminal_config: sy.ni.TerminalConfig | None = None,
         min_val: float | None = None,
         max_val: float | None = None,
-        custom_scale: ScaleType | None = None,
     ) -> None:
         """
         Initialize analog channel with common configuration.
@@ -59,7 +55,6 @@ class Analog(FormMixin):
         :param terminal_config: Terminal configuration
         :param min_val: Minimum value
         :param max_val: Maximum value
-        :param custom_scale: Custom scale type
         """
         self._open_form(layout, name, device, port, exact=True)
         chan_type = self.chan_type
@@ -83,18 +78,6 @@ class Analog(FormMixin):
         self._configure_bound("Minimum value", min_val, read=has_bounds)
         self._configure_bound("Maximum value", max_val, read=has_bounds)
 
-        no_custom_scale_types = ("RTD", "Temperature built-in sensor", "Thermocouple")
-        if custom_scale is not None:
-            layout.click_btn("Custom scaling")
-            scale_label = console_label(custom_scale)
-            layout.select_from_dropdown(
-                scale_label,
-                exact=True,
-            )
-            values["Custom scaling"] = scale_label
-        elif chan_type not in no_custom_scale_types:
-            values["Custom scaling"] = layout.get_dropdown_value("Custom scaling")
-
     def has_terminal_config(self) -> bool:
         try:
             count: int = (
@@ -106,32 +89,6 @@ class Analog(FormMixin):
             return count > 0
         except Exception:
             return False
-
-    def _configure_dropdown(
-        self,
-        label: str,
-        value: str | None,
-        *,
-        track: bool = True,
-    ) -> None:
-        """Configure a dropdown field.
-
-        :param label: The UI label for the dropdown
-        :param value: The value to select, or None to read current value
-        :param track: Whether to track the value in form_values
-        """
-        if value is not None:
-            value = console_label(value)
-            # A single-option dropdown (e.g. sound pressure units) already shows its
-            # only value, and opening it renders no selectable list, so selecting the
-            # value it already holds would hang. Skip when it already matches.
-            if self.layout.get_dropdown_value(label) != value:
-                self.layout.click_btn(label)
-                self.layout.select_from_dropdown(value, exact=True)
-            if track:
-                self.form_values[label] = value
-        elif track:
-            self.form_values[label] = self.layout.get_dropdown_value(label)
 
     def _configure_symbol_dropdown(self, trigger_text: str, value: str | None) -> None:
         """Select a value in a dropdown whose options carry special characters.

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type crdt, patch, type record } from "@synnaxlabs/x";
+import { type crdt, patch, record } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
@@ -20,7 +20,7 @@ import {
   reconnectEdge,
   removeEdge,
   removeNode,
-  setDirectory,
+  setFolder,
   setNode,
   setNodeInputs,
   setNodePosition,
@@ -44,7 +44,7 @@ const sameEndpoints = (a: ir.Edge, source: ir.Handle, target: ir.Handle): boolea
 
 const wrongMode = (state: Draft<Arc>, edit: string): Error =>
   new Error(
-    `${state.name} is a ${state.source.mode} Arc and cannot take a ${edit} edit`,
+    `"${state.name}" is a ${state.source.mode} Arc and cannot take a ${edit} edit`,
   );
 
 // graphSourceOf returns the source of a graph-mode Arc, throwing for a text-mode one.
@@ -85,7 +85,7 @@ const handlers: Handlers = {
 
   setNode: (state, payload) => {
     const graph = graphOf(state);
-    const idx = graph.nodes.findIndex((n) => n.key === payload.node.key);
+    const idx = record.indexOfKey(graph.nodes, payload.node.key);
     if (idx === -1) {
       graph.nodes.push(payload.node);
       return {
@@ -99,8 +99,9 @@ const handlers: Handlers = {
   },
   setNodePosition: (state, payload) => {
     const graph = graphOf(state);
-    const node = graph.nodes.find((n) => n.key === payload.key);
-    if (node == null) return actions.NO_OP_RESULT;
+    const idx = record.indexOfKey(graph.nodes, payload.key);
+    if (idx === -1) return actions.NO_OP_RESULT;
+    const node = graph.nodes[idx];
     const oldPosition = { x: node.position.x, y: node.position.y };
     node.position = payload.position;
     return {
@@ -134,18 +135,18 @@ const handlers: Handlers = {
   },
   removeNode: (state, payload) => {
     const graph = graphOf(state);
-    const idx = graph.nodes.findIndex((n) => n.key === payload.key);
+    const idx = record.indexOfKey(graph.nodes, payload.key);
     if (idx === -1) return actions.NO_OP_RESULT;
     const oldNode = actions.snapshotDraft(graph.nodes[idx]);
     const oldInputs = actions.snapshotDraft(graph.inputs[payload.key]);
+    const touches = (e: ir.Edge): boolean =>
+      e.source.node === payload.key || e.target.node === payload.key;
     const removedEdges = graph.edges
-      .filter((e) => e.source.node === payload.key || e.target.node === payload.key)
+      .filter(touches)
       .map((e) => actions.snapshotDraft(e));
     graph.nodes.splice(idx, 1);
     delete graph.inputs[payload.key];
-    graph.edges = graph.edges.filter(
-      (e) => e.source.node !== payload.key && e.target.node !== payload.key,
-    );
+    graph.edges = graph.edges.filter((e) => !touches(e));
     const inverse: Action[] = [setNode({ node: oldNode })];
     if (oldInputs != null)
       inverse.push(setNodeInputs({ key: payload.key, inputs: oldInputs }));
@@ -162,7 +163,7 @@ const handlers: Handlers = {
   },
   removeEdge: (state, payload) => {
     const graph = graphOf(state);
-    const idx = graph.edges.findIndex((e) => e.key === payload.key);
+    const idx = record.indexOfKey(graph.edges, payload.key);
     if (idx === -1) return actions.NO_OP_RESULT;
     const oldEdge = actions.snapshotDraft(graph.edges[idx]);
     graph.edges.splice(idx, 1);
@@ -170,8 +171,9 @@ const handlers: Handlers = {
   },
   reconnectEdge: (state, payload) => {
     const graph = graphOf(state);
-    const edge = graph.edges.find((e) => e.key === payload.key);
-    if (edge == null) return actions.NO_OP_RESULT;
+    const idx = record.indexOfKey(graph.edges, payload.key);
+    if (idx === -1) return actions.NO_OP_RESULT;
+    const edge = graph.edges[idx];
     const oldSource = actions.snapshotDraft(edge.source);
     const oldTarget = actions.snapshotDraft(edge.target);
     edge.source = payload.source;
@@ -206,11 +208,11 @@ const handlers: Handlers = {
     text.doc.deletes = text.doc.deletes.filter((d) => !forget.has(idToString(d.id)));
     return { inverse: [], targets: [] };
   },
-  setDirectory: (state, payload) => {
-    const oldDirectory = state.directory;
-    state.directory = payload.directory;
+  setFolder: (state, payload) => {
+    const oldFolder = state.folder;
+    state.folder = payload.folder;
     return {
-      inverse: oldDirectory == null ? [] : [setDirectory({ directory: oldDirectory })],
+      inverse: oldFolder == null ? [] : [setFolder({ folder: oldFolder })],
       targets: [state.key],
     };
   },
@@ -237,8 +239,6 @@ export const encode = (state: Arc, action: Action): Action => {
   }
 };
 
-// createOf hands the dispatch controller the document carried by a create
-// action so frames for never-cached documents ingest instead of drop.
 export const createOf = (action: Action) =>
   action.type === "create" ? action.create.arc : undefined;
 
@@ -251,14 +251,20 @@ export const isUndoable = (action: Action): boolean =>
   action.type !== "delete_char" &&
   action.type !== "forget_chars";
 
+/** Drops each move of a node that a later one replaces. */
+export const compact = (list: Action[]): Action[] =>
+  actions.compact(
+    list,
+    (a) => (a.type === "set_node_position" ? a.setNodePosition.key : undefined),
+    () => true,
+  );
+
 // kindOf classifies an action batch for the undo coalesce window. A
 // node drag dispatches a stream of set_node_position actions for a single
 // gesture; classifying them all as "move" collapses them into one undoable.
 export const kindOf = (actions: Action[]): string => {
   if (actions.length === 0) return "default";
-  const hasMove = actions.some((a) => a.type === "set_node_position");
-  const onlyMove = actions.every((a) => a.type === "set_node_position");
-  if (hasMove && onlyMove) return "move";
+  if (actions.every((a) => a.type === "set_node_position")) return "move";
   if (actions.length === 1) return actions[0].type;
   return "transaction";
 };

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/x/payload"
 )
@@ -46,9 +47,9 @@ func jsonMessage(
 // createICD creates an ICD that holds messages.
 func createICD(ctx context.Context, messages ...icd.Message) icd.ICD {
 	GinkgoHelper()
-	ic := icd.ICD{Name: "Plant", Messages: messages}
+	ic := icd.ICD{Name: uuid.New().String(), Messages: messages}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return icdSvc.NewWriter(tx).Create(ctx, &ic)
+		return icdtestutil.Create(ctx, tx, icdSvc, &ic)
 	})).To(Succeed())
 	return ic
 }
@@ -108,15 +109,16 @@ func stampedMessage(name string, match *icd.JSONMatch) icd.Message {
 	)
 }
 
-// read returns the read of m that writes field i to channels[i], indexed by the field
-// named ts when m has one.
+// read returns the read of m that writes the fields of m to channels in order, but for
+// the field named ts, which gives the time of the message and has no channel.
 func read(m icd.Message, channels ...channel.Channel) icd.ReadMessage {
 	GinkgoHelper()
 	rm := icd.ReadMessage{Message: m.Key}
-	for i, ch := range channels {
-		rm.Bindings = append(rm.Bindings, bind(m, i, ch))
-		if base := jsonFields(m)[i].Base(); base.Name == "ts" {
-			rm.Index = &base.Key
+	for i, f := range jsonFields(m) {
+		if f.Base().Name == "ts" {
+			rm.Time = new(f.Base().Key)
+		} else if n := len(rm.Bindings); n < len(channels) {
+			rm.Bindings = append(rm.Bindings, bind(m, i, channels[n]))
 		}
 	}
 	return rm

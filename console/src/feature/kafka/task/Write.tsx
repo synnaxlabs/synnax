@@ -9,17 +9,17 @@
 
 import "@/feature/kafka/task/Task.css";
 
-import { channel, DisconnectedError, type icd, kafka } from "@synnaxlabs/client";
+import { DisconnectedError, type icd, kafka } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { Synnax } from "@synnaxlabs/pluto";
 import { deep, id, type json, payload, unique } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
-import { Device } from "@/feature/kafka/device";
+import { Cluster } from "@/feature/kafka/cluster";
 import { createDiscoverModal } from "@/feature/kafka/task/Discover";
 import { RecordLabel, TopicLabel } from "@/feature/kafka/task/Labels";
 import {
@@ -30,79 +30,19 @@ import {
   type WriteTarget,
 } from "@/feature/kafka/task/types";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const commandPrefix = (
-  deviceName: string,
-  { topic, recordKey }: Pick<WriteTarget, "topic" | "recordKey">,
-): string => {
-  const prefix = `${channel.escapeInvalidName(deviceName)}_${channel.escapeInvalidName(topic)}`;
-  return recordKey === ""
-    ? prefix
-    : `${prefix}_${channel.escapeInvalidName(recordKey)}`;
-};
-
-/** Keys and names the command channels of a target, as deploying does. */
-const namingOf = (deviceName: string, target: WriteTarget): ICD.Write.ChannelNaming => {
-  const prefix = commandPrefix(deviceName, target);
-  return {
-    address: `${target.topic}#${target.recordKey}`,
-    name: (field) => ICD.Write.commandName(prefix, field),
-  };
-};
-
-/** @returns the targets of a task, keyed and named as deploying does. */
-const commandTargets = (
-  deviceName: string,
-  targets: WriteTarget[],
-): ICD.Write.CommandTarget[] =>
-  targets.map((t) => ({ ...t, naming: namingOf(deviceName, t) }));
-
-/** Reads the targets of the other write tasks on a device. */
-const othersParams = (deviceName: string) => ({
-  config: WRITE_SCHEMAS.config,
-  targetsOf: ({ targets }: { targets: WriteTarget[] }) =>
-    commandTargets(deviceName, targets),
-});
-
-/**
- * Each channel binding of an enabled target gets a command channel, which the device
- * keeps for the next deploy.
- */
-const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
-  client,
-  config,
-  _,
-  task,
-) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
-  const before = deep.copy(dev.properties);
-  try {
-    await ICD.Write.configureChannels(
-      client,
-      dev.properties.write,
-      commandTargets(dev.name, config.targets),
-      await ICD.Write.retrieveOthers(
-        client,
-        { type: WRITE_TYPE, task, device: dev.key },
-        othersParams(dev.name),
-      ),
-    );
-  } finally {
-    await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
-  }
-  return [config, dev.rack];
-};
-
-const Properties = () => <Device.Select />;
+const Properties = () => (
+  <>
+    <Cluster.Select />
+    <Task.FolderField />
+  </>
+);
 
 /** Stands in for the record key of a target whose records have no key. */
 const NO_KEY = "No key";
@@ -160,26 +100,19 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
   const message = ICD.useMessage(target.icd, target.message.message);
   const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    pick(icdKey, picked, (sent) =>
+    pick(target, icdKey, picked, (sent) =>
       set(path, { ...target, icd: icdKey, message: sent }),
     );
-  const handleAddressChange = () => set(path.message, ICD.Write.unbind(target.message));
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
         <PForm.Section title="Produce">
-          <PForm.TextField
-            path={path.topic}
-            label="Topic"
-            padHelpText={false}
-            onChange={handleAddressChange}
-          />
+          <PForm.TextField path={path.topic} label="Topic" padHelpText={false} />
           <PForm.TextField
             path={path.recordKey}
             label="Record key"
             padHelpText={false}
             inputProps={RECORD_KEY_INPUT_PROPS}
-            onChange={handleAddressChange}
           />
         </PForm.Section>
         <PForm.Section
@@ -194,7 +127,7 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
             preview={isPreview}
           />
           <ICD.MessageError message={message} written />
-          <ICD.Write.ChannelError path={path.message.bindings} message={message} />
+          <ICD.Write.ChannelError path={path.message} message={message} />
         </PForm.Section>
       </PForm.Sections>
     </Flex.Box>
@@ -228,7 +161,7 @@ const duplicate = (target: WriteTarget): WriteTarget => ({
 });
 
 interface TargetsProps {
-  device: Device.Device;
+  device: kafka.cluster.Cluster;
   selected: string[];
   onSelect: Dispatch<SetStateAction<string[]>>;
   expanded: string[];
@@ -237,7 +170,7 @@ interface TargetsProps {
 
 /** The targets of the task as a tree of topics, beside the selected item's details. */
 const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProps) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
   const targets = PForm.useFieldListUtils(root.config.targets);
@@ -245,28 +178,15 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   const addDisabledReason = ICD.useAddDisabledReason(all);
   const addTargets = useAddTargetsModal();
   const treeRef = useRef<HTMLDivElement>(null);
-  const commandChannelsOf = ICD.Write.useCommandChannels();
-  const others = ICD.Write.useOthers(device.key, othersParams(device.name));
-  const specs = commandChannelsOf(
-    commandTargets(device.name, all),
-    device.properties.write,
-    others,
-  );
-  const plans = Task.useCommandChannelPlans(device.properties.write, specs);
-  const messageOf = (target: WriteTarget): ICD.Write.TargetMessage => {
-    const naming = namingOf(device.name, target);
-    return {
-      icd: target.icd,
-      message: target.message.message,
-      path: root.config.targets[target.key].message,
-      naming,
-    };
-  };
+  const messageOf = (target: WriteTarget): ICD.Write.TargetMessage => ({
+    icd: target.icd,
+    message: target.message.message,
+    path: root.config.targets[target.key].message,
+  });
   const { tree, handleSelect, contextMenu, renderItem, pane, currentGroup } =
     ICD.Write.useTree<WriteTarget>({
       path: root.config.targets,
       messageOf,
-      plans,
       groups: TOPICS,
       TargetItem,
       targetPane: (target, onAddField) => ({
@@ -401,7 +321,7 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   );
 };
 
-const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>) => {
+const Content = ({ device }: Device.TaskFormContentProps<kafka.cluster.Cluster>) => {
   const targets = PForm.useFieldValue(root.config.targets);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>
@@ -420,12 +340,7 @@ const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>)
   );
 };
 
-const Form = PlatformDevice.wrapTaskForm({
-  use: Device.use,
-  useConfigure: Device.useConnectModal,
-  useNoneSelected: Device.useNoneSelected,
-  Content,
-});
+const Form = Cluster.wrapTaskForm(Content);
 
 const useRedeployTooltip = () => {
   const targets = PForm.useFieldValue(root.config.targets);
@@ -438,6 +353,5 @@ export const Write = Task.wrapForm({
   schemas: WRITE_SCHEMAS,
   deployConfigZ: deployWriteConfigZ,
   type: WRITE_TYPE,
-  onConfigure,
   useRedeployTooltip,
 });

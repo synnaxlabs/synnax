@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { deep } from "@/deep";
+import { zod } from "@/zod";
 
 interface TestRecord {
   a: number;
@@ -63,119 +64,82 @@ describe("deepMerge", () => {
   });
 
   describe("overrideValidItems", () => {
-    it("should override valid items", () => {
-      const base = {
-        a: 1,
-        b: 2,
-      };
-      const override = {
-        a: 3,
-      };
-      const schema = z.object({
-        a: z.number(),
-        b: z.number(),
-      });
-      expect(deep.overrideValidItems(base, override, schema)).toEqual({
-        a: 3,
-        b: 2,
-      });
+    it.each([
+      {
+        name: "should override valid items",
+        override: { a: 3 },
+        expected: { a: 3, b: 2 },
+      },
+      {
+        name: "should ignore invalid items",
+        override: { a: "3" },
+        expected: { a: 1, b: 2 },
+      },
+    ])("$name", ({ override, expected }) => {
+      const schema = z.object({ a: z.number(), b: z.number() });
+      expect(deep.overrideValidItems({ a: 1, b: 2 }, override, schema)).toEqual(
+        expected,
+      );
     });
-    it("should ignore invalid items", () => {
-      const base = {
-        a: 1,
-        b: 2,
-      };
-      const override = {
-        a: "3",
-      };
-      const schema = z.object({
-        a: z.number(),
-        b: z.number(),
-      });
-      expect(deep.overrideValidItems(base, override, schema)).toEqual({
-        a: 1,
-        b: 2,
-      });
+    it.each([
+      {
+        name: "should merge deeply nested objects",
+        override: { a: 3, b: { c: 4 } },
+        expected: { a: 3, b: { c: 4 } },
+      },
+      {
+        name: "should ignore invalid nested objects",
+        override: { a: 3, b: { c: "4" } },
+        expected: { a: 3, b: { c: 2 } },
+      },
+      {
+        name: "should ignore nested objects that don't exist in the schema",
+        override: { a: 3, f: { d: 4 } },
+        expected: { a: 3, b: { c: 2 } },
+      },
+    ])("$name", ({ override, expected }) => {
+      const base = { a: 1, b: { c: 2 } };
+      const schema = z.object({ a: z.number(), b: z.object({ c: z.number() }) });
+      expect(deep.overrideValidItems(base, override, schema)).toEqual(expected);
     });
-    it("should merge deeply nested objects", () => {
-      const base = {
-        a: 1,
-        b: {
-          c: 2,
-        },
-      };
-      const override = {
-        a: 3,
-        b: {
-          c: 4,
-        },
-      };
-      const schema = z.object({
-        a: z.number(),
-        b: z.object({
-          c: z.number(),
-        }),
-      });
-      expect(deep.overrideValidItems(base, override, schema)).toEqual({
-        a: 3,
-        b: {
-          c: 4,
-        },
-      });
-    });
-    it("should ignore invalid nested objects", () => {
-      const base = {
-        a: 1,
-        b: {
-          c: 2,
-        },
-      };
-      const override = {
-        a: 3,
-        b: {
-          c: "4",
-        },
-      };
-      const schema = z.object({
-        a: z.number(),
-        b: z.object({
-          c: z.number(),
-        }),
-      });
-      expect(deep.overrideValidItems(base, override, schema)).toEqual({
-        a: 3,
-        b: {
-          c: 2,
-        },
-      });
-    });
-    it("should ignore nested objects that don't exist in the schema", () => {
-      const base = {
-        a: 1,
-        b: {
-          c: 2,
-        },
-      };
-      const override = {
-        a: 3,
-        f: {
-          d: 4,
-        },
-      };
-      const schema = z.object({
-        a: z.number(),
-        b: z.object({
-          c: z.number(),
-        }),
-      });
-      expect(deep.overrideValidItems(base, override, schema)).toEqual({
-        a: 3,
-        b: {
-          c: 2,
-        },
-      });
+    it("should replace a class instance whole", () => {
+      const date = new Date(5);
+      const schema = z.object({ date: z.date() });
+      const out = deep.overrideValidItems({ date: new Date(1) }, { date }, schema);
+      expect(out.date).toEqual(date);
     });
   });
+  it.each([
+    ["optional", (s: z.ZodType) => s.optional()],
+    ["nullable", (s: z.ZodType) => s.nullable()],
+    ["default", (s: z.ZodType) => s.default({ b: 0, c: 0 })],
+    ["prefault", (s: z.ZodType) => s.prefault({ b: 0, c: 0 })],
+    ["readonly", (s: z.ZodType) => s.readonly()],
+    ["nullToUndefined", (s: z.ZodType) => zod.nullToUndefined(s)],
+  ])("should merge the fields of a nested %s object", (_, wrap) => {
+    const schema = z.object({ a: wrap(z.object({ b: z.number(), c: z.number() })) });
+    expect(
+      deep.overrideValidItems({ a: { b: 1, c: 2 } }, { a: { b: 5, c: "bad" } }, schema),
+    ).toEqual({ a: { b: 5, c: 2 } });
+  });
+
+  it("should merge the fields of a wrapped top-level object", () => {
+    const schema = z.object({ b: z.number(), c: z.number() }).readonly();
+    expect(deep.overrideValidItems({ b: 1, c: 2 }, { b: 5, c: "bad" }, schema)).toEqual(
+      { b: 5, c: 2 },
+    );
+  });
+
+  it("should not merge through a transform that can change the shape", () => {
+    const schema = z.object({
+      a: z.object({ b: z.number(), c: z.number() }).transform(({ b }) => ({ d: b })),
+    });
+    const base = { a: { d: 1 } };
+    expect(deep.overrideValidItems(base, { a: { b: 5, c: "bad" } }, schema)).toEqual(
+      base,
+    );
+  });
+
   it("should work correctly with refinements", () => {
     const base = {
       a: 1,
@@ -191,11 +155,11 @@ describe("deepMerge", () => {
       })
       .refine((v) => v.a > 0, {
         path: ["a"],
-        message: "a must be greater than 0",
+        error: "a must be greater than 0",
       })
       .refine((v) => v.b > 0, {
         path: ["b"],
-        message: "b must be greater than 0",
+        error: "b must be greater than 0",
       });
     expect(deep.overrideValidItems(base, override, schema)).toEqual({
       a: 3,
@@ -333,6 +297,12 @@ describe("deepMerge", () => {
       expect(out.g).not.toBe(source.g);
     });
 
+    it("should replace a class instance whole", () => {
+      const date = new Date(5);
+      const out = deep.override({ date: new Date(1) }, { date });
+      expect(out.date).toBe(date);
+    });
+
     it("should drop a nested object over a value that is not an object", () => {
       const base: { a: number | null } = { a: null };
       expect(deep.override(base, { a: { b: 1 } } as never)).toEqual({ a: null });
@@ -392,7 +362,11 @@ describe("deepMerge", () => {
       ]);
       const base = { a: { x: 0 } };
       const snapshot = deep.copy(base);
-      const out = deep.overrideValidItems(base, { a: { x: "bad", y: 2 } }, union);
+      const out = deep.overrideValidItems<z.infer<typeof union>>(
+        base,
+        { a: { x: "bad", y: 2 } },
+        union,
+      );
       expect(out).toEqual({ a: { x: 0, y: 2 } });
       expect(base).toEqual(snapshot);
     });

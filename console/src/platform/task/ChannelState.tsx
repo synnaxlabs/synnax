@@ -12,6 +12,7 @@ import "@/platform/task/ChannelState.css";
 import { NotFoundError, type status } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Flux } from "@synnaxlabs/pluto";
@@ -104,9 +105,9 @@ export const Message = ({
       <Text.Text status={variant} level="p" color={10} weight={500}>
         {message}
       </Text.Text>
-      <Text.Text level="small" color={9} weight={450}>
+      <Status.Description level="small" color={9} weight={450}>
         {description}
-      </Text.Text>
+      </Status.Description>
     </Flex.Box>
     {children}
   </Tooltip.Dialog>

@@ -7,37 +7,39 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  device,
-  rack,
-  type resource,
-  status,
-  type Synnax,
-  task,
-} from "@synnaxlabs/client";
-import { waitForStreamLive } from "@synnaxlabs/client/testutil";
+import { ni, type resource, status, type Synnax, task } from "@synnaxlabs/client";
+import { createRunningRack, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Access, Errors } from "@synnaxlabs/pluto";
-import { deep, id, narrow, record, TimeSpan } from "@synnaxlabs/x";
+import { Access, Errors, Flux } from "@synnaxlabs/pluto";
+import { deep, id, verbs } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
   render,
   type RenderOptions,
   type RenderResult,
+  waitFor,
 } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { z } from "zod";
+import { type FC, type PropsWithChildren, type ReactElement, useEffect } from "react";
+import { expect } from "vitest";
+import * as z from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { wrapWithSink } from "@/platform/analytics/testutil";
-import { createLegacyAdapter } from "@/platform/device/adapter";
+import type {
+  Adapter,
+  ChangeIdentifierParams,
+  Configurable,
+  SaveParams,
+} from "@/platform/device/adapter";
 import { createChangeIdentifierMenuItem } from "@/platform/device/ChangeIdentifierMenuItem";
 import { createConfigureMenuItem } from "@/platform/device/ConfigureMenuItem";
-import type { Hardware } from "@/platform/device/integration";
+import { createUseReplace } from "@/platform/device/createUseReplace";
+import type { Found, Hardware } from "@/platform/device/integration";
+import { createReplaceMenuItem } from "@/platform/device/ReplaceMenuItem";
 import { Select, type SelectProps } from "@/platform/device/Select";
 import { Modals } from "@/platform/modals";
 import { createTaskStatus } from "@/platform/task/testutil";
@@ -53,20 +55,121 @@ import {
 
 const path = deep.path<z.infer<typeof deviceFormSchema>>();
 
-const ACME_ADAPTER = createLegacyAdapter({
-  make: "acme",
-  zeroProperties: {},
-  schemas: { properties: record.unknownZ() },
-  suggestIdentifiers: () => [],
+const { use: useTestDevice, useResult } = Flux.createRetrieve<
+  { key: string },
+  ni.device.Device
+>({
+  name: "Test device",
+  retrieve: async ({ client, query }) => await client.ni.devices.retrieve(query),
+  onChange: ({ client, query }, handler) =>
+    client.ni.devices.watch(query).onChange(handler),
+  getCached: ({ client, query }) => client.ni.devices.watch(query).getCached(),
 });
 
-/** The configure menu item of devices of make `acme`. */
-export const ConfigureMenuItem = createConfigureMenuItem(ACME_ADAPTER);
+/** Retrieves a test device, which the NI device table stores. */
+export const useTestDeviceResult = useResult;
 
-/** The change identifier menu item of devices of make `acme`. */
+const setFields = async (
+  client: Synnax,
+  key: string,
+  change: Partial<Pick<ni.device.Device, "name" | "identifier">>,
+): Promise<void> =>
+  await client.ni.devices.dispatch(
+    key,
+    Object.entries(change).map(([path, value]) =>
+      ni.device.set({ path: [path], value }),
+    ),
+  );
+
+const useConfigurable = (key: string): Configurable => {
+  const { name, identifier, alias } = useTestDevice({ key });
+  return {
+    key,
+    name,
+    identifier: identifier ?? "",
+    location: alias,
+    configured: identifier != null,
+    suggestIdentifiers: (name) => [name.split(" ")[0]],
+  };
+};
+
+const { useResult: useTestDevices } = Flux.createRetrieve<
+  ni.device.RetrieveRequest,
+  ni.device.Device[]
+>({
+  name: "Test devices",
+  normalizeQuery: (query) => ({ includeStatus: true, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.ni.devices.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.ni.devices.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) => client.ni.devices.watch(query).getCached()?.records,
+});
+
+const ALL = {};
+
+const useFound = (): Found[] | undefined =>
+  useTestDevices(ALL).data?.map((d) => ({
+    key: d.key,
+    name: d.name,
+    model: d.model,
+    rack: d.rack,
+    location: d.alias,
+    configured: d.identifier != null,
+    connected: d.status?.details.connected === true,
+    status: d.status,
+    fit: d.rack.toString(),
+  }));
+
+/**
+ * Binds the configure form and menu items to the NI device table, where
+ * `createTestDevice` makes its devices. It reports the make `acme` to analytics and
+ * suggests the first word of the name as the identifier.
+ */
+export const ADAPTER: Adapter = {
+  make: "acme",
+  resourceID: ni.device.resourceID,
+  use: useConfigurable,
+  useSave: Flux.createUpdate<SaveParams>({
+    name: "Test device",
+    verbs: verbs.UPDATE,
+    update: async ({ client, data }) => {
+      const { key, name, identifier } = data;
+      await setFields(client, key, { name, identifier });
+      return data;
+    },
+  }).useUpdate,
+  useChangeIdentifier: Flux.createUpdate<ChangeIdentifierParams>({
+    name: "Test device identifier",
+    verbs: { present: "change", past: "changed", participle: "changing" },
+    update: async ({ client, data }) => {
+      const { key, identifier } = data;
+      await setFields(client, key, { identifier });
+      return data;
+    },
+  }).useUpdate,
+  useFound,
+  useReplace: createUseReplace({
+    name: "Test device",
+    replace: async (client, { key, replacement, ports }) =>
+      await client.ni.devices.replace(key, replacement, { ports }),
+    affected: (_, key) => [ni.device.resourceID(key)],
+  }),
+};
+
+/** The configure menu item of the test devices, through {@link ADAPTER}. */
+export const ConfigureMenuItem = createConfigureMenuItem(ADAPTER);
+
+/** The change identifier menu item of the test devices, through {@link ADAPTER}. */
 export const ChangeIdentifierMenuItem = createChangeIdentifierMenuItem({
-  adapter: ACME_ADAPTER,
+  adapter: ADAPTER,
   icon: "Hardware",
+});
+
+/** The replace menu item of the test devices, through {@link ADAPTER}. */
+export const ReplaceMenuItem = createReplaceMenuItem({
+  adapter: ADAPTER,
+  hardware: { icon: <Icon.Device /> },
 });
 
 export interface CreateGrantProbeProps {
@@ -74,8 +177,8 @@ export interface CreateGrantProbeProps {
 }
 
 /**
- * Shows whether the client may create the resource, or "pending" while the query
- * loads. A spec waits for its text before it asserts that a gated action is absent.
+ * Shows whether the client may create the resource, or "pending" while the query loads.
+ * A spec waits for its text before it asserts that a gated action is absent.
  */
 export const CreateGrantProbe = ({ resource }: CreateGrantProbeProps): ReactElement => {
   const { data } = Access.useResultGranted({ objects: resource, action: "create" });
@@ -84,78 +187,13 @@ export const CreateGrantProbe = ({ resource }: CreateGrantProbeProps): ReactElem
 CreateGrantProbe.displayName = "CreateGrantProbe";
 
 export interface CreateTestDeviceOptions extends Partial<
-  Pick<
-    device.New,
-    | "key"
-    | "name"
-    | "configured"
-    | "properties"
-    | "make"
-    | "model"
-    | "rack"
-    | "location"
-  >
-> {}
-
-const reportRackRunning = async (client: Synnax, r: rack.Rack): Promise<void> => {
-  await client.statuses.set(
-    status.create<typeof rack.statusDetailsZ>({
-      owner: rack.resourceID(r.key),
-      name: r.name,
-      variant: "success",
-      message: "Driver is running",
-      details: { running: true },
-    }),
-  );
-};
-
-const HEARTBEAT_PERIOD = TimeSpan.seconds(1);
-
-/**
- * Reports the rack as running at the rate of a Driver until the returned stop runs.
- * Stop ends the reports, waits for the one in flight, and rejects with the error of the
- * first report that failed.
- */
-export const startRackHeartbeat = async (
-  client: Synnax,
-  r: rack.Rack,
-): Promise<() => Promise<void>> => {
-  await reportRackRunning(client, r);
-  let tick: Promise<void> | null = null;
-  let failure: Error | null = null;
-  const interval = setInterval(() => {
-    if (tick != null) return;
-    tick = reportRackRunning(client, r)
-      .catch((error: unknown) => {
-        failure ??=
-          error instanceof Error ? error : new Error(String(error), { cause: error });
-      })
-      .finally(() => {
-        tick = null;
-      });
-  }, HEARTBEAT_PERIOD.milliseconds);
-  return async () => {
-    clearInterval(interval);
-    await tick;
-    if (failure != null) throw failure;
-  };
-};
-
-/**
- * Creates a rack on the live Core whose Driver reports as running with the integration
- * until the test ends. A failed report fails the test. Call it inside a test.
- */
-export const createRunningRack = async (
-  client: Synnax,
-  integration: string,
-): Promise<rack.Rack> => {
-  const r = await client.racks.create({
-    name: uniqueName("rack"),
-    integrations: [integration],
-  });
-  onTestFinished(await startRackHeartbeat(client, r));
-  return r;
-};
+  Pick<ni.device.New, "key" | "name" | "rack" | "identifier" | "model">
+> {
+  /** Whether the device has an identifier. Defaults to true. */
+  configured?: boolean;
+  /** Where the device sits. Defaults to "dev1". */
+  location?: string;
+}
 
 export interface CreateWarningScannerOptions {
   /** Why the scan fails. */
@@ -193,62 +231,55 @@ export const createWarningScanner = async (
 };
 
 /**
- * Creates a device on the live Core and returns it. Without a rack, it creates one for
- * the device. Names are generated Core-safe unless overridden. Pass the schemas of the
- * make when its properties hold keys that must keep their case.
+ * Creates a test device on the live Core and returns it. Without a rack, it creates one
+ * for the device. Names are generated Core-safe unless overridden.
  */
 export const createTestDevice = async (
   client: Synnax,
   {
-    key = id.create(),
     configured = true,
     name,
-    properties = {},
-    make = "make",
-    model = "model",
     rack: rackKey,
     location = "dev1",
+    identifier,
+    ...rest
   }: CreateTestDeviceOptions = {},
-  schemas?: device.DeviceSchemas,
-): Promise<device.Device> => {
+): Promise<ni.device.Device> => {
   rackKey ??= (await client.racks.create({ name: uniqueName("rack") })).key;
-  return await client.devices.create(
-    {
-      key,
-      name: name ?? uniqueName("device"),
-      rack: rackKey,
-      location,
-      make,
-      model,
-      configured,
-      properties,
-    },
-    schemas,
-  );
+  return await client.ni.devices.create({
+    name: name ?? uniqueName("device"),
+    rack: rackKey,
+    resourceName: id.create(),
+    model: "model",
+    alias: location,
+    identifier: configured ? (identifier ?? id.create()) : undefined,
+    ...rest,
+  });
 };
 
 export const TEST_DEVICE_STATUS_MESSAGE = "Device reported";
 
-/** Writes the status a Driver reports for a device. */
+/** Writes the status a Driver reports for a test device. */
 export const setTestDeviceStatus = async (
   client: Synnax,
-  { key, name, rack }: Pick<device.Device, "key" | "name" | "rack">,
+  { key, name, rack }: Pick<ni.device.Device, "key" | "name" | "rack">,
+  connected: boolean = true,
 ): Promise<void> => {
   await client.statuses.set(
-    status.create<typeof device.statusDetailsZ>({
-      owner: device.resourceID(key),
+    status.create<typeof ni.device.statusDetailsZ>({
+      owner: ni.device.resourceID(key),
       name,
-      variant: "success",
+      variant: connected ? "success" : "warning",
       message: TEST_DEVICE_STATUS_MESSAGE,
-      details: { rack, connected: true },
+      details: { rack, device: key, connected },
     }),
   );
 };
 
 /** Builds the tree resource that the tree hands to device context-menu items. */
 export const createDeviceResource = (
-  dev: Pick<device.Device, "key" | "name">,
-): Tree.Resource => createResource(device.resourceID(dev.key), dev.name);
+  dev: Pick<ni.device.Device, "key" | "name">,
+): Tree.Resource => createResource(ni.device.resourceID(dev.key), dev.name);
 
 export interface RenderMenuItemOptions {
   /** Client backing the Console wrapper; null (default) for Core-free specs. */
@@ -275,17 +306,25 @@ export const RackProbe = (): ReactElement => {
 RackProbe.displayName = "RackProbe";
 
 /**
- * Mounts a device change listener hook in the Console provider stack of the client,
- * and waits until its change stream is live. statuses returns the notifications the
- * listener has raised.
+ * Mounts a device change listener hook in the Console provider stack of the client, and
+ * waits until its change stream is live and its device list has loaded: a device that
+ * the first list holds gives no notice. Give each call a new client, because a list
+ * that the client loaded before can load again unseen. statuses returns the
+ * notifications the listener has raised.
  */
 export const renderListener = async (
   useListen: () => void,
+  useFound: Adapter["useFound"],
   client: Synnax,
 ): Promise<{ statuses: () => Status.NotificationSpec[] }> => {
   const { wrapper } = await createConsoleWrapper({ client });
+  let loaded = false;
   const Listener = (): null => {
     useListen();
+    const ready = useFound() != null;
+    useEffect(() => {
+      loaded = ready;
+    }, [ready]);
     return null;
   };
   let latest: Status.NotificationSpec[] = [];
@@ -297,6 +336,7 @@ export const renderListener = async (
     { wrapper },
   );
   await waitForStreamLive(client.connection);
+  await waitFor(() => expect(loaded).toBe(true));
   return { statuses: () => latest };
 };
 
@@ -322,7 +362,7 @@ export const renderMenuItem = async (
     rendered = render(
       <>
         <Errors.SuspenseBoundary loading={null}>
-          <PMenu.Menu>{node}</PMenu.Menu>
+          <Menu.Menu>{node}</Menu.Menu>
         </Errors.SuspenseBoundary>
         <Modals.Stack />
         <ModalStoreProbe />
@@ -434,67 +474,3 @@ export const renderSelectInForm = async (
     </>,
     { deviceKey: "", ...options },
   );
-
-/**
- * Shared test suite that verifies a device propertiesZ schema is tolerant of missing /
- * incomplete data — the core requirement for backward-compatible device retrieval.
- * @param name - human-readable integration name shown in test output.
- * @param schema - the Zod schema under test (e.g. `propertiesZ`).
- * @param zeroProperties - the ZERO_PROPERTIES constant for the integration.
- * @param partialCases - optional extra cases: each entry is `[label, input]` where
- * `input` is a partial properties object that the schema must accept.
- */
-interface TestPropertiesSchemaOptions {
-  /** Set to false to skip the empty `{}` parse test (e.g., for versioned schemas). */
-  testEmpty?: boolean;
-}
-
-export const testPropertiesSchema = (
-  name: string,
-  schema: z.ZodType,
-  zeroProperties: unknown,
-  partialCases: Array<[string, unknown]> = [],
-  options: TestPropertiesSchemaOptions = {},
-): void => {
-  const { testEmpty = true } = options;
-  describe(`${name} propertiesZ`, () => {
-    it("should parse ZERO_PROPERTIES", () => {
-      expect(schema.validate(zeroProperties)).toBe(true);
-    });
-
-    if (testEmpty)
-      it("should parse completely empty properties", () => {
-        expect(schema.validate({})).toBe(true);
-      });
-
-    if (testEmpty)
-      it("should produce independent objects for successive parses of empty input", () => {
-        const a = schema.parse({});
-        const b = schema.parse({});
-        expect(a).toEqual(b);
-        expect(a).not.toBe(b);
-        // Mutate a nested object/array in `a` and verify `b` is unaffected.
-        const aAny = a as Record<string, unknown>;
-        for (const key of Object.keys(aAny)) {
-          const val = aAny[key];
-          if (narrow.isObject(val)) {
-            val.__test = true;
-            expect((b as Record<string, unknown>)[key]).not.toHaveProperty("__test");
-            delete val.__test;
-            break;
-          }
-          if (Array.isArray(val)) {
-            val.push("__test");
-            expect((b as Record<string, unknown>)[key]).not.toContain("__test");
-            val.pop();
-            break;
-          }
-        }
-      });
-
-    for (const [label, input] of partialCases)
-      it(`should parse ${label}`, () => {
-        expect(schema.validate(input)).toBe(true);
-      });
-  });
-};

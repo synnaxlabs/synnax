@@ -18,9 +18,11 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/constraints"
 	"github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	"github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/ir"
@@ -96,61 +98,6 @@ func tracksChannelRead(resolved *symbol.Symbol) bool {
 	}
 }
 
-// getSignedIntegerLiteral extracts a signed integer value from a node.
-// Supports both plain integer literals (2) and negated ones (-2).
-// Returns (value, true) if successful, (0, false) otherwise.
-func getSignedIntegerLiteral(node antlr.ParserRuleContext) (int64, bool) {
-	if node == nil {
-		return 0, false
-	}
-	var (
-		sign    int64 = 1
-		current       = node
-	)
-	if unary, ok := current.(parser.IUnaryExpressionContext); ok {
-		if unary.MINUS() != nil {
-			sign = -1
-			current = unary.UnaryExpression()
-		} else if unary.NOT() != nil {
-			// NOT doesn't make sense for integer exponent
-			return 0, false
-		}
-	}
-	if power, ok := current.(parser.IPowerExpressionContext); ok {
-		if power.CARET() != nil {
-			return 0, false
-		}
-		current = power.PostfixExpression()
-	}
-	lit := parser.GetLiteralNode(current)
-	if lit == nil {
-		return 0, false
-	}
-	numLit := lit.NumericLiteral()
-	if numLit == nil {
-		return 0, false
-	}
-	intLit := numLit.INTEGER_LITERAL()
-	if intLit == nil {
-		return 0, false
-	}
-	if numLit.IDENTIFIER() != nil {
-		return 0, false
-	}
-	parsed, err := literal.ParseNumeric(numLit, basetypes.I64())
-	if err != nil {
-		return 0, false
-	}
-	if parsed.Type.Unit != nil {
-		return 0, false
-	}
-	intVal, ok := parsed.Value.(int64)
-	if !ok {
-		return 0, false
-	}
-	return sign * intVal, true
-}
-
 // Analyze validates type correctness of an expression and accumulates constraints.
 func Analyze(ctx context.Context[parser.IExpressionContext]) {
 	if logicalOr := ctx.AST.LogicalOrExpression(); logicalOr != nil {
@@ -172,11 +119,12 @@ func getEqualityOperator(ctx antlr.ParserRuleContext) string {
 
 func getAdditiveOperator(ctx antlr.ParserRuleContext) string {
 	if addCtx, ok := ctx.(parser.IAdditiveExpressionContext); ok {
-		if len(addCtx.AllPLUS()) > 0 {
-			return "+"
-		}
+		// A chain that mixes the operators reports '-', which takes fewer types.
 		if len(addCtx.AllMINUS()) > 0 {
 			return "-"
+		}
+		if len(addCtx.AllPLUS()) > 0 {
+			return "+"
 		}
 	}
 	return "additive"
@@ -228,7 +176,7 @@ func validateType[T, N antlr.ParserRuleContext](
 	first := infer(ctx.Child(items[0]))
 	firstType := first.Unwrap()
 
-	// If first operand is Invalid, skip validation - we can't check types we don't know
+	// An invalid operand has no known type to check.
 	if firstType.Kind == basetypes.KindInvalid {
 		return
 	}
@@ -249,65 +197,93 @@ func validateType[T, N antlr.ParserRuleContext](
 		next := infer(ctx.Child(items[i]).WithTypeHint(firstType))
 		nextType := next.Unwrap()
 
-		// Skip if this operand is Invalid - we can't check types we don't know
 		if nextType.Kind == basetypes.KindInvalid {
 			continue
 		}
 
-		// Check dimensional compatibility first if either operand has units This must
-		// be checked even for type variables since the unit is known at parse time
-		// Note: Power operations (^) are handled separately in analyzePower via
-		// ValidatePowerOp.
-		if firstType.Unit != nil || nextType.Unit != nil {
-			if !units.ValidateBinaryOp(ctx, opName, firstType, nextType) ||
-				!CheckOperandUnits(ctx, first, next) {
-				return
-			}
-		}
-
-		if firstType.Kind == basetypes.KindVariable ||
-			nextType.Kind == basetypes.KindVariable {
-			if !want.fits(ctx.Constraints, nextType, items[i]) {
-				ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
-					ctx.AST,
-					"cannot use %s in %s operation",
-					nextType,
-					opName,
-				))
-				return
-			}
-			if err := ctx.Constraints.AddCompatible(
-				firstType,
-				nextType,
-				items[i],
-				opName+" operands must be compatible",
-			); err != nil {
-				ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-				return
-			}
-			// When the first operand is a literal (type variable) and we encounter
-			// a concrete type, adopt it so subsequent operands are checked against
-			// the concrete type rather than the permissive constraint. Without this,
-			// `1000.0 - f32_ch + f64_ch` would pass because both f32 and f64
-			// individually satisfy FloatConstraint, even though f32 != f64.
-			if firstType.Kind == basetypes.KindVariable &&
-				nextType.Kind != basetypes.KindVariable {
-				firstType = nextType
-			}
-		} else if !types.Compatible(firstType, nextType) {
-			// units.ValidateBinaryOp already checked unit compatibility.
-			ctx.Diagnostics.Add(
-				codes.TypeMismatch.Atf(
-					ctx.AST,
-					"type mismatch: cannot use %s and %s in %s operation",
-					firstType,
-					nextType,
-					opName,
-				),
-			)
+		var ok bool
+		meets := firstType
+		if firstType, ok = checkOperand(
+			ctx,
+			opName,
+			want,
+			first,
+			firstType,
+			next,
+			items[i],
+		); !ok {
 			return
 		}
+		reportOperands(ctx, items[0], items[i], meets, nextType)
 	}
+	checkSeriesLengths(ctx)
+}
+
+// checkOperand checks next, the operand item of the opName operation, against first,
+// the first operand, whose type is firstType so far. It adds a diagnostic and returns
+// false when the operand does not fit. It returns the type that the next operands must
+// match: the concrete type of next when firstType is a type variable.
+func checkOperand[T, N antlr.ParserRuleContext](
+	ctx context.Context[N],
+	opName string,
+	want operand,
+	first, firstType, next basetypes.Type,
+	item T,
+) (basetypes.Type, bool) {
+	nextType := next.Unwrap()
+	// Check the units also for a type variable, because its unit is known at parse
+	// time. analyzePower checks the units of '^'.
+	if firstType.Unit != nil || nextType.Unit != nil {
+		if !units.ValidateBinaryOp(ctx, opName, firstType, nextType) ||
+			!CheckOperandUnits(ctx, first, next) {
+			return firstType, false
+		}
+	}
+	if firstType.Kind != basetypes.KindVariable &&
+		nextType.Kind != basetypes.KindVariable {
+		if types.Compatible(firstType, nextType) {
+			return firstType, true
+		}
+		// units.ValidateBinaryOp already checked unit compatibility.
+		ctx.Diagnostics.Add(
+			codes.TypeMismatch.Atf(
+				ctx.AST,
+				"type mismatch: cannot use %s and %s in %s operation",
+				firstType,
+				nextType,
+				opName,
+			),
+		)
+		return firstType, false
+	}
+	if !want.fits(ctx.Constraints, nextType, item) {
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+			ctx.AST,
+			"cannot use %s in %s operation",
+			nextType,
+			opName,
+		))
+		return firstType, false
+	}
+	if err := ctx.Constraints.AddCompatible(
+		firstType,
+		nextType,
+		item,
+		opName+" operands must be compatible",
+	); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return firstType, false
+	}
+	// When the first operand is a literal (type variable) and we encounter a concrete
+	// type, adopt it so subsequent operands are checked against the concrete type
+	// rather than the permissive constraint. Without this, `1000.0 - f32_ch + f64_ch`
+	// would pass because both f32 and f64 individually satisfy FloatConstraint, even
+	// though f32 != f64.
+	if firstType.Kind == basetypes.KindVariable &&
+		nextType.Kind != basetypes.KindVariable {
+		return nextType, true
+	}
+	return firstType, true
 }
 
 func analyzeLogicalOr(ctx context.Context[parser.ILogicalOrExpressionContext]) {
@@ -337,6 +313,9 @@ func analyzeEquality(ctx context.Context[parser.IEqualityExpressionContext]) {
 	for _, relational := range relExpressions {
 		analyzeRelational(ctx.Child(relational))
 	}
+	if chainedComparison(ctx, len(relExpressions)) {
+		return
+	}
 	validateType(
 		ctx,
 		relExpressions,
@@ -347,19 +326,34 @@ func analyzeEquality(ctx context.Context[parser.IEqualityExpressionContext]) {
 	checkNaNComparison(ctx, relExpressions, getEqualityOperator(ctx.AST))
 }
 
+// chainedComparison rejects a comparison with more than two operands, such as
+// a < b < c, and reports whether it did.
+func chainedComparison[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	operands int,
+) bool {
+	if operands <= 2 {
+		return false
+	}
+	ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+		ctx.AST,
+		"comparisons cannot be chained, join each comparison with 'and'",
+	))
+	return true
+}
+
 // checkNaNComparison rejects a comparison with operator op that has the NaN constant as
-// one of the operands the compiler runs, the first two of a chain. Such a comparison
-// always has the same result. The error names the constant as the code wrote it, and
-// the module's is_nan when the module has one.
+// an operand. Such a comparison always has the same result. The error names the
+// constant as the code wrote it, and the module's is_nan when the module has one.
 func checkNaNComparison[T, O antlr.ParserRuleContext](
 	ctx context.Context[T],
 	operands []O,
 	op string,
 ) {
-	if len(operands) < 2 {
+	if len(operands) != 2 {
 		return
 	}
-	for i, operand := range operands[:2] {
+	for i, operand := range operands {
 		if value, ok := ctx.FloatConstant(operand); !ok || !math.IsNaN(value) {
 			continue
 		}
@@ -383,7 +377,7 @@ func checkNaNComparison[T, O antlr.ParserRuleContext](
 			op == "!=",
 			check,
 		)
-		if imported && len(operands) == 2 && (op == "==" || op == "!=") {
+		if imported && (op == "==" || op == "!=") {
 			d = d.WithFix(ctx.AST, check+"("+sourceText(operands[1-i])+")")
 		}
 		ctx.Diagnostics.Add(d)
@@ -395,6 +389,9 @@ func analyzeRelational(ctx context.Context[parser.IRelationalExpressionContext])
 	additives := ctx.AST.AllAdditiveExpression()
 	for _, additive := range additives {
 		analyzeAdditive(ctx.Child(additive))
+	}
+	if chainedComparison(ctx, len(additives)) {
+		return
 	}
 	validateType(
 		ctx,
@@ -411,7 +408,7 @@ func analyzeAdditive(ctx context.Context[parser.IAdditiveExpressionContext]) {
 	for _, multiplicative := range mults {
 		analyzeMultiplicative(ctx.Child(multiplicative))
 	}
-	// Determine the operator - strings are only allowed for + (concatenation)
+	// Only '+' accepts strings.
 	op := getAdditiveOperator(ctx.AST)
 	want := numericOperand
 	if op == "+" {
@@ -434,6 +431,41 @@ func analyzeMultiplicative(
 		types.InferFromUnaryExpression,
 		numericOperand,
 	)
+	checkMixedModulo(ctx, unaries)
+}
+
+// checkMixedModulo checks the dimensions of each '%' in a chain that also has '*' or
+// '/'. The left operand of such a '%' has the unit of the chain to its left.
+func checkMixedModulo(
+	ctx context.Context[parser.IMultiplicativeExpressionContext],
+	unaries []parser.IUnaryExpressionContext,
+) {
+	others := len(ctx.AST.AllSTAR()) + len(ctx.AST.AllSLASH())
+	if len(ctx.AST.AllPERCENT()) == 0 || others == 0 {
+		return
+	}
+	left := types.InferFromUnaryExpression(ctx.Child(unaries[0])).Unwrap()
+	i := 0
+	for _, child := range ctx.AST.GetChildren() {
+		op, ok := child.(antlr.TerminalNode)
+		if !ok {
+			continue
+		}
+		i++
+		right := types.InferFromUnaryExpression(ctx.Child(unaries[i])).Unwrap()
+		switch op.GetSymbol().GetTokenType() {
+		case parser.ArcLexerPERCENT:
+			if !units.ValidateBinaryOp(ctx, "%", left, right) {
+				return
+			}
+			reportOperands(ctx, unaries[0], unaries[i], left, right)
+			left.Unit = basetypes.CommonUnit(left.Unit, right.Unit)
+		case parser.ArcLexerSLASH:
+			left.Unit = basetypes.QuotientUnit(left.Unit, right.Unit)
+		default:
+			left.Unit = basetypes.ProductUnit(left.Unit, right.Unit)
+		}
+	}
 }
 
 func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {
@@ -445,33 +477,28 @@ func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {
 		analyzeUnary(ctx.Child(exponent))
 	}
 
-	if ctx.AST.CARET() != nil && exponent != nil {
-		base := types.InferPostfix(ctx.Child(ctx.AST.PostfixExpression())).UnwrapChan()
-		exp := types.InferFromUnaryExpression(ctx.Child(exponent)).UnwrapChan()
-		for _, t := range []basetypes.Type{base, exp} {
-			invalid := t.Unwrap()
-			// The runtimes have no element-wise power.
-			if invalid.IsNumeric() && t.Kind == basetypes.KindSeries {
-				invalid = t
-			} else if !invalid.IsValid() || invalid.IsNumeric() {
-				continue
-			}
-			ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
-				ctx.AST,
-				"cannot use %s in ^ operation",
-				invalid,
-			))
-			return
+	if ctx.AST.CARET() == nil || exponent == nil {
+		return
+	}
+	base := types.InferPostfix(ctx.Child(ctx.AST.PostfixExpression())).UnwrapChan()
+	exp := types.InferFromUnaryExpression(ctx.Child(exponent)).UnwrapChan()
+	for _, t := range []basetypes.Type{base, exp} {
+		invalid := t.Unwrap()
+		// The runtimes have no element-wise power.
+		if invalid.IsNumeric() && t.Kind == basetypes.KindSeries {
+			invalid = t
+		} else if !invalid.IsValid() || invalid.IsNumeric() {
+			continue
 		}
-		baseType, expType := base.Unwrap(), exp.Unwrap()
-
-		if baseType.Unit != nil || expType.Unit != nil {
-			_, isLiteral := getSignedIntegerLiteral(exponent)
-			if err := units.ValidatePowerOp(baseType, expType, isLiteral); err != nil {
-				ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-				return
-			}
-		}
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+			ctx.AST,
+			"cannot use %s in ^ operation",
+			invalid,
+		))
+		return
+	}
+	if err := units.ValidatePowerOp(exp.Unwrap()); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 	}
 }
 
@@ -479,34 +506,37 @@ func analyzeUnary(ctx context.Context[parser.IUnaryExpressionContext]) {
 	if innerUnary := ctx.AST.UnaryExpression(); innerUnary != nil {
 		childCtx := ctx.Child(innerUnary)
 		analyzeUnary(childCtx)
-		operandType := types.InferFromUnaryExpression(childCtx)
-		if ctx.AST.MINUS() != nil {
-			if !types.Numeric(ctx.Constraints, operandType, ctx.AST) {
-				ctx.Diagnostics.Add(
-					codes.InvalidOperand.Atf(
-						ctx.AST,
-						"operator - not supported for type %s",
-						operandType,
-					),
-				)
-				return
-			}
-		} else if ctx.AST.NOT() != nil {
-			if !types.Bool(ctx.Constraints, operandType, ctx.AST) {
-				ctx.Diagnostics.Add(
-					codes.InvalidOperand.Atf(
-						ctx.AST,
-						"operator 'not' requires boolean operand, received %s",
-						operandType,
-					),
-				)
-				return
-			}
-		}
+		checkUnaryOperand(ctx, types.InferFromUnaryExpression(childCtx))
 		return
 	}
 	if power := ctx.AST.PowerExpression(); power != nil {
 		analyzePower(ctx.Child(power))
+	}
+}
+
+// checkUnaryOperand adds a diagnostic when operandType does not fit the operator of
+// the unary expression: numeric for '-' and boolean for 'not'.
+func checkUnaryOperand(
+	ctx context.Context[parser.IUnaryExpressionContext],
+	operandType basetypes.Type,
+) {
+	switch {
+	case ctx.AST.MINUS() != nil:
+		if !types.Numeric(ctx.Constraints, operandType, ctx.AST) {
+			ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+				ctx.AST,
+				"operator - not supported for type %s",
+				operandType,
+			))
+		}
+	case ctx.AST.NOT() != nil:
+		if !types.Bool(ctx.Constraints, operandType, ctx.AST) {
+			ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+				ctx.AST,
+				"operator 'not' requires boolean operand, received %s",
+				operandType,
+			))
+		}
 	}
 }
 
@@ -555,15 +585,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	}
 
 	funcCalls := ctx.AST.AllFunctionCallSuffix()
-
-	for _, funcCall := range funcCalls {
-		if argList := funcCall.ArgumentList(); argList != nil {
-			for _, expr := range argList.AllExpression() {
-				Analyze(ctx.Child(expr))
-			}
-		}
-	}
-
+	analyzeCallArguments(ctx, funcCalls)
 	if len(funcCalls) == 0 {
 		return
 	}
@@ -578,7 +600,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	primary := ctx.AST.PrimaryExpression()
 	name := parser.PrimaryName(primary)
 	funcName := name.String()
-	scope, err := ctx.ResolveCallee(name.Head, name.Tail)
+	scope, err := ctx.ResolveName(name)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, primary))
 		return
@@ -592,14 +614,93 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 		))
 		return
 	}
-	AnalyzeCallSite(
+	if RejectNamedArguments(ctx, funcCalls[0], funcName) {
+		return
+	}
+	passed := symbol.CallArguments(funcCalls[0])
+	fnType, args := structs.Expand(
 		ctx,
-		scope,
+		"func",
 		funcName,
 		basetypes.Freshen(scope.Type, ctx.ScopedKey("call", funcCalls[0])),
-		symbol.CallArguments(funcCalls[0]),
-		funcCalls[0],
+		passed,
+		"",
 	)
+	analyzeStructFieldValues(ctx, fnType, args)
+	AnalyzeCallSite(ctx, scope, funcName, fnType, args, passed, funcCalls[0])
+}
+
+// analyzeCallArguments analyzes each argument of funcCalls that is not a struct.
+func analyzeCallArguments(
+	ctx context.Context[parser.IPostfixExpressionContext],
+	funcCalls []parser.IFunctionCallSuffixContext,
+) {
+	for c, funcCall := range funcCalls {
+		if argList := funcCall.ArgumentList(); argList != nil {
+			for i, expr := range argList.AllExpression() {
+				// The check of the call analyzes the fields of a struct argument.
+				if c == 0 && takesStruct(ctx, i) {
+					continue
+				}
+				Analyze(ctx.Child(expr))
+			}
+		}
+	}
+}
+
+// analyzeStructFieldValues analyzes the values in args that a call gives to the fields
+// of its struct parameters.
+func analyzeStructFieldValues(
+	ctx context.Context[parser.IPostfixExpressionContext],
+	fnType basetypes.Type,
+	args []symbol.Argument,
+) {
+	for _, arg := range args {
+		if _, field := arg.AST.(parser.IStructFieldValueContext); !field {
+			continue
+		}
+		if param, _ := fnType.Inputs.Get(
+			arg.Name,
+		); param.Type.Kind != basetypes.KindChan {
+			Analyze(ctx.Child(arg.Expr))
+			continue
+		}
+		// The function that takes the channel reads or writes it, not this call.
+		if _, err := ctx.ResolveName(parser.ExpressionName(arg.Expr)); err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, arg.Expr))
+		}
+	}
+}
+
+// takesStruct reports whether argument i of the call in ctx is for a struct parameter.
+func takesStruct(ctx context.Context[parser.IPostfixExpressionContext], i int) bool {
+	n := parser.PrimaryName(ctx.AST.PrimaryExpression())
+	if n.Head == "" {
+		return false
+	}
+	callee, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
+	if err != nil || callee.Kind != symbol.KindFunction ||
+		i >= len(callee.Type.Inputs) {
+		return false
+	}
+	return callee.Type.Inputs[i].Type.Kind == basetypes.KindStruct
+}
+
+// RejectNamedArguments reports a call of the function name that names its arguments.
+func RejectNamedArguments[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	call parser.IFunctionCallSuffixContext,
+	name string,
+) bool {
+	values := call.NamedInputValues()
+	if values == nil {
+		return false
+	}
+	// SY-4390 adds named arguments for a function in an expression.
+	ctx.Diagnostics.Add(codes.NotCallable.Atf(
+		values, "function '%s' cannot take named arguments in an expression", name,
+	).WithNote("pass the arguments by position"))
+	return true
 }
 
 // nonFunctionCall returns the first call in postfix whose callee is not a name, and the
@@ -631,7 +732,7 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 	callee *symbol.Symbol,
 	funcName string,
 	fnType basetypes.Type,
-	args []symbol.Argument,
+	args, passed []symbol.Argument,
 	site antlr.ParserRuleContext,
 ) {
 	callerFn, err := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
@@ -641,24 +742,15 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 	if callerFn != nil && callee.Exec == symbol.ExecFlow {
 		ctx.Diagnostics.Add(codes.NotCallable.Atf(
 			ctx.AST,
-			"function '%s' cannot be called inside a func block. Use it as a flow statement instead: %s()",
+			"function '%s' cannot be called inside a func block. Use it as a flow statement instead: %s().",
 			funcName,
 			funcName,
 		))
 		return
 	}
 	switch {
-	case funcName == "len" || funcName == "series.len":
-		// len dispatches on its argument type at compile time, so only the names
-		// and arity are checked here.
-		bindArguments(
-			ctx,
-			funcName,
-			fnType,
-			args,
-			ir.FormatFunctionSignature(funcName, fnType),
-			"",
-		)
+	case isBuiltinLen(callee, funcName):
+		analyzeLen(ctx, funcName, fnType, args, site)
 	case hasMultipleNamedOutputs(fnType):
 		ctx.Diagnostics.Add(
 			codes.NotCallable.Atf(
@@ -670,6 +762,7 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 	default:
 		AnalyzeCall(
 			ctx,
+			"func",
 			funcName,
 			fnType,
 			args,
@@ -682,7 +775,7 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 	if callerFn == nil {
 		return
 	}
-	argChannels := buildArgChannels(ctx, callee, args)
+	argChannels := buildArgChannels(ctx, callee, passed)
 	propagateChannelsWithArgMap(callerFn, callee, argChannels)
 	*ctx.CallEdges = append(*ctx.CallEdges, context.CallEdge{
 		Caller:      callerFn,
@@ -690,6 +783,56 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 		CallSite:    ctx.AST,
 		ArgChannels: argChannels,
 	})
+}
+
+// isBuiltinLen reports whether callee, called as funcName, is the builtin len. A
+// declared function can take its name.
+func isBuiltinLen(callee *symbol.Symbol, funcName string) bool {
+	return callee.AST == nil && (funcName == "len" || funcName == "series.len")
+}
+
+// analyzeLen checks a call of the function len, which takes one series, or one string
+// when funcName is len.
+func analyzeLen[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	funcName string,
+	fnType basetypes.Type,
+	args []symbol.Argument,
+	site antlr.ParserRuleContext,
+) {
+	signature := ir.FormatFunctionSignature(funcName, fnType)
+	bound := bindArguments(ctx, "func", funcName, fnType, args, signature, "")
+	if len(bound) == 0 {
+		if len(args) == 0 && len(fnType.Inputs) > 0 {
+			ctx.Diagnostics.Add(codes.FuncArgMissing.Atf(
+				site,
+				"missing required argument: parameter '%s' of func '%s'",
+				fnType.Inputs[0].Name,
+				funcName,
+			).WithNote("signature: " + signature))
+		}
+		return
+	}
+	arg := bound[0].arg
+	t := types.InferFromExpression(ctx.Child(arg.Expr)).UnwrapChan()
+	switch {
+	case t.Kind == basetypes.KindSeries,
+		t.Kind == basetypes.KindString && funcName == "len",
+		!t.IsValid(),
+		t.Kind == basetypes.KindVariable && t.Constraint == nil:
+		return
+	}
+	want := "a series or a str"
+	if funcName != "len" {
+		want = "a series"
+	}
+	ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+		arg.AST,
+		"argument of '%s' must be %s, got %s",
+		funcName,
+		want,
+		t,
+	).WithNote("signature: " + signature))
 }
 
 // hasMultipleNamedOutputs reports whether t has multiple or non-default named outputs.
@@ -718,6 +861,12 @@ func analyzeNamedPrimary(
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return
 	}
+	if ctx.RejectStruct(resolved, n.String()) {
+		return
+	}
+	if !n.Callee && rejectNonValue(ctx, n, resolved) {
+		return
+	}
 	if resolved.Kind == symbol.KindVariable && resolved.AST != nil &&
 		resolved.IsComputed() && inDeclaredFunction(ctx.Scope) {
 		*ctx.VarReads = append(
@@ -731,6 +880,33 @@ func analyzeNamedPrimary(
 		}
 		recordChannelRead(ctx.Scope, resolved)
 	}
+}
+
+// rejectNonValue reports the name n of a function or a module that is read as a value,
+// and reports whether it did.
+func rejectNonValue(
+	ctx context.Context[parser.IPrimaryExpressionContext],
+	n parser.Name,
+	resolved *symbol.Symbol,
+) bool {
+	switch resolved.Kind {
+	case symbol.KindFunction:
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+			ctx.AST, "cannot use function '%s' as a value", n,
+		).WithNote("call it with " + n.String() + "()"))
+	case symbol.KindModule, symbol.KindModuleAlias:
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+			ctx.AST, "cannot use module '%s' as a value", n,
+		))
+	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindChannel,
+		symbol.KindBlock, symbol.KindInput, symbol.KindOutput, symbol.KindSequence,
+		symbol.KindStage, symbol.KindConstant, symbol.KindLoop, symbol.KindLoopVariable,
+		symbol.KindAmbient, symbol.KindStruct:
+		return false
+	default:
+		panic("unknown symbol kind " + resolved.Kind.String())
+	}
+	return true
 }
 
 // recordChannelRead records that the function that encloses scope reads the channel
@@ -756,16 +932,14 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 		analyzeNamedPrimary(ctx, n)
 		return
 	}
+	if value := ctx.AST.StructValue(); value != nil {
+		ctx.Diagnostics.Add(codes.StructValue.Atf(value,
+			"a struct value is valid only as the whole value of a top-level variable "+
+				"or as an argument for a struct parameter"))
+		return
+	}
 	if lit := ctx.AST.Literal(); lit != nil {
-		if strTerm := parser.StringTerminal(lit); strTerm != nil {
-			analyzeFmtStrLiteral(ctx, strTerm)
-		}
-		if series := lit.SeriesLiteral(); series != nil &&
-			series.ExpressionList() != nil {
-			for _, element := range series.ExpressionList().AllExpression() {
-				Analyze(ctx.Child(element))
-			}
-		}
+		analyzeLiteral(ctx, lit)
 		return
 	}
 	if expr := ctx.AST.Expression(); expr != nil {
@@ -774,72 +948,133 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 	}
 	if typeCast := ctx.AST.TypeCast(); typeCast != nil {
 		if expr := typeCast.Expression(); expr != nil {
-			Analyze(ctx.Child(expr))
-			// Validate that the cast is allowed
-			sourceType := types.InferFromExpression(ctx.Child(expr)).UnwrapChan()
-			if typeCtx := typeCast.Type_(); typeCtx != nil {
-				// bool casting is not allowed. User should explicitly define their
-				// numeric comparison. E.g. `x != 0` or `y == 1.0001`
-				if prim := typeCtx.PrimitiveType(); prim != nil && prim.BOOL() != nil {
-					d := codes.InvalidCast.Atf(ctx.AST,
-						"boolean conversions are not supported; define the "+
-							"comparison explicitly")
-					if sourceType.IsNumeric() {
-						fix := func(text string) diagnostics.Diagnostic {
-							if !wholeExpression(ctx.AST) {
-								text = "(" + text + ")"
-							}
-							return d.WithFix(ctx.AST, text)
-						}
-						d = fix(sourceText(expr) + " != 0")
-						if sourceType.IsFloat() {
-							abs, imports := ctx.ModuleMember("math", "abs")
-							d = fix(abs + "(" + sourceText(expr) + " - 1) < 0.01")
-							last := &d.Fixes[len(d.Fixes)-1]
-							last.Edits = slices.Concat(imports, last.Edits)
-						}
-					}
-					ctx.Diagnostics.Add(d)
-					return
-				}
-				targetType, err := types.InferFromTypeContext(typeCtx)
-				if err != nil {
-					ctx.Diagnostics.Add(diagnostics.Error(err, typeCtx))
-					return
-				}
-				if !isValidCast(sourceType, targetType) {
-					ctx.Diagnostics.Add(
-						codes.InvalidCast.Atf(
-							ctx.AST,
-							"cannot cast %s to %s",
-							sourceType,
-							targetType,
-						),
-					)
-					return
-				}
-				if _, ok := ctx.FloatConstant(expr); ok && targetType.IsInteger() {
-					ctx.Diagnostics.Add(codes.InvalidCast.Atf(
-						ctx.AST,
-						"cannot cast %s to %s: NaN and infinity have no integer value",
-						expr.GetText(),
-						targetType,
-					))
-					return
-				}
-				if sourceType.Kind == basetypes.KindBool &&
-					targetType.IsNumeric() &&
-					targetType.Kind != basetypes.KindU8 {
-					ctx.Diagnostics.Add(codes.BoolCast.Atf(
-						ctx.AST,
-						"bool to %s is experimental; a future release may only allow "+
-							"bool to u8",
-						targetType,
-					).
-						WithFix(expr, "u8("+sourceText(expr)+")"))
-				}
-			}
+			analyzeTypeCast(ctx, expr, typeCast.Type_())
 		}
+	}
+}
+
+// analyzeLiteral checks the unit of a numeric literal and the format of a string
+// literal, and analyzes the elements of a series literal.
+func analyzeLiteral(
+	ctx context.Context[parser.IPrimaryExpressionContext],
+	lit parser.ILiteralContext,
+) {
+	if number := lit.NumericLiteral(); number != nil {
+		checkLiteralUnit(ctx, number)
+	}
+	if strTerm := parser.StringTerminal(lit); strTerm != nil {
+		analyzeFmtStrLiteral(ctx, strTerm)
+	}
+	if series := lit.SeriesLiteral(); series != nil &&
+		series.ExpressionList() != nil {
+		for _, element := range series.ExpressionList().AllExpression() {
+			Analyze(ctx.Child(element))
+		}
+		reportElements(ctx, series.ExpressionList().AllExpression())
+	}
+}
+
+// analyzeTypeCast analyzes expr, and checks its cast to the type of typeCtx when
+// typeCtx is not nil.
+func analyzeTypeCast(
+	ctx context.Context[parser.IPrimaryExpressionContext],
+	expr parser.IExpressionContext,
+	typeCtx parser.ITypeContext,
+) {
+	Analyze(ctx.Child(expr))
+	sourceType := types.InferFromExpression(ctx.Child(expr)).UnwrapChan()
+	if typeCtx == nil {
+		return
+	}
+	// bool casting is not allowed. User should explicitly define their numeric
+	// comparison. E.g. `x != 0` or `y == 1.0001`
+	if prim := typeCtx.PrimitiveType(); prim != nil && prim.BOOL() != nil {
+		ctx.Diagnostics.Add(boolCastError(ctx, expr, sourceType))
+		return
+	}
+	targetType, err := types.InferFromTypeContext(typeCtx)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, typeCtx))
+		return
+	}
+	if !isValidCast(sourceType, targetType) {
+		ctx.Diagnostics.Add(
+			codes.InvalidCast.Atf(
+				ctx.AST,
+				"cannot cast %s to %s",
+				sourceType,
+				targetType,
+			),
+		)
+		return
+	}
+	ReportConversion(ctx, expr, sourceType, targetType)
+	if _, ok := ctx.FloatConstant(expr); ok && targetType.IsInteger() {
+		ctx.Diagnostics.Add(codes.InvalidCast.Atf(
+			ctx.AST,
+			"cannot cast %s to %s: NaN and infinity have no integer value",
+			expr.GetText(),
+			targetType,
+		))
+		return
+	}
+	if sourceType.Kind == basetypes.KindBool &&
+		targetType.IsNumeric() &&
+		targetType.Kind != basetypes.KindU8 {
+		ctx.Diagnostics.Add(codes.BoolCast.Atf(
+			ctx.AST,
+			"bool to %s is experimental; a future release may only allow "+
+				"bool to u8",
+			targetType,
+		).
+			WithFix(expr, "u8("+sourceText(expr)+")"))
+	}
+}
+
+// boolCastError returns the diagnostic of a cast of expr, of type sourceType, to bool.
+// A numeric expr gets a fix that compares it explicitly.
+func boolCastError(
+	ctx context.Context[parser.IPrimaryExpressionContext],
+	expr parser.IExpressionContext,
+	sourceType basetypes.Type,
+) diagnostics.Diagnostic {
+	d := codes.InvalidCast.Atf(ctx.AST,
+		"boolean conversions are not supported; define the "+
+			"comparison explicitly")
+	if !sourceType.IsNumeric() {
+		return d
+	}
+	fix := func(text string) diagnostics.Diagnostic {
+		if !wholeExpression(ctx.AST) {
+			text = "(" + text + ")"
+		}
+		return d.WithFix(ctx.AST, text)
+	}
+	d = fix(sourceText(expr) + " != 0")
+	if sourceType.IsFloat() {
+		abs, imports := ctx.ModuleMember("math", "abs")
+		d = fix(abs + "(" + sourceText(expr) + " - 1) < 0.01")
+		last := &d.Fixes[len(d.Fixes)-1]
+		last.Edits = slices.Concat(imports, last.Edits)
+	}
+	return d
+}
+
+// checkLiteralUnit reports the unit suffix of number when no unit has its name.
+func checkLiteralUnit[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	number parser.INumericLiteralContext,
+) {
+	suffix := number.IDENTIFIER()
+	if suffix == nil {
+		return
+	}
+	if _, ok := units.Resolve(suffix.GetText()); !ok {
+		ctx.Diagnostics.Add(codes.UnknownUnit.Atf(
+			number,
+			"unknown unit: %s",
+			suffix.GetText(),
+		))
 	}
 }
 
@@ -853,29 +1088,76 @@ func buildArgChannels[T antlr.ParserRuleContext](
 	callee *symbol.Symbol,
 	args []symbol.Argument,
 ) map[int]context.ChannelMapping {
-	var argChannels map[int]context.ChannelMapping
+	var (
+		argChannels map[int]context.ChannelMapping
+		flat        = symbol.FlatParams(callee.Type.Inputs)
+	)
+	bind := func(name string, channelID uint32, channelName string) {
+		if argChannels == nil {
+			argChannels = make(map[int]context.ChannelMapping)
+		}
+		argChannels[flat.GetIndex(name)] = context.ChannelMapping{
+			ChannelID:   channelID,
+			ChannelName: channelName,
+		}
+	}
 	for _, arg := range args {
 		i := arg.Index
 		if arg.Name != "" {
 			i = callee.Type.Inputs.GetIndex(arg.Name)
 		}
-		if i < 0 || i >= len(callee.Type.Inputs) ||
-			callee.Type.Inputs[i].Type.Kind != basetypes.KindChan {
+		if i < 0 || i >= len(callee.Type.Inputs) {
 			continue
 		}
-		channelID, channelName, ok := resolveChannelArg(ctx, arg.Expr)
-		if !ok {
+		param := callee.Type.Inputs[i]
+		if param.Type.Kind == basetypes.KindStruct {
+			bindFieldChannels(ctx, param, arg, bind)
 			continue
 		}
-		if argChannels == nil {
-			argChannels = make(map[int]context.ChannelMapping)
+		if param.Type.Kind != basetypes.KindChan {
+			continue
 		}
-		argChannels[i] = context.ChannelMapping{
-			ChannelID:   channelID,
-			ChannelName: channelName,
+		if channelID, channelName, ok := resolveChannelArg(ctx, arg.Expr); ok {
+			bind(param.Name, channelID, channelName)
 		}
 	}
 	return argChannels
+}
+
+// bindFieldChannels binds the channel that arg gives each chan field of param.
+func bindFieldChannels[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	param basetypes.Param,
+	arg symbol.Argument,
+	bind func(name string, channelID uint32, channelName string),
+) {
+	var (
+		holder = structs.Holder(ctx, arg.Expr)
+		values = make(map[string]parser.IExpressionContext)
+	)
+	if value := parser.StructValueOf(arg.Expr); value != nil {
+		for _, v := range value.AllStructFieldValue() {
+			values[v.IDENTIFIER().GetText()] = v.Expression()
+		}
+	}
+	for _, field := range param.Type.Inputs {
+		if field.Type.Kind != basetypes.KindChan {
+			continue
+		}
+		name := symbol.FieldName(param.Name, field.Name)
+		if expr, given := values[field.Name]; given {
+			if channelID, channelName, ok := resolveChannelArg(ctx, expr); ok {
+				bind(name, channelID, channelName)
+			}
+			continue
+		}
+		if holder == nil {
+			continue
+		}
+		if sym := holder.Field(field.Name); sym != nil {
+			bind(name, channelSource(sym), sym.Name)
+		}
+	}
 }
 
 // resolveChannelArg extracts the channel ID and name from an argument expression.
@@ -891,11 +1173,15 @@ func resolveChannelArg[T antlr.ParserRuleContext](
 	if err != nil || sym.Type.Kind != basetypes.KindChan {
 		return 0, "", false
 	}
-	sourceID := uint32(sym.ID)
+	return channelSource(sym), sym.Name, true
+}
+
+// channelSource returns the key of the channel that sym names or aliases.
+func channelSource(sym *symbol.Symbol) uint32 {
 	if sym.SourceID != nil {
-		sourceID = uint32(*sym.SourceID)
+		return uint32(*sym.SourceID)
 	}
-	return sourceID, sym.Name, true
+	return uint32(sym.ID)
 }
 
 // propagateChannelsWithArgMap copies callee channel accesses to the caller, remapping
@@ -931,7 +1217,10 @@ func ResolveArgChannels(
 	if len(argChannels) == 0 {
 		return nil
 	}
-	inputScopes := callee.FilterChildrenByKind(symbol.KindInput)
+	inputScopes := lo.Filter(
+		callee.FilterChildrenByKind(symbol.KindInput),
+		func(input *symbol.Symbol, _ int) bool { return !input.HoldsStruct() },
+	)
 	resolved := make(map[int]context.ChannelMapping, len(argChannels))
 	for paramIdx, mapping := range argChannels {
 		if paramIdx < len(inputScopes) {

@@ -12,10 +12,22 @@
 /* The list brings its own inset, so the body adds none. */
 .console-panel-move-picker .lyra-modal__body {
     padding: 0;
+    overflow-y: auto;
 }
 
 /* The list scrolls inside the body rather than growing the modal, so a project with
    many panels keeps the modal a fixed size. */
 .console-panel-move-picker__list {
     max-height: 40vh;
+}
+
+/* Create panel stays in view under the list, spaced as the footer of a select. */
+.console-panel-move-picker__divider {
+    margin: 0.5rem 1rem;
+}
+
+.console-panel-move-picker__new {
+    flex-shrink: 0;
+    width: auto;
+    margin: 0 1rem 1rem;
 }

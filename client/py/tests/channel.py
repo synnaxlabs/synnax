@@ -9,13 +9,25 @@
 
 import freighter
 import synnax as sy
+from x.strings import random_name
 from x.testutil import assert_eventually
 
 
 def assert_eventually_channels_are_found(
-    client: sy.Synnax, keys: list[sy.channel.Key]
+    client: sy.Synnax, keys: list[sy.channel.Key], *, timeout: float = 5.0
 ) -> None:
-    assert_eventually(lambda: client.channels.retrieve(keys))
+    """Waits until client retrieves a channel for each key. A missing key leaves the
+    retrieved list short, since a list retrieve does not raise for it."""
+
+    def found() -> None:
+        assert len(client.channels.retrieve(keys)) == len(keys)
+
+    assert_eventually(found, timeout=timeout)
+
+
+def create_stored(client: sy.Synnax, data_type: sy.CrudeDataType) -> sy.Channel:
+    """Creates a channel of data_type that stores its samples, with a random name."""
+    return client.channels.create(name=random_name(), data_type=data_type)
 
 
 class RetrieveCounter:

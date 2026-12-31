@@ -13,8 +13,18 @@
     width: fit-content;
     height: fit-content;
 
-    /* React Flow reads this box to anchor pipes, so it stays the same size at every
-       zoom and edit state. Only the ring it draws scales. */
+    /* The router draws two pixels in from the handle edge. A three-pixel box
+       overlaps the drawing by half a pixel. The hit target and dot scale separately. */
+    &.pluto-tank .react-flow__handle,
+    &.pluto-box .react-flow__handle,
+    &.pluto-cylinder .react-flow__handle,
+    &.pluto-symbol--open-ports .react-flow__handle {
+        min-width: 0;
+        min-height: 0;
+        width: 3px;
+        height: 3px;
+    }
+
     .react-flow__handle {
         transform: translate(-50%, -50%);
 
@@ -75,6 +85,55 @@
     transform-box: fill-box;
     transform-origin: center;
     transform: scaleX(-1);
+}
+
+/* A drawing larger or smaller than its frame sits at its anchor and spills over the
+   frame's edges. Only the drawing takes the pointer, so a press beside it reaches the
+   pipe under the frame and sends no command. */
+.pluto-custom-drawing__frame {
+    position: relative;
+    width: var(--pluto-custom-drawing-frame-width);
+    height: var(--pluto-custom-drawing-frame-height);
+    overflow: visible;
+    pointer-events: none;
+
+    & > svg {
+        position: absolute;
+        left: var(--pluto-custom-drawing-frame-x);
+        top: var(--pluto-custom-drawing-frame-y);
+        pointer-events: auto;
+    }
+}
+
+.pluto-symbol-primitive-toggle:has(> .pluto-custom-drawing__frame) {
+    pointer-events: none;
+}
+
+/* A drawing can include empty space to center its ports. In view mode give the
+   primitive the same hit area as the selection without clipping the drawing. */
+.pluto-schematic:not(.lyra--editable) .react-flow__node:has(.pluto-grid__bounds) {
+    /* stylelint-disable-next-line declaration-no-important -- outranks the
+       pointer-events React Flow sets inline on nodes */
+    pointer-events: none !important;
+
+    .pluto-symbol-primitive,
+    .pluto-custom-drawing__frame > svg {
+        pointer-events: none;
+    }
+
+    .pluto-symbol-primitive::before {
+        content: "";
+        position: absolute;
+        inset: var(--pluto-grid-inset-top) var(--pluto-grid-inset-right)
+            var(--pluto-grid-inset-bottom) var(--pluto-grid-inset-left);
+        pointer-events: auto;
+    }
+
+    .pluto-grid__item,
+    .pluto-grid__rotate,
+    .react-flow__resize-control {
+        pointer-events: auto;
+    }
 }
 
 /* The band class on the root of a custom drawing only derives the display color. Each
@@ -217,154 +276,5 @@
             var(--pluto-symbol-display) 8%,
             var(--pluto-gray-l1)
         );
-    }
-}
-
-/* A field pairs an outlined input or select with a filled Set button, and the
-   symbol's color tints both. Lyra buttons set their color inputs on themselves, so the
-   overrides target the buttons, not the symbol. */
-.pluto-symbol-field {
-    .lyra-btn.lyra-btn--outlined:not(.lyra--disabled) {
-        background: var(--pluto-gray-l1);
-
-        --pluto-border-color: var(--pluto-gray-l6);
-        --pluto-hover-border-color: var(--pluto-gray-l6);
-        --pluto-active-border-color: var(--pluto-gray-l6);
-    }
-
-    input,
-    .lyra-select__label {
-        font-variant-numeric: tabular-nums;
-    }
-
-    .lyra-btn.lyra-btn--filled {
-        border-width: 1px;
-
-        &:not(.lyra--disabled) {
-            --pluto-bg: var(--pluto-gray-l3);
-            --pluto-hover-bg: var(--pluto-gray-l4);
-            --pluto-active-bg: var(--pluto-gray-l5);
-            --pluto-border-color: var(--pluto-gray-l6);
-            --pluto-hover-border-color: var(--pluto-gray-l6);
-            --pluto-active-border-color: var(--pluto-gray-l6);
-            --pluto-btn-text-color: var(--pluto-gray-l10);
-        }
-    }
-
-    &.pluto--colored {
-        .lyra-btn.lyra-btn--outlined:not(.lyra--disabled) {
-            background: color-mix(
-                in oklab,
-                var(--pluto-symbol-display) 8%,
-                var(--pluto-gray-l1)
-            );
-
-            --pluto-border-color: var(--pluto-symbol-display);
-            --pluto-hover-border-color: var(--pluto-symbol-display);
-            --pluto-active-border-color: var(--pluto-symbol-display);
-        }
-
-        .lyra-btn.lyra-btn--outlined:not(.lyra--disabled):focus-within {
-            background: color-mix(
-                in oklab,
-                var(--pluto-symbol-display) 16%,
-                var(--pluto-gray-l1)
-            );
-
-            /* Keeps the focus ring in the symbol's hue instead of primary. */
-            --pluto-btn-border-color: var(--pluto-symbol-display);
-        }
-
-        .lyra-btn.lyra-btn--filled:not(.lyra--disabled) {
-            --pluto-bg: color-mix(
-                in oklab,
-                var(--pluto-symbol-display) 20%,
-                var(--pluto-gray-l1)
-            );
-            --pluto-hover-bg: color-mix(
-                in oklab,
-                var(--pluto-symbol-display) 30%,
-                var(--pluto-gray-l1)
-            );
-            --pluto-active-bg: color-mix(
-                in oklab,
-                var(--pluto-symbol-display) 40%,
-                var(--pluto-gray-l1)
-            );
-            --pluto-border-color: var(--pluto-symbol-display);
-            --pluto-hover-border-color: var(--pluto-symbol-display);
-            --pluto-active-border-color: var(--pluto-symbol-display);
-            --pluto-btn-text-color: var(--pluto-gray-l11);
-        }
-    }
-
-    /* An edit not yet sent gives the Set button the emphasis. */
-    &.pluto--dirty .lyra-btn.lyra-btn--filled:not(.lyra--disabled) {
-        --pluto-bg: var(--pluto-primary-z);
-        --pluto-hover-bg: var(--pluto-primary-p1);
-        --pluto-active-bg: var(--pluto-primary-p2);
-        --pluto-border-color: var(--pluto-primary-z);
-        --pluto-hover-border-color: var(--pluto-primary-p1);
-        --pluto-active-border-color: var(--pluto-primary-p2);
-        --pluto-btn-text-color: var(--pluto-text-on-primary);
-    }
-
-    /* A colored symbol fills the Set button with its color, like a button symbol. */
-    &.pluto--colored.pluto--dirty .lyra-btn.lyra-btn--filled:not(.lyra--disabled) {
-        --pluto-bg: var(--pluto-symbol-display);
-        --pluto-hover-bg: oklch(from var(--pluto-symbol-display) l c h / 85%);
-        --pluto-active-bg: oklch(from var(--pluto-symbol-display) l c h / 60%);
-        --pluto-border-color: var(--pluto-symbol-display);
-        --pluto-hover-border-color: oklch(from var(--pluto-symbol-display) l c h / 85%);
-        --pluto-active-border-color: oklch(
-            from var(--pluto-symbol-display) l c h / 70%
-        );
-        --pluto-btn-text-color: var(--pluto-symbol-contrast);
-    }
-
-    /* The field takes the symbol's inline size, and the Set button keeps its own. */
-    .pluto-symbol-field__control {
-        width: var(--pluto-symbol-field-width);
-    }
-
-    .pluto-symbol-field__control input {
-        flex: 1 1 0;
-        min-width: 0;
-    }
-
-    /* A readout hangs under the field as a tray, so it reads as part of the control
-       and not as a label. Its text never sizes the field, so a long value truncates. */
-    .pluto-symbol-field__readout {
-        contain: inline-size;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        margin: 0 4px;
-        padding: 0 5px;
-        border: 1px solid var(--pluto-gray-l6);
-        border-top: none;
-        border-radius: 0 0 var(--pluto-border-radius) var(--pluto-border-radius);
-        background: var(--pluto-gray-l2);
-        white-space: nowrap;
-    }
-
-    &.pluto--colored .pluto-symbol-field__readout {
-        border-color: var(--pluto-symbol-display);
-        background: color-mix(
-            in oklab,
-            var(--pluto-symbol-display) 16%,
-            var(--pluto-gray-l1)
-        );
-    }
-
-    .pluto-symbol-field__readout-value {
-        flex: 1;
-        min-width: 0;
-
-        /* The canvas draws the value into an empty cell, so the cell keeps one line of
-           height to center the text in. */
-        min-height: 1lh;
-        color: var(--pluto-gray-l10);
     }
 }

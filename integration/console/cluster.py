@@ -19,7 +19,7 @@ from console.layout import LayoutClient
 class ClusterClient:
     """Client for the Console's cluster connection surfaces."""
 
-    BADGE_DIALOG_SELECTOR = ".console-core-badge__dialog"
+    BADGE_DIALOG_SELECTOR = ".console-core-badge__menu:has(.console-core-badge__state)"
     TROUBLE_SELECTOR = ".console-connection"
 
     def __init__(self, layout: LayoutClient):

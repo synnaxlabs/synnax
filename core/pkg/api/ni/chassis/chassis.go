@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.ni.chassis")
+	v := validate.New()
 	v.NotNil("chassis", c.Chassis)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -77,6 +77,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a chassis whose name is taken the first free number, such
+		// as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	// CreateResponse carries the created chassis with their keys.
 	CreateResponse struct {
@@ -85,13 +88,54 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Chassis, func(e chassis.Chassis, _ int) resource.ID {
+		return chassis.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the NI chassis of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, chassis.Key] {
+	return bind.Replay[CreateResponse, chassis.Key]{
+		Index: s.cfg.Chassis.Idempotency(),
+		Keys: func(res CreateResponse) []chassis.Key {
+			return lo.Map(
+				res.Chassis,
+				func(e chassis.Chassis, _ int) chassis.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[chassis.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Chassis.NewRetrieve().
+				Where(chassis.MatchKeys(rec.Keys...)).
+				Entries(&res.Chassis).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Chassis {
+				res.Chassis[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given chassis.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Chassis.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	w := s.cfg.Chassis.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Chassis {
 		req.Chassis[i].Status = nil
 		if err := w.Create(ctx, &req.Chassis[i]); err != nil {
@@ -142,9 +186,7 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// DispatchRequest carries an action sequence to apply to one chassis. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one chassis.
 type DispatchRequest = actions.DispatchRequest[chassis.Key, chassis.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

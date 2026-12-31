@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { connection, Synnax as Client } from "@synnaxlabs/client";
+import type { connection, Synnax } from "@synnaxlabs/client";
 import { screen } from "@testing-library/react";
 
 import { Guard } from "@/feature/license/Guard";
@@ -25,7 +25,7 @@ export const HANDOFF_CODE = /^[0-9a-f-]{36}$/;
  * Core never settles a connection.
  */
 export const renderGuard = async (
-  client: Client | null,
+  client: Synnax | null,
   status?: connection.Status,
   portal?: Portal.Client,
 ): Promise<StatusHarness> =>

@@ -6,11 +6,12 @@ description: "Channel properties, data types, name rules, and error messages."
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Field } from "@/components/field";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
-This page lists the properties of a [channel](/reference/channels), the data types that
-it can have, and the errors that channel operations can return.
+This page lists the properties of a [channel](/reference/channels) and of a calculation,
+the data types that a channel can have, and the errors that channel operations can
+return.
 
 <Divider.Divider x />
 
@@ -31,36 +32,46 @@ it can have, and the errors that channel operations can return.
 <Field.Item label="Description" field="description" type="string" default='""'>
   Free text that says what the channel holds, at most 1,024 characters. A channel search
   also finds the channel by the words of its description, but a match in the name ranks
-  first. Set it when you create the channel with a client library.
+  first. You can set the description when you create the channel. To change it later in
+  the Console, right-click the channel, select **Open**, and click the text below the
+  name.
 </Field.Item>
 
 <Field.Item
   label="Data type"
   field={{ py: "data_type", ts: "dataType" }}
-  type="string"
+  type="DataType"
   required
-  changeable={false}
+  changeable
 >
-  The type of each sample in the channel. See [data types](#data-types). An index
-  channel always has the `timestamp` data type. In Python, `is_index=True` sets
-  `timestamp` for you.
+  The type of each sample. In TypeScript, `Channel.dataType` is a `DataType`. You can
+  pass a [type name](#data-types) at creation. When you [change the
+  type](/reference/channels#can-i-change-the-data-type-of-a-channel), stored samples
+  keep their type. You cannot set the type of a calculated channel directly. Synnax
+  infers it from the expression. A derivative gives `float64`.
+</Field.Item>
+
+<Field.Item label="Unit" field="unit" type="string" default='""' changeable>
+  The unit of new samples, such as `psi`. Empty means no unit. Synnax stores the usual
+  symbol of a unit that it knows, so `degC` becomes `°C`. It keeps other text as you
+  typed it, in one line of at most 128 characters. You can [set or correct
+  it](/reference/channels#can-i-change-the-unit-of-a-channel) later.
+</Field.Item>
+
+<Field.Item label="Units" field="units" type="object" changeable={false}>
+  Each unit that the channel has had, by its key. Key `0` is for the samples from before
+  the channel had a unit. Samples whose unit a repair of the Core's data lost have key
+  `65535`, which is never in this list.
 </Field.Item>
 
 <Field.Item
-  label="Is index"
-  field={{ py: "is_index", ts: "isIndex" }}
-  type="boolean"
-  default="false"
+  label="Unit key"
+  field={{ py: "unit_key", ts: "unitKey" }}
+  type="number"
+  default="0"
   changeable={false}
 >
-  `true` for an [index channel](/reference/channels#index-channels). An index channel
-  cannot be virtual.
-</Field.Item>
-
-<Field.Item label="Index" field="index" type="number" changeable={false}>
-  The key of the index channel that holds the timestamps of this channel. Each data
-  channel needs an index, and the index must exist before you create the data channel.
-  Leave it unset for index, virtual, and calculated channels.
+  The key in `units` of the unit of new samples.
 </Field.Item>
 
 <Field.Item
@@ -75,19 +86,40 @@ it can have, and the errors that channel operations can return.
   `virtual` set to `true`, because Synnax does not store its values.
 </Field.Item>
 
+<Field.Item
+  label="Calculated"
+  field="calculated"
+  type="boolean"
+  default="false"
+  changeable={false}
+>
+  `true` when a [calculation](#calculation-properties) writes the channel, also when you
+  cannot retrieve the calculation. Synnax sets it.
+</Field.Item>
+
 </Field.List>
 
 <Divider.Divider x />
 
-## Calculated channel properties
+## Calculation properties
 
-A [calculated channel](/reference/channels/calculated) has a name and the properties
-below. Synnax sets its data type, its index, and its `virtual` property. You can change
-all of these properties after you create the channel.
+A [calculation](/reference/channels/calculated#how-calculated-channels-work) computes
+the values of one calculated channel.
 
 <Field.List>
 
-<Field.Item label="Expression" field="expression" type="string" required>
+<Field.Item label="Key" id="calculation-key" field="key" type="UUID" changeable={false}>
+  Synnax sets the key when you create the calculation. It is a `uuid.UUID` in Python and
+  a string in TypeScript.
+</Field.Item>
+
+<Field.Item label="Output" field="output" type="number" changeable={false}>
+  The key of the channel that the calculation writes. If you pass `name` at creation,
+  Synnax creates a virtual channel and sets `output` to its key. A channel has at most
+  one calculation. Deleting the channel also deletes its calculation.
+</Field.Item>
+
+<Field.Item label="Expression" field="expression" type="string" required changeable>
   The [Arc](/reference/control/arc) expression that computes each value. See [write an
   expression](/reference/channels/calculated#write-an-expression).
 </Field.Item>
@@ -97,10 +129,27 @@ all of these properties after you create the channel.
   console="Operation"
   field="operations"
   type="list of operations"
+  default="[]"
+  changeable
 >
   The [operations](#operation-properties) that Synnax applies to the result of the
-  expression. The Console sets one operation. The client libraries accept a list, and
-  Synnax applies the operations in order.
+  expression, in order. The Console sets one operation.
+</Field.Item>
+
+<Field.Item label="Reads" field="reads" type="list of numbers" changeable={false}>
+  The keys of the channels that the expression reads, from the last compile that
+  succeeded.
+</Field.Item>
+
+<Field.Item label="Status" field="status" type="status" changeable={false}>
+  The [status](/reference/channels/calculated#status) of the calculation. Retrieve it
+  with `include_status=True` in Python or `includeStatus: true` in TypeScript.
+</Field.Item>
+
+<Field.Item label="Primary input" field="primary" type="channel key" changeable>
+  The input whose samples set the output times. It must be a channel that the expression
+  reads. By default, Synnax sets the times from all inputs. See [output
+  times](/reference/channels/calculated#output-times).
 </Field.Item>
 
 </Field.List>
@@ -110,22 +159,21 @@ all of these properties after you create the channel.
 <Field.List>
 
 <Field.Item label="Type" console="Operation" field="type" type="string" required>
-  `min`, `max`, `avg`, `derivative`, or `none`.
+  `min`, `max`, `avg`, or `derivative`. In Python, use the class of the operation, such
+  as `sy.calculation.AvgOperation`.
 </Field.Item>
 
-<Field.Item label="Window" field="duration" type="TimeSpan" default="0">
-  The time after which `min`, `max`, or `avg` resets, in seconds in the Console. `0`
-  never resets.
+<Field.Item label="Window" field="duration" type="TimeSpan">
+  The time after which `min`, `max`, or `avg` resets. It must be greater than zero. The
+  Console treats a number without a unit as seconds. In TypeScript, use
+  `TimeSpan.seconds(10)` for ten seconds. Leave out `duration` to disable timed resets
+  only. In the Console, a window of `0s` does the same.
 </Field.Item>
 
-<Field.Item
-  label="Reset channel"
-  field={{ py: "reset_channel", ts: "resetChannel" }}
-  type="number"
-  default="0"
->
-  The key of a `boolean` channel. `min`, `max`, or `avg` resets when this channel
-  receives `true`, and `0` means no reset channel.
+<Field.Item label="Reset channel" field="reset" type="number">
+  The numeric key of a `boolean` channel. A `true` sample resets `min`, `max`, or `avg`
+  at the first primary sample at or after that time. Omit `reset` to use only the
+  window. A derivative takes neither `duration` nor `reset`.
 </Field.Item>
 
 </Field.List>
@@ -152,24 +200,31 @@ all of these properties after you create the channel.
 | `string`    | Variable | `str`    | UTF-8 text.                                                         |
 | `json`      | Variable | `str`    | A JSON value.                                                       |
 | `bytes`     | Variable | None     | Raw bytes. Arc automations and calculated channels cannot use them. |
+| `video`     | Variable | None     | One H.264 or H.265 video frame.                                     |
 
-All data types can be stored, and all can be virtual. Only `timestamp` can be the data
-type of an index channel.
+A channel of any data type can store its samples or be virtual.
 
 <Divider.Divider x />
 
 ## Name rules
 
-- A name contains only letters, digits, and underscores.
-- A name cannot start with a digit.
-- Each name is unique. Names are case-sensitive, so `tank_pressure` and `Tank_pressure`
-  are two different names.
+- A name can hold any visible text, such as `PT-01` or `Tank pressure`.
+- A name cannot hold a `.`, which separates the folders of a channel path.
+- A name cannot hold an invisible character, such as a tab, a line break, or a
+  zero-width space.
+- Each name is unique in its folder. Two channels in different folders can have the same
+  name. Names are case-sensitive, so `tank_pressure` and `Tank_pressure` are two
+  different names.
+- A name at the top level of a project cannot be at the top level of Global. Two
+  projects can have the same name at their top levels.
 
-An administrator can turn off the first two rules on a Core with the
-[`--disable-channel-name-validation`](/reference/enterprise/cli-reference#flags) flag.
-Then a name can hold any valid UTF-8 text but a `.`, and each name stays unique. The
-Core stores each name in Unicode Normalization Form C (NFC), so two names that differ
-only in their Unicode form are the same name.
+The Core stores each name in Unicode Normalization Form C (NFC), so two names that
+differ only in their Unicode form are the same name.
+
+In Arc and in the expression of a calculated channel, put a name in single quotes when
+it is not an [identifier](/reference/control/arc/reference/syntax#identifiers): when it
+holds more than letters, digits, and underscores, starts with a digit, or is a keyword
+such as `next`. For example, `'PT-01'`.
 
 <Divider.Divider x />
 
@@ -179,50 +234,80 @@ only in their Unicode form are the same name.
 
 <Problem.List>
 
-<Problem.Item message={"channel with name '<name>' already exists"}>
-  <Problem.Cause>Another channel has this name.</Problem.Cause>
-  <Problem.Fix>Select a different name.</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"channel name '<name>' contains invalid characters"}>
-  <Problem.Cause>The name does not follow the [name rules](#name-rules).</Problem.Cause>
-  <Problem.Fix>Change the name to follow the name rules.</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"channel name '<name>' cannot hold a '.' or invalid UTF-8"}>
+<Problem.Item
+  message={[
+    "a channel named <name> already exists in the same group",
+    "a channel named <name> already exists",
+    "a group named <name> already exists in the same group",
+    "a group named <name> already exists",
+  ]}
+>
   <Problem.Cause>
-    Name validation is off, and the name holds a `.` or text that is not valid UTF-8. A
-    `.` separates the folders of a channel path.
+    Another channel or a group in the same group has this name. The top level counts as
+    one group.
   </Problem.Cause>
-  <Problem.Fix>Remove the `.` or the invalid text from the name.</Problem.Fix>
+  <Problem.Fix>
+    Select a different name, or put the channel or the folder in another folder.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "a channel named <name> already exists in Global",
+    "a channel named <name> already exists in the project <project>",
+    "a group named <name> already exists in Global",
+    "a group named <name> already exists in the project <project>",
+  ]}
+>
+  <Problem.Cause>
+    A project and Global cannot have the same name at their top levels. The error says
+    which one has the name.
+  </Problem.Cause>
+  <Problem.Fix>
+    Select a different name, or put the channel or the folder in another folder.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={"'<name>' must hold a visible character, and no '.' or invisible character"}
+>
+  <Problem.Cause>
+    You created or renamed a channel or a folder, and its name does not follow the [name
+    rules](#name-rules). The name is only spaces, or holds a `.`, an invisible character
+    such as a tab or a zero-width space, or text that is not valid UTF-8.
+  </Problem.Cause>
+  <Problem.Fix>
+    Give the channel or the folder a name without these characters.
+  </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>
 
-### Indexes
+### Units
 
 <Problem.List>
 
-<Problem.Item message={"non-indexed channel must have an index"}>
-  <Problem.Cause>A data channel has no index.</Problem.Cause>
-  <Problem.Fix>Set its index, or make it virtual.</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"virtual channel cannot be indexed"}>
-  <Problem.Cause>A virtual channel has an index, or is an index.</Problem.Cause>
-  <Problem.Fix>Remove the index setting.</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"index: channel <key> does not exist"}>
-  <Problem.Cause>The index does not exist.</Problem.Cause>
-  <Problem.Fix>Create the index channel first.</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={'index: channel "<name>": not an index'}>
+<Problem.Item message={"channel <name> already has the unit <unit>"}>
   <Problem.Cause>
-    The index setting points to a channel that is not an index channel.
+    A `set_unit` action gives a first unit to the new samples of a channel. This channel
+    has a unit.
   </Problem.Cause>
-  <Problem.Fix>Set the index to an index channel.</Problem.Fix>
+  <Problem.Fix>
+    If the unit is wrong, [correct
+    it](/reference/channels#can-i-change-the-unit-of-a-channel). To write samples in
+    another unit, name it in the [writer](/reference/client/write-data#writer-options).
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={'cannot change the unit while "<name>" has the channel open'}>
+  <Problem.Cause>
+    A task or a script writes to the channel. Synnax would store its next samples with
+    no unit.
+  </Problem.Cause>
+  <Problem.Fix>
+    Stop the task or the script, set the unit, and start it again. If the stored samples
+    are in the unit too, label them instead, which works while a task writes.
+  </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>
@@ -231,14 +316,14 @@ only in their Unicode form are the same name.
 
 <Problem.List>
 
-<Problem.Item message={"calculated channels cannot specify an index manually"}>
-  <Problem.Cause>A calculated channel has an index setting.</Problem.Cause>
-  <Problem.Fix>Remove the index setting. Synnax creates the index.</Problem.Fix>
+<Problem.Item message={"undefined symbol: <name>"}>
+  <Problem.Cause>An expression uses a name that no channel has.</Problem.Cause>
+  <Problem.Fix>Correct the name, or create the channel.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"undefined symbol: <name>"}>
-  <Problem.Cause>An expression uses a channel name that does not exist.</Problem.Cause>
-  <Problem.Fix>Correct the name, or create the channel.</Problem.Fix>
+<Problem.Item message={"channel <path> does not exist"}>
+  <Problem.Cause>An expression uses a channel path that does not exist.</Problem.Cause>
+  <Problem.Fix>Correct the path, or create the channel.</Problem.Fix>
 </Problem.Item>
 
 </Problem.List>
@@ -246,14 +331,6 @@ only in their Unicode form are the same name.
 ### Delete
 
 <Problem.List>
-
-<Problem.Item
-  id="index-in-use"
-  message={"cannot delete channel <index> because channel <data> uses it as its index"}
->
-  <Problem.Cause>Data channels use this index.</Problem.Cause>
-  <Problem.Fix>Delete them first, or in the same call.</Problem.Fix>
-</Problem.Item>
 
 <Problem.Item
   id="task-uses-channel"
@@ -266,8 +343,10 @@ only in their Unicode form are the same name.
 </Problem.Item>
 
 <Problem.Item message={"there are <n> unclosed writers/iterators accessing it"}>
-  <Problem.Cause>A task or a script has the channel open.</Problem.Cause>
-  <Problem.Fix>Stop the task or the script, then delete the channel.</Problem.Fix>
+  <Problem.Cause>A task or a script writes to the channel.</Problem.Cause>
+  <Problem.Fix>
+    Stop the task or the script that writes to the channel, then delete the channel.
+  </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>

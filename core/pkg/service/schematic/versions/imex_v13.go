@@ -11,6 +11,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	v10 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v10"
@@ -46,13 +47,23 @@ func DecodeV13(ctx context.Context, env imex.Envelope) (v13.Schematic, bool, err
 	case v9.Version:
 		s, err = lift(ctx, env, from9)
 	case v8.Version:
-		s, err = lift(ctx, env, from8)
+		s, err = lift(ctx, env, func(
+			ctx context.Context,
+			s8 v8.Schematic,
+		) (v13.Schematic, error) {
+			return from8(ctx, s8, env.DecodeOptions()...)
+		})
 	case v7.Version:
-		s, err = lift(ctx, env, from7)
+		s, err = lift(ctx, env, func(
+			ctx context.Context,
+			s7 v7.Schematic,
+		) (v13.Schematic, error) {
+			return from7(ctx, s7, env.DecodeOptions()...)
+		})
 	default:
 		var s7 v7.Schematic
 		if s7, err = decodeConsole(ctx, env); err == nil {
-			s, err = from7(ctx, s7)
+			s, err = from7(ctx, s7, env.DecodeOptions()...)
 		}
 	}
 	if err != nil {
@@ -90,20 +101,30 @@ func from9(ctx context.Context, s v9.Schematic) (v13.Schematic, error) {
 	return from10(ctx, s10)
 }
 
-func from8(ctx context.Context, s v8.Schematic) (v13.Schematic, error) {
-	s9, err := v9.MigrateSchematic(ctx, s)
+// from8 lifts s to v13. v9 is the first shape that types the configs, so opts apply to
+// the decode of each config.
+func from8(
+	ctx context.Context,
+	s v8.Schematic,
+	opts ...json.Options,
+) (v13.Schematic, error) {
+	s9, err := v9.MigrateSchematic(ctx, s, opts...)
 	if err != nil {
 		return v13.Schematic{}, err
 	}
 	return from9(ctx, s9)
 }
 
-func from7(ctx context.Context, s v7.Schematic) (v13.Schematic, error) {
+func from7(
+	ctx context.Context,
+	s v7.Schematic,
+	opts ...json.Options,
+) (v13.Schematic, error) {
 	s8, err := v8.MigrateSchematic(ctx, s)
 	if err != nil {
 		return v13.Schematic{}, err
 	}
-	return from8(ctx, s8)
+	return from8(ctx, s8, opts...)
 }
 
 // lift decodes env as T and lifts it to v13 with up.

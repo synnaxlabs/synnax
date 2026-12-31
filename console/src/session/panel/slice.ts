@@ -11,9 +11,9 @@ import { createSlice, type Dispatch, type PayloadAction } from "@reduxjs/toolkit
 import { NotFoundError, panel, query } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import { Panel, Synnax } from "@synnaxlabs/pluto";
-import { array, compare, type require } from "@synnaxlabs/x";
+import { array, compare } from "@synnaxlabs/x";
 import { useDispatch } from "react-redux";
-import z from "zod";
+import * as z from "zod";
 
 import { Window } from "@/session/window";
 
@@ -35,6 +35,12 @@ const windowStateZ = z.object({
    * selected. selectMounted folds the selection back in.
    */
   mounted: panel.keyZ.array().default([]),
+  /**
+   * The tab that flashes, because an open landed on it and changed nothing else. The
+   * count rises when it flashes again before the last flash ended. Transient: excluded
+   * from persistence, and ended by a change of selection.
+   */
+  flashing: z.object({ tabKey: panel.tabKeyZ, count: z.number() }).optional(),
 });
 
 export interface WindowState extends z.output<typeof windowStateZ> {}
@@ -64,6 +70,10 @@ export interface PanelKeyPayload extends Window.OptionalKeyParams {
 
 export interface TabAndPanelKeyPayload extends PanelKeyPayload {
   tabKey: string;
+}
+
+export interface FlashTabPayload extends Window.OptionalKeyParams {
+  tabKey: panel.TabKey;
 }
 
 export interface RemovePayload {
@@ -101,16 +111,6 @@ const withWindowKey = Window.createWithKeyHandler(windowStateZ);
 
 const panelState = (win: WindowState, key: panel.Key): State =>
   (win.panels[key] ??= stateZ.parse({}));
-
-const withSelectedState = <Payload extends PanelKeyPayload>(
-  handler: (
-    state: State,
-    action: PayloadAction<require.Require<Payload, "windowKey">>,
-  ) => void,
-) =>
-  withWindowKey<Payload, SliceState>((win, action) => {
-    handler(panelState(win, action.payload.key), action);
-  });
 
 // What takes a closed entry's place in a row of tabs or panels: the nearest
 // survivor to its right, else to its left. Closing several in a row then needs no
@@ -164,23 +164,35 @@ const { actions, reducer } = createSlice({
     select: withWindowKey<PanelKeyPayload, SliceState>((win, { payload: { key } }) => {
       // A hydrated selection is not mounted yet, so the panel left behind joins first.
       if (win.selected != null) mount(win, win.selected);
+      if (win.selected !== key) win.flashing = undefined;
       win.selected = key;
       mount(win, key);
     }),
     clearSelected: withWindowKey<Window.OptionalKeyParams, SliceState>((win) => {
       win.selected = undefined;
     }),
-    selectTab: withSelectedState<SelectTabPayload>(
-      (pan, { payload: { tabKey, otherTabKeys } }) => {
+    selectTab: withWindowKey<SelectTabPayload, SliceState>(
+      (win, { payload: { key, tabKey, otherTabKeys } }) => {
+        const pan = panelState(win, key);
         const next = [
           tabKey,
           ...pan.selectedTabs.filter((k) => !otherTabKeys.includes(k)),
         ];
         // Skip the no-op reselect fired on every click inside a focused tab's content;
         // a state change here re-renders mid-click and eats checkbox toggles.
-        if (!array.equal(pan.selectedTabs, next)) pan.selectedTabs = next;
+        if (array.equal(pan.selectedTabs, next)) return;
+        pan.selectedTabs = next;
+        win.flashing = undefined;
       },
     ),
+    flashTab: withWindowKey<FlashTabPayload, SliceState>(
+      (win, { payload: { tabKey } }) => {
+        win.flashing = { tabKey, count: (win.flashing?.count ?? 0) + 1 };
+      },
+    ),
+    endFlash: withWindowKey<Window.OptionalKeyParams, SliceState>((win) => {
+      win.flashing = undefined;
+    }),
     startOverlaying: withWindowKey<Window.OptionalKeyParams, SliceState>((win) => {
       win.isOverlaid = true;
     }),
@@ -214,7 +226,9 @@ const { actions, reducer } = createSlice({
         const focused = pan.selectedTabs[0];
         if (win.selected === key && focused != null && !leafOf.has(focused))
           win.isOverlaid = false;
-        if (!array.equal(pan.selectedTabs, next)) pan.selectedTabs = next;
+        if (array.equal(pan.selectedTabs, next)) return;
+        pan.selectedTabs = next;
+        win.flashing = undefined;
       },
     ),
     stopOverlaying: withWindowKey<Window.OptionalKeyParams, SliceState>((win) => {
@@ -282,6 +296,8 @@ const {
   select,
   clearSelected,
   selectTab: internalSelectTab,
+  flashTab,
+  endFlash,
   startOverlaying,
   stopOverlaying,
   reconcileOrder,
@@ -293,6 +309,8 @@ const {
 
 export {
   clearSelected,
+  endFlash,
+  flashTab,
   internalSelectTab,
   reconcileOrder,
   reconcileSelection,
@@ -306,13 +324,14 @@ export {
 };
 
 export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;
-export type Payload = Action["payload"];
 
 export const MIDDLEWARE = [
   Window.createInjectKeyMiddleware([
     select,
     clearSelected,
     internalSelectTab,
+    flashTab,
+    endFlash,
     startOverlaying,
     stopOverlaying,
     reconcileSelection,
@@ -327,6 +346,9 @@ export const MIDDLEWARE = [
 const purgeSliceState = <S extends StoreState>(state: S): S => {
   Object.values(state[SLICE_NAME].windows).forEach((win) => {
     win.mounted = [];
+    // Stored JSON drops an undefined key. One left here never matches what is stored,
+    // so each launch would write an idle partition again.
+    delete win.flashing;
   });
   return state;
 };

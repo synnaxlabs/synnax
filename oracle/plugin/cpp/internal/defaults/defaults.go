@@ -22,6 +22,7 @@ import (
 	cppnaming "github.com/synnaxlabs/oracle/plugin/cpp/naming"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/enum"
+	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
 	"github.com/synnaxlabs/oracle/plugin/internal/literal"
 	"github.com/synnaxlabs/oracle/plugin/internal/telem"
 	"github.com/synnaxlabs/oracle/resolution"
@@ -48,6 +49,9 @@ func (r Renderer) Literal(
 ) string {
 	switch val.Kind {
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(typeRef, r.Table) == "bytes" {
+			return r.wrapDistinct(typeRef, "{}")
+		}
 		return r.wrapDistinct(typeRef, literal.CppString(val.StringValue))
 	case resolution.ValueKindInt:
 		return r.wrapDistinct(typeRef, strconv.FormatInt(val.IntValue, 10))
@@ -67,7 +71,7 @@ func (r Renderer) Literal(
 			return val.IdentValue
 		}
 		if val.IdentValue == "now" && telem.IsTimeStamp(typeRef, r.Table, "cpp") {
-			return "x::telem::TimeStamp::now()"
+			return "x::telem::Timestamp::now()"
 		}
 		if uv, ok := validation.ResolveUnionVariant(
 			val.IdentValue,
@@ -84,12 +88,18 @@ func (r Renderer) Literal(
 		}
 		return ""
 	case resolution.ValueKindArray:
-		elem := arrayElementType(typeRef)
+		elem := arrayElementType(typeRef, r.Table)
 		parts := make([]string, 0, len(val.Elements))
 		for _, el := range val.Elements {
 			parts = append(parts, r.Literal(elem, el))
 		}
-		return "{" + strings.Join(parts, ", ") + "}"
+		lit := "{" + strings.Join(parts, ", ") + "}"
+		if r.isFixedSizeWrapper(typeRef) {
+			// The wrapper is not an aggregate. The outer braces call its constructor
+			// from std::array, and the middle braces open the array's inner C array.
+			return "{{" + lit + "}}"
+		}
+		return lit
 	case resolution.ValueKindStruct:
 		return r.structLiteral(typeRef, val)
 	default:
@@ -135,7 +145,7 @@ func (r Renderer) structLiteral(
 	typeRef resolution.TypeRef,
 	val resolution.ExpressionValue,
 ) string {
-	resolved, _, ok := resolution.Dealias(typeRef, r.Table)
+	resolved, structRef, ok := resolution.Dealias(typeRef, r.Table)
 	if !ok {
 		return "{}"
 	}
@@ -143,15 +153,20 @@ func (r Renderer) structLiteral(
 	for _, fv := range val.Fields {
 		provided[fv.Name] = fv.Value
 	}
+	args := resolution.TypeArgMap(
+		resolution.TypeParams(resolved.Form),
+		structRef.TypeArgs,
+	)
 	parts := make([]string, 0, len(val.Fields))
 	for _, f := range resolution.UnifiedFields(resolved, r.Table) {
 		v, has := provided[f.Name]
 		if !has {
 			continue
 		}
+		fieldType := resolution.SubstituteTypeRef(f.Type, args)
 		parts = append(
 			parts,
-			fmt.Sprintf(".%s = %s", fieldName(f), r.Literal(f.Type, v)),
+			fmt.Sprintf(".%s = %s", fieldName(f), r.Literal(fieldType, v)),
 		)
 	}
 	return "{" + strings.Join(parts, ", ") + "}"
@@ -168,6 +183,21 @@ func (r Renderer) wrapDistinct(typeRef resolution.TypeRef, literal string) strin
 	return fmt.Sprintf("%s(%s)", r.TypeName(typeRef), literal)
 }
 
+// isFixedSizeWrapper reports whether typeRef generates as a distinct type that wraps a
+// fixed-size std::array.
+func (r Renderer) isFixedSizeWrapper(typeRef resolution.TypeRef) bool {
+	resolved, _, ok := resolution.Dealias(typeRef, r.Table)
+	if !ok {
+		return false
+	}
+	form, ok := resolved.Form.(resolution.DistinctForm)
+	if !ok {
+		return false
+	}
+	base, ok := arrays.Wrapped(form, r.Table)
+	return ok && base.ArraySize != nil
+}
+
 func fieldName(field resolution.Field) string {
 	name := domain.GetFieldName(field, "cpp")
 	if name == field.Name {
@@ -176,9 +206,12 @@ func fieldName(field resolution.Field) string {
 	return keywords.Escape(name)
 }
 
-func arrayElementType(typeRef resolution.TypeRef) resolution.TypeRef {
-	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
-		return typeRef.TypeArgs[0]
+func arrayElementType(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+) resolution.TypeRef {
+	if elem, ok := resolution.ArrayElement(typeRef, table); ok {
+		return elem
 	}
 	return typeRef
 }

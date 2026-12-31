@@ -26,6 +26,10 @@ func (m *Master) Patch(c patch.Cursor) error {
 		return patch.Value(&m.NetworkName, c.Next())
 	case "slaves":
 		return patch.Values(&m.Slaves, c.Next())
+	case "group":
+		return patch.OptionalValue(&m.Group, c.Next())
+	case "project":
+		return patch.OptionalValue(&m.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

@@ -9,7 +9,10 @@
 
 import "@/lineplot/Frame.css";
 
-import type { lineplot as lineplotClient } from "@synnaxlabs/client";
+import type {
+  color as clientColor,
+  lineplot as lineplotClient,
+} from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { useEffectCompare, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
@@ -31,6 +34,7 @@ import {
   type CSSProperties,
   type DetailedHTMLProps,
   type HTMLAttributes,
+  type PointerEvent,
   type PropsWithChildren,
   type ReactElement,
   type Ref,
@@ -52,14 +56,23 @@ import { grid } from "@/vis/grid";
 
 type HTMLDivProps = DetailedHTMLProps<HTMLAttributes<HTMLDivElement>, HTMLDivElement>;
 
+/**
+ * A region of the plot frame. An entry with no size is the track of an axis or a range
+ * strip, which the plot sizes. An entry with a size sits outside those tracks.
+ */
+export interface GridEntry extends Omit<grid.Region, "size"> {
+  size?: number;
+}
+
 export interface ContextValue {
-  id: string;
-  setGridEntry: (meta: grid.Region) => void;
+  setGridEntry: (meta: GridEntry) => void;
   removeGridEntry: (key: string) => void;
   setLine: (meta: LineSpec) => void;
   removeLine: (key: string) => void;
   lines: LineSpec[];
   setViewport: (viewport: Viewport.UseEvent) => void;
+  /** Resets the viewport to a view, such as one from FrameRef.getPersistedView. */
+  openView: (view: lineplot.PersistedView) => void;
   /** Sends the pointer over the element to the plot and its tools. */
   pointerRef: RefCallback<HTMLElement>;
   viewportElement: HTMLElement | null;
@@ -74,11 +87,24 @@ export interface ContextValue {
   toggleZoom: (key: string, x: bounds.Bounds) => void;
   /** The key of the last toggleZoom call that the view still shows, or null. */
   zoomedKey: string | null;
+  /** True while x1 shows a break, open or closed. */
+  breaksShown: boolean;
   /**
-   * Opens or closes the break of x1 under a click at clientX, with the same times kept
-   * in view. A click on the plot finds only closed breaks.
+   * Calls act with what the plot drew on top under the last press, once the plot
+   * answers, so a click acts on the hit of its own press. The click takes the answer:
+   * a second call before the next press gets null.
    */
-  toggleBreak: (clientX: number, source: lineplot.BreakSource) => void;
+  whenPicked: (act: (picked: lineplot.Picked | null) => void) => void;
+  /**
+   * Opens or closes the break of the gap of x1 that starts at lower, with the same
+   * times kept in view.
+   */
+  toggleBreak: (lower: number) => void;
+  /**
+   * Opens the break of the gap of x1 that starts at lower, with the same times kept in
+   * view. A click on the plot uses it, as it never closes a gap.
+   */
+  openBreak: (lower: number) => void;
   /** Closes every break of x1, with the view left as it is. */
   closeBreaks: () => void;
   /**
@@ -112,7 +138,7 @@ export const useViewport = (handle: Viewport.UseHandler, component: string): voi
   useEffect(() => addViewportHandler(handle), [addViewportHandler, handle]);
 };
 
-export const useGridEntry = (meta: grid.Region, component: string): CSSProperties => {
+export const useGridEntry = (meta: GridEntry, component: string): CSSProperties => {
   const { setGridEntry, removeGridEntry } = useContext(component);
   const { key } = meta;
   useEffectCompare(
@@ -136,6 +162,8 @@ export interface LineSpec {
   key: string;
   legendGroup: string;
   color: color.Crude;
+  /** The stored color of the line. Absent when the theme picks its color. */
+  pickedColor?: clientColor.Ref;
   label: string;
   visible: boolean;
   /** The y axis of the line. */
@@ -154,6 +182,11 @@ export interface FrameRef {
    * values. It is the inverse of getXBounds.
    */
   getXPositions: (values: bounds.Bounds) => Promise<lineplot.AxesBounds>;
+  /**
+   * Returns the view that shows a viewport of onViewportChange after a new mount. Store
+   * that view, as the space of a viewport lasts only as long as the plot is mounted.
+   */
+  getPersistedView: (viewport: box.Box) => Promise<lineplot.PersistedView>;
   /** Zooms to x, in decimal space, like ContextValue.toggleZoom. */
   toggleZoom: ContextValue["toggleZoom"];
   /** Opens or closes every break of x1, with the same times kept in view. */
@@ -166,6 +199,7 @@ interface SavedView {
   key: string;
   viewport: box.Box;
   hold: boolean;
+  yFrame: number;
 }
 
 const changesView = ({ mode, stage }: Viewport.UseEvent): boolean =>
@@ -239,6 +273,7 @@ export const Frame = ({
   initialOpenBreaks = [],
   onOpenBreaksChange,
   tracksPointer = true,
+  onPointerDown,
   ...rest
 }: FrameProps): ReactElement => {
   const [lines, setLines] = useState<LineState>([]);
@@ -253,7 +288,6 @@ export const Frame = ({
     initialState: {
       container: box.ZERO,
       viewport: box.DECIMAL,
-      grid: {},
       openBreaks: initialOpenBreaks,
       ...memoProps,
     },
@@ -263,22 +297,43 @@ export const Frame = ({
       if (next.open !== open || next.closed !== closed) onBreakCountsChange?.(next);
     },
   });
-  const { grid, loading, fetching, breaks, openBreaks } = state;
+  const { tracks, loading, fetching, breaks, openBreaks } = state;
+  const [entries, setEntries] = useState<Record<string, GridEntry>>({});
+  const [region, setRegion] = useState<box.Box>(box.ZERO);
 
   // One resize handler serves the container and the plotting region. The container
   // resizes only when the plotting region does, so this saves an observer.
-  const handleResize = (container: box.Box) => {
-    if (visible) setState((prev) => ({ ...prev, container }));
+  const reportedRef = useRef<box.Box>(box.ZERO);
+  const handleResize = (next: box.Box) => {
+    reportedRef.current = next;
+    if (visible) setRegion(next);
   };
+  // A resize while hidden reports no new box when the plot shows. A hidden plot with no
+  // area resizes again when it shows.
+  useEffect(() => {
+    if (visible && !box.areaIsZero(reportedRef.current)) setRegion(reportedRef.current);
+  }, [visible]);
+
+  // The plot sizes the tracks inside the container: the frame less the entries that
+  // main sizes, such as the title.
+  const container = containerOf(region, entries);
+  useEffectCompare(
+    () => setState((prev) => ({ ...prev, container })),
+    ([a], [b]) => box.equals(a, b),
+    [container],
+  );
 
   const regionRef = Canvas.useRegion(handleResize, { debounce });
+  // Hidden breaks count only for onBreakCountsChange: no click or drag meets them.
+  const shownBreaks = breaksHidden ? NO_BREAKS : breaks;
   const pointerRef = Canvas.usePointer(path, tracksPointer);
   const toCanvas = Canvas.useToCanvas();
-  // canvasX returns the x of a client x, from the left of the canvas.
-  const canvasX = (clientX: number): number => toCanvas({ x: clientX, y: 0 }).x;
 
   // The newest view the frame set, for code that resumes after an await.
   const appliedRef = useRef<box.Box>(box.DECIMAL);
+  // The y frame of that view (see LinePlot state), and the count of the frames made.
+  const yFrameRef = useRef(0);
+  const yFramesRef = useRef(0);
   const holdRef = useRef(hold);
   const holdPropRef = useRef(hold);
 
@@ -305,19 +360,28 @@ export const Frame = ({
     onZoomedChange?.(key);
   };
 
-  const applyViewport = (args: Viewport.UseEvent) => {
+  const applyViewport = (
+    args: Viewport.UseEvent,
+    reset = false,
+    open: lineplot.HeldView | null = null,
+  ) => {
     if (changesView(args)) {
       appliedRef.current = args.box;
-      setState((prev) => ({ ...prev, viewport: args.box }));
+      setState((prev) => ({
+        ...prev,
+        viewport: args.box,
+        ...(reset ? { resets: prev.resets + 1, open } : {}),
+      }));
     }
     viewportHandlers.current.forEach((_, handler) => handler(args));
   };
 
   const handleError = Status.useErrorHandler();
   const handleAsyncError = Status.useAsyncErrorHandler();
-  // Hidden breaks count only for onBreakCountsChange: no click or drag meets them.
-  const shownBreaksRef = useSyncedRef(breaksHidden ? NO_BREAKS : breaks);
+  const shownBreaksRef = useSyncedRef(shownBreaks);
   const openBreaksRef = useSyncedRef(openBreaks);
+  // What the plot drew on top under the last press, which the click after it takes.
+  const pickedRef = useRef<Promise<lineplot.Picked | null> | null>(null);
   // The selection the plot last reported, so a break change can map it.
   const selectionRef = useRef<box.Box>(box.ZERO);
   // Break changes run one at a time, so each starts from the open breaks of the last.
@@ -355,7 +419,13 @@ export const Frame = ({
   ): Promise<boolean> => {
     const { change, history, selection } = await requestBreaks(action);
     if (change == null) return false;
-    setState((prev) => ({ ...prev, openBreaks: change.openBreaks }));
+    // The view moves in the same update, as its box holds the same times only with the
+    // new breaks.
+    setState((prev) => ({
+      ...prev,
+      openBreaks: change.openBreaks,
+      viewport: moveView ? change.viewport : prev.viewport,
+    }));
     if (zoomHistory.current === history)
       zoomHistory.current = history.map((v, i) => ({ ...v, viewport: change.held[i] }));
     // A selection made during the await holds its own times.
@@ -378,14 +448,16 @@ export const Frame = ({
     return true;
   };
 
-  const breaksShown = () =>
-    shownBreaksRef.current.open + shownBreaksRef.current.closed > 0;
-
-  const toggleBreak: ContextValue["toggleBreak"] = (clientX, source) => {
-    if (!breaksShown()) return;
+  const toggleBreak: ContextValue["toggleBreak"] = (lower) => {
     handleError(async () => {
-      await applyBreaks({ variant: "toggle", x: canvasX(clientX), source }, true);
+      await applyBreaks({ variant: "toggle", lower }, true);
     }, "Failed to open or close a break");
+  };
+
+  const openBreak: ContextValue["openBreak"] = (lower) => {
+    handleError(async () => {
+      await applyBreaks({ variant: "open", lower }, true);
+    }, "Failed to open a break");
   };
 
   const closeBreaks = () => {
@@ -417,7 +489,10 @@ export const Frame = ({
     };
   };
 
-  const dispatchViewport: Viewport.UseHandler = (args) => {
+  const dispatchViewport = (
+    args: Viewport.UseEvent,
+    open: lineplot.HeldView | null = null,
+  ) => {
     if (changesView(args) && zoomHistory.current.length > 0) {
       zoomHistory.current = [];
       setZoomedKey(null);
@@ -426,32 +501,68 @@ export const Frame = ({
     // Any other finished event, a click or a cancel too, dismisses the selection.
     else if (changesView(args) || args.stage === "end") selectionRef.current = box.ZERO;
     if (args.mode === "zoomReset") closeBreaks();
-    applyViewport(args);
+    // A zoom that starts is the initial view of the viewport. A gesture only ends one.
+    const reset = args.mode === "zoomReset" || args.stage === "start";
+    applyViewport(args, reset, open);
     onViewportChange?.(args);
   };
 
-  // A click on a break opens it and goes no further.
-  const setViewport: Viewport.UseHandler = (args) => {
-    if (args.mode !== "click" || !breaksShown()) return dispatchViewport(args);
+  const openView: ContextValue["openView"] = (view) =>
+    dispatchViewport(
+      {
+        box: lineplot.viewportOf(view),
+        mode: "zoom",
+        cursor: xy.ZERO,
+        stage: "start",
+      },
+      lineplot.heldOf(view),
+    );
+
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    onPointerDown?.(e);
+    // Only the primary pointer makes a click, with any button: the viewport takes a
+    // middle click too.
+    if (!e.isPrimary) return;
+    const picked = methods.pick(toCanvas(xy.construct(e)));
+    // A press that no click takes, such as the start of a drag, leaves its answer
+    // unread. A click reports a failure of its own.
+    picked.catch(() => {});
+    pickedRef.current = picked;
+  };
+
+  const takePicked = (): Promise<lineplot.Picked | null> => {
+    const picked = pickedRef.current ?? Promise.resolve(null);
+    pickedRef.current = null;
+    return picked;
+  };
+
+  const whenPicked: ContextValue["whenPicked"] = (act) => {
     handleError(async () => {
-      const x = canvasX(args.cursor.x);
-      const opened = await applyBreaks({ variant: "toggle", x, source: "plot" }, true);
+      act(await takePicked());
+    }, "Failed to find what the click landed on");
+  };
+
+  // A click on a closed break opens it and goes no further.
+  const setViewport: Viewport.UseHandler = (args) => {
+    if (args.mode !== "click" || shownBreaksRef.current.closed === 0)
+      return dispatchViewport(args);
+    handleError(async () => {
+      const picked = await takePicked();
+      const opened =
+        picked?.variant === "break" &&
+        (await applyBreaks({ variant: "open", lower: picked.lower }, true));
       if (!opened) dispatchViewport(args);
     }, "Failed to open a break");
   };
 
-  const setGridEntry = (meta: grid.Region) => {
-    setState((prev) => ({
-      ...prev,
-      grid: { ...prev.grid, [meta.key]: meta },
-    }));
-  };
+  const setGridEntry = (meta: GridEntry) =>
+    setEntries((prev) => ({ ...prev, [meta.key]: meta }));
 
   const removeGridEntry = (key: string) =>
-    setState((prev) => {
-      const grid = { ...prev.grid };
-      delete grid[key];
-      return { ...prev, grid };
+    setEntries((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
     });
 
   const setLine = (meta: LineSpec) => {
@@ -461,7 +572,7 @@ export const Frame = ({
   const removeLine = (key: string) =>
     setLines((prev) => prev.filter(({ key: k }) => k !== key));
 
-  const cssGrid = buildPlotGrid(grid);
+  const cssGrid = buildPlotGrid(sizeEntries(entries, tracks));
 
   const frameStyle = { ...style, ...cssGrid };
 
@@ -475,7 +586,12 @@ export const Frame = ({
     const history = zoomHistory.current;
     const back = history.at(-1)?.key === key ? history.pop() : undefined;
     if (back == null)
-      history.push({ key, viewport: appliedRef.current, hold: holdRef.current });
+      history.push({
+        key,
+        viewport: appliedRef.current,
+        hold: holdRef.current,
+        yFrame: yFrameRef.current,
+      });
     setZoomedKey(history.at(-1)?.key ?? null);
     const next =
       back?.viewport ??
@@ -484,6 +600,9 @@ export const Frame = ({
         box.DECIMAL.root,
       );
     viewportRef?.current?.sync(next, selectionRef.current);
+    const yFrame = back?.yFrame ?? ++yFramesRef.current;
+    yFrameRef.current = yFrame;
+    setState((prev) => ({ ...prev, yFrame }));
     applyViewport({ box: next, mode: "zoom", cursor: xy.ZERO, stage: "start" });
     setHold(back?.hold ?? true);
   };
@@ -494,13 +613,12 @@ export const Frame = ({
     () => ({
       getXBounds: methods.getXBounds,
       getXPositions: methods.getXPositions,
+      getPersistedView: methods.getPersistedView,
       toggleZoom: (key, x) => toggleZoomRef.current(key, x),
       setAllBreaks: (open) => setAllBreaksRef.current(open),
     }),
-    [methods.getXBounds, methods.getXPositions],
+    [methods.getXBounds, methods.getXPositions, methods.getPersistedView],
   );
-
-  const id = `line-plot-${aetherKey}`;
 
   const contextValue: ContextValue = {
     lines,
@@ -509,26 +627,29 @@ export const Frame = ({
     setLine,
     removeLine,
     setViewport,
+    openView,
     pointerRef,
     viewportElement,
     setViewportElement,
     addViewportHandler,
     toggleZoom,
     zoomedKey,
+    breaksShown: shownBreaks.open + shownBreaks.closed > 0,
+    whenPicked,
     toggleBreak,
+    openBreak,
     closeBreaks,
     selectBound,
-    id,
   };
 
   const fetchContextValue: FetchContextValue = { loading, fetching, loadingMessage };
 
   return (
     <div
-      id={id}
       className={CSS.B("line-plot")}
       style={frameStyle}
       ref={regionRef}
+      onPointerDown={handlePointerDown}
       {...rest}
     >
       <Context value={contextValue}>
@@ -538,6 +659,33 @@ export const Frame = ({
       </Context>
     </div>
   );
+};
+
+// containerOf returns the box inside the entries of the frame that main sizes.
+const containerOf = (frame: box.Box, entries: Record<string, GridEntry>): box.Box => {
+  if (box.areaIsZero(frame)) return box.ZERO;
+  const sized: grid.Grid = {};
+  Object.values(entries).forEach(({ size, ...rest }) => {
+    if (size != null) sized[rest.key] = { ...rest, size };
+  });
+  return grid.visualizationBox(sized, frame);
+};
+
+// sizeEntries returns the regions of the frame: each entry with its size, or with the
+// size of its track. The tracks come first, in the order that the plot placed them, so
+// main and the plot order the tracks on one side the same way.
+const sizeEntries = (
+  entries: Record<string, GridEntry>,
+  tracks: lineplot.frame.Tracks,
+): grid.Grid => {
+  const g: grid.Grid = {};
+  const add = (e: GridEntry | undefined): void => {
+    if (e == null || e.key in g) return;
+    g[e.key] = { ...e, size: e.size ?? tracks[e.key]?.size ?? 0 };
+  };
+  Object.keys(tracks).forEach((key) => add(entries[key]));
+  Object.values(entries).forEach(add);
+  return g;
 };
 
 const regionsSize = (loc: location.Outer, g: grid.Grid): string =>

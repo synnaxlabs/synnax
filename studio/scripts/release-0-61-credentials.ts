@@ -33,7 +33,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const modal = page.locator(capture.MODAL).first();
     await session.waitFor(modal.getByText("Nightly report", { exact: true }));
     await openCreateKey(session, modal, "Test stand scripts");
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     await session.settle(1200);
     await session.still("window");
   } finally {

@@ -15,8 +15,10 @@ import {
   TimeRange,
   TimeSpan,
   TimeStamp,
+  type unit,
 } from "@synnaxlabs/x";
 
+import { convert } from "@/vis/line/aether/convert";
 import { pair } from "@/vis/line/aether/pair";
 
 export const DEFAULT_OVERLAP_THRESHOLD = TimeSpan.milliseconds(2);
@@ -33,6 +35,13 @@ export interface DrawOperation {
   clock: number;
   /** The stretch of the op's y series, or undefined when it is unknown. */
   stretch?: bigint;
+  /** Turns the y samples into the unit of the axis. Absent draws them as recorded. */
+  conversion?: unit.Conversion;
+  /**
+   * True for the op of a partial group, which a reducer builds again as samples
+   * arrive. It holds 3 points at most, so it draws from the CPU and owns no GL buffer.
+   */
+  tail?: boolean;
 }
 
 /**
@@ -105,6 +114,10 @@ const nonFiniteVertices = (
   return vertices;
 };
 
+/** @returns the y value of sample i of op, in the unit of the axis. */
+export const valueAt = ({ y, yOffset, conversion }: DrawOperation, i: number): number =>
+  convert.value(Number(y.at(yOffset + i, true)), conversion);
+
 /** @returns true when b starts in time where a ends. */
 export const touching = (a: DrawOperation, b: DrawOperation): boolean =>
   a.span.end.equals(b.span.start);
@@ -117,11 +130,31 @@ const joins = (a: DrawOperation, b: DrawOperation): boolean =>
     a.stretch === b.stretch &&
     a.span.end.beforeEq(b.span.start));
 
+// Pushes the decimal x and y of the segment from sample i of a to sample j of b onto
+// vertices, unless an end is not finite.
+const pushSegment = (
+  vertices: number[],
+  s: scale.XY,
+  a: DrawOperation,
+  i: number,
+  b: DrawOperation,
+  j: number,
+): void => {
+  const segment = [
+    s.x.pos(Number(a.x.at(a.xOffset + i, true))),
+    s.y.pos(valueAt(a, i)),
+    s.x.pos(Number(b.x.at(b.xOffset + j, true))),
+    s.y.pos(valueAt(b, j)),
+  ];
+  if (segment.every(Number.isFinite)) vertices.push(...segment);
+};
+
 /**
  * @returns interleaved decimal x and y of the segments joining each op to the next in
- * time, leaving out any segment with a non-finite end. Ops that touch always join. Ops
- * of one clock and one known stretch also join across a gap. Ops that overlap hold the
- * same span twice, so a joining segment would run back in time.
+ * time, then of each segment of each tail, leaving out any segment with a non-finite
+ * end. Ops that touch always join. Ops of one clock and one known stretch also join
+ * across a gap. Ops that overlap hold the same span twice, so a joining segment would
+ * run back in time.
  */
 export const bridgeVertices = (ops: DrawOperation[], s: scale.XY): Float32Array => {
   const vertices: number[] = [];
@@ -129,15 +162,10 @@ export const bridgeVertices = (ops: DrawOperation[], s: scale.XY): Float32Array 
   for (let i = 1; i < sorted.length; i++) {
     const a = sorted[i - 1];
     const b = sorted[i];
-    if (!joins(a, b)) continue;
-    const last = Math.max(a.count - 1, 0);
-    const segment = [
-      s.x.pos(Number(a.x.at(a.xOffset + last, true))),
-      s.y.pos(Number(a.y.at(a.yOffset + last, true))),
-      s.x.pos(Number(b.x.at(b.xOffset, true))),
-      s.y.pos(Number(b.y.at(b.yOffset, true))),
-    ];
-    if (segment.every(Number.isFinite)) vertices.push(...segment);
+    if (joins(a, b)) pushSegment(vertices, s, a, Math.max(a.count - 1, 0), b, 0);
   }
+  for (const op of ops)
+    if (op.tail === true)
+      for (let i = 1; i < op.count; i++) pushSegment(vertices, s, op, i - 1, op, i);
   return new Float32Array(vertices);
 };

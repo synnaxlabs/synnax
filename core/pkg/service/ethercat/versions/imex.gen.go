@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v2"
@@ -32,6 +33,18 @@ const Latest = v4.Version
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	First:  v1.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "channels.*.channel", Type: "channel"},
+		{Path: "channels.*.device", Type: "ethercat_slave"},
+		{
+			Path:     "channels.*.scale",
+			Type:     "scale",
+			Union:    "channels.*.type",
+			Variants: []string{"entry"},
+		},
+		{Path: "channels.*.raw.channel", Type: "channel"},
+		{Path: "startup_parameters.*.device", Type: "ethercat_slave"},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -39,10 +52,11 @@ func decodeReadConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (ReadConfig, error) {
 	switch version {
 	case v1.Version:
-		t1, err := imex.DecodeBlob[v1.ReadConfig](data, "ethercat.ReadConfig", version)
+		t1, err := imex.DecodeBlob[v1.ReadConfig](data, "ethercat.ReadConfig", version, opts...)
 		if err != nil {
 			return ReadConfig{}, err
 		}
@@ -60,7 +74,7 @@ func decodeReadConfig(
 		}
 		return t4, nil
 	case v2.Version:
-		t2, err := imex.DecodeBlob[v2.ReadConfig](data, "ethercat.ReadConfig", version)
+		t2, err := imex.DecodeBlob[v2.ReadConfig](data, "ethercat.ReadConfig", version, opts...)
 		if err != nil {
 			return ReadConfig{}, err
 		}
@@ -74,7 +88,7 @@ func decodeReadConfig(
 		}
 		return t4, nil
 	case v3.Version:
-		t3, err := imex.DecodeBlob[v3.ReadConfig](data, "ethercat.ReadConfig", version)
+		t3, err := imex.DecodeBlob[v3.ReadConfig](data, "ethercat.ReadConfig", version, opts...)
 		if err != nil {
 			return ReadConfig{}, err
 		}
@@ -84,7 +98,7 @@ func decodeReadConfig(
 		}
 		return t4, nil
 	case v4.Version:
-		return imex.DecodeBlob[ReadConfig](data, "ethercat.ReadConfig", version)
+		return imex.DecodeBlob[ReadConfig](data, "ethercat.ReadConfig", version, opts...)
 	}
 	return ReadConfig{}, imex.NewErrUnsupportedVersion("ethercat.ReadConfig", version, Latest)
 }
@@ -94,6 +108,11 @@ func decodeReadConfig(
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
 	First:  v1.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "channels.*.cmd_channel", Type: "channel"},
+		{Path: "channels.*.state_channel", Type: "channel"},
+		{Path: "channels.*.device", Type: "ethercat_slave"},
+	},
 	Decode: decodeWriteConfig,
 }
 
@@ -101,10 +120,11 @@ func decodeWriteConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (WriteConfig, error) {
 	switch version {
 	case v1.Version:
-		t1, err := imex.DecodeBlob[v1.WriteConfig](data, "ethercat.WriteConfig", version)
+		t1, err := imex.DecodeBlob[v1.WriteConfig](data, "ethercat.WriteConfig", version, opts...)
 		if err != nil {
 			return WriteConfig{}, err
 		}
@@ -122,7 +142,7 @@ func decodeWriteConfig(
 		}
 		return t4, nil
 	case v2.Version:
-		t2, err := imex.DecodeBlob[v2.WriteConfig](data, "ethercat.WriteConfig", version)
+		t2, err := imex.DecodeBlob[v2.WriteConfig](data, "ethercat.WriteConfig", version, opts...)
 		if err != nil {
 			return WriteConfig{}, err
 		}
@@ -136,7 +156,7 @@ func decodeWriteConfig(
 		}
 		return t4, nil
 	case v3.Version:
-		t3, err := imex.DecodeBlob[v3.WriteConfig](data, "ethercat.WriteConfig", version)
+		t3, err := imex.DecodeBlob[v3.WriteConfig](data, "ethercat.WriteConfig", version, opts...)
 		if err != nil {
 			return WriteConfig{}, err
 		}
@@ -146,7 +166,7 @@ func decodeWriteConfig(
 		}
 		return t4, nil
 	case v4.Version:
-		return imex.DecodeBlob[WriteConfig](data, "ethercat.WriteConfig", version)
+		return imex.DecodeBlob[WriteConfig](data, "ethercat.WriteConfig", version, opts...)
 	}
 	return WriteConfig{}, imex.NewErrUnsupportedVersion("ethercat.WriteConfig", version, Latest)
 }
@@ -163,28 +183,29 @@ func decodeScanConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (ScanConfig, error) {
 	switch version {
 	case v1.Version:
-		t1, err := imex.DecodeBlob[v1.ScanConfig](data, "ethercat.ScanConfig", version)
+		t1, err := imex.DecodeBlob[v1.ScanConfig](data, "ethercat.ScanConfig", version, opts...)
 		if err != nil {
 			return ScanConfig{}, err
 		}
 		return t1, nil
 	case v2.Version:
-		t2, err := imex.DecodeBlob[v2.ScanConfig](data, "ethercat.ScanConfig", version)
+		t2, err := imex.DecodeBlob[v2.ScanConfig](data, "ethercat.ScanConfig", version, opts...)
 		if err != nil {
 			return ScanConfig{}, err
 		}
 		return t2, nil
 	case v3.Version:
-		t3, err := imex.DecodeBlob[v3.ScanConfig](data, "ethercat.ScanConfig", version)
+		t3, err := imex.DecodeBlob[v3.ScanConfig](data, "ethercat.ScanConfig", version, opts...)
 		if err != nil {
 			return ScanConfig{}, err
 		}
 		return t3, nil
 	case v4.Version:
-		return imex.DecodeBlob[ScanConfig](data, "ethercat.ScanConfig", version)
+		return imex.DecodeBlob[ScanConfig](data, "ethercat.ScanConfig", version, opts...)
 	}
 	return ScanConfig{}, imex.NewErrUnsupportedVersion("ethercat.ScanConfig", version, Latest)
 }

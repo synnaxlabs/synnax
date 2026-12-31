@@ -10,6 +10,7 @@
 import "schemas/synnax/color"
 import "schemas/synnax/enumeration"
 import "schemas/synnax/group"
+import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/filter"
 import "schemas/x/patch"
@@ -257,6 +258,13 @@ Paint union on type {
 
         @doc value "is one color."
     }
+    theme {
+        role GrayRole {
+            @doc value "is the gray of the theme, named by its use."
+        }
+
+        @doc value "is a gray of the theme, so the paint follows the theme."
+    }
 
     @doc value  "is the color of a fill or stroke."
     @go marshal
@@ -407,25 +415,33 @@ Spec struct {
 }
 
 Symbol struct {
-    key   Key = create {
+    key     Key = create {
         @doc value "is the unique identifier for this symbol."
         @key
     }
-    name  string         {
-        @doc value    "is a human-readable name for the symbol."
+    name    string         {
+        @doc value     "is a human-readable name for the symbol."
+        @index sibling group project
         @index sorted
         @search
     }
-    data  Spec           {
+    data    Spec           {
         @doc value "is the complete symbol specification."
     }
-    group group.Key?     {
+    group   group.Key?     {
         @doc value     "is the group the symbol sits in, if any."
         @group scope   schematic_symbol
+        @group tiered
         @ref kind      place
         @ref on_delete detach
     }
-    uses  resource.ID[]? {
+    project project.Key?   {
+        @doc value     "is the project that holds the symbol. Absent when global."
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
+    }
+    uses    resource.ID[]? {
         @doc value     """
             are the schematics that use the symbol and that the caller can read, filled
             only when a retrieve request asks for them.
@@ -476,16 +492,18 @@ Builtin struct {
     }
 
     @doc value "is a symbol that the Core ships. Pluto holds its drawing."
-    @py omit
 }
 
 Where filter Symbol {
     key
-    groups  group.Key[] {
+    groups   group.Key[]   {
         @doc value "matches the symbols in any of the given groups."
     }
-    grouped bool        {
+    grouped  bool          {
         @doc value "matches the symbols in a group, or in no group when false."
+    }
+    projects project.Key[] {
+        @doc value "matches the symbols in any of the given projects."
     }
 
     @doc value         "is a filter that selects schematic symbols."
@@ -519,4 +537,33 @@ Ref union on type {
 
     @doc value  "is the symbol that a node draws."
     @go marshal
+}
+
+GrayRole enum {
+    ground = "ground" {
+        @doc value "is the gray of the canvas."
+    }
+    box    = "box" {
+        @doc value "is the gray of the fill of a value box."
+    }
+    wall   = "wall" {
+        @doc value "is the gray of the edges of structure, such as a value box border."
+    }
+    quiet  = "quiet" {
+        @doc value "is the gray of the faintest marks."
+    }
+    line   = "line" {
+        @doc value "is the gray of dead or shut parts and of scale lines."
+    }
+    rest   = "rest" {
+        @doc value "is the gray of units, tags, and notes."
+    }
+    text   = "text" {
+        @doc value "is the gray of the names of parts and readings."
+    }
+    key    = "key" {
+        @doc value "is the gray of values and of the brightest marks."
+    }
+
+    @doc value "is a gray of the theme, named by its use on a schematic."
 }

@@ -9,13 +9,7 @@
 
 import "@/platform/device/Find.css";
 
-import {
-  type device,
-  DisconnectedError,
-  type rack,
-  task,
-  TimeSpan,
-} from "@synnaxlabs/client";
+import { DisconnectedError, type rack, type task, TimeSpan } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Header } from "@synnaxlabs/lyra/header";
@@ -26,19 +20,14 @@ import { Pane } from "@synnaxlabs/lyra/pane";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Steps } from "@synnaxlabs/lyra/steps";
 import { Text } from "@synnaxlabs/lyra/text";
-import {
-  Device as PDevice,
-  Rack as PRack,
-  Status as PStatus,
-  Synnax,
-  Task,
-} from "@synnaxlabs/pluto";
+import { Rack as PRack, Status as PStatus, Synnax, Task } from "@synnaxlabs/pluto";
 import { compare, strings } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, startTransition, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { ConnectFrame } from "@/platform/device/ConnectFrame";
 import type { Found, Hardware } from "@/platform/device/integration";
+import { isScanDisabled, setScanDisabled } from "@/platform/device/scan";
 import { Modals } from "@/platform/modals";
 import { Rack } from "@/platform/rack";
 import type { Session } from "@/session";
@@ -46,11 +35,6 @@ import type { Session } from "@/session";
 /** The command that makes a scan task scan for devices now. */
 export const SCAN_COMMAND = "scan";
 const SCAN_TIMEOUT = TimeSpan.seconds(15);
-
-const scanDisabledZ = task.scanConfigZ.pick({ disabled: true });
-
-const isScanDisabled = (scanner: task.Task): boolean =>
-  scanDisabledZ.safeParse(scanner.config).data?.disabled === true;
 
 const DRIVER_CHECK = "The Synnax Driver runs on the computer the hardware connects to.";
 
@@ -71,9 +55,9 @@ const State = ({ variant, message, description, action }: StateProps): ReactElem
         {message}
       </Text.Text>
       {description != null && description.length > 0 && (
-        <Text.Text level="small" color={9}>
+        <Status.Description level="small" color={9}>
           {description}
-        </Text.Text>
+        </Status.Description>
       )}
     </Flex.Box>
     {action}
@@ -93,11 +77,12 @@ const ScannerState = ({
   ScanAction,
 }: ScannerStateProps): ReactElement | null => {
   const client = Synnax.use();
+  const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   if (!Rack.isReady(r))
     return (
       <State
-        variant="warning"
+        variant={Rack.isStarting(r) ? "loading" : "warning"}
         message={r.status?.message ?? "Driver not running"}
         description={r.status?.description}
       />
@@ -109,7 +94,7 @@ const ScannerState = ({
         message={`This Driver does not scan for ${name} hardware`}
       />
     );
-  if (isScanDisabled(scanner))
+  if (isScanDisabled(r, scanner))
     return (
       <State
         variant="disabled"
@@ -121,8 +106,8 @@ const ScannerState = ({
             onClick={() =>
               handleError(async () => {
                 if (client == null) throw new DisconnectedError();
-                const set = task.set({ path: ["config", "disabled"], value: false });
-                await client.tasks.dispatch(scanner.key, set);
+                const warning = await setScanDisabled(client, r, scanner.key, false);
+                if (warning != null) addStatus(warning);
               }, "Failed to turn on scanning")
             }
           >
@@ -153,7 +138,7 @@ const bySlot = compare.by((d: Found) => d.location, compare.natural);
 const isScanning = (r: rack.Rack, scanner: task.Task | undefined): boolean =>
   Rack.isReady(r) &&
   scanner != null &&
-  !isScanDisabled(scanner) &&
+  !isScanDisabled(r, scanner) &&
   scanner.status?.variant !== "error";
 
 const connectedText = (count: number, name: string): string => {
@@ -180,7 +165,7 @@ const ScanResult = ({ devices, name }: ScanResultProps): ReactElement => {
 
 interface DeviceItemProps extends Pick<Hardware, "modelNames"> {
   device: Found;
-  onConfigure: (key: device.Key) => void;
+  onConfigure: (key: string) => void;
 }
 
 const DeviceItem = ({
@@ -228,7 +213,7 @@ interface RackCardProps {
   devices: Found[];
   /** Whether a Scan now of this rack finished. */
   scanned: boolean;
-  onConfigure: (key: device.Key) => void;
+  onConfigure: (key: string) => void;
 }
 
 const RackCard = ({
@@ -238,37 +223,44 @@ const RackCard = ({
   devices,
   scanned,
   onConfigure,
-}: RackCardProps): ReactElement => (
-  <Pane.Pane>
-    <Pane.Header level="p">
-      <Header.Title weight={500} color={11}>
-        <Icon.Rack />
-        {r.name}
-      </Header.Title>
-      <Header.Actions>
-        {devices.length > 0 && (
-          <Text.Text level="small" color={9}>
-            {strings.count(devices.length, "device")}
-          </Text.Text>
-        )}
-        <PRack.StatusIndicator status={r.status} />
-      </Header.Actions>
-    </Pane.Header>
-    <ScannerState rack={r} scanner={scanner} name={name} ScanAction={ScanAction} />
-    {scanned && <ScanResult devices={devices} name={name} />}
-    {devices.map((d) => (
-      <DeviceItem
-        key={d.key}
-        device={d}
-        modelNames={modelNames}
-        onConfigure={onConfigure}
-      />
-    ))}
-    {devices.length === 0 && isScanning(r, scanner) && (
-      <State variant="loading" message={`Looking for ${name} hardware`} />
-    )}
-  </Pane.Pane>
-);
+}: RackCardProps): ReactElement => {
+  const unknown = Synnax.useUnknownStatus(r.status);
+  return (
+    <Pane.Pane>
+      <Pane.Header level="p">
+        <Header.Title weight={500} color={11}>
+          <Icon.Rack />
+          {r.name}
+        </Header.Title>
+        <Header.Actions>
+          {devices.length > 0 && (
+            <Text.Text level="small" color={9}>
+              {strings.count(devices.length, "device")}
+            </Text.Text>
+          )}
+          <PRack.StatusIndicator status={r.status} />
+        </Header.Actions>
+      </Pane.Header>
+      {unknown != null ? (
+        <State {...unknown} />
+      ) : (
+        <ScannerState rack={r} scanner={scanner} name={name} ScanAction={ScanAction} />
+      )}
+      {unknown == null && scanned && <ScanResult devices={devices} name={name} />}
+      {devices.map((d) => (
+        <DeviceItem
+          key={d.key}
+          device={d}
+          modelNames={modelNames}
+          onConfigure={onConfigure}
+        />
+      ))}
+      {unknown == null && devices.length === 0 && isScanning(r, scanner) && (
+        <State variant="loading" message={`Looking for ${name} hardware`} />
+      )}
+    </Pane.Pane>
+  );
+};
 
 interface ChecksProps {
   checks: string[];
@@ -291,37 +283,17 @@ const Checks = ({ checks, open }: ChecksProps): ReactElement => (
   </Pane.Disclosure>
 );
 
-/** Lists the generic devices of the make that filter accepts as found devices. */
-const useGeneric = (
-  { make, formatLocation }: Hardware,
-  filter: FindProps["filter"],
-): Found[] | undefined =>
-  PDevice.useResultMultiple({ where: { make: { eq: make } } })
-    .data?.filter((d) => filter?.(d) ?? true)
-    .map((d) => ({
-      key: d.key,
-      name: d.name,
-      model: d.model,
-      rack: d.rack,
-      location: formatLocation?.(d) ?? d.location,
-      configured: d.configured,
-      connected: d.status?.details.connected === true,
-      status: d.status,
-    }));
-
 export interface FindProps {
   hardware: Hardware;
   /** Lists only this rack. */
   rack?: rack.Key;
-  /** Lists only the generic devices it accepts. ListFound lists every device. */
-  filter?: (device: device.Device) => boolean;
   /** Returns to the view that opened this one. Adds a "Back" action. */
   onBack?: () => void;
   /** Runs when the user picks a found device to configure. */
-  onConfigure: (deviceKey: device.Key) => void;
+  onConfigure: (deviceKey: string) => void;
 }
 
-interface ViewProps extends Omit<FindProps, "filter"> {
+interface ViewProps extends FindProps {
   /** The devices of the integration, or undefined until they load. */
   devices: Found[] | undefined;
 }
@@ -335,8 +307,8 @@ const View = ({
 }: ViewProps): ReactElement => {
   const { key, name, title, icon, scanType, checks, location } = hardware;
   const allRacks = PRack.useResultMultiple({}).data;
-  const scope = allRacks?.find((r) => r.key === rackKey);
-  const running = allRacks?.some(Rack.isReady) === true;
+  const unreachable = Synnax.useUnreachable();
+  const off = Rack.getOffReason(allRacks ?? [], { name, rack: rackKey, unreachable });
   const racks = allRacks?.filter(
     (r) => r.integrations.includes(key) && (rackKey == null || r.key === rackKey),
   );
@@ -347,23 +319,23 @@ const View = ({
   const handleError = Status.useErrorHandler();
   const [scanning, setScanning] = useState(false);
   const [scanned, setScanned] = useState<rack.Key[]>([]);
-  const targets = (scanners ?? []).filter(
-    (s) =>
-      !isScanDisabled(s) &&
-      racks?.some((r) => r.key === s.rack && Rack.isReady(r)) === true,
-  );
+  const targets = (scanners ?? []).flatMap((scanner) => {
+    const r = racks?.find(({ key: rackKey }) => rackKey === scanner.rack);
+    if (r == null || !Rack.isReady(r) || isScanDisabled(r, scanner)) return [];
+    return [{ scanner, rack: r.key }];
+  });
   const scan = async () => {
     setScanning(true);
     setScanned([]);
     try {
       const replies = await Promise.all(
-        targets.map((s) =>
-          s.executeCommandSync({ type: SCAN_COMMAND, timeout: SCAN_TIMEOUT }),
+        targets.map(({ scanner }) =>
+          scanner.executeCommandSync({ type: SCAN_COMMAND, timeout: SCAN_TIMEOUT }),
         ),
       );
       // The scanner state shows a scan that failed.
       setScanned(
-        targets.filter((_, i) => replies[i].variant === "success").map((s) => s.rack),
+        targets.filter((_, i) => replies[i].variant === "success").map((t) => t.rack),
       );
     } catch (e) {
       handleError(e, `Failed to scan for ${name} hardware`);
@@ -384,16 +356,10 @@ const View = ({
             >
               <Icon.Tile>{icon}</Icon.Tile>
               <Text.Text level="p" weight={500} color={11}>
-                {scope != null
-                  ? `${scope.name} does not have ${name} enabled`
-                  : running
-                    ? `Your Driver is running, but ${name} is off`
-                    : "No Driver is running"}
+                {off.message}
               </Text.Text>
               <Text.Text level="small" color={9}>
-                {scope != null || running
-                  ? `${name} is off when the Driver configuration disables it, or when the Driver's computer cannot run it. See the checks below.`
-                  : "Start the Synnax Driver on the computer the hardware connects to."}
+                {off.description}
               </Text.Text>
             </Flex.Box>
           </Pane.Pane>
@@ -436,34 +402,30 @@ const View = ({
   );
 };
 
-const FindGeneric = ({ filter, ...rest }: FindProps): ReactElement => (
-  <View {...rest} devices={useGeneric(rest.hardware, filter)} />
-);
-
 /**
  * Lists what each Driver with the integration found, with the state of its scanner, an
  * action to scan now, and what to check when the hardware is missing.
  */
-export const Find = ({ filter, ...rest }: FindProps): ReactElement => {
-  const { ListFound } = rest.hardware;
-  if (ListFound == null) return <FindGeneric {...rest} filter={filter} />;
-  return <ListFound>{(devices) => <View {...rest} devices={devices} />}</ListFound>;
+export const Find = (props: FindProps): ReactElement => {
+  const { ListFound, name } = props.hardware;
+  if (ListFound == null) throw new Error(`${name} hardware has no ListFound`);
+  return <ListFound>{(devices) => <View {...props} devices={devices} />}</ListFound>;
 };
 
-export interface FindModalParams extends Pick<FindProps, "hardware" | "filter"> {}
+export interface FindModalParams extends Pick<FindProps, "hardware" | "rack"> {}
 
 const FindModal = ({
   hardware,
-  filter,
+  rack,
   close,
-}: Session.Modals.ContentProps<FindModalParams, device.Key>): ReactElement => {
-  const [configuring, setConfiguring] = useState<device.Key | null>(null);
+}: Session.Modals.ContentProps<FindModalParams, string>): ReactElement => {
+  const [configuring, setConfiguring] = useState<string | null>(null);
   if (configuring == null)
     return (
       <Find
         hardware={hardware}
-        filter={filter}
-        // A form that suspends would hide the list and so close its native dialog.
+        rack={rack}
+        // A form that suspends would hide the whole modal until it loads.
         onConfigure={(key) => startTransition(() => setConfiguring(key))}
       />
     );
@@ -481,4 +443,4 @@ const FindModal = ({
  * Opens {@link Find} in a modal. Resolves with the device the user configures, or null
  * when the user closes the modal first.
  */
-export const useFindModal = Modals.createPrompt<device.Key, FindModalParams>(FindModal);
+export const useFindModal = Modals.createPrompt<string, FindModalParams>(FindModal);

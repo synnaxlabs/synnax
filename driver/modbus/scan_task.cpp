@@ -15,8 +15,10 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/common/status.h"
 #include "driver/modbus/device/server.h"
 #include "driver/modbus/scan_task.h"
 
@@ -33,11 +35,6 @@ bool separate_connections(const device::Serial &a, const device::Serial &b) {
 }
 
 ScanCommandArgs::ScanCommandArgs(x::json::Parser &parser) {
-    if (!parser.has("server_connection")) {
-        this->connection = device::ConnectionConfig(parser.child("connection"));
-        this->requests = device::RequestConfig(parser.optional_child("requests"));
-        return;
-    }
     const auto conn = srv::parse_connection(parser.child("server_connection"));
     const auto policy = srv::RequestPolicy::parse(
         parser.optional_child("request_policy")
@@ -62,16 +59,15 @@ common::ScannerConfig Scanner::config() const {
     return common::ScannerConfig{.log_prefix = SCAN_LOG_PREFIX};
 }
 
-std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-Scanner::scan(const common::ScannerContext &) {
+x::errors::Error Scanner::scan(const common::ScannerContext &) {
     auto [servers, err] = this->ctx->client->modbus.servers.retrieve(
-        srv::Where{.rack = this->task.rack}
+        srv::Where{.rack = this->task.rack.value()}
     );
-    if (err) return {{}, err};
+    if (err) return err;
     auto statuses = this->check(servers);
     if (const auto set_err = this->set_statuses(statuses))
         LOG(ERROR) << SCAN_LOG_PREFIX << "failed to propagate statuses: " << set_err;
-    return {{}, x::errors::NIL};
+    return x::errors::NIL;
 }
 
 std::vector<srv::Status> Scanner::check(const std::vector<srv::Server> &servers) {
@@ -128,28 +124,17 @@ x::errors::Error Scanner::set_statuses(std::vector<srv::Status> &statuses) const
     if (statuses.empty()) return x::errors::NIL;
     // A probe can take a full timeout, so a server may move or go away first.
     auto [current, err] = this->ctx->client->modbus.servers.retrieve(
-        srv::Where{.rack = this->task.rack}
+        srv::Where{.rack = this->task.rack.value()}
     );
     if (err) return err;
-    std::unordered_map<std::string, const srv::Server *> by_key;
-    for (const auto &server: current)
-        by_key[server.key.to_string()] = &server;
-    std::erase_if(statuses, [&by_key](srv::Status &status) {
-        const auto it = by_key.find(status.details.server.to_string());
-        if (it == by_key.end()) return true;
-        status.name = it->second->name;
-        return false;
-    });
-    if (statuses.empty()) return x::errors::NIL;
-    return this->ctx->client->statuses.set(statuses);
+    return common::set_server_statuses(this->ctx->client->statuses, current, statuses);
 }
 
 void Scanner::check_health(const srv::Server &server, srv::Status &status) {
     const auto key = server.key.to_string();
     const auto props = device::from_server(server);
     std::unique_lock lock(this->mu);
-    // The server's old check would hold its port through the old path or line
-    // settings.
+    // The server's old check would hold its port through the old path or line settings.
     if (const auto held = this->checks.find(key); held != this->checks.end()) {
         const auto &old = held->second.dev->config().serial;
         if (separate_connections(old, props.connection.serial))
@@ -188,7 +173,7 @@ void Scanner::check_health(const srv::Server &server, srv::Status &status) {
     // A connection test that releases the check must also release the connection.
     d.reset();
     lock.unlock();
-    status.time = x::telem::TimeStamp::now();
+    status.time = x::telem::Timestamp::now();
     status.details.connected = !err;
     if (err) {
         status.variant = synnax::status::VARIANT_WARNING;
@@ -203,17 +188,7 @@ void Scanner::check_health(const srv::Server &server, srv::Status &status) {
 void Scanner::test_connection(const synnax::task::Command &cmd) {
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
-    synnax::task::Status status{
-        .name = this->task.name,
-        .variant = synnax::status::VARIANT_ERROR,
-        .details =
-            synnax::task::StatusDetails{
-                .running = true,
-                .cmd = cmd.key,
-                .config_hash = task.config_hash,
-            },
-        .owner = synnax::task::resource_id(this->task.key),
-    };
+    auto status = common::command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse test command";
         status.description = common::config_err_description(parser.error());

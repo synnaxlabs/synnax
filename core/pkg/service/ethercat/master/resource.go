@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of EtherCAT masters.
-func (s *Service) Resources() *resource.TableProvider[Key, Master] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Master]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Master] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Master]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

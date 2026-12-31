@@ -60,6 +60,22 @@ var _ = Describe("Key", func() {
 		})
 	})
 
+	Describe("Idempotency", func() {
+		It(
+			"Should put the type name, scope length, scope, and key after the prefix",
+			func() {
+				Expect(key.Idempotency("label", "user:a", "k")).To(Equal(
+					[]byte("gorp.idempotency.label\x00\x06user:ak"),
+				))
+			},
+		)
+
+		It("Should keep a scope apart from a key that shares its bytes", func() {
+			Expect(key.Idempotency("label", "ab", "c")).
+				ToNot(Equal(key.Idempotency("label", "a", "bc")))
+		})
+	})
+
 	Describe("LegacyPrefix", func() {
 		It("Should encode the type name with msgpack", func() {
 			Expect(key.LegacyPrefix("Widget")).
@@ -107,6 +123,13 @@ var _ = Describe("Key", func() {
 		It("Should encode a string key as its raw bytes", func() {
 			c := key.NewCodec[string](prefix)
 			Expect(string(c.Encode("abc"))).To(Equal("gorp.widgetabc"))
+		})
+
+		It("Should encode an empty string key with no prefix as an empty key", func() {
+			c := key.NewCodec[string](nil)
+			encoded := c.Encode("")
+			Expect(encoded).ToNot(BeNil())
+			Expect(encoded).To(BeEmpty())
 		})
 
 		It("Should reverse the bytes of a 16-byte key", func() {

@@ -32,11 +32,16 @@ var _ = Describe("Actions", func() {
 				MatchError(ContainSubstring("[role]: the document requires a value")),
 			))
 		})
-		It("Should leave the user unchanged when the field is missing", func() {
+		It("Should refuse the removal of a field the user does not have", func() {
 			Expect(user.Reduce(
 				base,
 				user.NewRemoveAction(user.RemovePayload{Key: "tags"}),
-			)).To(Equal(base))
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring("[tags]: the path names no editable field"),
+				),
+			))
 		})
 	})
 
@@ -56,7 +61,9 @@ var _ = Describe("Actions", func() {
 				Value: map[string]any{"key": "a"},
 			}))).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("decoding document")),
+				MatchError(
+					ContainSubstring("[tags]: the path names no editable field"),
+				),
 			))
 		})
 	})
@@ -71,11 +78,16 @@ var _ = Describe("Actions", func() {
 				MatchError(ContainSubstring("[name]: the value is not a list")),
 			))
 		})
-		It("Should leave the user unchanged when the list is missing", func() {
+		It("Should refuse a move in a list the user does not have", func() {
 			Expect(user.Reduce(base, user.NewMoveAction(user.MovePayload{
 				Path: tags,
 				Key:  "a",
-			}))).To(Equal(base))
+			}))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring("[tags]: the path names no editable field"),
+				),
+			))
 		})
 	})
 })

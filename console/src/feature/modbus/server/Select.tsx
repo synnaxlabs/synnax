@@ -22,9 +22,7 @@ export const Select = () => {
       onConfigure={(deviceKey) => void openConnect({ deviceKey })}
       emptyContent="No Modbus servers connected"
       label="Modbus server"
-      make={NETWORK.make}
       icon={NETWORK.icon}
-      locationFormat={NETWORK.location}
       connect={{
         title: NETWORK.title,
         open: () => openConnect(),

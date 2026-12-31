@@ -8,4 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export { open, type Query, type Reader, type Store, type Tx } from "@/server/db/db";
+export { isKey } from "@/server/db/key";
 export { schema } from "@/server/db/tables";

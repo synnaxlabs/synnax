@@ -24,11 +24,8 @@ using namespace testutil;
 /// @brief builds `sequence main { stage first; stage second }` whose transition to
 /// second fires on first_node's output with the given kind.
 static ir::IR two_step_seq(const ir::EdgeKind kind) {
-    auto first = parallel_scope("first", {stratum_of({ir::node_member("first_node")})});
-    auto second = parallel_scope(
-        "second",
-        {stratum_of({ir::node_member("second_node")})}
-    );
+    auto first = node_scope("first", "first_node");
+    auto second = node_scope("second", "second_node");
     ir::Transition t;
     t.on = ir::Handle{"first_node", "output"};
     t.kind = kind;

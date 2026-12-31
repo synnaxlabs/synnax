@@ -33,12 +33,14 @@ import type { Resource } from "@/platform/tree/types";
 export type SearchLayout = "flat" | "groups";
 
 /** What a search looks for. */
-export interface SearchQuery {
+export interface SearchQuery<F = never> {
   term: string;
   /** The tree root. A match outside it does not show. */
   root: resource.ID;
   /** The most matches a source returns. */
   limit: number;
+  /** Narrows the matches. A search with a filter and no term lists every match. */
+  filter?: F;
 }
 
 /** A match and the node that holds it. */
@@ -56,8 +58,8 @@ export type Matches =
  * Returns the matches of each source. The results show the sources in the order
  * given. A null query asks for nothing.
  */
-export interface UseMatches {
-  (query: SearchQuery | null): Matches[];
+export interface UseMatches<F = never> {
+  (query: SearchQuery<F> | null): Matches[];
 }
 
 /** Converts a Flux result into the matches of one source. */
@@ -93,6 +95,8 @@ export type PlacementResult =
 export interface PlacementQuery {
   matches: Hit[];
   root: resource.ID;
+  /** A record whose folders also show at the top, such as the open project. */
+  top?: resource.ID;
 }
 
 /** Places the matches under the root. A null query places nothing. */
@@ -100,10 +104,10 @@ export interface UsePlacement {
   (query: PlacementQuery | null): PlacementResult;
 }
 
-export interface CreateSearchParams {
+export interface CreateSearchParams<F = never> {
   /** What the search finds, in the plural, such as "channels". */
   noun: string;
-  useMatches: UseMatches;
+  useMatches: UseMatches<F>;
   usePlacement: UsePlacement;
 }
 
@@ -135,9 +139,19 @@ export interface Search {
   treeRef: RefObject<HTMLDivElement | null>;
 }
 
+/**
+ * The search a view drives from its own field and filter, in place of the tree's
+ * field. The search shows while the term or the filter holds something.
+ */
+export interface SearchInput<F> {
+  term: string;
+  filter?: F;
+  layout: SearchLayout;
+}
+
 /** Runs the search of the tree under root. A null root searches nothing. */
-export interface UseSearch {
-  (root: resource.ID | null): Search;
+export interface UseSearch<F = never> {
+  (root: resource.ID | null, input?: SearchInput<F>): Search;
 }
 
 export interface SearchActionProps {
@@ -222,7 +236,7 @@ export const SearchField = ({ search }: SearchFieldProps): ReactElement => {
         <Toolbar.ToggleAction
           value={layout === "groups"}
           onChange={(groups) => setLayout(groups ? "groups" : "flat")}
-          tooltip="Show in groups"
+          tooltip="Show in folders"
         >
           <Icon.TreeView />
         </Toolbar.ToggleAction>

@@ -9,41 +9,16 @@
 
 // @vitest-environment node
 
-import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import type { ComponentProps } from "astro/types";
 import { describe, expect, it } from "vitest";
 
-import { Releases as Components } from "@/components/releases";
-import { type Release, Releases } from "@/util/releases";
-
-const release = (tag_name: string): Release => ({
-  tag_name,
-  prerelease: false,
-  draft: false,
-  published_at: null,
-});
-
-const RELEASES: Release[] = [
-  release("core/v0.62.1"),
-  release("core/v0.61.4"),
-  release("driver/v0.62.0"),
-  release("driver/v0.61.5"),
-];
+import { Releases } from "@/components/releases";
+import { RELEASES, renderWithReleases } from "@/testutil/releases";
 
 const render = async (
-  props: Omit<ComponentProps<typeof Components.Code>, "lang">,
-): Promise<string> => {
-  const container = await AstroContainer.create();
-  container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
-  const releases = new Releases({
-    fetch: async () => new Response(JSON.stringify(RELEASES)),
-  });
-  return await container.renderToString(Components.Code, {
-    locals: { releases },
-    props: { lang: "text", ...props },
-  });
-};
+  props: Omit<ComponentProps<typeof Releases.Code>, "lang">,
+): Promise<string> =>
+  await renderWithReleases(Releases.Code, RELEASES, { lang: "text", ...props });
 
 describe("Code", () => {
   it("should build the code from the documented and previous releases", async () => {

@@ -7,18 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
+import { id, runtime, uuid } from "@synnaxlabs/x";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { group } from "@/group";
-import { NotFoundError } from "@/index";
+import { NotFoundError, TooLargeError } from "@/index";
 import { query } from "@/query";
 import type { resource } from "@/resource";
 import { schematic } from "@/schematic";
 import {
-  countRequests,
   createTestClient,
   expectLive,
+  expectUsesFetchOnlyOnMatch,
   RECONCILE_RETRY,
   waitForStreamLive,
 } from "@/testutil";
@@ -40,22 +41,33 @@ const createSymbolGroup = async (parent?: resource.ID): Promise<group.Group> =>
 describe("Symbol Client", () => {
   let symbolGroup: group.Group;
   beforeAll(async () => {
-    symbolGroup = await client.groups.create({
-      name: "Test Symbols",
-      scope: "schematic_symbol",
+    symbolGroup = await createSymbolGroup();
+  });
+  describe("retrieveLines", () => {
+    it("should describe the states that each line can bind", async () => {
+      const lines = await client.schematics.symbols.retrieveLines();
+      expect(lines.map((l) => l.name).sort()).toEqual(
+        [...schematic.EDGE_CONFIG_TYPES].sort(),
+      );
+      expect(lines.find((l) => l.name === "pipe")?.states.map((s) => s.key)).toEqual([
+        "flow",
+        "contents",
+      ]);
+      expect(lines.every((l) => l.commands.length === 0)).toBe(true);
     });
   });
   describe("create", () => {
     it("should create a single symbol", async () => {
+      const name = `Test Symbol ${id.create()}`;
       const symbol = await client.schematics.symbols.create({
-        name: "Test Symbol",
+        name,
         data: {
           drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
         },
         group: symbolGroup.key,
       });
-      expect(symbol.name).toBe("Test Symbol");
+      expect(symbol.name).toBe(name);
       expect(symbol.key).toBeDefined();
     });
 
@@ -88,8 +100,9 @@ describe("Symbol Client", () => {
 
   describe("retrieve", () => {
     it("should retrieve a single symbol by key", async () => {
+      const name = `Retrieve Test ${id.create()}`;
       const created = await client.schematics.symbols.create({
-        name: "Retrieve Test",
+        name,
         data: {
           drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
@@ -99,7 +112,7 @@ describe("Symbol Client", () => {
 
       const retrieved = await client.schematics.symbols.retrieve(created.key);
       expect(retrieved.key).toBe(created.key);
-      expect(retrieved.name).toBe("Retrieve Test");
+      expect(retrieved.name).toBe(name);
     });
 
     it("should retrieve multiple symbols by keys", async () => {
@@ -171,7 +184,7 @@ describe("Symbol Client", () => {
         ],
       });
       await client.schematics.symbols.create({
-        name: "outsider",
+        name: `outsider ${id.create()}`,
         data: SYMBOL_DATA,
         group: other.key,
       });
@@ -253,6 +266,7 @@ describe("Symbol Client", () => {
       });
       try {
         await list.retrieve();
+        await waitForStreamLive(client.connection);
         await client.schematics.symbols.create({
           name: "second",
           data: SYMBOL_DATA,
@@ -283,6 +297,7 @@ describe("Symbol Client", () => {
       const stop = list.onChange(() => {});
       try {
         await list.retrieve();
+        await waitForStreamLive(client.connection);
         const doomed = created.find(
           (s) => s.name === "drop",
         ) as schematic.symbol.Symbol;
@@ -311,7 +326,7 @@ describe("Symbol Client", () => {
       const from = await createSymbolGroup();
       const to = await createSymbolGroup();
       const symbol = await client.schematics.symbols.create({
-        name: "Mover",
+        name: `Mover ${id.create()}`,
         data: SYMBOL_DATA,
         group: from.key,
       });
@@ -335,10 +350,36 @@ describe("Symbol Client", () => {
     });
   });
 
+  describe("projects", () => {
+    it("should move a symbol into the project of its new group", async () => {
+      const project = await client.projects.create({ name: id.create() });
+      const inProject = await client.groups.create({
+        name: "Valves",
+        scope: "schematic_symbol",
+        parent: { type: "project", key: project.key },
+      });
+      const symbol = await client.schematics.symbols.create({
+        name: `Relief valve ${id.create()}`,
+        data: SYMBOL_DATA,
+        group: symbolGroup.key,
+      });
+      expect(symbol.project).toBeUndefined();
+      await client.schematics.symbols.setGroup(symbol.key, inProject.key);
+      expect((await client.schematics.symbols.retrieve(symbol.key)).project).toEqual(
+        project.key,
+      );
+      const retrieved = await createTestClient().schematics.symbols.retrieve({
+        projects: [project.key],
+      });
+      expect(retrieved.map((s) => s.key)).toEqual([symbol.key]);
+    });
+  });
+
   describe("rename", () => {
     it("should rename a symbol", async () => {
+      const renamed = `New Name ${id.create()}`;
       const symbol = await client.schematics.symbols.create({
-        name: "Original Name",
+        name: `Original Name ${id.create()}`,
         data: {
           drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
@@ -346,17 +387,17 @@ describe("Symbol Client", () => {
         group: symbolGroup.key,
       });
 
-      await client.schematics.symbols.rename(symbol.key, "New Name");
+      await client.schematics.symbols.rename(symbol.key, renamed);
 
       const retrieved = await client.schematics.symbols.retrieve(symbol.key);
-      expect(retrieved.name).toBe("New Name");
+      expect(retrieved.name).toBe(renamed);
     });
   });
 
   describe("dispatch", () => {
     it("should apply the action to the symbol", async () => {
       const symbol = await client.schematics.symbols.create({
-        name: "Dispatch Test",
+        name: `Dispatch Test ${id.create()}`,
         data: SYMBOL_DATA,
         group: symbolGroup.key,
       });
@@ -373,7 +414,7 @@ describe("Symbol Client", () => {
   describe("delete", () => {
     it("should delete a single symbol", async () => {
       const symbol = await client.schematics.symbols.create({
-        name: "Delete Test",
+        name: `Delete Test ${id.create()}`,
         data: {
           drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
@@ -383,7 +424,9 @@ describe("Symbol Client", () => {
 
       await client.schematics.symbols.delete(symbol.key);
 
-      await expect(client.schematics.symbols.retrieve(symbol.key)).rejects.toThrow();
+      await expect(client.schematics.symbols.retrieve(symbol.key)).rejects.toThrow(
+        new NotFoundError(`schematic symbol with key ${symbol.key} not found`),
+      );
     });
   });
 
@@ -398,41 +441,67 @@ describe("Symbol Client", () => {
     };
 
     it("should export the group's symbols as a zip bundle", async () => {
+      const name = `Inlet ${id.create()}`;
       const exported = await createSymbolGroup();
       await client.schematics.symbols.create({
-        name: "Inlet",
+        name,
         data: SYMBOL_DATA,
         group: exported.key,
       });
       const archive = await download(exported.key);
       expect(archive.startsWith("PK")).toBe(true);
       expect(archive).toContain("manifest.json");
-      expect(archive).toContain("Inlet.json");
+      expect(archive).toContain(`${name.toLowerCase()}.json`);
     });
 
     it("should skip a nested group", async () => {
+      const name = `Inlet ${id.create()}`;
       const exported = await createSymbolGroup();
       await client.groups.create({
         parent: group.resourceID(exported.key),
         name: "Nested",
       });
       await client.schematics.symbols.create({
-        name: "Inlet",
+        name,
         data: SYMBOL_DATA,
         group: exported.key,
       });
       const archive = await download(exported.key);
       expect(archive).toContain("manifest.json");
-      expect(archive).toContain("Inlet.json");
+      expect(archive).toContain(`${name.toLowerCase()}.json`);
       expect(archive).not.toContain("Nested");
     });
   });
 
   describe("importGroup", () => {
+    it("should report both byte counts for an oversized bundle", async () => {
+      const file = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
+      const result = client.schematics.symbols.importGroup(file);
+      await expect(result).rejects.toBeInstanceOf(TooLargeError);
+      await expect(result).rejects.toMatchObject({
+        message: "the file has 4,194,305 bytes, and an import takes at most 4,194,304",
+        cause: expect.any(RequestTooLarge),
+      });
+    });
+
+    it.runIf(runtime.RUNTIME === "node")(
+      "should report a 413 without guessing the limit for a streamed bundle",
+      async () => {
+        const file = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
+        const result = client.schematics.symbols.importGroup(file.stream());
+        await expect(result).rejects.toBeInstanceOf(TooLargeError);
+        await expect(result).rejects.toMatchObject({
+          message: "the Core or a proxy on the way refused the file as too large",
+          cause: expect.any(RequestTooLarge),
+        });
+      },
+    );
+
     it("should import an exported bundle back as a fresh group", async () => {
+      const name = `Inlet ${id.create()}`;
       const exported = await createSymbolGroup();
       await client.schematics.symbols.create({
-        name: "Inlet",
+        name,
         data: SYMBOL_DATA,
         group: exported.key,
       });
@@ -442,12 +511,12 @@ describe("Symbol Client", () => {
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.schematics.symbols.importGroup(bundle);
       expect(imported.key).not.toEqual(exported.key);
-      expect(imported.name).toEqual(exported.name);
+      expect(imported.name).toEqual(`${exported.name} (1)`);
       const symbols = await client.schematics.symbols.retrieve({
         groups: [imported.key],
       });
       expect(symbols).toHaveLength(1);
-      expect(symbols[0].name).toEqual("Inlet");
+      expect(symbols[0].name).toEqual(name);
     });
 
     it("should import the group as a top-level symbol group", async () => {
@@ -473,10 +542,11 @@ describe("Symbol Client", () => {
 
   describe("deleteGroup", () => {
     it("should delete the group's symbols", async () => {
+      const name = `Inlet ${id.create()}`;
       const target = await createSymbolGroup();
       const symbols = await client.schematics.symbols.create({
         symbols: [
-          { name: "Inlet", data: SYMBOL_DATA, group: target.key },
+          { name, data: SYMBOL_DATA, group: target.key },
           { name: "Outlet", data: SYMBOL_DATA, group: target.key },
         ],
       });
@@ -508,6 +578,7 @@ describe("Symbol Client", () => {
       const stop = list.onChange(() => {});
       try {
         expect((await list.retrieve()).records).toHaveLength(1);
+        await waitForStreamLive(client.connection);
         await client.schematics.symbols.deleteGroup(target.key);
         await expect.poll(() => list.getCached()?.records).toEqual([]);
       } finally {
@@ -516,16 +587,18 @@ describe("Symbol Client", () => {
     });
 
     it("should drop the deleted symbols from group subscribers", async () => {
+      const name = `Inlet ${id.create()}`;
       const target = await createSymbolGroup();
       const list = client.schematics.symbols.watch({ groups: [target.key] });
       await client.schematics.symbols.create({
-        name: "Inlet",
+        name,
         data: SYMBOL_DATA,
         group: target.key,
       });
       const stop = list.onChange(() => {});
       try {
         await list.retrieve();
+        await waitForStreamLive(client.connection);
         await client.schematics.symbols.deleteGroup(target.key);
         await expect.poll(() => list.getCached()?.records).toEqual([]);
       } finally {
@@ -642,17 +715,13 @@ describe("Symbol Client", () => {
       try {
         expect((await c.schematics.symbols.retrieve(q)).uses).toEqual([]);
         const s = await createSchematicUsing(c, created.key);
-        await vi.waitFor(() =>
-          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual([
-            schematic.resourceID(s.key),
-          ]),
-        );
+        await expect
+          .poll(() => expectLive(c.schematics.symbols.watch(q).getCached()).uses)
+          .toEqual([schematic.resourceID(s.key)]);
         await c.schematics.delete(s.key);
-        await vi.waitFor(() =>
-          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual(
-            [],
-          ),
-        );
+        await expect
+          .poll(() => expectLive(c.schematics.symbols.watch(q).getCached()).uses)
+          .toEqual([]);
       } finally {
         off();
       }
@@ -663,47 +732,27 @@ describe("Symbol Client", () => {
       { retry: RECONCILE_RETRY },
       async () => {
         const [key, otherKey] = [uuid.create(), uuid.create()];
-        const c = createTestClient();
-        await waitForStreamLive(c.connection);
-        const list = c.schematics.symbols.watch({
-          where: { key: { in: [key] } },
-          includeUses: true,
-        });
-        // Lists the foreign symbol that the list with uses does not match.
-        const others = c.schematics.symbols.watch({
-          where: { key: { in: [otherKey] } },
-        });
-        const offs = [list.onChange(() => {}), others.onChange(() => {})];
         const create = async (k: schematic.symbol.Key) =>
-          await client.schematics.symbols.create({
-            key: k,
-            name: id.create(),
-            data: SYMBOL_DATA,
-            group: symbolGroup.key,
-          });
-        try {
-          await list.retrieve();
-          await others.retrieve();
-          const count = await countRequests(c);
-          await create(otherKey);
-          await expect
-            .poll(() => others.getCached()?.records.map((s) => s.key))
-            .toEqual([otherKey]);
-          // Past the debounce of a refetch that the symbol could start.
-          await sleep.sleep(TimeSpan.milliseconds(250));
-          const listFetches = count
-            .to("/schematic/symbol/retrieve")
-            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
-          expect(listFetches).toHaveLength(0);
-          await create(key);
-          await expect
-            .poll(() =>
-              list.getCached()?.records.map((s) => ({ key: s.key, uses: s.uses })),
-            )
-            .toEqual([{ key, uses: [] }]);
-        } finally {
-          offs.forEach((off) => off());
-        }
+          (
+            await client.schematics.symbols.create({
+              key: k,
+              name: id.create(),
+              data: SYMBOL_DATA,
+              group: symbolGroup.key,
+            })
+          ).key;
+        await expectUsesFetchOnlyOnMatch({
+          route: "/schematic/symbol/retrieve",
+          watchMatched: (c) =>
+            c.schematics.symbols.watch({
+              where: { key: { in: [key] } },
+              includeUses: true,
+            }),
+          watchForeign: (c) =>
+            c.schematics.symbols.watch({ where: { key: { in: [otherKey] } } }),
+          createMatched: async () => await create(key),
+          createForeign: async () => await create(otherKey),
+        });
       },
     );
   });
@@ -711,7 +760,7 @@ describe("Symbol Client", () => {
   describe("retrieveBuiltins", () => {
     it("should return the symbols that the Core ships", async () => {
       const builtins = await client.schematics.symbols.retrieveBuiltins();
-      expect(builtins).toHaveLength(85);
+      expect(builtins).toHaveLength(370);
       const valve = builtins.find((b) => b.name === "valve");
       expect(valve?.states.map((s) => s.key)).toEqual(["active"]);
       expect(valve?.commands.map((c) => [c.key, c.name])).toEqual([

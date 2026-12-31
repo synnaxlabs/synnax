@@ -7,13 +7,14 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# The change map behind CI. Each key is a filter dorny/paths-filter reports as an output
-# of the changes job. A module lists its toolchain, every module its manifest depends on
-# directly, and its own sources, so a change to any of them runs its tests. YAML
-# resolves an alias only after its anchor, so entries sit in dependency order. A test
-# that needs a running Core also keys on core in ci.yaml rather than here, which keeps
-# the *_build keys free of server dependencies. The tls key is the exception: it lists
-# the Core paths that serve TLS, so other Core changes do not run it.
+# The change map behind CI. Each key is a filter, and the changes job reports each as an
+# output. A module lists its toolchain, every module its manifest depends on directly,
+# and its own sources, so a change to any of them runs its tests. YAML resolves an alias
+# only after its anchor, so entries sit in dependency order. A test that needs a running
+# Core also keys on core in ci.yaml rather than here, which keeps the *_build keys free
+# of server dependencies. The tls, macos_installer, and windows_installer keys are the
+# exceptions: they list the Core paths that serve TLS and the commands that an installer
+# runs, so other Core changes do not run them.
 
 actionlint:
   - .github/actionlint.yaml
@@ -27,6 +28,8 @@ bazel: &bazel
   - .gitmodules
   - MODULE.bazel
   - MODULE.bazel.lock
+  - patches/*
+  - vendor/registry/**
 
 cpp: &cpp
   - *bazel
@@ -34,8 +37,13 @@ cpp: &cpp
   - .clang-format-ignore
   - .clang-tidy
   - .github/actions/setup-uv/**
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
+  - .github/scripts/cpp_lint_targets.py
+  - .github/scripts/git.py
+  - .github/scripts/lint_inputs_moved.py
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -45,9 +53,13 @@ cpp: &cpp
   - scripts/sanitizers/**
 
 go: &go
+  - .github/scripts/fetch_history.sh
   - .github/scripts/go_mod_download.sh
-  - .github/scripts/go_shard_suites.sh
-  - .github/scripts/pin_mtimes.py
+  - .github/scripts/go_compile_cpu.py
+  - .github/scripts/go_build_suites.py
+  - .github/scripts/go_shard_suites.py
+  - .github/scripts/go_suite_times.py
+  - .github/go-suite-times/**
   - .github/workflows/test.go.yaml
   - .golangci.yaml
   - scripts/check_go_generate.sh
@@ -62,13 +74,19 @@ py: &py
 ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
+  - .github/scripts/apt_drop_microsoft.sh
+  - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
+  - .github/scripts/specs_without_core.sh
   - .github/workflows/test.ts.yaml
   - configs/**
   - knip.json
   - package.json
   - pnpm-lock.yaml
   - pnpm-workspace.yaml
+  - scripts/check_declarations_ts.sh
+  - scripts/pack_ts.sh
   - turbo.json
 
 eslint_config:
@@ -79,6 +97,7 @@ stylelint:
   - console/index.html
   - console/src/**
   - lyra/src/**
+  - manager/src/**
   - pluto/src/**
   - site/*/src/**
 
@@ -97,6 +116,8 @@ x_go: &x_go
   - *go
   - alamos/go/**
   - x/go/**
+  # The unit specs read the cases that x_ts shares.
+  - x/testdata/unit/**
 
 cesium: &cesium
   - *alamos_go
@@ -115,6 +136,12 @@ freighter_go: &freighter_go
   - *go
   - *x_go
   - freighter/go/**
+
+openssl_fips:
+  - .github/scripts/build_openssl_fips.*
+  - .github/scripts/check_glibc_floor.py
+  - .github/scripts/check_openssl_fips.sh
+  - .github/workflows/build.openssl-fips.yaml
 
 oracle: &oracle
   - *alamos_go
@@ -135,6 +162,10 @@ arc_go_module: &arc_go_module
 arc_go:
   - *arc_go_module
   - "**/*.arc"
+  # The join specs read the hold vectors that pluto shares.
+  - x/testdata/hold/**
+  # The host function specs share a list with arc_cpp.
+  - arc/testdata/**
 
 freighter_integration: &freighter_integration
   - *alamos_go
@@ -166,6 +197,8 @@ x_ts: &x_ts
   - x/ts/**
   # The data type specs read the widening vectors that x_py shares.
   - x/testdata/telem/**
+  # The unit specs read the cases that x_go shares.
+  - x/testdata/unit/**
 
 alamos_ts: &alamos_ts
   - *ts
@@ -194,10 +227,11 @@ client_ts: &client_ts
   - *ts
   - *x_ts
   - client/ts/**
-  # The client's filter, orphan, and path specs read the Core's shared vectors.
+  # The client's filter, orphan, path, and reduce specs read the Core's shared vectors.
   - core/testdata/filter/**
   - core/testdata/orphans/**
   - core/testdata/paths/**
+  - core/testdata/schematic_reduce/**
   # The codec specs read the golden frames that all four codecs share.
   - core/testdata/framecodec/**
 
@@ -210,6 +244,8 @@ pluto: &pluto
   - *ts
   - *x_ts
   - pluto/**
+  # The hold specs read the hold vectors that arc_go shares.
+  - x/testdata/hold/**
 
 portal:
   - *client_ts
@@ -231,11 +267,45 @@ console: &console
   # The data type and route specs read the Core's shared tables.
   - core/pkg/service/icd/testdata/data_types.json
   - core/pkg/service/icd/testdata/routes.json
+  # The HTTP request spec fills the requests that the Core, the Driver, and Python
+  # fill.
+  - core/testdata/httprequest/**
+
+manager:
+  - *client_ts
+  - *lyra
+  - *ts
+  - *x_ts
+  - manager/**
+
+manager_shell:
+  - core/testdata/manager/**
+  # A test compares the colors of the frame on Windows with these.
+  - lyra/src/theming/static/theme-*.css
+  - manager/src-tauri/**
+
+# Runs the desktop shell job on Windows too: the module, the certificate checks, and
+# the libraries all differ there.
+console_fips:
+  - console/src-tauri/Cargo.lock
+  - console/src-tauri/Cargo.toml
+  - console/src-tauri/build.rs
+  - console/src-tauri/openssl-src/**
+  - console/src-tauri/src/background.rs
+  - console/src-tauri/src/certificate.rs
+  - console/src-tauri/src/crypto.rs
+  - console/src-tauri/src/fips.rs
+  - console/src-tauri/src/tls_proxy.rs
+  - console/src-tauri/tests/fips.rs
+  - vendor/openssl_fips.bzl
 
 desktop_shell:
   - *console
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
+  - vendor/openssl_fips.bzl
 
 site_common: &site_common
   - *lyra
@@ -252,13 +322,8 @@ docs:
   - *x_ts
   - .github/workflows/test.docs.yaml
   - site/docs/**
-
-foundation:
-  - *lyra
-  - *site_common
-  - *ts
-  - .github/workflows/build.site.yaml
-  - site/foundation/**
+  # The link check reads the links of the posts.
+  - site/www/src/blog/**
 
 www:
   - *arc_ts
@@ -279,12 +344,12 @@ knip:
   - *arc_ts
   - *console
   - *ts
+  - manager/**
   - oracle/format/typescript.mjs
   - oracle/lsp/extensions/vscode/**
   - scripts/check_exports_ts.py
   - site/common/**
   - site/docs/**
-  - site/foundation/**
   - site/portal/**
   - site/www/**
   - studio/**
@@ -313,13 +378,14 @@ client_py: &client_py
   - client/py/**
   # The codec tests read the golden frames that all four codecs share.
   - core/testdata/framecodec/**
+  # The HTTP tests fill the requests that the Core, the Driver, and the Console fill.
+  - core/testdata/httprequest/**
 
 dead_code_go:
   - *core
   - *freighter_integration
   - *oracle
   - .github/actions/setup-uv/**
-  - .github/dead-code-go.json
   - scripts/check_dead_code_go.py
 
 dead_code_py:
@@ -333,6 +399,7 @@ exports_go:
   - *freighter_integration
   - *oracle
   - .github/exports-go.json
+  - .github/exports-go/**
   - .github/scripts/go_affected.py
 
 exports_py:
@@ -347,8 +414,16 @@ py_packages:
   - .github/scripts/build_py.sh
   - .github/scripts/pin_internal_deps.sh
   - .github/workflows/test.py.packages.yaml
+  - scripts/check_frozen_py.sh
   - scripts/check_wheels_py.sh
   - "*/py/hatch_build.py"
+
+spec0_py:
+  - .github/scripts/check_spec0_py.py
+  - alamos/py/pyproject.toml
+  - client/py/pyproject.toml
+  - freighter/py/pyproject.toml
+  - x/py/pyproject.toml
 
 lint_integration:
   - *client_py
@@ -379,6 +454,10 @@ arc_cpp: &arc_cpp
   - core/**/*.proto
   - core/**/BUILD.bazel
   - vendor/wasmtime/**
+  # The join specs read the hold vectors that pluto shares.
+  - x/testdata/hold/**
+  # The host function specs share a list with arc_go.
+  - arc/testdata/**
 
 client_cpp: &client_cpp
   - *cpp
@@ -404,6 +483,8 @@ driver: &driver
   - core/pkg/service/icd/testdata/encode/**
   - core/pkg/service/icd/testdata/fixtures/**
   - core/pkg/service/icd/testdata/task/**
+  # The HTTP type tests fill the requests that the Core, the Console, and Python fill.
+  - core/testdata/httprequest/**
   - driver/**
   - vendor/**
 
@@ -509,12 +590,29 @@ protobuf:
 ci_scripts:
   - *py
   - .agents/skills/**
+  - .github/actions/setup-zstd/**
   - .github/agents/**
+  - .github/dependabot.yml
+  - .github/filters.yaml
+  - .github/flakes.json
   - .github/scripts/**
   - .github/workflows/**
   - deploy/preview/**
+  - infra/agent-cli/**
+  - infra/agent-runner/*.sh
+  - infra/hitl-stations/**
+  - infra/runner-fleet/*.sh
+  - infra/runner-images/*.ps1
+  - integration/scripts/download_artifacts.sh
+  - oracle/install.sh
   - scripts/agent/**
   - scripts/common/**
+  - scripts/runners/agent_install.*
+  - scripts/runners/core.ps1
+
+release_notes:
+  - scripts/release_notes.py
+  - site/docs/src/releases/**
 
 scripts:
   - *py
@@ -528,7 +626,51 @@ suppressions_py:
 
 runners:
   - *py
+  - integration/scripts/clean_build_caches.sh
   - scripts/runners/**
+
+# Of the Core, only the commands that the installer runs. Nightly runs the test on every
+# change.
+macos_installer:
+  - .github/scripts/*macos_installer*
+  - .github/scripts/macos_installer/**
+  - .github/workflows/build.manager.yaml
+  - .github/workflows/test.macos-installer.yaml
+  - core/cmd/service/**
+  - core/cmd/start/**
+  - core/cmd/update/**
+  - core/pkg/installation/**
+  - core/pkg/manager/**
+  - core/pkg/service/setup/**
+  - core/pkg/storage/copy.go
+  - manager/src-tauri/**
+  - x/go/io/fs/claim*.go
+
+# Like macos_installer.
+windows_installer:
+  - .github/scripts/EnVar.dll
+  - .github/scripts/*windows_installer*
+  - .github/workflows/build.manager.yaml
+  - .github/workflows/test.windows-installer.yaml
+  - core/cmd/service/**
+  - core/cmd/start/**
+  - core/cmd/update/**
+  - core/pkg/installation/**
+  - core/pkg/manager/**
+  - core/pkg/storage/copy.go
+  - manager/src-tauri/**
+  - x/go/io/fs/claim*.go
+
+# What the Windows installers of the Console are made of. The program inside is the last
+# stable one, so its source is not here.
+console_installer:
+  - .github/scripts/test_console_installer.ps1
+  - .github/workflows/test.console-installer.yaml
+  - console/src-tauri/icons/**
+  - console/src-tauri/tauri*.json
+  - console/src-tauri/windows/**
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.
@@ -550,7 +692,9 @@ tls:
   - core/cmd/cert/**
   - core/cmd/listener/**
   - core/cmd/start/**
+  - core/fips140.version
   - core/go.mod
+  - core/go.sh
   - core/go.sum
   - core/pkg/security/**
   - core/pkg/server/**
@@ -566,10 +710,13 @@ tls:
   - pnpm-workspace.yaml
   - uv.lock
 
-console_deps:
+tauri_deps:
   - console/src-tauri/.cargo/audit.toml
   - console/src-tauri/Cargo.lock
   - console/src-tauri/Cargo.toml
+  - manager/src-tauri/.cargo/audit.toml
+  - manager/src-tauri/Cargo.lock
+  - manager/src-tauri/Cargo.toml
 
 console_build: &console_build
   - *console
@@ -588,7 +735,9 @@ integration:
   - *driver_build
   - *py
   - *x_py
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
@@ -601,6 +750,51 @@ cpp_bench:
   - .github/scripts/compare_cpp_bench.py
   - .github/workflows/bench.cpp.yaml
 
+go_bench:
+  - .github/bench-go-nightly.json
+  - .github/bench-go.json
+  - .github/scripts/compare_go_bench.py
+  - .github/workflows/bench.go.yaml
+  - alamos/go/**/!(*_test).go
+  - arc/go/**/!(*_test).go
+  - arc/go/go.mod
+  - arc/go/go.sum
+  - arc/go/runtime/scheduler/*bench_test.go
+  - cesium/**/!(*_test).go
+  - cesium/*bench_test.go
+  - cesium/go.mod
+  - cesium/go.sum
+  - core/**/retrieve.gen.go
+  - core/go.mod
+  - core/go.sum
+  - core/pkg/api/channel/**/!(*_test).go
+  - core/pkg/api/channel/*bench_test.go
+  - core/pkg/distribution/channel/**/!(*_test).go
+  - core/pkg/distribution/framer/**/!(*_test).go
+  - core/pkg/distribution/framer/codec/codec_test.go
+  - core/pkg/distribution/node/**/!(*_test).go
+  - core/pkg/service/access/rbac/**/!(*_test).go
+  - core/pkg/service/access/rbac/*bench_test.go
+  - core/pkg/service/auth/**/!(*_test).go
+  - core/pkg/service/auth/*bench_test.go
+  - core/pkg/service/calculation/**/!(*_test).go
+  - core/pkg/service/channel/**/!(*_test).go
+  - core/pkg/service/channel/*bench_test.go
+  - core/pkg/service/framer/calculation/**/!(*_test).go
+  - core/pkg/service/framer/iterator/**/!(*_test).go
+  - core/pkg/service/framer/iterator/*bench_test.go
+  - core/pkg/service/framer/writer/**/!(*_test).go
+  - core/pkg/service/framer/writer/*bench_test.go
+  - core/pkg/service/resource/**/!(*_test).go
+  - core/pkg/service/resource/*bench_test.go
+  - gorp/*.go
+  - gorp/**/!(*_test).go
+  - gorp/go.mod
+  - gorp/go.sum
+  - x/go/**/!(*_test).go
+  - x/go/go.mod
+  - x/go/go.sum
+
 core_image:
   - *arc_cpp
   - *client_cpp
@@ -610,7 +804,10 @@ core_image:
   - *core
   - *driver
   - *pluto
+  - .github/scripts/compare_cpp_bench.py
   - .github/scripts/docker_source_tag.sh
+  - .github/scripts/registry_login.sh
+  - .github/workflows/bench.cpp.yaml
   - .github/workflows/build.docker.yaml
 
 freighter_image:
@@ -618,4 +815,5 @@ freighter_image:
   - *freighter_py
   - *freighter_ts
   - .github/scripts/docker_source_tag.sh
+  - .github/scripts/registry_login.sh
   - .github/workflows/build.docker.yaml

@@ -33,8 +33,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -49,15 +51,19 @@ func TestAPIImEx(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	db       *gorp.DB
-	rbacSvc  *rbac.Service
-	userSvc  *user.Service
-	imexSvc  *imex.Service
-	groupSvc *group.Service
-	importer *recordingImporter
-	root     user.User
-	// ch is a channel that imported logs use.
-	ch channel.Key
+	db         *gorp.DB
+	rbacSvc    *rbac.Service
+	userSvc    *user.Service
+	imexSvc    *imex.Service
+	groupSvc   *group.Service
+	importer   *recordingImporter
+	root       user.User
+	logSvc     *log.Service
+	projectSvc *project.Service
+	channelSvc *channel.Service
+	// ch is a channel that imported logs use, and chName is its name.
+	ch     channel.Key
+	chName string
 	// proj is the project that imported logs sit in.
 	proj project.Project
 	// importEnvelope and export run their routes as the API layer binds them.
@@ -73,6 +79,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		Cipher:     secrettestutil.NewCipher(),
 		DB:         db,
 		WeakHashes: new(true),
 	}))
@@ -92,7 +99,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			ctx,
 			userSvc,
 			passwordSvc,
-			auth.Credentials{Username: "api-imex-suite-root", Password: "p"},
+			auth.Credentials{
+				Username: "api-imex-suite-root",
+				Password: "synnax-password",
+			},
 			rbacSvc.Builtin.OwnerKey,
 		),
 	)
@@ -115,7 +125,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		})),
 		RemoveOrphans: noOrphans,
 	}))
-	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
 		Framer:  node.Framer,
@@ -125,20 +135,31 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Group:   groupSvc,
 	}))
 	ch = MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
-	projectSvc := MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+	var created channel.Channel
+	Expect(channelSvc.NewRetrieve().
+		Where(channel.MatchKeys(ch)).
+		Entry(&created).
+		Exec(ctx, db)).To(Succeed())
+	chName = created.Name
+	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	proj.Name = "Imports"
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return projectSvc.NewWriter(tx).Create(ctx, &proj)
 	})).To(Succeed())
-	MustOpen(log.OpenService(ctx, log.ServiceConfig{DB: db, ImEx: imexSvc}))
-	apiSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{ImEx: imexSvc}))
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(),
-		DB:      db,
-		RBAC:    rbacSvc,
-		Held:    apiauth.HeldTables(),
+	MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
+	logSvc = MustOpen(log.OpenService(ctx, log.ServiceConfig{DB: db, ImEx: imexSvc}))
+	apiSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
+		ImEx:    imexSvc,
+		Channel: channelSvc,
 	}))
-	importEnvelope = bind.WriteRetrievable(binder, apiSvc.Import)
+	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
+		IdempotencySecret: []byte("secret"),
+		Holders:           taskconfig.NewHolders(),
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
+	}))
+	importEnvelope = bind.WriteRights(binder, apiSvc.Import)
 	export = bind.Read(binder, apiSvc.Export)
 	Expect(userSvc.NewRetrieve().
 		Where(user.MatchRootUser(true)).

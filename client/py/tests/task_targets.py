@@ -7,11 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
 
 import synnax as sy
+from x import net
 from x.strings import random_name
 
 CHANNEL_FIELDS = {"channel", "cmd_channel", "state_channel", "command_channel"}
@@ -28,15 +30,36 @@ class TaskTargets:
         self._client = client
         self.rack = client.racks.create(name=random_name()).key
         self._channels: dict[sy.channel.Key, sy.channel.Key] = {}
-        self._devices: dict[sy.device.Key, sy.device.Key] = {}
         self._slaves: dict[UUID, UUID] = {}
+        self._ports: dict[UUID, UUID] = {}
         self._master: UUID | None = None
+
+    def tcp_server(self) -> UUID:
+        """Creates a TCP server on rack and returns its key, which attach keeps."""
+        return self._client.tcp.servers.create(
+            sy.tcp.server.Server(
+                rack=self.rack,
+                name=random_name(),
+                address=net.Endpoint(host="10.0.0.2", port=502),
+            )
+        ).key
+
+    def websocket_server(self) -> UUID:
+        """Creates a WebSocket server on rack and returns its key, which attach
+        keeps."""
+        return self._client.websocket.servers.create(
+            sy.websocket.server.Server(
+                rack=self.rack,
+                name=random_name(),
+                address=net.Address(host="feed.example.com"),
+            )
+        ).key
 
     def attach(self, config: BaseModel) -> None:
         """Points each channel and device field of config at a new channel or device,
         one for each distinct key, and creates each status that config names. It keeps
-        the typed device of a config other than an EtherCAT config, which the test
-        creates."""
+        the typed device of a config other than an EtherCAT or serial config, which the
+        test creates."""
         for name in type(config).model_fields:
             value = getattr(config, name)
             if isinstance(value, BaseModel):
@@ -49,8 +72,12 @@ class TaskTargets:
                 continue
             elif name in CHANNEL_FIELDS and isinstance(value, int):
                 setattr(config, name, self._channel(value))
-            elif name == "device" and isinstance(value, str):
-                setattr(config, name, self._device(value))
+            elif (
+                name == "device"
+                and isinstance(value, UUID)
+                and isinstance(config, (sy.serial.ReadConfig, sy.serial.WriteConfig))
+            ):
+                setattr(config, name, self._port(value))
             elif (
                 name == "device"
                 and isinstance(value, UUID)
@@ -60,6 +87,27 @@ class TaskTargets:
             elif name == "status" and isinstance(value, str):
                 self._status(value)
 
+    def create(self, task: sy.task.JSONConfigMixin[Any], name: str) -> sy.Task:
+        """Attaches the config of task, then creates the task on rack under name and a
+        random ending, since a name is unique among the tasks of the tests."""
+        self.attach(task.config)
+        return self._client.tasks.create(
+            rack=self.rack,
+            name=f"{name}-{random_name()}",
+            type=task.TYPE,
+            config=task.config,
+        )
+
+    def assert_round_trip(self, task: sy.task.JSONConfigMixin[Any], name: str) -> None:
+        """Creates task under name, then asserts that the stored config parses back to
+        the config of task."""
+        created = self.create(task, name)
+        stored = self._client.tasks.retrieve(created.key).config
+        config = type(task.config).model_validate(stored)
+        assert config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
+
     def _channel(self, key: sy.channel.Key) -> sy.channel.Key:
         if key not in self._channels:
             self._channels[key] = self._client.channels.create(
@@ -67,19 +115,18 @@ class TaskTargets:
             ).key
         return self._channels[key]
 
-    def _device(self, key: sy.device.Key) -> sy.device.Key:
-        if key not in self._devices:
-            self._devices[key] = self._client.devices.create(
-                sy.Device(
-                    key=f"{key}-{random_name()}",
-                    name=key,
+    def _port(self, key: UUID) -> UUID:
+        """Returns a new serial port for key."""
+        if key not in self._ports:
+            self._ports[key] = self._client.serial.ports.create(
+                sy.serial.port.Port(
                     rack=self.rack,
-                    location="test",
-                    make="test",
-                    model="test",
+                    name=random_name(),
+                    path="/dev/ttyUSB0",
+                    line=sy.serial.port.Line(),
                 )
             ).key
-        return self._devices[key]
+        return self._ports[key]
 
     def _slave(self, key: UUID) -> UUID:
         """Returns a new EtherCAT slave for key."""

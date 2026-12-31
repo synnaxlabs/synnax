@@ -269,55 +269,28 @@ func (g *loopGraph) shortestLoop(start int, group []int) []int {
 	return nil
 }
 
-// checkChannelLoops reports each channel loop of i that holds one of its first own
-// nodes. sources maps the key of a node to the statement that made the node.
+// checkChannelLoops reports each channel loop of i that holds a node with a statement.
+// sources maps the key of a node to the statement that made the node. uses maps the key
+// of a node of a copy to a note with the line that makes the copy.
 func checkChannelLoops(
 	i *ir.IR,
-	own int,
 	sources map[string]antlr.ParserRuleContext,
+	uses map[string]string,
 	diag *diagnostics.Diagnostics,
 ) {
 	g := newLoopGraph(i)
-	report := func(kind diagnostics.Kind, format string, loop []int) {
-		at := g.source(loop, sources)
-		diag.Add(kind.Atf(at, format, g.describe(loop, at, sources)))
-	}
+	r := loopReporter{g: g, sources: sources, uses: uses, diag: diag}
 	for _, group := range g.loops(func(int) bool { return true }) {
-		if !slices.ContainsFunc(group, func(v int) bool { return v < own }) {
+		if g.source(group, sources) == nil {
 			continue
 		}
-		looped := make(set.Set[int], len(group))
-		for _, context := range g.contextsOf(group) {
-			// A loop of nodes in one chain of nested scopes always runs together.
-			chain := g.loops(func(v int) bool {
-				if _, found := slices.BinarySearch(group, v); !found {
-					return false
-				}
-				return g.channel(v) || strings.HasPrefix(context, g.contexts[v])
-			})
-			for _, together := range chain {
-				var starts []int
-				for _, v := range together {
-					looped.Add(v)
-					if !g.channel(v) && g.contexts[v] == context {
-						starts = append(starts, v)
-					}
-				}
-				if loop := g.loopThrough(starts, together); loop != nil {
-					report(
-						codes.FlowLoop,
-						"%s: each write triggers the next one, with no end",
-						loop,
-					)
-				}
-			}
-		}
+		looped := r.reportChains(group)
 		// The other nodes loop with nodes that can run at different times.
 		rest := slices.DeleteFunc(slices.Clone(group), func(v int) bool {
 			return g.channel(v) || looped.Contains(v)
 		})
 		if loop := g.loopThrough(rest, group); loop != nil {
-			report(
+			r.report(
 				codes.PossibleFlowLoop,
 				"%s: if these flows run at the same time, each write triggers the "+
 					"next one, with no end",
@@ -325,6 +298,61 @@ func checkChannelLoops(
 			)
 		}
 	}
+}
+
+// loopReporter reports loops of g to diag. sources and uses are those of
+// checkChannelLoops.
+type loopReporter struct {
+	g       *loopGraph
+	sources map[string]antlr.ParserRuleContext
+	uses    map[string]string
+	diag    *diagnostics.Diagnostics
+}
+
+func (r loopReporter) report(kind diagnostics.Kind, format string, loop []int) {
+	at := r.g.source(loop, r.sources)
+	d := kind.Atf(at, format, r.g.describe(loop, at, r.sources))
+	for _, v := range loop {
+		if r.g.channel(v) || r.sources[r.g.nodes[v].Key] != at {
+			continue
+		}
+		if note, ok := r.uses[r.g.nodes[v].Key]; ok {
+			d = d.WithNote(note)
+			break
+		}
+	}
+	r.diag.Add(d)
+}
+
+// reportChains reports each loop of group whose nodes are in one chain of nested
+// scopes, so they always run together. It returns the nodes of those loops.
+func (r loopReporter) reportChains(group []int) set.Set[int] {
+	g, looped := r.g, make(set.Set[int], len(group))
+	for _, context := range g.contextsOf(group) {
+		chain := g.loops(func(v int) bool {
+			if _, found := slices.BinarySearch(group, v); !found {
+				return false
+			}
+			return g.channel(v) || strings.HasPrefix(context, g.contexts[v])
+		})
+		for _, together := range chain {
+			var starts []int
+			for _, v := range together {
+				looped.Add(v)
+				if !g.channel(v) && g.contexts[v] == context {
+					starts = append(starts, v)
+				}
+			}
+			if loop := g.loopThrough(starts, together); loop != nil {
+				r.report(
+					codes.FlowLoop,
+					"%s: each write triggers the next one, with no end",
+					loop,
+				)
+			}
+		}
+	}
+	return looped
 }
 
 // contextsOf returns each context of a node in group, outermost first.

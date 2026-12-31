@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -25,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -35,6 +35,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -46,7 +47,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("ReadMigration", func() {
@@ -74,9 +74,9 @@ var _ = Describe("ReadMigration", func() {
 					}},
 				}}},
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &old)).
 				To(Succeed())
-			Expect(gorp.WrapWriter[taskv3.Key, taskv3.Task](db).Set(ctx, taskv3.Task{
+			Expect(gorp.WrapWriter[taskv3.Key, *taskv3.Task](db).Set(ctx, &taskv3.Task{
 				Key:  old.Key,
 				Name: "Tank",
 				Type: "mqtt_read",
@@ -91,6 +91,9 @@ var _ = Describe("ReadMigration", func() {
 				DB:          db,
 				ImEx:        imex.NewService(),
 				Enumeration: enumerations,
+				Scale: MustOpen(
+					scale.OpenService(ctx, scale.ServiceConfig{DB: db}),
+				),
 			}))
 			roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 			racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -104,16 +107,11 @@ var _ = Describe("ReadMigration", func() {
 				db,
 				secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 			)
-			core, logs := observer.New(zapcore.WarnLevel)
-			groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB:        db,
-				NameRules: channeltestutil.NameRules(),
-			}))
+			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+			groups := channeltestutil.OpenGroups(ctx, db)
 			MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
-				Instrumentation: alamos.New("test", alamos.WithLogger(MustSucceed(
-					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
-				))),
-				DB: db,
+				Instrumentation: ins,
+				DB:              db,
 				Channel: MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 					Channel: node.Channel,
 					TS:      node.Storage.TS,
@@ -139,9 +137,8 @@ var _ = Describe("ReadMigration", func() {
 				Rack: racks,
 			}))
 			var cfg mqtt.ReadConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, mqtt.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, mqtt.ReadConfig](old.Key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *mqtt.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *mqtt.ReadConfig](old.Key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			plain, ok := cfg.Entries[0].Variant.(mqtt.PlainReadEntry)
 			Expect(ok).To(BeTrue())
@@ -155,7 +152,7 @@ var _ = Describe("ReadMigration", func() {
 				ctx,
 				db,
 				enumerations,
-				MustBeOk(p, ok).Fields[0],
+				MustBeOK(p, ok).Fields[0],
 				"Tank: level",
 				enumeration.Entry{Value: 1, Name: "LOW"},
 				enumeration.Entry{Value: 2, Name: "HIGH"},
@@ -198,9 +195,9 @@ var _ = Describe("ICDMigration", func() {
 	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
-		Expect(gorp.WrapWriter[uuid.UUID, mqtt.WriteConfig](db).Set(
+		Expect(gorp.WrapWriter[uuid.UUID, *mqtt.WriteConfig](db).Set(
 			ctx,
-			mqtt.WriteConfig{Key: key, Targets: []mqtt.WriteTarget{}},
+			&mqtt.WriteConfig{Key: key, Targets: []mqtt.WriteTarget{}},
 		)).To(Succeed())
 		b := MustSucceed(json.Marshal(v3.InlineWrite{
 			Targets: []v3.InlineTarget{{
@@ -221,22 +218,23 @@ var _ = Describe("ICDMigration", func() {
 	}
 	run := func(ctx SpecContext) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return mqttSvc.ICDMigration(lookup).Run(ctx, tx, alamos.Instrumentation{})
+			return mqttSvc.ICDMigration(lookup, deviceSvc).
+				Run(ctx, tx, alamos.Instrumentation{})
 		})
 	}
 	read := func(ctx SpecContext, key uuid.UUID) mqtt.WriteConfig {
 		GinkgoHelper()
 		var cfg mqtt.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, mqtt.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, mqtt.WriteConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *mqtt.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *mqtt.WriteConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
 
 	It("Should move the staged targets of each config into an ICD named after its task",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Valves")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v3.StagedTargetsKVKey(key))).Error().
@@ -252,7 +250,7 @@ var _ = Describe("ICDMigration", func() {
 				Where(icd.MatchKeys(plain.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Valves"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(ic.Messages[0].Name).To(Equal("plant/valve/set"))
 		},
@@ -278,7 +276,7 @@ var _ = Describe("ICDMigration", func() {
 			ctx,
 			db,
 			enumerationSvc,
-			MustBeOk(p, ok).Fields[0],
+			MustBeOK(p, ok).Fields[0],
 			"Valves: value",
 			enumeration.Entry{Value: 1, Name: "OPEN"},
 			enumeration.Entry{Value: 0, Name: "SHUT"},

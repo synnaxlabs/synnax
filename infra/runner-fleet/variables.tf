@@ -42,3 +42,9 @@ variable "challenge_record" {
   type        = string
   default     = "_acme-challenge.runners.preview.synnaxlabs.com"
 }
+
+variable "repository" {
+  description = "GitHub repository whose workflows may check the scaler"
+  type        = string
+  default     = "synnaxlabs/synnax"
+}

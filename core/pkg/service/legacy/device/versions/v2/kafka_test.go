@@ -25,7 +25,7 @@ var _ = Describe("KafkaSecureMigration", func() {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			d := v2.Device{Key: "cluster", Make: deviceMake, Properties: stored}
-			Expect(gorp.NewCreate[v2.Key, v2.Device]().Entry(&d).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v2.Key, *v2.Device]().Entry(&d).Exec(ctx, db)).
 				To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
@@ -33,9 +33,9 @@ var _ = Describe("KafkaSecureMigration", func() {
 				Migrations: []gorp.Migration{v2.KafkaSecureMigration},
 			})).To(Succeed())
 			var got v2.Device
-			Expect(gorp.NewRetrieve[v2.Key, v2.Device]().
-				Where(gorp.MatchKeys[v2.Key, v2.Device](d.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Device]().
+				Where(gorp.MatchKeys[v2.Key, *v2.Device](d.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got.Properties).To(Equal(want))
 		},
 		Entry(

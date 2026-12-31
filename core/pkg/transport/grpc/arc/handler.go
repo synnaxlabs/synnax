@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/arc/pb"
 	arcpb "github.com/synnaxlabs/synnax/pkg/service/arc/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
 )
@@ -51,15 +52,9 @@ type (
 )
 
 var (
-	_ grpc.Translator[arc.CreateRequest, *CreateRequest] = (*createRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[arc.CreateResponse, *CreateResponse] = (*createResponseTranslator)(
-		nil,
-	)
-	_ grpc.Translator[arc.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
+	_ grpc.Translator[arc.CreateRequest, *CreateRequest]                      = createRequestTranslator{}
+	_ grpc.Translator[arc.CreateResponse, *CreateResponse]                    = createResponseTranslator{}
+	_ grpc.Translator[arc.RetrieveRequest, *RetrieveRequest]                  = retrieveRequestTranslator{}
 	_ grpc.BackwardTranslator[arc.CalculationsRequest, *CalculationsRequest]  = calculationsRequestTranslator{}
 	_ grpc.ForwardTranslator[arc.CalculationsResponse, *CalculationsResponse] = calculationsResponseTranslator{}
 )
@@ -81,7 +76,7 @@ func (createRequestTranslator) Backward(
 ) (arc.CreateRequest, error) {
 	arcs, err := arcpb.ArcsFromPB(msg.Arcs)
 	if err != nil {
-		return arc.CreateRequest{}, err
+		return arc.CreateRequest{}, common.Invalid(err, "arcs")
 	}
 	return arc.CreateRequest{Arcs: arcs}, nil
 }

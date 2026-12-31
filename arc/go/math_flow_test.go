@@ -49,16 +49,12 @@ func runAbs[T telem.NumericSample](
 	)
 	defer h.Close(ctx)
 	for _, v := range values {
-		h.Ingest(absSensorKey, telem.NewSeriesV(v))
-		h.Tick(ctx, telem.Millisecond)
-		h.channelState.ClearReads()
+		h.Step(ctx, absSensorKey, telem.NewSeriesV(v))
 	}
 	h.Tick(ctx, telem.Millisecond)
 	fr, _ := h.Flush()
 	written := make([]T, 0, len(values))
-	for _, s := range fr.Get(absOutKey).Series {
-		written = append(written, s.Unmarshal[T]()...)
-	}
+	written = append(written, readAll[T](fr, absOutKey)...)
 	return written
 }
 
@@ -77,9 +73,7 @@ func avgStepper(ctx SpecContext, program string) func(float64) float64 {
 	DeferCleanup(h.Close)
 	return func(v float64) float64 {
 		GinkgoHelper()
-		h.Ingest(100, telem.NewSeriesV(v))
-		h.Tick(ctx, telem.Millisecond)
-		h.channelState.ClearReads()
+		h.Step(ctx, 100, telem.NewSeriesV(v))
 		out, _ := h.Flush()
 		series := out.Get(200).Series
 		Expect(series).ToNot(BeEmpty(), "avg_out should have been written")
@@ -96,8 +90,7 @@ func runDerivative(ctx SpecContext, program string) *runtimeHarness {
 		"rate_out":  {types.F64(), 200},
 	})
 	h := newRuntimeHarness(ctx, program, resolver,
-		channels.Digest{Key: 99, DataType: telem.TimestampT},
-		channels.Digest{Key: 100, DataType: telem.Float64T, Index: 99},
+		channels.Digest{Key: 100, DataType: telem.Float64T},
 		channels.Digest{Key: 200, DataType: telem.Float64T},
 	)
 	DeferCleanup(h.Close)
@@ -136,9 +129,7 @@ var _ = Describe("Math Flow Chains", func() {
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV(10.0, 20.0, 30.0))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(10.0, 20.0, 30.0))
 
 			result := h.Output("avg_0", 0)
 			Expect(result.Len()).To(Equal(int64(1)))
@@ -168,9 +159,7 @@ var _ = Describe("Math Flow Chains", func() {
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV[int32](10, 20, 30))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV[int32](10, 20, 30))
 
 			result := h.Output("avg_0", 0)
 			Expect(result.Len()).To(Equal(int64(1)))
@@ -199,9 +188,7 @@ my_sensor -> math.avg() -> output_sensor`, resolver,
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(10.0, 20.0, 30.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(10.0, 20.0, 30.0))
 
 				result := h.Output("math.avg_0", 0)
 				Expect(result.Len()).To(Equal(int64(1)))
@@ -256,9 +243,7 @@ my_sensor -> math.avg() -> output_sensor`, resolver,
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV(50.0, 10.0, 30.0))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(50.0, 10.0, 30.0))
 
 			result := h.Output("min_0", 0)
 			Expect(result.Len()).To(Equal(int64(1)))
@@ -288,9 +273,7 @@ my_sensor -> math.min() -> output_sensor`, resolver,
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(50.0, 10.0, 30.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(50.0, 10.0, 30.0))
 
 				result := h.Output("math.min_0", 0)
 				Expect(result.Len()).To(Equal(int64(1)))
@@ -313,9 +296,7 @@ my_sensor -> math.min() -> output_sensor`, resolver,
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV(10.0, 50.0, 30.0))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(10.0, 50.0, 30.0))
 
 			result := h.Output("max_0", 0)
 			Expect(result.Len()).To(Equal(int64(1)))
@@ -345,9 +326,7 @@ my_sensor -> math.max() -> output_sensor`, resolver,
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(10.0, 50.0, 30.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(10.0, 50.0, 30.0))
 
 				result := h.Output("math.max_0", 0)
 				Expect(result.Len()).To(Equal(int64(1)))
@@ -393,6 +372,26 @@ my_sensor -> math.derivative() -> rate_out`)
 				Expect(vals[2]).To(BeNumerically("~", 10.0, 0.01))
 			},
 		)
+
+		It("Should take the derivative of a timestamp channel", func(ctx SpecContext) {
+			h := newRuntimeHarness(ctx, `import math
+clock -> math.derivative() -> rate_out`,
+				channelSymbols(map[string]channelDef{
+					"clock":    {types.TimeStamp(), 100},
+					"rate_out": {types.F64(), 200},
+				}),
+				channels.Digest{Key: 100, DataType: telem.TimestampT},
+				channels.Digest{Key: 200, DataType: telem.Float64T},
+			)
+			DeferCleanup(h.Close)
+			stamps := telem.NewSeriesSecondsTSV(1, 2, 4)
+			h.IngestIndexed(99, stamps, 100, stamps)
+			h.Tick(ctx, telem.Millisecond)
+			out, changed := h.Flush()
+			Expect(changed).To(BeTrue())
+			Expect(out.Get(200).Series[0].Unmarshal[float64]()).
+				To(Equal([]float64{0, 1e9, 1e9}))
+		})
 	})
 
 	Describe("abs", func() {

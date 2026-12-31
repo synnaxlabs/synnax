@@ -10,6 +10,9 @@
 package text_test
 
 import (
+	"context"
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -22,6 +25,19 @@ import (
 	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// searchAll is a StaticResolver whose search finds each of its symbols, whatever the
+// term.
+type searchAll struct{ StaticResolver }
+
+// Search implements symbol.Resolver.
+func (r searchAll) Search(context.Context, string) ([]*symbol.Symbol, error) {
+	found := make([]*symbol.Symbol, len(r.StaticResolver))
+	for i := range r.StaticResolver {
+		found[i] = &r.StaticResolver[i]
+	}
+	return found, nil
+}
 
 var _ = Describe("Bare channel paths", func() {
 	channel := func(name string, t types.Type, id int) symbol.Symbol {
@@ -105,22 +121,20 @@ stand.trig -> f()
 		_, diagnostics := analyze(ctx, "stand.pt_02 -> stand.valve_cmd")
 		Expect(*diagnostics).To(ContainElement(HaveField(
 			"Message",
-			"stand.pt_02 does not exist",
+			"channel stand.pt_02 does not exist",
 		)), diagnostics.String())
 	})
 
-	It("Should offer only a folder rename for a path in a folder named authority", func(
+	It("Should offer quotes for a path in a folder named authority", func(
 		ctx SpecContext,
 	) {
 		_, diagnostics := analyze(ctx, "authority.pt_01 -> stand.valve_cmd")
 		Expect(*diagnostics).To(ContainElement(HaveField(
 			"Message",
-			"authority.pt_01 does not exist",
+			"channel authority.pt_01 does not exist",
 		)), diagnostics.String())
 		Expect(diagnostics.String()).To(SatisfyAll(
-			ContainSubstring(
-				`note: folder "authority" cannot be read in Arc yet. rename the folder`,
-			),
+			ContainSubstring("note: to name a channel, write 'authority.pt_01'"),
 			Not(ContainSubstring("own name")),
 		))
 	})
@@ -133,7 +147,7 @@ stand.trig -> f()
 				codes.PathClash.Code,
 			)), diagnostics.String())
 			Expect(diagnostics.String()).To(ContainSubstring(
-				"module member and channel share a name: math.inf (module math)",
+				"member and channel share a name: math.inf (module math)",
 			))
 		},
 		Entry(
@@ -144,6 +158,50 @@ stand.trig -> f()
 		Entry("at an authority entry", "import math\n\nauthority (math.inf 200)"),
 	)
 
+	It("Should fail a member of a copy of a body that a channel path matches", func(
+		ctx SpecContext,
+	) {
+		_, diagnostics := analyze(ctx, `
+			sequence run() {
+				stage valve_cmd {
+					1.0 -> stand.sensors.pt_01
+				}
+			}
+			stand := run()
+			stand.trig => stand.valve_cmd
+		`)
+		Expect(*diagnostics).To(ContainElement(HaveField(
+			"Code",
+			codes.PathClash.Code,
+		)), diagnostics.String())
+		Expect(diagnostics.String()).To(ContainSubstring(
+			"member and channel share a name: stand.valve_cmd (variable stand)",
+		))
+	})
+
+	It(
+		"Should read and write a path in a folder with the name of a copy of a body",
+		func(
+			ctx SpecContext,
+		) {
+			inter, diagnostics := analyze(ctx, `
+			sequence run() {
+				stage hold {
+					1.0 -> stand.sensors.pt_01
+				}
+			}
+			stand := run()
+			stand.trig == 1 => stand
+			stand.sensors.pt_01 -> stand.valve_cmd
+		`)
+			Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+			Expect(reads(inter, 10)).To(BeTrue())
+			Expect(reads(inter, 30)).To(BeTrue())
+			Expect(writes(inter, 10)).To(BeTrue())
+			Expect(writes(inter, 20)).To(BeTrue())
+		},
+	)
+
 	It("Should read a module member that no channel path matches", func(
 		ctx SpecContext,
 	) {
@@ -152,5 +210,83 @@ stand.trig -> f()
 			"import math as m\n\nstand.sensors.pt_01 * m.inf -> stand.valve_cmd",
 		)
 		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+	})
+
+	Describe("A root that hides channel names", func() {
+		// kelvin is the Kelvin sign, whose NFC form is the letter K.
+		kelvin := string(rune(0x212A))
+		hint := func(ctx SpecContext, path, source string) string {
+			GinkgoHelper()
+			root := symbol.NewRoot(
+				searchAll{StaticResolver{channel(path, types.Chan(types.F64()), 50)}},
+				nil,
+				symbol.WithChannelNamesHidden(true),
+			)
+			_, diagnostics := text.Analyze(
+				ctx,
+				MustSucceed(text.Parse(text.Text{Raw: source})),
+				root,
+			)
+			return diagnostics.String()
+		}
+
+		DescribeTable("Should offer quotes around the path as the text spells it",
+			func(ctx SpecContext, path, written, quoted, absent string) {
+				source := "func f() f64 {\n    return " + written + "\n}"
+				Expect(hint(ctx, path, source)).To(SatisfyAll(
+					ContainSubstring("note: to name a channel, write "+quoted),
+					Not(ContainSubstring(absent)),
+					Not(ContainSubstring(`no channel has the name "q.pt_01"`)),
+				))
+			},
+			Entry(
+				"as the folder is stored",
+				"W q.pt_01",
+				"W q.pt_01",
+				"'W q.pt_01'",
+				"did you mean",
+			),
+			Entry(
+				"at the end of a long line",
+				"W q.pt_01",
+				strings.Repeat("1.0 + ", 50)+"W q.pt_01",
+				"'W q.pt_01'",
+				"did you mean",
+			),
+			Entry(
+				"in the normal form of a stored path that is not in NFC",
+				kelvin+" q.pt_01",
+				"K q.pt_01",
+				"'K q.pt_01'",
+				kelvin,
+			),
+		)
+
+		DescribeTable(
+			"Should point to the editor when the text does not spell the path",
+			func(ctx SpecContext, path, written, stored string) {
+				source := "func f() f64 {\n    return " + written + "\n}"
+				Expect(hint(ctx, path, source)).To(SatisfyAll(
+					ContainSubstring(`no channel has the name "q.pt_01". open it in `+
+						`the editor to see similar names`),
+					Not(ContainSubstring(stored)),
+					Not(ContainSubstring("folder")),
+				))
+			},
+			Entry("in another folder", "W q.pt_01", "v q.pt_01", "W q"),
+			Entry(
+				"in a placeholder of a format string",
+				"W q.pt_01",
+				`f"{q.pt_01}"`,
+				"W q",
+			),
+			Entry("in another case", "W q.pt_01", "w q.pt_01", "W q"),
+			Entry(
+				"in a case that only a full case fold matches",
+				"Straße q.pt_01",
+				"STRASSE q.pt_01",
+				"Straße",
+			),
+		)
 	})
 })

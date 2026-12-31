@@ -14,7 +14,6 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
-import { createLabJackDevice } from "@/feature/labjack/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -29,7 +28,6 @@ describe("typed LabJack device queries", async () => {
       serial: (serial += 1),
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7", mux80Attached: true },
     });
 
   it("should retrieve the device with its status", async () => {
@@ -45,15 +43,16 @@ describe("typed LabJack device queries", async () => {
   });
 
   it("should rename the device and keep its other fields", async () => {
+    const name = uniqueName("Bench T7");
     const dev = await create();
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(() => LabJack.Device.useRename(), { wrapper });
     await act(async () => {
-      await result.current.updateAsync({ key: dev.key, name: "Bench T7" });
+      await result.current.updateAsync({ key: dev.key, name });
     });
     const got = await client.labjack.devices.retrieve({ key: dev.key });
-    expect(got.name).toBe("Bench T7");
-    expect(got.ports).toEqual(dev.ports);
+    expect(got.name).toBe(name);
+    expect(got.connection).toBe(dev.connection);
     expect(got.serial).toBe(dev.serial);
   });
 
@@ -67,15 +66,5 @@ describe("typed LabJack device queries", async () => {
     await expect(client.labjack.devices.retrieve({ key: dev.key })).rejects.toThrow(
       NotFoundError,
     );
-  });
-});
-
-describe("useByKey", () => {
-  it("should resolve to the generic device with its properties", async () => {
-    const dev = await createLabJackDevice(client);
-    const wrapper = await createAsyncSynnaxWrapper({ client });
-    const { result } = renderHook(() => LabJack.Device.useByKey(dev.key), { wrapper });
-    await waitFor(() => expect(result.current?.key).toBe(dev.key));
-    expect(result.current?.properties.identifier).toBe(dev.properties.identifier);
   });
 });

@@ -8,9 +8,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An OPC UA read task reads the values of nodes on a server at a fixed rate and records
@@ -58,30 +58,23 @@ type, so it also accepts `NS=2;S=Tank1.Pressure`.
 4. Drag the variables to read into **Channels**. You can select more than one.
 5. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for each node, named from the browse name of the node. To
-choose a name, edit the name of the channel before you start. The Console also creates
-an index channel named `<server>_time_for_<task>`, unless one of the channels already
-has an index or you [use server timestamps](#use-server-timestamps).
+The Core creates a channel for each node, named from the browse name of the node. To
+choose a name, edit the name of the channel before you start.
 
 <Video id="hardware/opc-ua/read-task" label="Create and start an OPC UA read task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create an index channel and a channel for each node
-first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```python
 import synnax as sy
 from synnax import opcua
 
 server = client.opcua.servers.retrieve(name="Line 1 PLC")
-time = client.channels.create(
-    name="plc_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-pressure = client.channels.create(
-    name="tank_1_pressure", index=time.key, data_type=sy.DataType.FLOAT64
-)
+pressure = client.channels.create(name="tank_1_pressure", data_type=sy.DataType.FLOAT64)
 
 task = opcua.ReadTask(
     name="Line 1 PLC read",
@@ -96,31 +89,22 @@ client.tasks.configure(task)
 task.start()
 ```
 
-Always pass `sample_rate` and `stream_rate`. In Python they default to 10 Hz and 5 Hz,
-not to the Console defaults.
-
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create an index channel and a channel for each node
-first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```typescript
 import { opcua } from "@synnaxlabs/client";
 
 const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
-const time = await client.channels.create({
-  name: "plc_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const pressure = await client.channels.create({
   name: "tank_1_pressure",
-  index: time.key,
   dataType: "float64",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Line 1 PLC read",
   rack: server.rack,
   type: "opc_read",
@@ -179,17 +163,18 @@ add the channels of a CSV file. The Console adds only the nodes that the task do
 have. If one row is not valid, it adds nothing and names the row.
 
 The file starts with a header row. Only `node_id` is required. Commas or tabs can
-separate the cells, and the Console ignores other columns.
+separate the cells, and the Console ignores other columns. Only one row can set `time`.
+The Console also reads the `index` column of a file from Synnax 0.62 as `time`.
 
-| Column      | Default   | Notes                                                        |
-| ----------- | --------- | ------------------------------------------------------------ |
-| `name`      | Empty     | The channel name. Empty uses the node name.                  |
-| `node_name` | Empty     | The node name. Empty uses the end of the node ID.            |
-| `node_id`   |           | See [node IDs](#node-ids).                                   |
-| `field`     | Empty     | See [structure fields](#read-structure-fields).              |
-| `data_type` | `float32` | A Synnax [data type](#data-types).                           |
-| `enabled`   | `true`    | `true` or `false`.                                           |
-| `index`     | `false`   | `true` uses the node as the [index](#use-server-timestamps). |
+| Column      | Default   | Notes                                                                 |
+| ----------- | --------- | --------------------------------------------------------------------- |
+| `name`      | Empty     | The channel name. Empty uses the node name.                           |
+| `node_name` | Empty     | The node name. Empty uses the end of the node ID.                     |
+| `node_id`   |           | See [node IDs](#node-ids).                                            |
+| `field`     | Empty     | See [structure fields](#read-structure-fields).                       |
+| `data_type` | `float32` | A Synnax [data type](#data-types).                                    |
+| `enabled`   | `true`    | `true` or `false`.                                                    |
+| `time`      | `false`   | `true` makes the node the [time](#use-server-timestamps) of the task. |
 
 <Divider.Divider x />
 
@@ -237,10 +222,24 @@ By default, the Driver gives the values of each read the time halfway through th
 request. To use the time from the server instead:
 
 1. Add a node with a DateTime value, such as the source time of the PLC, to the task.
-2. Turn on **Use as index** for that channel.
+2. Click **Use as time** on that channel.
 
-The Driver then uses the value of that node as the timestamp of every channel in the
-task. Only one channel can be the index.
+The node moves from **Channels** to the **Time** field. It is no longer a channel. The
+Driver uses its value as the timestamp of every channel in the task. A task has one time
+node: when you make another node the time, the old one goes back to **Channels**. To use
+the Driver clock again, click <Icon.Close /> (**Move to channels**) in **Time**.
+
+In code, set `time` on the task: `time=opcua.TimeNode(node_id="NS=2;S=PLC.Time")` in
+Python, or `time: { nodeId: "NS=2;S=PLC.Time" }` in the TypeScript config.
+
+Timestamps must increase. When the timestamp from the server is not after the last one
+that the task wrote, the task skips the sample for every channel in the task. When the
+timestamps do not increase for 5 seconds, the task shows the warning "Timestamps not
+increasing".
+
+When you use server time for a task that already has data, check the clock of the
+server. If it is behind the last stored sample, the task stores nothing until the server
+clock passes that sample.
 
 <Divider.Divider x />
 
@@ -255,10 +254,11 @@ Driver cannot convert are Bad values too. The task shows the warning "Received b
 values" with the name of the channel and the status, such as `BadSensorFailure`, and
 keeps running. When the value becomes good again, the task records it.
 
-By default, a Bad value skips the sample for every channel on the same index. Turn on
-**NaN fill** to write `NaN` for a float channel instead, so that the other channels keep
-their samples. A line plot shows `NaN` as a gap. A Bad value of a channel that is not a
-float still skips its index.
+By default, a Bad value skips the sample for every channel in the task. Turn on **NaN
+fill** to write `NaN` for a float channel instead, so that the other channels keep their
+samples. A line plot shows `NaN` as a gap. A Bad value of a channel that is not a float
+still skips the sample for every channel. A Bad value of the
+[time node](#use-server-timestamps) does the same, with NaN fill on or off.
 
 <Divider.Divider x />
 
@@ -280,45 +280,47 @@ be running.
    select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
 
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
 <Divider.Divider x />
 
 ## Task options
 
-| Console label | Python field           | Default                 | Notes                                                                           |
-| ------------- | ---------------------- | ----------------------- | ------------------------------------------------------------------------------- |
-| OPC UA server | `device`               |                         | The key of the server.                                                          |
-| Sampling mode | `sampling`             | Scalar                  | `sy.opcua.ArraySampling(size=5)` reads arrays. See [read arrays](#read-arrays). |
-| Sample rate   | `sample_rate`          | 50 Hz (10 Hz in Python) | Reads per second. At most 10,000.                                               |
-| Stream rate   | `stream_rate`          | 25 Hz (5 Hz in Python)  | Frames per second sent to the Core. At most the sample rate. Not in array mode. |
-| Array size    | `sampling.size`        | 1                       | Values in each array node.                                                      |
-| NaN fill      | `nan_fill_enabled`     | Off                     | See [bad values](#bad-values).                                                  |
-| Data saving   | `data_saving_disabled` | On                      | See [data saving](/reference/hardware/tasks#data-saving).                       |
-| Auto start    | `auto_start`           | Off                     | Starts the task each time the Driver starts.                                    |
+| Field                  | Default             | Notes                                                                                                                         |
+| ---------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `device`               |                     | **OPC UA server** in the Console. The key of the server.                                                                      |
+| `sampling`             | `{"type": "unary"}` | `sy.opcua.ArraySampling(size=5)` reads arrays. See [read arrays](#read-arrays).                                               |
+| `sample_rate`          | 50 Hz               | Reads per second. At most 10,000.                                                                                             |
+| `stream_rate`          | 25 Hz               | Frames per second sent to the Core. At most the sample rate. Not in array mode.                                               |
+| `sampling.size`        | `1`                 | Values in each array node.                                                                                                    |
+| `nan_fill_enabled`     | `false`             | See [bad values](#bad-values).                                                                                                |
+| `time`                 |                     | **Time** in the Console. Unset, the Driver times each read by its own clock. See [server timestamps](#use-server-timestamps). |
+| `data_saving_disabled` | `false`             | See [data saving](/reference/hardware/tasks#data-saving).                                                                     |
+| `auto_start`           | `false`             | Starts the task each time the Driver starts.                                                                                  |
 
-TypeScript uses the same fields in camel case, such as `sampleRate`. See
-[timing](/reference/hardware/tasks#timing). When a task has more nodes than the server
-accepts in one request, the Driver splits each read into smaller requests.
+See [timing](/reference/hardware/tasks#timing). When a task has more nodes than the
+server accepts in one request, the Driver splits each read into smaller requests.
 
 <Divider.Divider x />
 
 ## Channel reference
 
-The table shows the Console label of each setting, with its Python field under it.
-
-| Setting                                | Default   | Notes                                                                            |
-| -------------------------------------- | --------- | -------------------------------------------------------------------------------- |
-| Channel name <small>`name`</small>     | Empty     | The name of the channel that the Console creates.                                |
-| <small>`channel`</small>               |           | The key of the channel that records the values.                                  |
-| Node ID <small>`node_id`</small>       |           | See [node IDs](#node-ids).                                                       |
-| <small>`field`</small>                 | Empty     | The field of a structure node. See [structure fields](#read-structure-fields).   |
-| Node name <small>`node_name`</small>   | Empty     | The browse name, or the folder path. Names the channel when the name is empty.   |
-| <small>`data_type`</small>             | `float32` | The data type of the channel that the Console creates.                           |
-| Use as index <small>`is_index`</small> | Off       | Shows only for a DateTime node. See [server timestamps](#use-server-timestamps). |
-| Enabled <small>`disabled`</small>      | Off       | A disabled channel is not read.                                                  |
+| Field       | Default | Notes                                                                                                 |
+| ----------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `name`      | `""`    | The name of the channel that the Core creates.                                                        |
+| `channel`   |         | The key of the channel that records the values.                                                       |
+| `node_id`   |         | See [node IDs](#node-ids).                                                                            |
+| `field`     | `""`    | The field of a structure node. See [structure fields](#read-structure-fields).                        |
+| `node_name` | `""`    | The browse name, or the folder path. Names the channel when the name is empty.                        |
+| `data_type` |         | The [data type](#data-types) of the node.                                                             |
+| `scale`     |         | The key of a [scale](/reference/hardware/scales) for a number node. Absent writes the value as it is. |
+| `raw`       |         | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.           |
+| `disabled`  | `false` | **Enabled** in the Console. A disabled channel is not read.                                           |
 
 ### Data types
 
-The Console creates each channel with the data type of its node:
+The Core creates each channel with the data type of its node:
 
 | OPC UA type | Synnax data type |
 | ----------- | ---------------- |
@@ -341,7 +343,12 @@ The Console creates each channel with the data type of its node:
 
 A channel can have a different data type than its node. The Driver converts each value
 to the data type of the channel, and a value that does not fit is a
-[bad value](#bad-values).
+[bad value](#bad-values). A `Float` or `Double` node needs a `float32` or `float64`
+channel. When you deploy the task, the Core changes an integer channel of such a node to
+the data type of the entry.
+
+A script can leave out `data_type`. The entry then takes the type of the channel that it
+holds, or `float32` for a new channel. With a scale, a new channel is a `float64`.
 
 <Divider.Divider x />
 
@@ -395,6 +402,23 @@ Check the device that the server reads the node from.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"Timestamps not increasing"}>
+<Problem.Cause>
+
+The timestamp from the server has not changed, or is before the last one that the task
+wrote. The task skips each sample until the timestamp is after the last one. See
+[server timestamps](#use-server-timestamps).
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the clock of the device runs and shows the correct time. If the clock was
+ahead, correct it, delete the samples with the wrong timestamps, and start the task
+again.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"Failed to read data"}>
 <Problem.Cause>
 
@@ -406,19 +430,6 @@ The task lost the connection to the server. It tries again until the server answ
 
 Check the
 [server connection](/reference/hardware/opc-ua/connect-server#troubleshooting).
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"Channel ... already exists as ..."}>
-<Problem.Cause>
-
-Another task already reads the node into that channel.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Move the channels to one task.
 
 </Problem.Fix>
 </Problem.Item>

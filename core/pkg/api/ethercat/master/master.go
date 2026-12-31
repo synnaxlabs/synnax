@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.ethercat.master")
+	v := validate.New()
 	v.NotNil("master", c.Master)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -77,6 +77,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		// RenameIfTaken gives a master whose name is taken the first free number, such
+		// as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
 	}
 	// CreateResponse carries the created masters with their keys.
 	CreateResponse struct {
@@ -85,13 +88,54 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Masters, func(e master.Master, _ int) resource.ID {
+		return master.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the EtherCAT masters of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, master.Key] {
+	return bind.Replay[CreateResponse, master.Key]{
+		Index: s.cfg.Master.Idempotency(),
+		Keys: func(res CreateResponse) []master.Key {
+			return lo.Map(
+				res.Masters,
+				func(e master.Master, _ int) master.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[master.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Master.NewRetrieve().
+				Where(master.MatchKeys(rec.Keys...)).
+				Entries(&res.Masters).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Masters {
+				res.Masters[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given masters.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Master.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	w := s.cfg.Master.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Masters {
 		req.Masters[i].Status = nil
 		if err := w.Create(ctx, &req.Masters[i]); err != nil {
@@ -142,9 +186,7 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// DispatchRequest carries an action sequence to apply to one master. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one master.
 type DispatchRequest = actions.DispatchRequest[master.Key, master.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

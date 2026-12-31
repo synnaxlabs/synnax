@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -28,8 +29,17 @@ import (
 )
 
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
-	DB      *gorp.DB
+	// DB is the database that stores the policies.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Signals publishes changes to the policies.
+	//
+	// [OPTIONAL]
 	Signals *signals.Provider
 	// Role holds the roles that policies belong to. Writers that do not allow internal
 	// writes read it to refuse changes to the policies of built-in roles.
@@ -51,7 +61,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements [config.Config].
 func (c ServiceConfig) Validate() error {
-	v := validate.New("policy")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("role", c.Role)
 	return v.Error()
@@ -60,7 +70,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Policy]
+	table   *gorp.Table[Key, *Policy]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -80,7 +90,7 @@ func OpenService(
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Policy]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Policy]{
 		DB:              cfg.DB,
 		Name:            tableName,
 		Indexes:         s.indexes.all(),
@@ -93,7 +103,7 @@ func OpenService(
 	if cfg.Signals != nil {
 		if err = cfg.Signals.PublishTable(
 			ctx,
-			signals.TableConfig[Key, Policy]{
+			signals.TableConfig[Key, *Policy]{
 				Changes:  s.table.Changes,
 				Resource: ResourceID,
 			},
@@ -111,9 +121,27 @@ func (s *Service) NewWriter(tx gorp.Tx, allowInternal bool) Writer {
 		tx:            tx,
 		allowInternal: allowInternal,
 		table:         s.table,
+		named:         s.indexes.named(s.table),
+		handled:       s.indexes.handled(s.table),
 		roles:         s.cfg.Role,
 		dispatcher:    s.state.Dispatcher(),
 	}
+}
+
+// NumberDuplicateNames gives a free name to each stored policy whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// FillHandles gives each stored policy with no handle one from its name. A built-in
+// policy chooses first.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).
+		Fill(ctx, tx, func(p *Policy) bool { return p.Internal })
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.

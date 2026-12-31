@@ -276,7 +276,7 @@ func (l *plainLog) Recovered(context.Context) ([]crash.Record, error) {
 	return append([]crash.Record(nil), l.records...), nil
 }
 
-func (l *plainLog) Close() error {
+func (l *plainLog) Close(context.Context) error {
 	var err error
 	if l.pending && l.dead == nil {
 		err = l.f.Sync()
@@ -302,7 +302,7 @@ func (m *memory) Recovered(
 	return m.records, nil
 }
 
-func (m *memory) Close() error { return nil }
+func (m *memory) Close(context.Context) error { return nil }
 
 var errBroken = errors.New("engine: broken")
 
@@ -330,7 +330,9 @@ func (f failing) Recovered(ctx context.Context) ([]crash.Record, error) {
 	return f.Engine.Recovered(ctx)
 }
 
-func (f failing) Close() error { return errors.Combine(f.Engine.Close(), f.close) }
+func (f failing) Close(ctx context.Context) error {
+	return errors.Combine(f.Engine.Close(ctx), f.close)
+}
 
 var _ = Describe("Engines", func() {
 	// broken returns the rules that the engine of open breaks over 32 run keys.

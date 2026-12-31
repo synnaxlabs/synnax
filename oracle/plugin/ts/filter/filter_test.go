@@ -42,19 +42,12 @@ var _ = Describe("TS Filter Plugin", func() {
 		p = filter.New(filter.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("ts/filter"))
-		})
-
-		It("Should filter on ts domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"ts"}))
-		})
-
-		It("Should require ts/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"ts/types"}))
-		})
-	})
+	DescribePlugin(
+		filter.New(filter.DefaultOptions()),
+		"ts/filter",
+		[]string{"ts"},
+		[]string{"ts/types"},
+	)
 
 	Describe("Generate", func() {
 		const thing = `
@@ -117,7 +110,7 @@ var _ = Describe("TS Filter Plugin", func() {
 			ExpectContent(resp, "where.gen.ts").
 				ToContain(
 					`import { compare, filter } from "@synnaxlabs/x";`,
-					`import { z } from "zod";`,
+					`import * as z from "zod";`,
 					`import { Cursor, Payload, Where } from "@/thing/types.gen";`,
 					"filter.createMatcher<Payload, Where, \"key\" | \"name\" | "+
 						"\"createdAt\" | \"tags\">({",
@@ -176,12 +169,17 @@ var _ = Describe("TS Filter Plugin", func() {
 					"  not?: WhereInput;\n};",
 				"const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ "+
 					"filter.whereInputZ(\n  inputs,\n  () => whereInputZ,\n);",
-				"export const retrieveInputZ = <O extends z.core.$ZodShape>("+
-					"options: O) =>",
-				".strictObject({ ...filter.treeInputShape(whereInputZ), ...inputs, "+
-					"...options })",
-				`filter.split(input, ["and", "or", "not", "key", "name", "createdAt", `+
-					`"tags"]),`,
+				"export interface RetrieveInputZ<O extends z.core.$ZodShape> extends "+
+					"filter.FieldsInputZ<\n  TreeInputShape & Inputs & O,\n  "+
+					"keyof (TreeInputShape & Inputs)\n> {}",
+				"export const retrieveInputZ = <O extends z.core.$ZodShape>(\n"+
+					"  options: O,\n): RetrieveInputZ<O> =>",
+				"type InputsShape = typeof inputsShape;\ninterface Inputs extends "+
+					"InputsShape {}\nconst inputs: Inputs = inputsShape;",
+				"type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, "+
+					"WhereInput>>;",
+				"{ ...filter.treeInputShape(whereInputZ), ...inputs, ...options },",
+				`["and", "or", "not", "key", "name", "createdAt", "tags"],`,
 			)
 		})
 
@@ -249,6 +247,44 @@ var _ = Describe("TS Filter Plugin", func() {
 					ToNotContain("OrderField")
 			},
 		)
+
+		It("Should order positions by an enum's members, then by text", func() {
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@ts output "client/ts/src/thing"
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+				Thing struct {
+					key   uuid   { @key }
+					level Level  {
+						@index {
+							sorted high low
+							then name
+						}
+					}
+					name  string { @index sorted }
+				}
+				Where filter Thing {
+					key
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").ToContain(
+				"    level: /* @__PURE__ */ filter.orderBy(\n" +
+					"      (record: Thing): Cursor => ({ key: record.key, level: " +
+					"record.level, name: record.name }),\n" +
+					"      (cursor: Cursor) => cursor.level,\n" +
+					"      compare.ranked([\"high\", \"low\"]),\n" +
+					"      {\n" +
+					"        field: \"name\",\n" +
+					"        value: (cursor: Cursor) => cursor.name,\n" +
+					"        compare: compare.text,\n" +
+					"      },\n    ),",
+			)
+		})
 
 		It(
 			"Should list a reference but not a field whose @ref sets only a direction",
@@ -356,6 +392,22 @@ var _ = Describe("TS Filter Plugin", func() {
 				}
 			`, "thing", loader, p)
 			ExpectContent(resp, "where.gen.ts").ToNotContain("shortcutZ")
+		})
+
+		It("Should read a typed line of a list alias as a list from a value", func() {
+			resp := MustGenerate(thing+`
+				Spans = Span[]
+				List<T> = T[]
+				Where filter Thing {
+					key
+					spans    Spans
+					overlaps List<Span>
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").ToContain(
+				"spans: filter.listInputZ(spanZ).exactOptional(),",
+				"overlaps: filter.listInputZ(spanZ).exactOptional(),",
+			)
 		})
 
 		It("Should read a typed line as its type, or a list from a value", func() {

@@ -45,8 +45,10 @@ func (t MessageType) InSession() bool {
 	case NBirth, NDeath, DBirth, DDeath, NData, DData:
 		return true
 	case NCmd, DCmd, State:
+		fallthrough
+	default:
+		return false
 	}
-	return false
 }
 
 // hasDevice returns whether a topic of type t ends with a device ID. ok is false for a
@@ -58,8 +60,10 @@ func (t MessageType) hasDevice() (device, ok bool) {
 	case NBirth, NDeath, NData, NCmd:
 		return false, true
 	case State:
+		fallthrough
+	default:
+		return false, false
 	}
-	return false, false
 }
 
 // NodeID identifies one edge node.

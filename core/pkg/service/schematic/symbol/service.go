@@ -14,12 +14,14 @@ package symbol
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
@@ -81,7 +83,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("symbol")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("group", c.Group)
 	v.NotNil("imex", c.ImEx)
@@ -94,7 +96,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Symbol]
+	table   *gorp.Table[Key, *Symbol]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -114,7 +116,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Symbol]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Symbol]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -126,9 +128,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}),
 		// A named color delete or an enumeration retarget rewrites the symbol outside
 		// any symbol write, so the service sends it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, sym Symbol) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, sym *Symbol) error {
 			s.state.Dispatcher().
-				Attach(tx, sym.Key, NewCreateAction(CreatePayload{Symbol: sym}))
+				Attach(tx, sym.Key, NewCreateAction(CreatePayload{Symbol: *sym}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,
@@ -139,7 +141,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Symbol]{
+		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Symbol]{
 			Changes:    s.table.Changes,
 			Resource:   ResourceID,
 			SetName:    "sy_schematic_symbol_set",
@@ -163,9 +165,19 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:            tx,
 		table:         s.table,
+		named:         s.indexes.named(s.table),
 		dispatcher:    s.state.Dispatcher(),
 		removeOrphans: s.cfg.RemoveOrphans,
 	}
+}
+
+// NumberDuplicateNames gives a free name to each stored symbol whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.
@@ -177,6 +189,30 @@ func (s *Service) NewRetrieve() Retrieve {
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
 	}
+}
+
+// MoveGroups moves the symbols in groups into the project top, or out of any project
+// when top is nil, in tx, after those groups move under top. It returns an error
+// wrapping validate.ErrValidation when a group holds a symbol and top is not a project.
+func (s *Service) MoveGroups(
+	ctx context.Context,
+	tx gorp.Tx,
+	groups []group.Key,
+	top *resource.ID,
+) error {
+	var moved []Symbol
+	if err := s.NewRetrieve().
+		Where(MatchGroups(groups...)).
+		Entries(&moved).
+		Exec(ctx, tx); err != nil || len(moved) == 0 {
+		return err
+	}
+	p, err := project.TopParentProject(top, resource.TypeSchematicSymbol)
+	if err != nil {
+		return err
+	}
+	keys := lo.Map(moved, func(e Symbol, _ int) Key { return e.Key })
+	return s.NewWriter(tx).setProject(ctx, p, keys...)
 }
 
 // Uses returns the ID of every schematic in snap with a symbol node that draws the

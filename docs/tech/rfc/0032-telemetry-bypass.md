@@ -891,6 +891,11 @@ each operation in the bypass hot path before any optimization work begins.
 All benchmark source code lives in `x/cpp/telem/frame_bench.cpp` and
 `driver/bus/bus_bench.cpp`.
 
+The numbers below are as measured for this RFC. The move, frame `deep_copy`, and 480 kB
+series `deep_copy` cases were later removed, as they timed the harness, a call that
+production does not make, or page mapping. Frame construct is now `BM_FrameFromBuffer`,
+which builds a frame as a read task does.
+
 ### 5.0 Frame/series primitives
 
 These isolate the cost of telem data operations with zero threading or bus overhead.
@@ -1471,13 +1476,14 @@ transfer which matches what was optimistically applied.
 The Core handles decreases and the relay corrects the mirror. No optimistic update is
 made for authority drops.
 
-**Equal authority preserves holder.** The `>=` comparison in `apply_increase` means
-equal authority does not trigger an update. This matches the Core's behavior where the
-earlier gate wins ties.
-
-**Rare edge case: two tasks set authority=255 simultaneously.** Both think they won
-locally. The relay corrects the loser within 1-5 ms. This is strictly better than the
-baseline where both are stale for the full window.
+**The Core decides a tie.** The mirror cannot tell who wins a tie: on an exclusive
+channel the earlier gate in the Core wins, and the mirror does not know when a writer
+outside the Driver opened. On a shared (virtual) channel, each writer with the authority
+of the holder writes, so its frames go to the bus at once. On an exclusive channel, the
+frames of a writer that raises its authority to a tie wait. The forwarder sends the
+raise again with an acknowledgment, then reads the control state. The held frames then
+go to the bus in order, or drop. They also drop after 5 s, at a new authority, at a
+close, or when the Core is lost.
 
 #### 6.1.5 Remote authority changes and the existing control channel
 

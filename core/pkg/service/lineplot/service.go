@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -64,6 +65,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Ranger *ranger.Service
+	// Channel holds the channels whose data types the x1 kind of each line plot
+	// matches.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -76,16 +82,18 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Color = override.Nil(c.Color, other.Color)
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("lineplot")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("color", c.Color)
 	v.NotNil("ranger", c.Ranger)
+	v.NotNil("channel", c.Channel)
 	return v.Error()
 }
 
@@ -93,14 +101,18 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  io.MultiCloser
-	table   *gorp.Table[Key, LinePlot]
+	table   *gorp.Table[Key, *LinePlot]
 	indexes indexes
-	state   *actions.State[Key, Action]
+	// channels finds the line plots that use a channel.
+	channels *gorp.KeyReference[Key, *LinePlot, channel.Key]
+	state    *actions.State[Key, Action]
 }
 
 // OpenService instantiates a new line plot service using the provided configurations.
 // Each configuration will be used as an override for the previous configuration in the
 // list. See ServiceConfig for the fields to set.
+// The caller runs Writer.SyncAllKinds once after the service opens, so the x1 kind of
+// each stored plot matches its channel.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -111,22 +123,23 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		state:   actions.NewState[Key, Action](cfg.DB),
 		indexes: newIndexes(),
 	}
+	s.channels = s.channelsReference()
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, LinePlot]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *LinePlot]{
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: s.indexes.all(),
 		References: append(
 			s.indexes.references(),
-			channelsReference(),
+			s.channels,
 		),
 		Migrations: newMigrations(),
-		// A channel or named color delete, or a retarget, rewrites the line plot
-		// outside any line plot write, so the service sends it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, p LinePlot) error {
+		// A named color delete, or a retarget, rewrites the line plot outside any line
+		// plot write, so the service sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, p *LinePlot) error {
 			s.state.Dispatcher().
-				Attach(tx, p.Key, NewCreateAction(CreatePayload{LinePlot: p}))
+				Attach(tx, p.Key, NewCreateAction(CreatePayload{LinePlot: *p}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,
@@ -145,7 +158,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}); !ok(err, nil) {
 			return nil, err
 		}
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, LinePlot]{
+		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *LinePlot]{
 			Changes:     s.table.Changes,
 			Resource:    ResourceID,
 			SetDisabled: new(true),
@@ -174,11 +187,25 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 		color:      s.cfg.Color,
 		ranger:     s.cfg.Ranger,
+		channel:    s.cfg.Channel,
 	}
 }
+
+// NumberDuplicateNames gives a free name to each stored line plot whose name another
+// one holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// Idempotency returns the idempotency index of line plots.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new query builder for retrieving line plots from Synnax.
 func (s *Service) NewRetrieve() Retrieve {

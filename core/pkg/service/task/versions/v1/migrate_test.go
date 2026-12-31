@@ -33,8 +33,8 @@ var _ = Describe("MigrateTask", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Task]{DB: db}))
-		Expect(gorp.NewCreate[v0.Key, v0.Task]().
+		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Task]{DB: db}))
+		Expect(gorp.NewCreate[v0.Key, *v0.Task]().
 			Entry(&seed).Exec(ctx, db)).To(Succeed())
 		v0Chain := v0.NewMigrations(v0.MigrationConfig{})
 		v0Applied := migrate.New(
@@ -49,9 +49,9 @@ var _ = Describe("MigrateTask", func() {
 			),
 		})).To(Succeed())
 		var got v1.Task
-		Expect(gorp.NewRetrieve[v1.Key, v1.Task]().
-			Where(gorp.MatchKeys[v1.Key, v1.Task](seed.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Task]().
+			Where(gorp.MatchKeys[v1.Key, *v1.Task](seed.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		return got
 	}
 

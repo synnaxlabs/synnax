@@ -11,15 +11,16 @@
 
 Verifies that task configs deploy on the start command: a start picks up the
 latest saved config, metadata-only saves never restart a running instance, and
-a running instance survives its device and row moving to another rack.
+a running instance survives its server and row moving to another rack.
 """
 
 from examples.http_sim import HTTPSim
 
 import synnax as sy
+from framework.utils import create_channel
 from tests.driver.http_task import create_read_endpoint, read_channel_keys
 from tests.driver.simulator_case import SimulatorCase
-from tests.driver.task import cleanup_task, create_channel, create_index
+from tests.driver.task import cleanup_task
 from x import random_name
 
 
@@ -32,7 +33,9 @@ class HTTPDeployOnStart(SimulatorCase):
            unchanged config never rebuilds the instance.
         2. Rename does not restart — a metadata-only save leaves the running
            instance streaming with its config hash untouched.
-        3. Rack move keeps instance running — moving the device and row to
+        3. Start applies a server edit: the next start uses an edit to the
+           connection of the server.
+        4. Rack move keeps instance running — moving the server and row to
            another rack leaves the live instance streaming, and stop still
            reaches it.
     """
@@ -41,18 +44,18 @@ class HTTPDeployOnStart(SimulatorCase):
 
     def setup(self) -> None:
         super().setup()
-        self.device = self.client.devices.retrieve(name=self.device_name)
+        self.server = self.client.http.servers.retrieve(name=self.device_name)
 
     def run(self) -> None:
         self.test_start_deploys_latest_config()
         self.test_rename_does_not_restart()
+        self.test_start_applies_server_edit()
         self.test_rack_move_keeps_instance_running()
 
     def _make_task(self, name: str, ch_name: str, rate: float) -> sy.http.ReadTask:
-        idx = create_index(self.client, f"{ch_name}_idx")
         return sy.http.ReadTask(
             name=name,
-            device=self.device.key,
+            device=self.server.key,
             rate=rate,
             endpoints=[
                 create_read_endpoint(
@@ -67,8 +70,7 @@ class HTTPDeployOnStart(SimulatorCase):
                                 self.client,
                                 name=ch_name,
                                 data_type=sy.DataType.FLOAT64,
-                                index=idx.key,
-                            ),
+                            ).key,
                         )
                     ],
                 ),
@@ -150,19 +152,43 @@ class HTTPDeployOnStart(SimulatorCase):
         finally:
             cleanup_task(self.client, task)
 
+    def test_start_applies_server_edit(self) -> None:
+        """Deploy the task on a base path that the server does not have, fix the base
+        path, and verify the next start reads from it."""
+        self.log("Testing: Start applies an edit to the server")
+        task = self._make_task("HTTP Deploy Server Test", "http_deploy_server_ch", 10)
+        base_path = self.server.base_path
+        try:
+            self._set_server(["base_path"], "/missing")
+            self.client.tasks.configure(task)
+            with self.client.open_streamer(read_channel_keys(task)) as streamer:
+                task._internal.execute_command_sync("start", timeout=15)
+                frame = streamer.read(timeout=1)
+            assert frame is None, "task read from a base path that does not exist"
+            task.stop()
+
+            self._set_server(["base_path"], base_path)
+            self._start(task)
+            self._assert_streaming(task, "after the server edit")
+            self.log("  Next start read from the new base path")
+            task.stop()
+        finally:
+            self._set_server(["base_path"], base_path)
+            cleanup_task(self.client, task)
+
     def test_rack_move_keeps_instance_running(self) -> None:
-        """Move the device and its task to another rack and verify the instance keeps
+        """Move the server and its task to another rack and verify the instance keeps
         running."""
         self.log("Testing: Rack move leaves the live instance running")
         task = self._make_task("HTTP Deploy Move Test", "http_deploy_move_ch", 10)
-        ghost = self.client.racks.create(name=f"deploy_ghost_{random_name()}")
+        ghost = self.create_test_rack(f"deploy_ghost_{random_name()}")
         try:
             self.client.tasks.configure(task)
             self._start(task)
 
-            self._move_device(ghost.key)
+            self._set_server(["rack"], ghost.key)
             self.client.tasks.configure(task)
-            assert task._internal.rack == ghost.key, "task did not follow its device"
+            assert task._internal.rack == ghost.key, "task did not follow its server"
             self._assert_streaming(task, "after rack move")
             self.log("  Instance kept streaming after the rack move")
 
@@ -172,9 +198,10 @@ class HTTPDeployOnStart(SimulatorCase):
             self.log("  Stop reached the live instance")
         finally:
             cleanup_task(self.client, task)
-            self._move_device(self.device.rack)
+            self._set_server(["rack"], self.server.rack)
 
-    def _move_device(self, rack: sy.rack.Key) -> None:
-        self.client.devices.dispatch(
-            self.device.key, sy.device.set_rack(sy.device.SetRackPayload(rack=rack))
+    def _set_server(self, path: list[str], value: str | int) -> None:
+        self.client.http.servers.dispatch(
+            self.server.key,
+            sy.http.server.set(sy.http.server.SetPayload(path=path, value=value)),
         )

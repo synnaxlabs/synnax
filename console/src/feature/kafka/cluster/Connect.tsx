@@ -9,30 +9,27 @@
 
 import type { kafka } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import {
-  type formSchema,
   type FormValues,
   useForm,
   ZERO_FORM_VALUES,
 } from "@/feature/kafka/cluster/queries";
+import { INTEGRATION_KEY, MAKE, SCAN_TYPE } from "@/feature/kafka/cluster/scan";
 import { Address } from "@/platform/address";
-import { Device as PlatformDevice } from "@/platform/device";
-import { Rack } from "@/platform/rack";
+import { Device } from "@/platform/device";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
-const INTEGRATION = "kafka";
-
 const DEFAULT_NAME = "Kafka";
+
+const TITLE = "Kafka cluster";
 
 const DEFAULT_PORT = 9092;
 
@@ -47,7 +44,8 @@ interface Focus {
   generation: number;
 }
 
-const BrokersField = (): ReactElement => {
+/** One line for each broker. */
+const BrokerFields = (): ReactElement => {
   const { set } = Form.useContext();
   const brokers = Form.useFieldValue(path.brokers);
   const [focus, setFocus] = useState<Focus | null>(null);
@@ -65,22 +63,19 @@ const BrokersField = (): ReactElement => {
     focusOn(Math.min(i, brokers.length - 2));
   };
   return (
-    <Flex.Box y gap="small">
+    <>
       {brokers.map((_, i) => {
         const focused = i === focus?.index;
         return (
-          <Flex.Box x key={focused ? `focus-${focus.generation}` : i} align="end">
-            <Flex.Box grow>
-              <Address.Field
-                path={path.brokers[i]}
-                defaultPort={DEFAULT_PORT}
-                autoFocus={focused}
-              />
-            </Flex.Box>
+          <Address.Field
+            key={focused ? `focus-${focus.generation}` : i}
+            path={path.brokers[i]}
+            defaultPort={DEFAULT_PORT}
+            autoFocus={focused}
+          >
             {brokers.length > 1 && (
               <Button.Button
-                variant="text"
-                size="small"
+                variant="outlined"
                 tooltip="Remove broker"
                 aria-label="Remove broker"
                 onClick={() => handleRemove(i)}
@@ -88,54 +83,15 @@ const BrokersField = (): ReactElement => {
                 <Icon.Close />
               </Button.Button>
             )}
-          </Flex.Box>
+          </Address.Field>
         );
       })}
-      <Flex.Box x>
+      <Form.Aligned x>
         <Button.Button variant="text" size="small" onClick={handleAdd}>
           <Icon.Add />
           Add broker
         </Button.Button>
-      </Flex.Box>
-    </Flex.Box>
-  );
-};
-
-const TRANSPORT_ITEMS = (
-  <>
-    <Select.Item itemKey="plaintext">Plaintext</Select.Item>
-    <Select.Item itemKey="tls">TLS</Select.Item>
-  </>
-);
-
-const TransportFields = (): ReactElement => {
-  const { set } = Form.useContext();
-  const transport = Form.useFieldValue(path.transport);
-  const name = Form.useFieldValue(path.name);
-  const rack = Form.useFieldValue(path.rack);
-  const handleType = (type: kafka.cluster.TransportType) =>
-    set(
-      path.transport,
-      type === "tls" ? { type, serverTrust: { type: "system_roots" } } : { type },
-    );
-  return (
-    <>
-      <Input.Item label="Transport" padHelpText={false}>
-        <Select.Simple<kafka.cluster.TransportType>
-          value={transport.type}
-          onChange={handleType}
-          resourceName="transport"
-        >
-          {TRANSPORT_ITEMS}
-        </Select.Simple>
-      </Input.Item>
-      {transport.type === "tls" && (
-        <TLS.Field
-          path={deep.variant(path.transport, "type", "tls")}
-          rack={rack}
-          name={name || DEFAULT_NAME}
-        />
-      )}
+      </Form.Aligned>
     </>
   );
 };
@@ -149,11 +105,12 @@ const MECHANISM_ITEMS = (
   </>
 );
 
-const AuthFields = (): ReactElement => {
+const SecurityFields = (): ReactElement => {
   const { set } = Form.useContext();
   const auth = Form.useFieldValue(path.auth);
-  const name = Form.useFieldValue(path.name);
+  const name = Form.useFieldValue(path.name) || DEFAULT_NAME;
   const rack = Form.useFieldValue(path.rack);
+  // The mechanisms with a login share its fields, so a switch keeps them.
   const handleMechanism = (mechanism: kafka.cluster.AuthType) =>
     set(
       path.auth,
@@ -168,98 +125,69 @@ const AuthFields = (): ReactElement => {
   return (
     <>
       <Input.Item label="Authentication" padHelpText={false}>
-        <Select.Simple<kafka.cluster.AuthType>
+        <Select.Buttons<kafka.cluster.AuthType>
           value={auth.mechanism}
           onChange={handleMechanism}
-          resourceName="mechanism"
         >
           {MECHANISM_ITEMS}
-        </Select.Simple>
+        </Select.Buttons>
       </Input.Item>
       {auth.mechanism !== "none" && (
-        <Flex.Box x>
-          <Form.TextField
-            path={credentials.username}
-            label="Username"
-            padHelpText={false}
-            grow
-            required
-          />
-          <Flex.Box grow>
-            <Secret.Field
-              path={credentials.password}
-              label="Password"
-              defaultName={`${name || DEFAULT_NAME} password`}
-              rack={rack}
-              padHelpText={false}
-              required
-            />
-          </Flex.Box>
-        </Flex.Box>
+        <Secret.LoginField
+          username={credentials.username}
+          password={credentials.password}
+          name={name}
+          rack={rack}
+        />
       )}
+      <TLS.EncryptionField path={path.transport} rack={rack} name={name} />
     </>
   );
 };
 
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { form, save, status, variant } = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
-    afterSave: ({ get }) => close(get(path.key).value),
-  });
-  const rack = Form.useFieldValue(path.rack, { ctx: form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION,
-    name: "Kafka",
-    rack,
-  });
+const useConnectForm = Device.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "Kafka",
+  initialValues: ZERO_FORM_VALUES,
+});
+
+const Connect = (props: Device.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectFrame>
-      <Modal.Header icon={<Icon.Logo.Kafka />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large" justify="start">
-        <Form.Form<typeof formSchema> {...form}>
-          <Form.TextField
-            path={path.name}
-            showLabel={false}
-            inputProps={NAME_INPUT_PROPS}
-          />
-          <Form.Sections>
-            <Form.Section title="Connection">
-              <BrokersField />
-              <PlatformDevice.RackField integration={INTEGRATION} />
-            </Form.Section>
-            <Form.Section title="Security">
-              <TransportFields />
-              <AuthFields />
-            </Form.Section>
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <PlatformDevice.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={status.description}
-        onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
-      />
-    </PlatformDevice.ConnectFrame>
+    <Device.ConnectForm
+      fullHeight={FULL_HEIGHT}
+      {...result}
+      icon={<Icon.Logo.Kafka />}
+      title={TITLE}
+      namePlaceholder="Cluster name"
+      onCancel={() => props.close()}
+      onBack={props.onBack}
+    >
+      <Form.Section title="Connection">
+        <Device.RackField integration={INTEGRATION_KEY} />
+        <BrokerFields />
+      </Form.Section>
+      <Form.Section title="Security">
+        <SecurityFields />
+      </Form.Section>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
-const HEADER = ["Kafka cluster", "Connect"];
+export const NETWORK: Device.Network = {
+  key: INTEGRATION_KEY,
+  name: "Kafka",
+  title: TITLE,
+  description: "Consume and produce messages on Kafka topics.",
+  icon: <Icon.Logo.Kafka />,
+  make: MAKE,
+  scanType: SCAN_TYPE,
+  location: { shape: "list" },
+  Connect,
+};
 
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  placeholder: "Cluster name",
-  "aria-label": "Name",
-  autoFocus: true,
-} as const;
+/** The height with every choice shown, in pixels. */
+const FULL_HEIGHT = 651;

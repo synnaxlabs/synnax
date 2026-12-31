@@ -35,7 +35,7 @@ func makeType(unitName string) types.Type {
 	if unitName == "" {
 		return types.Type{Kind: types.KindF64}
 	}
-	return types.Type{Kind: types.KindF64, Unit: MustBeOk(units.Resolve(unitName))}
+	return types.Type{Kind: types.KindF64, Unit: MustBeOK(units.Resolve(unitName))}
 }
 
 var _ = Describe("Analysis", func() {
@@ -112,40 +112,34 @@ var _ = Describe("Analysis", func() {
 	})
 
 	Describe("ValidatePowerOp", func() {
-		DescribeTable("valid power operations",
-			func(baseUnit, expUnit string, isLiteral bool) {
-				base, exp := makeType(baseUnit), makeType(expUnit)
-				Expect(units.ValidatePowerOp(base, exp, isLiteral)).To(Succeed())
-			},
-			Entry("dimensionless base and exponent", "", "", false),
-			Entry("dimensioned base with literal exponent", "m", "", true),
-			Entry("dimensionless base with dimensionless exponent", "", "", true),
-		)
+		It("Should accept an exponent with no unit or a ratio", func() {
+			Expect(units.ValidatePowerOp(makeType(""))).To(Succeed())
+			Expect(units.ValidatePowerOp(makeType("pct"))).To(Succeed())
+		})
 
 		DescribeTable(
-			"invalid power operations",
-			func(baseUnit, expUnit string, isLiteral bool, expectedErr error, msgSubstring string) {
-				base, exp := makeType(baseUnit), makeType(expUnit)
-				Expect(units.ValidatePowerOp(base, exp, isLiteral)).
-					Error().To(SatisfyAll(
-					MatchError(expectedErr),
-					MatchError(ContainSubstring(msgSubstring)),
-				))
+			"Should refuse an exponent with a unit",
+			func(unit *types.Unit, message string) {
+				Expect(units.ValidatePowerOp(types.WithUnit(types.F64(), unit))).
+					To(SatisfyAll(
+						MatchError(units.ErrDimensions),
+						MatchError(ContainSubstring(message)),
+					))
 			},
-			Entry("dimensioned exponent",
-				"m", "s", false,
-				units.ErrDimensions, "dimensionless"),
-			Entry("non-literal exponent with dimensioned base",
-				"m", "", false,
-				units.ErrDimensions, "literal integer exponent"),
+			Entry("with a size", MustBeOK(units.Resolve("s")), "dimensionless, got s"),
+			Entry(
+				"with no size",
+				units.In(types.F64(), "°C").Unit,
+				"dimensionless, got °C",
+			),
 		)
 	})
 
 	Describe("ScaleFactor", func() {
 		DescribeTable("valid conversions",
 			func(fromUnit, toUnit string, expected float64, approx bool) {
-				from := MustBeOk(units.Resolve(fromUnit))
-				to := MustBeOk(units.Resolve(toUnit))
+				from := MustBeOK(units.Resolve(fromUnit))
+				to := MustBeOK(units.Resolve(toUnit))
 				factor := MustSucceed(units.ScaleFactor(from, to))
 				if approx {
 					Expect(factor).To(BeNumerically("~", expected, 0.01))
@@ -174,18 +168,21 @@ var _ = Describe("Analysis", func() {
 				))
 			},
 			Entry("incompatible dimensions",
-				MustBeOk(units.Resolve("psi")), MustBeOk(units.Resolve("s")),
+				MustBeOK(units.Resolve("psi")), MustBeOK(units.Resolve("s")),
 				units.ErrIncompatibleDimensions, "cannot convert"),
+			Entry("a unit with no size",
+				MustBeOK(units.Resolve("K")), units.In(types.F64(), "°C").Unit,
+				units.ErrIncompatibleDimensions, "cannot convert K to °C"),
 			Entry(
 				"nil to dimensioned",
 				nil,
-				MustBeOk(units.Resolve("psi")),
+				MustBeOK(units.Resolve("psi")),
 				units.ErrDimensions,
 				"cannot convert between dimensioned and dimensionless",
 			),
 			Entry(
 				"dimensioned to nil",
-				MustBeOk(units.Resolve("psi")),
+				MustBeOK(units.Resolve("psi")),
 				nil,
 				units.ErrDimensions,
 				"cannot convert between dimensioned and dimensionless",
@@ -195,15 +192,15 @@ var _ = Describe("Analysis", func() {
 
 	Describe("Diagnostic messages of dimension errors", func() {
 		It("Should put the detail of a power error after the headline", func() {
-			err := units.ValidatePowerOp(makeType("m"), makeType(""), false)
+			err := units.ValidatePowerOp(makeType("m"))
 			Expect(diagnostics.Error(err, nil).Message).To(Equal(
-				"incompatible dimensions: power operation with dimensioned base " +
-					"requires a literal integer exponent: dimensions",
+				"incompatible dimensions: exponent in power operation must be " +
+					"dimensionless, got m: dimensions",
 			))
 		})
 
 		It("Should put the detail of a conversion error after the headline", func() {
-			hz, ns := MustBeOk(units.Resolve("hz")), MustBeOk(units.Resolve("ns"))
+			hz, ns := MustBeOK(units.Resolve("hz")), MustBeOK(units.Resolve("ns"))
 			_, err := units.ScaleFactor(hz, ns)
 			Expect(diagnostics.Error(err, nil).Message).To(Equal(
 				"incompatible dimensions: cannot convert time^-1 to time^1: " +

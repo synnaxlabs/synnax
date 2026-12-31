@@ -18,7 +18,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { schema } from "@/server/db";
 import {
@@ -191,7 +191,10 @@ const Entry = ({
           {roleName(m.role)}
         </Text.Text>
       )}
-      <Flex.Box justify="end">
+      <Flex.Box
+        justify="end"
+        className="portal-list__actions portal-list__actions--icons"
+      >
         {editable && (
           <Button.Button
             variant="text"
@@ -245,7 +248,12 @@ const Sent = ({ organization, invitation: inv, now }: SentProps): ReactElement =
       <Text.Text level="p" color={10} status={expired ? "error" : undefined}>
         {expired ? "Expired" : clock.date(inv.expiresAt)}
       </Text.Text>
-      <Flex.Box x justify="end" gap="tiny">
+      <Flex.Box
+        x
+        justify="end"
+        gap="tiny"
+        className="portal-list__actions portal-list__actions--icons"
+      >
         <Button.Copy
           variant="text"
           size="small"

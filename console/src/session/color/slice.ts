@@ -9,7 +9,7 @@
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { Color } from "@synnaxlabs/lyra/color";
-import z from "zod";
+import * as z from "zod";
 
 export const SLICE_NAME = "color";
 

@@ -15,6 +15,9 @@
 #include "client/cpp/udp/socket/proto.gen.h"
 #include "client/cpp/udp/socket/socket.h"
 
+#include "core/pkg/api/udp/socket/pb/udp_socket.pb.h"
+#include "core/pkg/transport/grpc/udp/socket/socket.pb.h"
+
 namespace synnax::udp::socket {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,
@@ -58,17 +61,8 @@ std::pair<Socket, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Socket{}, errors::paged_one_error()};
-    auto [sockets, err] = this->retrieve(where, options);
-    if (err) return {Socket{}, err};
-    if (const auto one_err = errors::check_one(
-            "UDP socket",
-            where.to_json(),
-            options.search_term,
-            sockets.size()
-        ))
-        return {Socket{}, one_err};
-    return {std::move(sockets[0]), x::errors::NIL};
+    return errors::retrieve_one("UDP socket", where, options, [&] {
+        return this->retrieve(where, options);
+    });
 }
 }

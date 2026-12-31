@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/rack/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
@@ -25,7 +26,7 @@
 
 namespace driver::file {
 /// @brief the name of the integration.
-const std::string INTEGRATION_NAME = "file";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_FILE;
 /// @brief the name of the task that the integration adds to each rack.
 const std::string TASK_NAME = "File Browser";
 /// @brief the type of the task that the integration adds to each rack.
@@ -53,8 +54,8 @@ std::vector<std::filesystem::path> roots();
 /// @returns the home folder of the user that runs the Driver, or an empty path.
 std::filesystem::path home();
 
-/// @returns the time as a TimeStamp.
-x::telem::TimeStamp to_timestamp(std::filesystem::file_time_type time);
+/// @returns the time as a Timestamp.
+x::telem::Timestamp to_timestamp(std::filesystem::file_time_type time);
 
 /// @brief lists folders on the computer that runs the Driver. Gives the details of
 /// each certificate file, and never opens a file in the secrets folder.

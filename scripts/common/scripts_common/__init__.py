@@ -7,6 +7,30 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from scripts_common.testutil import BlobPut, FakeBlob, FakeGH
+from scripts_common.testutil import (
+    LOGGED_SUDO,
+    BlobPut,
+    FakeBlob,
+    FakeGH,
+    git,
+    init_repo,
+    read_lines,
+    stub_env,
+    write_files,
+    write_stub,
+    write_stubs,
+)
 
-__all__ = ["BlobPut", "FakeBlob", "FakeGH"]
+__all__ = [
+    "LOGGED_SUDO",
+    "BlobPut",
+    "FakeBlob",
+    "FakeGH",
+    "git",
+    "init_repo",
+    "read_lines",
+    "stub_env",
+    "write_files",
+    "write_stub",
+    "write_stubs",
+]

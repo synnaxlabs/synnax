@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -72,7 +73,7 @@ var _ = Describe("SwapBrackets", func() {
 			"func threshold(limit f64){value f64}u8{return u8(0)}"),
 		Entry("declaration with a gap before the input block",
 			"func average {} (first chan f64) chan f64 {\n    return first\n}",
-			"func average () {first chan f64} chan f64 {\n    return first\n}"),
+			"func average() {first chan f64} chan f64 {\n    return first\n}"),
 		Entry("declaration with a gap before the trigger parens",
 			"func tick (n u8) {}",
 			"func tick() {n u8} {}"),
@@ -142,7 +143,7 @@ start => main`,
     }
 }
 start => main`),
-		Entry("routing table and inline stage keep their braces",
+		Entry("routing table and anonymous stage keep their braces",
 			`sequence s {
     stage a {
         flag -> select{} -> {
@@ -194,9 +195,9 @@ start => main`),
 			"x := 1 + len(ch)\nsensor -> scale(factor=len(ch)) -> out"),
 		Entry("expression call inside an index is unchanged",
 			"x := arr[len(ch)]", "x := arr[len(ch)]"),
-		Entry("name apart from its paren is unchanged",
-			"sensor -> filter (50.0) -> out\nsensor -> filter\n(50.0) -> out",
-			"sensor -> filter (50.0) -> out\nsensor -> filter\n(50.0) -> out"),
+		Entry("name with its paren on the next line is unchanged",
+			"sensor -> filter\n(50.0) -> out",
+			"sensor -> filter\n(50.0) -> out"),
 		Entry("import and authority blocks are unchanged",
 			`import (
     time
@@ -233,6 +234,11 @@ time.interval(1s) -> valve`),
 		Entry("empty", "", ""),
 	)
 
+	It("Should leave a space that the user wrote before a paren", func() {
+		old := "sensor -> filter (50.0) -> out"
+		Expect(v4.SwapBrackets(old)).To(Equal(old))
+	})
+
 	It("Should rewrite a function call in a flow to a program that compiles",
 		func(ctx SpecContext) {
 			got := v4.SwapBrackets(`func median3(a f64, b f64, c f64) f64 {
@@ -261,7 +267,7 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 			root := symboltestutil.NewRoot(nil, channels...)
 			parsed := MustSucceed(text.Parse(text.Text{Raw: got}))
 			ir, diags := text.Analyze(ctx, parsed, root)
-			Expect(diags.Ok()).To(BeTrue(), diags.String())
+			Expect(diags).To(HaveNoDiagnostics())
 			MustSucceed(compiler.Compile(ctx, ir))
 		})
 
@@ -270,9 +276,9 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 			got := v4.SwapBrackets(old)
 			Expect(got).To(Equal(want))
 			prog := MustSucceed(parser.Parse(got))
-			stage := prog.TopLevelItem(0).SequenceDeclaration().SequenceItem(0).
+			stage := prog.TopLevelItem(0).SequenceDeclaration().Body().BodyItem(0).
 				StageDeclaration()
-			Expect(stage.StageBody().AllStageItem()).To(HaveLen(2))
+			Expect(stage.Body().AllBodyItem()).To(HaveLen(2))
 		},
 		Entry(
 			"after a declaration",
@@ -301,19 +307,19 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 			"count = 0\n(len(ch)) -> out"),
 		Entry("after a flow that ends in an expression",
 			"a -> b + 1\nlen(ch) -> out",
-			"a -> b + 1\nlen (ch) -> out"),
+			"a -> b + 1\n(len(ch)) -> out"),
 		Entry("after a flow that ends in a channel",
 			"a -> b\nmath.abs(x) -> out",
-			"a -> b\nmath.abs (x) -> out"),
+			"a -> b\n(math.abs(x)) -> out"),
 		Entry("after a flow that ends in a stage",
 			"a => stage {\n  0 -> b\n} -> b + 1\nlen(ch) -> out",
-			"a => stage {\n  0 -> b\n} -> b + 1\nlen (ch) -> out"),
+			"a => stage {\n  0 -> b\n} -> b + 1\n(len(ch)) -> out"),
 	)
 
 	It("Should split a call from a top-level flow before it with the same graph",
 		func(ctx SpecContext) {
 			got := v4.SwapBrackets("a -> b + 1\nlen(ch) -> out")
-			Expect(got).To(Equal("a -> b + 1\nlen (ch) -> out"))
+			Expect(got).To(Equal("a -> b + 1\n(len(ch)) -> out"))
 			// An unused declaration ends the flow without adding to the graph.
 			want := analyzeAndCompile(
 				ctx,
@@ -328,7 +334,7 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 	DescribeTable("Should lex names as a Core with dashed names did",
 		func(old, want string) {
 			cfg := parser.Config{AllowDashedNames: true}
-			got := v4.SwapBrackets(old, cfg)
+			got := v4.SwapBrackets(old)
 			Expect(got).To(Equal(want))
 			MustSucceed(parser.Parse(got, cfg))
 		},
@@ -343,7 +349,9 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 		Entry("dashed call",
 			"tank-pt -> my-fn{k=2.0} -> out",
 			"tank-pt -> my-fn(k=2.0) -> out"),
-		Entry("dashed expression call", "my-fn(x) -> out", "(my-fn(x)) -> out"),
+		Entry("dashed expression call",
+			"func my-fn(x f64) f64 {\n    return x\n}\nmy-fn(x) -> out",
+			"func my-fn() {x f64} f64 {\n    return x\n}\n(my-fn(x)) -> out"),
 		Entry("spaced subtraction",
 			"func f(a f64, b f64) f64 {\n    return a - b\n}",
 			"func f() {a f64, b f64} f64 {\n    return a - b\n}"),
@@ -361,19 +369,22 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 	)
 
 	// A document mid-edit can hold many open brackets. The rewrite must stay linear in
-	// the token count, so a broken program cannot stall the upgrade. Growing the input
-	// 32 times grows a linear rewrite's time about 32 times and a quadratic one's by
-	// hundreds, so the bound holds against a noisy runner.
+	// the token count, so a broken program cannot stall the upgrade. The control has at
+	// least as many tokens, but its brackets close, so a slow runner slows both alike.
+	// A scan to the end from each open bracket takes many times as long.
 	DescribeTable("Should stay linear on brackets that never close",
-		func(unit, want string, n int) {
-			Expect(v4.SwapBrackets(strings.Repeat(unit, n))).
-				To(Equal(strings.Repeat(want, n)))
-			Expect(growth(unit, n)).To(BeNumerically("<", 3*growthFactor))
+		func(src, want, control string) {
+			Expect(v4.SwapBrackets(src)).To(Equal(want))
+			Expect(slowdown(src, control)).To(BeNumerically("<", 5))
 		},
-		Entry("open braces", "{", "{", 250),
-		// Literals lex fast, so they lengthen a scan past each header at little cost.
+		Entry("open braces",
+			strings.Repeat("{", 20000),
+			strings.Repeat("{", 20000),
+			strings.Repeat("{}", 10000)),
 		Entry("declarations with no body",
-			"func f(0,0,0,0,0,0,0,0,0,0) ", "func f() {0,0,0,0,0,0,0,0,0,0} ", 150),
+			strings.Repeat("func f() ", 10000),
+			strings.Repeat("func f() {} ", 10000),
+			strings.Repeat("func f() {}", 10000)),
 	)
 })
 
@@ -401,36 +412,34 @@ func analyzeAndCompile(ctx SpecContext, src string) ir.IR {
 	)
 	parsed := MustSucceed(text.Parse(text.Text{Raw: src}))
 	program, diags := text.Analyze(ctx, parsed, root)
-	Expect(diags.Ok()).To(BeTrue(), diags.String())
+	Expect(diags).To(HaveNoDiagnostics())
 	MustSucceed(compiler.Compile(ctx, program))
 	return program
 }
-
-const growthFactor = 32
 
 // measured is the least time that perCall measures over. It is many times the 16 ms
 // tick of the Windows clock, so one tick changes the result little.
 const measured = 100 * time.Millisecond
 
-// growth returns how many times longer SwapBrackets takes on growthFactor*n copies of
-// unit than on n.
-func growth(unit string, n int) float64 {
-	small, large := strings.Repeat(unit, n), strings.Repeat(unit, growthFactor*n)
-	return float64(perCall(large)) / float64(perCall(small))
+// slowdown returns how many times longer SwapBrackets takes on src than on control. It
+// takes turns between them and keeps the fastest time of each, since a busy runner only
+// adds time.
+func slowdown(src, control string) float64 {
+	srcTime, controlTime := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+	for range 3 {
+		srcTime = min(srcTime, perCall(src))
+		controlTime = min(controlTime, perCall(control))
+	}
+	return float64(srcTime) / float64(controlTime)
 }
 
 // perCall returns the time of one SwapBrackets call on src, averaged over calls that
-// take at least measured in all. It keeps the fastest of three averages, since a busy
-// runner only adds time.
+// take at least measured in all.
 func perCall(src string) time.Duration {
-	fastest := time.Duration(math.MaxInt64)
-	for range 3 {
-		var calls time.Duration
-		start := time.Now()
-		for ; time.Since(start) < measured; calls++ {
-			v4.SwapBrackets(src)
-		}
-		fastest = min(fastest, time.Since(start)/calls)
+	var calls time.Duration
+	start := time.Now()
+	for ; time.Since(start) < measured; calls++ {
+		v4.SwapBrackets(src)
 	}
-	return fastest
+	return time.Since(start) / calls
 }

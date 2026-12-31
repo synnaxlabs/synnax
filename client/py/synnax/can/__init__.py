@@ -7,21 +7,28 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax.can.types import ReadTask, WriteTask
-from synnax.can.types_gen import (
-    FD,
-    Backend,
-    Properties,
-    ReadConfig,
-    WriteConfig,
+from synnax.can import bus
+from synnax.can.client import Client
+from synnax.can.scan import (
+    LIST_INTERFACES_COMMAND_TYPE,
+    SCAN_TYPE,
+    Interface,
+    ListFailure,
+    Listing,
 )
+from synnax.can.types import ReadTask, WriteTask
+from synnax.can.types_gen import ReadConfig, WriteConfig
 
 __all__ = [
-    "FD",
-    "Backend",
-    "Properties",
+    "LIST_INTERFACES_COMMAND_TYPE",
+    "SCAN_TYPE",
+    "Client",
+    "Interface",
+    "ListFailure",
+    "Listing",
     "ReadConfig",
     "ReadTask",
     "WriteConfig",
     "WriteTask",
+    "bus",
 ]

@@ -11,12 +11,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, override as _override
+from typing import Annotated, Literal, Self, override as _override
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from synnax import channel as channel_, task
+from synnax import channel as channel_, scale as scale_, task
 from synnax.opcua import server
 from x import telem
 
@@ -30,7 +30,9 @@ class BaseChannel(BaseModel):
         disabled: Is true when the channel is excluded from the task.
         node_id: Is the OPC UA node ID the channel is bound to.
         node_name: Is the browse name of the OPC UA node.
-        data_type: Is the data type of the Synnax channel.
+        data_type: Is the data type of the values of the node. Absent takes the type of
+            the channel that the entry holds, or float32 for a new channel. With a
+            scale, a new channel is a float64.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -38,11 +40,26 @@ class BaseChannel(BaseModel):
     disabled: bool = False
     node_id: str = ""
     node_name: str = ""
-    data_type: telem.DataType = telem.DataType("float32")
+    data_type: telem.DataType | None = None
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+
+class TimeNode(BaseModel):
+    """Is the OPC UA node that gives the time of each read of a task.
+
+    Attributes:
+        node_id: Is the OPC UA node ID of the node that gives the time.
+        node_name: Is the browse name of the node.
+        field: Is the path to a member of the node's structure value. Names join with
+            '.', and '&' escapes the next character. Empty reads the whole value.
+    """
+
+    node_id: str = ""
+    node_name: str = ""
+    field: str = ""
 
 
 class ScanConfig(task.ScanConfig):
@@ -78,14 +95,17 @@ class ReadChannel(BaseChannel):
 
     Attributes:
         channel: Is the Synnax channel that samples are written to.
-        is_index: Is true when the channel's Synnax channel is the task's index.
         field: Is the path to a member of the node's structure value. Names join with
             '.', and '&' escapes the next character. Empty reads the whole value.
+        scale: Is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        raw: Says where the task saves the readings, if it does.
     """
 
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    is_index: bool = False
     field: str = ""
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -111,28 +131,51 @@ class ReadConfig(task.ReadConfig):
 
     Attributes:
         sample_rate: Is the per-channel hardware sample rate, in Hertz.
-        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz.
+        stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz. It
+            must be at most the sample rate. When only one of the two rates is set, the
+            default of the other one moves to fit it.
         device: Is the key of the OPC UA server the task reads from, if any.
         sampling: Is how the task samples each node.
         channels: Are the OPC UA nodes the task acquires.
+        time: Is the node that gives the time of each read. When absent, the Driver
+            stamps each read.
         nan_fill_enabled: Is true when a bad value of a float channel is written as NaN.
             When false, a bad value skips the read for every channel that shares its
             index.
     """
 
-    sample_rate: telem.Rate = Field(default=telem.Rate(50), gt=0, allow_inf_nan=False)
-    stream_rate: telem.Rate = Field(default=telem.Rate(25), ge=0, allow_inf_nan=False)
+    sample_rate: telem.Rate = Field(
+        default=telem.Rate(50), gt=0, le=1000000000, allow_inf_nan=False
+    )
+    stream_rate: telem.Rate = Field(
+        default=telem.Rate(25), ge=0, le=1000000000, allow_inf_nan=False
+    )
     device: server.Key | None = None
     sampling: Sampling = Field(default_factory=lambda: UnarySampling(type="unary"))
     channels: list[ReadChannel] = Field(default_factory=list)
+    time: TimeNode | None = None
     nan_fill_enabled: bool = False
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
 
+    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100000000:
+            raise ValueError(
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
+            )
+        return self
 
-class WriteConfig(task.PersistConfig):
+
+class WriteConfig(task.StartConfig):
     """Configures an OPC UA write task.
 
     Attributes:

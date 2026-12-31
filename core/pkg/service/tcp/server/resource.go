@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of TCP servers.
-func (s *Service) Resources() *resource.TableProvider[Key, Server] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Server]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Server] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Server]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

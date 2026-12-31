@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { and, desc, eq, gt, inArray } from "drizzle-orm";
-import { z } from "zod";
+import * as z from "zod";
 
-import { type Reader, schema, type Store } from "@/server/db";
+import { isKey, type Reader, schema, type Store } from "@/server/db";
 import { type Directory, roleName } from "@/server/directory";
 import { badRequest, forbidden, notFound } from "@/server/errors";
 import type { Mailer, Notice } from "@/server/mail";
@@ -28,8 +28,6 @@ export interface Invited {
   invitation: schema.Invitation;
   team: Team;
 }
-
-const isKey = (key: string): boolean => z.uuid().safeParse(key).success;
 
 const invited = (row: {
   invitation: schema.Invitation;

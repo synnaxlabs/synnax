@@ -10,7 +10,7 @@
 package port_test
 
 import (
-	"slices"
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -30,15 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	portType   = resource.ID{Type: resource.TypeSerialPort}
-	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
-)
+var portType = resource.ID{Type: resource.TypeSerialPort}
 
 var _ = Describe("Service", func() {
 	var u user.User
@@ -65,12 +57,11 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any serial port, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, portType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.GrantWrites(ctx, db, svc, u, portType, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, portType)
+		testutil.GrantRetrieve(ctx, db, svc, u, portType)
 	}
 	deletePort := func(ctx SpecContext, key port.Key) {
 		GinkgoHelper()
@@ -123,6 +114,42 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, portType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newPort()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apiport.CreateRequest{
+				Ports:         []port.Port{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Ports[0].Name, nil
+		})
+
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				p := newPort()
+				req := func() apiport.CreateRequest {
+					return apiport.CreateRequest{Ports: []port.Port{p}}
+				}
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
+				Expect(again.Ports[0].Key).To(Equal(res.Ports[0].Key))
+				Expect(res.Ports[0].Key).ToNot(Equal(uuid.Nil()))
+				deletePort(ctx, res.Ports[0].Key)
+			},
+		)
+
 		It("Should stamp the dispatch key onto the create broadcast", func(
 			ctx SpecContext,
 		) {
@@ -245,49 +272,6 @@ var _ = Describe("Service", func() {
 			})).To(ContainElement(p.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createPort(ctx)
-			b := createPort(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiport.RetrieveRequest{
-					Where: byKeys(a.Key, b.Key),
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Ports).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createPort(ctx)
-			b := createPort(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apiport.RetrieveRequest{
-				Where: byKeys(a.Key, b.Key),
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Ports).To(HaveLen(1))
-			req.After = &apiport.Cursor{Key: first.Ports[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Ports).To(HaveLen(1))
-			Expect(second.Ports[0].Key).ToNot(Equal(first.Ports[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			p := createPort(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiport.RetrieveRequest{
-					SearchTerm: p.Name,
-					After:      &apiport.Cursor{Key: p.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apiport.RetrieveRequest{
@@ -297,16 +281,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no ports for a zero limit", func(ctx SpecContext) {
-			createPort(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiport.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Ports).To(BeEmpty())
 		})
 
 		It("Should return no ports for a missing key", func(ctx SpecContext) {
@@ -332,103 +306,43 @@ var _ = Describe("Service", func() {
 			Expect(res.Ports[0].Status.Message).To(Equal("Waiting for the Driver"))
 		})
 
-		It("Should leave out the ports the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			p := createPort(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiport.RetrieveRequest{
-					Where: &port.Where{Name: &filter.String{Eq: &p.Name}},
+		testutil.DescribeRetrieve(func() testutil.NameOrder[port.Key] {
+			return testutil.NameOrder[port.Key]{
+				Create: func(ctx SpecContext, name string) port.Key {
+					return createPort(ctx, func(p *port.Port) { p.Name = name }).Key
 				},
-			))
-			Expect(res.Ports).To(BeEmpty())
-		})
-
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []port.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				byName = testutil.CreateNameOrder(prefix, func(name string) port.Key {
-					return createPort(
-						ctx,
-						func(p *port.Port) { p.Name = name },
-					).Key
-				})
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apiport.Order) []port.Key {
-				GinkgoHelper()
-				var (
-					keys  []port.Key
-					after *apiport.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apiport.RetrieveRequest{
-							Where: &port.Where{Name: &filter.String{
-								In: testutil.OrderNames(prefix),
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Ports) == 0 {
-						return keys
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[port.Key],
+				) ([]testutil.Named[port.Key], error) {
+					req := apiport.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
 					}
-					last := res.Ports[len(res.Ports)-1]
-					keys = append(keys, last.Key)
-					after = &apiport.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			It("Should page by name, ignoring case", func(ctx SpecContext) {
-				order := apiport.Order{Field: apiport.OrderFieldName}
-				Expect(page(ctx, order)).To(Equal(byName))
-			})
-
-			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apiport.Order{Field: apiport.OrderFieldName, Descending: true}
-				desc := slices.Clone(byName)
-				slices.Reverse(desc)
-				Expect(page(ctx, order)).To(Equal(desc))
-			})
-
-			DescribeTable("Should reject a request",
-				func(ctx SpecContext, req apiport.RetrieveRequest, message string) {
-					Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().
-						To(SatisfyAll(
-							BeAssignableToTypeOf(validate.PathError{}),
-							MatchError(message),
-						))
+					if q.Names != nil {
+						req.Where = &port.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apiport.Order{
+							Field:      apiport.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apiport.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[port.Key], len(res.Ports))
+					for i, e := range res.Ports {
+						named[i] = testutil.Named[port.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
 				},
-				Entry(
-					"that resumes an order without the order's value",
-					apiport.RetrieveRequest{
-						Order: &apiport.Order{Field: apiport.OrderFieldName},
-						After: &apiport.Cursor{Key: uuid.New()},
-					},
-					"after.name: is required to resume an order by name: validation error",
-				),
-				Entry(
-					"that sorts a search",
-					apiport.RetrieveRequest{
-						SearchTerm: "GPS",
-						Order:      &apiport.Order{Field: apiport.OrderFieldName},
-					},
-					"order: a search sorts by relevance: validation error",
-				),
-				Entry(
-					"that sorts by an unknown field",
-					apiport.RetrieveRequest{Order: &apiport.Order{Field: "color"}},
-					`order.field: "color" is not a field to sort by: validation error`,
-				),
-			)
+			}
 		})
 	})
 

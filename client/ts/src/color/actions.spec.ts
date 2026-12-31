@@ -14,6 +14,7 @@ import { color } from "@/color";
 
 const KEY = "5a7d3e1c-2f4b-4c6d-8e9f-0a1b2c3d4e5f";
 const GROUP = "6b8e4f2d-3a5c-4d7e-9fa0-1b2c3d4e5f60";
+const PROJECT = "7c9f5a3e-4b6d-4e8f-8ab1-2c3d4e5f6071";
 
 const createNamed = (): color.Named =>
   color.namedZ.parse({ key: KEY, name: "Nominal", light: "#00ff00" });
@@ -60,6 +61,18 @@ describe("color.reduceAll", () => {
         color.set({ path: ["group"], value: null }),
       ]);
       expect(cleared.next.group).toBeUndefined();
+    });
+
+    it("should set and clear the project", () => {
+      const { next, targets } = color.reduceAll(createNamed(), [
+        color.set({ path: ["project"], value: PROJECT }),
+      ]);
+      expect(next.project).toBe(PROJECT);
+      expect(targets).toEqual(["project"]);
+      const cleared = color.reduceAll(next, [
+        color.set({ path: ["project"], value: null }),
+      ]);
+      expect(cleared.next.project).toBeUndefined();
     });
 
     it("should set the position", () => {
@@ -119,6 +132,15 @@ describe("color.reduceAll", () => {
         color.remove({ path: [], key: "position" }),
       ]);
       expect(next.position).toBeUndefined();
+    });
+
+    it("should remove the project and restore it through the inverse", () => {
+      const prev = color.namedZ.parse({ ...createNamed(), project: PROJECT });
+      const { next, inverse } = color.reduceAll(prev, [
+        color.remove({ path: [], key: "project" }),
+      ]);
+      expect(next.project).toBeUndefined();
+      expect(color.reduceAll(next, inverse).next).toEqual(prev);
     });
 
     it("should remove the dark value", () => {

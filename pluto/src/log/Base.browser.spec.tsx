@@ -9,13 +9,16 @@
 
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
+import { fireEvent } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type Locator, page, userEvent } from "vitest/browser";
+import { type Locator, page } from "vitest/browser";
 
 import { Log } from "@/log";
 import { createAetherSetup } from "@/log/testutil";
 import { createSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
 
 // Controls the worker-computed log state, such as empty, scrolling, and selectionStart.
 const mockAetherUse = vi.hoisted(() => vi.fn());
@@ -24,7 +27,10 @@ vi.mock("@/aether", async (importOriginal) => {
   return await mockLogAether(importOriginal, mockAetherUse);
 });
 
-const SynnaxWrapper = createSynnaxWrapper({ client: null });
+const SynnaxWrapper = createSynnaxWrapper({
+  client: null,
+  renderContext: canvasTest.record(),
+});
 const Wrapper: FC<PropsWithChildren> = ({ children }) => (
   <SynnaxWrapper>{children}</SynnaxWrapper>
 );
@@ -43,10 +49,9 @@ const renderLog = async (props: Record<string, unknown> = {}) =>
 const item = (name: string): Locator => page.getByRole("menuitem", { name });
 
 const openMenu = async (): Promise<void> => {
-  await userEvent.click(page.getByRole("log"), {
-    button: "right",
-    position: { x: 10, y: 10 },
-  });
+  const log = await page.getByRole("log").findElement();
+  const { left, top } = log.getBoundingClientRect();
+  fireEvent.contextMenu(log, { clientX: left + 10, clientY: top + 10 });
 };
 
 describe("log/Base context menu", () => {
@@ -73,7 +78,7 @@ describe("log/Base context menu", () => {
     // and takes the other out of the document with it.
     await expect.element(item("Undo")).toBeInTheDocument();
     await expect.element(item("Redo")).toBeInTheDocument();
-    await item("Undo").click();
+    await clickInPage(item("Undo"));
     expect(undo).toHaveBeenCalledTimes(1);
     expect(redo).not.toHaveBeenCalled();
   });

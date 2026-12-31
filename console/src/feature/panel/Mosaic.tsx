@@ -22,7 +22,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Errors, Flux, Panel, Synnax } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, useState } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { useDispatch } from "react-redux";
 
 import { TabMenuItems } from "@/feature/panel/ContextMenu";
@@ -40,7 +40,9 @@ const corpseName = (error: Error): string | undefined =>
 const TabNameContent = ({ name }: Flux.Tombstone): ReactElement => (
   <>
     <Icon.Warning />
-    <Text.Text status="warning">{name ?? "Not found"}</Text.Text>
+    <Text.Text status="warning" overflow="fade">
+      {name ?? "Not found"}
+    </Text.Text>
   </>
 );
 
@@ -97,14 +99,13 @@ const DeletedContent = ({ name: corpse }: Flux.Tombstone): ReactElement => {
   const closeTabs = Panel.useCloseResourceTabs();
   const { restore, Icon: TabIcon } = PlatformPanel.useTab();
   const client = Synnax.use();
-  const project = Session.Project.useSelectSelected();
   const handleError = Status.useErrorHandler();
   const name = corpse ?? "This resource";
   const handleRestore = (): void => {
     handleError(
       async () => {
         if (client == null || restore == null) return;
-        await restore({ client, project, resource });
+        await restore({ client, resource });
       },
       { message: "Failed to restore resource", name: corpse ?? "" },
     );
@@ -212,9 +213,8 @@ const LiveContent = (): ReactElement => {
 // Escape that clears a selection before it ends the overlay.
 const Content = (): ReactElement => {
   const focused = Session.Panel.useSelectIsTabFocused();
-  const { title } = PlatformPanel.useTab();
   return (
-    <Shortcut.Area active={focused} name={title}>
+    <Shortcut.Area active={focused}>
       {focused && <TabCommands />}
       <Shortcut.Area active>
         <PlatformPanel.ResourceGuard FallbackComponent={DeletedContent}>
@@ -264,7 +264,11 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
   const focusedTab = Session.Panel.useSelectFocusedTab();
   const isOverlaid = Session.Panel.useSelectIsTabOverlaid(undefined, focusedTab);
   const dispatch = useDispatch();
+  const flashing = Session.Panel.useSelectFlashing();
   const handleStopOverlay = () => dispatch(Session.Panel.stopOverlaying({}));
+  const handleReopen = (tabKey: panel.TabKey) =>
+    dispatch(Session.Panel.flashTab({ tabKey }));
+  const handleFlashEnd = () => dispatch(Session.Panel.endFlash({}));
   return (
     <Panel.Mosaic
       className={CSS.B("mosaic")}
@@ -272,6 +276,9 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
       onSelect={handleSelect}
       overlaid={isOverlaid ? focusedTab : undefined}
       onStopOverlay={handleStopOverlay}
+      flashing={flashing}
+      onFlashEnd={handleFlashEnd}
+      onReopen={handleReopen}
       onCreateTab={onCreateTab}
       onFileDrop={onFileDrop}
       resolveDroppedTab={resolveDroppedTab}
@@ -300,25 +307,20 @@ interface EmptyContentProps extends Pick<MosaicProps, "onFileDrop"> {}
 const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
   const createPanel = useCreate();
   const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);
-  const [over, setOver] = useState(false);
   const acceptsFiles = onFileDrop != null;
   const canDrop: Haul.CanDrop = ({ items }) =>
     acceptsFiles && Haul.filterByType(Haul.FILE_TYPE, items).length > 0;
-  const handleDragOver = () => setOver(true);
-  const handleDragLeave = () => setOver(false);
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
-    setOver(false);
     if (event == null) return [];
     // No leaf exists to target, so the root key and center stand in; the handler
     // creates a fresh panel and the placement never applies.
     onFileDrop?.({ nodeKey: panel.ROOT_NODE_KEY, location: "center", event });
     return items;
   };
-  const haulProps = Haul.useDrop({
+  const haulProps = Haul.useDropTarget({
     type: "Mosaic",
     key: EMPTY_DROP_KEY,
     canDrop,
-    onDragOver: handleDragOver,
     onDrop: handleDrop,
   });
   return (
@@ -326,16 +328,11 @@ const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
       grow
       align="center"
       justify="center"
-      className={CSS.cls(
-        CSS.B("mosaic"),
-        CSS.BM("mosaic", "empty"),
-        over && CSS.BM("mosaic", "drop-over"),
-      )}
+      className={CSS.cls(CSS.B("mosaic"), CSS.BM("mosaic", "empty"))}
       rounded="large"
       bordered
       borderColor={6}
       background={0}
-      onDragLeave={handleDragLeave}
       {...haulProps}
     >
       <Flex.Box center gap={5} className={CSS.BE("mosaic", "empty-content")}>

@@ -24,10 +24,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
-	"github.com/synnaxlabs/x/signal"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -40,9 +39,7 @@ var _ = Describe("Signals", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
-		StartRun(layer.Run)
-		Eventually(layer.Signals.Ready()).Should(BeClosed())
+		layer = svclayer.Start(ctx, node)
 	})
 	// receive streams the channel with the given name and returns the samples of the
 	// next frame after write runs.
@@ -53,25 +50,12 @@ var _ = Describe("Signals", Ordered, func() {
 			Where(channel.MatchNames(name)).
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
-		streamer := MustSucceed(layer.Framer.NewStreamer(ctx, framer.StreamerConfig{
-			Keys:        channel.Keys{ch.Key()},
-			SendOpenAck: true,
-		}))
-		requests, responses := confluencetestutil.Attach(streamer, 2)
-		sCtx, cancel := signal.WithCancel(ctx)
-		shutdown := signal.NewHardShutdown(sCtx, cancel)
-		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-		defer func() {
-			requests.Close()
-			confluence.Drain(responses)
-			Expect(shutdown.Close()).To(Succeed())
-		}()
-		Eventually(responses.Outlet()).Should(Receive())
+		responses := svctestutil.OpenStreamer(ctx, layer.Framer, ch.Key())
 		write()
 		var res framer.StreamerResponse
 		Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 		var samples [][]byte
-		for sample := range res.Frame.SeriesAt(0).Samples() {
+		for sample := range SeriesAt(res.Frame, 0).Samples() {
 			samples = append(samples, sample)
 		}
 		return samples

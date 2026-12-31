@@ -16,6 +16,7 @@ import { toPosix } from "@/util/filePath";
 
 const PAGES_DIR = "./src/pages";
 const DOCS_DIR = "./src/docs";
+const POSTS_DIR = "../www/src/blog";
 const CONCURRENCY = 4;
 
 const listFiles = (root: string): string[] => {
@@ -57,24 +58,30 @@ const routeSource = (route: string): string | null => {
 const URL_CHAR = /[\w\-.~/#?&=%]/;
 
 /**
- * Finds the line of the page's source file that holds needle. Returns null when the
- * source does not hold it, such as a link emitted by a layout component.
+ * Finds the line of the page's source file that holds needle, skipping the first skip
+ * matches. Returns null when the source does not hold it, such as a link emitted by a
+ * layout component.
  */
-export const locateSource = (route: string, needle: string): Source | null => {
+export const locateSource = (
+  route: string,
+  needle: string,
+  skip = 0,
+): Source | null => {
   const file = routeSource(route);
   if (file == null) return null;
   const text = fs.readFileSync(file, "utf8");
   for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) {
     if (URL_CHAR.test(text[at - 1] ?? "")) continue;
     if (URL_CHAR.test(text[at + needle.length] ?? "")) continue;
+    if (skip-- > 0) continue;
     return { file, line: text.slice(0, at).split("\n").length };
   }
   return null;
 };
 
 /** Points a failure at its source: "route:line" when known, else the bare route. */
-export const locate = (route: string, needle: string): string => {
-  const source = locateSource(route, needle);
+export const locate = (route: string, needle: string, skip = 0): string => {
+  const source = locateSource(route, needle, skip);
   return source == null ? route : `${route}:${source.line}`;
 };
 
@@ -99,7 +106,7 @@ export interface Ref {
   source: string;
   base: string;
   href: string;
-  /** Where a nav definition holds the link. Null for a link of a rendered page. */
+  /** Where a source file holds the link. Null for a link of a rendered page. */
   at: Source | null;
 }
 
@@ -120,6 +127,25 @@ export const navRefs = (): Ref[] =>
           href: m[1],
           at: { file: path.join(PAGES_DIR, f), line },
         };
+      });
+    });
+
+/**
+ * Lists every absolute link in the blog posts of the website. The website build cannot
+ * see the docs pages that its posts link to.
+ */
+export const postRefs = (): Ref[] =>
+  listFiles(POSTS_DIR)
+    .filter((f) => f.endsWith(".mdx"))
+    .flatMap((f) => {
+      const file = path.join(POSTS_DIR, f);
+      const text = fs.readFileSync(file, "utf8");
+      return [
+        ...text.matchAll(/(?:\]\(|href="|authorLink: ")(https?:\/\/[^)"\s]+)/g),
+      ].map((m) => {
+        const line = text.slice(0, m.index).split("\n").length;
+        const source = `${toPosix(file)}:${line}`;
+        return { source, base: "/", href: m[1], at: { file, line } };
       });
     });
 

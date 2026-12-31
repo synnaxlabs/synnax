@@ -59,7 +59,13 @@ parity_from_pb(::service::serial_port::pb::Parity pb) {
         case ::service::serial_port::pb::PARITY_SPACE_VALUE:
             return {PARITY_SPACE_, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Parity protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Parity protobuf value"
+                )
+            };
     }
 }
 
@@ -88,7 +94,13 @@ stop_bits_from_pb(::service::serial_port::pb::StopBits pb) {
         case ::service::serial_port::pb::STOP_BITS_TWO:
             return {STOP_BITS_TWO, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized StopBits protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized StopBits protobuf value"
+                )
+            };
     }
 }
 
@@ -118,7 +130,13 @@ flow_control_from_pb(::service::serial_port::pb::FlowControl pb) {
         case ::service::serial_port::pb::FLOW_CONTROL_SOFTWARE:
             return {FLOW_CONTROL_SOFTWARE, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized FlowControl protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized FlowControl protobuf value"
+                )
+            };
     }
 }
 
@@ -140,7 +158,13 @@ order_field_from_pb(::api::serial_port::pb::OrderField pb) {
         case ::api::serial_port::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -237,7 +261,11 @@ inline std::pair<Line, x::errors::Error>
 Line::from_proto(const ::service::serial_port::pb::Line &pb) {
     Line cpp;
     cpp.baud_rate = pb.baud_rate();
-    cpp.data_bits = pb.data_bits();
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.data_bits());
+        if (err) return {{}, err};
+        cpp.data_bits = v;
+    }
     {
         auto [v, err] = parity_from_pb(pb.parity());
         if (err) return {{}, err};
@@ -261,6 +289,7 @@ StatusDetails::to_proto() const {
     ::service::serial_port::pb::StatusDetails pb;
     pb.set_rack(this->rack);
     pb.set_port(this->port.to_string());
+    pb.set_connected(this->connected);
     return {pb, x::errors::NIL};
 }
 
@@ -273,6 +302,7 @@ StatusDetails::from_proto(const ::service::serial_port::pb::StatusDetails &pb) {
         if (err) return {{}, err};
         cpp.port = v;
     }
+    cpp.connected = pb.connected();
     return {cpp, x::errors::NIL};
 }
 

@@ -7,22 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
-import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { access } from "@/access/action";
 import {
   type Action,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
 } from "@/access/policy/actions.gen";
 import type { Policy } from "@/access/policy/types.gen";
 import { actions } from "@/actions";
 import { resource } from "@/resource";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   name: z.string(),
   objects: resource.idZ.array(),
@@ -30,12 +26,9 @@ const documentZ = z.object({
   role: z.string(),
 });
 
-const applyPath = (state: Draft<Policy>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { policy }) => actions.replace(state, policy),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

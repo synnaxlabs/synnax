@@ -1,0 +1,36 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The low specificity lets a dialog set its own grid, and a card its own overflow. */
+:where(.console-modal-cards) {
+    --pluto-modal-body-inset: var(--pluto-modal-inset);
+
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 60rem) minmax(0, 1fr);
+    flex: 1 1 0;
+    min-height: 0;
+    gap: 2rem;
+    padding-block: 0.5rem 2.5rem;
+
+    /* A stacked card keeps the height of its content, so the body scrolls. */
+    @media (width < 900px) {
+        grid-template: 36rem minmax(max-content, 1fr) / minmax(0, 1fr);
+    }
+}
+
+:where(.console-modal-cards) > * {
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--pluto-gray-l5);
+    border-radius: var(--pluto-border-radius-large);
+    background: var(--pluto-gray-l1);
+}

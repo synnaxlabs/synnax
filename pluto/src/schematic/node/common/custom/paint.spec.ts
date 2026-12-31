@@ -11,12 +11,13 @@ import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color } from "@synnaxlabs/x";
+import { color, id } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import { createElement, type FC, type PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Custom } from "@/schematic/node/common/custom";
+import { createReadings } from "@/schematic/node/common/custom/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 
 const fixed = (hex: string) => ({
@@ -32,35 +33,6 @@ const createSpec = (
     parts: [{ key: "body", name: "Body", selectors: [".body"] }],
     ...spec,
   });
-
-describe("Custom.applies", () => {
-  const fault: schematic.symbol.State = {
-    type: "enumeration",
-    key: "fault",
-    name: "Fault",
-    match: { type: "exact" },
-    default: 2,
-  };
-  const states = new Map([[fault.key, fault]]);
-  const onFault = (value: number): schematic.symbol.Look => ({
-    key: "look",
-    when: { type: "equals", state: fault.key, values: [value] },
-  });
-
-  it("should apply a look with no condition at every value", () => {
-    expect(Custom.applies({ key: "look" }, new Map(), 5)).toBe(true);
-  });
-
-  it("should apply a look on a state with no value at the default of the state", () => {
-    const values = new Map([["active", 1]]);
-    expect(Custom.applies(onFault(2), states, values)).toBe(true);
-    expect(Custom.applies(onFault(1), states, values)).toBe(false);
-  });
-
-  it("should not apply a look on a state that the symbol lacks", () => {
-    expect(Custom.applies(onFault(2), new Map(), 2)).toBe(false);
-  });
-});
 
 describe("Custom.usePaints state values", () => {
   const RED = color.construct("#ff0000");
@@ -101,10 +73,11 @@ describe("Custom.usePaints state values", () => {
     });
 
   const renderValues = async (
-    value: Custom.StateValues,
+    value: number | ReadonlyMap<string, number>,
     spec: schematic.symbol.Spec = createValueSpec(),
   ): Promise<Custom.Paint[]> => {
-    const { result } = renderHook(() => Custom.usePaints(spec, value), {
+    const readings = createReadings(spec, value);
+    const { result } = renderHook(() => Custom.usePaints(spec, readings), {
       wrapper: createSynnaxWrapper({ client: null }),
     });
     await waitFor(() => expect(result.current).not.toHaveLength(0));
@@ -174,13 +147,6 @@ describe("Custom.usePaints state values", () => {
       { selectors: [".body"], hidden: true },
     ]);
   });
-
-  it("should read one number as the value of every state", async () => {
-    expect(await renderValues(1)).toEqual([
-      { selectors: [".body"], fill: RED },
-      { selectors: [".body"], fill: BLUE },
-    ]);
-  });
 });
 const LIGHT = theme.themeZ.parse(theme.SYNNAX_LIGHT);
 const NODE = "#abcdef";
@@ -200,11 +166,18 @@ describe("Custom.usePaints", () => {
   beforeAll(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
     const created = await client.enumerations.create({
-      name: "Paint valve",
+      name: `Paint valve ${id.create()}`,
       entries: [
         { key: "closed", value: 0, name: "Closed", color: fixed("#ff0000") },
         { key: "open", value: 1, name: "Open", color: fixed("#00ff00") },
-        { key: "fault", value: 2, name: "Fault", color: fixed("#000080") },
+        {
+          key: "fault",
+          value: 2,
+          name: "Fault",
+          abnormal: true,
+          color: fixed("#000080"),
+        },
+        { key: "stop", value: 3, name: "Stop", color: fixed("#d6453d") },
       ],
     });
     valve = created.key;
@@ -212,10 +185,11 @@ describe("Custom.usePaints", () => {
 
   const renderPaints = async (
     spec: schematic.symbol.Spec,
-    value: Custom.StateValues,
+    value: number | ReadonlyMap<string, number>,
     options?: Custom.UsePaintsParams,
   ): Promise<Custom.Paint[]> => {
-    const { result } = renderHook(() => Custom.usePaints(spec, value, options), {
+    const readings = createReadings(spec, value);
+    const { result } = renderHook(() => Custom.usePaints(spec, readings, options), {
       wrapper: Light,
     });
     await waitFor(() => expect(result.current).not.toHaveLength(0));
@@ -301,6 +275,7 @@ describe("Custom.usePaints", () => {
     it.each([
       [1, "#000000e6"],
       [2, "#ffffffe6"],
+      [3, "#ffffffe6"],
     ])(
       "should draw on entry %d the black or white that reads on it",
       async (v, hex) => {
@@ -408,6 +383,21 @@ describe("Custom.usePaints", () => {
       ]);
     });
 
+    it("should draw a color fill in the band on a built-in drawing", async () => {
+      const spec = createSpec({
+        looks: [
+          {
+            key: "white",
+            part: "body",
+            fill: { type: "color", value: fixed("#ffffff") },
+          },
+        ],
+      });
+      expect(await renderPaints(spec, 0, { builtin: true })).toEqual([
+        { selectors: [".body"], fill: BANDED_WHITE },
+      ]);
+    });
+
     const createNoColorSpec = () =>
       createSpec({
         states: [{ type: "enumeration", key: "active", name: "Active" }],
@@ -423,9 +413,19 @@ describe("Custom.usePaints", () => {
       ]);
     });
 
-    it("should draw the theme gray for an entry with no color on a built-in drawing", async () => {
+    it("should draw the default color for an entry with no color on a built-in drawing", async () => {
       expect(await renderPaints(createNoColorSpec(), 0, { builtin: true })).toEqual([
-        { selectors: [".body"], fill: theme.legible(LIGHT.colors.gray.l11, LIGHT) },
+        { selectors: [".body"], fill: theme.symbolColor(LIGHT) },
+      ]);
+    });
+
+    it("should band a picked gray that equals the default color on a built-in drawing", async () => {
+      const nodeColor = color.hex(theme.symbolColor(LIGHT));
+      const fill = theme.legible(nodeColor, LIGHT);
+      expect(fill).not.toEqual(theme.symbolColor(LIGHT));
+      const options = { builtin: true, nodeColor };
+      expect(await renderPaints(createNoColorSpec(), 0, options)).toEqual([
+        { selectors: [".body"], fill },
       ]);
     });
 
@@ -435,9 +435,9 @@ describe("Custom.usePaints", () => {
       ]);
     });
 
-    it("should draw the theme gray for an entry with no color on a custom drawing", async () => {
+    it("should draw the default color for an entry with no color on a custom drawing", async () => {
       expect(await renderPaints(createNoColorSpec(), 0)).toEqual([
-        { selectors: [".body"], fill: LIGHT.colors.gray.l11 },
+        { selectors: [".body"], fill: theme.symbolColor(LIGHT) },
       ]);
     });
 
@@ -474,34 +474,128 @@ describe("Custom.usePaints", () => {
     });
   });
 
-  describe("useUnmatched", () => {
-    // The entry fill shows once the enumeration loads.
+  describe("useEntries", () => {
+    // The fill shows once the enumeration loads.
     const createStateSpec = () =>
       createSpec({
         states: [
           { type: "enumeration", key: "active", name: "Active", enumeration: valve },
+          { type: "enumeration", key: "plain", name: "Plain" },
+          { type: "number", key: "level", name: "Level" },
         ],
         looks: [
           { key: "fill", part: "body", fill: { type: "entry", state: "active" } },
         ],
       });
 
-    it.each([
-      ["a value that names no entry", new Map([["active", 5]]), true],
-      ["a value that names an entry", new Map([["active", 2]]), false],
-      ["no value", new Map<string, number>(), false],
-      ["one number for every state", 5, false],
-    ] as const)("should read %s", async (_, value, unmatched) => {
+    const renderEntries = async (values: ReadonlyMap<string, number>) => {
       const spec = createStateSpec();
+      const readings = createReadings(spec, values);
       const { result } = renderHook(
         () => ({
-          unmatched: Custom.useUnmatched(spec, value),
-          paints: Custom.usePaints(spec, value),
+          entries: Custom.useEntries(spec, readings),
+          paints: Custom.usePaints(spec, readings),
         }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.paints).not.toHaveLength(0));
-      expect(result.current.unmatched).toBe(unmatched);
+      return result.current.entries;
+    };
+
+    it.each([
+      ["the entry that a value names", new Map([["active", 2]]), "Fault"],
+      ["no entry for a value that names none", new Map([["active", 5]]), null],
+      ["nothing with no source", new Map<string, number>(), undefined],
+      ["nothing with no data", new Map([["active", NaN]]), undefined],
+    ] as const)("should find %s", async (_, values, name) => {
+      const found = (await renderEntries(values)).get("active");
+      expect(found?.entry == null ? found?.entry : found.entry.name).toBe(name);
+      expect(found?.enumeration?.entries.map((e) => e.name)).toContain("Fault");
     });
+
+    it("should find no enumeration for a state that has none, and skip numbers", async () => {
+      const entries = await renderEntries(
+        new Map([
+          ["plain", 1],
+          ["level", 1],
+        ]),
+      );
+      expect(entries.get("plain")).toEqual({ enumeration: undefined, entry: null });
+      expect(entries.has("level")).toBe(false);
+    });
+
+    it("should find nothing with no spec", () => {
+      const { result } = renderHook(
+        () => Custom.useEntries(undefined, Custom.NO_READINGS),
+        { wrapper },
+      );
+      expect(result.current).toEqual(new Map());
+    });
+  });
+});
+
+describe("Custom.usePaints theme paint", () => {
+  const DARK = theme.themeZ.parse(theme.SYNNAX_DARK);
+  const STEPS: Array<[schematic.symbol.GrayRole, keyof theme.Theme["colors"]["gray"]]> =
+    [
+      ["ground", "l0"],
+      ["box", "l1"],
+      ["wall", "l6"],
+      ["quiet", "l7"],
+      ["line", "l8"],
+      ["rest", "l9"],
+      ["text", "l10"],
+      ["key", "l11"],
+    ];
+
+  const renderIn = async (
+    spec: theme.ThemeSpec,
+    role: schematic.symbol.GrayRole,
+    builtin: boolean,
+  ): Promise<Custom.Paint[]> => {
+    const paint: schematic.symbol.Paint = { type: "theme", role };
+    const wrapper = createSynnaxWrapper({ client: null });
+    const Themed: FC<PropsWithChildren> = ({ children }) =>
+      createElement(
+        wrapper,
+        null,
+        createElement(Theming.Provider, { theme: spec }, children),
+      );
+    const { result } = renderHook(
+      () =>
+        Custom.usePaints(
+          createSpec({
+            looks: [{ key: "wall", part: "body", stroke: paint, fill: paint }],
+          }),
+          Custom.NO_READINGS,
+          { builtin, nodeColor: NODE },
+        ),
+      { wrapper: Themed },
+    );
+    await waitFor(() => expect(result.current).not.toHaveLength(0));
+    return result.current;
+  };
+
+  it.each(STEPS)(
+    "should draw the %s role in the %s gray of each theme",
+    async (role, step) => {
+      for (const [spec, parsed] of [
+        [theme.SYNNAX_LIGHT, LIGHT],
+        [theme.SYNNAX_DARK, DARK],
+      ] as const)
+        expect(await renderIn(spec, role, false)).toEqual([
+          {
+            selectors: [".body"],
+            stroke: parsed.colors.gray[step],
+            fill: parsed.colors.gray[step],
+          },
+        ]);
+    },
+  );
+
+  it("should draw a theme gray on a built-in drawing without banding it", async () => {
+    expect(await renderIn(theme.SYNNAX_DARK, "wall", true)).toEqual([
+      { selectors: [".body"], stroke: DARK.colors.gray.l6, fill: DARK.colors.gray.l6 },
+    ]);
   });
 });

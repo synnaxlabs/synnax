@@ -13,7 +13,6 @@ import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Custom } from "@/schematic/node/common/custom";
-import { Primitive } from "@/schematic/node/common/primitive";
 
 const strokeColor = (el: SVGElement): string => el.style.getPropertyValue("stroke");
 
@@ -326,25 +325,15 @@ describe("Custom.useRender", () => {
       const container = document.createElement("div");
       const spec = createMockSpec();
 
-      const { result, rerender } = renderHook(
-        ({ paints }) =>
-          Custom.useRender({
-            paints,
-            spec,
-          }),
-        {
-          initialProps: { paints: OFF },
-        },
-      );
-      result.current(container);
+      const { rerender } = renderAttached({ paints: OFF, spec }, container);
 
       const rect = container.querySelector(".main") as SVGRectElement;
       expect(strokeColor(rect)).toBe(css("#333333"));
 
-      rerender({ paints: ON });
+      rerender({ paints: ON, spec });
       expect(strokeColor(rect)).toBe(css("#00ff00"));
 
-      rerender({ paints: OFF });
+      rerender({ paints: OFF, spec });
       expect(strokeColor(rect)).toBe(css("#333333"));
     });
 
@@ -406,6 +395,51 @@ describe("Custom.useRender", () => {
       expect(rect.style.display).toBe("");
     });
 
+    describe("stored display", () => {
+      const spec = createMockSpec({
+        svg:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+          '<rect class="main" style="display: none" width="5" height="5"/></svg>',
+      });
+      const rectOf = (container: HTMLElement) =>
+        container.querySelector(".main") as SVGRectElement;
+
+      it("should show a stored hidden shape when a paint shows it", () => {
+        const container = document.createElement("div");
+        const shown = [{ selectors: [".main"], hidden: false }];
+        renderAttached({ paints: shown, spec }, container);
+        expect(rectOf(container).style.display).toBe("");
+      });
+
+      it("should hide a stored hidden shape again when a showing paint goes", () => {
+        const container = document.createElement("div");
+        const shown = [{ selectors: [".main"], hidden: false }];
+        const { rerender } = renderAttached({ paints: shown, spec }, container);
+        rerender({ paints: [], spec });
+        expect(rectOf(container).style.display).toBe("none");
+      });
+
+      it("should keep a stored hidden shape hidden when a color paint goes", () => {
+        const container = document.createElement("div");
+        const colored = [createPaint([".main"], "#ff0000")];
+        const { rerender } = renderAttached({ paints: colored, spec }, container);
+        expect(rectOf(container).style.display).toBe("none");
+        rerender({ paints: [], spec });
+        expect(rectOf(container).style.display).toBe("none");
+      });
+
+      it("should keep a stored hidden shape hidden when a whole paint goes", () => {
+        const container = document.createElement("div");
+        const { rerender } = renderAttached(
+          { paints: [{ hidden: false }], spec },
+          container,
+        );
+        expect(rectOf(container).style.display).toBe("");
+        rerender({ paints: [], spec });
+        expect(rectOf(container).style.display).toBe("none");
+      });
+    });
+
     describe("group", () => {
       const spec = createMockSpec({
         svg:
@@ -460,24 +494,6 @@ describe("Custom.useRender", () => {
         inside(container).forEach((el) => expect(el.style.display).toBe("none"));
         const tile = container.querySelector("#tile") as SVGElement;
         expect(tile.style.display).toBe("");
-      });
-
-      it("should draw the symbol stroke on each element of a stroked group", () => {
-        const container = document.createElement("div");
-        renderAttached(
-          {
-            paints: [createPaint(["#g"], "#ff0000")],
-            spec,
-            strokeColor: color.construct("#123456"),
-          },
-          container,
-        );
-        inside(container).forEach((el) => {
-          expect(el.style.getPropertyValue(Primitive.SYMBOL_COLOR)).toBe(
-            color.rgbaString(color.construct("#123456")),
-          );
-          expect(strokeColor(el)).toBe("");
-        });
       });
     });
   });
@@ -764,25 +780,15 @@ describe("Custom.useRender", () => {
         svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect class="main" width="50" height="50" stroke="black" fill="blue"/></svg>',
       });
 
-      const { result, rerender } = renderHook(
-        ({ paints }) =>
-          Custom.useRender({
-            paints,
-            spec,
-          }),
-        {
-          initialProps: { paints: off },
-        },
-      );
-      result.current(container);
+      const { rerender } = renderAttached({ paints: off, spec }, container);
 
       const rect = container.querySelector(".main") as SVGRectElement;
       expect(rect.getAttribute("fill")).toBe("blue");
 
-      rerender({ paints: on });
+      rerender({ paints: on, spec });
       expect(rect.getAttribute("fill")).toBe("#ff0000");
 
-      rerender({ paints: off });
+      rerender({ paints: off, spec });
       expect(rect.getAttribute("fill")).toBe("blue");
     });
 
@@ -811,17 +817,7 @@ describe("Custom.useRender", () => {
         svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect class="main" width="50" height="50" stroke="black" fill="white"/><circle class="secondary" r="10" stroke="blue" fill="yellow"/></svg>',
       });
 
-      const { result, rerender } = renderHook(
-        ({ paints }) =>
-          Custom.useRender({
-            paints,
-            spec,
-          }),
-        {
-          initialProps: { paints: off },
-        },
-      );
-      result.current(container);
+      const { rerender } = renderAttached({ paints: off, spec }, container);
 
       const rect = container.querySelector(".main") as SVGRectElement;
       const circle = container.querySelector(".secondary") as SVGCircleElement;
@@ -832,13 +828,13 @@ describe("Custom.useRender", () => {
       expect(strokeColor(circle)).toBe("");
       expect(circle.getAttribute("fill")).toBe("yellow");
 
-      rerender({ paints: on });
+      rerender({ paints: on, spec });
       expect(strokeColor(rect)).toBe(css("#ff0000"));
       expect(rect.getAttribute("fill")).toBe("#ff0000");
       expect(strokeColor(circle)).toBe(css("#ff0000"));
       expect(circle.getAttribute("fill")).toBe("#ff0000");
 
-      rerender({ paints: off });
+      rerender({ paints: off, spec });
       expect(strokeColor(rect)).toBe(css("#333333"));
       expect(rect.getAttribute("fill")).toBe("#cccccc");
       expect(circle.getAttribute("stroke")).toBe("blue");
@@ -856,28 +852,18 @@ describe("Custom.useRender", () => {
         svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect class="main" width="50" height="50" stroke="black" fill="white"/></svg>',
       });
 
-      const { result, rerender } = renderHook(
-        ({ paints }) =>
-          Custom.useRender({
-            paints,
-            spec,
-          }),
-        {
-          initialProps: { paints: off },
-        },
-      );
-      result.current(container);
+      const { rerender } = renderAttached({ paints: off, spec }, container);
 
       const rect = container.querySelector(".main") as SVGRectElement;
 
       expect(rect.getAttribute("fill")).toBe("#ff0000");
       expect(rect.getAttribute("data-original-fill")).toBe("white");
 
-      rerender({ paints: on });
+      rerender({ paints: on, spec });
       expect(rect.getAttribute("fill")).toBe("#00ff00");
       expect(rect.getAttribute("data-original-fill")).toBe("white");
 
-      rerender({ paints: off });
+      rerender({ paints: off, spec });
       expect(rect.getAttribute("fill")).toBe("#ff0000");
     });
   });

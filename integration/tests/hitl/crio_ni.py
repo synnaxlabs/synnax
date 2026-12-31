@@ -19,12 +19,13 @@ Slot | Device | Module
 """
 
 import synnax as sy
+from framework.utils import create_channel
 from tests.driver.ni_task import (
     NIAnalogReadTaskCase,
     NIAnalogWriteTaskCase,
     retrieve_present_device,
 )
-from tests.driver.task import create_channel, create_index
+from tests.hitl import temperature
 from tests.hitl.crio_case import CRIOCase
 from tests.hitl.loopback import run_loopback
 from x import spatial
@@ -35,9 +36,6 @@ _LEVELS = [(3.0, -1.5), (-2.5, 4.5), (0.5, -0.5)]
 # Wide over the few millivolts that the station measures, and far under the volts
 # between two levels or two channels.
 _LEVEL_TOLERANCE_V = 0.05
-_ROOM_C = (10.0, 45.0)
-_TEMPERATURE_SAMPLES = 4
-_TEMPERATURE_TIMEOUT = 15 * sy.TimeSpan.SECOND
 
 
 class CRIOAnalogRead(CRIOCase, NIAnalogReadTaskCase):
@@ -53,7 +51,6 @@ class CRIOAnalogRead(CRIOCase, NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
-        idx = create_index(client, "hitl_crio_ai_time")
         return [
             sy.ni.AIVoltageChannel(
                 device=devices["Mod1"].key,
@@ -62,8 +59,7 @@ class CRIOAnalogRead(CRIOCase, NIAnalogReadTaskCase):
                     client,
                     name=f"hitl_crio_ai_{i}",
                     data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
+                ).key,
                 # Each output connects to one input, measured against the shared COM.
                 terminal_config="RSE",
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
@@ -84,8 +80,6 @@ class CRIOAnalogWrite(CRIOCase, NIAnalogWriteTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AOVoltageChannel]:
-        cmd_idx = create_index(client, "hitl_crio_ao_cmd_time")
-        state_idx = create_index(client, "hitl_crio_ao_state_time")
         return [
             sy.ni.AOVoltageChannel(
                 device=devices["Mod2"].key,
@@ -93,14 +87,12 @@ class CRIOAnalogWrite(CRIOCase, NIAnalogWriteTaskCase):
                     client,
                     name=f"hitl_crio_ao_cmd_{i}",
                     data_type=sy.DataType.FLOAT64,
-                    index=cmd_idx.key,
-                ),
+                ).key,
                 state_channel=create_channel(
                     client,
                     name=f"hitl_crio_ao_state_{i}",
                     data_type=sy.DataType.FLOAT64,
-                    index=state_idx.key,
-                ),
+                ).key,
                 port=i,
                 range=spatial.ClosedBounds(lower=-10, upper=10),
             )
@@ -151,7 +143,6 @@ class CRIOThermocoupleRead(CRIOCase, NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
-        idx = create_index(client, "hitl_crio_tc_time")
         return [
             sy.ni.AIThermocoupleChannel(
                 device=devices["Mod3"].key,
@@ -160,8 +151,7 @@ class CRIOThermocoupleRead(CRIOCase, NIAnalogReadTaskCase):
                     client,
                     name="hitl_crio_tc_0",
                     data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
+                ).key,
                 thermocouple_type="K",
                 range=spatial.ClosedBounds(lower=0, upper=100),
             )
@@ -169,20 +159,7 @@ class CRIOThermocoupleRead(CRIOCase, NIAnalogReadTaskCase):
 
     def run(self) -> None:
         assert self.tsk is not None
-        key = self._channel_keys(self.tsk)[0]
-        temperatures: list[float] = []
-        timer = sy.Timer()
-        with (
-            self.tsk.run(timeout=self.COMMAND_TIMEOUT),
-            self.client.open_streamer(key) as streamer,
-        ):
-            while len(temperatures) < _TEMPERATURE_SAMPLES:
-                if timer.elapsed() > _TEMPERATURE_TIMEOUT:
-                    self.fail(f"Read {len(temperatures)} temperatures in 15 s")
-                frame = streamer.read(timeout=_TEMPERATURE_TIMEOUT)
-                if frame is not None:
-                    temperatures.extend(frame[key].to_numpy().tolist())
-        low, high = _ROOM_C
-        if not all(low <= t <= high for t in temperatures):
-            self.fail(f"TC0 read {temperatures} °C, not {low} to {high} °C")
-        self.log(f"TC0 read {temperatures} °C")
+        tc0 = self._channel_keys(self.tsk)[0]
+        temperature.check(
+            self, [temperature.Probe(key=tc0, name="TC0", bounds=temperature.ROOM_C)]
+        )

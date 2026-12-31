@@ -16,8 +16,10 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+from scripts_common import write_stubs
 
 from agent_progress import (
+    STOPS,
     Progress,
     days,
     exists,
@@ -28,8 +30,10 @@ from agent_progress import (
     pack,
     packages,
     plan,
+    read_posted,
     slices,
     start,
+    step_summary,
     summary,
     unfinished,
     week,
@@ -354,6 +358,9 @@ class TestUnfinished:
         assert unfinished(None, {}) == []
 
 
+AGENT = "Run the agent"
+
+
 def _job(
     name: str, conclusion: str | None, *steps: tuple[str, str | None]
 ) -> dict[str, Any]:
@@ -465,6 +472,20 @@ class TestSummary:
             "(Post Mint the GitHub App token). <https://run|Run>"
         )
 
+    def test_should_name_the_usage_limit_and_how_to_run_again(self) -> None:
+        limit = (next(iter(STOPS)), "success")
+        jobs = [
+            _job("Agent (a-1) / Run (claude)", "failure", (AGENT, "failure"), limit),
+            _job("Agent (b-1) / Run (claude)", "failure", (AGENT, "failure"), limit),
+            _job("Agent (c-1) / Run (claude)", "failure", (AGENT, "failure")),
+        ]
+        text = summary(self.SAVED, self.DONE, [], jobs, "https://run")
+        assert self.head(text) == (
+            "*Bug hunt*: 0 PRs opened. 1 job failed in the agent step: c-1 (Run the "
+            "agent). 2 jobs stopped at a usage limit: a-1, b-1. To run the work again, "
+            "rerun the failed jobs of the run. <https://run|Run>"
+        )
+
     def test_should_name_the_slices_that_left_units(self) -> None:
         progress = {"a-1": Progress(run="7", run_done=["x"]), "b-1": None}
         text = summary(self.SAVED, progress, [], [], "https://run")
@@ -488,7 +509,8 @@ class TestSummary:
         ]
         text = summary(self.SAVED, self.DONE, prs, [], "https://run")
         assert text.split("\n")[1:] == [
-            "Label - Classify can still raise a tier and request a review.",
+            "Label - Classify can still raise a tier. A review/human PR asks for a"
+            " review once it is ready.",
             "",
             "*Needs your review*",
             "• <https://pr/1|#1> Fix &lt;a&gt; &amp; b",
@@ -496,9 +518,104 @@ class TestSummary:
             "*No tier label*",
             "• <https://pr/3|#3> Fix d",
             "",
-            "*review/bot, merging on their own*",
-            "• <https://pr/2|#2> Fix c",
+            "1 review/bot PR merges on its own.",
         ]
+
+    def test_should_count_the_review_bot_prs_on_one_line(self) -> None:
+        prs = [_pr(n, f"Fix {n}", "review/bot") for n in range(1, 25)]
+        text = summary(self.SAVED, self.DONE, prs, [], "https://run")
+        assert text.split("\n")[-1] == "24 review/bot PRs merge on their own."
+        assert "• " not in text
+
+    def human(self, number: int, state: str = "OPEN", *labels: str) -> dict[str, Any]:
+        tier = labels or ("review/human",)
+        return {**_pr(number, f"Fix {number}", *tier), "state": state}
+
+    def test_should_link_the_human_prs_an_earlier_post_listed(self) -> None:
+        """Should list the PRs no earlier post listed, and link the open ones it did
+        on one line."""
+        prs = [
+            self.human(1),
+            self.human(2),
+            self.human(3, "MERGED"),
+            self.human(4),
+        ]
+        text = summary(self.SAVED, self.DONE, prs, [], "https://run", {1, 2, 3})
+        assert text.split("\n")[2:] == [
+            "",
+            "*Needs your review*",
+            "• <https://pr/4|#4> Fix 4",
+            "2 more from an earlier post still wait: <https://pr/1|#1>, "
+            "<https://pr/2|#2>",
+        ]
+
+    def test_should_list_a_pr_raised_to_review_human_after_a_post(self) -> None:
+        """Should list a PR by name when the earlier post did not list it as
+        review/human, however old the PR is."""
+        prs = [self.human(1), self.human(2)]
+        text = summary(self.SAVED, self.DONE, prs, [], "https://run", {2})
+        assert text.split("\n")[2:] == [
+            "",
+            "*Needs your review*",
+            "• <https://pr/1|#1> Fix 1",
+            "1 more from an earlier post still waits: <https://pr/2|#2>",
+        ]
+
+    def test_should_drop_the_section_when_no_earlier_pr_waits(self) -> None:
+        prs = [self.human(1, "MERGED")]
+        text = summary(self.SAVED, self.DONE, prs, [], "https://run", {1})
+        assert "*Needs your review*" not in text
+
+    def test_should_still_list_the_prs_with_no_tier(self) -> None:
+        prs = [self.human(1, "OPEN", "cpp-client")]
+        text = summary(self.SAVED, self.DONE, prs, [], "https://run", {1})
+        assert text.split("\n")[2:] == [
+            "",
+            "*No tier label*",
+            "• <https://pr/1|#1> Fix 1",
+        ]
+
+    def test_should_list_every_pr_with_no_earlier_post(self) -> None:
+        text = summary(self.SAVED, self.DONE, [self.human(1)], [], "https://run")
+        assert text.split("\n")[-1] == "• <https://pr/1|#1> Fix 1"
+
+
+class TestReadPosted:
+    """Tests for reading the PRs that earlier posts of a run listed."""
+
+    def test_should_join_the_lists_of_every_post(self, tmp_path: Path) -> None:
+        (tmp_path / "posted-prs-1").mkdir()
+        (tmp_path / "posted-prs-1/posted.json").write_text("[1, 2]")
+        (tmp_path / "posted-prs-2").mkdir()
+        (tmp_path / "posted-prs-2/posted.json").write_text("[3]")
+        assert read_posted(tmp_path) == {1, 2, 3}
+
+    def test_should_skip_bad_files(self, tmp_path: Path) -> None:
+        (tmp_path / "a.json").write_text("{")
+        (tmp_path / "b.json").write_text('{"n": 1}')
+        (tmp_path / "c.json").write_text('[1, "2"]')
+        assert read_posted(tmp_path) == {1}
+
+    def test_should_read_none_with_no_directory(self, tmp_path: Path) -> None:
+        assert read_posted(None) == set()
+        assert read_posted(tmp_path / "missing") == set()
+
+
+class TestStepSummary:
+    """Tests for the step summary of a bug hunt run."""
+
+    def test_should_list_every_pr_with_its_tier(self) -> None:
+        prs = [_pr(1, "Fix a", "review/bot"), _pr(2, "Fix b", "core")]
+        assert step_summary(prs).split("\n") == [
+            "# Bug hunt",
+            "",
+            "- [#1](https://pr/1) Fix a (review/bot)",
+            "- [#2](https://pr/2) Fix b (no tier)",
+            "",
+        ]
+
+    def test_should_say_when_no_pr_opened(self) -> None:
+        assert "No PRs opened." in step_summary([])
 
 
 class TestPlan:
@@ -698,6 +815,18 @@ class TestMain:
             "*Bug hunt*: 1 PR opened. 1 slice left 1 unit for the next run: a-1. "
         )
 
+    def test_should_record_the_human_prs_the_post_listed(self, tmp_path: Path) -> None:
+        """Should record only the review/human PRs that no earlier post listed."""
+        (tmp_path / "posted/posted-prs-1").mkdir(parents=True)
+        (tmp_path / "posted/posted-prs-1/posted.json").write_text("[1]")
+        prs = [_pr(1, "a", "review/human"), _pr(2, "b", "review/human"), _pr(3, "c")]
+        (tmp_path / "prs.json").write_text(json.dumps(prs))
+        (tmp_path / "jobs.json").write_text("[]")
+        args = ["summary", "--dir", "run", "--prs", "prs.json", "--jobs", "jobs.json"]
+        posted = ["--posted", "posted", "--record", "out.json"]
+        run(*args, "--run-url", "https://run", *posted, cwd=tmp_path)
+        assert json.loads((tmp_path / "out.json").read_text()) == [2]
+
 
 class TestFetch:
     """Tests for downloading the newest progress artifact."""
@@ -717,10 +846,7 @@ echo '{"done": ["x"]}' > "$dir/progress.json"
 
     @pytest.fixture
     def gh(self, tmp_path: Path) -> dict[str, str]:
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "gh").write_text(self.GH)
-        (bin_dir / "gh").chmod(0o755)
+        bin_dir = write_stubs(tmp_path / "bin", {"gh": self.GH})
         return {
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "LOG": str(tmp_path / "log"),

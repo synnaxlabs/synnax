@@ -9,7 +9,7 @@
 
 import { status } from "@synnaxlabs/client";
 import type { errors } from "@synnaxlabs/x";
-import type z from "zod";
+import type { z } from "zod";
 
 export interface Adder {
   <Details extends z.ZodType = z.ZodNever>(spec: status.Crude<Details>): void;

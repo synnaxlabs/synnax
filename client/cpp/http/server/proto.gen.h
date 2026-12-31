@@ -17,6 +17,8 @@
 #include <utility>
 #include <variant>
 
+#include "client/cpp/http/auth/json.gen.h"
+#include "client/cpp/http/auth/proto.gen.h"
 #include "client/cpp/http/server/json.gen.h"
 #include "client/cpp/http/server/types.gen.h"
 #include "client/cpp/status/json.gen.h"
@@ -55,7 +57,13 @@ order_field_from_pb(::api::http_server::pb::OrderField pb) {
         case ::api::http_server::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -195,130 +203,6 @@ HealthCheck::from_proto(const ::service::http_server::pb::HealthCheck &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::http_server::pb::Request, x::errors::Error>
-Request::to_proto() const {
-    ::service::http_server::pb::Request pb;
-    {
-        auto [v, err] = ::x::http::method_to_pb(this->method);
-        if (err) return {{}, err};
-        pb.set_method(v);
-    }
-    pb.set_path(this->path);
-    for (const auto &item: this->query) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_query() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Request, x::errors::Error>
-Request::from_proto(const ::service::http_server::pb::Request &pb) {
-    Request cpp;
-    {
-        auto [v, err] = ::x::http::method_from_pb(pb.method());
-        if (err) return {{}, err};
-        cpp.method = v;
-    }
-    cpp.path = pb.path();
-    if (auto err = x::pb::from_proto_repeated<::x::http::QueryParam>(
-            cpp.query,
-            pb.query()
-        ))
-        return {{}, err};
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::ReadRequest, x::errors::Error>
-ReadRequest::to_proto() const {
-    ::service::http_server::pb::ReadRequest pb;
-    {
-        auto [v, err] = ::x::http::method_to_pb(this->method);
-        if (err) return {{}, err};
-        pb.set_method(v);
-    }
-    pb.set_path(this->path);
-    for (const auto &item: this->query) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_query() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<ReadRequest, x::errors::Error>
-ReadRequest::from_proto(const ::service::http_server::pb::ReadRequest &pb) {
-    ReadRequest cpp;
-    {
-        auto [v, err] = ::x::http::method_from_pb(pb.method());
-        if (err) return {{}, err};
-        cpp.method = v;
-    }
-    cpp.path = pb.path();
-    if (auto err = x::pb::from_proto_repeated<::x::http::QueryParam>(
-            cpp.query,
-            pb.query()
-        ))
-        return {{}, err};
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::Read, x::errors::Error>
-Read::to_proto() const {
-    ::service::http_server::pb::Read pb;
-    pb.set_key(this->key);
-    {
-        auto [v, err] = this->request.to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_request() = v;
-    }
-    pb.set_pointer(this->pointer);
-    pb.set_index(this->index);
-    pb.set_channel(this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Read, x::errors::Error>
-Read::from_proto(const ::service::http_server::pb::Read &pb) {
-    Read cpp;
-    cpp.key = pb.key();
-    {
-        auto [v, err] = ReadRequest::from_proto(pb.request());
-        if (err) return {{}, err};
-        cpp.request = v;
-    }
-    cpp.pointer = pb.pointer();
-    cpp.index = pb.index();
-    cpp.channel = pb.channel();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::Write, x::errors::Error>
-Write::to_proto() const {
-    ::service::http_server::pb::Write pb;
-    pb.set_key(this->key);
-    {
-        auto [v, err] = this->request.to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_request() = v;
-    }
-    pb.set_channel(this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Write, x::errors::Error>
-Write::from_proto(const ::service::http_server::pb::Write &pb) {
-    Write cpp;
-    cpp.key = pb.key();
-    {
-        auto [v, err] = Request::from_proto(pb.request());
-        if (err) return {{}, err};
-        cpp.request = v;
-    }
-    cpp.channel = pb.channel();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::http_server::pb::StatusDetails, x::errors::Error>
 StatusDetails::to_proto() const {
     ::service::http_server::pb::StatusDetails pb;
@@ -361,7 +245,7 @@ Server::to_proto() const {
     pb.set_timeout(this->timeout.to_proto());
     pb.set_max_concurrent_requests(this->max_concurrent_requests);
     {
-        auto [v, err] = ::synnax::http::server::to_proto(this->auth);
+        auto [v, err] = ::synnax::http::auth::to_proto(this->auth);
         if (err) return {{}, err};
         *pb.mutable_auth() = v;
     }
@@ -369,16 +253,6 @@ Server::to_proto() const {
         auto [v, err] = this->health_check.to_proto();
         if (err) return {{}, err};
         *pb.mutable_health_check() = v;
-    }
-    for (const auto &item: this->reads) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_reads() = v;
-    }
-    for (const auto &item: this->writes) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_writes() = v;
     }
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
@@ -412,7 +286,7 @@ Server::from_proto(const ::service::http_server::pb::Server &pb) {
     cpp.timeout = ::x::telem::TimeSpan::from_proto(pb.timeout());
     cpp.max_concurrent_requests = pb.max_concurrent_requests();
     {
-        auto [v, err] = ::synnax::http::server::auth_from_proto(pb.auth());
+        auto [v, err] = ::synnax::http::auth::auth_from_proto(pb.auth());
         if (err) return {{}, err};
         cpp.auth = v;
     }
@@ -421,10 +295,6 @@ Server::from_proto(const ::service::http_server::pb::Server &pb) {
         if (err) return {{}, err};
         cpp.health_check = v;
     }
-    if (auto err = x::pb::from_proto_repeated<Read>(cpp.reads, pb.reads()))
-        return {{}, err};
-    if (auto err = x::pb::from_proto_repeated<Write>(cpp.writes, pb.writes()))
-        return {{}, err};
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());
         if (err) return {{}, err};
@@ -624,100 +494,6 @@ RetrieveResponse::from_proto(const ::api::http_server::pb::RetrieveResponse &pb)
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::http_server::pb::AuthNonePayload, x::errors::Error>
-NoneAuth::to_proto() const {
-    ::service::http_server::pb::AuthNonePayload pb;
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<NoneAuth, x::errors::Error>
-NoneAuth::from_proto(const ::service::http_server::pb::AuthNonePayload &pb) {
-    NoneAuth cpp;
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::AuthBearerPayload, x::errors::Error>
-BearerAuth::to_proto() const {
-    ::service::http_server::pb::AuthBearerPayload pb;
-    pb.set_token(this->token.to_string());
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<BearerAuth, x::errors::Error>
-BearerAuth::from_proto(const ::service::http_server::pb::AuthBearerPayload &pb) {
-    BearerAuth cpp;
-    {
-        auto [v, err] = x::uuid::UUID::parse(pb.token());
-        if (err) return {{}, err};
-        cpp.token = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::AuthBasicPayload, x::errors::Error>
-BasicAuth::to_proto() const {
-    ::service::http_server::pb::AuthBasicPayload pb;
-    pb.set_username(this->username);
-    pb.set_password(this->password.to_string());
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<BasicAuth, x::errors::Error>
-BasicAuth::from_proto(const ::service::http_server::pb::AuthBasicPayload &pb) {
-    BasicAuth cpp;
-    cpp.username = pb.username();
-    {
-        auto [v, err] = x::uuid::UUID::parse(pb.password());
-        if (err) return {{}, err};
-        cpp.password = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::AuthApiKeyHeaderPayload, x::errors::Error>
-APIKeyHeaderAuth::to_proto() const {
-    ::service::http_server::pb::AuthApiKeyHeaderPayload pb;
-    pb.set_key(this->key.to_string());
-    pb.set_header(this->header);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<APIKeyHeaderAuth, x::errors::Error> APIKeyHeaderAuth::from_proto(
-    const ::service::http_server::pb::AuthApiKeyHeaderPayload &pb
-) {
-    APIKeyHeaderAuth cpp;
-    {
-        auto [v, err] = x::uuid::UUID::parse(pb.key());
-        if (err) return {{}, err};
-        cpp.key = v;
-    }
-    cpp.header = pb.header();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::
-    pair<::service::http_server::pb::AuthApiKeyQueryParamPayload, x::errors::Error>
-    APIKeyQueryParamAuth::to_proto() const {
-    ::service::http_server::pb::AuthApiKeyQueryParamPayload pb;
-    pb.set_key(this->key.to_string());
-    pb.set_parameter(this->parameter);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<APIKeyQueryParamAuth, x::errors::Error>
-APIKeyQueryParamAuth::from_proto(
-    const ::service::http_server::pb::AuthApiKeyQueryParamPayload &pb
-) {
-    APIKeyQueryParamAuth cpp;
-    {
-        auto [v, err] = x::uuid::UUID::parse(pb.key());
-        if (err) return {{}, err};
-        cpp.key = v;
-    }
-    cpp.parameter = pb.parameter();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::http_server::pb::ResponseStringPayload, x::errors::Error>
 StringResponse::to_proto() const {
     ::service::http_server::pb::ResponseStringPayload pb;
@@ -773,67 +549,6 @@ inline std::pair<NullResponse, x::errors::Error>
 NullResponse::from_proto(const ::service::http_server::pb::ResponseNullPayload &pb) {
     NullResponse cpp;
     return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::http_server::pb::Auth, x::errors::Error>
-to_proto(const Auth &value) {
-    ::service::http_server::pb::Auth pb;
-    const auto visit_err = std::visit(
-        [&pb](const auto &v) -> x::errors::Error {
-            using V = std::decay_t<decltype(v)>;
-            auto [inner, err] = v.to_proto();
-            if (err) return err;
-            if constexpr (std::is_same_v<V, NoneAuth>)
-                *pb.mutable_none() = inner;
-            else if constexpr (std::is_same_v<V, BearerAuth>)
-                *pb.mutable_bearer() = inner;
-            else if constexpr (std::is_same_v<V, BasicAuth>)
-                *pb.mutable_basic() = inner;
-            else if constexpr (std::is_same_v<V, APIKeyHeaderAuth>)
-                *pb.mutable_api_key_header() = inner;
-            else if constexpr (std::is_same_v<V, APIKeyQueryParamAuth>)
-                *pb.mutable_api_key_query_param() = inner;
-            return x::errors::NIL;
-        },
-        value
-    );
-    return {pb, visit_err};
-}
-
-inline std::pair<Auth, x::errors::Error>
-auth_from_proto(const ::service::http_server::pb::Auth &pb) {
-    switch (pb.variant_case()) {
-        case ::service::http_server::pb::Auth::kNone: {
-            auto [v, err] = NoneAuth::from_proto(pb.none());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::http_server::pb::Auth::kBearer: {
-            auto [v, err] = BearerAuth::from_proto(pb.bearer());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::http_server::pb::Auth::kBasic: {
-            auto [v, err] = BasicAuth::from_proto(pb.basic());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::http_server::pb::Auth::kApiKeyHeader: {
-            auto [v, err] = APIKeyHeaderAuth::from_proto(pb.api_key_header());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::http_server::pb::Auth::kApiKeyQueryParam: {
-            auto [v, err] = APIKeyQueryParamAuth::from_proto(pb.api_key_query_param());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Auth: no variant set")
-            };
-    }
 }
 
 inline std::pair<::service::http_server::pb::Response, x::errors::Error>
@@ -910,7 +625,7 @@ response_from_proto(const ::service::http_server::pb::Response &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "Response: no variant set")
+                x::errors::Error(x::errors::DECODE, "Response: no variant set")
             };
     }
 }

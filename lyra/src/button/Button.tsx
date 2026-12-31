@@ -11,9 +11,9 @@ import "@/button/Button.css";
 
 import { color, record, text, TimeSpan } from "@synnaxlabs/x";
 import {
-  type KeyboardEvent as ReactKeyboardEvent,
+  type KeyboardEvent,
   type KeyboardEventHandler,
-  type MouseEvent as ReactMouseEvent,
+  type MouseEvent,
   type ReactElement,
   useRef,
 } from "react";
@@ -159,14 +159,16 @@ export const Button = <E extends ElementType = "button">(
     onClick,
     onMouseDown,
     onClickDelay: TimeSpan.fromMilliseconds(onClickDelay),
-    disabled: isDisabled || preview === true,
+    disabled: isDisabled || preventClick,
   });
 
   const tabIndex =
     disabled || (preventClick && tabIndexProp == null) ? -1 : tabIndexProp;
 
-  const handleClick = (e: ReactMouseEvent<HTMLElement>) => {
+  const handleClick = (e: MouseEvent<HTMLElement>) => {
     if (!propagateClick) e.stopPropagation();
+    // The chassis is never natively disabled, so its form submit would run.
+    if (isDisabled && ownsEvent(e)) e.preventDefault();
     if (isDisabled || preview === true || preventClick) return;
     hold.onClick(e);
   };
@@ -178,7 +180,7 @@ export const Button = <E extends ElementType = "button">(
   const resolvedEl = Text.parseElement(levelProp, el, defaultEl, textVariant, href);
   const ownsActivation =
     (resolvedEl === "div" || resolvedEl === "label") && tabIndex != null;
-  const handleKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
+  const handleKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     onKeyDown?.(e);
     hold.onKeyDown(e);
     if (!ownsActivation || e.defaultPrevented) return;
@@ -189,12 +191,12 @@ export const Button = <E extends ElementType = "button">(
     e.currentTarget.click();
   };
 
-  const handleKeyUp = (e: ReactKeyboardEvent<HTMLElement>) => {
+  const handleKeyUp = (e: KeyboardEvent<HTMLElement>) => {
     onKeyUp?.(e);
     hold.onKeyUp(e);
   };
 
-  const handleMouseDown = (e: ReactMouseEvent<HTMLElement>) => {
+  const handleMouseDown = (e: MouseEvent<HTMLElement>) => {
     // Preventing default on mousedown cancels a native dragstart, so skip it for
     // draggable buttons (e.g. roving-tabindex tabs that are also drag sources). The
     // cancelled default also moves focus, so skip it when a focusable descendant owns
@@ -235,11 +237,12 @@ export const Button = <E extends ElementType = "button">(
 
   const element = (
     <Text.Text
-      el={el}
+      el={resolvedEl}
       defaultEl={defaultEl}
       direction={variant === "card" ? "y" : "x"}
       align={variant === "card" ? "start" : undefined}
       justify={variant === "card" ? "start" : undefined}
+      alignSelf={variant === "card" ? "stretch" : undefined}
       className={CSS.cls(
         CSS.B(MODULE_CLASS),
         preventClick && CSS.BM(MODULE_CLASS, "prevent-click"),
@@ -267,7 +270,8 @@ export const Button = <E extends ElementType = "button">(
       square={square}
       overflow={variant === "card" ? "wrap" : "nowrap"}
       status={status}
-      href={href}
+      // Without its href, a disabled link opens on no click or context menu item.
+      href={isDisabled ? undefined : href}
       draggable={draggable}
       ref={combinedRef}
       {...record.purgeUndefined(rest)}

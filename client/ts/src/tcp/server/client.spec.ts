@@ -7,14 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import { tcp } from "@/tcp";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  describeNameOrder,
+  expectGroupMove,
+  expectLive,
+  expectProjectMove,
+  expectSearchRename,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -22,7 +30,7 @@ const other = createTestClient();
 describe("TCP server", async () => {
   await other.connect();
   const rack = await client.racks.create({ name: "tcp-server-test" });
-  const createNew = (name = "PLC"): tcp.server.New => ({
+  const createNew = (name = uniqueName("PLC")): tcp.server.New => ({
     rack: rack.key,
     name,
     address: { host: "10.0.0.2", port: 502 },
@@ -38,11 +46,13 @@ describe("TCP server", async () => {
     });
 
     it("should create several servers", async () => {
-      const servers = await client.tcp.servers.create([createNew("A"), createNew("B")]);
-      expect(servers.map((s) => s.name)).toEqual(["A", "B"]);
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
+      const servers = await client.tcp.servers.create([createNew(a), createNew(b)]);
+      expect(servers.map((s) => s.name)).toEqual([a, b]);
     });
 
     it("should apply a dispatch sent right after the create", async () => {
+      const name = uniqueName("Right after");
       const key = uuid.create();
       const created = client.tcp.servers.create(
         { ...createNew(), key },
@@ -50,12 +60,12 @@ describe("TCP server", async () => {
       );
       const renamed = client.tcp.servers.dispatch(
         key,
-        tcp.server.set({ path: ["name"], value: "Right after" }),
+        tcp.server.set({ path: ["name"], value: name }),
       );
       await created;
       await renamed;
       const retrieved = await client.tcp.servers.retrieve({ key });
-      expect(retrieved.name).toBe("Right after");
+      expect(retrieved.name).toBe(name);
     });
 
     it("should throw a ValidationError for a key that another server holds", async () => {
@@ -139,43 +149,13 @@ describe("TCP server", async () => {
     });
   });
 
-  describe("order", () => {
-    const createNamed = async (
-      r: number,
-      names: string[],
-    ): Promise<tcp.server.Server[]> =>
-      await client.tcp.servers.create(
-        names.map((name): tcp.server.New => ({
-          rack: r,
-          name,
-          address: { host: "10.0.0.2", port: 502 },
-        })),
-      );
-
-    it("should retrieve servers by name, ignoring case", async () => {
-      const r = await client.racks.create({ name: "tcp-order" });
-      await createNamed(r.key, ["beta", "Alpha", "gamma"]);
-      const servers = await client.tcp.servers.retrieve({
-        rack: r.key,
-        order: { field: "name" },
-      });
-      expect(servers.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
-    });
-
-    it("should place a created server in a watched list by name", async () => {
-      const r = await client.racks.create({ name: "tcp-order-watch" });
-      await createNamed(r.key, ["alpha", "Gamma"]);
-      const list = client.tcp.servers.watch({
-        rack: r.key,
-        order: { field: "name", descending: true },
-      });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await createNamed(r.key, ["Beta"]);
-      await expect
-        .poll(() => list.getCached()?.records.map(({ name }) => name))
-        .toEqual(["Gamma", "Beta", "alpha"]);
-    });
+  describeNameOrder(client, client.tcp.servers, {
+    prefix: "tcp",
+    createNew: (rack, name): tcp.server.New => ({
+      rack,
+      name,
+      address: { host: "10.0.0.2", port: 502 },
+    }),
   });
 
   describe("optimistic writes", () => {
@@ -203,15 +183,14 @@ describe("TCP server", async () => {
 
   describe("dispatch", () => {
     it("should apply the actions to the cached server before the Core replies", async () => {
+      const name = uniqueName("Pending");
       const s = await create();
       await client.tcp.servers.retrieve({ key: s.key });
       const sent = client.tcp.servers.dispatch(
         s.key,
-        tcp.server.set({ path: ["name"], value: "Pending" }),
+        tcp.server.set({ path: ["name"], value: name }),
       );
-      expect(expectLive(client.tcp.servers.watch(s.key).getCached()).name).toBe(
-        "Pending",
-      );
+      expect(expectLive(client.tcp.servers.watch(s.key).getCached()).name).toBe(name);
       await sent;
     });
 
@@ -235,59 +214,21 @@ describe("TCP server", async () => {
           s.key,
           tcp.server.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.tcp.servers.retrieve({ key: s.key })).key).toBe(s.key);
     });
 
     it("should apply the actions and keep the other fields", async () => {
+      const name = uniqueName("Renamed");
       const s = await create();
       await client.tcp.servers.dispatch(s.key, [
-        tcp.server.set({ path: ["name"], value: "Renamed" }),
+        tcp.server.set({ path: ["name"], value: name }),
         tcp.server.set({ path: ["address", "port"], value: 503 }),
       ]);
       const retrieved = await client.tcp.servers.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.address).toEqual({ host: "10.0.0.2", port: 503 });
       expect(retrieved.rack).toBe(rack.key);
-    });
-
-    it("should replace the reads and writes that deploys made", async () => {
-      const [index, y, cmd] = await client.channels.create([
-        { name: `tcp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
-        { name: `tcp_y_${id.create()}`, dataType: "float64", virtual: true },
-        { name: `tcp_cmd_${id.create()}`, dataType: "float64", virtual: true },
-      ]);
-      const s = await create();
-      const reads = { "a#m": { index: index.key, channels: { "/y": y.key } } };
-      const writes = { "t#f": { channel: cmd.key } };
-      await client.tcp.servers.retrieve({ key: s.key });
-      const sent = client.tcp.servers.dispatch(s.key, [
-        tcp.server.set({ path: ["reads"], value: reads }),
-        tcp.server.set({ path: ["writes"], value: writes }),
-      ]);
-      expect(expectLive(client.tcp.servers.watch(s.key).getCached())).toMatchObject({
-        reads,
-        writes,
-      });
-      await sent;
-      await expect
-        .poll(async () => await other.tcp.servers.retrieve({ key: s.key }))
-        .toMatchObject({ reads, writes });
-    });
-
-    it("should refuse a read whose channel is not a channel key", async () => {
-      const s = await create();
-      await client.tcp.servers.retrieve({ key: s.key });
-      await expect(
-        client.tcp.servers.dispatch(
-          s.key,
-          tcp.server.set({
-            path: ["reads"],
-            value: { "a#m": { index: 3, channels: { "/y": "x" } } },
-          }),
-        ),
-      ).rejects.toThrow();
-      expect(expectLive(client.tcp.servers.watch(s.key).getCached()).reads).toEqual({});
     });
 
     it("should throw a NotFoundError for a missing server", async () => {
@@ -321,6 +262,7 @@ describe("TCP server", async () => {
     });
 
     it("should receive a server another client renames", async () => {
+      const name = uniqueName("Streamed");
       const s = await create();
       await other.tcp.servers.retrieve({ key: s.key });
       await waitForStreamLive(other.connection);
@@ -328,9 +270,9 @@ describe("TCP server", async () => {
       const stop = other.tcp.servers.onSet((server) => seen.push(server.name));
       await client.tcp.servers.dispatch(
         s.key,
-        tcp.server.set({ path: ["name"], value: "Streamed" }),
+        tcp.server.set({ path: ["name"], value: name }),
       );
-      await expect.poll(() => seen).toContain("Streamed");
+      await expect.poll(() => seen).toContain(name);
       stop();
     });
 
@@ -350,19 +292,36 @@ describe("TCP server", async () => {
     it("should rename a server in a subscribed search", async () => {
       const token = `tcp${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["tcp_server" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await client.tcp.servers.dispatch(
-        s.key,
-        tcp.server.set({ path: ["name"], value: `${token} renamed` }),
+      await expectSearchRename(
+        client,
+        tcp.server.resourceID(s.key),
+        token,
+        async (to) =>
+          await client.tcp.servers.dispatch(
+            s.key,
+            tcp.server.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(tcp.server.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
+    });
+  });
+
+  describe("group", () => {
+    it("should move a server into a group of its rack and back out", async () => {
+      const { key } = await create();
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.tcp.servers,
+        key,
+        id: tcp.server.resourceID(key),
+      });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a server into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.tcp.servers, key });
     });
   });
 });

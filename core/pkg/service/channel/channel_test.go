@@ -26,7 +26,7 @@ var _ = Describe("ParseKey", func() {
 	It("Should return an error when the key is not a valid integer", func() {
 		Expect(channel.ParseKey("123456a")).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("123456a is not a valid channel key")),
+			MatchError(ContainSubstring("\"123456a\" is not a valid channel key")),
 		))
 	})
 	It("Should parse the largest key", func() {
@@ -61,8 +61,8 @@ var _ = Describe("KeysFromUint32", func() {
 var _ = Describe("KeysFromChannels", func() {
 	It("Should return the keys of the given channels", func() {
 		channels := []channel.Channel{
-			{Leaseholder: 1, LocalKey: 1},
-			{Leaseholder: 2, LocalKey: 3},
+			{RawKey: distchannel.NewKey(1, 1)},
+			{RawKey: distchannel.NewKey(2, 3)},
 		}
 		Expect(channel.KeysFromChannels(channels)).To(Equal(channel.Keys{
 			distchannel.NewKey(1, 1),
@@ -74,9 +74,20 @@ var _ = Describe("KeysFromChannels", func() {
 	})
 })
 
-var _ = Describe("Names", func() {
-	It("Should return the names of the given channels", func() {
-		channels := []channel.Channel{{Name: "alpha"}, {Name: "beta"}}
-		Expect(channel.Names(channels)).To(Equal([]string{"alpha", "beta"}))
+var _ = Describe("VirtualKeys", func() {
+	It("Should return the keys of the virtual channels in order", func() {
+		channels := []channel.Channel{
+			{RawKey: distchannel.NewKey(1, 1), Virtual: true},
+			{RawKey: distchannel.NewKey(1, 2)},
+			{RawKey: distchannel.NewKey(2, 3), Virtual: true},
+		}
+		Expect(channel.VirtualKeys(channels)).To(Equal(channel.Keys{
+			distchannel.NewKey(1, 1),
+			distchannel.NewKey(2, 3),
+		}))
+	})
+	It("Should return nil when no channel is virtual", func() {
+		channels := []channel.Channel{{RawKey: distchannel.NewKey(1, 1)}}
+		Expect(channel.VirtualKeys(channels)).To(BeNil())
 	})
 })

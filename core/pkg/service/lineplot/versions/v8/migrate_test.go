@@ -260,6 +260,33 @@ var _ = Describe("MigrateLinePlot", func() {
 				Expect(out.Lines[0].StrokeWidth).To(Equal(3.0))
 			})
 
+		It("Should keep the styling of a line whose x1 channel an import read as 0, "+
+			"after that of a line with no x1 channel", func(ctx SpecContext) {
+			out := migrate(ctx, v7.LinePlot{
+				Key:      plotKey,
+				Channels: v7.Channels{Y1: []channel.Key{5, 6}},
+				Lines: []v7.Line{
+					{Key: "y1---x1---a---10---5", StrokeWidth: 3},
+					{Key: "y1---x1---a---10---6", StrokeWidth: 4},
+					{Key: "y1---x1---b---0---6", StrokeWidth: 5},
+				},
+			})
+			Expect(out.Lines).To(Equal([]v8.Line{
+				{
+					Key:         v8.LineKey(plotKey, "y1", 5, 0),
+					YAxis:       "y1",
+					YChannel:    5,
+					StrokeWidth: 3,
+				},
+				{
+					Key:         v8.LineKey(plotKey, "y1", 6, 0),
+					YAxis:       "y1",
+					YChannel:    6,
+					StrokeWidth: 5,
+				},
+			}))
+		})
+
 		It("Should drop a line whose channel is on no axis", func(ctx SpecContext) {
 			out := migrate(ctx, v7.LinePlot{
 				Key:    plotKey,

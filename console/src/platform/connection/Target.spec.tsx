@@ -16,6 +16,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Connection } from "@/platform/connection";
+import { createCore, createCoreState } from "@/session/core/testutil";
 import { createStatusConsoleWrapper, UNLICENSED_STATUS } from "@/testutil";
 
 describe("Connection.Target", () => {
@@ -29,6 +30,17 @@ describe("Connection.Target", () => {
     expect(screen.queryByText("Unreachable")).toBeNull();
   });
 
+  it("should put the host of an IPv6 Core in brackets", async () => {
+    const core = createCore("Local", { host: "::1" });
+    const { wrapper } = await createStatusConsoleWrapper({
+      client: null,
+      status: UNLICENSED_STATUS,
+      preloadedState: createCoreState([core], core.key),
+    });
+    render(<Connection.Target />, { wrapper });
+    expect(await screen.findByText(`[::1]:${core.port}`)).toBeTruthy();
+  });
+
   it("should label a Core that denies the stream of changes", async () => {
     const root = createTestClient();
     const denied = await createTestClientWithPolicy(root, {
@@ -36,7 +48,8 @@ describe("Connection.Target", () => {
       objects: [label.resourceID("")],
       actions: ["retrieve"],
     });
-    await expect.poll(() => denied.connection.status.details.streamDenied).toBe(true);
+    // The Core can deny the stream before the first check answers.
+    await expect.poll(() => denied.connection.status.variant).toBe("warning");
     const { wrapper } = await createStatusConsoleWrapper({
       client: null,
       status: denied.connection.status,

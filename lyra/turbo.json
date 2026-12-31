@@ -14,8 +14,8 @@
     "lint": {
       "inputs": [
         "$TURBO_EXTENDS$",
-        "$TURBO_ROOT$/{lyra,pluto,console,site/*}/src/**",
-        "$TURBO_ROOT$/{lyra,pluto,console,site/*}/index.html"
+        "$TURBO_ROOT$/{lyra,pluto,console,manager,site/*}/src/**",
+        "$TURBO_ROOT$/{lyra,pluto,console,manager,site/*}/index.html"
       ]
     }
   }

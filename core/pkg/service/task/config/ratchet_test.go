@@ -35,11 +35,18 @@ type entry struct {
 	Targets []part `json:"targets"`
 }
 
-var broken = errors.Wrap(validate.ErrValidation, "value is broken")
+var errBroken = errors.Wrap(validate.ErrValidation, "value is broken")
 
 // at returns a validation error at path, given as dot-separated segments.
 func at(path string) error {
-	return validate.PathError{Err: broken, Path: strings.Split(path, ".")}
+	return validate.PathError{Err: errBroken, Path: strings.Split(path, ".")}
+}
+
+// linkedAt is at for a rule that also reads the field named linked beside path.
+func linkedAt(path, linked string) error {
+	v := validate.New()
+	v.TernaryLinked(path, true, "value is broken", linked)
+	return v.Error()
 }
 
 // report returns a check that reports each of errs, and returns the first one that keep
@@ -69,6 +76,8 @@ var storedErrors = []error{
 	at("targets.0.bindings.0.channel"),
 	at("targets.0.bindings.b"),
 	at("targets.1.value"),
+	linkedAt("targets.0.value", "key"),
+	linkedAt("targets.0.value", "bindings"),
 }
 
 var _ = Describe("Ratchet", func() {
@@ -136,7 +145,14 @@ var _ = Describe("Ratchet", func() {
 		Entry("members of which one is new",
 			func(*entry) {},
 			errors.Join(at("targets.0.value"), at("targets.0.key")), false),
-		Entry("an error with no path", func(*entry) {}, broken, false),
+		Entry("an unchanged value with an unchanged linked field",
+			func(*entry) {}, linkedAt("targets.0.value", "bindings"), true),
+		Entry("an unchanged value with a changed linked field",
+			func(e *entry) { e.Targets[0].Bindings[0].Channel = 1 },
+			linkedAt("targets.0.value", "bindings"), false),
+		Entry("an unchanged value that another rule broke",
+			func(*entry) {}, linkedAt("targets.1.value", "bindings"), false),
+		Entry("an error with no path", func(*entry) {}, errBroken, false),
 		Entry("an error that is not a validation error",
 			func(*entry) {},
 			validate.PathError{
@@ -163,7 +179,7 @@ var _ = Describe("Ratchet", func() {
 				keep config.Keep,
 			) error {
 				Expect(report(at("targets.0.value"))(e, keep)).To(Succeed())
-				return broken
+				return errBroken
 			}))
 			Expect(keep(at("targets.0.value"))).To(BeTrue())
 			Expect(keep(at("targets.1.value"))).To(BeFalse())

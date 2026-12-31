@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type label,
   panel,
   type ranger,
   type resource,
@@ -21,6 +22,50 @@ import type { Locator } from "playwright";
 import { capture, type fixtures } from "@/index";
 
 const PANEL = "Operations";
+
+// A range lists its labels in key order, so fixed keys hold the order on both themes.
+const LABELS = {
+  LOX: { key: "00000001-0000-4000-8000-000000000000", color: "#3B7DDB" },
+  Nominal: { key: "00000002-0000-4000-8000-000000000000", color: "#10B061" },
+  Anomaly: { key: "00000003-0000-4000-8000-000000000000", color: "#DC1360" },
+};
+
+/** A label of the stand's coldflow tests. */
+export type TestLabel = keyof typeof LABELS;
+
+/** The stand's earlier tests in the order the toolbar lists them, with their labels. */
+const TESTS: ReadonlyArray<readonly [name: string, labels: TestLabel[]]> = [
+  ["Coldflow 9", ["LOX", "Nominal"]],
+  ["Coldflow 10", ["LOX", "Anomaly"]],
+  ["Coldflow 11", ["LOX", "Nominal"]],
+];
+
+/** addLabels adds the test labels to the range. */
+export const addLabels = async (
+  range: ranger.Range,
+  labels: TestLabel[],
+): Promise<void> => await range.addLabel(...labels.map((l) => LABELS[l].key));
+
+/**
+ * labelTests creates the test labels and adds them to the stand's earlier tests.
+ * @returns the tests in the order the toolbar lists them.
+ */
+export const labelTests = async (client: Synnax): Promise<ranger.Range[]> => {
+  await client.labels.create(
+    Object.entries(LABELS).map(([name, { key, color }]): label.New => ({
+      name,
+      key,
+      color: { type: "fixed", value: color },
+    })),
+  );
+  return await Promise.all(
+    TESTS.map(async ([name, labels]) => {
+      const range = await client.ranges.retrieve(name);
+      await addLabels(range, labels);
+      return range;
+    }),
+  );
+};
 
 /**
  * startColdflow opens the Operations panel of the TPC stand, sets it up for a still,
@@ -44,13 +89,10 @@ export const startColdflow = async (
   await session.waitFor(diagram);
   await session.settle(1500);
 
-  // Indicators show while editing, so editing goes off before they hide.
   const table = leaf("Thermocouples").locator(".console-table").first();
-  for (const option of ["Disable editing", "Hide indicators", "Center table"]) {
-    await capture.contextMenu(session, table, option);
-    session.endZoom();
-    await session.settle(300);
-  }
+  await capture.contextMenu(session, table, "Disable editing");
+  session.endZoom();
+  await session.settle(300);
 
   // Replace the idle fuel plot with the Arc sequence that runs the stand.
   const fuel = leaf("Fuel Pressures");
@@ -96,14 +138,34 @@ export const startColdflow = async (
   ]);
 };
 
+/**
+ * startSequence starts the Ox Coldflow sequence of the TPC stand, as the schematic's
+ * Start Sequence button does, and waits until the OX main valve opens.
+ */
+export const startSequence = async (
+  session: capture.CaptureSession,
+  world: fixtures.World,
+  client: ReturnType<typeof fixtures.connect>,
+): Promise<void> => {
+  const writer = await client.openWriter({
+    start: TimeStamp.now(),
+    channels: ["start_sim_cmd"],
+  });
+  await writer.write({ time: TimeStamp.now(), start_sim_cmd: 1 });
+  await writer.close();
+  await session.waitFor(() => world.logged.includes("OX MPV open"), 3600);
+};
+
 /** changes returns the times at which a valve on the stand changes state during tr. */
 const changes = async (
   client: Synnax,
   tr: TimeRange,
   valve: string,
 ): Promise<TimeStamp[]> => {
-  const times = Array.from(await client.read(tr, "daq_time"));
-  const states = Array.from(await client.read(tr, `${valve}_state`));
+  const name = `${valve}_state`;
+  const frame = await client.read(tr, [name]);
+  const times = Array.from(frame.time(name));
+  const states = Array.from(frame.get(name));
   return states.flatMap((s, i) =>
     i > 0 && s !== states[i - 1] ? [new TimeStamp(times[i] as bigint)] : [],
   );
@@ -211,11 +273,35 @@ export const openOperator = async (session: capture.CaptureSession): Promise<voi
 /** fitOperator fits the Operator schematic to its leaf once. */
 export const fitOperator = async (session: capture.CaptureSession): Promise<void> => {
   const diagram = session.page.locator(".pluto-diagram:visible").first();
-  const expand = capture.control(diagram, "expand");
-  // Each click also toggles fit on resize, so a second click turns it back off.
-  await expand.click();
-  await expand.click();
+  await capture.control(diagram, "expand").click();
   await session.settle(300);
+};
+
+/**
+ * stageOperator opens and fits the Operator schematic, starts the coldflow, aligns the
+ * Thermocouples table to its top left, and releases control of the schematic.
+ */
+export const stageOperator = async (
+  session: capture.CaptureSession,
+  world: fixtures.World,
+  client: ReturnType<typeof fixtures.connect>,
+): Promise<void> => {
+  const { page } = session;
+  const diagram = page.locator(".pluto-diagram:visible").first();
+  await openOperator(session);
+  await capture.control(diagram, "edit-off").click();
+  await fitOperator(session);
+  await startColdflow(session, world, client);
+  const table = page
+    .locator(".pluto-mosaic__leaf:visible")
+    .filter({ hasText: "Thermocouples" })
+    .first()
+    .locator(".console-table")
+    .first();
+  await capture.contextMenu(session, table, "Align table to top left");
+  session.endZoom();
+  // Released, the schematic's controls fade out instead of staying pinned.
+  await capture.control(diagram, "circle").click();
 };
 
 /**

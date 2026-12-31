@@ -7,22 +7,41 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import resource
-from synnax.auth.apikey.types_gen import APIKey, Key
-from x.telem import CrudeTimestamp, Timestamp
+from synnax.auth.apikey.types_gen import (
+    APIKey,
+    AtExpiry,
+    Expiry,
+    Key,
+    LifetimeExpiry,
+    LongestExpiry,
+)
+from synnax.telem import TimeSpan, Timestamp
+from synnax.util import DeleteRequest
+from x.sensitive import SensitiveModel
 
 
 class _CreateRequest(BaseModel):
     subject: resource.ID | None = None
     name: str
-    expires: Timestamp
+    expiry: Expiry = LongestExpiry()
 
 
-class _CreateResponse(BaseModel):
-    token: str
+def _resolve(expiry: Expiry | TimeSpan | Timestamp | None) -> Expiry:
+    if expiry is None:
+        return LongestExpiry()
+    if isinstance(expiry, Timestamp):
+        return AtExpiry(value=expiry)
+    if isinstance(expiry, TimeSpan):
+        return LifetimeExpiry(value=expiry)
+    return expiry
+
+
+class _CreateResponse(SensitiveModel):
+    token: str = Field(repr=False)
     key: APIKey
 
 
@@ -34,13 +53,14 @@ class _RetrieveResponse(BaseModel):
     keys: list[APIKey] = []
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key] = []
+class _MethodsResponse(BaseModel):
+    api_key_max_lifetime: TimeSpan = TimeSpan.ZERO
 
 
 _CREATE_ENDPOINT = "/auth/api-key/create"
 _RETRIEVE_ENDPOINT = "/auth/api-key/retrieve"
 _DELETE_ENDPOINT = "/auth/api-key/delete"
+_METHODS_ENDPOINT = "/auth/methods"
 
 
 class Client:
@@ -55,28 +75,37 @@ class Client:
         self,
         name: str,
         subject: resource.ID | None = None,
-        expires: CrudeTimestamp = Timestamp.MAX,
+        expiry: Expiry | TimeSpan | Timestamp | None = None,
     ) -> tuple[str, APIKey]:
         """Creates an API key for the subject, or for the caller when none is given.
 
-        :param expires: when the key stops logging in. Defaults to Timestamp.MAX,
-            which never expires.
+        :param expiry: when the key stops logging in: a TimeSpan lifetime, a Timestamp,
+            or an Expiry. Defaults to the longest the Core allows: its lifetime limit
+            from now, or never when it sets no limit.
         :returns: the token to log in with, the only copy of its secret, and the key.
         :raises AccessDenied: if the caller may not create a key for the subject.
         :raises NotFoundError: if the subject does not exist.
-        :raises ValidationError: if the name is empty or expires is not in the
-            future.
+        :raises ValidationError: if the name is empty, a lifetime is not positive, a
+            time is not in the future, or either is past the Core's lifetime limit.
         """
         res = self._client.send(
             _CREATE_ENDPOINT,
             _CreateRequest(
                 subject=subject,
                 name=name,
-                expires=Timestamp(expires),
+                expiry=_resolve(expiry),
             ),
             _CreateResponse,
         )
         return res.token, res.key
+
+    def retrieve_max_lifetime(self) -> TimeSpan | None:
+        """Retrieves the Core's limit on the lifetime of a new API key.
+
+        :returns: The limit, or None when the Core sets none.
+        """
+        res = self._client.send(_METHODS_ENDPOINT, Empty(), _MethodsResponse)
+        return None if res.api_key_max_lifetime == 0 else res.api_key_max_lifetime
 
     def retrieve(self, subjects: list[resource.ID] | None = None) -> list[APIKey]:
         """Lists the caller's API keys, or those of the given subjects when the caller
@@ -91,4 +120,4 @@ class Client:
 
     def delete(self, *keys: Key) -> None:
         """Deletes API keys and ends their sessions. Unknown keys are ignored."""
-        self._client.send(_DELETE_ENDPOINT, _DeleteRequest(keys=list(keys)), Empty)
+        self._client.send(_DELETE_ENDPOINT, DeleteRequest[Key](keys=list(keys)), Empty)

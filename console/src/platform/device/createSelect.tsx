@@ -7,55 +7,82 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device } from "@synnaxlabs/client";
+import type { resource } from "@synnaxlabs/client";
+import type { FC, ReactElement } from "react";
 
-import type { NoneSelectedParams } from "@/platform/device/Empty";
-import type { Network } from "@/platform/device/integration";
-import { Select, type SelectConnect } from "@/platform/device/Select";
+import type {
+  AnyProps,
+  NoneSelectedParams,
+  NoneSelectedSource,
+} from "@/platform/device/Empty";
+import type { Integration } from "@/platform/device/integration";
+import {
+  Select as Base,
+  type SelectConnect,
+  type SelectSource,
+} from "@/platform/device/Select";
 import type { ConnectParams } from "@/platform/device/types";
 import type { Modals } from "@/platform/modals";
 
-export interface CreateSelectArgs {
-  network: Network;
-  /** The text a select shows when no device of the network is connected. */
+export interface CreateSelectParams {
+  /** Lists and reads the devices to select from. */
+  source: SelectSource;
+  /** Gives the label and icon of the select, and what its connect action connects. */
+  integration: Pick<Integration, "title" | "icon">;
+  /** The message when no device exists. */
   emptyContent: string;
-  /** The hook that createConnectModal returned for the network. */
-  useConnectModal: Modals.PromptHook<ConnectParams, device.Key>;
+  /** The type that the connect flow creates. Devices when absent. */
+  resource?: resource.ID;
+  /** Opens the connect form, which also configures a device. */
+  useConnectModal: Modals.PromptHook<ConnectParams, string>;
+  /** Reads the devices of the type, up to the limit. */
+  useMultiple: (query: { limit: number }) => readonly unknown[];
+}
+
+export interface CreatedSelect {
+  /** Selects the device of a task form. */
+  Select: FC;
+  /** @returns what a task form with no device offers. */
+  useNoneSelected: () => NoneSelectedParams;
 }
 
 /**
- * Returns the select of a network integration and the hook that gives its empty state
- * the same connect action.
+ * @returns a select for the devices of one type, and what a task form offers while it
+ * has none of them.
  */
 export const createSelect = ({
-  network,
+  source,
+  integration,
   emptyContent,
+  resource,
   useConnectModal,
-}: CreateSelectArgs) => {
+  useMultiple,
+}: CreateSelectParams): CreatedSelect => {
   const useConnect = (): SelectConnect => {
     const openConnect = useConnectModal();
-    return { title: network.title, open: () => openConnect() };
+    return { title: integration.title, open: () => openConnect(), resource };
   };
+  const Any = ({ children }: AnyProps): ReactElement =>
+    children(useMultiple({ limit: 1 }).length > 0);
+  const noneSelected: NoneSelectedSource = { retrieve: source.retrieve, Any };
   const useNoneSelected = (): NoneSelectedParams => ({
-    make: network.make,
     emptyContent,
     connect: useConnect(),
+    source: noneSelected,
   });
-  const NetworkSelect = () => {
+  const Select = (): ReactElement => {
     const openConnect = useConnectModal();
     const connect = useConnect();
     return (
-      <Select
+      <Base
+        source={source}
         onConfigure={(deviceKey) => void openConnect({ deviceKey })}
         emptyContent={emptyContent}
-        label={network.title}
-        make={network.make}
-        icon={network.icon}
-        locationFormat={network.location}
+        label={integration.title}
+        icon={integration.icon}
         connect={connect}
-        statusHidden={network.connectionless}
       />
     );
   };
-  return { Select: NetworkSelect, useNoneSelected };
+  return { Select, useNoneSelected };
 };

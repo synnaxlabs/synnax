@@ -21,10 +21,11 @@ a release set, a broken external link fails too.
 
 ## Pages
 
-The pages live in `src/docs`: the reference under `reference/` and the blog under
-`blog/`. The `reference` and `blog` collections in `src/content.config.ts` set the
-frontmatter fields of each, and `src/pages/[...slug].astro` renders every page at its
-path. A file that starts with an underscore is a partial, not a page.
+The pages live in `src/docs/reference`. The `reference` collection in
+`src/content.config.ts` sets their frontmatter fields, and `src/pages/[...slug].astro`
+renders every page at its path. The blog lives on the website, in `site/www/src/blog`,
+and `vercel.json` sends its old URLs there. A file that starts with an underscore is a
+partial, not a page.
 
 ## Release lookups
 
@@ -48,10 +49,45 @@ their date from the release listing above: the day, in Mountain Time, that the s
 and no links. Never set a `date` in the notes of 0.59 or later. Earlier notes keep it,
 because their tags are `synnax-v*`.
 
-Draft notes for an unreleased version go in `src/releases/X-Y-Z.draft.md`. The site, the
-search index, and the redirects read only `.mdx` files, so a draft is not served. To
-publish a draft, rename it to `.mdx` and copy the imports, export, and frontmatter of
-the newest `.mdx` notes.
+### Notes for the next release
+
+Each PR writes its note to its own file in `src/releases/next/`, so two PRs never edit
+the same file. Name the file after the branch, such as `sy-1234-change-any-symbol.md`.
+The collection reads only `.mdx` files in `src/releases`, so the site does not serve the
+notes. The front matter names the section of the page:
+
+- `section: feature` takes a `###` heading and its paragraphs.
+- `section: minor` is one bullet under "Minor improvements and bug fixes".
+- `section: breaking` is one bullet under "Breaking changes", and `topic` names the
+  `####` heading it goes under, such as `topic: Channels`. Use a topic the other notes
+  use when one fits.
+
+```md
+---
+section: breaking
+topic: Channels
+---
+
+- A channel name is now unique in its group, not in the whole Core.
+```
+
+The notes in `next/` publish with the next minor release. A note for a patch of a minor
+that has a page goes in that page, as the end of "Versions" says, because `join` writes
+only an `X-Y-0.mdx` page.
+
+`src/releases/next/_page.md` is optional. Its front matter sets the `title` and
+`desktopVersion` of the page, and its body is the text at the top of the page.
+
+`python3 scripts/release_notes.py check` validates each note, and the "Release notes" CI
+job runs it. To see the page, run
+`python3 scripts/release_notes.py preview --version X.Y.Z`. It puts the features first,
+in file name order, then the minor notes, then the breaking notes grouped by topic in
+alphabetical order.
+
+To publish the notes, run `python3 scripts/release_notes.py join --version X.Y.Z`. It
+writes `src/releases/X-Y-Z.mdx` with the frontmatter, imports, and export that a page
+needs, and deletes the note files. Then edit the page: add the hero and the opening
+text, and put the sections in the order a reader needs.
 
 ## Versions
 
@@ -60,11 +96,11 @@ for `main`. Trains before 0.60 predate versioned docs and have no site. The newe
 with a stable Core release is the latest and lives at `docs.synnaxlabs.com`. An earlier
 train lives at `v0-60.docs.synnaxlabs.com`, and `next` at `next.docs.synnaxlabs.com`.
 Old and next builds show a banner, ask search engines not to index them, and send the
-blog, release notes, reliability, and legal pages to the root. Download links keep to
-the build's train. Each version has its own search index. A build without
-`DOCS_VERSION`, such as a dev server or a preview, shows no menu and searches the index
-of `next`. A site other than the newest names the root as Latest, not by its train,
-because a newer train does not always rebuild it.
+release notes, reliability, and legal pages to the root. Download links keep to the
+build's train. Each version has its own search index. A build without `DOCS_VERSION`,
+such as a dev server or a preview, shows no menu and searches the index of `next`. A
+site other than the newest names the root as Latest, not by its train, because a newer
+train does not always rebuild it.
 
 To see a version locally, run `DOCS_VERSION=0.60 pnpm dev`.
 
@@ -88,11 +124,11 @@ the deploy waited, so dispatch the deploy again. Set `force` to replace the page
 anyway, such as to roll back a bad deploy. A ref that holds the same changes under other
 commits, such as a cherry-pick of a branch that a deploy built, also needs `force`.
 
-To change the docs of a released train, such as to add a blog post, merge the change
-into `main`, then cherry-pick it onto the train's release branch in a pull request. The
-merge deploys the train. If the branch does not exist, first cut `release/X.Y` from the
+To change the docs of a released train, such as to fix a page, merge the change into
+`main`, then cherry-pick it onto the train's release branch in a pull request. The merge
+deploys the train. If the branch does not exist, first cut `release/X.Y` from the
 train's newest stable Core tag. A push deploys only from the branch, so it fails while
 the branch lacks that tag, such as when the Core's `X.Y.0` shipped from `main` after
 another product cut the branch. Merge the tag into the branch, and the next push
-deploys. Only the root serves the blog and release notes, so a post or a note for a
-patch of an older train also goes onto the newest train's branch.
+deploys. Only the root serves the release notes, so a note for a patch of an older train
+also goes onto the newest train's branch.

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Errors, Panel } from "@synnaxlabs/pluto";
+import { url } from "@synnaxlabs/x";
 import type { ComponentType, ReactElement } from "react";
 
 import { Disconnected, isConnectionError } from "@/platform/errors/Disconnected";
@@ -35,7 +36,9 @@ export const Diagnostics = ({
 }: DiagnosticsProps): ReactElement => {
   const target = Session.Core.useSelectSelected();
   const core =
-    target != null ? `${target.name} (${target.host}:${target.port})` : "none";
+    target != null
+      ? `${target.name} (${url.formatAddress(target.host, target.port)})`
+      : "none";
   const { data: crashed } = Panel.useResult(
     panelKey == null ? null : { key: panelKey },
   );

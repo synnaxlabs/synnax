@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/arc/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -29,6 +30,9 @@ const Latest = v4.Version
 var ConfigLadder = imex.Ladder[Config]{
 	First:  v4.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "arc_key", Type: "arc"},
+	},
 	Decode: decodeConfig,
 }
 
@@ -36,10 +40,11 @@ func decodeConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (Config, error) {
 	switch version {
 	case v4.Version:
-		return imex.DecodeBlob[Config](data, "arc_task.Config", version)
+		return imex.DecodeBlob[Config](data, "arc_task.Config", version, opts...)
 	}
 	return Config{}, imex.NewErrUnsupportedVersion("arc_task.Config", version, Latest)
 }

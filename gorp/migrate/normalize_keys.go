@@ -29,46 +29,65 @@ const normalizeKeysKey = "normalize_keys"
 // legacyTypeName the name the writing release reported for it; state both, never
 // derive them from the head type. Tables first stored by v0.54 or later hold no such
 // rows and must not run it.
-func NormalizeKeys[K gorp.Key, E gorp.Entry[K]](legacyTypeName string) gorp.Migration {
+func NormalizeKeys[
+	K gorp.Key,
+	E gorp.Entry[K],
+	PE interface {
+		*E
+		gorp.Entry[K]
+	},
+](legacyTypeName string) gorp.Migration {
 	return New(
 		normalizeKeysKey,
-		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) (err error) {
-			codec := key.NewCodec[K](key.Prefix[E]())
-			oldPrefix, err := key.LegacyPrefix(legacyTypeName)
-			if err != nil {
-				return err
-			}
-			if string(oldPrefix) == string(codec.Prefix()) {
-				return nil
-			}
-			itr, err := tx.OpenIterator(kv.IterPrefix(oldPrefix))
-			if err != nil {
-				return err
-			}
-			defer func() { err = errors.Combine(err, itr.Close()) }()
-			for itr.First(); itr.Valid(); itr.Next() {
-				rawValue := itr.Value()
-				var entry E
-				if err = tx.Decode(rawValue, &entry); err != nil {
-					return errors.Wrapf(
-						err,
-						"%s: failed to decode entry at old prefix key %x",
-						normalizeKeysKey,
-						itr.Key(),
-					)
-				}
-				if err = tx.Delete(ctx, itr.Key()); err != nil {
-					return err
-				}
-				if err = tx.Set(
-					ctx,
-					codec.Encode(entry.GorpKey()),
-					rawValue,
-				); err != nil {
-					return err
-				}
-			}
-			return nil
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			e := new(E)
+			return normalizeKeys[K](ctx, tx, legacyTypeName, PE(e), func() {
+				*e = *new(E)
+			})
 		},
 	)
+}
+
+// normalizeKeys runs NormalizeKeys, decoding each row into entry after reset zeroes
+// it. It is generic only over pointer entries, so every entry type of a key shape
+// shares one compiled copy.
+func normalizeKeys[K gorp.Key, PE gorp.Entry[K]](
+	ctx context.Context,
+	tx gorp.Tx,
+	legacyTypeName string,
+	entry PE,
+	reset func(),
+) (err error) {
+	codec := key.NewCodec[K](key.Prefix[PE]())
+	oldPrefix, err := key.LegacyPrefix(legacyTypeName)
+	if err != nil {
+		return err
+	}
+	if string(oldPrefix) == string(codec.Prefix()) {
+		return nil
+	}
+	itr, err := tx.OpenIterator(kv.IterPrefix(oldPrefix))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Combine(err, itr.Close()) }()
+	for itr.First(); itr.Valid(); itr.Next() {
+		rawValue := itr.Value()
+		reset()
+		if err = tx.Decode(rawValue, entry); err != nil {
+			return errors.Wrapf(
+				err,
+				"%s: failed to decode entry at old prefix key %x",
+				normalizeKeysKey,
+				itr.Key(),
+			)
+		}
+		if err = tx.Delete(ctx, itr.Key()); err != nil {
+			return err
+		}
+		if err = tx.Set(ctx, codec.Encode(entry.GorpKey()), rawValue); err != nil {
+			return err
+		}
+	}
+	return itr.Error()
 }

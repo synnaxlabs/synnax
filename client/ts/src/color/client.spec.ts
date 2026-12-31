@@ -17,10 +17,13 @@ import { query } from "@/query";
 import { resource } from "@/resource";
 import {
   createTestClient,
+  dispatchesTo,
   expectDeleted,
   expectLive,
   requestsTo,
   spyOnSend,
+  subscribeSearch,
+  waitForStreamLive,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -33,7 +36,7 @@ describe("color.Client", () => {
   describe("create", () => {
     it("should create a named color", async () => {
       const named = await client.colors.create({
-        name: "Nominal",
+        name: `Nominal ${id.create()}`,
         light: "#00ff00",
         dark: "#008800",
       });
@@ -86,6 +89,20 @@ describe("color.Client", () => {
       expect(retrieved.map((n) => n.key)).toEqual([kept.key]);
     });
 
+    it("should retrieve the named colors of a project", async () => {
+      const project = await client.projects.create({ name: id.create() });
+      const named = await client.colors.create({
+        name: "Helium",
+        light: "#0000ff",
+        project: project.key,
+      });
+      await createNamed();
+      expect(named.project).toEqual(project.key);
+      expect(
+        await createTestClient().colors.retrieve({ projects: [project.key] }),
+      ).toEqual([named]);
+    });
+
     it("should retrieve named colors by search term", async () => {
       const prefix = `searchable-${id.create()}`;
       const names = [`${prefix}-1`, `${prefix}-2`];
@@ -135,6 +152,7 @@ describe("color.Client", () => {
 
     it("should hold the corpse of a remote delete", async () => {
       const named = await createNamed();
+      await waitForStreamLive(client.connection);
       await remote.colors.delete(named.key);
       await expect
         .poll(() => query.Deleted.matches(client.colors.watch(named.key).getCached()))
@@ -144,6 +162,7 @@ describe("color.Client", () => {
     });
 
     it("should ingest a named color that another client creates", async () => {
+      await waitForStreamLive(client.connection);
       const named = await createNamed(remote);
       await expect
         .poll(() => {
@@ -151,6 +170,27 @@ describe("color.Client", () => {
           return query.isLive(cached) ? cached.name : undefined;
         })
         .toBe(named.name);
+    });
+
+    it("should set and clear the position in both sessions", async () => {
+      const named = await createNamed();
+      await remote.colors.retrieve(named.key);
+      await waitForStreamLive(remote.connection);
+      const local = client.colors.watch(named.key);
+      const other = remote.colors.watch(named.key);
+      const setPosition = async (value: string | null | undefined): Promise<void> => {
+        await client.colors.dispatch(
+          named.key,
+          color.set({ path: ["position"], value }),
+        );
+        const expected = value ?? undefined;
+        expect(expectLive(local.getCached()).position).toBe(expected);
+        await expect.poll(() => expectLive(other.getCached()).position).toBe(expected);
+      };
+      await setPosition("a0");
+      await setPosition(undefined);
+      await setPosition("a1");
+      await setPosition(null);
     });
   });
 
@@ -205,6 +245,7 @@ describe("color.Client", () => {
       const list = client.colors.watch({ groups: [palette.key] });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
+      await waitForStreamLive(client.connection);
       const named = await createNamed();
       await client.batch.send(moveRequests(named, palette));
       await expect
@@ -277,9 +318,10 @@ describe("color.Client", () => {
   describe("resource search", () => {
     it("should keep a subscribed search of named colors current", async () => {
       const name = `color${id.create()}`;
-      const list = client.resources.watch({ searchTerm: name, types: ["color"] });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, {
+        searchTerm: name,
+        types: ["color"],
+      });
       const named = await client.colors.create({ name, light: "#00ff00" });
       const key = resource.idToString(color.resourceID(named.key));
       const nameOf = () => list.getCached()?.records.find((r) => r.key === key)?.name;
@@ -303,17 +345,18 @@ describe("color.Client", () => {
 
     it("should store the actions and keep them in the cached named color", async () => {
       const named = await createNamed();
+      const renamed = `Anomaly ${id.create()}`;
       expect(
         await client.colors.dispatch(named.key, [
-          rename("Anomaly"),
+          rename(renamed),
           color.set({ path: ["dark"], value: "#ff0000" }),
         ]),
       ).toBe(true);
       const stored = await createTestClient().colors.retrieve(named.key);
-      expect(stored.name).toBe("Anomaly");
+      expect(stored.name).toBe(renamed);
       expect(stored.dark).toEqual(xcolor.construct("#ff0000"));
       const cached = expectLive(client.colors.watch(named.key).getCached());
-      expect(cached.name).toBe("Anomaly");
+      expect(cached.name).toBe(renamed);
       expect(cached.dark).toEqual(xcolor.construct("#ff0000"));
     });
 
@@ -352,27 +395,28 @@ describe("color.Client", () => {
       const named = await createNamed();
       const send = spyOnSend(client);
       const tx = client.colors.beginTransaction(named.key);
-      tx.add(rename("Anomaly"));
+      const renamed = `Anomaly ${id.create()}`;
+      tx.add(rename(renamed));
       tx.add(color.set({ path: ["light"], value: "#ff0000" }));
       expect(await tx.commit()).toBe(true);
-      expect(
-        send.mock.calls.filter(([target]) => target === "/color/dispatch"),
-      ).toHaveLength(1);
+      expect(dispatchesTo(send, "/color/dispatch", named.key)).toHaveLength(1);
       const stored = await createTestClient().colors.retrieve(named.key);
-      expect(stored.name).toBe("Anomaly");
+      expect(stored.name).toBe(renamed);
       expect(stored.light).toEqual(xcolor.construct("#ff0000"));
     });
 
     it("should apply a remote dispatch to a cached named color", async () => {
       const named = await createNamed();
       await remote.colors.retrieve(named.key);
-      await client.colors.dispatch(named.key, rename("Anomaly"));
+      await waitForStreamLive(remote.connection);
+      const renamed = `Anomaly ${id.create()}`;
+      await client.colors.dispatch(named.key, rename(renamed));
       await expect
         .poll(() => {
           const cached = remote.colors.watch(named.key).getCached();
           return query.isLive(cached) ? cached.name : undefined;
         })
-        .toBe("Anomaly");
+        .toBe(renamed);
     });
   });
 });

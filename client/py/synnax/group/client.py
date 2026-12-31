@@ -25,8 +25,9 @@ from synnax.group.types_gen import (
 )
 from synnax.resource import ID, CrudeID, Type
 from synnax.transport import send_batch
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
+from x.lists import normalize
 from x.params import deprecate_positional
 
 
@@ -43,16 +44,6 @@ class _CreateReq(BaseModel):
 
 class _CreateRes(BaseModel):
     groups: list[Group]
-
-
-class _DeleteReq(BaseModel):
-    keys: list[Key]
-
-
-class _DispatchReq(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
 
 
 class Client:
@@ -74,9 +65,10 @@ class Client:
 
         :param name: The name of the group.
         :param scope: The type of resource the group holds. Required when the group
-            has no parent.
-        :param parent: The group, project, or rack to nest the group under. The group
-            takes its scope from the parent.
+            has no parent, and for a group of channels, colors, or symbols directly
+            under a project.
+        :param parent: The group, project, or rack to nest the group under. A group
+            with no scope takes the scope of the parent.
         :param key: The key to give the group. The Core makes one when it is None.
         :returns: The created group.
         """
@@ -204,13 +196,35 @@ class Client:
         return sole("group", req, res.groups) if single else res.groups
 
     def rename(self, key: Key, name: str) -> Empty:
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        return self._client.send(
-            "/group/dispatch", _DispatchReq(key=key, actions=[action]), Empty
+        self.dispatch(
+            key, actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
         )
+        return Empty()
 
-    def delete(self, keys: list[Key]) -> Empty:
-        return self._client.send("/group/delete", _DeleteReq(keys=keys), Empty)
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a group, in order, in one transaction.
+
+        :param key: The key of the group.
+        :param actions: The actions to apply, such as ``group.set`` and
+            ``group.set_parent``.
+        :raises NotFoundError: If no group has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
+        self._client.send("/group/dispatch", req, Empty)
+
+    def delete(self, keys: Key | list[Key]) -> None:
+        """Deletes groups.
+
+        :param keys: The key of the group to delete, or a list of keys.
+        """
+        self._client.send(
+            "/group/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
 
     def set_parent(self, keys: list[Key], parent: CrudeID | None = None) -> Empty:
         """Moves groups under a parent, or to the top level when the parent is None.
@@ -226,6 +240,9 @@ class Client:
         send_batch(
             self._client,
             "/group/dispatch",
-            [_DispatchReq(key=k, actions=[action]) for k in keys],
+            [
+                DispatchRequest[Key, actions_gen.Action](key=k, actions=[action])
+                for k in keys
+            ],
         )
         return Empty()

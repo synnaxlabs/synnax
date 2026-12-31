@@ -11,27 +11,33 @@ import type { Channel } from "@/channel/client";
 import type { Key, Payload, RetrieveRequest, Where } from "@/channel/types.gen";
 import { InternalError } from "@/errors";
 import type { group } from "@/group";
+import type { project } from "@/project";
 import { query } from "@/query";
 
 /** Joins the names on a path. Matches the separator of the Core. */
 const SEPARATOR = ".";
 
-/** @returns whether the where, or a where inside it, filters by path. */
-const filtersPath = (where?: Where): boolean =>
+/**
+ * @returns whether the where, or a where inside it, filters by path or by the groups
+ * under a group, so a folder move can change what it matches.
+ */
+const filtersFolders = (where?: Where): boolean =>
   where != null &&
   (where.path != null ||
-    where.and?.some(filtersPath) === true ||
-    where.or?.some(filtersPath) === true ||
-    filtersPath(where.not));
+    where.within != null ||
+    where.and?.some(filtersFolders) === true ||
+    where.or?.some(filtersFolders) === true ||
+    filtersFolders(where.not));
 
 interface Folder {
   name: string;
+  /** The key of the group or the project that the folder sits in. */
   parent?: string;
 }
 
 const folderOf = ({ name, parent }: group.Group): Folder => ({
   name,
-  parent: parent?.type === "group" ? parent.key : undefined,
+  parent: parent?.key,
 });
 
 export interface PathsConfig {
@@ -50,7 +56,7 @@ export interface PathsConfig {
 export class Paths {
   /**
    * Composes again the members of an answer with paths when their paths change, and
-   * fetches again an answer that filters by path when a channel folder changes.
+   * fetches again an answer that filters by folders when a channel folder changes.
    */
   readonly triggers: Array<query.Trigger<RetrieveRequest, Key>>;
   private readonly cfg: PathsConfig;
@@ -206,7 +212,7 @@ export class Paths {
     };
     const filtered: query.Trigger<RetrieveRequest, Key> = {
       attach: (params, onEvent) => {
-        if (!filtersPath(params.where)) return () => {};
+        if (!filtersFolders(params.where)) return () => {};
         let seen = this.pathMatches;
         return groups.store.subscribe(() => {
           if (this.pathMatches === seen) return;
@@ -239,15 +245,18 @@ export class Paths {
   }
 
   /**
-   * @returns the one cached channel whose known path is the text in NFC, or undefined
-   * when no cached channel or more than one has that path, or when the path holds an
-   * edit that the Core has not applied.
+   * @returns the one cached channel whose known path is the text in NFC, from the top
+   * of the Global tier or of the given project. It returns undefined when no cached
+   * channel or more than one has that path, or when the path holds an edit that the
+   * Core has not applied. With no project, it also returns undefined for a path that
+   * starts in a project, since only the Core knows if another project holds it too.
    */
-  at(text: string): Channel | undefined {
+  at(text: string, unit?: project.Key): Channel | undefined {
     const path = text.normalize("NFC");
     let found: Channel | undefined;
     for (const ch of this.byName.get(path.slice(path.lastIndexOf(SEPARATOR) + 1))) {
       if (!this.known(ch) || this.get(ch) !== path) continue;
+      if (ch.project != null && ch.project !== unit) continue;
       if (found != null) return undefined;
       found = ch;
     }

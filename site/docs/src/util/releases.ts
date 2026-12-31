@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { breaker, TimeSpan } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 export type Product = "console" | "core" | "driver" | "desktop";
 const PRODUCTS: readonly Product[] = ["console", "core", "driver", "desktop"];
@@ -80,6 +80,7 @@ const releaseZ = z.object({
   prerelease: z.boolean(),
   /** An ISO 8601 time, or null on a draft. */
   published_at: z.string().nullable(),
+  assets: z.array(z.object({ name: z.string() })),
 });
 const listingZ = z.array(releaseZ);
 
@@ -141,8 +142,8 @@ export interface Options {
   /** The train the docs describe, such as `0.61`. `documented` keeps to it. */
   train?: string;
   /**
-   * Paces the retries of a page that fails with a 5xx status. Defaults to three
-   * retries over seven seconds.
+   * Paces the retries of a page that fails with a 5xx status. Defaults to three retries
+   * over seven seconds.
    */
   retry?: breaker.Config;
   fetch?: typeof fetch;
@@ -262,6 +263,20 @@ export class Releases {
       ({ tag_name, draft, prerelease }) => tag_name === name && !draft && !prerelease,
     );
     return release?.published_at == null ? null : new Date(release.published_at);
+  }
+
+  /**
+   * Checks if a release of a product has an asset, such as an installer that only later
+   * releases have.
+   * @param version - The version without the tag prefix, such as `0.59.0`.
+   * @throws {Error} if the API is unreachable.
+   */
+  async has(product: Product, version: string, asset: string): Promise<boolean> {
+    const name = tag(product, version);
+    return (await this.list()).some(
+      ({ tag_name, assets }) =>
+        tag_name === name && assets.some((file) => file.name === asset),
+    );
   }
 
   private list(): Promise<Release[]> {

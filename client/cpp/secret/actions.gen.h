@@ -48,7 +48,7 @@ struct ReplaceValuePayload {
 /// the Core in place of replace_value; clients never dispatch it.
 struct ValueChangedPayload {
     /// @brief updated is when the value changed.
-    ::x::telem::TimeStamp updated = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp updated = x::telem::Timestamp(0);
 
     static ValueChangedPayload parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -146,7 +146,7 @@ inline x::json::json ReplaceValuePayload::to_json() const {
 
 inline ValueChangedPayload ValueChangedPayload::parse(x::json::Parser parser) {
     return ValueChangedPayload{
-        .updated = parser.field<::x::telem::TimeStamp>("updated"),
+        .updated = parser.field<::x::telem::Timestamp>("updated"),
     };
 }
 

@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -25,6 +26,7 @@ import (
 	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -171,6 +173,40 @@ var _ = Describe("ResolveReadConfig", func() {
 		},
 	)
 
+	DescribeTable("Should bind no channel that the upgrade removed",
+		func(ctx SpecContext, index string, want ...channel.Key) {
+			found = map[channel.Key]icd.Channel{
+				6: {
+					Name:     "time",
+					DataType: telem.TimestampT,
+					Index:    true,
+					IndexKey: 6,
+					Removed:  true,
+				},
+				7: {Name: "level", DataType: telem.Float64T, IndexKey: 6},
+			}
+			stamp := storedField("time", telem.TimestampT)
+			stamp.Key, stamp.Channel = "t", 6
+			level := storedField("level", telem.Float64T)
+			level.Key, level.Channel = "f", 7
+			cfg := inlineConfig(v1.InlineRecord{
+				Key: "r1", Index: index, Fields: []v1.ReadField{stamp, level},
+			})
+			ic := resolve(ctx, &cfg)
+			read := cfg.Topics[0].Records[0].Messages[0]
+			Expect(lo.Map(read.Bindings, func(b icdv1.ReadBinding, _ int) channel.Key {
+				return b.Channel
+			})).To(Equal(want))
+			if index == "" {
+				Expect(read.Time).To(BeNil())
+				return
+			}
+			Expect(read.Time).To(HaveValue(Equal(fields(ic.Messages[0])[0].Base().Key)))
+		},
+		Entry("when it is the index of the record", "t", channel.Key(7)),
+		Entry("when the record has no index", "", channel.Key(0), channel.Key(7)),
+	)
+
 	It("Should bind the channel of a field and take the kind of the channel",
 		func(ctx SpecContext) {
 			found = map[channel.Key]icd.Channel{
@@ -229,7 +265,7 @@ var _ = Describe("ResolveReadConfig", func() {
 		},
 	)
 
-	It("Should lift the index field to a timestamp and point the index at it",
+	It("Should lift the index field to a timestamp and make it the time field",
 		func(ctx SpecContext) {
 			ts := storedField("ts", telem.TimestampT)
 			format := payload.TimeFormatUnixMs
@@ -245,7 +281,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			Expect(ok).To(BeTrue())
 			Expect(stamp.TimeFormat).To(Equal(payload.TimeFormatUnixMs))
 			Expect(
-				cfg.Topics[0].Records[0].Messages[0].Index,
+				cfg.Topics[0].Records[0].Messages[0].Time,
 			).To(Equal(new(f.Base().Key)))
 		},
 	)
@@ -257,7 +293,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			Fields: []v1.ReadField{storedField("level", telem.Float64T)},
 		})
 		resolve(ctx, &cfg)
-		Expect(cfg.Topics[0].Records[0].Messages[0].Index).To(BeNil())
+		Expect(cfg.Topics[0].Records[0].Messages[0].Time).To(BeNil())
 		Expect(
 			changes,
 		).To(Equal([]string{"index field gone does not exist and was dropped"}))
@@ -421,7 +457,7 @@ var _ = Describe("MigrateReadConfig", func() {
 			}
 			cfg := MustSucceed(v1.MigrateReadConfig(ctx, old))
 			Expect(cfg.Key).To(Equal(old.Key))
-			Expect(cfg.Device).To(Equal(old.Device))
+			Expect(cfg.Device).To(Equal(new(device.TypedKey(old.Device))))
 			Expect(cfg.Group).To(Equal("group"))
 			Expect(cfg.StartOffset).To(Equal(v1.StartOffsetEarliest))
 			Expect(cfg.Topics).To(HaveLen(1))
@@ -487,7 +523,11 @@ var _ = Describe("ReadMigration", func() {
 
 	migrate := func(ctx SpecContext, olds ...v0.ReadConfig) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[uuid.UUID, v0.ReadConfig](db).Set(ctx, olds...)).
+		Expect(
+			gorp.WrapWriter[uuid.UUID, *v0.ReadConfig](
+				db,
+			).Set(ctx, lo.ToSlicePtr(olds)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -498,9 +538,8 @@ var _ = Describe("ReadMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) v1.ReadConfig {
 		GinkgoHelper()
 		var cfg v1.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v1.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v1.ReadConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v1.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v1.ReadConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
@@ -542,5 +581,17 @@ var _ = Describe("ReadMigration", func() {
 		Expect(topics[0].Name).To(Equal("plant"))
 		Expect(db.Get(v1.StagedRecordsKVKey(old.Key))).Error().
 			To(MatchError(query.ErrNotFound))
+	})
+})
+
+var _ = Describe("Device keys", func() {
+	It("Should give a read config with no device no cluster", func(ctx SpecContext) {
+		cfg := MustSucceed(v1.MigrateReadConfig(ctx, v0.ReadConfig{Key: uuid.New()}))
+		Expect(cfg.Device).To(BeNil())
+	})
+
+	It("Should give a write config with no device no cluster", func(ctx SpecContext) {
+		cfg := MustSucceed(v1.MigrateWriteConfig(ctx, v0.WriteConfig{Key: uuid.New()}))
+		Expect(cfg.Device).To(BeNil())
 	})
 })

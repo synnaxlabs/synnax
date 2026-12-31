@@ -133,7 +133,6 @@ export const Item = <K extends record.Key, E extends Button.ElementType = "div">
         selected && CONTEXT_SELECTED,
         hovered && CSS.M("hovered"),
         rightAligned && CSS.M("right-aligned"),
-        draggingOver && CSS.M("dragging-over"),
         CSS.BE("list", "item"),
         CSS.M("reveals"),
         CSS.selected(selected),
@@ -142,6 +141,8 @@ export const Item = <K extends record.Key, E extends Button.ElementType = "div">
       square={false}
       role={role}
       aria-selected={role != null && SELECTABLE_ROLES.has(role) ? selected : undefined}
+      data-droppable={draggingOver || undefined}
+      data-drag-over={draggingOver || undefined}
       {...rest}
     />
   );

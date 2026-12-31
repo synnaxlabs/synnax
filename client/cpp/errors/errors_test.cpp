@@ -117,13 +117,17 @@ TEST(ErrorsTest, ClassifyTable) {
         {freighter::ERR_EOF, Kind::TRANSIENT},
         {LICENSE_MISSING, Kind::TRANSIENT},
         {LICENSE_EXPIRED, Kind::TRANSIENT},
+        {DISK_FULL, Kind::TRANSIENT},
+        {IN_PROGRESS, Kind::TRANSIENT},
         {auth::ERR_INVALID_TOKEN, Kind::TRANSIENT},
         {auth::ERR_EXPIRED_TOKEN, Kind::TRANSIENT},
         {auth::ERR_SESSION_ENDED, Kind::TRANSIENT},
+        {auth::ERR_BUSY, Kind::TRANSIENT},
         {LICENSE.sub("invalid"), Kind::REJECTED},
         {auth::ERR_INVALID_CREDENTIALS, Kind::REJECTED},
         {auth::ERR_ACCESS_DENIED, Kind::REJECTED},
         {x::errors::VALIDATION, Kind::REJECTED},
+        {x::errors::DECODE, Kind::REJECTED},
         {x::errors::NOT_FOUND, Kind::REJECTED},
         {x::errors::UNAUTHORIZED, Kind::REJECTED},
         {x::errors::NOT_SUPPORTED, Kind::REJECTED},
@@ -141,6 +145,10 @@ TEST(ErrorsTest, ClassifyTable) {
 TEST(ErrorsTest, ClassifyPayload) {
     EXPECT_EQ(
         classify(x::errors::Error("sy.license.missing---no license")),
+        Kind::TRANSIENT
+    );
+    EXPECT_EQ(
+        classify(x::errors::Error("sy.storage.full---the disk is full")),
         Kind::TRANSIENT
     );
     EXPECT_EQ(classify(x::errors::Error("sy.validation---bad key")), Kind::REJECTED);

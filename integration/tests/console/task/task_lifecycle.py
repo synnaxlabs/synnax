@@ -53,20 +53,17 @@ TASKS = [
 
 READ_TASKS = [t for t in TASKS if "read" in t.type]
 TASK_NAMES = [t.name for t in TASKS]
-# Channels the example scripts create: data channels, then their indexes.
+# Channels the example scripts create.
 EXAMPLE_CHANNELS = [
-    [
-        "my_float_0",
-        "my_float_1",
-        "my_array_0",
-        "my_array_1",
-        "my_bool_0",
-        "my_bool_1",
-        "opcua_cmd_0",
-        "opcua_cmd_1",
-        "opcua_cmd_2",
-    ],
-    ["opcua_time", "opcua_array_time", "opcua_bool_time", "opcua_cmd_time"],
+    "my_float_0",
+    "my_float_1",
+    "my_array_0",
+    "my_array_1",
+    "my_bool_0",
+    "my_bool_1",
+    "opcua_cmd_0",
+    "opcua_cmd_1",
+    "opcua_cmd_2",
 ]
 
 
@@ -103,11 +100,10 @@ class TaskLifecycle(SimulatorCase, ConsoleCase):
         with self._try_to("delete test OPC UA servers"):
             self.delete_test_servers()
         with self._try_to("delete example channels"):
-            for names in EXAMPLE_CHANNELS:
-                try:
-                    self.client.channels.delete(names)
-                except sy.NotFoundError:
-                    pass
+            try:
+                self.client.channels.delete(EXAMPLE_CHANNELS)
+            except sy.NotFoundError:
+                pass
         super().teardown()
 
     def run(self) -> None:
@@ -194,8 +190,14 @@ class TaskLifecycle(SimulatorCase, ConsoleCase):
         self.log(f"Testing: Export task '{t.name}'")
         exported = self.console.tasks.export(t.name)
         assert_envelope(exported, envelope_type=t.type, min_version=1, name=t.name)
-        config = sy.opcua.ReadConfig.model_validate(exported)
-        assert len(config.channels) > 0, "Exported channels should not be empty"
+        channels = exported.get("channels")
+        assert isinstance(channels, list) and len(channels) > 0, (
+            "Exported channels should not be empty"
+        )
+        paths = {c.get("channel") for c in channels if isinstance(c, dict)}
+        assert paths <= set(EXAMPLE_CHANNELS), (
+            f"Exported channels should name paths, got {paths}"
+        )
 
     def test_open_task_config(self) -> None:
         """Open each task config via context menu and verify contents."""
@@ -254,6 +256,7 @@ class TaskLifecycle(SimulatorCase, ConsoleCase):
 
         self.log("Testing: Rename channels back from task config form")
         for old_name, new_name in zip(renamed_names, original_names, strict=True):
+            key = self.client.channels.retrieve(old_name).key
             channel_text = pane.get_by_text(old_name).first
             channel_text.wait_for(state="visible", timeout=5000)
             self.console.layout.ctx_menu.action(channel_text, "Rename")
@@ -261,6 +264,7 @@ class TaskLifecycle(SimulatorCase, ConsoleCase):
             editable.wait_for(state="visible", timeout=3000)
             self.console.layout.select_all_and_type(new_name)
             self.console.layout.press_enter()
+            self.console.channels.confirm_rename(key, new_name)
 
         self.log("Testing: Verify original channel names in channels toolbar")
         assert self.console.channels.wait_for_channels(original_names), (

@@ -12,6 +12,7 @@ import "@/feature/version/Guard.css";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Logo } from "@synnaxlabs/lyra/logo";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
@@ -23,9 +24,9 @@ import {
 } from "react";
 
 import { Shell } from "@/feature/shell";
+import { Address } from "@/platform/address";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
-import { Shell as PlatformShell } from "@/platform/shell";
 import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
@@ -47,10 +48,7 @@ const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement =
     check.available != null &&
     check.available.variant !== "breaking";
   const openInfo = Version.useInfoModal();
-  const url =
-    target == null
-      ? undefined
-      : `${target.secure ? "https" : "http"}://${target.host}:${target.port}`;
+  const href = target == null ? undefined : Address.toURL(target);
   return (
     <Shell.Frame className={CSS.B("version-mismatch")} connection={target}>
       <Flex.Box
@@ -60,7 +58,7 @@ const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement =
         gap="huge"
         className={CSS.BE("version-mismatch", "body")}
       >
-        <PlatformShell.Mark />
+        <Logo.Mark />
         <Flex.Box y align="center" gap="small" full="x">
           <Text.Text
             level="h4"
@@ -106,7 +104,7 @@ const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement =
             size="large"
             full="x"
             justify="center"
-            href={url}
+            href={href}
             target="_blank"
           >
             Open in browser

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, test } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { binary } from "@/binary";
 import { color } from "@/color";
@@ -664,6 +664,19 @@ describe("color.Color", () => {
     });
     test("should return the background at opacity 0", () => {
       expect(color.over("#ff0000", "#00ff0080", 0)).toEqual([0, 255, 0, 255]);
+    });
+  });
+
+  describe("saturate", () => {
+    test("should pull a color toward its own gray", () => {
+      expect(color.saturate("#ff0000", 0.45)).toEqual([145, 30, 30, 255]);
+    });
+    test("should return a gray at 0 and the same color at 1", () => {
+      expect(color.saturate("#ff0000", 0)).toEqual([54, 54, 54, 255]);
+      expect(color.saturate("#20a4f3", 1)).toEqual([32, 164, 243, 255]);
+    });
+    test("should keep a gray and the opacity", () => {
+      expect(color.saturate([90, 90, 90, 128], 0.45)).toEqual([90, 90, 90, 128]);
     });
   });
 

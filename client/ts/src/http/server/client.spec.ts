@@ -7,14 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { http } from "@/http";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  describeNameOrder,
+  expectClientCertificateSet,
+  expectGroupMove,
+  expectLive,
+  expectProjectMove,
+  expectSearchRename,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -25,7 +34,9 @@ describe("HTTP server", async () => {
   await client.connect();
   await other.connect();
   const rack = await client.racks.create({ name: "http-server-test" });
-  const create = async (name = "Weather API"): Promise<http.server.Server> =>
+  const create = async (
+    name = uniqueName("Weather API"),
+  ): Promise<http.server.Server> =>
     await client.http.servers.create({
       rack: rack.key,
       name,
@@ -46,11 +57,12 @@ describe("HTTP server", async () => {
     });
 
     it("should create several servers", async () => {
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
       const servers = await client.http.servers.create([
-        { rack: rack.key, name: "A", address: { host: "a.example.com" } },
-        { rack: rack.key, name: "B", address: { host: "b.example.com" } },
+        { rack: rack.key, name: a, address: { host: "a.example.com" } },
+        { rack: rack.key, name: b, address: { host: "b.example.com" } },
       ]);
-      expect(servers.map(({ name }) => name)).toEqual(["A", "B"]);
+      expect(servers.map(({ name }) => name)).toEqual([a, b]);
     });
 
     it("should throw a ValidationError for a key that another server holds", async () => {
@@ -151,113 +163,85 @@ describe("HTTP server", async () => {
     });
   });
 
-  describe("order", () => {
-    const createNamed = async (
-      r: number,
-      names: string[],
-    ): Promise<http.server.Server[]> =>
-      await client.http.servers.create(
-        names.map((name) => ({
-          rack: r,
-          name,
-          address: { host: "order.example.com" },
-        })),
-      );
-
-    it("should retrieve servers by name, ignoring case", async () => {
-      const r = await client.racks.create({ name: "http-order" });
-      await createNamed(r.key, ["beta", "Alpha", "gamma"]);
-      const servers = await client.http.servers.retrieve({
-        rack: r.key,
-        order: { field: "name" },
-      });
-      expect(servers.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
-    });
-
-    it("should place a created server in a watched list by name", async () => {
-      const r = await client.racks.create({ name: "http-order-watch" });
-      await createNamed(r.key, ["alpha", "Gamma"]);
-      const list = client.http.servers.watch({
-        rack: r.key,
-        order: { field: "name", descending: true },
-      });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await createNamed(r.key, ["Beta"]);
-      await expect
-        .poll(() => list.getCached()?.records.map(({ name }) => name))
-        .toEqual(["Gamma", "Beta", "alpha"]);
-    });
+  describeNameOrder(client, client.http.servers, {
+    prefix: "http",
+    createNew: (rack, name): http.server.New => ({
+      rack,
+      name,
+      address: { host: "order.example.com" },
+    }),
   });
 
   describe("dispatch", () => {
+    it("should set and clear the port of the address in both sessions", async () => {
+      const s = await create();
+      await other.http.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const local = client.http.servers.watch(s.key);
+      const remote = other.http.servers.watch(s.key);
+      const setPort = async (port: number | null | undefined): Promise<void> => {
+        await client.http.servers.dispatch(
+          s.key,
+          http.server.set({ path: ["address", "port"], value: port }),
+        );
+        const expected = { host: s.address.host, port: port ?? undefined };
+        expect(expectLive(local.getCached()).address).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).address)
+          .toEqual(expected);
+      };
+      await setPort(8443);
+      await setPort(undefined);
+      await setPort(9443);
+      await setPort(null);
+    });
+
+    it.each([0, 65536])(
+      "should refuse a port of %d and keep the cached address",
+      async (port) => {
+        const s = await create();
+        const live = client.http.servers.watch(s.key);
+        const sent = client.http.servers.dispatch(
+          s.key,
+          http.server.set({ path: ["address", "port"], value: port }),
+        );
+        expect(expectLive(live.getCached()).address).toEqual(s.address);
+        await expect(sent).rejects.toThrow("Failed to parse address");
+        expect(expectLive(live.getCached()).address).toEqual(s.address);
+      },
+    );
+
+    it("should set and clear the client certificate in both sessions", async () => {
+      const s = await create();
+      await other.http.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.http.servers.dispatch(
+            s.key,
+            http.server.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.http.servers.watch(s.key),
+        remote: other.http.servers.watch(s.key),
+      });
+    });
+
     it("should keep edits to different fields from separate dispatches", async () => {
+      const name = uniqueName("Renamed");
       const s = await create();
       await client.http.servers.dispatch(
         s.key,
-        http.server.set({ path: ["name"], value: "Renamed" }),
+        http.server.set({ path: ["name"], value: name }),
       );
       await client.http.servers.dispatch(
         s.key,
         http.server.set({ path: ["base_path"], value: "/v2" }),
       );
       const retrieved = await client.http.servers.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.basePath).toBe("/v2");
       expect(retrieved.address).toEqual(s.address);
-    });
-
-    it("should insert a write into the server by its key", async () => {
-      const s = await create();
-      const index = await client.channels.create({
-        name: `http_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const cmd = await client.channels.create({
-        name: `http_valve_${id.create()}`,
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
-      const write = {
-        key: "valve",
-        request: { method: "POST", path: "/valve", query: [] },
-        channel: cmd.key,
-      };
-      await client.http.servers.dispatch(
-        s.key,
-        http.server.insert({ path: ["writes"], value: write }),
-      );
-      expect((await client.http.servers.retrieve({ key: s.key })).writes).toEqual([
-        write,
-      ]);
-    });
-
-    it("should cache the request path that the Core normalizes", async () => {
-      const s = await create();
-      const index = await client.channels.create({
-        name: `http_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const cmd = await client.channels.create({
-        name: `http_pump_${id.create()}`,
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
-      await client.http.servers.dispatch(
-        s.key,
-        http.server.insert({
-          path: ["writes"],
-          value: {
-            key: "pump",
-            request: { method: "POST", path: "pump", query: [] },
-            channel: cmd.key,
-          },
-        }),
-      );
-      const cached = expectLive(client.http.servers.watch(s.key).getCached());
-      expect(cached.writes[0].request.path).toBe("/pump");
     });
 
     it("should set a timeout in the string form that the Core stores", async () => {
@@ -271,16 +255,17 @@ describe("HTTP server", async () => {
     });
 
     it("should deliver a dispatch to another client's cache", async () => {
+      const name = uniqueName("Remote");
       const s = await create();
       await other.http.servers.retrieve({ key: s.key });
       await waitForStreamLive(other.connection);
       await client.http.servers.dispatch(
         s.key,
-        http.server.set({ path: ["name"], value: "Remote" }),
+        http.server.set({ path: ["name"], value: name }),
       );
       await expect
         .poll(async () => (await other.http.servers.retrieve({ key: s.key })).name)
-        .toBe("Remote");
+        .toBe(name);
     });
 
     it("should throw a ValidationError for an invalid result", async () => {
@@ -339,18 +324,36 @@ describe("HTTP server", async () => {
     it("should rename a server in a subscribed search", async () => {
       const name = token();
       const s = await create(name);
-      const types: resource.Type[] = ["http_server"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await client.http.servers.dispatch(
-        s.key,
-        http.server.set({ path: ["name"], value: `${name} renamed` }),
+      await expectSearchRename(
+        client,
+        http.server.resourceID(s.key),
+        name,
+        async (to) =>
+          await client.http.servers.dispatch(
+            s.key,
+            http.server.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(http.server.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${name} renamed`);
+    });
+  });
+
+  describe("group", () => {
+    it("should move a server into a group of its rack and back out", async () => {
+      const { key } = await create();
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.http.servers,
+        key,
+        id: http.server.resourceID(key),
+      });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a server into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.http.servers, key });
     });
   });
 });

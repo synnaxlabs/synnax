@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"uuid"
 
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	net "github.com/synnaxlabs/x/net/versions/v0"
@@ -53,12 +55,16 @@ type Socket struct {
 	Remote *net.Endpoint `json:"remote,omitzero" msgpack:"remote,omitempty"`
 	// Status is the current status of the socket.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the socket sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the socket. Absent when the socket is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Socket) Validate() error {
-	v := validate.New("Socket")
+	v := validate.New()
 	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
 	if s.Name != "" {

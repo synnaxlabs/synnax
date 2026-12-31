@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax, task } from "@synnaxlabs/client";
+import type { channel, Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -23,22 +23,33 @@ import {
   createThermocoupleReadChannel,
 } from "@/feature/labjack/testutil";
 import {
+  awaitScaleOf,
+  clickNewScale,
+  createScale,
+  expectRawChannel,
+  saveRawReading,
+} from "@/platform/scale/testutil";
+import {
   awaitEditableForm,
   awaitTare,
   clickDeploy,
+  clickFailedDeploy,
   createWithHook,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findChannelListItem,
+  findDetailsPane,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
   reportTaskRunning,
+  selectFromDropdown,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText, findIconButton } from "@/testutil";
+import { expectFieldStatus, findDialogTriggerByText, findIconButton } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(LabJack.Task.FORMS);
+await preloadForms(LabJack.Task.FORMS);
 
 // The form renders read-only until the update grant lands, and a preview field renders
 // no input, so wait for it to become editable before querying fields.
@@ -52,7 +63,7 @@ const renderRead = async (options: RenderTaskFormTabOptions = {}) => {
 };
 
 const createConfig = (
-  device: string,
+  device: string | undefined,
   channels: LabJack.Task.ReadChannel[],
 ): z.infer<LabJack.Task.ReadSchemas["config"]> => ({
   ...LabJack.Task.READ_SCHEMAS.config.parse({}),
@@ -70,7 +81,10 @@ const ZERO_DRAFT: task.New<LabJack.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<LabJack.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, LabJack.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, LabJack.Task.READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 describe("Read", () => {
   it("should tare a float channel from its button while the task runs", async () => {
@@ -94,7 +108,7 @@ describe("Read", () => {
 
   it("should prompt for a selection when the form carries no device", async () => {
     await createLabJackDevice(client);
-    const draft = await createDraft(client, createConfig("", []));
+    const draft = await createDraft(client, createConfig(undefined, []));
     await renderRead({ client, taskKey: draft.key });
     await screen.findByText("No device selected");
   });
@@ -147,7 +161,7 @@ describe("Read", () => {
     await findChannelListItem("AIN999");
   });
 
-  it("should show the AI detail form with its scale editor", async () => {
+  it("should show the AI detail form with its scale picker", async () => {
     const dev = await createLabJackDevice(client, { model: LabJack.Device.T7_MODEL });
     const draft = await createDraft(
       client,
@@ -156,24 +170,64 @@ describe("Read", () => {
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await findChannelListItem("AIN0"));
     await waitFor(() => expect(screen.getByText("Max voltage")).toBeTruthy());
-    expect(screen.getByText("Scale", { selector: "label" })).toBeTruthy();
-    expect(screen.queryByText("Slope")).toBeNull();
+    expect(screen.getByRole("button", { name: "Library scale" })).toBeTruthy();
+    expect(screen.queryByText("Scale by")).toBeNull();
   });
 
-  it("should show slope and offset for a linear-scaled AI channel", async () => {
+  it("should name only the scale in the redeploy tooltip", async () => {
+    const s = await createScale(client);
     const dev = await createLabJackDevice(client);
     const draft = await createDraft(
       client,
+      createConfig(dev.key, [createAnalogReadChannel("AIN0", { scale: s.key })]),
+    );
+    await renderRead({ client, taskKey: draft.key });
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      `This task or the scale ${s.name} changed since deploy. Redeploy to apply.`,
+    );
+  });
+
+  it("should start a new scale of an AI channel at the voltage range", async () => {
+    const dev = await createLabJackDevice(client, { model: LabJack.Device.T7_MODEL });
+    const draft = await createDraft(
+      client,
+      createConfig(dev.key, [createAnalogReadChannel("AIN0", { range: 1 })]),
+    );
+    await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await findChannelListItem("AIN0"));
+    await clickNewScale();
+    const s = await awaitScaleOf(client, draft.key);
+    expect(s.rawUnit).toBe("V");
+    expect(s.curve).toMatchObject({ type: "map", raw: { lower: -1, upper: 1 } });
+  });
+
+  it("should warn when a TC channel picks a scale that takes volts", async () => {
+    const dev = await createLabJackDevice(client, { model: LabJack.Device.T7_MODEL });
+    const volts = await createScale(client);
+    const draft = await createDraft(
+      client,
       createConfig(dev.key, [
-        createAnalogReadChannel("AIN0", {
-          scale: { type: "linear", slope: 2, offset: 1 },
-        }),
+        createThermocoupleReadChannel("AIN0", { units: "C", scale: volts.key }),
       ]),
     );
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await findChannelListItem("AIN0"));
-    await waitFor(() => expect(screen.getByText("Slope")).toBeTruthy());
-    expect(screen.getByText("Offset")).toBeTruthy();
+    expect(
+      await screen.findByText(`${volts.name} takes V, but this signal is in °C`),
+    ).toBeTruthy();
+  });
+
+  it("should offer no scale for a digital channel", async () => {
+    const dev = await createLabJackDevice(client);
+    const draft = await createDraft(
+      client,
+      createConfig(dev.key, [createDigitalReadChannel("DIO4")]),
+    );
+    await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await findChannelListItem("FIO4"));
+    expect(await screen.findByText("Channel type")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Library scale" })).toBeNull();
   });
 
   it("should show the thermocouple detail form for a TC channel", async () => {
@@ -246,9 +300,11 @@ describe("Read", () => {
     });
     const { container } = await renderRead({ client, taskKey: draft.key });
     await clickDeploy(container);
-    expect(
-      await screen.findByText("A T8 task with thermocouples samples at 250 Hz or less"),
-    ).toBeTruthy();
+    await expectFieldStatus(
+      "Sample rate",
+      "error",
+      "A T8 task with thermocouples samples at 250 Hz or less",
+    );
   });
 
   it("should allow a T7 task with thermocouples above 250 Hz", async () => {
@@ -320,21 +376,21 @@ describe("Read", () => {
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await findChannelListItem("AIN0"));
     await waitFor(() =>
-      expect(screen.getByText("Scale", { selector: "label" })).toBeTruthy(),
+      expect(screen.getByText("Library scale", { selector: "label" })).toBeTruthy(),
     );
     fireEvent.click(await findDialogTriggerByText("Analog input"));
     fireEvent.click(await screen.findByText("Digital input"));
     await waitFor(() =>
-      expect(screen.queryByText("Scale", { selector: "label" })).toBeNull(),
+      expect(screen.queryByText("Library scale", { selector: "label" })).toBeNull(),
     );
     fireEvent.click(await findDialogTriggerByText("Digital input"));
     fireEvent.click(await screen.findByText("Thermocouple"));
     await waitFor(() =>
-      expect(screen.getByText("Scale", { selector: "label" })).toBeTruthy(),
+      expect(screen.getByText("Library scale", { selector: "label" })).toBeTruthy(),
     );
   });
 
-  it("should create the index and data channels, update the device, and save the task", async () => {
+  it("should create data channels and save the task", async () => {
     const dev = await createLabJackDevice(client);
     const namedChannel = uniqueName("lj_named");
     const draft = await createDraft(
@@ -357,122 +413,33 @@ describe("Read", () => {
     expect(ai.channel).not.toBe(0);
     expect(di.channel).not.toBe(0);
 
-    const identifier = dev.properties.identifier;
+    const { identifier } = dev;
     const aiChannel = await client.channels.retrieve(ai.channel);
     expect(aiChannel.name).toBe(`${identifier}_AIN0`);
     expect(aiChannel.dataType.toString()).toBe("float32");
     const diChannel = await client.channels.retrieve(di.channel);
     expect(diChannel.name).toBe(namedChannel);
     expect(diChannel.dataType.toString()).toBe("uint8");
-
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
-    expect(updated.properties.readIndex).not.toBe(0);
-    expect(updated.properties.AI.channels.AIN0).toBe(ai.channel);
-    expect(updated.properties.DI.channels.DIO8).toBe(di.channel);
-    const index = await client.channels.retrieve(updated.properties.readIndex);
-    expect(index.name).toBe(`${identifier}_time`);
-    expect(index.isIndex).toBe(true);
   });
 
-  it("should bind a new entry to the channel the device already maps", async () => {
+  it.each([
+    ["an analog", createAnalogReadChannel("AIN0")],
+    ["a thermocouple", createThermocoupleReadChannel("AIN0")],
+  ])("should save the raw readings of %s input beside its values", async (_, ch) => {
     const dev = await createLabJackDevice(client);
-    const config = createConfig(dev.key, [createAnalogReadChannel("AIN0")]);
-    const firstDraft = await createDraft(client, config);
-    const first = await renderRead({ client, taskKey: firstDraft.key });
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      firstDraft.key,
-      LabJack.Task.READ_SCHEMAS,
-    );
-    first.unmount();
-    const existing = await client.channels.retrieve(
-      firstTask.config.channels[0].channel,
-    );
-    const secondDraft = await createDraft(client, config);
-    await renderRead({ client, taskKey: secondDraft.key });
-    await screen.findByText(existing.name);
-    await waitFor(async () => {
-      const saved = await client.tasks.retrieve({
-        key: secondDraft.key,
-        schemas: LabJack.Task.READ_SCHEMAS,
-      });
-      expect(saved.config.channels[0].channel).toBe(existing.key);
-    });
-  });
-
-  it("should reuse existing channels when redeployed", async () => {
-    const dev = await createLabJackDevice(client);
-    const config = createConfig(dev.key, [createAnalogReadChannel("AIN0")]);
-    const firstDraft = await createDraft(client, config);
-    const first = await renderRead({ client, taskKey: firstDraft.key });
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      firstDraft.key,
-      LabJack.Task.READ_SCHEMAS,
-    );
-    first.unmount();
-
-    const secondDraft = await createDraft(client, config);
-    const second = await renderRead({ client, taskKey: secondDraft.key });
-    const secondTask = await deployAndAwaitTask(
-      client,
-      second.container,
-      secondDraft.key,
-      LabJack.Task.READ_SCHEMAS,
-    );
-    expect(secondTask.config.channels[0].channel).toBe(
-      firstTask.config.channels[0].channel,
-    );
-  });
-
-  it("should recreate a channel when the stored one no longer exists", async () => {
-    const dev = await createLabJackDevice(client, {
-      properties: { AI: { channels: { AIN0: 999999999 } } },
-    });
-    const draft = await createDraft(
-      client,
-      createConfig(dev.key, [createAnalogReadChannel("AIN0")]),
-    );
+    const draft = await createDraft(client, createConfig(dev.key, [ch]));
     const { container } = await renderRead({ client, taskKey: draft.key });
-    const task = await deployAndAwaitTask(
+    fireEvent.click(await findChannelListItem("AIN0"));
+    await saveRawReading();
+    const { config } = await deployAndAwaitTask(
       client,
       container,
       draft.key,
       LabJack.Task.READ_SCHEMAS,
     );
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
-    const key = updated.properties.AI.channels.AIN0;
-    expect(key).not.toBe(999999999);
-    expect(task.config.channels[0].channel).toBe(key);
-    expect((await client.channels.retrieve(key)).key).toBe(key);
-  });
-
-  it("should recreate the index when the stored one no longer exists", async () => {
-    const dev = await createLabJackDevice(client, {
-      properties: { readIndex: 999999999 },
-    });
-    const draft = await createDraft(
-      client,
-      createConfig(dev.key, [createAnalogReadChannel("AIN0")]),
-    );
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await deployAndAwaitTask(client, container, draft.key, LabJack.Task.READ_SCHEMAS);
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
-    expect(updated.properties.readIndex).not.toBe(0);
-    expect(updated.properties.readIndex).not.toBe(999999999);
-    const index = await client.channels.retrieve(updated.properties.readIndex);
-    expect(index.isIndex).toBe(true);
+    const [input] = config.channels;
+    if (input.type === "digital") throw new Error("expected an input with a scale");
+    await expectRawChannel(client, input);
   });
 
   it("should create the task with one channel", async () => {
@@ -525,6 +492,26 @@ describe("Read ports", () => {
     );
   });
 
+  it("should keep the channel when its port changes", async () => {
+    const { key } = await client.channels.create({
+      name: uniqueName("lj_kept"),
+      dataType: "float32",
+    });
+    const { draft } = await renderWith([
+      createAnalogReadChannel("AIN0", { channel: key }),
+    ]);
+    fireEvent.click(await findChannelListItem("AIN0"));
+    await screen.findByRole("group", { name: "AIN0 to AIN3" });
+    fireEvent.click(cell("AIN2", "AIN0 to AIN3"));
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: LabJack.Task.READ_SCHEMAS,
+      });
+      expect(config.channels).toMatchObject([{ port: "AIN2", channel: key }]);
+    });
+  });
+
   it("should add a channel on the lowest free port", async () => {
     const { draft } = await renderWith([
       createAnalogReadChannel("AIN0"),
@@ -538,6 +525,34 @@ describe("Read ports", () => {
         ["analog", "AIN2"],
       ]),
     );
+  });
+
+  it("should save the raw readings of a copy to a channel of its own", async () => {
+    const name = uniqueName("tank");
+    const [ch, raw] = await client.channels.create(
+      [name, `${name}_raw`].map((n) => ({
+        name: n,
+        dataType: "float32",
+        virtual: true,
+      })),
+    );
+    const source = {
+      ...createAnalogReadChannel("AIN0"),
+      channel: ch.key,
+      raw: { channel: raw.key },
+    };
+    const { draft } = await renderWith([source]);
+    fireEvent.click(await screen.findByText("Add channel"));
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: LabJack.Task.READ_SCHEMAS,
+      });
+      expect(config.channels).toMatchObject([
+        { channel: ch.key, raw: { channel: raw.key } },
+        { port: "AIN1", channel: 0, raw: { channel: 0 } },
+      ]);
+    });
   });
 
   it("should move a channel to the lowest free port of its new type", async () => {
@@ -934,13 +949,16 @@ describe("Read ports", () => {
       await deployAndAwaitTask(client, container, draft.key);
     });
 
-    it("should deploy and redeploy a disabled channel on a port another channel uses", async () => {
+    it("should redeploy a named disabled channel on a terminal an enabled channel uses", async () => {
       const dev = await createLabJackDevice(client);
       const firstDraft = await createDraft(
         client,
         createConfig(dev.key, [
-          createAnalogReadChannel("AIN0", { disabled: true }),
-          createAnalogReadChannel("AIN0"),
+          createAnalogReadChannel("AIN4"),
+          createDigitalReadChannel("DIO4", {
+            disabled: true,
+            name: uniqueName("chan_off"),
+          }),
         ]),
       );
       const first = await renderRead({ client, taskKey: firstDraft.key });
@@ -950,30 +968,10 @@ describe("Read ports", () => {
         firstDraft.key,
         LabJack.Task.READ_SCHEMAS,
       );
-      expect(config.channels[1].channel).toBe(config.channels[0].channel);
       first.unmount();
       const secondDraft = await createDraft(client, config);
       const second = await renderRead({ client, taskKey: secondDraft.key });
       await deployAndAwaitTask(client, second.container, secondDraft.key);
-    });
-
-    it("should name a new shared data channel after its enabled channel", async () => {
-      const enabled = uniqueName("chan_on");
-      const { container, draft } = await renderWith([
-        createAnalogReadChannel("AIN0", {
-          disabled: true,
-          name: uniqueName("chan_off"),
-        }),
-        createAnalogReadChannel("AIN0", { name: enabled }),
-      ]);
-      const { config } = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        LabJack.Task.READ_SCHEMAS,
-      );
-      const created = await client.channels.retrieve(config.channels[0].channel);
-      expect(created.name).toBe(enabled);
     });
 
     it("should add a channel on the next port past one a disabled channel holds", async () => {
@@ -999,7 +997,7 @@ describe("Read channel names", () => {
       createConfig(dev.key, [createAnalogReadChannel("AIN0")]),
     );
     await renderRead({ client, taskKey: draft.key });
-    const item = await findChannelListItem(`${dev.properties.identifier}_AIN0`);
+    const item = await findChannelListItem(`${dev.identifier}_AIN0`);
     expect(within(item).queryByText("No channel")).toBeNull();
   });
 
@@ -1017,5 +1015,229 @@ describe("Read channel names", () => {
     expect(within(main).getByRole("img", { name: "New channel" })).toBeTruthy();
     const spare = await findChannelListItem("spare");
     expect(within(spare).queryByRole("img", { name: "New channel" })).toBeNull();
+  });
+});
+
+describe("Read channel field", () => {
+  const nameOf = async (key: channel.Key): Promise<string> =>
+    (await client.channels.retrieve(key)).name;
+
+  const readConfig = async (key: task.Key) =>
+    (await client.tasks.retrieve({ key, schemas: LabJack.Task.READ_SCHEMAS })).config;
+
+  const createFloat = async (): Promise<channel.Channel> =>
+    await client.channels.create({ name: uniqueName("lj_pick"), dataType: "float32" });
+
+  const openField = async (channels: LabJack.Task.ReadChannel[]) => {
+    const dev = await createLabJackDevice(client);
+    const draft = await createDraft(client, createConfig(dev.key, channels));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await findChannelListItem(channels[0].port));
+    // The field offers channels once the Core says which data types fit.
+    const [{ name, port }] = channels;
+    await screen.findByPlaceholderText(name || `${dev.identifier}_${port}`);
+    return { dev, draft, container };
+  };
+
+  const pick = async (from: string, to: string): Promise<void> =>
+    await selectFromDropdown(from, to, "Search channels...");
+
+  it("should read into the channel that the user picks", async () => {
+    const picked = await createFloat();
+    const { draft, container } = await openField([createAnalogReadChannel("AIN0")]);
+    await pick("New channel", picked.name);
+    expect(await findDialogTriggerByText(picked.name)).toBeTruthy();
+    expect(screen.queryByLabelText("Channel name")).toBeNull();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      LabJack.Task.READ_SCHEMAS,
+    );
+    expect(config.channels[0].channel).toBe(picked.key);
+  });
+
+  it("should offer no channel of another data type, task, or input", async () => {
+    // A search for the tag finds all four.
+    const tag = uniqueName("lj_offer");
+    const create = async (suffix: string, dataType = "float32") =>
+      await client.channels.create({ name: `${tag}_${suffix}`, dataType });
+    const fits = await create("fits");
+    await create("text", "string");
+    const held = await create("held");
+    const sibling = await create("sibling");
+    const other = await createLabJackDevice(client);
+    await createDraft(
+      client,
+      createConfig(other.key, [createAnalogReadChannel("AIN0", { channel: held.key })]),
+    );
+    await openField([
+      createAnalogReadChannel("AIN0"),
+      createAnalogReadChannel("AIN1", { channel: sibling.key }),
+    ]);
+    fireEvent.click(await findDialogTriggerByText("New channel"));
+    const search = await screen.findByPlaceholderText("Search channels...");
+    fireEvent.change(search, { target: { value: tag } });
+    const list = within(screen.getByRole("dialog"));
+    await waitFor(() =>
+      expect(list.getAllByRole("option").map((o) => o.textContent)).toEqual([
+        fits.name,
+        "Create channel",
+      ]),
+    );
+  });
+
+  it("should list the channels by name", async () => {
+    // The prefix keeps the three ahead of the channels of other specs.
+    const tag = `AA_${uniqueName("lj_order")}`;
+    for (const suffix of ["c", "a", "b"])
+      await client.channels.create({ name: `${tag}_${suffix}`, dataType: "float32" });
+    await openField([createAnalogReadChannel("AIN0")]);
+    fireEvent.click(await findDialogTriggerByText("New channel"));
+    await screen.findByPlaceholderText("Search channels...");
+    const list = within(screen.getByRole("dialog"));
+    await waitFor(() =>
+      expect(
+        list
+          .getAllByRole("option")
+          .map((o) => o.textContent)
+          .filter((name) => name?.startsWith(tag)),
+      ).toEqual([`${tag}_a`, `${tag}_b`, `${tag}_c`]),
+    );
+  });
+
+  it("should give the raw readings a new channel with another channel", async () => {
+    const [value, raw, picked] = [
+      await createFloat(),
+      await createFloat(),
+      await createFloat(),
+    ];
+    const { draft } = await openField([
+      createAnalogReadChannel("AIN0"),
+      createAnalogReadChannel("AIN1", {
+        channel: value.key,
+        raw: { channel: raw.key },
+      }),
+    ]);
+    fireEvent.click(await findChannelListItem("AIN1"));
+    await pick(value.name, picked.name);
+    await waitFor(async () => {
+      const [, input] = (await readConfig(draft.key)).channels;
+      expect(input).toMatchObject({ channel: picked.key, raw: { channel: 0 } });
+    });
+  });
+
+  it("should not turn raw readings on with another channel", async () => {
+    const picked = await createFloat();
+    const { draft } = await openField([createAnalogReadChannel("AIN0")]);
+    await pick("New channel", picked.name);
+    await waitFor(async () => {
+      const [input] = (await readConfig(draft.key)).channels;
+      expect(input.channel).toBe(picked.key);
+      expect(input).not.toHaveProperty("raw");
+    });
+  });
+
+  it("should say which name a new channel gets when its name is taken", async () => {
+    const { name: taken } = await createFloat();
+    const { draft, container } = await openField([createAnalogReadChannel("AIN0")]);
+    fireEvent.change(screen.getByLabelText("Channel name"), {
+      target: { value: taken },
+    });
+    expect(await screen.findByText(`Saves as ${taken}_2`)).toBeTruthy();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      LabJack.Task.READ_SCHEMAS,
+    );
+    expect(await nameOf(config.channels[0].channel)).toBe(`${taken}_2`);
+  });
+
+  it("should show a virtual channel that a script gave the task", async () => {
+    const { key, name } = await client.channels.create({
+      name: uniqueName("lj_virtual"),
+      dataType: "float32",
+      virtual: true,
+    });
+    const dev = await createLabJackDevice(client);
+    const channels = [{ ...createAnalogReadChannel("AIN0"), channel: key }];
+    const draft = await createDraft(client, createConfig(dev.key, channels));
+    await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await findChannelListItem("AIN0"));
+    const details = await findDetailsPane();
+    expect(await within(details).findByText(name)).toBeTruthy();
+    expect(screen.queryByLabelText("Channel name")).toBeNull();
+  });
+
+  it("should number the default name when another task has it", async () => {
+    const dev = await createLabJackDevice(client);
+    const config = createConfig(dev.key, [createAnalogReadChannel("AIN0")]);
+    const first = await createDraft(client, config);
+    await client.tasks.provision(first.key);
+    const second = await createDraft(client, config);
+    await renderRead({ client, taskKey: second.key });
+    expect(await findChannelListItem(`${dev.identifier}_AIN0_2`)).toBeTruthy();
+  });
+
+  it("should mark the input whose name the Core refuses, and make nothing", async () => {
+    const good = uniqueName("lj_good");
+    const { draft, container } = await openField([
+      createAnalogReadChannel("AIN0", { name: good }),
+      createAnalogReadChannel("AIN1", { name: "tank.pressure" }),
+    ]);
+    await clickFailedDeploy(container);
+    fireEvent.click(await findChannelListItem("AIN1"));
+    expect(
+      await within(await findDetailsPane()).findByText(/must hold a visible character/),
+    ).toBeTruthy();
+    expect((await readConfig(draft.key)).channels.map((c) => c.channel)).toEqual([
+      0, 0,
+    ]);
+    expect(await client.channels.retrieve({ where: { name: { eq: good } } })).toEqual(
+      [],
+    );
+  });
+
+  it("should keep the channels of a task that deploys again", async () => {
+    const { draft, container } = await openField([
+      createAnalogReadChannel("AIN0"),
+      createAnalogReadChannel("AIN0", { disabled: true }),
+    ]);
+    const first = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      LabJack.Task.READ_SCHEMAS,
+    );
+    expect(first.config.channels[0].channel).not.toBe(0);
+    expect(first.config.channels[1].channel).toBe(0);
+    const second = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      LabJack.Task.READ_SCHEMAS,
+    );
+    expect(second.config.channels.map((c) => c.channel)).toEqual(
+      first.config.channels.map((c) => c.channel),
+    );
+  });
+
+  it("should create new channels in the folder of the task", async () => {
+    const folder = await client.groups.create({
+      name: uniqueName("lj_folder"),
+      scope: "channel",
+    });
+    const { draft, container } = await openField([createAnalogReadChannel("AIN0")]);
+    await selectFromDropdown("No folder", folder.name, "Search folders...");
+    const { config, channelGroup } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      LabJack.Task.READ_SCHEMAS,
+    );
+    expect(channelGroup).toBe(folder.key);
+    const created = await client.channels.retrieve(config.channels[0].channel);
+    expect(created.group).toBe(folder.key);
   });
 });

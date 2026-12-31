@@ -34,19 +34,12 @@ const clerk = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@clerk/astro/client", () => {
-  const store = <T,>(value: () => T) => ({
-    subscribe: (listener: (value: T) => void) => {
-      listener(value());
-      return () => {};
-    },
-  });
-  return {
-    $isLoadedStore: store(() => clerk.loaded),
-    $clerkStore: store(() => clerk.value),
-    $userStore: store(() => null),
-  };
-});
+vi.mock("@clerk/astro/client", async () =>
+  (await import("@/ui/testutil")).createClerkStores(
+    () => clerk.loaded,
+    () => clerk.value,
+  ),
+);
 
 const INVITED = {
   invitation: { email: "ada@acme.co" },

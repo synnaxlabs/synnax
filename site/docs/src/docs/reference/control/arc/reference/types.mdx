@@ -1,11 +1,12 @@
 ---
 title: "Types"
 description:
-  "Look up the Arc types: numbers, bool, str, channels, series, casts, and units."
+  "Look up the Arc types: numbers, bool, str, channels, series, casts, units, and
+  structs."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Every value in Arc has a type that the compiler knows before the automation runs. Arc
@@ -118,14 +119,32 @@ the [execution model](/reference/control/arc/execution-model).
 To refer to a channel in a folder by its path, join the folder names and the channel
 name with dots, such as `stand.sensors.pt_01 -> stand.valve_cmd`. A path works in each
 place that a channel name works. A path that no channel has fails with `E4011`:
-`stand.pt_02 does not exist`.
+`channel stand.pt_02 does not exist`. An automation in a
+[project](/reference/channels#channels-in-a-project) finds the channels of that project
+and the global channels. A global automation finds only global channels.
 
 A dotted name that a call follows, such as `math.avg()`, is always a module member. A
 dotted name that is both a member of an imported module and the path of a channel, such
-as `math.inf`, fails with `E4010`. Import the module with `as`, or rename the channel.
-Each part of a path must be an
-[identifier](/reference/control/arc/reference/syntax#identifiers), so Arc cannot read a
-path through a folder whose name has a space or starts with a digit.
+as `math.inf`, fails with `E4010`. Import the module with `as`, or write the path of the
+channel in quotes.
+
+Put the whole path in single quotes when a part of it is not an
+[identifier](/reference/control/arc/reference/syntax#identifiers), such as a name with a
+space or a `-`, or a name that starts with a digit:
+
+```arc channels="stand_vlv_cmd"
+'Stand A.pt-01' > 500.0 -> stand_vlv_cmd
+```
+
+A path in quotes always names a channel, never a variable or a module member. It works
+in each place that a channel name works, with these escapes:
+
+| Escape | Character       |
+| ------ | --------------- |
+| `\'`   | Single quote    |
+| `\\`   | Backslash       |
+| `\n`   | New line        |
+| `\r`   | Carriage return |
 
 In a function body, write to a channel with `=`. A function can also take a channel as
 an input of type `chan T`:
@@ -179,8 +198,11 @@ func peak() f64 {
 }
 ```
 
-- An operation on two series needs series of the same length. Different lengths cause a
-  runtime error.
+- An operation on two series needs series of the same length. When literals set both
+  lengths, as in `[1, 2] + [1]`, different lengths fail to compile with error E2012.
+  Other different lengths cause a runtime error.
+- A `series str` has `+`, `==`, and `!=`, with a series or a `str` on either side:
+  `"PT-" + ["1", "2"]` gives `["PT-1", "PT-2"]`. Other operators fail.
 - An untyped `[]` takes its element type from its first typed write or use. `e[0] = n`
   with `n i32` gives `series i32`, and `e = [true]` or `not e` gives `series bool`.
   Number literals and arithmetic keep it numeric: `e += 1` then `e += 1.5` is valid. If
@@ -243,12 +265,12 @@ written to. With `x := 400.0`, `x > 300psi` compares `400.0` with `300.0`.
 
 `mhz` is megahertz. `KB` is 1,024 bytes, the same as `KiB`. Temperature is Kelvin only.
 
-| Operation              | Rule                                                   | Error                                                                                                            |
-| ---------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `+`, `-`, `%`, compare | Units must have the same dimension, or one has no unit | `incompatible dimensions: length^1 vs time^1`                                                                    |
-| `*`, `/`               | Always allowed                                         |                                                                                                                  |
-| `^`                    | A value with a unit needs a literal integer exponent   | `incompatible dimensions: power operation with dimensioned base requires a literal integer exponent: dimensions` |
-| `^`                    | The exponent has no unit                               | `incompatible dimensions: exponent in power operation must be dimensionless, got time^1: dimensions`             |
+| Operation              | Rule                                                                     | Error                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `+`, `-`, `%`, compare | Units must have the same dimension, or one has no unit                   | `incompatible dimensions: length^1 vs time^1`                                                   |
+| `+`, `-`, `%`, compare | Arc converts no unit to °C, °F, or a gauge or absolute pressure, or back | `incompatible units: °C vs K`                                                                   |
+| `*`, `/`               | Always allowed                                                           |                                                                                                 |
+| `^`                    | The exponent has no unit, and the result has none                        | `incompatible dimensions: exponent in power operation must be dimensionless, got s: dimensions` |
 
 Arc has no compound units such as `m/s`. A product or a quotient of two values with a
 unit is a number with no unit: `2s / 500ms` is `4`.
@@ -261,13 +283,13 @@ import time
 
 hold := 5s
 
-sequence vent {
+sequence vent() {
     1 -> vent_vlv_cmd
     time.wait(duration=hold)
     0 -> vent_vlv_cmd
 }
 
-start_cmd == 1 => vent
+start_cmd == 1 => vent()
 ```
 
 A value converts when it meets another unit of the same dimension. A calculation uses
@@ -284,6 +306,11 @@ the smaller unit. A variable, an input, and a function result use their own unit
 | `[1s, 500ms]`          | `[1000, 500]`, in `ms`                                                       |
 | `ys = xs`              | Error, `type mismatch: 'ys' is a series in ms and cannot take a series in s` |
 
+An integer wraps when the new unit takes it out of the range of its type. With
+`a i8 min := 3`, `s i8 s := a` gives `-76`, not `180`. Cast to a wider type, such as
+`s := i64 s(a)`. An operator on two units, such as `a > s`, uses the values before they
+wrap.
+
 A rate converts to a time span as its period, and an integer rounds. As an argument,
 only `period` of `time.interval` takes a rate. A time span does not convert to a rate.
 
@@ -292,3 +319,56 @@ only `period` of `time.interval` takes a rate. A time span does not convert to a
 | `d i64 ns := 10hz`    | `d` is `100000000` |
 | `d i64 ms := 60hz`    | `d` is `17`        |
 | `time.interval(10hz)` | Fires each 100 ms  |
+
+### Units of channels
+
+Arc uses the [unit of a channel](/reference/channels/reference). With `p_psi` in psi and
+`p_bar` in bar, `p_bar > 50psi` compares `p_bar` with 3.447 bar. A write converts to the
+unit of the channel. A write of a whole series does not convert yet, and does not
+compile when the units differ.
+
+| Code                                   | Result                                                  |
+| -------------------------------------- | ------------------------------------------------------- |
+| `p_psi -> p_bar`                       | Writes the pressure in bar                              |
+| `p_psi * 2 -> p_bar`                   | Writes twice the pressure in bar                        |
+| `p_psi -> temp_k`, a channel in K      | Error, `incompatible dimensions`                        |
+| `p_psi -> raw`, a channel with no unit | Writes the number of `p_psi` as it is                   |
+| `p_bar > 50`                           | Compares with 50 bar: a number takes the channel's unit |
+| `p_psi * 0.0689 -> p_bar`              | Converts twice, because the write already converts      |
+| `f(p_psi)` for `func f(v f64)`         | Error, `missing unit`: write `v f64 psi`                |
+
+An automation from before a channel got its first unit ignores that unit: its numbers
+mean what they meant before. The editor marks each number that the unit would change,
+such as `50psi is 3.44738 bar`. To use the units, start the automation and click
+**Redeploy**. A dialog lists what changes, and **Cancel** keeps the numbers. When the
+unit changes no number, the automation uses it on its own.
+
+An automation skips a sample that was recorded in a unit that does not convert to the
+unit of the channel, and shows a warning.
+
+<Divider.Divider x />
+
+## Structs
+
+A struct is a named group of channels and values. Use one to give a function, a stage,
+or a sequence all that it needs of one system as one argument.
+
+```arc channels="a_pt, a_vlv, start_a" bodies="fill, open, a_run"
+struct tank {
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
+}
+
+tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}   // each field by name
+
+sequence fill(t tank) {              // one parameter gives all the fields
+    stage open {
+        true -> t.vlv                // writes the channel of the field
+        t.pt > t.limit => next       // reads a channel and a value
+    }
+}
+
+a_run := fill(tank_a)
+start_a => a_run
+```

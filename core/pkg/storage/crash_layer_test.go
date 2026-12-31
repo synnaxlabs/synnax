@@ -19,7 +19,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
@@ -98,49 +100,33 @@ const (
 	layerData  cesium.ChannelKey = 2
 )
 
+// layerTypes are the data types of the channels that layerEngine writes.
+var layerTypes = testutil.Types(
+	testutil.Channel{Key: layerIndex, IsIndex: true, DataType: telem.TimestampT},
+	testutil.Channel{Key: layerData, Index: layerIndex, DataType: telem.Uint8T},
+)
+
 // layerEngine maps each commit to samples of one Cesium channel and then to one key of
 // the key-value store, with both stores of a storage layer on one disk.
 type layerEngine struct {
 	fs    xfs.FS
 	layer *storage.Layer
-	// close stops Run and closes the layer.
-	close func() error
+	stop  func() error
 }
 
 func openLayerEngine(ctx context.Context, fs xfs.FS, w *writes) (*layerEngine, error) {
 	counted := writesFS{FS: fs, writes: w}
 	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
-		Dirname: "data",
-		Version: "0.0.0",
-		KVFS:    pebblefs.New(counted),
-		TSFS:    counted,
+		Dirname:     "data",
+		Version:     "0.0.0",
+		KVFS:        pebblefs.New(counted),
+		TSFS:        counted,
+		LogFileSize: LogFileSize,
 	})
 	if err != nil {
 		return nil, err
 	}
-	stop := GoRun(ctx, layer.Run)
-	e := &layerEngine{fs: fs, layer: layer, close: func() error {
-		return errors.Join(stop(), layer.Close(ctx))
-	}}
-	// A crash in the first create can keep the index without the data channel, so the
-	// open creates each channel that the disk lacks.
-	var missing []cesium.Channel
-	for _, ch := range []cesium.Channel{
-		{Key: layerIndex, IsIndex: true, DataType: telem.TimestampT},
-		{Key: layerData, Index: layerIndex, DataType: telem.Uint8T},
-	} {
-		_, err = layer.TS.RetrieveChannel(ctx, ch.Key)
-		switch {
-		case errors.Is(err, cesium.ErrChannelNotFound):
-			missing = append(missing, ch)
-		case err != nil:
-			return nil, errors.Join(err, e.Close())
-		}
-	}
-	if err = layer.TS.CreateChannel(ctx, missing...); err != nil {
-		return nil, errors.Join(err, e.Close())
-	}
-	return e, nil
+	return &layerEngine{fs: fs, layer: layer, stop: GoRun(ctx, layer.Run)}, nil
 }
 
 func recordKey(id uint64) []byte {
@@ -156,6 +142,7 @@ func (e *layerEngine) write(
 ) error {
 	w, err := e.layer.TS.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: fr.KeysSlice(),
+		Types:    layerTypes,
 		Clock:    layerIndex,
 		Start:    start,
 	})
@@ -165,7 +152,7 @@ func (e *layerEngine) write(
 	if _, _, err = w.Write(ctx, fr, nil); err == nil {
 		_, _, err = w.Commit(ctx, nil)
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }
 
 func (e *layerEngine) Commit(
@@ -224,7 +211,9 @@ func (e *layerEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 	return records, nil
 }
 
-func (e *layerEngine) Close() error { return e.close() }
+func (e *layerEngine) Close(ctx context.Context) error {
+	return errors.Join(e.stop(), e.layer.Close(ctx))
+}
 
 var _ = Describe("Crash harness on the storage layer", func() {
 	It("Should count the writes of the key-value store and of Cesium on one disk",

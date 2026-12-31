@@ -13,6 +13,7 @@ import { deep } from "@/deep";
 import { narrow } from "@/narrow";
 import { guards } from "@/patch/convert";
 import type { Action } from "@/patch/patch";
+import { zod } from "@/zod";
 
 interface Entry extends Record<string, unknown> {
   key: string;
@@ -23,7 +24,7 @@ const isKeyedList = (value: unknown): value is Entry[] => {
   const keys = new Set<string>();
   for (const entry of value) {
     if (!narrow.isPlainObject(entry) || typeof entry.key !== "string") return false;
-    if (keys.has(entry.key)) return false;
+    if (entry.key === "" || keys.has(entry.key)) return false;
     keys.add(entry.key);
   }
   return true;
@@ -58,10 +59,12 @@ const inOrder = (keys: string[], index: Map<string, number>): Set<string> => {
  * Lists the actions that turn base into next and touch only what differs, so a
  * concurrent edit to another field survives. Objects compare field by field, and a
  * field that next does not hold is removed. A keyed list, whose entries are objects
- * with unique string keys, compares entry by entry: it removes and inserts entries by
- * key, moves only the entries outside the longest run that keeps its order, and
- * compares a kept entry field by field at its key. Any other value that differs is set
- * whole, as is an object whose discriminated union changes member.
+ * with unique, non-empty string keys, compares entry by entry: it removes and inserts
+ * entries by key, moves only the entries outside the longest run that keeps its
+ * order, and compares a kept entry field by field at its key. A record compares entry
+ * by entry, and sets each entry that differs whole, since a path cannot go into one.
+ * Any other value that differs is set whole, as is an object whose discriminated union
+ * changes member.
  *
  * @param schema - The schema of base and next, which decides the guards of each action.
  * @throws {Error} if the schema does not contain a path that differs.
@@ -107,6 +110,10 @@ export const diff = (schema: z.ZodType, base: unknown, next: unknown): Action[] 
       after = key;
     }
   };
+  const isRecord = (path: string[]): boolean => {
+    const field = zod.getFieldSchema(schema, path, { optional: true, values: base });
+    return field != null && zod.unwrap(field)._zod.def.type === "record";
+  };
   const walk = (path: string[], prev: unknown, cur: unknown): void => {
     if (deep.equal(prev, cur)) return;
     if (isKeyedList(prev) && isKeyedList(cur)) {
@@ -117,8 +124,20 @@ export const diff = (schema: z.ZodType, base: unknown, next: unknown): Action[] 
       set(path, cur);
       return;
     }
+    if (isRecord(path)) {
+      for (const key of new Set([...Object.keys(prev), ...Object.keys(cur)])) {
+        const child = [...path, key];
+        if (cur[key] === undefined)
+          actions.push({
+            type: "remove",
+            remove: { path, key, guards: guardsAt(child) },
+          });
+        else if (!deep.equal(prev[key], cur[key])) set(child, cur[key]);
+      }
+      return;
+    }
     const changesMember = Object.keys(prev).some(
-      (key) => prev[key] !== cur[key] && isDiscriminator([...path, key]),
+      (key) => !deep.equal(prev[key], cur[key]) && isDiscriminator([...path, key]),
     );
     if (changesMember) {
       set(path, cur);

@@ -11,7 +11,6 @@
 package types
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,6 +21,7 @@ import (
 	"github.com/synnaxlabs/oracle/domain/key"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/domain/resource"
+	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/cpp/internal/defaults"
@@ -67,49 +67,39 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	req = req.OmitFields("cpp")
 	resp := &plugin.Response{Files: make([]plugin.File, 0)}
 
-	typeDefCollector, err := framework.CollectDistinct("cpp", req)
+	c, err := collect(req)
 	if err != nil {
 		return nil, err
 	}
-
-	structCollector, err := framework.CollectStructs("cpp", req)
-	if err != nil {
-		return nil, err
-	}
-
-	aliasCollector, err := framework.CollectAliases("cpp", req)
-	if err != nil {
-		return nil, err
-	}
-
 	combinedOrder, enumOutputPaths := outputOrder(
-		structCollector,
-		aliasCollector,
-		typeDefCollector,
+		c.structs,
+		c.aliases,
+		c.typeDefs,
+		c.unions,
 		req.Resolutions,
 	)
 	for _, outputPath := range combinedOrder {
-		structs := structCollector.Get(outputPath)
+		structs := c.structs.Get(outputPath)
 		standalone, hasStandalone := enumOutputPaths[outputPath]
+		unions := c.unions.Get(outputPath)
 		enums := outputEnums(
 			outputPath,
 			structs,
-			aliasCollector.Get(outputPath),
+			c.aliases.Get(outputPath),
+			unions,
 			standalone,
 			hasStandalone,
 			req.Resolutions,
 		)
-		var typeDefs []resolution.Type
-		if typeDefCollector.Has(outputPath) {
-			typeDefs = typeDefCollector.Remove(outputPath)
-		}
-		aliases := aliasCollector.Get(outputPath)
+		typeDefs := c.typeDefs.Remove(outputPath)
+		aliases := c.aliases.Get(outputPath)
 		content, err := p.generateFile(
 			outputPath,
 			structs,
 			enums,
 			typeDefs,
 			aliases,
+			unions,
 			req.Resolutions,
 		)
 		if err != nil {
@@ -118,7 +108,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		resp.Files = append(resp.Files, p.file(outputPath, content))
 	}
 
-	typeDefFiles, err := p.generateTypeDefFiles(typeDefCollector, req.Resolutions)
+	typeDefFiles, err := p.generateTypeDefFiles(c.typeDefs, req.Resolutions)
 	if err != nil {
 		return nil, err
 	}
@@ -126,18 +116,52 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	return resp, nil
 }
 
+// collectors hold the types of each kind that the plugin generates, by output path.
+type collectors struct {
+	typeDefs, structs, aliases, unions *framework.Collector
+}
+
+// collect returns the types of req that the plugin generates.
+func collect(req *plugin.Request) (collectors, error) {
+	var (
+		c   collectors
+		err error
+	)
+	if c.typeDefs, err = framework.CollectDistinct("cpp", req); err != nil {
+		return collectors{}, err
+	}
+	if c.structs, err = framework.CollectStructs("cpp", req); err != nil {
+		return collectors{}, err
+	}
+	if c.aliases, err = framework.CollectAliases("cpp", req); err != nil {
+		return collectors{}, err
+	}
+	c.unions = framework.NewCollector("cpp", req)
+	if err = c.unions.AddAll(req.Resolutions.UnionTypes()); err != nil {
+		return collectors{}, err
+	}
+	return c, nil
+}
+
 // outputOrder returns the output paths to generate, in order, and the enums that get a
-// standalone file because no struct, alias, or distinct type shares their path.
+// standalone file because no struct, alias, union, or distinct type shares their path.
+// A path that holds only unions gets a file of its own.
 func outputOrder(
 	structs *framework.Collector,
 	aliases *framework.Collector,
 	typeDefs *framework.Collector,
+	unions *framework.Collector,
 	table *resolution.Table,
 ) ([]string, map[string][]resolution.Type) {
 	var order []string
 	order = append(order, structs.Paths()...)
 	for _, path := range aliases.Paths() {
 		if !structs.Has(path) && !typeDefs.Has(path) {
+			order = append(order, path)
+		}
+	}
+	for _, path := range unions.Paths() {
+		if !structs.Has(path) && !typeDefs.Has(path) && !aliases.Has(path) {
 			order = append(order, path)
 		}
 	}
@@ -150,7 +174,9 @@ func outputOrder(
 		if enumPath == "" {
 			continue
 		}
-		if !structs.Has(enumPath) && !aliases.Has(enumPath) && !typeDefs.Has(enumPath) {
+		if !structs.Has(enumPath) && !aliases.Has(enumPath) &&
+			!typeDefs.Has(enumPath) &&
+			!unions.Has(enumPath) {
 			standalone[enumPath] = append(standalone[enumPath], e)
 		}
 	}
@@ -180,7 +206,15 @@ func (p *Plugin) generateTypeDefFiles(
 					nil,
 				)
 			}
-			content, err := p.generateFile(outputPath, nil, enums, defs, nil, table)
+			content, err := p.generateFile(
+				outputPath,
+				nil,
+				enums,
+				defs,
+				nil,
+				nil,
+				table,
+			)
 			if err != nil {
 				return errors.Wrapf(err, "failed to generate %s", outputPath)
 			}
@@ -206,6 +240,7 @@ func outputEnums(
 	outputPath string,
 	structs []resolution.Type,
 	aliases []resolution.Type,
+	unions []resolution.Type,
 	standalone []resolution.Type,
 	hasStandalone bool,
 	table *resolution.Table,
@@ -219,6 +254,8 @@ func outputEnums(
 		return framework.MergeTypes(enums, standalone)
 	case len(aliases) > 0 && aliases[0].Namespace != "":
 		namespace = aliases[0].Namespace
+	case len(unions) > 0:
+		namespace = unions[0].Namespace
 	default:
 		return enums
 	}
@@ -234,9 +271,10 @@ func (p *Plugin) generateFile(
 	enums []resolution.Type,
 	typeDefs []resolution.Type,
 	aliases []resolution.Type,
+	unions []resolution.Type,
 	table *resolution.Table,
 ) ([]byte, error) {
-	namespace, filePath := fileOrigin(structs, typeDefs, aliases, enums)
+	namespace, filePath := fileOrigin(structs, typeDefs, aliases, enums, unions)
 	data := &templateData{
 		OutputPath:  outputPath,
 		Namespace:   cppnaming.Namespace(outputPath),
@@ -282,19 +320,15 @@ func (p *Plugin) generateFile(
 
 	p.addSortedDecls(sortedTypes, data)
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // fileOrigin returns the namespace and schema file of the first of structs, typeDefs,
-// aliases, and enums that is not empty.
+// aliases, enums, and unions that is not empty.
 func fileOrigin(
-	structs, typeDefs, aliases, enums []resolution.Type,
+	structs, typeDefs, aliases, enums, unions []resolution.Type,
 ) (namespace, filePath string) {
-	for _, types := range [][]resolution.Type{structs, typeDefs, aliases, enums} {
+	for _, types := range [][]resolution.Type{structs, typeDefs, aliases, enums, unions} {
 		if len(types) > 0 {
 			return types[0].Namespace, types[0].FilePath
 		}
@@ -399,12 +433,39 @@ func (p *Plugin) processEnum(e resolution.Type, data *templateData) enumData {
 			IntValue: v.IntValue(),
 		})
 	}
-	return enumData{
-		Name:      e.Name,
-		Values:    values,
-		IsIntEnum: form.IsIntEnum,
-		Base:      "std::" + form.IntBase() + "_t",
+	dropsUnknown := resolution.DropsUnknown(e)
+	var sizes []enumSizeData
+	if dropsUnknown {
+		data.AddSystem("array")
+		data.AddSystem("string_view")
+		sizes = groupBySize(values)
 	}
+	return enumData{
+		Name:         e.Name,
+		Values:       values,
+		IsIntEnum:    form.IsIntEnum,
+		Base:         "std::" + form.IntBase() + "_t",
+		DropsUnknown: dropsUnknown,
+		Sizes:        sizes,
+	}
+}
+
+// groupBySize groups the values of a string enum by their length in bytes, shortest
+// first, so the member check compares a string only with values of its length.
+func groupBySize(values []enumValueData) []enumSizeData {
+	var sizes []enumSizeData
+	for _, v := range values {
+		i := slices.IndexFunc(sizes, func(s enumSizeData) bool {
+			return s.Size == len(v.Value)
+		})
+		if i < 0 {
+			sizes = append(sizes, enumSizeData{Size: len(v.Value)})
+			i = len(sizes) - 1
+		}
+		sizes[i].Values = append(sizes[i].Values, v)
+	}
+	slices.SortFunc(sizes, func(a, b enumSizeData) int { return a.Size - b.Size })
+	return sizes
 }
 
 func (p *Plugin) processTypeDef(td resolution.Type, data *templateData) typeDefData {
@@ -627,6 +688,18 @@ func (p *Plugin) processStruct(entry resolution.Type, data *templateData) struct
 		}
 	}
 	sd.Methods = append(sd.Methods, addDomainExtras(entry, data)...)
+	saved := validation.AtMosts(entry, data.table)
+	if sd.HasExtends {
+		saved = validation.OwnAtMosts(entry, data.table)
+	}
+	if len(saved) > 0 {
+		sd.Methods = append(
+			sd.Methods,
+			`/// @brief adds a field error to parser for each field above the field that
+    /// bounds it. parse does not, since a stored value can break the rule.
+    void validate_save(x::json::Parser &parser) const`,
+		)
+	}
 	return sd
 }
 
@@ -688,7 +761,7 @@ func (p *Plugin) addArrayWrapper(
 		data.AddSystem("vector")
 	}
 	tdd.Methods = append(tdd.Methods, addDomainExtras(td, data)...)
-	if hasPBFlag(td) && !omit.IsSkipped(td, "pb") && hasExplicitPBName(td) {
+	if !omit.IsSkipped(td, "pb") && hasExplicitPBName(td) {
 		if msg, ok := addProtoMessage(td, data); ok {
 			tdd.HasProto = true
 			tdd.ProtoType = msg.typ
@@ -702,8 +775,9 @@ func (p *Plugin) addArrayWrapper(
 // protoMessage is the protobuf message that a generated C++ type converts to.
 type protoMessage struct{ typ, namespace, class string }
 
-// addProtoMessage returns the protobuf message of t and adds the includes its
-// conversion needs. It returns false when t has no pb output path.
+// addProtoMessage returns the protobuf message of t, and adds the includes and the
+// forward declaration its conversion declarations need. It returns false when t has no
+// pb output path.
 func addProtoMessage(t resolution.Type, data *templateData) (protoMessage, bool) {
 	pbOutputPath := output.GetPBPath(t)
 	if pbOutputPath == "" {
@@ -713,7 +787,7 @@ func addProtoMessage(t resolution.Type, data *templateData) (protoMessage, bool)
 	pbNamespace := cppnaming.PBNamespace(pbOutputPath, t.Namespace)
 	data.AddSystem("utility")
 	data.AddInternal("x/cpp/errors/errors.h")
-	data.AddInternal(fmt.Sprintf("%s/%s.pb.h", pbOutputPath, t.Namespace))
+	data.addProtoDecl(pbNamespace, pbName)
 	return protoMessage{
 		typ:       fmt.Sprintf("%s::%s", pbNamespace, pbName),
 		namespace: pbNamespace,
@@ -809,8 +883,8 @@ func (p *Plugin) processTypeParam(
 // Returns empty string if no explicit default is needed (e.g., for types with
 // proper default constructors like std::string, std::vector, std::optional).
 func cppDefaultValue(cppType, underlyingPrimitive string) string {
-	if strings.Contains(cppType, "::telem::TimeStamp") {
-		return "x::telem::TimeStamp(0)"
+	if strings.Contains(cppType, "::telem::Timestamp") {
+		return "x::telem::Timestamp(0)"
 	}
 	if strings.Contains(cppType, "::telem::TimeSpan") {
 		return "x::telem::TimeSpan(0)"
@@ -836,8 +910,8 @@ func cppDefaultValue(cppType, underlyingPrimitive string) string {
 
 	if strings.HasPrefix(cppType, "x::telem::") {
 		switch cppType {
-		case "x::telem::TimeStamp":
-			return "x::telem::TimeStamp(0)"
+		case "x::telem::Timestamp":
+			return "x::telem::Timestamp(0)"
 		case "x::telem::TimeSpan":
 			return "x::telem::TimeSpan(0)"
 		case "x::telem::TimeRange":
@@ -863,7 +937,7 @@ func primitiveDefaultValue(primitive string) string {
 	case "uint8", "uint12", "uint16", "uint20", "uint32", "uint64":
 		return "0"
 	case "timestamp":
-		return "x::telem::TimeStamp(0)"
+		return "x::telem::Timestamp(0)"
 	case "timespan":
 		return "x::telem::TimeSpan(0)"
 	case "time_range", "time_range_bounded":
@@ -1316,6 +1390,43 @@ type templateData struct {
 	ForwardDecls []string
 	Enums        []enumData
 	SortedDecls  []sortedDeclData
+	// protoDecls maps each protobuf namespace to the messages the file names in it.
+	protoDecls map[string]set.Set[string]
+}
+
+// protoNamespaceData is a protobuf namespace and the messages a file forward-declares
+// in it.
+type protoNamespaceData struct {
+	Namespace string
+	Classes   []string
+}
+
+// addProtoDecl records that the file names the protobuf message class in the
+// namespace ns. The file forward-declares it, so that only proto.gen.h, which defines
+// the conversions, includes the .pb.h.
+func (d *templateData) addProtoDecl(ns, class string) {
+	if d.protoDecls == nil {
+		d.protoDecls = make(map[string]set.Set[string])
+	}
+	ns = strings.TrimPrefix(ns, "::")
+	if _, ok := d.protoDecls[ns]; !ok {
+		d.protoDecls[ns] = make(set.Set[string])
+	}
+	d.protoDecls[ns].Add(class)
+}
+
+// ProtoForwardDecls returns the protobuf messages the file names, grouped by namespace
+// and sorted.
+func (d *templateData) ProtoForwardDecls() []protoNamespaceData {
+	namespaces := lo.Keys(d.protoDecls)
+	slices.Sort(namespaces)
+	decls := make([]protoNamespaceData, 0, len(namespaces))
+	for _, ns := range namespaces {
+		classes := d.protoDecls[ns].Slice()
+		slices.Sort(classes)
+		decls = append(decls, protoNamespaceData{Namespace: ns, Classes: classes})
+	}
+	return decls
 }
 
 // resourceData contains information for generating resource ID support.
@@ -1417,6 +1528,16 @@ type enumData struct {
 	IsIntEnum bool
 	// Base is the underlying type of an integer enum class.
 	Base string
+	// DropsUnknown is true when readers drop a value that no member has, so the enum
+	// also gets an array of its member values and a member check.
+	DropsUnknown bool
+	// Sizes groups the values of an enum that drops unknown values by length.
+	Sizes []enumSizeData
+}
+
+type enumSizeData struct {
+	Size   int
+	Values []enumValueData
 }
 
 type enumValueData struct {
@@ -1510,10 +1631,9 @@ func (p *Plugin) extractResource(
 }
 
 var templateFuncs = template.FuncMap{
-	"join":         strings.Join,
-	"toUpper":      strings.ToUpper,
 	"enumConstant": cppnaming.EnumConstant,
-	"toSnakeCase":  casing.FieldSnake,
+	"enumValues":   cppnaming.EnumValues,
+	"enumIs":       cppnaming.EnumIs,
 	"formatDoc":    doc.FormatCpp,
 }
 
@@ -1531,6 +1651,14 @@ var fileTemplate = template.Must(
 {{range .InternalIncludes -}}
 #include "{{.}}"
 {{end}}
+{{- end}}
+{{- range .ProtoForwardDecls}}
+
+namespace {{.Namespace}} {
+{{- range .Classes}}
+class {{.}};
+{{- end}}
+}
 {{- end}}
 
 namespace {{.Namespace}} {
@@ -1552,6 +1680,27 @@ enum class {{$enum.Name}} : {{$enum.Base}} {
 {{- range $enum.Values}}
 constexpr const char* {{enumConstant $enum.Name .Name}} = "{{.Value}}";
 {{- end}}
+{{- if $enum.DropsUnknown}}
+/// @brief {{enumValues $enum.Name}} holds the value of each {{$enum.Name}} member.
+inline constexpr std::array<std::string_view, {{len $enum.Values}}> {{enumValues $enum.Name}} = {
+{{- range $enum.Values}}
+    {{enumConstant $enum.Name .Name}},
+{{- end}}
+};
+
+/// @brief {{enumIs $enum.Name}} returns true when v is the value of one of the
+/// {{$enum.Name}} members. A reader drops a value for which it returns false.
+constexpr bool {{enumIs $enum.Name}}(const std::string_view v) {
+    switch (v.size()) {
+{{- range $enum.Sizes}}
+        case {{.Size}}:
+            return {{range $j, $v := .Values}}{{if $j}} || {{end}}v == {{enumConstant $enum.Name $v.Name}}{{end}};
+{{- end}}
+        default:
+            return false;
+    }
+}
+{{- end}}
 {{- end}}
 {{- end}}
 {{- range $i, $d := .SortedDecls}}
@@ -1570,6 +1719,7 @@ struct {{$td.Name}} : private std::array<{{$td.ElementType}}, {{$td.ArraySize}}>
     // Inherit constructors
     using Base::Base;
     {{$td.Name}}() = default;
+    {{$td.Name}}(const Base& init) : Base(init) {}
 
     // Container interface
     using Base::value_type;

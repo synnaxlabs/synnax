@@ -7,15 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack, type task } from "@synnaxlabs/client";
-import { z } from "zod";
+import { labjack, rack, task } from "@synnaxlabs/client";
+import * as z from "zod";
 
 import { Device } from "@/feature/labjack/device";
 import { Task } from "@/platform/task";
 
-export const PREFIX = "labjack";
-
-const NO_SCALE: task.Scale = { type: "none" };
+export const PREFIX = rack.integrationZ.enum.labjack;
 
 export type TemperatureUnits = labjack.TemperatureUnits;
 export type ThermocoupleType = labjack.ThermocoupleType;
@@ -28,21 +26,13 @@ export type ReadChannel = labjack.ReadChannel;
 export type ReadChannelType = labjack.ReadChannelType;
 export const READ_CHANNEL_SCHEMAS = labjack.READ_CHANNEL_SCHEMAS;
 
-// The scale union has no schema default, so analog and thermocouple seed it explicitly.
-const READ_CHANNEL_SEEDS: Record<ReadChannelType, object> = {
-  analog: { type: "analog", scale: NO_SCALE },
-  digital: { type: "digital" },
-  thermocouple: { type: "thermocouple", scale: NO_SCALE },
-};
-
 export const createReadChannel = <T extends ReadChannelType>(
   type: T,
-): Extract<ReadChannel, { type: T }> =>
-  READ_CHANNEL_SCHEMAS[type].parse(READ_CHANNEL_SEEDS[type]);
+): Extract<ReadChannel, { type: T }> => READ_CHANNEL_SCHEMAS[type].parse({ type });
 
 export type WriteChannel = labjack.WriteChannel;
 export type WriteChannelType = labjack.WriteChannelType;
-const WRITE_CHANNEL_SCHEMAS = labjack.WRITE_CHANNEL_SCHEMAS;
+export const WRITE_CHANNEL_SCHEMAS = labjack.WRITE_CHANNEL_SCHEMAS;
 
 export const createWriteChannel = <T extends WriteChannelType>(
   type: T,
@@ -91,7 +81,7 @@ const validateNegativeChannel = ({
 
 const deployReadChannelZ = z.discriminatedUnion("type", [
   labjack.analogReadChannelZ
-    .extend({ range: z.number().positive().default(10), port: deployAIPortZ })
+    .extend({ port: deployAIPortZ })
     .check(validateNegativeChannel),
   labjack.digitalReadChannelZ.extend({ port: deployDigitalPortZ }),
   labjack.thermocoupleReadChannelZ
@@ -102,17 +92,19 @@ const deployReadChannelZ = z.discriminatedUnion("type", [
     .check(validateNegativeChannel),
 ]);
 
+const deviceKeyZ = Task.deviceKeyZ.pipe(labjack.device.keyZ);
+
 export const deployReadConfigZ = labjack.readConfigZ
-  .extend({
-    device: Task.deviceKeyZ,
+  .safeExtend({
+    device: deviceKeyZ,
     channels: z
       .array(deployReadChannelZ)
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(({ port }) => port))
       .check(Task.validateEnabledChannel),
     sampleRate: z.number().positive().max(50000),
     streamRate: z.number().positive().max(50000),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),
@@ -132,10 +124,10 @@ const deployWriteChannelZ = z.union([
 ]);
 
 export const deployWriteConfigZ = labjack.writeConfigZ.extend({
-  device: Task.deviceKeyZ,
+  device: deviceKeyZ,
   channels: z
     .array(deployWriteChannelZ)
-    .check(Task.validateWriteChannels)
+    .check(Task.validateWriteChannels(({ port }) => port))
     .check(Task.validateEnabledChannel),
   stateRate: z.number().positive().max(50000),
 });

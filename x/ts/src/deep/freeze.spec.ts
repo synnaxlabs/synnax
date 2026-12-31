@@ -41,6 +41,17 @@ describe("freeze", () => {
     expect(deep.freeze(undefined)).toBeUndefined();
   });
 
+  it("should freeze the children of a shallowly frozen object", () => {
+    const obj = deep.freeze(Object.freeze({ a: { b: 1 } }));
+    expect(Object.isFrozen(obj.a)).toBe(true);
+  });
+
+  it("should skip a typed array, which cannot be frozen", () => {
+    const obj = deep.freeze({ a: new Float32Array([1]), b: { c: 1 } });
+    expect(Object.isFrozen(obj)).toBe(true);
+    expect(Object.isFrozen(obj.b)).toBe(true);
+  });
+
   it("should handle a cyclic reference", () => {
     const obj: Record<string, unknown> = { a: 1 };
     obj.self = obj;

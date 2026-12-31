@@ -15,9 +15,9 @@
 // (localhost) or https://core.example.com. The default is 9090.
 
 import {
-  channel,
+  type channel,
   DataType,
-  group,
+  type group,
   type label,
   lineplot,
   log,
@@ -27,12 +27,12 @@ import {
   status,
   Synnax,
   table,
-  user,
 } from "@synnaxlabs/client";
-import { dynamicWindow, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { dynamicWindow, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import { KEYS as SAMPLE } from "../src/feature/project/sample.ts";
 import { parse } from "./coreURL.ts";
+import { createUsers } from "./previewUsers.ts";
 
 // Fixed keys let a second run replace the items of the first run.
 const KEYS = {
@@ -58,7 +58,7 @@ const KEYS = {
     log: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e33",
   },
   groups: {
-    channels: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e40",
+    arcChannels: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e43",
     liveViews: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e41",
     reports: "0d4f4c0b-5c39-4a8e-9f3c-6b1c2f7a0e42",
   },
@@ -80,19 +80,13 @@ const KEYS = {
 } as const;
 
 interface Channels {
-  time: channel.Key;
   tankPT: channel.Key;
   pressVlv: channel.Key;
   ventVlv: channel.Key;
 }
 
 const retrieveChannels = async (client: Synnax): Promise<Channels> => {
-  const names = [
-    "sample_time",
-    "sample_tank_pt",
-    "sample_press_vlv_state",
-    "sample_vent_vlv_state",
-  ];
+  const names = ["sample_tank_pt", "sample_press_vlv_state", "sample_vent_vlv_state"];
   const found = await client.channels.retrieve(names);
   const key = (name: string): channel.Key => {
     const ch = found.find((c) => c.name === name);
@@ -100,10 +94,9 @@ const retrieveChannels = async (client: Synnax): Promise<Channels> => {
     return ch.key;
   };
   return {
-    time: key(names[0]),
-    tankPT: key(names[1]),
-    pressVlv: key(names[2]),
-    ventVlv: key(names[3]),
+    tankPT: key(names[0]),
+    pressVlv: key(names[1]),
+    ventVlv: key(names[2]),
   };
 };
 
@@ -120,12 +113,15 @@ const createLog = (key: string, name: string, ch: Channels): log.New => ({
 
 const textCell = (key: string, value: string): table.Cell => ({
   key,
-  config: table.textCellConfigZ.parse({ variant: "text", value, align: "start" }),
+  config: table.textCellConfigZ.parse({ variant: "text", value }),
+  align: location.CENTER_LEFT,
+  borders: {},
 });
 
 const valueCell = (key: string, channel: channel.Key, units = ""): table.Cell => ({
   key,
-  config: table.valueCellConfigZ.parse({ variant: "value", channel, units }),
+  config: table.readoutCellConfigZ.parse({ variant: "readout", channel, units }),
+  borders: {},
 });
 
 const createTable = (key: string, name: string, ch: Channels): table.New => ({
@@ -165,11 +161,10 @@ const createLinePlot = (
   name: string,
   y1: channel.Key[],
   window: TimeSpan,
-  ch: Channels,
 ): lineplot.New => ({
   key,
   name,
-  channels: { x1: ch.time, y1 },
+  channels: { y1 },
   ranges: [{ variant: "window", window: dynamicWindow(window) }],
 });
 
@@ -218,11 +213,10 @@ const createOperations = async (client: Synnax, ch: Channels): Promise<void> => 
     "Pressure, last 2 minutes",
     [ch.tankPT],
     TimeSpan.minutes(2),
-    ch,
   );
   const g = KEYS.groups.liveViews;
   await createGroup(client, g, "Live views", { type: "project", key: project });
-  await client.lineplots.create({ ...plot, project, group: g });
+  await client.linePlots.create({ ...plot, project, group: g });
   await client.logs.create({
     ...createLog(k.log, "Operations log", ch),
     project,
@@ -261,11 +255,10 @@ const createReview = async (client: Synnax, ch: Channels): Promise<void> => {
     "Pressure, last 10 minutes",
     [ch.tankPT],
     TimeSpan.minutes(10),
-    ch,
   );
   const g = KEYS.groups.reports;
   await createGroup(client, g, "Reports", { type: "project", key: project });
-  await client.lineplots.create({ ...plot, project, group: g });
+  await client.linePlots.create({ ...plot, project, group: g });
   await client.tables.create({
     ...createTable(k.table, "Summary", ch),
     project,
@@ -288,9 +281,8 @@ const createValves = async (client: Synnax, ch: Channels): Promise<void> => {
     "Valve states",
     [ch.pressVlv, ch.ventVlv],
     TimeSpan.seconds(30),
-    ch,
   );
-  await client.lineplots.create({ ...plot, project });
+  await client.linePlots.create({ ...plot, project });
   await client.logs.create({ ...createLog(k.log, "Valve log", ch), project });
   await client.panels.create({
     key: k.panel,
@@ -304,15 +296,6 @@ const createValves = async (client: Synnax, ch: Channels): Promise<void> => {
       last: leaf(log.resourceID(k.log)),
     },
   });
-};
-
-const createChannelGroup = async (client: Synnax, ch: Channels): Promise<void> => {
-  const key = KEYS.groups.channels;
-  await createGroup(client, key, "Sample tank");
-  const ids = [ch.time, ch.tankPT, ch.pressVlv, ch.ventVlv].map((k) =>
-    channel.resourceID(k),
-  );
-  await client.batch.send(client.groups.moveRequests(ids, group.resourceID(key)));
 };
 
 const createLabels = async (client: Synnax): Promise<void> => {
@@ -419,7 +402,7 @@ const STATUSES: status.New[] = [
 const BAR_PROGRAM = `import time
 
 func convert() {
-    preview_tank_pt_bar = sample_tank_pt * 0.0689476
+    preview.tank_pt_bar = sample_tank_pt * 0.0689476
 }
 
 time.interval(period=100ms) -> convert()
@@ -434,20 +417,24 @@ func check() {
     } else {
         high = 0
     }
-    preview_tank_pt_high = high
+    preview.tank_pt_high = high
 }
 
 time.interval(period=100ms) -> check()
 `;
 
 // The bar converter runs, and the alarm is configured but stopped, so the task toolbar
-// shows both states.
+// shows both states. Their channels are in a folder, and they write them by path. The
+// sample channels stay at the top level, because the sample's Arc programs read them by
+// bare name. Arc reads only a folder whose name is an identifier.
 const createArcs = async (client: Synnax): Promise<void> => {
   const k = KEYS.arcs;
+  const folder = KEYS.groups.arcChannels;
+  await createGroup(client, folder, "preview");
   await client.channels.create(
     [
-      { name: "preview_tank_pt_bar", dataType: DataType.FLOAT64, virtual: true },
-      { name: "preview_tank_pt_high", dataType: DataType.UINT8, virtual: true },
+      { name: "tank_pt_bar", dataType: DataType.FLOAT64, virtual: true, group: folder },
+      { name: "tank_pt_high", dataType: DataType.UINT8, virtual: true, group: folder },
     ],
     { retrieveIfNameExists: true },
   );
@@ -467,8 +454,7 @@ const createArcs = async (client: Synnax): Promise<void> => {
       source: { mode: "text", text: { raw: ALARM_PROGRAM } },
     },
   ]);
-  const [rack] = await client.racks.retrieve({ integrations: "arc", embedded: true });
-  if (rack == null) throw new Error("No rack can run Arc programs");
+  const rack = await client.racks.retrieveEmbedded("arc");
   const bar = await client.arcs.updateTask(k.bar, { rack: rack.key });
   await client.arcs.updateTask(k.alarm, { rack: rack.key });
   if (bar == null) throw new Error("The bar converter has no task");
@@ -476,44 +462,20 @@ const createArcs = async (client: Synnax): Promise<void> => {
   if (state.variant === "error") throw status.toError(state);
 };
 
-// Throwaway credentials for an in-memory preview. The preview comment lists them.
+// The users of an in-memory preview. The preview comment lists them.
 const USERS = [
   { username: "admin", name: "Ada Admin", role: "Owner" },
   { username: "engineer", name: "Eli Engineer", role: "Engineer" },
   { username: "operator", name: "Olga Operator", role: "Operator" },
   { username: "viewer", name: "Vic Viewer", role: "Viewer" },
 ];
-const PASSWORD = "seldon";
-
-const createUsers = async (client: Synnax): Promise<void> => {
-  const roles = await client.access.roles.retrieve({});
-  const roleKey = (name: string): string => {
-    const role = roles.find((r) => r.name === name);
-    if (role == null) throw new Error(`Role ${name} not found`);
-    return role.key;
-  };
-  const usernames = USERS.map((u) => u.username);
-  const found = await client.auth.passwords.retrieve({ usernames });
-  if (found.length > 0) await client.users.delete(found.map((p) => p.subject.key));
-  const created = await client.users.create(
-    USERS.map(({ name, role }) => ({ name, role: roleKey(role) })),
-  );
-  await Promise.all(
-    created.map((u, i) =>
-      client.auth.passwords.create({
-        subject: user.resourceID(u.key),
-        username: USERS[i].username,
-        password: PASSWORD,
-      }),
-    ),
-  );
-};
+const PASSWORD = process.env.SYNNAX_PASSWORD ?? "synnax-test-password";
 
 const deleteOld = async (client: Synnax): Promise<void> => {
   const { operations: o, review: r, valves: v } = KEYS;
   await Promise.all([
     client.panels.delete([o.panel, r.panel, v.panel]),
-    client.lineplots.delete([o.linePlot, r.linePlot, v.linePlot]),
+    client.linePlots.delete([o.linePlot, r.linePlot, v.linePlot]),
     client.logs.delete([KEYS.sampleLog, o.log, v.log]),
     client.tables.delete([KEYS.sampleTable, o.table, r.table]),
   ]);
@@ -522,7 +484,7 @@ const deleteOld = async (client: Synnax): Promise<void> => {
 const client = new Synnax({
   ...parse(process.argv[2] ?? process.env.SYNNAX_TEST_PORT ?? "9090"),
   username: "synnax",
-  password: "seldon",
+  password: process.env.SYNNAX_PASSWORD ?? "synnax-test-password",
 });
 const ch = await retrieveChannels(client);
 await deleteOld(client);
@@ -530,10 +492,9 @@ await createSampleAdditions(client, ch);
 await createOperations(client, ch);
 await createReview(client, ch);
 await createValves(client, ch);
-await createChannelGroup(client, ch);
 await createLabels(client);
 await createRanges(client);
 await client.statuses.set(STATUSES);
 await createArcs(client);
-await createUsers(client);
+await createUsers(client, USERS, PASSWORD);
 await client.close();

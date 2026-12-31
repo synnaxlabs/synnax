@@ -9,9 +9,14 @@
 
 from __future__ import annotations
 
+import ssl
+from typing import Any
+
 from pydantic import BaseModel
 
 import freighter
+from freighter import URL, AsyncWebsocketClient, HTTPClient, WebsocketClient
+from x.codec import JSONCodec
 from x.exceptions import ExceptionPayload, Provider, Registry
 
 
@@ -55,3 +60,34 @@ def create_registry() -> Registry:
     registry.register(freighter.EXCEPTION_PROVIDER)
     registry.register(Provider(encode=encode_test_error, decode=decode_test_error))
     return registry
+
+
+def create_http_client(url: URL, **kwargs: Any) -> HTTPClient:
+    """:returns: a JSON HTTP client of url that decodes the test Error."""
+    return HTTPClient(url=url, codec=JSONCodec(), registry=create_registry(), **kwargs)
+
+
+def create_ws_client(url: URL, **kwargs: Any) -> WebsocketClient:
+    """:returns: a JSON websocket client of url that decodes the test Error."""
+    return WebsocketClient(
+        encoder=JSONCodec(), registry=create_registry(), base_url=url, **kwargs
+    )
+
+
+def create_async_ws_client(url: URL, **kwargs: Any) -> AsyncWebsocketClient:
+    """:returns: a JSON async websocket client of url that decodes the test Error."""
+    return AsyncWebsocketClient(
+        encoder=JSONCodec(), registry=create_registry(), base_url=url, **kwargs
+    )
+
+
+def echo(url: URL, ssl_context: ssl.SSLContext | None) -> Message:
+    """Sends a message to the echo route of url and returns the reply."""
+    client = create_http_client(url, ssl_context=ssl_context)
+    return client.send("/echo", Message(id=1, message="hi"), Message)
+
+
+def open_stream(url: URL, ssl_context: ssl.SSLContext | None) -> None:
+    """Opens a stream to the stream route of url and closes its sending end."""
+    client = create_ws_client(url, ssl_context=ssl_context)
+    client.stream("/stream", Message, Message).close_send()

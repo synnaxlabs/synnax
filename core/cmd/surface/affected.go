@@ -31,8 +31,8 @@ import (
 // builds, or "" when none can. The paths of changed and pkg are slash-separated and
 // relative to the roots of the checkouts base and head. A path can change the build
 // when it is a go.mod, go.sum, or go.work file, a file that a package pkg imports
-// embeds, or a file in the directory of such a package. A test file cannot, and
-// neither can a Go file whose changes are only comments that are not directives.
+// embeds, or a file in the directory of such a package. A test file cannot, and neither
+// can a Go file whose changes are only comments that are not directives.
 func Affected(
 	ctx context.Context,
 	base, head, pkg string,
@@ -114,7 +114,14 @@ func addInputs(
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-json=Dir,EmbedFiles", ".")
+	cmd := exec.CommandContext(
+		ctx,
+		"go",
+		"list",
+		"-deps",
+		"-json=Dir,EmbedFiles,Standard",
+		".",
+	)
 	cmd.Dir = filepath.Join(root, filepath.FromSlash(pkg))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -127,18 +134,24 @@ func addInputs(
 		var p struct {
 			Dir        string
 			EmbedFiles []string
+			Standard   bool
 		}
 		if err := dec.Decode(&p); errors.Is(err, io.EOF) {
 			return nil
 		} else if err != nil {
 			return err
 		}
+		// GOROOT is never inside root, and on Windows it can sit behind a junction,
+		// which EvalSymlinks fails on.
+		if p.Standard {
+			continue
+		}
 		dir, err := filepath.EvalSymlinks(p.Dir)
 		if err != nil {
 			return err
 		}
-		// On Windows, GOROOT and the module cache can sit on another drive than the
-		// root, and Rel fails across drives.
+		// On Windows, the module cache can sit on another drive than the root, and Rel
+		// fails across drives.
 		rel, err := filepath.Rel(root, dir)
 		if err != nil {
 			continue

@@ -10,7 +10,7 @@
 import type { MiddlewareAPI } from "@reduxjs/toolkit";
 import { sleep, TimeSpan, unique } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri"; label: string } => ({
   engine: "web",
@@ -68,6 +68,13 @@ const SCOPES: Persist.Scopes<MockState> = {
   project: { work: workZ, windows: z.string().array() },
   window: { view: viewZ },
   transient: [],
+};
+
+/** Keeps the work and the picked project in the Core scope. */
+const CORE_SCOPES: Persist.Scopes<MockState> = {
+  ...SCOPES,
+  core: { project: selectedZ, work: workZ },
+  project: { windows: z.string().array() },
 };
 
 const getContext = (state: MockState): Persist.Context => ({
@@ -166,6 +173,32 @@ class GatedKV implements Persist.SugaredKV {
   length: Persist.SugaredKV["length"] = async () => await this.store.length();
   keys: Persist.SugaredKV["keys"] = async () => await this.store.keys();
   clear: Persist.SugaredKV["clear"] = async () => await this.store.clear();
+}
+
+/** A gated store whose clear rejects, standing in for a lost disk. */
+class ClearFailingGatedKV extends GatedKV {
+  override clear: Persist.SugaredKV["clear"] = async () => {
+    throw new Error("clear failed");
+  };
+}
+
+/** Holds writes while held is set, standing in for a slow disk. */
+class WriteGatedKV extends MemoryKV {
+  held = false;
+  readonly hit = vi.fn();
+  private readonly gate = Promise.withResolvers<void>();
+
+  release(): void {
+    this.gate.resolve();
+  }
+
+  override async setMany(entries: Persist.Entry[]): Promise<void> {
+    if (this.held) {
+      this.hit();
+      await this.gate.promise;
+    }
+    await super.setMany(entries);
+  }
 }
 
 /** Lists every work value written to a project's ring in c1, in write order. */
@@ -293,6 +326,27 @@ const commit = async (driver: Driver, value: string) => {
 };
 
 const P2_STATE = /^project\.c1\.p2\.\d+$/;
+
+/**
+ * Leaves c2 holding c2-work for c1 holding c1-work, with the work in the Core scope,
+ * then starts a swap back to c2 that stays in flight until c2 is released.
+ */
+const swapToHeldC2 = async () => {
+  const store = new MemoryKV();
+  const c2 = new GatedKV(store, /^core\.c2\./);
+  const driver = await createDriver(store, { openKV: () => c2, scopes: CORE_SCOPES });
+  await enter(driver, { core: "c2", project: "p9" });
+  await commit(driver, "c2-work");
+  await enter(driver, CTX);
+  await commit(driver, "c1-work");
+  c2.held = true;
+  driver.dispatch(
+    { type: "Core/select" },
+    { ...driver.getState(), core: { selected: "c2" } },
+  );
+  await vi.waitFor(() => expect(c2.hit).toHaveBeenCalled());
+  return { store, c2, driver };
+};
 
 /**
  * Leaves p2 holding p2-work for p1 holding p1-work, then starts a swap back to p2 that
@@ -469,6 +523,28 @@ describe("Persist.open", () => {
       expect(await store.keys()).toContain(`window.c1.p1.${WINDOW}.slot`);
     });
 
+    it("should delete a closed window's partition after the write that closed it fails", async () => {
+      const store = new FailingKV();
+      const onError = vi.fn<(error: Error) => void>();
+      const driver = await createDriver(store, { onError });
+      await enter(driver, CTX);
+      await editView(driver, WINDOW, "left");
+      await editView(driver, "w2", "right");
+      store.failOn = /^project\./;
+      driver.dispatch(
+        { type: "window/closed" },
+        {
+          ...driver.getState(),
+          work: { value: "16.3.0" },
+          windows: [WINDOW],
+        },
+      );
+      await vi.waitFor(() => expect(onError).toHaveBeenCalled());
+      store.failOn = null;
+      await edit(driver, "16.4.0");
+      expect((await store.keys()).filter((key) => key.includes("w2"))).toHaveLength(0);
+    });
+
     it("should leave a window with no entry in a slice alone across sessions", async () => {
       const store = new CountingKV();
       const driver = await createDriver(store);
@@ -584,6 +660,43 @@ describe("Persist.open", () => {
       );
       await vi.waitFor(() => expect(onError).toHaveBeenCalled());
       expect(await store.get(`project.c1.p1.slot`)).toEqual(before);
+    });
+
+    it("should write a change again after a write of the same change failed", async () => {
+      const store = new FailingKV();
+      const driver = await createDriver(store, {
+        onError: vi.fn(),
+        debounceInterval: TimeSpan.hours(1),
+      });
+      await enter(driver, CTX);
+      const setView = async (value: string) => {
+        const state = driver.getState();
+        driver.dispatch(
+          { type: "view/edit" },
+          { ...state, view: { ...state.view, windows: { [WINDOW]: { value } } } },
+        );
+        await Persist.flush((action) => driver.dispatch(action));
+      };
+      driver.dispatch(
+        { type: "windows/open" },
+        { ...driver.getState(), windows: [WINDOW] },
+      );
+      await setView("left");
+      await commit(driver, "16.2.0");
+      store.failOn = /^project\./;
+      await expect(commit(driver, "16.3.0")).rejects.toThrow(
+        "failed to write the session state",
+      );
+      store.failOn = null;
+      // The project slices go back to the bytes on disk while a window changes, so the
+      // next write leaves the project partition alone.
+      driver.dispatch(
+        { type: "work/edit" },
+        { ...driver.getState(), work: { value: "16.2.0", transient: "drag" } },
+      );
+      await setView("right");
+      await commit(driver, "16.3.0");
+      expect((await driver.composed())?.work.value).toBe("16.3.0");
     });
 
     it("should scope slices to the context they were written under", async () => {
@@ -1019,6 +1132,24 @@ describe("Persist.middleware", () => {
     errorSpy.mockRestore();
   });
 
+  it("should never revert past the oldest version back onto the newest", async () => {
+    const store = new MemoryKV();
+    const reload = vi.fn();
+    const driver = await createDriver(store);
+    await enter(driver, CTX);
+    for (let i = 0; i < 10; i++) await edit(driver, `16.2.${i}`);
+    const values: Array<string | undefined> = [];
+    for (let i = 0; i < 4; i++) {
+      const reopened = await createDriver(store, { reload });
+      const calls = reload.mock.calls.length;
+      reopened.dispatch(Persist.revertState());
+      await vi.waitFor(() => expect(reload.mock.calls.length).toBe(calls + 1));
+      values.push((await reopened.composed())?.work.value);
+    }
+    expect(values.slice(0, 3)).toEqual(["16.2.8", "16.2.7", "16.2.6"]);
+    expect(values[3]).not.toBe("16.2.9");
+  });
+
   it("should revert the window partition before the project partition", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const store = new MemoryKV();
@@ -1045,6 +1176,103 @@ describe("Persist.middleware", () => {
     driver.dispatch(Persist.clearState());
     await vi.waitFor(async () => expect(await store.length()).toBe(0));
     errorSpy.mockRestore();
+  });
+
+  it("should not write a save still waiting on the debounce after a clear", async () => {
+    const store = new MemoryKV();
+    const reload = vi.fn();
+    const driver = await createDriver(store, {
+      reload,
+      debounceInterval: TimeSpan.milliseconds(20),
+    });
+    await enter(driver, CTX);
+    await edit(driver, "16.2.0");
+    driver.dispatch(
+      { type: "work/edit" },
+      { ...driver.getState(), work: { value: "16.2.1" } },
+    );
+    driver.dispatch(Persist.clearState());
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    await sleep.sleep(TimeSpan.milliseconds(60));
+    expect(await store.length()).toBe(0);
+  });
+
+  it("should not write a save still waiting on the debounce after a revert", async () => {
+    const store = new MemoryKV();
+    const reload = vi.fn();
+    const driver = await createDriver(store, {
+      reload,
+      debounceInterval: TimeSpan.milliseconds(20),
+    });
+    await enter(driver, CTX);
+    await edit(driver, "16.2.0");
+    await edit(driver, "16.2.1");
+    driver.dispatch(
+      { type: "work/edit" },
+      { ...driver.getState(), work: { value: "16.2.1" } },
+    );
+    driver.dispatch(Persist.revertState());
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    await sleep.sleep(TimeSpan.milliseconds(60));
+    expect((await driver.composed())?.work.value).toBe("16.2.0");
+  });
+
+  it("should not save an action dispatched after a clear, before the reload", async () => {
+    const store = new MemoryKV();
+    const reload = vi.fn();
+    const driver = await createDriver(store, {
+      reload,
+      debounceInterval: TimeSpan.milliseconds(20),
+    });
+    await enter(driver, CTX);
+    await edit(driver, "16.2.0");
+    driver.dispatch(Persist.clearState());
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    driver.dispatch(
+      { type: "work/edit" },
+      { ...driver.getState(), work: { value: "16.2.1" } },
+    );
+    await Persist.flush((action) => driver.dispatch(action));
+    await sleep.sleep(TimeSpan.milliseconds(60));
+    expect(await store.length()).toBe(0);
+  });
+
+  it("should clear behind a write already in the queue", async () => {
+    const store = new WriteGatedKV();
+    const reload = vi.fn();
+    const driver = await createDriver(store, { reload });
+    await enter(driver, CTX);
+    await edit(driver, "16.2.0");
+    store.held = true;
+    driver.dispatch(
+      { type: "work/edit" },
+      { ...driver.getState(), work: { value: "16.2.1" } },
+    );
+    const flush = Persist.flush((action) => driver.dispatch(action));
+    await vi.waitFor(() => expect(store.hit).toHaveBeenCalled());
+    driver.dispatch(Persist.clearState());
+    store.release();
+    await flush;
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(await store.length()).toBe(0);
+  });
+
+  it("should save again after a revert fails", async () => {
+    const onError = vi.fn<(error: Error) => void>();
+    const store = new FailingKV();
+    const driver = await createDriver(store, { onError });
+    await enter(driver, CTX);
+    await edit(driver, "16.2.0");
+    await edit(driver, "16.2.1");
+    store.failOn = /\.slot$/;
+    driver.dispatch(Persist.revertState());
+    await vi.waitFor(() =>
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "failed to revert state" }),
+      ),
+    );
+    store.failOn = null;
+    await edit(driver, "16.2.2");
   });
 
   it("should load the target context and dispatch hydrate on a context switch", async () => {
@@ -1191,12 +1419,7 @@ describe("Persist.middleware", () => {
     });
 
     it("should reload the old Core on a return after a failed Core swap", async () => {
-      const scopes: Persist.Scopes<MockState> = {
-        ...SCOPES,
-        core: { project: selectedZ, work: workZ },
-        project: { windows: z.string().array() },
-      };
-      const { store, driver } = await failSwap(C2_SWAP, /^core\.c2\./, scopes);
+      const { store, driver } = await failSwap(C2_SWAP, /^core\.c2\./, CORE_SCOPES);
       // The target Core's synchronizers change the store after the failure.
       await commit(driver, "c2-sync");
       store.failOn = null;
@@ -1460,6 +1683,24 @@ describe("Persist.middleware", () => {
       expect(pointers).toEqual([]);
     });
 
+    it("should save again after a clear queued behind the swap fails", async () => {
+      const store = new CountingKV();
+      const p2 = new ClearFailingGatedKV(store, P2_STATE);
+      const onError = vi.fn<(error: Error) => void>();
+      const driver = await createDriver(store, { openKV: () => p2, onError });
+      await swapToHeldP2(driver, p2);
+      driver.dispatch(Persist.clearState());
+      p2.release();
+      await driver.settle();
+      await vi.waitFor(() =>
+        expect(onError).toHaveBeenCalledWith(
+          expect.objectContaining({ message: "failed to clear state" }),
+        ),
+      );
+      await commit(driver, "p2-late");
+      expect(works(store, "p2")).toContain("p2-late");
+    });
+
     it("should not flush the store's slices under the target a newer swap supersedes", async () => {
       const store = new CountingKV();
       const p2 = new GatedKV(store, P2_STATE);
@@ -1478,24 +1719,7 @@ describe("Persist.middleware", () => {
     });
 
     it("should load the new Core's slices when a newer swap supersedes a Core swap", async () => {
-      const store = new MemoryKV();
-      const c2 = new GatedKV(store, /^core\.c2\./);
-      const scopes: Persist.Scopes<MockState> = {
-        ...SCOPES,
-        core: { project: selectedZ, work: workZ },
-        project: { windows: z.string().array() },
-      };
-      const driver = await createDriver(store, { openKV: () => c2, scopes });
-      await enter(driver, { core: "c2", project: "p9" });
-      await commit(driver, "c2-work");
-      await enter(driver, CTX);
-      await commit(driver, "c1-work");
-      c2.held = true;
-      driver.dispatch(
-        { type: "Core/select" },
-        { ...driver.getState(), core: { selected: "c2" } },
-      );
-      await vi.waitFor(() => expect(c2.hit).toHaveBeenCalled());
+      const { store, c2, driver } = await swapToHeldC2();
       // The project remover clears a project the new Core does not have.
       driver.dispatch({ type: "project/clear" }, { ...driver.getState(), project: {} });
       c2.release();
@@ -1503,29 +1727,12 @@ describe("Persist.middleware", () => {
       expect(driver.getState().project.selected).toBe("p9");
       expect(driver.getState().work.value).toBe("c2-work");
       await Persist.flush((action) => driver.dispatch(action));
-      const { initialState } = await openPersist(store, { scopes });
+      const { initialState } = await openPersist(store, { scopes: CORE_SCOPES });
       expect(initialState?.work.value).toBe("c2-work");
     });
 
     it("should keep a project picked while a Core swap loads", async () => {
-      const store = new MemoryKV();
-      const c2 = new GatedKV(store, /^core\.c2\./);
-      const scopes: Persist.Scopes<MockState> = {
-        ...SCOPES,
-        core: { project: selectedZ, work: workZ },
-        project: { windows: z.string().array() },
-      };
-      const driver = await createDriver(store, { openKV: () => c2, scopes });
-      await enter(driver, { core: "c2", project: "p9" });
-      await commit(driver, "c2-work");
-      await enter(driver, CTX);
-      await commit(driver, "c1-work");
-      c2.held = true;
-      driver.dispatch(
-        { type: "Core/select" },
-        { ...driver.getState(), core: { selected: "c2" } },
-      );
-      await vi.waitFor(() => expect(c2.hit).toHaveBeenCalled());
+      const { store, c2, driver } = await swapToHeldC2();
       driver.dispatch(
         { type: "project/select" },
         { ...driver.getState(), project: { selected: "p3" } },
@@ -1535,7 +1742,7 @@ describe("Persist.middleware", () => {
       expect(driver.getState().project.selected).toBe("p3");
       expect(driver.getState().work.value).toBe("c2-work");
       await Persist.flush((action) => driver.dispatch(action));
-      const { initialState } = await openPersist(store, { scopes });
+      const { initialState } = await openPersist(store, { scopes: CORE_SCOPES });
       expect(initialState?.project.selected).toBe("p3");
       expect(initialState?.work.value).toBe("c2-work");
     });

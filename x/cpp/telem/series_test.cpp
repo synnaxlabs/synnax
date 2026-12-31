@@ -150,23 +150,23 @@ TYPED_TEST(FixedSeriesAccessTest, testDensityMismatch) {
 }
 
 /// @brief it should write and read timestamps on a timestamp series.
-TEST(TestSeries, testWriteAtTimeStamp) {
+TEST(TestSeries, testWriteAtTimestamp) {
     Series s{TIMESTAMP_T, 3};
-    ASSERT_EQ(s.write(TimeStamp(10)), 1);
-    ASSERT_EQ(s.write<TimeStamp>(TimeStamp(20)), 1);
+    ASSERT_EQ(s.write(Timestamp(10)), 1);
+    ASSERT_EQ(s.write<Timestamp>(Timestamp(20)), 1);
     ASSERT_EQ(s.write(std::int64_t{30}), 1);
-    ASSERT_EQ(s.write(TimeStamp(40)), 0);
-    ASSERT_EQ(s.at<TimeStamp>(0), TimeStamp(10));
-    ASSERT_EQ(s.at<TimeStamp>(-2), TimeStamp(20));
+    ASSERT_EQ(s.write(Timestamp(40)), 0);
+    ASSERT_EQ(s.at<Timestamp>(0), Timestamp(10));
+    ASSERT_EQ(s.at<Timestamp>(-2), Timestamp(20));
     ASSERT_EQ(s.at<std::int64_t>(2), 30);
 }
 
 /// @brief it should reject a timestamp read or write on a narrower series.
-TEST(TestSeries, testTimeStampDensityMismatch) {
+TEST(TestSeries, testTimestampDensityMismatch) {
     Series s{INT32_T, 2};
-    ASSERT_THROW(s.write(TimeStamp(10)), std::runtime_error);
+    ASSERT_THROW(s.write(Timestamp(10)), std::runtime_error);
     s.write(std::int32_t{1});
-    ASSERT_THROW((void) s.at<TimeStamp>(0), std::runtime_error);
+    ASSERT_THROW((void) s.at<Timestamp>(0), std::runtime_error);
 }
 
 /// @brief it should name both types in the error for a mismatched read.
@@ -203,11 +203,11 @@ TEST(TestSeries, testStringVectorConstruction) {
 }
 
 /// @brief it should correctly construct a series from a vector of timestamps.
-TEST(TestSeries, testTimeStampVectorConstruction) {
-    const std::vector<TimeStamp> vals = {
-        TimeStamp(MILLISECOND * 1),
-        TimeStamp(MILLISECOND * 2),
-        TimeStamp(MILLISECOND * 3)
+TEST(TestSeries, testTimestampVectorConstruction) {
+    const std::vector<Timestamp> vals = {
+        Timestamp(MILLISECOND * 1),
+        Timestamp(MILLISECOND * 2),
+        Timestamp(MILLISECOND * 3)
     };
     const Series s{vals};
     ASSERT_EQ(s.data_type(), TIMESTAMP_T);
@@ -218,7 +218,7 @@ TEST(TestSeries, testTimeStampVectorConstruction) {
     ASSERT_EQ(s.at<int64_t>(2), MILLISECOND.nanoseconds() * 3);
 }
 
-/// @brief it should correctly construct a series from a signle string.
+/// @brief it should correctly construct a series from a single string.
 TEST(TestSeries, testStringConstruction) {
     const std::string val = "hello";
     const Series s{val};
@@ -242,7 +242,7 @@ TEST(TestSeries, testJSONStringConstruction) {
 
 /// @brief it should correctly construct a series from a timestamp.
 TEST(TestSeries, testTimestampConstruction) {
-    const Series s(TimeStamp(100));
+    const Series s(Timestamp(100));
     ASSERT_EQ(s.data_type(), TIMESTAMP_T);
     ASSERT_EQ(s.size(), 1);
     ASSERT_EQ(s.byte_size(), 8);
@@ -252,7 +252,7 @@ TEST(TestSeries, testTimestampConstruction) {
 
 /// @brief it should correctly construct a series at the current time.
 TEST(TestSeries, testTimestampNowConstruction) {
-    const auto now = TimeStamp::now();
+    const auto now = Timestamp::now();
     const Series s(now);
     ASSERT_EQ(s.data_type(), TIMESTAMP_T);
     ASSERT_EQ(s.size(), 1);
@@ -262,8 +262,8 @@ TEST(TestSeries, testTimestampNowConstruction) {
 }
 
 /// @brief it should correctly construct the series from a timestamp sample value.
-TEST(TestSeries, testSampleValueConstructionTimeStamp) {
-    TimeStamp ts(1000);
+TEST(TestSeries, testSampleValueConstructionTimestamp) {
+    Timestamp ts(1000);
     SampleValue val = ts;
     Series s(val);
     ASSERT_EQ(s.data_type(), TIMESTAMP_T);
@@ -282,7 +282,7 @@ TEST(TestSeries, testSampleValueConstructionString) {
 
 /// @brief it should keep the given data type of a string sample.
 TEST(TestSeries, testSampleValueConstructionKeepsVariableType) {
-    for (const auto &dt: {STRING_T, JSON_T, BYTES_T}) {
+    for (const auto &dt: {STRING_T, JSON_T, BYTES_T, VIDEO_T}) {
         const Series s(SampleValue(std::string("{\"a\":1}")), dt);
         ASSERT_EQ(s.data_type(), dt);
         ASSERT_EQ(s.size(), 1);
@@ -417,7 +417,7 @@ TEST(DataTypeTests, testCastToBoolNormalizesNonzero) {
 
 /// @brief it should construct a variable density series from it's protobuf
 /// representation.
-TEST(TestSeries, testConstrucitonFromVariableProtoSeries) {
+TEST(TestSeries, testConstructionFromVariableProtoSeries) {
     const std::vector<std::string> vals = {"hello", "world22"};
     const Series s{vals};
     const auto s2 = s.to_proto();
@@ -454,7 +454,7 @@ TEST(TestSeries, testAtVar) {
 TEST(TestSeries, testLastFixed) {
     Series s{std::vector<int32_t>{1, 2, 3}};
     s.alignment = Alignment(2, 5);
-    s.time_range = TimeRange(TimeStamp(10), TimeStamp(40));
+    s.time_range = TimeRange(Timestamp(10), Timestamp(40));
     const auto last = s.last();
     ASSERT_EQ(last.data_type(), INT32_T);
     ASSERT_EQ(last.size(), 1);
@@ -476,6 +476,38 @@ TEST(TestSeries, testLastVar) {
 TEST(TestSeries, testLastEmptyThrows) {
     const Series s{INT32_T, 0};
     ASSERT_THROW((void) s.last(), std::runtime_error);
+}
+
+/// @brief it should return sample i of a uuid series, with the alignment of the sample.
+TEST(TestSeries, testSampleUUID) {
+    const auto id = x::uuid::create();
+    Series ids(UUID_T, 2);
+    ids.write(id.data(), 1);
+    ids.write(x::uuid::create().data(), 1);
+    ids.alignment = Alignment(2, 5);
+    const auto s = ids.sample(0);
+    ASSERT_EQ(s.data_type(), UUID_T);
+    ASSERT_EQ(s.size(), 1);
+    ASSERT_EQ(s.at<x::uuid::UUID>(0), id);
+    ASSERT_EQ(s.alignment, Alignment(2, 5));
+    ASSERT_EQ(ids.last().alignment, Alignment(2, 6));
+}
+
+/// @brief it should step the alignment of sample i by the alignment multiple.
+TEST(TestSeries, testSampleAlignmentMultiple) {
+    Series s(std::vector<std::int32_t>{1, 2, 3, 4});
+    s.alignment = Alignment(2, 10);
+    s.alignment_multiple = 3;
+    ASSERT_EQ(s.sample(0).alignment, Alignment(2, 10));
+    ASSERT_EQ(s.sample(2).alignment, Alignment(2, 16));
+    ASSERT_EQ(s.last().alignment, Alignment(2, 19));
+}
+
+/// @brief it should count a negative i from the end, and throw out of bounds.
+TEST(TestSeries, testSampleBounds) {
+    const Series s{std::vector<std::string>{"a", "bc"}};
+    ASSERT_EQ(s.sample(-2).at<std::string>(0), "a");
+    ASSERT_THROW((void) s.sample(2), std::runtime_error);
 }
 
 /// @brief it should allocate a series with a fixed capacity.
@@ -623,6 +655,49 @@ TEST(TestSeries, testOstreamOperatorForAllTypes) {
     ASSERT_EQ(oss_uint8.str(), "Series(type: uint8, size: 3, cap: 3, data: [1 2 3 ])");
 }
 
+/// @brief it should print the samples of an int8 series as numbers.
+TEST(TestSeries, testOstreamOperatorInt8) {
+    const Series s{std::vector<std::int8_t>{-1, 2, 65}};
+    std::ostringstream oss;
+    oss << s;
+    ASSERT_EQ(oss.str(), "Series(type: int8, size: 3, cap: 3, data: [-1 2 65 ])");
+}
+
+/// @brief it should print the samples of a UUID series as UUID strings.
+TEST(TestSeries, testOstreamOperatorUUID) {
+    const auto id = ASSERT_NIL_P(
+        x::uuid::UUID::parse("123e4567-e89b-12d3-a456-426614174000")
+    );
+    Series s{UUID_T, 1};
+    s.write(id.data(), 1);
+    std::ostringstream oss;
+    oss << s;
+    ASSERT_EQ(
+        oss.str(),
+        "Series(type: uuid, size: 1, cap: 1, data: "
+        "[123e4567-e89b-12d3-a456-426614174000 ])"
+    );
+}
+
+/// @brief it should print the samples of a bytes series as hex.
+TEST(TestSeries, testOstreamOperatorBytes) {
+    const Series s(
+        std::vector<std::string>{std::string("\x00\xff\x10", 3), ""},
+        BYTES_T
+    );
+    std::ostringstream oss;
+    oss << s;
+    ASSERT_EQ(oss.str(), "Series(type: bytes, size: 2, cap: 2, data: [00ff10  ])");
+}
+
+/// @brief it should print the samples of a video series as hex.
+TEST(TestSeries, testOstreamOperatorVideo) {
+    const Series s(std::vector<std::string>{std::string("\x01\x01\x00", 3)}, VIDEO_T);
+    std::ostringstream oss;
+    oss << s;
+    ASSERT_EQ(oss.str(), "Series(type: video, size: 1, cap: 1, data: [010100 ])");
+}
+
 class SeriesAtTest : public ::testing::Test {
 protected:
     template<typename T>
@@ -694,10 +769,10 @@ TEST_F(SeriesAtTest, testAtFloat64) {
 
 /// @brief it should retrieve timestamp values at specific indices.
 TEST_F(SeriesAtTest, testAtTimestamp) {
-    const std::vector vals = {TimeStamp(1000), TimeStamp(2000), TimeStamp(3000)};
+    const std::vector vals = {Timestamp(1000), Timestamp(2000), Timestamp(3000)};
     const auto s = Series(vals);
     SampleValue sample = s.at(0);
-    ASSERT_EQ(std::get<TimeStamp>(sample).nanoseconds(), 1000);
+    ASSERT_EQ(std::get<Timestamp>(sample).nanoseconds(), 1000);
 }
 
 /// @brief it should construct a series from JSON values.
@@ -736,7 +811,7 @@ TEST(TestSeries, testDeepCopy) {
     s1.write(2);
     s1.write(3);
     s1.alignment = Alignment(5, 10);
-    s1.time_range = TimeRange(TimeStamp(10), TimeStamp(40));
+    s1.time_range = TimeRange(Timestamp(10), Timestamp(40));
 
     const Series s2 = s1.deep_copy();
     ASSERT_EQ(s2.size(), 3);
@@ -834,8 +909,8 @@ TEST(TestSeries, testMoveVariableByteCap) {
 
 /// @brief it should generate evenly spaced timestamps.
 TEST(TestSeriesLinspace, BasicEvenSpacing) {
-    const auto start = TimeStamp(100);
-    const auto end = TimeStamp(500);
+    const auto start = Timestamp(100);
+    const auto end = Timestamp(500);
     constexpr size_t count = 5;
     const auto s = Series::linspace(start, end, count);
     ASSERT_EQ(s.data_type(), TIMESTAMP_T);
@@ -850,8 +925,8 @@ TEST(TestSeriesLinspace, BasicEvenSpacing) {
 
 /// @brief it should generate a single point linspace series.
 TEST(TestSeriesLinspace, SinglePoint) {
-    const auto start = TimeStamp(100);
-    const auto end = TimeStamp(500);
+    const auto start = Timestamp(100);
+    const auto end = Timestamp(500);
     const auto s = Series::linspace(start, end, 1);
     ASSERT_EQ(s.size(), 1);
     ASSERT_EQ(s.at<uint64_t>(0), 100); // Should be starting value
@@ -859,8 +934,8 @@ TEST(TestSeriesLinspace, SinglePoint) {
 
 /// @brief it should generate linspace with large timestamps.
 TEST(TestSeriesLinspace, LargeTimestamps) {
-    const auto start = TimeStamp(1000000000000ULL);
-    const auto end = TimeStamp(1000000001000ULL);
+    const auto start = Timestamp(1000000000000ULL);
+    const auto end = Timestamp(1000000001000ULL);
     constexpr size_t count = 3;
     const auto s = Series::linspace(start, end, count);
     const auto values = s.values<uint64_t>();
@@ -871,7 +946,7 @@ TEST(TestSeriesLinspace, LargeTimestamps) {
 
 /// @brief it should generate constant values when start equals end.
 TEST(TestSeriesLinspace, EqualStartEnd) {
-    const auto timestamp = TimeStamp(100);
+    const auto timestamp = Timestamp(100);
     const auto s = Series::linspace(timestamp, timestamp, 5);
     const auto values = s.values<uint64_t>();
     for (size_t i = 0; i < 5; i++)
@@ -881,21 +956,21 @@ TEST(TestSeriesLinspace, EqualStartEnd) {
 /// @brief it should keep the spacing of count samples when the capacity holds fewer.
 TEST(TestSeriesLinspace, CappedKeepsSpacing) {
     Series s(TIMESTAMP_T, 2);
-    ASSERT_EQ(s.write_linspace(TimeStamp(0), TimeStamp(100), 4), 2);
+    ASSERT_EQ(s.write_linspace(Timestamp(0), Timestamp(100), 4), 2);
     ASSERT_EQ(s.values<int64_t>(), (std::vector<int64_t>{0, 25}));
 }
 
 /// @brief it should write the start when an inclusive linspace has room for one.
 TEST(TestSeriesLinspace, InclusiveCappedToOne) {
     Series s(TIMESTAMP_T, 1);
-    ASSERT_EQ(s.write_linspace(TimeStamp(10), TimeStamp(100), 3, true), 1);
+    ASSERT_EQ(s.write_linspace(Timestamp(10), Timestamp(100), 3, true), 1);
     ASSERT_EQ(s.at<int64_t>(0), 10);
 }
 
 /// @brief it should generate an empty series with zero count.
 TEST(TestSeriesLinspace, ZeroCount) {
-    const auto start = TimeStamp(100);
-    const auto end = TimeStamp(500);
+    const auto start = Timestamp(100);
+    const auto end = Timestamp(500);
     const auto s = Series::linspace(start, end, 0);
     ASSERT_EQ(s.data_type(), TIMESTAMP_T);
     ASSERT_EQ(s.size(), 0);
@@ -1140,6 +1215,24 @@ TEST(TestSeriesInplace, testMapInplaceSharedBuffer) {
     ASSERT_EQ(copy.values<double>(), (std::vector{1.0, 2.0}));
 }
 
+/// @brief it should give the samples to change in place, and leave a shallow copy of
+/// the series unchanged.
+TEST(TestSeriesInplace, testSamplesInplace) {
+    const Series series(std::vector{1.0, 2.0});
+    const auto copy = series.shallow_copy();
+    const auto samples = series.samples_inplace<double>();
+    ASSERT_EQ(samples.size(), 2);
+    samples[1] = 5;
+    ASSERT_EQ(series.values<double>(), (std::vector{1.0, 5.0}));
+    ASSERT_EQ(copy.values<double>(), (std::vector{1.0, 2.0}));
+}
+
+/// @brief it should throw when the samples of the series are of another type.
+TEST(TestSeriesInplace, testSamplesInplaceOfAnotherType) {
+    const Series series(std::vector<float>{1, 2});
+    ASSERT_THROW((void) series.samples_inplace<double>(), std::runtime_error);
+}
+
 /// @brief it should throw when the series is not numeric.
 TEST(TestSeriesInplace, testMapInplaceNonNumeric) {
     const Series series(std::vector<std::string>{"a", "b"});
@@ -1308,6 +1401,30 @@ TEST(SeriesFromBytes, Variable) {
     ASSERT_EQ(Series::byte_count(STRING_T, bytes.size()), bytes.size());
     const auto s = Series::from_bytes(STRING_T, bytes.size(), bytes);
     ASSERT_EQ(s.strings(), (std::vector<std::string>{"hi", "x"}));
+}
+
+/// @brief it should keep only the samples before one whose length passes the end.
+TEST(SeriesFromBytes, VariableKeepsWholeSamples) {
+    const std::vector<std::uint8_t> bytes = {2, 0, 0, 0, 'h', 'i', 9, 0, 0, 0, 'x'};
+    const auto s = Series::from_bytes(STRING_T, bytes.size(), bytes);
+    ASSERT_EQ(s.size(), 1);
+    ASSERT_EQ(s.byte_size(), 6);
+    ASSERT_EQ(s.strings(), std::vector<std::string>{"hi"});
+    std::vector<std::string_view> views;
+    s.view_samples(views);
+    ASSERT_EQ(views, std::vector<std::string_view>{"hi"});
+    ASSERT_EQ(s.at<std::string>(0), "hi");
+}
+
+/// @brief it should keep only the samples of a message before one whose length passes
+/// the end.
+TEST(SeriesFromProto, VariableKeepsWholeSamples) {
+    auto pb = Series(std::vector<std::string>{"hi", "x"}).to_proto();
+    (*pb.mutable_data())[6] = 9;
+    const auto s = ASSERT_NIL_P(Series::from_proto(pb));
+    ASSERT_EQ(s.size(), 1);
+    ASSERT_EQ(s.byte_size(), 6);
+    ASSERT_EQ(s.strings(), std::vector<std::string>{"hi"});
 }
 
 /// @brief it should build a boolean series from samples packed one to a bit, lowest bit
@@ -1495,16 +1612,16 @@ TEST(TestSeries, testSetSampleValueNegativeIndex) {
     ASSERT_EQ(s.at<int32_t>(2), 999);
 }
 
-/// @brief it should correctly set a TimeStamp SampleValue
+/// @brief it should correctly set a Timestamp SampleValue
 TEST(TestSeries, testSetSampleValueTimestamp) {
     Series s(TIMESTAMP_T, 3);
-    s.write(TimeStamp(100));
-    s.write(TimeStamp(200));
-    s.write(TimeStamp(300));
+    s.write(Timestamp(100));
+    s.write(Timestamp(200));
+    s.write(Timestamp(300));
 
-    SampleValue val = TimeStamp(9999);
+    SampleValue val = Timestamp(9999);
     s.set(1, val);
-    ASSERT_EQ(s.at<TimeStamp>(1).nanoseconds(), 9999);
+    ASSERT_EQ(s.at<Timestamp>(1).nanoseconds(), 9999);
 }
 
 /// @brief it should throw an error when setting SampleValue on variable-size series
@@ -2022,6 +2139,21 @@ TEST(SeriesOperators, DoubleNegation) {
     ASSERT_DOUBLE_EQ(result.at<double>(2), 3.0);
 }
 
+/// @brief it should compute the operators on the samples of a timestamp series.
+TEST(SeriesOperators, TimestampSeries) {
+    const auto a = Series(std::vector<Timestamp>{Timestamp(10), Timestamp(20)});
+    const auto b = Series(std::vector<Timestamp>{Timestamp(1), Timestamp(25)});
+    EXPECT_EQ((a + int64_t{5}).values<int64_t>(), (std::vector<int64_t>{15, 25}));
+    EXPECT_EQ((a - b).values<int64_t>(), (std::vector<int64_t>{9, -5}));
+    EXPECT_EQ((int64_t{30} - a).values<int64_t>(), (std::vector<int64_t>{20, 10}));
+    EXPECT_EQ((-a).values<int64_t>(), (std::vector<int64_t>{-10, -20}));
+    EXPECT_EQ((a > b).values<uint8_t>(), (std::vector<uint8_t>{1, 0}));
+    EXPECT_EQ((a > int64_t{15}).values<uint8_t>(), (std::vector<uint8_t>{0, 1}));
+    auto c = a.deep_copy();
+    c.multiply_inplace(int64_t{2});
+    EXPECT_EQ(c.values<int64_t>(), (std::vector<int64_t>{20, 40}));
+}
+
 /// @brief Tests logical NOT with uint8 (0 -> 1, non-zero -> 0).
 TEST(SeriesOperators, LogicalNotUint8) {
     auto a = Series(std::vector<uint8_t>{0, 1, 255, 0, 42});
@@ -2347,6 +2479,42 @@ TEST(SeriesWrite, StringVectorAfterClear) {
     ASSERT_EQ(s.strings(), strs);
 }
 
+/// @brief it should append samples of raw bytes, with an empty sample among them.
+TEST(SeriesWrite, BytesGrowSeries) {
+    Series s(BYTES_T, 0);
+    ASSERT_EQ(s.write_bytes(std::string_view("a\0b", 3)), 1);
+    ASSERT_EQ(s.write_bytes(""), 1);
+    ASSERT_EQ(s.write_bytes("cd"), 1);
+    ASSERT_EQ(s.size(), 3);
+    ASSERT_EQ(
+        s.strings(),
+        (std::vector<std::string>{std::string("a\0b", 3), "", "cd"})
+    );
+}
+
+/// @brief it should refuse raw bytes for a series of a fixed-length data type.
+TEST(SeriesWrite, BytesRefuseFixedLength) {
+    Series s(FLOAT32_T, 1);
+    ASSERT_THROW(s.write_bytes("a"), std::runtime_error);
+}
+
+/// @brief it should view each sample without a copy, and drop the earlier views.
+TEST(SeriesViewSamples, Variable) {
+    const Series s(std::vector<std::string>{"a", "", "bcd"}, STRING_T);
+    std::vector<std::string_view> views{"old"};
+    s.view_samples(views);
+    ASSERT_EQ(views, (std::vector<std::string_view>{"a", "", "bcd"}));
+    const auto *data = reinterpret_cast<const char *>(s.data());
+    ASSERT_EQ(views[0].data(), data + 4);
+}
+
+/// @brief it should refuse to view a series of a fixed-length data type.
+TEST(SeriesViewSamples, FixedLength) {
+    const Series s(1.0);
+    std::vector<std::string_view> views;
+    ASSERT_THROW(s.view_samples(views), std::runtime_error);
+}
+
 /// @brief it should not change the source of a shallow copy when writing a string.
 TEST(SeriesWrite, StringLeavesShallowCopyIntact) {
     auto s = Series(std::vector<std::string>{"a"}, STRING_T);
@@ -2377,15 +2545,15 @@ TEST(SeriesShallowCopy, SharesBuffer) {
 /// @brief shallow_copy should preserve metadata.
 TEST(SeriesShallowCopy, PreservesMetadata) {
     auto original = Series(std::vector<int32_t>{1, 2, 3, 4, 5});
-    original.time_range = TimeRange(TimeStamp(100), TimeStamp(500));
+    original.time_range = TimeRange(Timestamp(100), Timestamp(500));
     original.alignment = Alignment(3, 7);
     auto copy = original.shallow_copy();
     ASSERT_EQ(copy.data_type(), INT32_T);
     ASSERT_EQ(copy.size(), 5);
     ASSERT_EQ(copy.cap(), 5);
     ASSERT_EQ(copy.byte_size(), original.byte_size());
-    ASSERT_EQ(copy.time_range.start, TimeStamp(100));
-    ASSERT_EQ(copy.time_range.end, TimeStamp(500));
+    ASSERT_EQ(copy.time_range.start, Timestamp(100));
+    ASSERT_EQ(copy.time_range.end, Timestamp(500));
     ASSERT_EQ(copy.alignment, Alignment(3, 7));
 }
 
@@ -2587,9 +2755,9 @@ TEST(SeriesShallowCopy, JSONSeries) {
 /// @brief shallow copy of a timestamp series.
 TEST(SeriesShallowCopy, TimestampSeries) {
     auto original = Series(
-        std::vector<TimeStamp>{
-            TimeStamp(MILLISECOND * 1),
-            TimeStamp(MILLISECOND * 2),
+        std::vector<Timestamp>{
+            Timestamp(MILLISECOND * 1),
+            Timestamp(MILLISECOND * 2),
         }
     );
     auto copy = original.shallow_copy();
@@ -2890,7 +3058,7 @@ TEST(SeriesUUID, TestUUIDsThrowsForNonUUIDType) {
 /// @brief copy_from() should copy data and metadata into the receiver.
 TEST(SeriesCopyFrom, CopiesDataAndMetadataIntoTheReceiver) {
     Series src(std::vector<int64_t>{1, 2, 3});
-    src.time_range = TimeRange(TimeStamp(100), TimeStamp(200));
+    src.time_range = TimeRange(Timestamp(100), Timestamp(200));
     src.alignment = Alignment(1, 5);
     Series dst(UINT8_T, 0);
     dst.copy_from(src);
@@ -2981,6 +3149,15 @@ TEST(TestSeriesOperators, IntegerSeriesZeroDivisorThrows) {
     ASSERT_THROW(1.0 % zero, std::runtime_error);
 }
 
+/// @brief it should throw instead of trapping when an integer series is divided by a
+/// series that holds a zero.
+TEST(TestSeriesOperators, IntegerSeriesZeroSeriesDivisorThrows) {
+    const Series s(std::vector<int32_t>{4, 6});
+    const Series zero(std::vector<int32_t>{2, 0});
+    ASSERT_THROW(s / zero, std::runtime_error);
+    ASSERT_THROW(s % zero, std::runtime_error);
+}
+
 /// @brief it should apply a floating-point scalar to an integer series using
 /// integer arithmetic.
 TEST(TestSeriesOperators, FloatScalarOnIntegerSeries) {
@@ -3013,6 +3190,27 @@ TEST(SeriesTest, ClockKeptByDerivedSeries) {
     Series assigned(FLOAT32_T, 1);
     assigned = std::move(moved);
     ASSERT_EQ(assigned.clock, 5);
+}
+
+/// @brief it should carry the unit through copies, moves, and the proto form.
+TEST(SeriesTest, UnitKeptByDerivedSeries) {
+    Series s(std::vector<float>{1, 2, 3});
+    ASSERT_EQ(s.unit_key, 0);
+    s.unit_key = 5;
+    ASSERT_EQ(s.deep_copy().unit_key, 5);
+    ASSERT_EQ(s.shallow_copy().unit_key, 5);
+    ASSERT_EQ(s.last().unit_key, 5);
+    Series dst(FLOAT32_T, 3);
+    dst.copy_from(s);
+    ASSERT_EQ(dst.unit_key, 5);
+    const auto pb = s.to_proto();
+    ASSERT_EQ(pb.unit_key(), 5);
+    ASSERT_EQ(ASSERT_NIL_P(Series::from_proto(pb)).unit_key, 5);
+    Series moved = std::move(dst);
+    ASSERT_EQ(moved.unit_key, 5);
+    Series assigned(FLOAT32_T, 1);
+    assigned = std::move(moved);
+    ASSERT_EQ(assigned.unit_key, 5);
 }
 
 /// @brief it should carry the alignment multiple through copies, moves, and the proto

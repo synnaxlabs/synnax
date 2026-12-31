@@ -7,9 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Context, Middleware, Next, UnaryClient } from "@synnaxlabs/freighter";
-import { errors, url } from "@synnaxlabs/x";
-import { z } from "zod";
+import {
+  type Context,
+  type Middleware,
+  type Next,
+  type UnaryClient,
+  viaTLSProxy,
+} from "@synnaxlabs/freighter";
+import { errors, url, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { apiKey } from "@/auth/apikey";
 import { oidc } from "@/auth/oidc";
@@ -17,6 +23,7 @@ import { password } from "@/auth/password";
 import { session } from "@/auth/session";
 import {
   type Credentials,
+  credentialsZ,
   type Method,
   methodZ,
   type OIDCCredentials,
@@ -27,14 +34,19 @@ import {
   type SessionKey,
   sessionZ,
 } from "@/auth/types.gen";
+import { env } from "@/env";
 import {
   APIKeyUnavailableError,
   AuthError,
-  errorsMiddleware,
+  BusyError,
+  createErrorsMiddleware,
   ExpiredTokenError,
   InvalidTokenError,
   MissingCredentialsError,
+  PasswordChangedError,
   SessionEndedError,
+  SessionRevokedError,
+  ValidationError,
 } from "@/errors";
 import type { resource } from "@/resource";
 import { Transport } from "@/transport";
@@ -42,16 +54,24 @@ import { user } from "@/user";
 
 const createReqZ = z.object({ proof: proofZ, cookie: z.boolean().optional() });
 const createResZ = z.object({
-  token: z.string(),
+  token: zod.sensitive(z.string()),
   session: sessionZ,
   user: user.userZ.optional(),
 });
 const redeemInviteReqZ = z.object({
-  token: z.string(),
+  token: zod.sensitive(z.string()),
   credentials: oidcCredentialsZ,
   cookie: z.boolean().optional(),
 });
+const redeemInviteWithPasswordReqZ = redeemInviteReqZ.extend({
+  credentials: credentialsZ.extend(password.plaintextZ.shape),
+});
 const renewResZ = z.object({ session: sessionZ, user: user.userZ.optional() });
+const rotateAPIKeyReqZ = z.object({ token: zod.sensitive(z.string()) });
+const rotateAPIKeyResZ = z.object({
+  token: zod.sensitive(z.string()),
+  key: apiKey.apiKeyZ,
+});
 
 const oidcLoginZ = z.object({
   /** provider is the name of the provider. */
@@ -69,6 +89,7 @@ export interface OIDCLogin extends z.infer<typeof oidcLoginZ> {}
 const METHODS_ENDPOINT = "/auth/methods";
 const SESSION_CREATE_ENDPOINT = "/auth/session/create";
 const SESSION_RENEW_ENDPOINT = "/auth/session/renew";
+const API_KEY_ROTATE_ENDPOINT = "/auth/api-key/rotate";
 
 /** The routes the client sends to as it opens, keeps, and ends a session. */
 export const SESSION_ENDPOINTS = [
@@ -83,6 +104,7 @@ const TOKENLESS_ENDPOINTS = [
   METHODS_ENDPOINT,
   SESSION_CREATE_ENDPOINT,
   oidc.invite.REDEEM_ENDPOINT,
+  oidc.invite.REDEEM_WITH_PASSWORD_ENDPOINT,
 ];
 
 // a newer Core may accept methods this client does not know, so they are dropped, and
@@ -104,23 +126,28 @@ const methodsResZ = z.object({
 export interface TokenlessParams {
   host: string;
   port: number | string;
+  /** Whether to connect without TLS, to a Core that runs with --insecure. */
+  insecure?: boolean;
+  /** @deprecated Use insecure. Removed in 0.64. */
   secure?: boolean;
+  /** The base URL of a TLS proxy to the Core. See the tlsProxy of the Synnax client. */
+  tlsProxy?: string;
 }
 
 /**
  * Creates a client for the routes a Core serves without a session. Create one per Core
  * address and reuse it across requests.
+ * @throws {ValidationError} if insecure and the deprecated secure disagree.
  */
-export const createTokenlessClient = ({
-  host,
-  port,
-  secure = true,
-}: TokenlessParams): UnaryClient => {
+export const createTokenlessClient = (params: TokenlessParams): UnaryClient => {
+  const { host, port } = params;
+  const address = new url.URL({ host, port: Number(port) });
   const transport = new Transport({
-    url: new url.URL({ host, port: Number(port) }),
-    secure,
+    url: address,
+    insecure: env.resolveInsecure(params) ?? false,
+    connector: params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy),
   });
-  transport.use(errorsMiddleware);
+  transport.use(createErrorsMiddleware(address));
   return transport.unaryNoRetry;
 };
 
@@ -143,6 +170,13 @@ export const retrieveMethods = async (client: UnaryClient): Promise<Method[]> =>
  */
 export const retrieveProviders = async (client: UnaryClient): Promise<OIDCLogin[]> =>
   (await sendMethods(client)).providers;
+
+export interface RotatedAPIKey {
+  /** The token to log in with. It is the only copy of the key's new secret. */
+  token: string;
+  /** The rotated key. */
+  key: apiKey.APIKey;
+}
 
 export interface CreateSessionResult {
   /** The token of the new session. */
@@ -203,6 +237,42 @@ export const redeemInvite = async (
   return { token: res.token, session: res.session };
 };
 
+export interface RedeemInviteWithPasswordParams extends Omit<
+  RedeemInviteParams,
+  "credentials"
+> {
+  /** The username and password the invited user logs in with from now on. */
+  credentials: Credentials;
+}
+
+/**
+ * Gives the invited user its first username and password and opens a session, without
+ * a logged-in client. An invite works once. With cookie set, the returned token is
+ * empty.
+ * @param client - A client from {@link createTokenlessClient}.
+ * @throws {InvalidCredentialsError} when the token is unknown, used, or expired.
+ * @throws {RepeatedUsernameError} when another user or the Core's root user has the
+ * username.
+ * @throws {PasswordExistsError} when the user already has a password.
+ * @throws {ValidationError} when the Core does not accept the password method, or the
+ * password is too common.
+ * @throws {Error} when the username is empty or the password does not have 15 to 256
+ * characters. The client checks both before it sends the request.
+ * @throws {Unreachable} if the Core cannot be reached.
+ */
+export const redeemInviteWithPassword = async (
+  client: UnaryClient,
+  { token, credentials, cookie }: RedeemInviteWithPasswordParams,
+): Promise<CreateSessionResult> => {
+  const res = await client.send(
+    oidc.invite.REDEEM_WITH_PASSWORD_ENDPOINT,
+    { token, credentials, cookie },
+    redeemInviteWithPasswordReqZ,
+    createResZ,
+  );
+  return { token: res.token, session: res.session };
+};
+
 const MAX_RETRIES = 3;
 
 // marks a request that carries its own token and never logs in: a logout or a resume.
@@ -210,6 +280,11 @@ const MAX_RETRIES = 3;
 const OWN_TOKEN_PARAM = "synnax-own-token";
 
 const RETRY_ON = [InvalidTokenError, ExpiredTokenError, SessionEndedError] as const;
+
+// a person ended the session, so only a person may open the next one with a password
+const REVOKED = [SessionRevokedError, PasswordChangedError] as const;
+
+const isRevocation = (err: Error): boolean => REVOKED.some((e) => e.matches(err));
 
 type AuthState =
   { authenticated: false } | { authenticated: true; token: string; session: Session };
@@ -273,6 +348,10 @@ export class Client {
   private readonly persistent: boolean;
   private readonly observer: Observer;
   private authState: AuthState = { authenticated: false };
+  // why the Core revoked the session, until new credentials are set
+  private revocation?: Error;
+  // the password change in flight, which settles without an error
+  private changing?: Promise<void>;
   authenticating: Promise<Error | null> | undefined;
   private generation = 0;
   // the key of the session this client opened with credentials; a resumed session
@@ -304,6 +383,8 @@ export class Client {
       credential: () => this.session?.credential,
       onChange: (subject, change) => this.updateOwnCredentials(subject, change),
       onSession: (token, replacement) => this.replaceSession(token, replacement),
+      onSet: (change) => this.trackChange(change),
+      endSession: async (token, stale) => await this.endSession(token, stale.key),
     });
     this.oidc = new oidc.Client(client);
   }
@@ -316,13 +397,37 @@ export class Client {
     if (own && this.credentials != null) Object.assign(this.credentials, change);
   }
 
+  private trackChange(change: Promise<void>): void {
+    const settled = change.catch(() => {});
+    this.changing = settled;
+    void settled.then(() => {
+      if (this.changing === settled) this.changing = undefined;
+    });
+  }
+
   private replaceSession(token: string, replacement: Session): void {
     // with no session held, the request's session ended and this one succeeds it
     const succeeds = this.session == null || this.session.key === this.ownedSession;
     if (this.ownedSession != null && succeeds) this.ownedSession = replacement.key;
     this.authState = { authenticated: true, token, session: replacement };
+    this.revocation = undefined;
     if (this.resumeToken != null) this.resumeToken = token;
     this.observer.onSuccess?.(replacement.key);
+  }
+
+  /** Ends a session with its own token; one the Core already ended counts as ended. */
+  private async endSession(token: string, key: string): Promise<void> {
+    try {
+      await this.sendAs(
+        token,
+        session.DELETE_ENDPOINT,
+        { keys: [key] },
+        session.deleteReqZ,
+        session.deleteResZ,
+      );
+    } catch (err) {
+      if (!RETRY_ON.some((e) => e.matches(err))) throw errors.fromUnknown(err);
+    }
   }
 
   /** Replaces the stored credentials and clears auth state for a fresh login. */
@@ -332,6 +437,7 @@ export class Client {
     this.oidcCredentials = undefined;
     this.loadAPIKey = undefined;
     this.resumeToken = undefined;
+    this.revocation = undefined;
     this.authState = { authenticated: false };
     this.authenticating = undefined;
     this.generation += 1;
@@ -348,6 +454,7 @@ export class Client {
     this.oidcCredentials = undefined;
     this.loadAPIKey = undefined;
     this.resumeToken = token;
+    this.revocation = undefined;
     this.authState = { authenticated: false };
     this.authenticating = undefined;
     this.generation += 1;
@@ -401,6 +508,32 @@ export class Client {
   }
 
   /**
+   * Gives the API key that the client logged in with a new secret. The session stays
+   * open, and later logins use the new token. The old token logs in until the new
+   * token does. The key lasts as long as it did before, at most the Core's lifetime
+   * limit.
+   * @throws {ValidationError} when the client did not log in with an API key, or when
+   * it loads its key, since the loader keeps giving the old token.
+   * @throws {AuthError} when the key has expired.
+   */
+  async rotateAPIKey(): Promise<RotatedAPIKey> {
+    if (this.loadAPIKey != null)
+      throw new ValidationError(
+        "cannot rotate an API key that the client loads; rotate it where it is stored",
+      );
+    const generation = this.generation;
+    const rotated = await this.client.send(
+      API_KEY_ROTATE_ENDPOINT,
+      { token: this.apiKey ?? "" },
+      rotateAPIKeyReqZ,
+      rotateAPIKeyResZ,
+    );
+    // a logout or new credentials during the request forgot the old key
+    if (generation === this.generation) this.apiKey = rotated.token;
+    return rotated;
+  }
+
+  /**
    * Ends the client's own session and forgets it and the credentials, so later requests
    * fail until new credentials are set. Waits for a login in flight, then ends its
    * session too. A session the Core already ended counts as logged out.
@@ -419,15 +552,7 @@ export class Client {
     // a request that fails on the ended session must not log in again mid-delete
     this.forget();
     try {
-      await this.sendAs(
-        authState.token,
-        session.DELETE_ENDPOINT,
-        { keys: [key] },
-        session.deleteReqZ,
-        session.deleteResZ,
-      );
-    } catch (err) {
-      if (!RETRY_ON.some((e) => e.matches(err))) throw errors.fromUnknown(err);
+      await this.endSession(authState.token, key);
     } finally {
       // new credentials set during the delete may have opened a session this logout
       // did not end
@@ -444,11 +569,14 @@ export class Client {
   }
 
   private forget(): void {
+    this.generation += 1;
     this.credentials = undefined;
     this.apiKey = undefined;
     this.oidcCredentials = undefined;
     this.loadAPIKey = undefined;
     this.resumeToken = undefined;
+    this.revocation = undefined;
+    this.authenticating = undefined;
   }
 
   /**
@@ -551,16 +679,23 @@ export class Client {
       const parsed = errors.fromUnknown(err);
       if (stale()) return null;
       this.authState = { authenticated: false };
-      if (AuthError.matches(parsed)) {
+      // a busy Core did not check the proof, so the next login sends it again
+      if (AuthError.matches(parsed) && !BusyError.matches(parsed)) {
         // the Core spent or refused the code; a Core that was not reached did neither
         this.oidcCredentials = undefined;
         this.resumeToken = undefined;
+        if (isRevocation(parsed)) this.revocation = parsed;
         // the next login loads a key again
         if (this.loadAPIKey != null) this.apiKey = undefined;
         this.observer.onFailure?.(parsed);
       }
       return parsed;
     }
+  }
+
+  /** Whether the client logs in with an API key, which works until it is deleted. */
+  private get keyed(): boolean {
+    return this.apiKey != null || this.loadAPIKey != null;
   }
 
   private proof(): Proof | undefined {
@@ -586,6 +721,8 @@ export class Client {
         return await next(reqCtx);
       }
       const tokenless = TOKENLESS_ENDPOINTS.some((t) => reqCtx.target.endsWith(t));
+      if (this.revocation != null && !this.authenticated && !tokenless)
+        throw this.revocation;
       // a login that a setCredentials made stale resolves without authenticating
       while (!this.authenticated && !tokenless) {
         this.authenticating ??= this.login();
@@ -619,10 +756,27 @@ export class Client {
           throw ended;
         }
         if (!cookieLost && !RETRY_ON.some((e) => e.matches(parsed))) throw parsed;
+        // The Core ends the old session, with no reason, before it answers a password
+        // change of this client, so the answer can still bring the next session.
+        if (
+          InvalidTokenError.matches(parsed) &&
+          !SessionRevokedError.matches(parsed) &&
+          !reqCtx.target.endsWith(password.SET_ENDPOINT)
+        )
+          await this.changing;
+        if (this.authState === authState && !this.keyed && isRevocation(parsed)) {
+          this.authState = { authenticated: false };
+          this.authenticating = undefined;
+          this.revocation = parsed;
+          this.observer.onFailure?.(parsed);
+          throw parsed;
+        }
         if (retries < MAX_RETRIES) {
+          // an ended stream does not say why, so the retry asks with the same token
+          const unexplained = SessionEndedError.matches(parsed) && !this.keyed;
           // only the session this request carried is dead; a login that finished in
           // the meantime holds a different one
-          if (this.authState === authState) {
+          if (this.authState === authState && !unexplained) {
             this.authState = { authenticated: false };
             this.authenticating = undefined;
           }

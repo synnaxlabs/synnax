@@ -28,21 +28,21 @@ var _ = Describe("Migration", func() {
 		func(ctx SpecContext) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.Label]{DB: db}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.Label]{DB: db}))
 			old := v1.Label{
 				Key:   uuid.New(),
 				Name:  "Critical",
 				Color: color.Color{R: 1, G: 2, B: 3, A: 128},
 			}
-			Expect(gorp.NewCreate[v1.Key, v1.Label]().Entry(&old).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v1.Key, *v1.Label]().Entry(&old).Exec(ctx, db)).
 				To(Succeed())
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, v2.Label]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, *v2.Label]{
 				DB: db, Migrations: []gorp.Migration{v2.Migration},
 			}))
 			var got v2.Label
-			Expect(gorp.NewRetrieve[v2.Key, v2.Label]().
-				Where(gorp.MatchKeys[v2.Key, v2.Label](old.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Label]().
+				Where(gorp.MatchKeys[v2.Key, *v2.Label](old.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got.Name).To(Equal("Critical"))
 			Expect(got.Color).To(Equal(servicecolor.Ref{
 				Variant: servicecolor.FixedRef{

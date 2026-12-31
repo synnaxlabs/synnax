@@ -23,7 +23,7 @@ STATE = "ubuntu_build_i_0f44_gh_state"
 KEY = 7
 LISTENER = "Runner.Listener"
 WORKER = "Runner.Worker"
-START = ["systemctl", "start", SERVICE]
+START = ["systemctl", "start", "--no-block", SERVICE]
 STOP = ["systemctl", "stop", SERVICE]
 
 
@@ -107,6 +107,15 @@ class TestApply:
         assert runner.state is False
         assert sink.lines[-1] == "runner stopped"
 
+    def test_should_cancel_a_start_that_waits_for_the_security_updates(
+        self, machine: Machine, runner: Runner
+    ) -> None:
+        machine.ignored = True
+        runner.apply(True, "command")
+        runner.apply(False, "command")
+        assert machine.commands == [START, STOP]
+        assert runner.state is False
+
     def test_should_leave_a_runner_that_is_already_started(
         self, machine: Machine, runner: Runner, sink: Sink
     ) -> None:
@@ -115,6 +124,17 @@ class TestApply:
         assert machine.commands == []
         assert runner.state is True
         assert sink.lines == ["gh_cmd=True (stored): runner already started"]
+
+    def test_should_stop_the_task_on_windows_before_the_listener_starts(
+        self, machine: Machine, runner: Runner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(gh_runner, "sys", SimpleNamespace(platform="win32"))
+        runner.apply(False, "command")
+        assert len(machine.commands) == 1
+        assert machine.commands[0][-1].startswith(
+            f"Stop-ScheduledTask -TaskName '{TASK}'"
+        )
+        assert runner.state is False
 
     def test_should_start_and_stop_the_task_on_windows(
         self, machine: Machine, runner: Runner, monkeypatch: pytest.MonkeyPatch
@@ -219,7 +239,70 @@ class TestTick:
         runner.apply(False, "command")
         runner.attempted -= RETRY
         runner.tick()
-        assert machine.commands == []
+        assert machine.commands == [STOP]
+
+
+NOTICE = "spot interruption notice"
+
+
+class TestHold:
+    """Tests for keeping the runner stopped on an instance that EC2 will reclaim."""
+
+    def test_should_stop_the_runner(self, machine: Machine, runner: Runner) -> None:
+        machine.processes = {LISTENER}
+        runner.hold(NOTICE)
+        assert machine.commands == [STOP]
+        assert runner.state is False
+
+    def test_should_keep_the_stop_through_a_start_during_the_job(
+        self, machine: Machine, runner: Runner, sink: Sink
+    ) -> None:
+        machine.processes = {LISTENER, WORKER}
+        runner.hold(NOTICE)
+        runner.apply(True, "command")
+        assert sink.lines[-1] == f"gh_cmd=True (command): held stopped ({NOTICE})"
+        machine.processes.discard(WORKER)
+        runner.tick()
+        assert machine.commands == [STOP]
+        assert runner.state is False
+
+    def test_should_not_start_a_held_runner(
+        self, machine: Machine, runner: Runner
+    ) -> None:
+        machine.processes = {LISTENER}
+        runner.hold(NOTICE)
+        runner.apply(True, "command")
+        assert machine.commands == [STOP]
+
+    def test_should_stop_again_after_a_failed_stop(
+        self, machine: Machine, runner: Runner
+    ) -> None:
+        machine.processes = {LISTENER}
+        machine.ignored = True
+        machine.code = 1
+        runner.hold(NOTICE)
+        runner.tick()
+        assert machine.commands == [STOP]
+        runner.attempted -= RETRY
+        runner.tick()
+        assert machine.commands == [STOP, STOP]
+
+    def test_should_not_restart_a_held_runner_whose_listener_died(
+        self, machine: Machine, runner: Runner
+    ) -> None:
+        runner.apply(True, "command")
+        runner.hold(NOTICE)
+        machine.processes.clear()
+        runner.attempted -= RETRY
+        runner.tick()
+        assert machine.commands == [START, STOP]
+
+    def test_should_hold_once(self, machine: Machine, runner: Runner) -> None:
+        machine.processes = {LISTENER}
+        runner.hold(NOTICE)
+        runner.hold("rebalance recommendation")
+        assert machine.commands == [STOP]
+        assert runner.held == NOTICE
 
 
 class Streamer(conftest.Streamer):
@@ -315,7 +398,7 @@ class TestListen:
         client.found_at = 2
         listen(client, runner, sink)
         assert client.reads == 2
-        assert sink.lines == ["gh_cmd=False (stored): runner already stopped"]
+        assert sink.lines[0] == "gh_cmd=False (stored): stopping runner"
 
     def test_should_start_the_runner_without_a_stored_state(
         self, machine: Machine, runner: Runner, sink: Sink

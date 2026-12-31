@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -21,13 +22,13 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv0 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupv0 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v0"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	rangerv0 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v0"
@@ -53,8 +54,7 @@ func parentOf(from, to resource.ID) ontology.Relationship {
 func resources(ctx context.Context, db *gorp.DB) []ontology.Resource {
 	GinkgoHelper()
 	var out []ontology.Resource
-	Expect(gorp.NewRetrieve[string, ontology.Resource]().
-		Entries(&out).
+	Expect(gorp.BindValues(gorp.NewRetrieve[string, *ontology.Resource](), &out).
 		Exec(ctx, db)).To(Succeed())
 	return out
 }
@@ -62,8 +62,7 @@ func resources(ctx context.Context, db *gorp.DB) []ontology.Resource {
 func relationships(ctx context.Context, db *gorp.DB) []ontology.Relationship {
 	GinkgoHelper()
 	var out []ontology.Relationship
-	Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-		Entries(&out).
+	Expect(gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &out).
 		Exec(ctx, db)).To(Succeed())
 	return out
 }
@@ -77,16 +76,16 @@ var _ = Describe("Ontology drop", func() {
 			rootID := resource.ID{Type: resource.TypeBuiltin, Key: "root"}
 			channels := groupv0.Group{Key: uuid.New(), Name: "Channels"}
 			sensors := groupv0.Group{Key: uuid.New(), Name: "Sensors"}
-			Expect(gorp.WrapWriter[groupv0.Key, groupv0.Group](legacyDB).
-				Set(ctx, channels, sensors)).To(Succeed())
+			Expect(gorp.WrapWriter[groupv0.Key, *groupv0.Group](legacyDB).
+				Set(ctx, &channels, &sensors)).To(Succeed())
 			tr := telem.TimeRange{
 				Start: telem.TimeStamp(5 * telem.Second),
 				End:   telem.TimeStamp(10 * telem.Second),
 			}
 			parent := rangerv0.Range{Key: uuid.New(), Name: "Parent", TimeRange: tr}
 			child := rangerv0.Range{Key: uuid.New(), Name: "Child", TimeRange: tr}
-			Expect(gorp.WrapWriter[rangerv0.Key, rangerv0.Range](legacyDB).
-				Set(ctx, parent, child)).To(Succeed())
+			Expect(gorp.WrapWriter[rangerv0.Key, *rangerv0.Range](legacyDB).
+				Set(ctx, &parent, &child)).To(Succeed())
 			channelsID := resource.ID{
 				Type: resource.TypeGroup,
 				Key:  channels.Key.String(),
@@ -95,19 +94,19 @@ var _ = Describe("Ontology drop", func() {
 				Type: resource.TypeGroup,
 				Key:  sensors.Key.String(),
 			}
-			Expect(gorp.WrapWriter[string, ontology.Resource](legacyDB).Set(
+			Expect(gorp.WrapWriter[string, *ontology.Resource](legacyDB).Set(
 				ctx,
-				ontology.Resource{ID: rootID},
-				ontology.Resource{ID: channelsID},
-				ontology.Resource{ID: sensorsID},
-				ontology.Resource{ID: parent.ResourceID()},
-				ontology.Resource{ID: child.ResourceID()},
+				&ontology.Resource{ID: rootID},
+				&ontology.Resource{ID: channelsID},
+				&ontology.Resource{ID: sensorsID},
+				&ontology.Resource{ID: parent.ResourceID()},
+				&ontology.Resource{ID: child.ResourceID()},
 			)).To(Succeed())
-			Expect(gorp.WrapWriter[string, ontology.Relationship](legacyDB).Set(
+			Expect(gorp.WrapWriter[string, *ontology.Relationship](legacyDB).Set(
 				ctx,
-				parentOf(rootID, channelsID),
-				parentOf(channelsID, sensorsID),
-				parentOf(parent.ResourceID(), child.ResourceID()),
+				new(parentOf(rootID, channelsID)),
+				new(parentOf(channelsID, sensorsID)),
+				new(parentOf(parent.ResourceID(), child.ResourceID())),
 			)).To(Succeed())
 
 			layer := MustOpenContext(svclayer.Open(ctx, node))
@@ -143,9 +142,9 @@ var _ = Describe("Ontology drop", func() {
 		legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
 		labelID := resource.ID{Type: resource.TypeLabel, Key: uuid.New().String()}
 		taskID := resource.ID{Type: resource.TypeTask, Key: uuid.New().String()}
-		Expect(gorp.WrapWriter[string, ontology.Relationship](legacyDB).Set(
+		Expect(gorp.WrapWriter[string, *ontology.Relationship](legacyDB).Set(
 			ctx,
-			ontology.Relationship{
+			&ontology.Relationship{
 				From: taskID,
 				Type: ontology.RelationshipTypeLabeledBy,
 				To:   labelID,
@@ -178,11 +177,11 @@ var _ = Describe("Ontology drop", func() {
 			resource.ID{Type: resource.TypeBuiltin, Key: "root"},
 			builtin.ResourceID(),
 		)
-		Expect(gorp.WrapWriter[group.Key, group.Group](node.DB).Set(ctx, builtin)).
+		Expect(gorp.WrapWriter[group.Key, *group.Group](node.DB).Set(ctx, &builtin)).
 			To(Succeed())
-		Expect(gorp.WrapWriter[string, ontology.Resource](node.DB).
-			Set(ctx, ontology.Resource{ID: builtin.ResourceID()})).To(Succeed())
-		Expect(gorp.WrapWriter[string, ontology.Relationship](node.DB).Set(ctx, rel)).
+		Expect(gorp.WrapWriter[string, *ontology.Resource](node.DB).
+			Set(ctx, &ontology.Resource{ID: builtin.ResourceID()})).To(Succeed())
+		Expect(gorp.WrapWriter[string, *ontology.Relationship](node.DB).Set(ctx, &rel)).
 			To(Succeed())
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(layer.Group.NewRetrieve().
@@ -202,6 +201,11 @@ var _ = Describe("Retired channels", func() {
 		"sy_range_alias_set",
 		"sy_range_alias_delete",
 		"sy_range_alias_action_set",
+		"sy_device_action_set",
+		"sy_device_set",
+		"sy_device_delete",
+		"sy_calculation_status",
+		"sy_calculation_state",
 	}
 	retrieve := func(
 		ctx SpecContext,
@@ -217,24 +221,31 @@ var _ = Describe("Retired channels", func() {
 		return chs
 	}
 
+	// create makes a channel of each retired name.
+	create := func(ctx SpecContext, db *gorp.DB, l *service.Layer) []channel.Channel {
+		GinkgoHelper()
+		chs := make([]channel.Channel, len(names))
+		for i, name := range names {
+			chs[i] = channel.Channel{
+				Name:     name,
+				DataType: telem.StringT,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+			}
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Channel.NewWriter(tx).CreateMany(ctx, &chs)
+		})).To(Succeed())
+		Expect(retrieve(ctx, db, l)).To(HaveLen(len(names)))
+		return chs
+	}
+
 	It(
 		"Should delete the retired channels of an upgraded store",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			first := MustSucceed(svclayer.Open(ctx, n))
-			chs := make([]channel.Channel, len(names))
-			for i, name := range names {
-				chs[i] = channel.Channel{
-					Name:        name,
-					DataType:    telem.StringT,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-				}
-			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return first.Channel.NewWriter(tx).CreateMany(ctx, &chs)
-			})).To(Succeed())
-			Expect(retrieve(ctx, n.DB, first)).To(HaveLen(len(names)))
+			create(ctx, n.DB, first)
 			Expect(first.Close(ctx)).To(Succeed())
 			second := MustSucceed(svclayer.Open(ctx, n))
 			Expect(retrieve(ctx, n.DB, second)).To(BeEmpty())
@@ -244,6 +255,41 @@ var _ = Describe("Retired channels", func() {
 				To(BeEmpty())
 		},
 	)
+
+	It("Should open and keep only the retired channel that a task reads into", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		first := MustSucceed(svclayer.Open(ctx, n))
+		held := create(ctx, n.DB, first)[slices.Index(names, "sy_device_set")]
+		dev := modbustestutil.NewServer(first.Rack.EmbeddedKey)
+		tsk := modbustestutil.NewReadTask(dev.Key, held.Key())
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := first.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
+				return err
+			}
+			return first.Task.NewWriter(tx).Create(ctx, &tsk)
+		})).To(Succeed())
+		Expect(first.Close(ctx)).To(Succeed())
+		core, logs := observer.New(zapcore.WarnLevel)
+		second := MustOpenContext(svclayer.Open(ctx, n, service.LayerConfig{
+			Instrumentation: alamos.New("test", alamos.WithLogger(
+				MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+					ZapLogger: zap.New(core),
+				})),
+			)),
+		}))
+		Expect(retrieve(ctx, n.DB, second)).
+			To(ConsistOf(HaveField("Name", "sy_device_set")))
+		kept := logs.FilterMessage(
+			"kept a retired channel that another record references",
+		).All()
+		Expect(kept).To(HaveLen(1))
+		Expect(kept[0].ContextMap()).To(SatisfyAll(
+			HaveKeyWithValue("name", "sy_device_set"),
+			HaveKeyWithValue("holder", ContainSubstring("modbus_read_config")),
+		))
+	})
 })
 
 // storedAlias is the shape that releases before v0.62 stored a range alias in.
@@ -263,15 +309,14 @@ var _ = Describe("Range alias drop", func() {
 	It("Should delete the range aliases of an upgraded store", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
-		Expect(gorp.WrapWriter[string, storedAlias](legacyDB).Set(
+		Expect(gorp.WrapWriter[string, *storedAlias](legacyDB).Set(
 			ctx,
-			storedAlias{Range: uuid.New(), Channel: 1, Alias: "pressure"},
-			storedAlias{Range: uuid.New(), Channel: 2, Alias: "temperature"},
+			&storedAlias{Range: uuid.New(), Channel: 1, Alias: "pressure"},
+			&storedAlias{Range: uuid.New(), Channel: 2, Alias: "temperature"},
 		)).To(Succeed())
 		MustOpenContext(svclayer.Open(ctx, n))
 		var aliases []storedAlias
-		Expect(gorp.NewRetrieve[string, storedAlias]().
-			Entries(&aliases).
+		Expect(gorp.BindValues(gorp.NewRetrieve[string, *storedAlias](), &aliases).
 			Exec(ctx, legacyDB)).To(Succeed())
 		Expect(aliases).To(BeEmpty())
 	})
@@ -280,7 +325,7 @@ var _ = Describe("Range alias drop", func() {
 		n := testutil.NewNode(ctx)
 		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
 		alias := storedAlias{Range: uuid.New(), Channel: 1, Alias: "pressure"}
-		Expect(gorp.WrapWriter[string, storedAlias](legacyDB).Set(ctx, alias)).
+		Expect(gorp.WrapWriter[string, *storedAlias](legacyDB).Set(ctx, &alias)).
 			To(Succeed())
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -299,45 +344,38 @@ var _ = Describe("Range alias drop", func() {
 })
 
 var _ = Describe("Metrics upgrade", func() {
-	It("Should keep every metrics channel in the Metrics group", func(ctx SpecContext) {
+	It("Should keep each metric in the Metrics group", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
 		prefix := fmt.Sprintf("sy_node_%s_metrics_", n.Identity.HostKey)
-		idx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
+		idx := distchannel.Channel{
+			RawKey:   hostKeyV062(n, 1),
 			Name:     prefix + "time",
 			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}}))[0]
+		}
 		dataNames := []string{
 			"cpu_percentage", "mem_percentage", "ts_size_gb", "kv_size_gb",
 		}
 		data := make([]distchannel.Channel, len(dataNames))
 		for i, name := range dataNames {
 			data[i] = distchannel.Channel{
-				Name:       prefix + name,
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
+				RawKey:   hostKeyV062(n, distchannel.LocalKey(i+2)),
+				Name:     prefix + name,
+				DataType: telem.Float32T,
 			}
 		}
-		stored := append(
-			[]distchannel.Channel{idx},
-			MustSucceed(n.Channel.Allocate(ctx, data))...,
-		)
-		Expect(n.Storage.TS.CreateChannel(ctx, distchannel.ToStorage(stored)...)).
-			To(Succeed())
-		calcIdx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
-			Name:        prefix + "total_size_gb_time",
-			Leaseholder: node.KeyFree,
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Virtual:     true,
+		stored := append([]distchannel.Channel{idx}, data...)
+		calcIdx := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{{
+			Name:     prefix + "total_size_gb_time",
+			RawKey:   distchannel.FreeKey,
+			DataType: telem.TimestampT,
+			Virtual:  true,
 		}}))[0]
-		calc := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
-			Name:        prefix + "total_size_gb",
-			Leaseholder: node.KeyFree,
-			DataType:    telem.Float32T,
-			LocalIndex:  calcIdx.LocalKey,
-			Virtual:     true,
+		calc := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{{
+			Name:     prefix + "total_size_gb",
+			RawKey:   distchannel.FreeKey,
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}}))[0]
 		var (
 			root      = groupv0.Group{Key: uuid.New(), Name: "Channels"}
@@ -358,12 +396,15 @@ var _ = Describe("Metrics upgrade", func() {
 		for _, ch := range append(stored, calcIdx, calc) {
 			rec := channelv0.Channel{
 				Name:        ch.Name,
-				Leaseholder: ch.Leaseholder,
+				Leaseholder: ch.Key().Lease(),
 				DataType:    ch.DataType,
-				IsIndex:     ch.IsIndex,
-				LocalKey:    ch.LocalKey,
-				LocalIndex:  ch.LocalIndex,
+				IsIndex:     ch.Key() == idx.Key() || ch.Key() == calcIdx.Key(),
+				LocalKey:    ch.Key().LocalKey(),
+				LocalIndex:  idx.Key().LocalKey(),
 				Virtual:     ch.Virtual,
+			}
+			if ch.Virtual {
+				rec.LocalIndex = calcIdx.Key().LocalKey()
 			}
 			if ch.Name == calc.Name {
 				rec.Expression = fmt.Sprintf(
@@ -378,14 +419,14 @@ var _ = Describe("Metrics upgrade", func() {
 				edges = append(edges, parentOf(metricsID, id))
 			}
 		}
-		Expect(gorp.WrapWriter[channelv0.Key, channelv0.Channel](legacyDB).
-			Set(ctx, records...)).To(Succeed())
-		Expect(gorp.WrapWriter[groupv0.Key, groupv0.Group](legacyDB).
-			Set(ctx, root, metrics)).To(Succeed())
-		Expect(gorp.WrapWriter[string, ontology.Resource](n.DB).
-			Set(ctx, resources...)).To(Succeed())
-		Expect(gorp.WrapWriter[string, ontology.Relationship](n.DB).
-			Set(ctx, edges...)).To(Succeed())
+		Expect(gorp.WrapWriter[channelv0.Key, *channelv0.Channel](legacyDB).
+			Set(ctx, lo.ToSlicePtr(records)...)).To(Succeed())
+		Expect(gorp.WrapWriter[groupv0.Key, *groupv0.Group](legacyDB).
+			Set(ctx, &root, &metrics)).To(Succeed())
+		Expect(gorp.WrapWriter[string, *ontology.Resource](n.DB).
+			Set(ctx, lo.ToSlicePtr(resources)...)).To(Succeed())
+		Expect(gorp.WrapWriter[string, *ontology.Relationship](n.DB).
+			Set(ctx, lo.ToSlicePtr(edges)...)).To(Succeed())
 		layer := MustOpenContext(svclayer.Open(ctx, n))
 		var chs []channel.Channel
 		Expect(layer.Channel.NewRetrieve().
@@ -395,7 +436,15 @@ var _ = Describe("Metrics upgrade", func() {
 			)...)).
 			Entries(&chs).
 			Exec(ctx, n.DB)).To(Succeed())
-		Expect(chs).To(HaveLen(len(records)))
+		names := append(
+			lo.Map(
+				stored[1:],
+				func(ch distchannel.Channel, _ int) string { return ch.Name },
+			),
+			calc.Name,
+		)
+		Expect(lo.Map(chs, func(ch channel.Channel, _ int) string { return ch.Name })).
+			To(ConsistOf(names))
 		for _, ch := range chs {
 			Expect(ch.Group).To(HaveValue(Equal(metrics.Key)), ch.Name)
 		}
@@ -407,24 +456,24 @@ var _ = Describe("Group drop report", func() {
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
-			chs := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+			chs := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{
 				{
-					Name:        "oil_temp",
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Float32T,
-					Virtual:     true,
+					Name:     "oil_temp",
+					RawKey:   distchannel.FreeKey,
+					DataType: telem.Float32T,
+					Virtual:  true,
 				},
 				{
-					Name:        "water_temp",
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Float32T,
-					Virtual:     true,
+					Name:     "water_temp",
+					RawKey:   distchannel.FreeKey,
+					DataType: telem.Float32T,
+					Virtual:  true,
 				},
 				{
-					Name:        "flow_rate",
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Float32T,
-					Virtual:     true,
+					Name:     "flow_rate",
+					RawKey:   distchannel.FreeKey,
+					DataType: telem.Float32T,
+					Virtual:  true,
 				},
 			}))
 			var (
@@ -478,40 +527,40 @@ var _ = Describe("Group drop report", func() {
 			for _, ch := range chs {
 				recs = append(recs, channelv0.Channel{
 					Name:        ch.Name,
-					Leaseholder: ch.Leaseholder,
+					Leaseholder: ch.Key().Lease(),
 					DataType:    ch.DataType,
-					LocalKey:    ch.LocalKey,
+					LocalKey:    ch.Key().LocalKey(),
 					Virtual:     ch.Virtual,
 				})
 			}
 			for _, g := range groups {
 				res = append(res, ontology.Resource{ID: id(g)})
 			}
-			Expect(gorp.WrapWriter[channelv0.Key, channelv0.Channel](legacyDB).
-				Set(ctx, recs...)).To(Succeed())
-			Expect(gorp.WrapWriter[groupv0.Key, groupv0.Group](legacyDB).
-				Set(ctx, groups...)).To(Succeed())
-			Expect(gorp.WrapWriter[string, ontology.Resource](n.DB).
-				Set(ctx, res...)).To(Succeed())
-			Expect(gorp.WrapWriter[string, ontology.Relationship](n.DB).Set(
+			Expect(gorp.WrapWriter[channelv0.Key, *channelv0.Channel](legacyDB).
+				Set(ctx, lo.ToSlicePtr(recs)...)).To(Succeed())
+			Expect(gorp.WrapWriter[groupv0.Key, *groupv0.Group](legacyDB).
+				Set(ctx, lo.ToSlicePtr(groups)...)).To(Succeed())
+			Expect(gorp.WrapWriter[string, *ontology.Resource](n.DB).
+				Set(ctx, lo.ToSlicePtr(res)...)).To(Succeed())
+			Expect(gorp.WrapWriter[string, *ontology.Relationship](n.DB).Set(
 				ctx,
-				parentOf(ontology.RootID, id(channels)),
-				parentOf(ontology.RootID, id(devices)),
-				parentOf(id(channels), id(cryomech)),
-				parentOf(id(channels), id(alpha)),
-				parentOf(id(devices), id(compressors)),
-				parentOf(id(cryomech), oil),
-				parentOf(id(alpha), oil),
-				parentOf(id(compressors), water),
-				parentOf(id(compressors), resource.ID{
+				new(parentOf(ontology.RootID, id(channels))),
+				new(parentOf(ontology.RootID, id(devices))),
+				new(parentOf(id(channels), id(cryomech))),
+				new(parentOf(id(channels), id(alpha))),
+				new(parentOf(id(devices), id(compressors))),
+				new(parentOf(id(cryomech), oil)),
+				new(parentOf(id(alpha), oil)),
+				new(parentOf(id(compressors), water)),
+				new(parentOf(id(compressors), resource.ID{
 					Type: resource.TypeChannel,
 					Key:  "999999",
-				}),
-				parentOf(id(mixed), flow),
-				parentOf(id(mixed), resource.ID{
+				})),
+				new(parentOf(id(mixed), flow)),
+				new(parentOf(id(mixed), resource.ID{
 					Type: resource.TypeSchematic,
 					Key:  uuid.New().String(),
-				}),
+				})),
 			)).To(Succeed())
 			layer := MustOpenContext(svclayer.Open(ctx, n))
 

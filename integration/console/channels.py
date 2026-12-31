@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from typing import Required, TypedDict
+from uuid import UUID
 
 from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError, expect
 
@@ -18,13 +19,10 @@ from console.notifications import click_past
 
 
 class Spec(TypedDict, total=False):
-    """A channel to create through the Console form. The index is a channel name, as
-    the form selects it by name."""
+    """A channel to create through the Console form."""
 
     name: Required[str]
-    data_type: sy.telem.CrudeDataType
-    is_index: bool
-    index: str
+    data_type: Required[sy.telem.CrudeDataType]
     virtual: bool
 
 
@@ -37,6 +35,7 @@ class ChannelClient(ResourceClient):
 
     ITEM_PREFIX = "channel:"
     _HEADER = ".console-toolbar__header"
+    _GLOBAL_TOGGLE = ".console-global-section__header [aria-expanded]"
     _SEARCH_FIELD = "input[placeholder='Search channels']"
 
     def __init__(
@@ -73,8 +72,15 @@ class ChannelClient(ResourceClient):
         return item
 
     def show_channels(self) -> None:
-        """Show the channels pane in the sidebar if not already visible."""
+        """Show the channels pane in the sidebar if not already visible, with its
+        Global section open. A channel that the client creates in no project is there.
+        """
         self.layout.show_resource_toolbar("Channels")
+        self.layout.page.locator(self._HEADER).first.wait_for(state="visible")
+        # Search results take the place of the section.
+        section = self.layout.page.locator(self._GLOBAL_TOGGLE)
+        if section.count() > 0 and section.get_attribute("aria-expanded") == "false":
+            section.click()
         self.layout.page.locator(f"div[id^='{self.ITEM_PREFIX}']").first.wait_for(
             state="visible", timeout=5000
         )
@@ -84,59 +90,41 @@ class ChannelClient(ResourceClient):
         self.layout.close_left_toolbar()
 
     def _select_kind(self, kind: str) -> None:
-        """Clicks the Data, Index, or Virtual button in the create modal."""
+        """Clicks the Data or Virtual button in the create modal."""
         modal = self.layout.locator(self.layout.MODAL_SELECTOR)
         modal.get_by_role("button", name=kind, exact=True).click()
 
     def _fill_form(
         self,
         name: str,
-        data_type: sy.telem.CrudeDataType | None,
-        is_index: bool,
-        index: str,
+        data_type: sy.telem.CrudeDataType,
         virtual: bool,
     ) -> None:
         """Fills the fields of the open create modal for one channel."""
         self.layout.locator("input[placeholder='Channel name']").fill(name)
-        if is_index:
-            self._select_kind("Index")
-            return
         if virtual:
             self._select_kind("Virtual")
-        elif not index:
-            raise ValueError(f"Index must be provided for non-index channel: {name}")
-        if data_type is None:
-            raise ValueError(
-                f"Data type must be provided for non-index channel: {name}"
-            )
         self.layout.click_btn("Data type")
         self.layout.select_from_dropdown(
             str(sy.DataType(data_type)), placeholder="Search Data Types", exact=True
         )
-        if not virtual:
-            self.layout.get_by_text("Select channel", exact=True).click()
-            self.layout.select_from_dropdown(index, placeholder="Search Channels")
 
     def create(
         self,
         *,
         name: str,
-        data_type: sy.telem.CrudeDataType | None = None,
-        is_index: bool = False,
-        index: str = "",
+        data_type: sy.telem.CrudeDataType,
         virtual: bool = False,
     ) -> bool:
         """Creates a new channel via console UI.
 
         :param name: The name for the channel.
         :param data_type: The data type of the samples in the channel.
-        :param is_index: Boolean indicating whether the channel is an index.
-        :param index: The name of the channel that indexes this channel.
         :param virtual: Boolean indicating whether the channel is virtual.
         :returns: True if the channel was created successfully.
         """
         self.open_create_modal()
-        self._fill_form(name, data_type, is_index, index, virtual)
+        self._fill_form(name, data_type, virtual)
 
         self.layout.click_role("button", "Create", exact=True)
         self.layout.wait_for_selector_hidden(self.layout.MODAL_SELECTOR)
@@ -161,9 +149,7 @@ class ChannelClient(ResourceClient):
 
         for i, ch_config in enumerate(channels):
             name = ch_config["name"]
-            data_type = ch_config.get("data_type")
-            is_index = ch_config.get("is_index", False)
-            index = ch_config.get("index", "")
+            data_type = ch_config["data_type"]
             virtual = ch_config.get("virtual", False)
 
             if i == 0:
@@ -176,7 +162,7 @@ class ChannelClient(ResourceClient):
                         "Modal closed between channel creations despite 'Create more'"
                     )
 
-            self._fill_form(name, data_type, is_index, index, virtual)
+            self._fill_form(name, data_type, virtual)
 
             is_last = i == len(channels) - 1
             if not is_last:
@@ -208,7 +194,7 @@ class ChannelClient(ResourceClient):
 
         :param name: The name for the calculated channel.
         :param expression: The calculation expression (e.g., "channel_a * 2").
-        :returns: None if successful, error message string if failed.
+        :returns: None if successful, else the error under the expression.
         """
         self.open_create_calculated_modal()
 
@@ -228,21 +214,10 @@ class ChannelClient(ResourceClient):
             name_input.wait_for(state="hidden", timeout=3000)
             return None
         except PlaywrightTimeoutError:
-            if modal.count() > 0:
-                modal_text = modal.inner_text()
-                if "Failed to create calculated channel" in modal_text:
-                    error_start = modal_text.find("Failed to create calculated channel")
-                    error_section = modal_text[error_start:]
-                    for delimiter in ["\n\nCreate more", "\n\nSave"]:
-                        if delimiter in error_section:
-                            error_section = error_section[
-                                : error_section.find(delimiter)
-                            ]
-                            break
-                    self.close_modal()
-                    return error_section.strip()
+            error = modal.locator(".lyra-field__expression .lyra-input-help-text")
+            text = error.inner_text().strip() if error.count() > 0 else ""
             self.close_modal()
-            return "Unknown error"
+            return text or "Unknown error"
         finally:
             self.hide_channels()
 
@@ -277,7 +252,6 @@ class ChannelClient(ResourceClient):
         if not items:
             raise ValueError("No channels found to trigger reload")
         self.ctx_menu.action(items[0], "Reload Console")
-        # Unique 30s timeouts for full page reload
         self.layout.page.wait_for_load_state("load", timeout=30000)
         self.layout.page.wait_for_selector(
             ".console-palette button", state="visible", timeout=30000
@@ -303,12 +277,29 @@ class ChannelClient(ResourceClient):
         else:
             self.show_channels()
         items = []
+        keys = []
         for name in names:
             item = self.tree.find_by_name(self.ITEM_PREFIX, str(name))
             if item is None:
                 raise ValueError(f"Channel {name} not found")
             items.append(item)
-        self.tree.group(items, group_name)
+            keys.append(int(self.tree.key_of(item)))
+        group_key = self.tree.group(items, group_name)
+        self._confirm_move(keys, group_key)
+
+    def _confirm_move(self, keys: list[int], group_key: str) -> None:
+        """Wait for a move of channels into a group to land, and press Move when the
+        change dialog asks.
+
+        :param keys: The keys of the channels that move.
+        :param group_key: The key of the group that the channels move into.
+        """
+        self.layout.confirm_change(
+            "Move",
+            lambda: all(
+                str(ch.group) == group_key for ch in self.client.channels.retrieve(keys)
+            ),
+        )
 
     def rename_group(
         self,
@@ -327,7 +318,12 @@ class ChannelClient(ResourceClient):
             self.expand_group(parent_group)
         else:
             self.show_channels()
-        self.tree.rename_group(old_name, new_name)
+        item = self.tree.get_group(old_name)
+        key = UUID(self.tree.key_of(item))
+        self.tree.rename(item, new_name)
+        self.layout.confirm_change(
+            "Rename", lambda: self.client.groups.retrieve(key).name == new_name
+        )
 
     def delete_group(self, name: str, *, parent_group: str | None = None) -> None:
         """Delete a channel group via context menu.
@@ -340,8 +336,7 @@ class ChannelClient(ResourceClient):
         else:
             self.show_channels()
         group = self.tree.get_group(name)
-        if not self.tree.is_expanded(group):
-            self.tree.expand(group)
+        self.tree.expand(group)
         self.tree.delete_group(group)
 
     def move_to_group(
@@ -364,7 +359,9 @@ class ChannelClient(ResourceClient):
         source = self.tree.find_by_name(self.ITEM_PREFIX, channel_name)
         if source is None:
             raise ValueError(f"Channel '{channel_name}' not found")
-        self.tree.move_to_group(source, group_name)
+        key = int(self.tree.key_of(source))
+        group_key = self.tree.move_to_group(source, group_name)
+        self._confirm_move([key], group_key)
         self.hide_channels()
 
     def expand_group(self, name: str) -> None:
@@ -374,8 +371,7 @@ class ChannelClient(ResourceClient):
         """
         self.show_channels()
         group = self.tree.get_group(name)
-        if not self.tree.is_expanded(group):
-            self.tree.expand(group)
+        self.tree.expand(group)
 
     def group_exists(self, name: str, *, parent_group: str | None = None) -> bool:
         """Check if a group exists in the channel tree.
@@ -399,7 +395,11 @@ class ChannelClient(ResourceClient):
         :param name: The name of the channel to copy link for.
         :returns: The copied link (if clipboard access is available).
         """
-        self._ctx_menu_action(name, "Copy link")
+        self.show_channels()
+        item = self._find_channel_item(name)
+        if item is None:
+            raise ValueError(f"Channel {name} not found")
+        self.ctx_menu.sub_action(item, "Copy", "Link")
         self.hide_channels()
         return self.layout.read_clipboard()
 
@@ -451,34 +451,53 @@ class ChannelClient(ResourceClient):
         *,
         names: str | list[str] | tuple[str],
         new_names: str | list[str] | tuple[str],
-    ) -> bool:
-        """Renames one or more channels via console UI.
+    ) -> None:
+        """Renames one or more channels via console UI, and presses Rename in each
+        change dialog that opens.
 
         :param names: The name(s) of the channel(s) to rename.
-        :param new_names: The new name(s) for the channel(s).
-        :returns: True if successful, False otherwise.
+        :param new_names: The new name(s) for the channel(s), one for each name.
+        :raises ValueError: If names and new_names differ in length, or a channel is
+            not found.
+        :raises PlaywrightTimeoutError: If a rename does not land.
         """
-        try:
-            old_list = [names] if isinstance(names, str) else list(names)
-            new_list = [new_names] if isinstance(new_names, str) else list(new_names)
-            if len(old_list) != len(new_list):
-                return False
-            for old_name, new_name in zip(old_list, new_list, strict=True):
-                self._rename_single_channel(
-                    old_name=str(old_name), new_name=str(new_name)
-                )
-            return True
-        except Exception:
-            return False
+        old_list = [names] if isinstance(names, str) else list(names)
+        new_list = [new_names] if isinstance(new_names, str) else list(new_names)
+        if len(old_list) != len(new_list):
+            raise ValueError(f"Got {len(old_list)} names and {len(new_list)} new names")
+        for old_name, new_name in zip(old_list, new_list, strict=True):
+            key = self.start_rename(str(old_name), str(new_name))
+            self.confirm_rename(key, str(new_name))
+            self.hide_channels()
 
-    def _rename_single_channel(self, *, old_name: str, new_name: str) -> None:
-        """Rename a single channel via the context menu."""
+    def start_rename(self, old_name: str, new_name: str) -> int:
+        """Types a new name for a channel in the tree and commits it. The rename lands
+        at once, or a change dialog opens when the rename touches other records.
+        Finish it with confirm_rename.
+
+        :param old_name: The name of the channel.
+        :param new_name: The new name of the channel.
+        :returns: The key of the channel.
+        :raises ValueError: If no channel has old_name.
+        """
         item = self._ctx_menu_action(old_name, "Rename")
+        key = int(self.tree.key_of(item))
         channel_name_element = item.locator("p.lyra-text--editable")
         channel_name_element.click()
         channel_name_element.fill(new_name)
         self.layout.press_enter()
-        self.hide_channels()
+        return key
+
+    def confirm_rename(self, key: int, name: str) -> None:
+        """Wait for a rename of a channel to land, and press Rename when the change
+        dialog asks.
+
+        :param key: The key of the channel that the rename changes.
+        :param name: The new name of the channel.
+        """
+        self.layout.confirm_change(
+            "Rename", lambda: self.client.channels.retrieve(key).name == name
+        )
 
     def delete(self, names: str | list[str] | tuple[str]) -> None:
         """Deletes one or more channels via console UI."""
@@ -486,7 +505,6 @@ class ChannelClient(ResourceClient):
             self._delete_single_channel(str(name))
 
     def _delete_single_channel(self, name: str) -> None:
-        """Delete a single channel via the context menu."""
         self.show_channels()
         item = self._find_channel_item(name)
         if item is None:

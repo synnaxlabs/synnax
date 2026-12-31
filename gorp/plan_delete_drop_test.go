@@ -47,8 +47,8 @@ func dpEntryRef(
 	name string,
 	field func(e dpEntry) uint32,
 	drop func(t *dpTask, k uint32),
-) gorp.Reference[string, dpTask] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, dpTask, uint32]{
+) gorp.Reference[string, *dpTask] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *dpTask, uint32]{
 		Name:     name,
 		Table:    "channel",
 		OnDelete: gorp.Restrict,
@@ -78,9 +78,9 @@ func dpDropEntries(field func(e dpEntry) uint32) func(t *dpTask, k uint32) {
 var _ = Describe("Drop", func() {
 	var (
 		db        *gorp.DB
-		channels  *gorp.Table[uint32, pdChannel]
-		tasks     *gorp.Table[string, dpTask]
-		rewritten []dpTask
+		channels  *gorp.Table[uint32, *pdChannel]
+		tasks     *gorp.Table[string, *dpTask]
+		rewritten []*dpTask
 		command   = func(e dpEntry) uint32 { return e.Command }
 		state     = func(e dpEntry) uint32 { return e.State }
 		// dropCommand and detachPlotted are the Drop of entries.command and the Detach
@@ -91,32 +91,31 @@ var _ = Describe("Drop", func() {
 			GinkgoHelper()
 			db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 			StartRun(db.Run)
-			channels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, pdChannel]{
-				DB:     db,
-				Name:   "channel",
-				Issued: func(uint32) bool { return true },
-			}))
-			tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, dpTask]{
+			channels = openPDChannels(ctx, db)
+			tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *dpTask]{
 				DB:   db,
 				Name: "task",
-				References: []gorp.Reference[string, dpTask]{
+				References: []gorp.Reference[string, *dpTask]{
 					dpEntryRef("entries.command", command, dropCommand),
 					dpEntryRef("entries.state", state, dpDropEntries(state)),
 					gorp.NewKeyReference(
-						gorp.KeyReferenceConfig[string, dpTask, uint32]{
+						gorp.KeyReferenceConfig[string, *dpTask, uint32]{
 							Name:     "keys",
 							Table:    "channel",
 							OnDelete: gorp.Restrict,
 							Kind:     gorp.Use,
 							Targets:  func(t *dpTask) []uint32 { return slices.Clone(t.Keys) },
 							Drop: func(t *dpTask, k uint32) {
-								t.Keys = slices.DeleteFunc(t.Keys, func(v uint32) bool {
-									return v == k
-								})
+								t.Keys = slices.DeleteFunc(
+									t.Keys,
+									func(v uint32) bool {
+										return v == k
+									},
+								)
 							},
 						},
 					),
-					gorp.NewTargetReference(gorp.TargetReferenceConfig[string, dpTask]{
+					gorp.NewTargetReference(gorp.TargetReferenceConfig[string, *dpTask]{
 						Name:     "linked",
 						Tables:   []string{"channel"},
 						OnDelete: gorp.Restrict,
@@ -137,7 +136,7 @@ var _ = Describe("Drop", func() {
 						return []uint32{t.Index}
 					}, 0),
 					gorp.NewKeyReference(
-						gorp.KeyReferenceConfig[string, dpTask, uint32]{
+						gorp.KeyReferenceConfig[string, *dpTask, uint32]{
 							Name:     "plotted",
 							Table:    "channel",
 							OnDelete: gorp.Detach,
@@ -149,25 +148,27 @@ var _ = Describe("Drop", func() {
 						},
 					),
 				},
-				OnRewrite: func(_ context.Context, _ gorp.Tx, t dpTask) error {
+				OnRewrite: func(_ context.Context, _ gorp.Tx, t *dpTask) error {
 					rewritten = append(rewritten, t)
 					return nil
 				},
 			}))
 			for k := uint32(1); k <= 4; k++ {
-				Expect(channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db)).
+				Expect(
+					channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db),
+				).
 					To(Succeed())
 			}
 		}
-		create = func(ctx SpecContext, entries ...dpTask) {
+		create = func(ctx SpecContext, entries ...*dpTask) {
 			GinkgoHelper()
 			Expect(tasks.NewCreate().Entries(&entries).Exec(ctx, db)).To(Succeed())
 		}
-		retrieve = func(ctx SpecContext, k string) dpTask {
+		retrieve = func(ctx SpecContext) *dpTask {
 			GinkgoHelper()
-			var t dpTask
+			var t *dpTask
 			Expect(tasks.NewRetrieve().
-				Where(gorp.MatchKeys[string, dpTask](k)).
+				Where(gorp.MatchKeys[string, *dpTask]("t")).
 				Entry(&t).
 				Exec(ctx, db)).To(Succeed())
 			return t
@@ -175,7 +176,7 @@ var _ = Describe("Drop", func() {
 		exists = func(ctx SpecContext, k uint32) bool {
 			GinkgoHelper()
 			return MustSucceed(channels.NewRetrieve().
-				Where(gorp.MatchKeys[uint32, pdChannel](k)).
+				Where(gorp.MatchKeys[uint32, *pdChannel](k)).
 				Exists(ctx, db))
 		}
 		// deleteDropping deletes the channels with keys in one transaction, dropping
@@ -194,7 +195,7 @@ var _ = Describe("Drop", func() {
 					return err
 				}
 				return channels.NewDelete().
-					Where(gorp.MatchKeys[uint32, pdChannel](keys...)).
+					Where(gorp.MatchKeys[uint32, *pdChannel](keys...)).
 					Planned(effects).
 					Exec(ctx, tx)
 			})
@@ -228,15 +229,15 @@ var _ = Describe("Drop", func() {
 				open(ctx)
 				create(
 					ctx,
-					dpTask{
+					&dpTask{
 						Key:     "t",
 						Entries: []dpEntry{{Command: 1, State: 2}, {Command: 3}},
 						Keys:    []uint32{1},
 					},
-					dpTask{Key: "u", Index: 1},
+					&dpTask{Key: "u", Index: 1},
 				)
 				effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1, 2}))
-				Expect(effects.Restricts).To(HaveLen(2))
+				Expect(effects.Restricts).To(HaveLen(4))
 				dropped := MustSucceed(effects.Drop(pick(task("t"))))
 				Expect(dropped.Restricts).To(Equal([]gorp.DeleteEffect{
 					effect("u", "index", 1),
@@ -246,14 +247,14 @@ var _ = Describe("Drop", func() {
 					effect("t", "keys", 1),
 					effect("t", "entries.state", 2),
 				}))
-				Expect(effects.Restricts).To(HaveLen(2))
+				Expect(effects.Restricts).To(HaveLen(4))
 				Expect(effects.Drops).To(BeEmpty())
 			})
 
 		It("Should return the effects unchanged when it picks no holder",
 			func(ctx SpecContext) {
 				open(ctx)
-				create(ctx, dpTask{Key: "t", Keys: []uint32{1}})
+				create(ctx, &dpTask{Key: "t", Keys: []uint32{1}})
 				effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1}))
 				Expect(MustSucceed(effects.Drop(pick(task("u"))))).To(Equal(effects))
 			})
@@ -261,7 +262,7 @@ var _ = Describe("Drop", func() {
 		It("Should fail with a validation error when a picked holder holds a target "+
 			"through a reference with no Drop", func(ctx SpecContext) {
 			open(ctx)
-			create(ctx, dpTask{
+			create(ctx, &dpTask{
 				Key:     "t",
 				Entries: []dpEntry{{Command: 1}},
 				Index:   1,
@@ -281,7 +282,7 @@ var _ = Describe("Drop", func() {
 		It("Should remove each list entry and key that holds a deleted channel",
 			func(ctx SpecContext) {
 				open(ctx)
-				create(ctx, dpTask{
+				create(ctx, &dpTask{
 					Key:     "t",
 					Entries: []dpEntry{{Command: 1, State: 2}, {Command: 3, State: 4}},
 					Keys:    []uint32{1, 3},
@@ -289,7 +290,7 @@ var _ = Describe("Drop", func() {
 				Expect(deleteDropping(ctx, []uint32{1}, pick(task("t")))).To(Succeed())
 				Expect(exists(ctx, 1)).To(BeFalse())
 				Expect(exists(ctx, 2)).To(BeTrue())
-				t := retrieve(ctx, "t")
+				t := retrieve(ctx)
 				Expect(t.Entries).To(Equal([]dpEntry{{Command: 3, State: 4}}))
 				Expect(t.Keys).To(Equal([]uint32{3}))
 			})
@@ -298,7 +299,7 @@ var _ = Describe("Drop", func() {
 			"Should remove a target that a target reference holds",
 			func(ctx SpecContext) {
 				open(ctx)
-				create(ctx, dpTask{
+				create(ctx, &dpTask{
 					Key: "t",
 					Linked: []gorp.Target{
 						gorp.NewTarget("channel", uint32(1)),
@@ -307,7 +308,7 @@ var _ = Describe("Drop", func() {
 				})
 				Expect(deleteDropping(ctx, []uint32{1}, pick(task("t")))).To(Succeed())
 				Expect(exists(ctx, 1)).To(BeFalse())
-				Expect(retrieve(ctx, "t").Linked).To(Equal([]gorp.Target{
+				Expect(retrieve(ctx).Linked).To(Equal([]gorp.Target{
 					gorp.NewTarget("channel", uint32(3)),
 				}))
 			},
@@ -316,19 +317,19 @@ var _ = Describe("Drop", func() {
 		It("Should drop an entry once when both of its channels go",
 			func(ctx SpecContext) {
 				open(ctx)
-				create(ctx, dpTask{
+				create(ctx, &dpTask{
 					Key:     "t",
 					Entries: []dpEntry{{Command: 1, State: 2}, {Command: 3, State: 4}},
 				})
 				Expect(deleteDropping(ctx, []uint32{1, 2}, pick(task("t")))).
 					To(Succeed())
-				Expect(retrieve(ctx, "t").Entries).
+				Expect(retrieve(ctx).Entries).
 					To(Equal([]dpEntry{{Command: 3, State: 4}}))
 			})
 
 		It("Should run OnRewrite with the entry as written", func(ctx SpecContext) {
 			open(ctx)
-			create(ctx, dpTask{
+			create(ctx, &dpTask{
 				Key:     "t",
 				Entries: []dpEntry{{Command: 1}, {Command: 3}},
 			})
@@ -343,8 +344,8 @@ var _ = Describe("Drop", func() {
 			open(ctx)
 			create(
 				ctx,
-				dpTask{Key: "t", Keys: []uint32{1}},
-				dpTask{Key: "u", Keys: []uint32{1}},
+				&dpTask{Key: "t", Keys: []uint32{1}},
+				&dpTask{Key: "u", Keys: []uint32{1}},
 			)
 			Expect(deleteDropping(ctx, []uint32{1}, pick(task("t")))).
 				To(MatchError(gorp.RestrictError{
@@ -353,13 +354,13 @@ var _ = Describe("Drop", func() {
 					Reference: "keys",
 				}))
 			Expect(exists(ctx, 1)).To(BeTrue())
-			Expect(retrieve(ctx, "t").Keys).To(Equal([]uint32{1}))
+			Expect(retrieve(ctx).Keys).To(Equal([]uint32{1}))
 		})
 
 		It("Should fail and delete nothing when a picked holder holds a target "+
 			"through a reference with no Drop", func(ctx SpecContext) {
 			open(ctx)
-			create(ctx, dpTask{
+			create(ctx, &dpTask{
 				Key:     "t",
 				Entries: []dpEntry{{Command: 1}},
 				Index:   1,
@@ -369,7 +370,7 @@ var _ = Describe("Drop", func() {
 				MatchError(ContainSubstring("through index, which cannot drop")),
 			))
 			Expect(exists(ctx, 1)).To(BeTrue())
-			Expect(retrieve(ctx, "t").Entries).To(Equal([]dpEntry{{Command: 1}}))
+			Expect(retrieve(ctx).Entries).To(Equal([]dpEntry{{Command: 1}}))
 			Expect(rewritten).To(BeEmpty())
 		})
 
@@ -377,7 +378,7 @@ var _ = Describe("Drop", func() {
 			func(ctx SpecContext) {
 				dropCommand = func(*dpTask, uint32) {}
 				open(ctx)
-				create(ctx, dpTask{Key: "t", Entries: []dpEntry{{Command: 1}}})
+				create(ctx, &dpTask{Key: "t", Entries: []dpEntry{{Command: 1}}})
 				Expect(deleteDropping(ctx, []uint32{1}, pick(task("t")))).
 					To(MatchError(ContainSubstring(
 						"task t still holds channel 1 through entries.command after " +
@@ -391,14 +392,14 @@ var _ = Describe("Drop", func() {
 			func(ctx SpecContext) {
 				detachPlotted = func(*dpTask, uint32) {}
 				open(ctx)
-				create(ctx, dpTask{Key: "t", Plotted: []uint32{1}})
+				create(ctx, &dpTask{Key: "t", Plotted: []uint32{1}})
 				Expect(channels.NewDelete().
-					Where(gorp.MatchKeys[uint32, pdChannel](1)).
+					Where(gorp.MatchKeys[uint32, *pdChannel](1)).
 					Exec(ctx, db)).To(MatchError(ContainSubstring(
 					"task t still holds channel 1 through plotted after its Detach",
 				)))
 				Expect(exists(ctx, 1)).To(BeTrue())
-				Expect(retrieve(ctx, "t").Plotted).To(Equal([]uint32{1}))
+				Expect(retrieve(ctx).Plotted).To(Equal([]uint32{1}))
 			})
 	})
 })

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/compare"
 )
 
@@ -30,7 +31,7 @@ const tableName = "lineplot"
 // Retrieve is used to retrieve LinePlot records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, LinePlot]
+	gorp    gorp.Retrieve[Key, *LinePlot]
 	indexes indexes
 }
 
@@ -39,13 +40,26 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name           *gorp.SortedIndex[Key, LinePlot, string]
-	group          *gorp.KeyReference[Key, LinePlot, group.Key]
-	project        *gorp.KeyReference[Key, LinePlot, project.Key]
-	rangesColorKey *gorp.KeyReference[Key, LinePlot, color.Key]
-	linesColorKey  *gorp.KeyReference[Key, LinePlot, color.Key]
-	rulesColorKey  *gorp.KeyReference[Key, LinePlot, color.Key]
-	search         *gorp.SearchIndex[Key, LinePlot]
+	name                *gorp.SortedIndex[Key, *LinePlot, string]
+	group               *gorp.KeyReference[Key, *LinePlot, group.Key]
+	project             *gorp.KeyReference[Key, *LinePlot, project.Key]
+	titleTextStyleKey   *gorp.KeyReference[Key, *LinePlot, text.Key]
+	titleTextColorKey   *gorp.KeyReference[Key, *LinePlot, color.Key]
+	rangesColorKey      *gorp.KeyReference[Key, *LinePlot, color.Key]
+	axesX1LabelStyleKey *gorp.KeyReference[Key, *LinePlot, text.Key]
+	axesX1LabelColorKey *gorp.KeyReference[Key, *LinePlot, color.Key]
+	axesY1LabelStyleKey *gorp.KeyReference[Key, *LinePlot, text.Key]
+	axesY1LabelColorKey *gorp.KeyReference[Key, *LinePlot, color.Key]
+	axesY2LabelStyleKey *gorp.KeyReference[Key, *LinePlot, text.Key]
+	axesY2LabelColorKey *gorp.KeyReference[Key, *LinePlot, color.Key]
+	axesY3LabelStyleKey *gorp.KeyReference[Key, *LinePlot, text.Key]
+	axesY3LabelColorKey *gorp.KeyReference[Key, *LinePlot, color.Key]
+	axesY4LabelStyleKey *gorp.KeyReference[Key, *LinePlot, text.Key]
+	axesY4LabelColorKey *gorp.KeyReference[Key, *LinePlot, color.Key]
+	linesColorKey       *gorp.KeyReference[Key, *LinePlot, color.Key]
+	rulesColorKey       *gorp.KeyReference[Key, *LinePlot, color.Key]
+	search              *gorp.SearchIndex[Key, *LinePlot]
+	sibling             *gorp.UniqueIndex[Key, *LinePlot, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -53,11 +67,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, LinePlot, string](
+		name: gorp.NewSortedIndex[Key, *LinePlot, string](
 			"name",
 			func(e *LinePlot) string { return compare.TextKey(string(e.Name)) },
 		),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, group.Key]{
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, group.Key]{
 			Name:     "group",
 			Table:    "group",
 			OnDelete: gorp.Detach,
@@ -83,11 +97,12 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, project.Key]{
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, project.Key]{
 			Name:     "project",
 			Table:    "project",
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
+			Owner:    true,
 			Targets: func(e *LinePlot) []project.Key {
 				if e.Project == nil {
 					return nil
@@ -108,7 +123,123 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		rangesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, color.Key]{
+		titleTextStyleKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, text.Key]{
+			Name:     "title.text_style.key",
+			Table:    "text_style",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *LinePlot) []text.Key {
+				var targets []text.Key
+				switch v1 := e.Title.TextStyle.Variant.(type) {
+				case text.NamedRef:
+					targets = append(targets, v1.Key)
+				}
+				return targets
+			},
+			Detach: func(e *LinePlot, t text.Key) {
+				if v3, ok := e.Title.TextStyle.Variant.(text.NamedRef); ok && v3.Key == t {
+					var d4 LinePlot
+					d4.SetDefaults()
+					e.Title.TextStyle = d4.Title.TextStyle
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[text.Key]text.Key,
+			) error {
+				switch v5 := e.Title.TextStyle.Variant.(type) {
+				case text.NamedRef:
+					if t, ok := to[v5.Key]; ok {
+						v5.Key = t
+					}
+					e.Title.TextStyle.Variant = v5
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *LinePlot,
+				t text.Key,
+			) error {
+				var target text.Style
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[text.Key, *text.Style]().
+						Where(gorp.MatchKeys[text.Key, *text.Style](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v2, ok := e.Title.TextStyle.Variant.(text.NamedRef); ok && v2.Key == t {
+					e.Title.TextStyle.Variant = target.Inline()
+				}
+				return nil
+			},
+		}),
+		titleTextColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, color.Key]{
+			Name:     "title.text_color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *LinePlot) []color.Key {
+				var targets []color.Key
+				if e.Title.TextColor != nil {
+					switch v1 := e.Title.TextColor.Variant.(type) {
+					case color.NamedRef:
+						targets = append(targets, v1.Key)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *LinePlot, t color.Key) {
+				if e.Title.TextColor != nil {
+					if v3, ok := e.Title.TextColor.Variant.(color.NamedRef); ok && v3.Key == t {
+						e.Title.TextColor = nil
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[color.Key]color.Key,
+			) error {
+				if e.Title.TextColor != nil {
+					switch v4 := e.Title.TextColor.Variant.(type) {
+					case color.NamedRef:
+						if t, ok := to[v4.Key]; ok {
+							v4.Key = t
+						}
+						e.Title.TextColor.Variant = v4
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *LinePlot,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if e.Title.TextColor != nil {
+					if v2, ok := e.Title.TextColor.Variant.(color.NamedRef); ok && v2.Key == t {
+						e.Title.TextColor.Variant = target.Inline()
+					}
+				}
+				return nil
+			},
+		}),
+		rangesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, color.Key]{
 			Name:     "ranges.color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -227,10 +358,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i5 := range e.Ranges {
@@ -254,7 +386,587 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		linesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, color.Key]{
+		axesX1LabelStyleKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, text.Key]{
+			Name:     "axes.x1.label_style.key",
+			Table:    "text_style",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *LinePlot) []text.Key {
+				var targets []text.Key
+				switch v1 := e.Axes.X1.LabelStyle.Variant.(type) {
+				case text.NamedRef:
+					targets = append(targets, v1.Key)
+				}
+				return targets
+			},
+			Detach: func(e *LinePlot, t text.Key) {
+				if v3, ok := e.Axes.X1.LabelStyle.Variant.(text.NamedRef); ok && v3.Key == t {
+					var d4 LinePlot
+					d4.SetDefaults()
+					e.Axes.X1.LabelStyle = d4.Axes.X1.LabelStyle
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[text.Key]text.Key,
+			) error {
+				switch v5 := e.Axes.X1.LabelStyle.Variant.(type) {
+				case text.NamedRef:
+					if t, ok := to[v5.Key]; ok {
+						v5.Key = t
+					}
+					e.Axes.X1.LabelStyle.Variant = v5
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *LinePlot,
+				t text.Key,
+			) error {
+				var target text.Style
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[text.Key, *text.Style]().
+						Where(gorp.MatchKeys[text.Key, *text.Style](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v2, ok := e.Axes.X1.LabelStyle.Variant.(text.NamedRef); ok && v2.Key == t {
+					e.Axes.X1.LabelStyle.Variant = target.Inline()
+				}
+				return nil
+			},
+		}),
+		axesX1LabelColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, color.Key]{
+			Name:     "axes.x1.label_color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *LinePlot) []color.Key {
+				var targets []color.Key
+				if e.Axes.X1.LabelColor != nil {
+					switch v1 := e.Axes.X1.LabelColor.Variant.(type) {
+					case color.NamedRef:
+						targets = append(targets, v1.Key)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *LinePlot, t color.Key) {
+				if e.Axes.X1.LabelColor != nil {
+					if v3, ok := e.Axes.X1.LabelColor.Variant.(color.NamedRef); ok && v3.Key == t {
+						e.Axes.X1.LabelColor = nil
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[color.Key]color.Key,
+			) error {
+				if e.Axes.X1.LabelColor != nil {
+					switch v4 := e.Axes.X1.LabelColor.Variant.(type) {
+					case color.NamedRef:
+						if t, ok := to[v4.Key]; ok {
+							v4.Key = t
+						}
+						e.Axes.X1.LabelColor.Variant = v4
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *LinePlot,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if e.Axes.X1.LabelColor != nil {
+					if v2, ok := e.Axes.X1.LabelColor.Variant.(color.NamedRef); ok && v2.Key == t {
+						e.Axes.X1.LabelColor.Variant = target.Inline()
+					}
+				}
+				return nil
+			},
+		}),
+		axesY1LabelStyleKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, text.Key]{
+			Name:     "axes.y1.label_style.key",
+			Table:    "text_style",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *LinePlot) []text.Key {
+				var targets []text.Key
+				switch v1 := e.Axes.Y1.LabelStyle.Variant.(type) {
+				case text.NamedRef:
+					targets = append(targets, v1.Key)
+				}
+				return targets
+			},
+			Detach: func(e *LinePlot, t text.Key) {
+				if v3, ok := e.Axes.Y1.LabelStyle.Variant.(text.NamedRef); ok && v3.Key == t {
+					var d4 LinePlot
+					d4.SetDefaults()
+					e.Axes.Y1.LabelStyle = d4.Axes.Y1.LabelStyle
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[text.Key]text.Key,
+			) error {
+				switch v5 := e.Axes.Y1.LabelStyle.Variant.(type) {
+				case text.NamedRef:
+					if t, ok := to[v5.Key]; ok {
+						v5.Key = t
+					}
+					e.Axes.Y1.LabelStyle.Variant = v5
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *LinePlot,
+				t text.Key,
+			) error {
+				var target text.Style
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[text.Key, *text.Style]().
+						Where(gorp.MatchKeys[text.Key, *text.Style](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v2, ok := e.Axes.Y1.LabelStyle.Variant.(text.NamedRef); ok && v2.Key == t {
+					e.Axes.Y1.LabelStyle.Variant = target.Inline()
+				}
+				return nil
+			},
+		}),
+		axesY1LabelColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, color.Key]{
+			Name:     "axes.y1.label_color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *LinePlot) []color.Key {
+				var targets []color.Key
+				if e.Axes.Y1.LabelColor != nil {
+					switch v1 := e.Axes.Y1.LabelColor.Variant.(type) {
+					case color.NamedRef:
+						targets = append(targets, v1.Key)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *LinePlot, t color.Key) {
+				if e.Axes.Y1.LabelColor != nil {
+					if v3, ok := e.Axes.Y1.LabelColor.Variant.(color.NamedRef); ok && v3.Key == t {
+						e.Axes.Y1.LabelColor = nil
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[color.Key]color.Key,
+			) error {
+				if e.Axes.Y1.LabelColor != nil {
+					switch v4 := e.Axes.Y1.LabelColor.Variant.(type) {
+					case color.NamedRef:
+						if t, ok := to[v4.Key]; ok {
+							v4.Key = t
+						}
+						e.Axes.Y1.LabelColor.Variant = v4
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *LinePlot,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if e.Axes.Y1.LabelColor != nil {
+					if v2, ok := e.Axes.Y1.LabelColor.Variant.(color.NamedRef); ok && v2.Key == t {
+						e.Axes.Y1.LabelColor.Variant = target.Inline()
+					}
+				}
+				return nil
+			},
+		}),
+		axesY2LabelStyleKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, text.Key]{
+			Name:     "axes.y2.label_style.key",
+			Table:    "text_style",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *LinePlot) []text.Key {
+				var targets []text.Key
+				switch v1 := e.Axes.Y2.LabelStyle.Variant.(type) {
+				case text.NamedRef:
+					targets = append(targets, v1.Key)
+				}
+				return targets
+			},
+			Detach: func(e *LinePlot, t text.Key) {
+				if v3, ok := e.Axes.Y2.LabelStyle.Variant.(text.NamedRef); ok && v3.Key == t {
+					var d4 LinePlot
+					d4.SetDefaults()
+					e.Axes.Y2.LabelStyle = d4.Axes.Y2.LabelStyle
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[text.Key]text.Key,
+			) error {
+				switch v5 := e.Axes.Y2.LabelStyle.Variant.(type) {
+				case text.NamedRef:
+					if t, ok := to[v5.Key]; ok {
+						v5.Key = t
+					}
+					e.Axes.Y2.LabelStyle.Variant = v5
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *LinePlot,
+				t text.Key,
+			) error {
+				var target text.Style
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[text.Key, *text.Style]().
+						Where(gorp.MatchKeys[text.Key, *text.Style](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v2, ok := e.Axes.Y2.LabelStyle.Variant.(text.NamedRef); ok && v2.Key == t {
+					e.Axes.Y2.LabelStyle.Variant = target.Inline()
+				}
+				return nil
+			},
+		}),
+		axesY2LabelColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, color.Key]{
+			Name:     "axes.y2.label_color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *LinePlot) []color.Key {
+				var targets []color.Key
+				if e.Axes.Y2.LabelColor != nil {
+					switch v1 := e.Axes.Y2.LabelColor.Variant.(type) {
+					case color.NamedRef:
+						targets = append(targets, v1.Key)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *LinePlot, t color.Key) {
+				if e.Axes.Y2.LabelColor != nil {
+					if v3, ok := e.Axes.Y2.LabelColor.Variant.(color.NamedRef); ok && v3.Key == t {
+						e.Axes.Y2.LabelColor = nil
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[color.Key]color.Key,
+			) error {
+				if e.Axes.Y2.LabelColor != nil {
+					switch v4 := e.Axes.Y2.LabelColor.Variant.(type) {
+					case color.NamedRef:
+						if t, ok := to[v4.Key]; ok {
+							v4.Key = t
+						}
+						e.Axes.Y2.LabelColor.Variant = v4
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *LinePlot,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if e.Axes.Y2.LabelColor != nil {
+					if v2, ok := e.Axes.Y2.LabelColor.Variant.(color.NamedRef); ok && v2.Key == t {
+						e.Axes.Y2.LabelColor.Variant = target.Inline()
+					}
+				}
+				return nil
+			},
+		}),
+		axesY3LabelStyleKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, text.Key]{
+			Name:     "axes.y3.label_style.key",
+			Table:    "text_style",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *LinePlot) []text.Key {
+				var targets []text.Key
+				switch v1 := e.Axes.Y3.LabelStyle.Variant.(type) {
+				case text.NamedRef:
+					targets = append(targets, v1.Key)
+				}
+				return targets
+			},
+			Detach: func(e *LinePlot, t text.Key) {
+				if v3, ok := e.Axes.Y3.LabelStyle.Variant.(text.NamedRef); ok && v3.Key == t {
+					var d4 LinePlot
+					d4.SetDefaults()
+					e.Axes.Y3.LabelStyle = d4.Axes.Y3.LabelStyle
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[text.Key]text.Key,
+			) error {
+				switch v5 := e.Axes.Y3.LabelStyle.Variant.(type) {
+				case text.NamedRef:
+					if t, ok := to[v5.Key]; ok {
+						v5.Key = t
+					}
+					e.Axes.Y3.LabelStyle.Variant = v5
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *LinePlot,
+				t text.Key,
+			) error {
+				var target text.Style
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[text.Key, *text.Style]().
+						Where(gorp.MatchKeys[text.Key, *text.Style](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v2, ok := e.Axes.Y3.LabelStyle.Variant.(text.NamedRef); ok && v2.Key == t {
+					e.Axes.Y3.LabelStyle.Variant = target.Inline()
+				}
+				return nil
+			},
+		}),
+		axesY3LabelColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, color.Key]{
+			Name:     "axes.y3.label_color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *LinePlot) []color.Key {
+				var targets []color.Key
+				if e.Axes.Y3.LabelColor != nil {
+					switch v1 := e.Axes.Y3.LabelColor.Variant.(type) {
+					case color.NamedRef:
+						targets = append(targets, v1.Key)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *LinePlot, t color.Key) {
+				if e.Axes.Y3.LabelColor != nil {
+					if v3, ok := e.Axes.Y3.LabelColor.Variant.(color.NamedRef); ok && v3.Key == t {
+						e.Axes.Y3.LabelColor = nil
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[color.Key]color.Key,
+			) error {
+				if e.Axes.Y3.LabelColor != nil {
+					switch v4 := e.Axes.Y3.LabelColor.Variant.(type) {
+					case color.NamedRef:
+						if t, ok := to[v4.Key]; ok {
+							v4.Key = t
+						}
+						e.Axes.Y3.LabelColor.Variant = v4
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *LinePlot,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if e.Axes.Y3.LabelColor != nil {
+					if v2, ok := e.Axes.Y3.LabelColor.Variant.(color.NamedRef); ok && v2.Key == t {
+						e.Axes.Y3.LabelColor.Variant = target.Inline()
+					}
+				}
+				return nil
+			},
+		}),
+		axesY4LabelStyleKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, text.Key]{
+			Name:     "axes.y4.label_style.key",
+			Table:    "text_style",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *LinePlot) []text.Key {
+				var targets []text.Key
+				switch v1 := e.Axes.Y4.LabelStyle.Variant.(type) {
+				case text.NamedRef:
+					targets = append(targets, v1.Key)
+				}
+				return targets
+			},
+			Detach: func(e *LinePlot, t text.Key) {
+				if v3, ok := e.Axes.Y4.LabelStyle.Variant.(text.NamedRef); ok && v3.Key == t {
+					var d4 LinePlot
+					d4.SetDefaults()
+					e.Axes.Y4.LabelStyle = d4.Axes.Y4.LabelStyle
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[text.Key]text.Key,
+			) error {
+				switch v5 := e.Axes.Y4.LabelStyle.Variant.(type) {
+				case text.NamedRef:
+					if t, ok := to[v5.Key]; ok {
+						v5.Key = t
+					}
+					e.Axes.Y4.LabelStyle.Variant = v5
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *LinePlot,
+				t text.Key,
+			) error {
+				var target text.Style
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[text.Key, *text.Style]().
+						Where(gorp.MatchKeys[text.Key, *text.Style](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v2, ok := e.Axes.Y4.LabelStyle.Variant.(text.NamedRef); ok && v2.Key == t {
+					e.Axes.Y4.LabelStyle.Variant = target.Inline()
+				}
+				return nil
+			},
+		}),
+		axesY4LabelColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, color.Key]{
+			Name:     "axes.y4.label_color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *LinePlot) []color.Key {
+				var targets []color.Key
+				if e.Axes.Y4.LabelColor != nil {
+					switch v1 := e.Axes.Y4.LabelColor.Variant.(type) {
+					case color.NamedRef:
+						targets = append(targets, v1.Key)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *LinePlot, t color.Key) {
+				if e.Axes.Y4.LabelColor != nil {
+					if v3, ok := e.Axes.Y4.LabelColor.Variant.(color.NamedRef); ok && v3.Key == t {
+						e.Axes.Y4.LabelColor = nil
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[color.Key]color.Key,
+			) error {
+				if e.Axes.Y4.LabelColor != nil {
+					switch v4 := e.Axes.Y4.LabelColor.Variant.(type) {
+					case color.NamedRef:
+						if t, ok := to[v4.Key]; ok {
+							v4.Key = t
+						}
+						e.Axes.Y4.LabelColor.Variant = v4
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *LinePlot,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if e.Axes.Y4.LabelColor != nil {
+					if v2, ok := e.Axes.Y4.LabelColor.Variant.(color.NamedRef); ok && v2.Key == t {
+						e.Axes.Y4.LabelColor.Variant = target.Inline()
+					}
+				}
+				return nil
+			},
+		}),
+		linesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, color.Key]{
 			Name:     "lines.color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -322,10 +1034,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i3 := range e.Lines {
@@ -338,7 +1051,7 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		rulesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, color.Key]{
+		rulesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *LinePlot, color.Key]{
 			Name:     "rules.color.key",
 			Table:    "color",
 			OnDelete: gorp.Inline,
@@ -406,10 +1119,11 @@ func newIndexes() indexes {
 				t color.Key,
 			) error {
 				var target color.Named
-				if err := gorp.NewRetrieve[color.Key, color.Named]().
-					Where(gorp.MatchKeys[color.Key, color.Named](t)).
-					Entry(&target).
-					Exec(ctx, tx); err != nil {
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
 					return err
 				}
 				for i3 := range e.Rules {
@@ -422,31 +1136,70 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, LinePlot](
+		search: gorp.NewSearchIndex[Key, *LinePlot](
 			"search",
 			func(e *LinePlot) []string {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the LinePlot records.
+func siblingOf(e *LinePlot) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Group != nil {
+		s.Parent = *e.Group
+	}
+	if e.Group == nil && e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *LinePlot],
+) group.NamedTable[Key, *LinePlot] {
+	return group.NamedTable[Key, *LinePlot]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *LinePlot, name string) { e.Name = name },
 	}
 }
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, LinePlot] {
-	return []gorp.Index[Key, LinePlot]{
+func (i indexes) all() []gorp.Index[Key, *LinePlot] {
+	return []gorp.Index[Key, *LinePlot]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, LinePlot] {
-	return []gorp.Reference[Key, LinePlot]{
+func (i indexes) references() []gorp.Reference[Key, *LinePlot] {
+	return []gorp.Reference[Key, *LinePlot]{
 		i.group,
 		i.project,
+		i.titleTextStyleKey,
+		i.titleTextColorKey,
 		i.rangesColorKey,
+		i.axesX1LabelStyleKey,
+		i.axesX1LabelColorKey,
+		i.axesY1LabelStyleKey,
+		i.axesY1LabelColorKey,
+		i.axesY2LabelStyleKey,
+		i.axesY2LabelColorKey,
+		i.axesY3LabelStyleKey,
+		i.axesY3LabelColorKey,
+		i.axesY4LabelStyleKey,
+		i.axesY4LabelColorKey,
 		i.linesColorKey,
 		i.rulesColorKey,
 	}
@@ -455,13 +1208,13 @@ func (i indexes) references() []gorp.Reference[Key, LinePlot] {
 // MatchSearch matches the lineplots whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, LinePlot] {
+	return func(r Retrieve) gorp.Filter[Key, *LinePlot] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, LinePlot]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *LinePlot]
 
 // OrderBy walks the lineplots in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -471,7 +1224,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, LinePlot] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *LinePlot] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -483,7 +1236,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, LinePlot] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *LinePlot] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -500,27 +1253,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, LinePlot]
+type Filter = gorp.BoundFilter[Retrieve, Key, *LinePlot]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *LinePlot) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, LinePlot](f)
+	return gorp.MatchBound[Retrieve, Key, *LinePlot](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, LinePlot](fs...)
+	return gorp.AndBound[Retrieve, Key, *LinePlot](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, LinePlot](fs...)
+	return gorp.OrBound[Retrieve, Key, *LinePlot](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, LinePlot](f)
+	return gorp.NotBound[Retrieve, Key, *LinePlot](f)
 }
 
 // Search filters the lineplots to those whose text matches
@@ -538,8 +1291,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, LinePlot] {
-		return gorp.MatchKeys[Key, LinePlot](keys...)
+	return func(Retrieve) gorp.Filter[Key, *LinePlot] {
+		return gorp.MatchKeys[Key, *LinePlot](keys...)
 	}
 }
 
@@ -547,7 +1300,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Group matches any of the provided
 // values.
 func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, LinePlot] {
+	return func(r Retrieve) gorp.Filter[Key, *LinePlot] {
 		return r.indexes.group.Filter(vals...)
 	}
 }
@@ -555,7 +1308,7 @@ func MatchGroups(vals ...group.Key) Filter {
 // MatchHasGroup returns a filter for lineplots whose
 // Group holds a target when has is true, and holds none when has is false.
 func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, LinePlot] {
+	return func(r Retrieve) gorp.Filter[Key, *LinePlot] {
 		return r.indexes.group.FilterHolding(has)
 	}
 }
@@ -563,13 +1316,13 @@ func MatchHasGroup(has bool) Filter {
 // setGroup returns an update that sets the Group of the
 // lineplots with keys to v.
 func setGroup(
-	table *gorp.Table[Key, LinePlot],
+	table *gorp.Table[Key, *LinePlot],
 	v *group.Key,
 	keys ...Key,
-) gorp.Update[Key, LinePlot] {
+) gorp.Update[Key, *LinePlot] {
 	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, LinePlot](keys...)).
-		Change(func(_ gorp.Context, e LinePlot) LinePlot {
+		Where(gorp.MatchKeys[Key, *LinePlot](keys...)).
+		Change(func(_ gorp.Context, e *LinePlot) *LinePlot {
 			e.Group = v
 			return e
 		})
@@ -579,7 +1332,7 @@ func setGroup(
 // whose Project matches any of the provided
 // values.
 func MatchProjects(vals ...project.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, LinePlot] {
+	return func(r Retrieve) gorp.Filter[Key, *LinePlot] {
 		return r.indexes.project.Filter(vals...)
 	}
 }
@@ -587,7 +1340,7 @@ func MatchProjects(vals ...project.Key) Filter {
 // MatchHasProject returns a filter for lineplots whose
 // Project holds a target when has is true, and holds none when has is false.
 func MatchHasProject(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, LinePlot] {
+	return func(r Retrieve) gorp.Filter[Key, *LinePlot] {
 		return r.indexes.project.FilterHolding(has)
 	}
 }
@@ -605,14 +1358,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple lineplots match, the first one is
 // used.
 func (r Retrieve) Entry(e *LinePlot) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of lineplots as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]LinePlot) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

@@ -24,7 +24,6 @@ from framework.resources import Resources, Unavailable
 from framework.test_case import TestCase
 from framework.watchdog import Slots, Timeout, Watchdog, interrupt
 
-# Range coloring
 _COLORS: list[str] = [
     "#001833",
     "#003333",
@@ -107,6 +106,7 @@ class ExecutionClient:
         # retried, and those of them whose second run started.
         self._peers: set[str] = set()
         self._rerun: set[str] = set()
+        self._attempts: dict[str, int] = {}
 
     def run(self, sequences: list[Sequence]) -> None:
         """Execute all sequences."""
@@ -229,6 +229,7 @@ class ExecutionClient:
             return
 
         failed_keys = {str(result) for result in failed}
+        failed_metrics = {str(result): result.metrics for result in failed}
         # A test in an asynchronous sequence can need its peers to run at the same
         # time, so its retry runs the whole sequence, unless the sequence is
         # independent. A peer keeps its first result until it runs again.
@@ -269,7 +270,10 @@ class ExecutionClient:
 
         with self._tests_lock:
             for test in self._tests:
-                if str(test) in retry_keys and test.status == STATUS.PASSED:
+                if str(test) not in retry_keys:
+                    continue
+                test.failed_metrics = failed_metrics[str(test)]
+                if test.status == STATUS.PASSED:
                     test.status = STATUS.FLAKY
                     self._on_status_change(test)
 
@@ -435,21 +439,20 @@ class ExecutionClient:
         test_index = len(self._tests)
         color = _COLORS[test_index % len(_COLORS)]
 
-        if self._conductor_range is not None:
-            test.range = self._conductor_range.create_child_range(
-                name=test.name or test.test_name,
-                time_range=sy.TimeRange(start=sy.Timestamp.now(), end=sy.Timestamp.MAX),
-                color=color,
-            )
-        else:
-            test.range = None
-
         bundle_dir = self._create_bundle_dir(test)
         log_start_offset = server_log.current_offset(core.log_path)
         test.started_at = time.time()
 
         test_instance: TestCase | None = None
         try:
+            if self._conductor_range is not None:
+                test.range = self._conductor_range.create_child_range(
+                    name=test.name or test.test_name,
+                    time_range=sy.TimeRange(
+                        start=sy.Timestamp.now(), end=sy.Timestamp.MAX
+                    ),
+                    color=color,
+                )
             test_class = self._config_client.load_test_class(test_def)
             test_instance = test_class(
                 synnax_connection=core.connection,
@@ -530,7 +533,12 @@ class ExecutionClient:
         return test
 
     def _create_bundle_dir(self, test: Test) -> Path:
-        bundle = self._run_dir / "tests" / str(test)
+        # A retry gets its own bundle, so the logs of the failed attempt stay.
+        with self._tests_lock:
+            attempt = self._attempts.get(str(test), 0) + 1
+            self._attempts[str(test)] = attempt
+        name = str(test) if attempt == 1 else f"{test} (attempt {attempt})"
+        bundle = self._run_dir / "tests" / name
         bundle.mkdir(parents=True, exist_ok=True)
         test.bundle_dir = str(bundle)
         return bundle

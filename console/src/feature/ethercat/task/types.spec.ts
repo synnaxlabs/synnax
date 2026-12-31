@@ -9,7 +9,7 @@
 
 import type { ethercat } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
@@ -147,45 +147,6 @@ describe("getUnresolvedMessage", () => {
   });
 });
 
-describe("getEntryChannelName", () => {
-  it("should use the entry name when it is unique on the slave", () => {
-    expect(EtherCAT.Task.getEntryChannelName("dev", [STATUS_ENTRY], STATUS_ENTRY)).toBe(
-      "dev_Status",
-    );
-  });
-
-  it("should add the PDO name when the entry name repeats", () => {
-    const { inputs } = createRepeatedNamePDOs();
-    expect(EtherCAT.Task.getEntryChannelName("dev", inputs, inputs[2])).toBe(
-      "dev_Channel_3_Input",
-    );
-  });
-
-  it("should give each of eight repeated entries a different name", () => {
-    const { inputs } = createRepeatedNamePDOs();
-    const names = inputs.map((e) =>
-      EtherCAT.Task.getEntryChannelName("dev", inputs, e),
-    );
-    expect(new Set(names).size).toBe(8);
-  });
-
-  it("should add the address when the entry name repeats and no PDO name is known", () => {
-    const inputs = createRepeatedNamePDOs().inputs.map(({ pdoName: _, ...e }) => e);
-    expect(EtherCAT.Task.getEntryChannelName("dev", inputs, inputs[1])).toBe(
-      "dev_Input_6010_01",
-    );
-  });
-
-  it("should throw when the slave has no entry at the address", () => {
-    expect(() =>
-      EtherCAT.Task.getEntryChannelName("dev", [STATUS_ENTRY], {
-        index: 0x6000,
-        subIndex: 2,
-      }),
-    ).toThrow("The module has no entry at 0x6000:02");
-  });
-});
-
 describe("hasEntry", () => {
   it("should not count an entry channel with no data type as picked", () => {
     const ch = { ...EtherCAT.Task.createReadChannel([]), index: 0x6000, subIndex: 1 };
@@ -215,6 +176,7 @@ describe("createReadChannel", () => {
     const last = {
       ...EtherCAT.Task.createEntryReadChannel(DEV, STATUS_ENTRY),
       channel: 42,
+      raw: { channel: 43 },
       name: "copied",
     };
     const ch = EtherCAT.Task.createReadChannel([last]);
@@ -222,6 +184,7 @@ describe("createReadChannel", () => {
       type: "entry",
       device: DEV,
       channel: 0,
+      raw: { channel: 0 },
       name: "",
       index: 0,
       subIndex: 0,

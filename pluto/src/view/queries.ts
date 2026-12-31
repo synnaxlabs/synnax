@@ -10,7 +10,7 @@
 import { actions, query, view } from "@synnaxlabs/client";
 import { deep, type optional, verbs } from "@synnaxlabs/x";
 import { useEffect } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { Synnax } from "@/synnax";
@@ -52,7 +52,9 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
 });
 
 export type FormValues =
-  optional.Optional<view.RangeView, "key"> | optional.Optional<view.StatusView, "key">;
+  | optional.Optional<view.RangeView, "key">
+  | optional.Optional<view.StatusView, "key">
+  | optional.Optional<view.ChannelView, "key">;
 
 const nameZ = z.string().trim().min(1, "Name is required");
 
@@ -61,6 +63,7 @@ const nameZ = z.string().trim().min(1, "Name is required");
 export const formSchema: z.ZodType<FormValues> = z.discriminatedUnion("type", [
   view.rangeViewZ.partial({ key: true }).extend({ name: nameZ }),
   view.statusViewZ.partial({ key: true }).extend({ name: nameZ }),
+  view.channelViewZ.partial({ key: true }).extend({ name: nameZ }),
 ]);
 
 export const formPath = deep.path<FormValues>();
@@ -99,6 +102,7 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
       "where",
       "sort",
       "layout",
+      "grouping",
     ]);
     if (edits.length > 0) await client.views.dispatch(key, edits);
   },
@@ -134,11 +138,6 @@ export const { useUpdate: useSetFields } = Flux.createUpdate<SetFieldsParams>({
     return data;
   },
 });
-
-export const useSetSynchronizer = (onSet: (view: view.View) => void): void => {
-  const client = Synnax.use();
-  useEffect(() => client?.views.onSet(onSet), [client, onSet]);
-};
 
 export const useDeleteSynchronizer = (onDelete: (key: view.Key) => void): void => {
   const client = Synnax.use();

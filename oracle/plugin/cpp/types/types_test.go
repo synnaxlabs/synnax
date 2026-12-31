@@ -72,6 +72,30 @@ var _ = Describe("C++ Types Plugin", func() {
 		)
 	})
 
+	It(
+		"Should declare the save check of an lte rule on the struct that holds it",
+		func() {
+			resp := MustGenerate(`
+			@cpp output "client/cpp/x"
+
+			Base struct {
+				sample_rate float64 = 10
+				stream_rate float64 = 5 {
+					@validate lte sample_rate
+				}
+			}
+
+			Child struct extends Base {
+				name string
+			}
+		`, "x", loader, cppPlugin)
+			Expect(strings.Count(
+				string(resp.Files[0].Content),
+				"void validate_save(x::json::Parser &parser) const;",
+			)).To(Equal(1))
+		},
+	)
+
 	Describe("Plugin Interface", func() {
 		It("Should have correct name", func() {
 			Expect(cppPlugin.Name()).To(Equal("cpp/types"))
@@ -98,6 +122,43 @@ var _ = Describe("C++ Types Plugin", func() {
 				).
 				ToNotContain("x::mem::indirect<std::vector<Where>>")
 		})
+
+		It(
+			"Should list and check the values of an enum that drops unknown values",
+			func() {
+				source := `
+				@cpp output "client/cpp/thing"
+
+				Tag enum {
+					alpha = "alpha"
+					beta  = "beta"
+					delta = "delta"
+					pi    = "pi"
+
+					@unknown drop
+				}
+
+				Thing struct {
+					tags Tag[]
+					more Tag[]?
+				}
+			`
+				resp := MustGenerate(source, "thing", loader, cppPlugin)
+				ExpectContent(resp, "thing/types.gen.h").ToContain(
+					"#include <array>",
+					"#include <string_view>",
+					"inline constexpr std::array<std::string_view, 4> TAG_VALUES = {\n"+
+						"    TAG_ALPHA,\n    TAG_BETA,\n    TAG_DELTA,\n    TAG_PI,\n};",
+					"constexpr bool is_tag(const std::string_view v) {\n"+
+						"    switch (v.size()) {\n"+
+						"        case 2:\n            return v == TAG_PI;\n"+
+						"        case 4:\n            return v == TAG_BETA;\n"+
+						"        case 5:\n            return v == TAG_ALPHA || v == TAG_DELTA;\n"+
+						"        default:\n            return false;\n"+
+						"    }\n}",
+				)
+			},
+		)
 
 		It("Should type filter lines to take plain values", func() {
 			AddFilterSchema(loader)
@@ -624,6 +685,19 @@ var _ = Describe("C++ Types Plugin", func() {
 				Expect(content).To(ContainSubstring(`std::string name = "";`))
 			},
 		)
+
+		It("Should give a bytes field the empty bytes as its default", func() {
+			source := `
+				@cpp output "client/cpp/opc"
+
+				Config struct {
+					data bytes = ""
+				}
+			`
+			resp := MustGenerate(source, "opc", loader, cppPlugin)
+			content := MustContentOf(resp, "types.gen.h")
+			Expect(content).To(ContainSubstring(`std::vector<std::uint8_t> data = {};`))
+		})
 
 		Context("parent omitted in C++", func() {
 			schema := func(parentDomain, childBody string) string {
@@ -2233,6 +2307,7 @@ var _ = Describe("C++ Types Plugin", func() {
 
 					TimeStamp int64 {
 						@cpp hand
+						@cpp name "Timestamp"
 					}
 
 					TimeSpan int64 {
@@ -2259,7 +2334,7 @@ var _ = Describe("C++ Types Plugin", func() {
 					ExpectContent(resp, "out/types.gen.h").
 						ToContain(
 							`duration = ::x::telem::TimeSpan(0);`,
-							`start = ::x::telem::TimeStamp(5);`,
+							`start = ::x::telem::Timestamp(5);`,
 							`sample_rate = ::x::telem::Rate(10);`,
 							`stream_rate = ::x::telem::Rate(2.500000);`,
 						)
@@ -2274,6 +2349,7 @@ var _ = Describe("C++ Types Plugin", func() {
 
 					TimeStamp int64 {
 						@cpp hand
+						@cpp name "Timestamp"
 					}
 				`)
 					source := `
@@ -2287,7 +2363,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				`
 					resp := MustGenerate(source, "config", loader, cppPlugin)
 					ExpectContent(resp, "out/types.gen.h").
-						ToContain("std::optional<::x::telem::TimeStamp> start;")
+						ToContain("std::optional<::x::telem::Timestamp> start;")
 				},
 			)
 
@@ -2354,13 +2430,14 @@ var _ = Describe("C++ Types Plugin", func() {
 			)
 
 			It(
-				"Should map the now sentinel to TimeStamp::now and skip unrenderable sentinels",
+				"Should map the now sentinel to Timestamp::now and skip unrenderable sentinels",
 				func() {
 					loader.Add("schemas/telem", `
 					@cpp output "x/cpp/telem"
 
 					TimeStamp int64 {
 						@cpp hand
+						@cpp name "Timestamp"
 					}
 				`)
 					source := `
@@ -2377,7 +2454,7 @@ var _ = Describe("C++ Types Plugin", func() {
 					content := ExpectContent(resp, "out/types.gen.h")
 					content.ToContain(
 						`std::string key;`,
-						`time = x::telem::TimeStamp::now();`,
+						`time = x::telem::Timestamp::now();`,
 					)
 					content.ToNotContain(`= create;`, `= now;`)
 				},
@@ -2545,6 +2622,30 @@ var _ = Describe("C++ Union Generation", func() {
 				)
 		},
 	)
+
+	It("Should generate a file for a schema that holds only a union", func() {
+		source := `
+			@cpp output "out"
+
+			Auth union on type {
+				none {}
+				bearer {
+					token string
+				}
+
+				@doc value "holds the credentials."
+			}
+		`
+		resp := MustGenerate(source, "auth", loader, cppPlugin)
+		ExpectContent(resp, "types.gen.h").
+			ToContain(
+				`struct NoneAuth {`,
+				`struct BearerAuth {`,
+				`std::string token;`,
+				"/// @brief Auth holds the credentials.\nusing Auth = std::variant<NoneAuth, BearerAuth>;",
+				`Auth parse_auth(x::json::Parser parser);`,
+			)
+	})
 
 	It("Should emit resource helpers for a union", func() {
 		source := `
@@ -3079,7 +3180,9 @@ var _ = Describe("C++ Union Variant Doc Coverage", func() {
 			Transition struct { target Target }
 			`
 			resp := MustGenerate(source, "ir", loader, cppPlugin)
-			ExpectContent(resp, "types.gen.h").
+			content := ExpectContent(resp, "types.gen.h")
+			content.ToNotContain(".pb.h")
+			content.
 				ToContain(
 					"using proto_type = ::arc::ir::pb::TargetExitPayload;",
 					"static std::pair<StepTarget, x::errors::Error> "+
@@ -3088,7 +3191,12 @@ var _ = Describe("C++ Union Variant Doc Coverage", func() {
 						"to_proto(const Target& value);",
 					"std::pair<Target, x::errors::Error> "+
 						"target_from_proto(const ::arc::ir::pb::Target& pb);",
-					`#include "arc/go/ir/pb/ir.pb.h"`,
+					"namespace arc::ir::pb {\n"+
+						"class Target;\n"+
+						"class TargetExitPayload;\n"+
+						"class TargetStepPayload;\n"+
+						"class Transition;\n"+
+						"}\n\nnamespace arc::ir {",
 				)
 		},
 	)
@@ -3116,9 +3224,12 @@ var _ = Describe("C++ Union Variant Doc Coverage", func() {
 			Graph struct { node Node }
 			`
 			resp := MustGenerate(source, "ir", loader, cppPlugin)
-			ExpectContent(resp, "ir/types.gen.h").ToContain(
+			content := ExpectContent(resp, "ir/types.gen.h")
+			content.ToNotContain(".pb.h")
+			content.ToContain(
 				"using proto_type = ::service::hw::pb::Valve;",
-				`#include "core/pkg/service/hw/pb/hw.pb.h"`,
+				"namespace service::hw::pb {\nclass Valve;\n}",
+				"namespace arc::ir::pb {\nclass Graph;\nclass Node;\n}",
 			)
 		},
 	)

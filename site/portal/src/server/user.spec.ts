@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, memory, type Records } from "@/server/directory";
 import { HASH_A, NOW } from "@/server/license/testutil";
 import { NONE } from "@/server/usage";
@@ -20,16 +20,11 @@ import { createActivation, createLicense, createOrganization } from "@/testutil"
 const at = (iso: string): Date => new Date(iso);
 
 describe("user", () => {
-  let store: Memory;
+  const store = useMemory();
   let ada: schema.Organization;
   let bob: schema.Organization;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     ada = await createOrganization(store, { kind: "personal", ownerUserID: "user_a" });
     bob = await createOrganization(store, {
       kind: "personal",

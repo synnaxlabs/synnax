@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
@@ -41,7 +42,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 		db       *gorp.DB
 		svc      *channel.Service
 		groupSvc *group.Service
-		holders  *gorp.Table[string, displayHolder]
+		holders  *gorp.Table[string, *displayHolder]
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -51,12 +52,14 @@ var _ = Describe("Tombstone", Ordered, func() {
 		var cfg channel.ServiceConfig
 		cfg, groupSvc = serviceConfig(ctx, testutil.NewNode(ctx), db)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
-		holders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, displayHolder]{
+		holders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *displayHolder]{
 			DB:   db,
 			Name: "display_holder",
-			References: []gorp.Reference[string, displayHolder]{
+			// The specs hold channels of several projects.
+			LinksAnyOwner: true,
+			References: []gorp.Reference[string, *displayHolder]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, displayHolder, channel.Key]{
+					gorp.KeyReferenceConfig[string, *displayHolder, channel.Key]{
 						Name:     "channel",
 						Table:    "channel",
 						OnDelete: gorp.Weak,
@@ -72,11 +75,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 
 	createFolder := func(ctx SpecContext) group.Group {
 		GinkgoHelper()
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
+		return CreateFolder(ctx, db, groupSvc, UniqueChannelName())
 	}
 	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
@@ -84,9 +83,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			ch.Name = UniqueChannelName()
 		}
 		ch.DataType, ch.Virtual = telem.Float32T, true
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		return ch
 	}
 	hold := func(ctx SpecContext, k channel.Key) {
@@ -104,9 +101,10 @@ var _ = Describe("Tombstone", Ordered, func() {
 	tombstoneOf := func(ctx SpecContext, k channel.Key) (channel.Tombstone, bool) {
 		GinkgoHelper()
 		var tombstones []channel.Tombstone
-		Expect(gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-			Entries(&tombstones).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Tombstone](), &tombstones).
+				Exec(ctx, db),
+		).To(Succeed())
 		for _, t := range tombstones {
 			if t.Key == k {
 				return t, true
@@ -128,10 +126,30 @@ var _ = Describe("Tombstone", Ordered, func() {
 	) {
 		g := createFolder(ctx)
 		ch := deleteHeld(ctx, channel.Channel{Group: &g.Key})
-		t := MustBeOk(tombstoneOf(ctx, ch.Key()))
+		t := MustBeOK(tombstoneOf(ctx, ch.Key()))
 		Expect(t.Name).To(Equal(ch.Name))
 		Expect(t.Group).To(Equal(&g.Key))
 	})
+
+	DescribeTable("Should keep whether the deleted channel had a unit", func(
+		ctx SpecContext,
+		ch channel.Channel,
+		expected bool,
+	) {
+		ch = deleteHeld(ctx, ch)
+		Expect(MustBeOK(tombstoneOf(ctx, ch.Key())).Labeled).To(Equal(expected))
+	},
+		Entry("for no unit", channel.Channel{}, false),
+		Entry("for a unit", channel.Channel{
+			Units: map[channel.UnitKey]string{0: "psi"},
+		}, true),
+		Entry("for a unit, then none", channel.Channel{
+			Unit: 1, Units: map[channel.UnitKey]string{0: "psi", 1: ""},
+		}, true),
+		Entry("for a unit that nobody knows", channel.Channel{
+			Units: map[channel.UnitKey]string{0: ""},
+		}, false),
+	)
 
 	It("Should keep no path of a deleted channel that nothing holds", func(
 		ctx SpecContext,
@@ -147,7 +165,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			g := createFolder(ctx)
 			dead := deleteHeld(ctx, channel.Channel{Group: &g.Key})
 			create(ctx, channel.Channel{Name: dead.Name, Group: &g.Key})
-			MustBeOk(tombstoneOf(ctx, dead.Key()))
+			MustBeOK(tombstoneOf(ctx, dead.Key()))
 		})
 
 		It("Should leave the tombstone waiting on a rename", func(ctx SpecContext) {
@@ -156,7 +174,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Rename(ctx, ch.Key(), dead.Name, false)
 			})).To(Succeed())
-			MustBeOk(tombstoneOf(ctx, dead.Key()))
+			MustBeOK(tombstoneOf(ctx, dead.Key()))
 		})
 
 		It("Should leave the tombstone waiting on a move", func(ctx SpecContext) {
@@ -166,7 +184,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).SetGroup(ctx, &g.Key, ch.Key())
 			})).To(Succeed())
-			MustBeOk(tombstoneOf(ctx, dead.Key()))
+			MustBeOK(tombstoneOf(ctx, dead.Key()))
 		})
 
 		It(
@@ -179,7 +197,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 				live := deleteHeld(ctx, channel.Channel{Name: dead.Name, Group: &g.Key})
 				_, ok := tombstoneOf(ctx, dead.Key())
 				Expect(ok).To(BeFalse())
-				t := MustBeOk(tombstoneOf(ctx, live.Key()))
+				t := MustBeOK(tombstoneOf(ctx, live.Key()))
 				Expect(t.Name).To(Equal(dead.Name))
 				Expect(t.Group).To(Equal(&g.Key))
 			},
@@ -191,7 +209,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			dead := deleteHeld(ctx, channel.Channel{})
 			live := create(ctx, channel.Channel{Name: dead.Name})
 			del(ctx, live.Key())
-			MustBeOk(tombstoneOf(ctx, dead.Key()))
+			MustBeOK(tombstoneOf(ctx, dead.Key()))
 			_, ok := tombstoneOf(ctx, live.Key())
 			Expect(ok).To(BeFalse())
 		})
@@ -216,7 +234,32 @@ var _ = Describe("Tombstone", Ordered, func() {
 			})).To(Succeed())
 			_, ok := tombstoneOf(ctx, dead.Key())
 			Expect(ok).To(BeFalse())
-			MustBeOk(tombstoneOf(ctx, kept.Key()))
+			MustBeOK(tombstoneOf(ctx, kept.Key()))
+		})
+	})
+
+	Describe("WithoutTombstones", func() {
+		It("Should split the effects of a delete from those on tombstones", func() {
+			dead := channel.Key(65543)
+			effect := func(table, key string) gorp.DeleteEffect {
+				return gorp.DeleteEffect{Holder: gorp.Target{Table: table, Key: key}}
+			}
+			folder := effect("group", "pressure")
+			live := effect("channel", dead.String())
+			rest, keys := MustSucceed2(channel.WithoutTombstones([]gorp.DeleteEffect{
+				folder, effect("channel_tombstone", dead.String()), live,
+			}))
+			Expect(rest).To(Equal([]gorp.DeleteEffect{folder, live}))
+			Expect(keys).To(ConsistOf(dead))
+		})
+
+		It("Should fail on a tombstone with a key that is not a channel key", func() {
+			rest, keys, err := channel.WithoutTombstones([]gorp.DeleteEffect{{
+				Holder: gorp.Target{Table: "channel_tombstone", Key: "pressure"},
+			}})
+			Expect(err).To(MatchError(ContainSubstring("pressure")))
+			Expect(rest).To(BeNil())
+			Expect(keys).To(BeNil())
 		})
 	})
 
@@ -287,8 +330,8 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(keysOf(MustSucceed(svc.DroppedTombstones(ctx, db, moves)))).
 				To(ConsistOf(byChannel.Key(), byTombstone.Key()))
 			move(ctx, moves)
-			Expect(MustBeOk(tombstoneOf(ctx, moved.Key())).Group).To(Equal(&to.Key))
-			Expect(MustBeOk(tombstoneOf(ctx, kept.Key())).Group).To(Equal(&to.Key))
+			Expect(MustBeOK(tombstoneOf(ctx, moved.Key())).Group).To(Equal(&to.Key))
+			Expect(MustBeOK(tombstoneOf(ctx, kept.Key())).Group).To(Equal(&to.Key))
 			_, ok := tombstoneOf(ctx, byChannel.Key())
 			Expect(ok).To(BeFalse())
 			_, ok = tombstoneOf(ctx, byTombstone.Key())
@@ -299,7 +342,135 @@ var _ = Describe("Tombstone", Ordered, func() {
 			from := createFolder(ctx)
 			dead := deleteHeld(ctx, channel.Channel{Group: &from.Key})
 			move(ctx, map[group.Key]*group.Key{from.Key: nil})
-			Expect(MustBeOk(tombstoneOf(ctx, dead.Key())).Group).To(BeNil())
+			Expect(MustBeOK(tombstoneOf(ctx, dead.Key())).Group).To(BeNil())
+		})
+
+		Context("Folders in a project", func() {
+			var projects *project.Service
+			BeforeAll(func(ctx SpecContext) {
+				ShouldNotLeakGoroutines()
+				projects = MustOpen(project.OpenService(
+					ctx, project.ServiceConfig{DB: db},
+				))
+			})
+			createProject := func(ctx SpecContext) project.Key {
+				GinkgoHelper()
+				p := project.Project{Name: UniqueChannelName()}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return projects.NewWriter(tx).Create(ctx, &p)
+				})).To(Succeed())
+				return p.Key
+			}
+			// deleteIn deletes a held channel named name in a new folder at the top of
+			// a project, or in one below it when nested.
+			deleteIn := func(
+				ctx SpecContext,
+				p project.Key,
+				name string,
+				nested bool,
+			) (group.Key, channel.Key) {
+				GinkgoHelper()
+				g := group.Group{
+					Name:   UniqueChannelName(),
+					Scope:  resource.TypeChannel,
+					Parent: new(project.ResourceID(p)),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := groupSvc.NewWriter(tx)
+					if err := w.Create(ctx, &g); err != nil || !nested {
+						return err
+					}
+					g = group.Group{
+						Name:   UniqueChannelName(),
+						Scope:  resource.TypeChannel,
+						Parent: new(g.ResourceID()),
+					}
+					return w.Create(ctx, &g)
+				})).To(Succeed())
+				dead := deleteHeld(ctx, channel.Channel{Name: name, Group: &g.Key})
+				return g.Key, dead.Key()
+			}
+
+			DescribeTable("Should move a tombstone to the top of its project for nil",
+				func(ctx SpecContext, nested bool) {
+					stand3 := createProject(ctx)
+					name := UniqueChannelName()
+					from, dead := deleteIn(ctx, stand3, name, nested)
+					move(ctx, map[group.Key]*group.Key{from: nil})
+					Expect(MustBeOK(tombstoneOf(ctx, dead))).To(Equal(channel.Tombstone{
+						Key: dead, Name: name, Project: &stand3,
+					}))
+				},
+				Entry("out of a folder at the top of the project", false),
+				Entry("out of a folder in another folder", true),
+			)
+
+			It("Should keep one tombstone of a name at the top of each tier", func(
+				ctx SpecContext,
+			) {
+				stand3, stand4 := createProject(ctx), createProject(ctx)
+				name := UniqueChannelName()
+				first, firstDead := deleteIn(ctx, stand3, name, false)
+				second, secondDead := deleteIn(ctx, stand4, name, false)
+				inGlobal := deleteHeld(ctx, channel.Channel{Name: name})
+				moves := map[group.Key]*group.Key{first: nil, second: nil}
+				Expect(svc.DroppedTombstones(ctx, db, moves)).To(BeEmpty())
+				move(ctx, moves)
+				Expect(MustBeOK(tombstoneOf(ctx, firstDead)).Project).
+					To(HaveValue(Equal(stand3)))
+				Expect(MustBeOK(tombstoneOf(ctx, secondDead)).Project).
+					To(HaveValue(Equal(stand4)))
+				Expect(MustBeOK(tombstoneOf(ctx, inGlobal.Key())).Project).To(BeNil())
+				third, thirdDead := deleteIn(ctx, stand3, name, false)
+				Expect(keysOf(MustSucceed(svc.DroppedTombstones(
+					ctx, db, map[group.Key]*group.Key{third: nil},
+				)))).To(ConsistOf(thirdDead))
+			})
+
+			It("Should keep the project of a channel deleted from its top", func(
+				ctx SpecContext,
+			) {
+				stand3 := createProject(ctx)
+				name := UniqueChannelName()
+				dead := deleteHeld(ctx, channel.Channel{Name: name, Project: &stand3})
+				inGlobal := deleteHeld(ctx, channel.Channel{Name: name})
+				Expect(MustBeOK(tombstoneOf(ctx, dead.Key()))).
+					To(Equal(channel.Tombstone{
+						Key: dead.Key(), Name: name, Project: &stand3,
+					}))
+				Expect(MustBeOK(tombstoneOf(ctx, inGlobal.Key())).Project).To(BeNil())
+				again := deleteHeld(ctx, channel.Channel{Name: name, Project: &stand3})
+				MustBeOK(tombstoneOf(ctx, again.Key()))
+				_, ok := tombstoneOf(ctx, dead.Key())
+				Expect(ok).To(BeFalse())
+				MustBeOK(tombstoneOf(ctx, inGlobal.Key()))
+			})
+
+			It("Should name only the folder of a channel deleted from one", func(
+				ctx SpecContext,
+			) {
+				stand3 := createProject(ctx)
+				from, dead := deleteIn(ctx, stand3, UniqueChannelName(), false)
+				stone := MustBeOK(tombstoneOf(ctx, dead))
+				Expect(stone.Group).To(HaveValue(Equal(from)))
+				Expect(stone.Project).To(BeNil())
+			})
+
+			It("Should delete the tombstones at the top of a project with it", func(
+				ctx SpecContext,
+			) {
+				stand3 := createProject(ctx)
+				name := UniqueChannelName()
+				from, dead := deleteIn(ctx, stand3, name, false)
+				kept := deleteHeld(ctx, channel.Channel{Name: name})
+				move(ctx, map[group.Key]*group.Key{from: nil})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return projects.NewWriter(tx).Delete(ctx, stand3)
+				})).To(Succeed())
+				_, ok := tombstoneOf(ctx, dead)
+				Expect(ok).To(BeFalse())
+				MustBeOK(tombstoneOf(ctx, kept.Key()))
+			})
 		})
 
 		It("Should count a channel in a moved folder at the folder it moves to", func(
@@ -327,7 +498,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(keysOf(MustSucceed(svc.DroppedTombstones(ctx, db, moves)))).
 				To(ConsistOf(later.Key()))
 			move(ctx, moves)
-			Expect(MustBeOk(tombstoneOf(ctx, earlier.Key())).Group).To(Equal(&to.Key))
+			Expect(MustBeOK(tombstoneOf(ctx, earlier.Key())).Group).To(Equal(&to.Key))
 			_, ok := tombstoneOf(ctx, later.Key())
 			Expect(ok).To(BeFalse())
 		})
@@ -338,9 +509,15 @@ var _ = Describe("Tombstone", Ordered, func() {
 		// the tombstones that the delete replaces.
 		replaced := func(ctx SpecContext, live channel.Channel) []channel.Tombstone {
 			GinkgoHelper()
-			keys := channel.Keys{live.Key()}
-			_, effects := MustSucceed2(svc.PlanDelete(ctx, db, keys))
-			return MustSucceed(svc.Replaced(ctx, db, keys, effects.Weak))
+			_, effects := MustSucceed2(
+				svc.PlanDelete(ctx, db, channel.Keys{live.Key()}),
+			)
+			return MustSucceed(svc.Replaced(
+				ctx,
+				db,
+				[]channel.Channel{live},
+				effects.Weak,
+			))
 		}
 
 		It("Should return the tombstone at the path of a held channel that it deletes",
@@ -396,32 +573,29 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
-			var renamed channel.Channel
-			Expect(svc.NewRetrieve().
-				Where(channel.MatchKeys(user.Key())).
-				Entry(&renamed).
-				Exec(ctx, db)).To(Succeed())
+			renamed := retrieveChannel(ctx, svc, db, user.Key())
 			Expect(renamed.Name).To(Equal(name + "_3"))
-			MustBeOk(tombstoneOf(ctx, dead.Key()))
+			MustBeOK(tombstoneOf(ctx, dead.Key()))
 		})
 
-		It("Should skip only the tombstone paths of the channel's folder", func(
-			ctx SpecContext,
-		) {
-			g := createFolder(ctx)
-			name := UniqueChannelName()
-			deleteHeld(ctx, channel.Channel{Name: name + "_2"})
-			user := create(ctx, channel.Channel{Name: name, Group: &g.Key})
-			builtin := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Declare(ctx, &builtin)
-			})).To(Succeed())
-			var renamed channel.Channel
-			Expect(svc.NewRetrieve().
-				Where(channel.MatchKeys(user.Key())).
-				Entry(&renamed).
-				Exec(ctx, db)).To(Succeed())
-			Expect(renamed.Name).To(Equal(name + "_2"))
-		})
+		It("Should skip only the channels and tombstone paths of the channel's folder",
+			func(ctx SpecContext) {
+				live, dead := createFolder(ctx), createFolder(ctx)
+				name := UniqueChannelName()
+				create(ctx, channel.Channel{Name: name + "_2", Group: &live.Key})
+				deleteHeld(ctx, channel.Channel{Name: name + "_2", Group: &dead.Key})
+				user := create(ctx, channel.Channel{Name: name})
+				builtin := channel.Channel{
+					Name:     name,
+					DataType: telem.JSONT,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Declare(ctx, &builtin)
+				})).To(Succeed())
+				renamed := retrieveChannel(ctx, svc, db, user.Key())
+				Expect(renamed.Name).To(Equal(name + "_2"))
+			},
+		)
 	})
 })

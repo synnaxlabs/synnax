@@ -33,17 +33,18 @@ var _ = Describe("Uses", func() {
 	// usesWithTag returns the uses of a channel that one record holds through a
 	// reference with the given tag.
 	usesWithTag := func(ctx SpecContext, tag uint8) ([][]channel.Use, error) {
+		GinkgoHelper()
 		// The holder has no generated codec, so the store encodes with msgpack.
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
 		freshSvc := MustOpen(channel.OpenService(ctx, cfg))
-		holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, taggedHolder]{
+		holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *taggedHolder]{
 			DB:   db,
 			Name: "tagged_holder",
-			References: []gorp.Reference[string, taggedHolder]{
+			References: []gorp.Reference[string, *taggedHolder]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, taggedHolder, channel.Key]{
+					gorp.KeyReferenceConfig[string, *taggedHolder, channel.Key]{
 						Name:     "channel",
 						Table:    "channel",
 						OnDelete: gorp.Weak,

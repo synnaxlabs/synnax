@@ -9,12 +9,19 @@
 
 import {
   type channel,
+  connection,
   DataType,
   lineplot as lineplotClient,
+  project as projectClient,
   query,
   type ranger,
+  text,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  newStoredChannel,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import {
   bounds,
@@ -30,6 +37,7 @@ import {
   type Window,
   xy,
 } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
   fireEvent,
@@ -46,6 +54,7 @@ import {
   type ReactElement,
   type ReactNode,
   Suspense,
+  useEffect,
   useState,
 } from "react";
 import {
@@ -60,7 +69,7 @@ import {
 } from "vitest";
 
 import { Aether } from "@/aether";
-import { aether } from "@/aether/aether";
+import type { aether } from "@/aether/aether";
 import { Channel } from "@/channel";
 import { LinePlot } from "@/lineplot";
 import { lineplot } from "@/lineplot/aether";
@@ -70,22 +79,30 @@ import { tooltip } from "@/lineplot/tooltip/aether";
 import { Ranger } from "@/ranger";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import { aetherTest, createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 import type { Viewport } from "@/viewport";
-import type { canvas } from "@/vis/canvas/aether";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
+import { Problem } from "@/vis/problem";
+import type { render as visRender } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
 const client = createTestClient();
+
+const CONNECTED: connection.Status = {
+  ...connection.DEFAULT_STATUS,
+  variant: "success",
+  message: "Connected",
+};
+
+const LINE_COLORS = [color.construct("#00aaff"), color.construct("#ffaa00")];
 
 const LINE: lineplotClient.Line = {
   key: "line",
   yAxis: "y1",
   yChannel: 1,
-  xChannel: 0,
-  color: { type: "fixed", value: color.construct("#00aaff") },
+  color: { type: "fixed", value: LINE_COLORS[0] },
   strokeWidth: 2,
   aggregation: "min_max",
   detail: "medium",
@@ -115,12 +132,6 @@ const createGLRecorder = (): canvasTest.Recorder => {
   return recorder;
 };
 
-// all lists c and every component under it.
-const all = (c: aether.Component): aether.Component[] => [
-  c,
-  ...(c instanceof aether.Composite ? c.children.flatMap(all) : []),
-];
-
 interface SourceProps {
   items: Haul.Item[];
   onSuccessfulDrop: (props: Haul.OnSuccessfulDropProps) => void;
@@ -140,15 +151,34 @@ const Source = ({ items, onSuccessfulDrop }: SourceProps): ReactElement => {
   );
 };
 
+// What the plot reports to the view around it, and how the view focuses parts of it.
+interface Problems {
+  causes: Problem.Cause[];
+  focus: (parts: ReadonlySet<string> | null) => void;
+}
+
+const ProblemsProbe = ({ problems }: { problems: Problems }): null => {
+  const causes = Problem.useCauses();
+  const [focused, setFocused] = useState<ReadonlySet<string> | null>(null);
+  Problem.useFocus(focused);
+  useEffect(() => {
+    problems.causes = causes;
+    problems.focus = setFocused;
+  });
+  return null;
+};
+
 const Probe = ({ plotKey }: { plotKey: string }): ReactElement => {
   const { channels } = LinePlot.useYAxis({ key: plotKey, axisKey: "y1" });
   const ranges = LinePlot.useRanges({ key: plotKey });
   const x1 = LinePlot.useXAxisChannel({ key: plotKey, axisKey: "x1" });
+  const { kind } = LinePlot.useXAxis({ key: plotKey, axisKey: "x1" });
   const { undo } = LinePlot.useUndo({ key: plotKey });
   return (
     <>
       <button onClick={undo}>Undo</button>
       <div data-testid="x1">{x1}</div>
+      <div data-testid="x1-kind">{kind.type}</div>
       <div data-testid="y1">{channels.join(",")}</div>
       <div data-testid="ranges">
         {ranges.map((r) => (r.variant === "key" ? r.key : "")).join(",")}
@@ -169,7 +199,7 @@ describe("LinePlot", () => {
 
   const createPlot = async (lines: lineplotClient.Line[] = []): Promise<string> => {
     const project = await client.projects.create({ name: `lineplot_${uuid.create()}` });
-    const { key } = await client.lineplots.create({
+    const { key } = await client.linePlots.create({
       project: project.key,
       name: "plot",
     });
@@ -184,6 +214,16 @@ describe("LinePlot", () => {
     });
     return key;
   };
+
+  // findRule returns the rule that a plot draws in the worker.
+  const findRule = async (roots: aether.Root[]): Promise<rule.Rule> =>
+    await waitFor(() => {
+      const found = roots
+        .flatMap(aetherTest.flatten)
+        .find((c) => c instanceof rule.Rule);
+      assert(found instanceof rule.Rule);
+      return found;
+    });
 
   const plot = (
     key: string,
@@ -222,7 +262,7 @@ describe("LinePlot", () => {
         await result.current.dispatchAsync({
           key,
           actions: [
-            lineplotClient.setAxisTimeMode({ key: "x1", timeMode: "relative" }),
+            lineplotClient.setXChannel({ kind: { type: "time", mode: "relative" } }),
           ],
         });
       });
@@ -282,6 +322,74 @@ describe("LinePlot", () => {
     });
   });
 
+  describe("text styles", () => {
+    // createTextPlot creates a plot that shows its title and the label of its y axis.
+    const createTextPlot = async (textStyle?: text.Ref): Promise<string> => {
+      const project = await client.projects.create({ name: uniqueName("lineplot") });
+      const { key } = await client.linePlots.create({
+        project: project.key,
+        name: "plot",
+        title: { visible: true, textStyle },
+        axes: { y1: { key: "y1", label: "Temperature", labelStyle: textStyle } },
+      });
+      return key;
+    };
+
+    const renderText = async (key: string, as: FC<PropsWithChildren> = wrapper) => {
+      await renderHookSuspended(() => LinePlot.use({ key }), { wrapper: as });
+      render(plot(key, false, undefined), { wrapper: as });
+    };
+
+    const expectLook = async (value: string, fontSize: string, fontWeight: string) =>
+      await waitFor(() =>
+        expect(screen.getByText(value).style).toMatchObject({ fontSize, fontWeight }),
+      );
+
+    it("should draw the text of a new plot in the built-in styles", async () => {
+      await renderText(await createTextPlot());
+      await expectLook("plot", "16px", "600");
+      await expectLook("Temperature", "12px", "400");
+    });
+
+    it("should follow an edit of the style that its text points at", async () => {
+      const style = await client.textStyles.create({
+        name: uniqueName("style"),
+        size: 20,
+        weight: 700,
+      });
+      await renderText(await createTextPlot({ type: "named", key: style.key }));
+      await expectLook("plot", "20px", "700");
+      await act(
+        async () =>
+          await client.textStyles.dispatch(
+            style.key,
+            text.set({ path: ["size"], value: 31 }),
+          ),
+      );
+      await expectLook("plot", "31px", "700");
+      await expectLook("Temperature", "31px", "700");
+    });
+
+    it("should draw the built-in styles for a role with no right on them", async () => {
+      const key = await createTextPlot();
+      const restricted = await createTestClientWithPolicy(client, {
+        name: "plots",
+        objects: [lineplotClient.TYPE_RESOURCE_ID, projectClient.TYPE_RESOURCE_ID],
+        actions: ["retrieve"],
+      });
+      await renderText(
+        key,
+        await createAsyncSynnaxWrapper({
+          client: restricted,
+          additionalRegistry: { ...lineplot.REGISTRY, ...range.REGISTRY },
+          renderContext: canvasTest.record(),
+        }),
+      );
+      await expectLook("plot", "16px", "600");
+      await expectLook("Temperature", "12px", "400");
+    });
+  });
+
   describe("not editable", () => {
     let roots: aether.Root[] = [];
     beforeEach(async () => {
@@ -314,7 +422,7 @@ describe("LinePlot", () => {
     };
 
     const stored = (key: string): lineplotClient.LinePlot | undefined => {
-      const plot = client.lineplots.watch(key).getCached();
+      const plot = client.linePlots.watch(key).getCached();
       return query.isLive(plot) ? plot : undefined;
     };
 
@@ -361,11 +469,7 @@ describe("LinePlot", () => {
           },
         }),
       ]);
-      const leaf = await waitFor(() => {
-        const found = roots.flatMap(all).find((c) => c instanceof rule.Rule);
-        assert(found instanceof rule.Rule);
-        return found;
-      });
+      const leaf = await findRule(roots);
       act(() => leaf.setState((p) => ({ ...p, pixelPosition: 10 })));
       commit(await result.findByText("Old"), "New");
       await expect(
@@ -376,9 +480,104 @@ describe("LinePlot", () => {
     });
   });
 
+  describe("units of an axis", () => {
+    const createChannel = async (unit: string): Promise<channel.Key> => {
+      const ch = await client.channels.create({
+        name: `units_${uuid.create().replaceAll("-", "_")}`,
+        dataType: "float64",
+        virtual: true,
+        unit,
+      });
+      return ch.key;
+    };
+
+    const renderPlot = async (
+      units: string[],
+      {
+        editable,
+        rules = [],
+      }: { editable?: boolean; rules?: lineplotClient.Rule[] } = {},
+    ) => {
+      const key = await createPlot();
+      const channels = await Promise.all(units.map(createChannel));
+      await client.linePlots.dispatch(key, [
+        lineplotClient.setChannels({ axisKey: "y1", channels }),
+        ...rules.map((rule) => lineplotClient.setRule({ rule })),
+      ]);
+      const result = render(
+        <LinePlot.Scope.Provider value={key}>
+          <LinePlot.LinePlot editable={editable} />
+        </LinePlot.Scope.Provider>,
+        { wrapper },
+      );
+      return { ...result, key };
+    };
+
+    it("should show the unit of the first channel that has one", async () => {
+      const result = await renderPlot(["", "bar"]);
+      expect(await result.findByRole("button", { name: "Unit bar" })).toBeTruthy();
+    });
+
+    it("should name the lines that cannot draw in the unit of the axis", async () => {
+      const result = await renderPlot(["psi", "°C", ""]);
+      expect(await result.findByText(/, °C, no unit/)).toBeTruthy();
+    });
+
+    it("should show the unit as text when the plot is not editable", async () => {
+      const result = await renderPlot(["psi"], { editable: false });
+      expect(await result.findByText("psi")).toBeTruthy();
+      expect(result.queryByRole("button", { name: "Unit psi" })).toBeNull();
+    });
+
+    // renderRule renders a rule, whose own text is "of max", on an axis in units.
+    const renderRule = async (units: string) => {
+      const roots: aether.Root[] = [];
+      wrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: { ...lineplot.REGISTRY, ...range.REGISTRY },
+        renderContext: canvasTest.record(),
+        onRoot: (r) => roots.push(r),
+      });
+      const result = await renderPlot([units], {
+        rules: [
+          lineplotClient.ruleZ.parse({
+            key: "rule",
+            label: "Limit",
+            axis: "y1",
+            position: 0.5,
+            units: "of max",
+          }),
+        ],
+      });
+      const leaf = await findRule(roots);
+      act(() => leaf.setState((p) => ({ ...p, pixelPosition: 10 })));
+      const tag = (await result.findByText("Limit")).closest(".pluto-rule");
+      return { key: result.key, leaf, tag };
+    };
+
+    it.each([
+      ["the unit of its axis", "psi", "0.500psi"],
+      ["its own text on an axis with no unit", "", "0.500of max"],
+    ])("should show %s after the position of a rule", async (_, units, expected) => {
+      const { tag } = await renderRule(units);
+      await waitFor(() => expect(tag?.textContent).toContain(expected));
+    });
+
+    it("should store the unit of the axis with a moved rule", async () => {
+      const { key, leaf, tag } = await renderRule("psi");
+      await waitFor(() => expect(tag?.textContent).toContain("psi"));
+      act(() => leaf.setState((p) => ({ ...p, proposal: { key: 1, position: 4 } })));
+      await waitFor(async () => {
+        const { axes, rules } = await client.linePlots.retrieve(key);
+        expect([axes.y1.units, rules[0].position]).toEqual(["psi", 4]);
+      });
+    });
+  });
+
   describe("traces", () => {
     const ZERO = TimeStamp.seconds(1000);
     const RED = color.construct("#ff0000");
+    const GREEN = color.construct("#00ff00");
     const window = staticWindow(new TimeRange(ZERO, ZERO.add(TimeSpan.seconds(10))));
     const RANGES: LinePlot.RangeSpec[] = [
       { key: "r1", window, label: "Range 1", color: RED, zero: ZERO },
@@ -392,6 +591,7 @@ describe("LinePlot", () => {
       roots = [];
       wrapper = await createAsyncSynnaxWrapper({
         client,
+        connectionStatus: CONNECTED,
         additionalRegistry: GL_REGISTRY,
         renderContext: createGLRecorder(),
         telemFactories: [],
@@ -399,55 +599,90 @@ describe("LinePlot", () => {
       });
     });
 
-    const components = (): aether.Component[] => roots.flatMap(all);
+    const components = (): aether.Component[] => roots.flatMap(aetherTest.flatten);
 
-    const setRelative = async (key: string): Promise<void> => {
+    // setX sets the x1 channel and kind and then sets lines, as a change of x1 drops
+    // each line whose channel is on no y axis.
+    const setX = async (
+      key: string,
+      payload: lineplotClient.SetXChannelPayload,
+      lines: lineplotClient.Line[] = [],
+    ): Promise<void> => {
       const { result } = renderHook(() => LinePlot.useDispatch(), { wrapper });
       await act(async () => {
         await result.current.dispatchAsync({
           key,
           actions: [
-            lineplotClient.setAxisTimeMode({ key: "x1", timeMode: "relative" }),
+            lineplotClient.setXChannel(payload),
+            ...lines.map((line) => lineplotClient.setLine({ line })),
           ],
         });
       });
     };
 
+    const setRelative = async (
+      key: string,
+      lines: lineplotClient.Line[] = [],
+    ): Promise<void> =>
+      await setX(key, { kind: { type: "time", mode: "relative" } }, lines);
+
     // renderTraces renders a plot of RANGES with one stored line for each label, and
     // returns its key and a function that renders the plot again with more props.
     const renderTraces = async (
       props: Partial<LinePlot.LinePlotProps> = {},
-      { relative = true, labels = ["pressure"] } = {},
+      { relative = true, labels = ["pressure"], xChannel = false } = {},
     ): Promise<{
       key: string;
+      x?: channel.Key;
+      y: channel.Key[];
+      problems: Problems;
       update: (next: Partial<LinePlot.LinePlotProps>) => void;
     }> => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
+      const problems: Problems = { causes: [], focus: () => {} };
       const lines = await Promise.all(
         labels.map(async (label, i) => {
-          const data = await client.channels.create({
-            name: id.create(),
-            dataType: "float32",
-            index: index.key,
-          });
-          return { ...LINE, key: `${LINE.key}${i || ""}`, yChannel: data.key, label };
+          const data = await newStoredChannel(client, DataType.FLOAT32);
+          return {
+            ...LINE,
+            key: `${LINE.key}${i || ""}`,
+            yChannel: data.key,
+            label,
+            color: { type: "fixed" as const, value: LINE_COLORS[i] },
+          };
         }),
       );
-      const key = await createPlot(lines);
-      if (relative) await setRelative(key);
+      const key = await createPlot(relative || xChannel ? [] : lines);
+      let x: channel.Key | undefined;
+      if (relative) await setRelative(key, lines);
+      else if (xChannel) {
+        const ch = await newStoredChannel(client, DataType.FLOAT32);
+        x = ch.key;
+        await setX(key, { channel: x, kind: { type: "value" } }, lines);
+      }
       const plot = (p: Partial<LinePlot.LinePlotProps>): ReactElement => (
-        <GLHost>
-          <LinePlot.Scope.Provider value={key}>
-            <LinePlot.LinePlot ranges={RANGES} {...p} />
-          </LinePlot.Scope.Provider>
-        </GLHost>
+        <Haul.Provider>
+          <Source
+            items={[{ type: "color", key: color.hex(GREEN) }]}
+            onSuccessfulDrop={vi.fn()}
+          />
+          <GLHost>
+            <LinePlot.Scope.Provider value={key}>
+              <Problem.Provider visible editable={false}>
+                <LinePlot.LinePlot ranges={RANGES} {...p} />
+                <ProblemsProbe problems={problems} />
+              </Problem.Provider>
+            </LinePlot.Scope.Provider>
+          </GLHost>
+        </Haul.Provider>
       );
       const { rerender } = render(plot(props), { wrapper });
-      return { key, update: (next) => rerender(plot({ ...props, ...next })) };
+      return {
+        key,
+        x,
+        y: lines.map(({ yChannel }) => yChannel),
+        problems,
+        update: (next) => rerender(plot({ ...props, ...next })),
+      };
     };
 
     const traces = (): Map<string, line.Line> =>
@@ -470,10 +705,126 @@ describe("LinePlot", () => {
       expect(trace("line/r1").state.color).toEqual(RED);
     });
 
+    describe("colors", () => {
+      const BLUE = LINE_COLORS[0];
+      const ORANGE = LINE_COLORS[1];
+      const [RANGE_1, RANGE_2, ROLLING] = RANGES;
+      const LABELS = { labels: ["pressure", "flow"] };
+
+      const expectColors = async (
+        expected: Record<string, color.Color>,
+      ): Promise<void> =>
+        await waitFor(() =>
+          expect(
+            Object.fromEntries([...traces()].map(([k, t]) => [k, t.state.color])),
+          ).toEqual(expected),
+        );
+
+      const BY_CHANNEL = { "line/r1": BLUE, "line1/r1": ORANGE };
+      const BY_RANGE = {
+        "line/r1": RED,
+        "line/r2": GREEN,
+        "line1/r1": RED,
+        "line1/r2": GREEN,
+      };
+
+      it.each([
+        { name: "one range", ranges: [RANGE_1] },
+        { name: "one range next to a live span", ranges: [RANGE_1, ROLLING] },
+      ])("should color each line by its channel with $name", async ({ ranges }) => {
+        await renderTraces({ ranges }, LABELS);
+        await expectColors(BY_CHANNEL);
+      });
+
+      it.each([
+        { name: "two ranges", hiddenRanges: undefined },
+        { name: "a hidden second range", hiddenRanges: new Set(["r2"]) },
+      ])("should color each line by its range with $name", async ({ hiddenRanges }) => {
+        await renderTraces({ ranges: [RANGE_1, RANGE_2], hiddenRanges }, LABELS);
+        await expectColors(BY_RANGE);
+      });
+
+      it("should change the colors when a second range joins and leaves", async () => {
+        const { update } = await renderTraces({ ranges: [RANGE_1] }, LABELS);
+        await expectColors(BY_CHANNEL);
+        update({ ranges: [RANGE_1, RANGE_2] });
+        await expectColors(BY_RANGE);
+        update({ ranges: [RANGE_1] });
+        await expectColors(BY_CHANNEL);
+      });
+
+      // swatchOf returns the swatch of a line in the legend.
+      const swatchOf = async (label: string): Promise<Element> => {
+        const entry = (await screen.findByText(label)).closest(".pluto-legend-entry");
+        const swatch = entry?.querySelector(".lyra-color-swatch");
+        if (swatch == null) throw new Error(`${label} has no swatch`);
+        return swatch;
+      };
+
+      // dropColor drops GREEN on the swatch of a line in the legend.
+      const dropColor = async (label: string): Promise<void> => {
+        const swatch = await swatchOf(label);
+        await act(async () => {
+          fireEvent.dragStart(screen.getByTestId("source"));
+          fireEvent.dragOver(swatch);
+          fireEvent.drop(swatch);
+        });
+      };
+
+      it("should set the color of the stored line from its swatch with one range", async () => {
+        const { update } = await renderTraces({ ranges: [RANGE_1] }, LABELS);
+        await dropColor("flow");
+        await expectColors({ "line/r1": BLUE, "line1/r1": GREEN });
+        update({ ranges: [RANGE_1, RANGE_2] });
+        await expectColors(BY_RANGE);
+      });
+
+      it("should set the color of a line from its swatch on an absolute axis", async () => {
+        await renderTraces({ ranges: [RANGE_1] }, { ...LABELS, relative: false });
+        await dropColor("flow");
+        await expectColors({ line: BLUE, line1: GREEN });
+      });
+
+      it("should keep the color of a line when the plot is not editable", async () => {
+        const { update } = await renderTraces(
+          { ranges: [RANGE_1], editable: false },
+          LABELS,
+        );
+        await dropColor("flow");
+        await expectColors(BY_CHANNEL);
+        // The same drop takes effect once the plot is editable.
+        update({ editable: true });
+        await dropColor("flow");
+        await expectColors({ "line/r1": BLUE, "line1/r1": GREEN });
+      });
+
+      it("should offer no edit of a line when the plot is not editable", async () => {
+        const { update } = await renderTraces(
+          { ranges: [RANGE_1], editable: false },
+          LABELS,
+        );
+        const picker = async () =>
+          (await swatchOf("flow")).getAttribute("aria-haspopup");
+        const label = () => screen.getByText("flow").getAttribute("contenteditable");
+        expect(await picker()).toBeNull();
+        expect(label()).toBeNull();
+        update({ editable: true });
+        expect(await picker()).toBe("dialog");
+        expect(label()).toBe("false");
+      });
+    });
+
     it("should draw a line with no x channel against the time of its y", async () => {
       await renderTraces();
       const { x, y } = await waitFor(() => trace("line/r1").state);
       expect(x).toEqual(telem.timeOf(y.props));
+    });
+
+    it("should draw a line with an x channel against the data of that channel", async () => {
+      const { x } = await renderTraces({}, { relative: false, xChannel: true });
+      const { x: xTelem, y } = await waitFor(() => trace("line").state);
+      expect(xTelem).not.toEqual(telem.timeOf(y.props));
+      expect(xTelem.props).toMatchObject({ channel: x, xChannel: x });
     });
 
     it("should group the traces of a stored line on an absolute axis", async () => {
@@ -504,6 +855,53 @@ describe("LinePlot", () => {
       expect(trace("line/r1").state.opacity).toEqual(1);
       expect(trace("line/r2").state.opacity).toEqual(0.25);
       expect(trace("line/r2").state.raised).toBe(false);
+    });
+
+    describe("hover of a channel", () => {
+      const LABELS = { labels: ["pressure", "flow"] };
+      const [RANGE_1, RANGE_2, ROLLING] = RANGES;
+
+      const expectHover = async (raised: string[], dimmed: string[]): Promise<void> =>
+        await waitFor(() => {
+          const states = [...traces()].map(([key, { state }]) => ({ key, ...state }));
+          expect(states.filter((s) => s.raised).map((s) => s.key)).toEqual(raised);
+          expect(states.filter((s) => s.opacity === 0.25).map((s) => s.key)).toEqual(
+            dimmed,
+          );
+          expect(states.filter((s) => s.opacity === 1)).toHaveLength(
+            states.length - dimmed.length,
+          );
+        });
+
+      it.each([
+        { name: "one range", ranges: [RANGE_1] },
+        { name: "one range next to a live span", ranges: [RANGE_1, ROLLING] },
+      ])("should dim the other channels with $name, until it ends", async (props) => {
+        await renderTraces({ ranges: props.ranges }, LABELS);
+        const label = await screen.findByText("pressure");
+        fireEvent.pointerEnter(label);
+        await expectHover(["line/r1"], ["line1/r1"]);
+        fireEvent.pointerLeave(label);
+        await expectHover([], []);
+      });
+
+      it("should dim no channel on the hover of the name of one range", async () => {
+        await renderTraces({ ranges: [RANGE_1] }, LABELS);
+        fireEvent.pointerEnter(await screen.findByText("Range 1"));
+        await expectHover(["line/r1", "line1/r1"], []);
+      });
+
+      it.each([
+        { name: "two ranges", hiddenRanges: undefined },
+        { name: "a hidden second range", hiddenRanges: new Set(["r2"]) },
+      ])("should dim only the other range with $name", async ({ hiddenRanges }) => {
+        await renderTraces({ ranges: [RANGE_1, RANGE_2], hiddenRanges }, LABELS);
+        const [label] = await screen.findAllByText("pressure");
+        fireEvent.pointerEnter(label);
+        await expectHover(["line/r1"], ["line/r2", "line1/r2"]);
+        fireEvent.pointerLeave(label);
+        await expectHover([], []);
+      });
     });
 
     it("should raise a hovered line and dim the others on an absolute axis", async () => {
@@ -562,6 +960,208 @@ describe("LinePlot", () => {
       label.innerText = "flow";
       fireEvent.keyDown(label, { key: "Enter" });
       await waitFor(() => expect(trace("line/r2").state.label).toEqual("flow"));
+    });
+
+    describe("lines that lost data", () => {
+      const LABELS = ["pressure", "flow"];
+      const ABSOLUTE = { relative: false, labels: LABELS };
+      const RUNNING: LinePlot.RangeSpec[] = ["r1", "r2"].map((key) => ({
+        key,
+        label: `Range ${key}`,
+        window: staticWindow(new TimeRange(ZERO, TimeStamp.MAX)),
+        zero: ZERO,
+      }));
+
+      // Has the source of a trace tell the next sweep what the trace lost.
+      const lose = (key: string, lost: Partial<line.Lost>): void => {
+        vi.spyOn(trace(key), "findLost").mockReturnValue({ ...line.NOT_LOST, ...lost });
+      };
+
+      const entryOf = (key: string): HTMLElement => {
+        const el = document.querySelector<HTMLElement>(
+          `.pluto-legend-entry[data-menu-key="${key}"]`,
+        );
+        assert(el != null, `no legend entry ${key}`);
+        return el;
+      };
+
+      const clocks = (): string[] =>
+        [...document.querySelectorAll<HTMLElement>(".pluto-legend-entry")]
+          .filter((el) => el.querySelector('[role="img"]') != null)
+          .map((el) => el.dataset.menuKey ?? "");
+
+      const badge = (key: string): string | null | undefined =>
+        entryOf(key).querySelector('[role="img"]')?.getAttribute("aria-label");
+
+      const partsOf = ({ causes }: Problems): string[] =>
+        causes.flatMap(({ parts }) => parts.map(({ key }) => key));
+
+      const opacities = (): Record<string, number> =>
+        Object.fromEntries(
+          [...traces()].map(([key, { state }]) => [key, state.opacity]),
+        );
+
+      const faded = (): string[] =>
+        [...document.querySelectorAll<HTMLElement>(".pluto-legend-entry--faded")].map(
+          (el) => el.dataset.menuKey ?? "",
+        );
+
+      it("should show a clock in the entry of a line that stopped, until it sends", async () => {
+        const { problems } = await renderTraces({}, ABSOLUTE);
+        await screen.findByText("pressure");
+        lose("line", { y: "stale" });
+        await waitFor(() => expect(badge("line")).toBe("Stale"));
+        expect(clocks()).toEqual(["line"]);
+        await waitFor(() => expect(problems.causes).toHaveLength(1));
+        expect(problems.causes[0].kind).toBe("stale");
+        expect(problems.causes[0].parts.map(({ name }) => name)).toEqual(["pressure"]);
+        lose("line", {});
+        await waitFor(() => expect(clocks()).toEqual([]));
+        await waitFor(() => expect(problems.causes).toEqual([]));
+      });
+
+      it("should show the loss of a later range in the one entry of the line", async () => {
+        const { problems } = await renderTraces({}, ABSOLUTE);
+        await screen.findByText("pressure");
+        vi.spyOn(trace("line"), "findLost").mockReturnValue(null);
+        lose("line/2", { y: "stale" });
+        await waitFor(() => expect(clocks()).toEqual(["line"]));
+        await waitFor(() => expect(partsOf(problems)).toEqual(["line"]));
+      });
+
+      it("should count a line in two ranges that run once", async () => {
+        const { problems } = await renderTraces({ ranges: RUNNING });
+        await screen.findAllByText("pressure");
+        lose("line/r1", { y: "stale" });
+        lose("line/r2", { y: "stale" });
+        await waitFor(() => expect(clocks()).toEqual(["line/r1", "line/r2"]));
+        await waitFor(() => expect(partsOf(problems)).toEqual(["line/r1", "line/r2"]));
+        expect(problems.causes.map(Problem.countParts)).toEqual([1]);
+      });
+
+      it("should show the clock only on the range that runs", async () => {
+        await renderTraces({ ranges: RUNNING });
+        await screen.findAllByText("pressure");
+        lose("line/r2", { y: "stale" });
+        await waitFor(() => expect(clocks()).toEqual(["line/r2"]));
+      });
+
+      it("should wait a second before it says that a channel never sent", async () => {
+        const { problems } = await renderTraces({}, ABSOLUTE);
+        await screen.findByText("pressure");
+        lose("line", { y: "missing" });
+        await waitFor(() => expect(trace("line").state.lost.y).toBe("missing"));
+        expect(clocks()).toEqual([]);
+        await waitFor(() => expect(badge("line")).toBe("Unknown"), { timeout: 3000 });
+        await waitFor(() => expect(problems.causes[0]?.message).toBe("No data yet"));
+      });
+
+      it("should show the badge of a line whose samples cannot load", async () => {
+        const { problems } = await renderTraces({}, ABSOLUTE);
+        await screen.findByText("pressure");
+        lose("line", { y: "unreadable" });
+        await waitFor(() => expect(badge("line")).toBe("Unknown"));
+        await waitFor(() =>
+          expect(problems.causes[0]?.message).toBe("Failed to load channel"),
+        );
+      });
+
+      it("should count a deleted channel, and show no badge for it", async () => {
+        const { problems } = await renderTraces({}, ABSOLUTE);
+        await screen.findByText("pressure");
+        lose("line", { y: "deleted" });
+        await waitFor(() => expect(problems.causes).toHaveLength(1));
+        expect(problems.causes[0]).toMatchObject({
+          message: "Deleted channel",
+          description: "Pick another channel.",
+        });
+        expect(clocks()).toEqual([]);
+      });
+
+      it("should name the x channel when that one stopped", async () => {
+        const { x, y, problems } = await renderTraces(
+          {},
+          { relative: false, xChannel: true },
+        );
+        assert(x != null);
+        // Only a task that writes the x channel can explain its loss. The task has no
+        // rack, so no Driver starts it.
+        const writer = await client.tasks.create({
+          name: `Sensors ${id.create()}`,
+          type: "labjack_read",
+          config: {
+            channels: [{ type: "analog", key: "0", channel: x, port: "AIN0" }],
+          },
+        });
+        await screen.findByText("pressure");
+        expect(trace("line").state.spacing.x?.props).toEqual({ channel: x });
+        expect(trace("line").state.spacing.y?.props).toEqual({ channel: y[0] });
+        lose("line", { x: "stale" });
+        await waitFor(() => expect(clocks()).toEqual(["line"]));
+        await waitFor(() => expect(problems.causes[0]?.source).toBe(writer.name));
+      });
+
+      it("should not watch the time of a line with no x channel", async () => {
+        await renderTraces({}, ABSOLUTE);
+        await screen.findByText("pressure");
+        expect(trace("line").state.spacing.x).toBeUndefined();
+      });
+
+      it("should keep the clock while the page restyles the line", async () => {
+        const { update } = await renderTraces({}, ABSOLUTE);
+        const other = await screen.findByText("flow");
+        lose("line", { y: "stale" });
+        await waitFor(() => expect(clocks()).toEqual(["line"]));
+        const reported: line.Lost[] = [];
+        const report = trace("line").reportLost.bind(trace("line"));
+        vi.spyOn(trace("line"), "reportLost").mockImplementation((lost) => {
+          reported.push(trace("line").state.lost);
+          report(lost);
+        });
+        fireEvent.pointerEnter(other);
+        await waitFor(() => expect(trace("line").state.opacity).toBe(0.25));
+        update({ hiddenLines: new Set(["line1"]) });
+        await waitFor(() => expect(trace("line1").state.visible).toBe(false));
+        await waitFor(() => expect(reported.length).toBeGreaterThan(1));
+        // Each sweep finds the loss that the one before it reported.
+        expect(reported.every(({ y }) => y === "stale")).toBe(true);
+        expect(clocks()).toEqual(["line"]);
+      });
+
+      it("should fade the other lines and their entries, and bring them back", async () => {
+        const { problems } = await renderTraces({}, ABSOLUTE);
+        await screen.findByText("pressure");
+        act(() => problems.focus(new Set(["line"])));
+        await waitFor(() => expect(opacities().line1).toBe(0.25));
+        expect(opacities()).toEqual({
+          line: 1,
+          "line/1": 1,
+          "line/2": 1,
+          line1: 0.25,
+          "line1/1": 0.25,
+          "line1/2": 0.25,
+        });
+        expect(faded()).toEqual(["line1"]);
+        expect(trace("line").state.raised).toBe(false);
+        act(() => problems.focus(null));
+        await waitFor(() => expect(opacities().line1).toBe(1));
+        expect(faded()).toEqual([]);
+      });
+
+      it("should keep each range of a focused line bright", async () => {
+        const { problems } = await renderTraces({}, { labels: LABELS });
+        await screen.findAllByText("pressure");
+        act(() => problems.focus(new Set(["line/r2"])));
+        await waitFor(() => expect(opacities()["line1/r1"]).toBe(0.25));
+        expect(opacities()).toEqual({
+          "line/r1": 1,
+          "line/r2": 1,
+          "line1/r1": 0.25,
+          "line1/r2": 0.25,
+        });
+        expect(faded()).toEqual(expect.arrayContaining(["line1/r1", "line1/r2"]));
+        expect(faded()).not.toContain("line/r1");
+      });
     });
 
     const hover = async (key: string): Promise<void> => {
@@ -625,15 +1225,17 @@ describe("LinePlot", () => {
       await renderTraces({ enableTooltip: false }, { relative: false });
       // Each render with the wrapper mounts a root of its own.
       const plotRoot = roots.find((r) =>
-        all(r).some((c) => c instanceof range.Provider),
+        aetherTest.flatten(r).some((c) => c instanceof range.Provider),
       );
       assert(plotRoot != null);
-      const [provider] = all(plotRoot).filter(
-        (c): c is range.Provider => c instanceof range.Provider,
-      );
-      const [{ pointer }] = all(plotRoot).filter(
-        (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
-      );
+      const [provider] = aetherTest
+        .flatten(plotRoot)
+        .filter((c): c is range.Provider => c instanceof range.Provider);
+      const [{ pointer }] = aetherTest
+        .flatten(plotRoot)
+        .filter(
+          (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
+        );
       const strip = document.querySelector(".pluto-lineplot-range-provider");
       assert(strip != null);
       fireEvent.pointerMove(strip, { clientX: 40, clientY: 10 });
@@ -643,14 +1245,19 @@ describe("LinePlot", () => {
       await waitFor(() => expect(pointer.value.target).toBeNull());
     });
 
-    const plotPointer = (): { pointer: canvas.PointerContext; viewport: Element } => {
+    const plotPointer = (): {
+      pointer: visRender.PointerContext;
+      viewport: Element;
+    } => {
       const plotRoot = roots.find((r) =>
-        all(r).some((c) => c instanceof lineplot.LinePlot),
+        aetherTest.flatten(r).some((c) => c instanceof lineplot.LinePlot),
       );
       assert(plotRoot != null);
-      const [{ pointer }] = all(plotRoot).filter(
-        (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
-      );
+      const [{ pointer }] = aetherTest
+        .flatten(plotRoot)
+        .filter(
+          (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
+        );
       const viewport = document.querySelector(".pluto-line-plot__viewport");
       assert(viewport != null);
       return { pointer, viewport };
@@ -868,6 +1475,11 @@ describe("LinePlot", () => {
       two: { x: upper, y: 1 },
       root: location.BOTTOM_LEFT,
     });
+    const positions = (lower: number, upper: number): lineplot.PersistedView => ({
+      variant: "position",
+      x: { lower, upper },
+      y: { lower: 0, upper: 1 },
+    });
     const PANNED = decimal(0.1, 0.9);
     const SELECTION = box.construct({ x: 0.1, y: 0.2 }, { x: 0.2, y: 0.4 });
 
@@ -916,16 +1528,25 @@ describe("LinePlot", () => {
     interface FrameOptions {
       initialOpenBreaks?: number[];
       breaksHidden?: boolean;
+      tracksPointer?: boolean;
       x1?: { label?: string; children?: ReactNode };
       /** Returns more children of the frame, such as a viewport or a second x axis. */
       extra?: () => ReactNode;
     }
+
+    const CLICK: Viewport.UseEvent = {
+      box: box.DECIMAL,
+      mode: "click",
+      stage: "end",
+      cursor: xy.ZERO,
+    };
 
     // renderFrame renders a frame whose x1 holds two minutes of data a day apart, with
     // a break between them at the middle of the plot.
     const renderFrame = async ({
       initialOpenBreaks = [],
       breaksHidden = false,
+      tracksPointer = true,
       x1 = {},
       extra = () => null,
     }: FrameOptions = {}) => {
@@ -951,6 +1572,7 @@ describe("LinePlot", () => {
               onViewportChange={onViewportChange}
               onBreakCountsChange={onBreakCountsChange}
               breaksHidden={breaksHidden}
+              tracksPointer={tracksPointer}
               initialOpenBreaks={initialOpenBreaks}
               onOpenBreaksChange={onOpenBreaksChange}
             >
@@ -989,7 +1611,7 @@ describe("LinePlot", () => {
       );
       const plot = await waitFor(() => {
         const found = roots
-          .flatMap(all)
+          .flatMap(aetherTest.flatten)
           .find((c): c is lineplot.LinePlot => c instanceof lineplot.LinePlot);
         if (found == null) throw new Error("no plot");
         return found;
@@ -999,15 +1621,58 @@ describe("LinePlot", () => {
       act(() => recorder.renderLast(lineplot.LinePlot.TYPE));
       await waitFor(() => expect(onBreakCountsChange).toHaveBeenCalled());
       const view = (): box.Box => onViewport.mock.lastCall?.[0].box;
-      // seamX returns the x on the canvas of the seam of x1 in view.
-      const seamX = (view: box.Box = box.DECIMAL): number => {
-        const region = grid.visualizationBox(plot.state.grid, plot.state.container);
+      // seamX returns the x on the canvas of the seam of x1 in the home view.
+      const seamX = (): number => {
+        const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
         const [seam] = plot.getSeams();
         if (seam == null) throw new Error("x1 has no seam");
-        const { lower, upper } = box.xBounds(view);
-        return (
-          box.left(region) + ((seam - lower) / (upper - lower)) * box.width(region)
+        return box.left(region) + seam * box.width(region);
+      };
+      const [{ pointer }] = roots
+        .flatMap(aetherTest.flatten)
+        .filter(
+          (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
         );
+      // hover moves the pointer over el to position on the canvas, and draws the frame
+      // that the move asks for.
+      const hover = async (el: Element, position: xy.XY): Promise<void> => {
+        fireEvent.pointerMove(el, { clientX: position.x, clientY: position.y });
+        await waitFor(() => expect(pointer.value.position).toEqual(position));
+        act(() => recorder.renderLast(lineplot.LinePlot.TYPE));
+      };
+      // press presses el at position on the canvas, by default with the left button of
+      // the primary pointer. jsdom lays out no element, so the press can land there
+      // whatever el is.
+      const press = (el: Element, position: xy.XY, init: PointerEventInit = {}) => {
+        fireEvent.pointerDown(el, {
+          pointerId: 1,
+          isPrimary: true,
+          button: 0,
+          clientX: position.x,
+          clientY: position.y,
+          ...init,
+        });
+      };
+      // pressSeam presses el at the closed break of x1 in the middle of the plot.
+      const pressSeam = (el: Element): void => {
+        const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
+        press(el, { x: seamX(), y: box.center(region).y });
+      };
+      // ticksY returns the y on the canvas of the middle of the ticks of x1, and of its
+      // label.
+      const ticksY = (): { ticks: number; label: number } => {
+        const x1Axis = roots
+          .flatMap(aetherTest.flatten)
+          .find(
+            (c): c is lineplot.XAxis =>
+              c instanceof lineplot.XAxis && c.state.axisKey === "x1",
+          );
+        if (x1Axis == null) throw new Error("no x1");
+        const key = `${lineplot.XAxis.TYPE}-${x1Axis.key}`;
+        const { tracks, container } = plot.state;
+        const { ticks, size } = tracks[key];
+        const { y } = grid.position(key, tracks, container);
+        return { ticks: y + ticks / 2, label: y + (ticks + size) / 2 };
       };
       // times returns the times of x1 that b, a box across the home view, holds.
       const times = async (b: box.Box): Promise<bounds.Bounds> => {
@@ -1015,10 +1680,14 @@ describe("LinePlot", () => {
         if (xBounds == null) throw new Error("no frame");
         return xBounds.x1;
       };
-      // openAtSeam opens the break by a click on its seam and waits for it. A break
-      // change runs after each change before it, so those have settled too.
-      const openAtSeam = async (): Promise<void> => {
-        act(() => result.current.toggleBreak(seamX(), "axis"));
+      const root = document.querySelector(".pluto-line-plot");
+      assert(root != null);
+      // clickSeam presses the plot at the closed break of x1 and clicks it, and waits
+      // for the break to open. The plot answers presses in order, and a break change
+      // runs after each change before it, so each click before it has acted.
+      const clickSeam = async (): Promise<void> => {
+        pressSeam(root);
+        act(() => result.current.setViewport(CLICK));
         await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
       };
       const actions = (): lineplot.BreakAction[] =>
@@ -1031,14 +1700,21 @@ describe("LinePlot", () => {
         ref,
         plot,
         getBreakChange,
+        onViewport,
         onViewportChange,
         onBreakCountsChange,
         onOpenBreaksChange,
         sync,
         view,
         seamX,
+        pointer,
+        hover,
+        root,
+        press,
+        pressSeam,
+        ticksY,
         times,
-        openAtSeam,
+        clickSeam,
         actions,
         reported,
       };
@@ -1055,49 +1731,157 @@ describe("LinePlot", () => {
     it("should keep its first open breaks through its first view", async () => {
       const { result, actions, reported } = await renderFrame({
         initialOpenBreaks: [GAP],
-        extra: () => <LinePlot.Viewport initial={box.DECIMAL} />,
+        extra: () => <LinePlot.Viewport initial={positions(0, 1)} />,
       });
-      // A click away from the break changes nothing, and it runs after any change
-      // that the first view made.
-      act(() => result.current.toggleBreak(120, "axis"));
+      // A toggle of a bound that holds no break changes nothing, and it runs after any
+      // change that the first view made.
+      act(() => result.current.toggleBreak(0));
       await waitFor(() => expect(actions()).toHaveLength(1));
       expect(actions()[0].variant).toEqual("toggle");
       expect(reported()).toBeUndefined();
     });
 
-    it("should open the break under a click at its x on the canvas", async () => {
-      const { result, plot, seamX } = await renderFrame();
-      act(() => result.current.toggleBreak(seamX(), "axis"));
+    it("should open the break whose lower bound it is given", async () => {
+      const { result, plot } = await renderFrame();
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
     });
 
+    it("should open the break under the press on a click on the plot, and pass the click to no tool", async () => {
+      const { result, plot, pressSeam, onViewport, onViewportChange } =
+        await renderFrame({ extra: () => <LinePlot.Viewport /> });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      pressSeam(viewport);
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+      // The measure places a point on each click that reaches the viewport handlers.
+      expect(onViewport).not.toHaveBeenCalledWith(CLICK);
+      expect(onViewportChange).not.toHaveBeenCalledWith(CLICK);
+    });
+
+    it("should open the break under a tap that leaves the plot before the plot draws", async () => {
+      const { result, plot, pressSeam, onViewport } = await renderFrame({
+        tracksPointer: false,
+        extra: () => <LinePlot.Viewport />,
+      });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      // A tap sends no move, and its release and leave come before the next frame.
+      pressSeam(viewport);
+      fireEvent.pointerUp(viewport);
+      fireEvent.pointerLeave(viewport);
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+      expect(onViewport).not.toHaveBeenCalledWith(CLICK);
+    });
+
+    it("should pass on a click with no press of its own", async () => {
+      const { result, onViewport, clickSeam, actions } = await renderFrame();
+      await clickSeam();
+      // The click before took the answer to the press.
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(onViewport).toHaveBeenCalledWith(CLICK));
+      expect(actions()).toEqual([{ variant: "open", lower: GAP }]);
+    });
+
+    it("should act on the press of a middle click, not on an earlier press", async () => {
+      const { result, plot, press, pressSeam, seamX, onViewport, actions } =
+        await renderFrame({ extra: () => <LinePlot.Viewport /> });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      // A drag from the break takes no answer.
+      pressSeam(viewport);
+      const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
+      press(viewport, { x: seamX() + 40, y: box.center(region).y }, { button: 1 });
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(onViewport).toHaveBeenCalledWith(CLICK));
+      expect(actions()).toEqual([]);
+    });
+
+    it("should act on the press of the primary pointer, not on a second touch", async () => {
+      const { result, plot, press, pressSeam, seamX, onViewport } = await renderFrame({
+        extra: () => <LinePlot.Viewport />,
+      });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      pressSeam(viewport);
+      const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
+      const away = { x: seamX() + 40, y: box.center(region).y };
+      press(viewport, away, { pointerId: 2, isPrimary: false });
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+      expect(onViewport).not.toHaveBeenCalledWith(CLICK);
+    });
+
+    it("should send no pointer over the plot with no pointer tool while a break is closed", async () => {
+      const { pointer, hover } = await renderFrame({
+        tracksPointer: false,
+        x1: { children: <LinePlot.Range.Provider /> },
+        extra: () => <LinePlot.Viewport />,
+      });
+      const targets: (readonly string[] | null)[] = [];
+      const stop = pointer.onChange(({ target }) => targets.push(target));
+      const strip = document.querySelector(".pluto-lineplot-range-provider");
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(strip != null && viewport != null);
+      fireEvent.pointerMove(viewport, { clientX: 300, clientY: 200 });
+      fireEvent.pointerDown(viewport, { clientX: 300, clientY: 200 });
+      // The range strip sends its own pointer either way.
+      await hover(strip, { x: 300, y: 10 });
+      stop();
+      expect(targets).toHaveLength(1);
+    });
+
+    it("should not close a break on a click on the plot before the next frame", async () => {
+      const { result, plot, press, seamX, actions, onViewport } = await renderFrame({
+        extra: () => <LinePlot.Viewport />,
+      });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
+      const at = { x: seamX(), y: box.center(region).y };
+      press(viewport, at);
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+      // No frame has drawn since the break opened, so a press there still picks it.
+      press(viewport, at);
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(onViewport).toHaveBeenCalledWith(CLICK));
+      expect(plot.state.openBreaks).toEqual([GAP]);
+      expect(actions()).toEqual([
+        { variant: "open", lower: GAP },
+        { variant: "open", lower: GAP },
+      ]);
+    });
+
     it("should move the view to the times it showed", async () => {
-      const { result, plot, sync, view, seamX, times } = await renderFrame();
+      const { result, plot, sync, view, times } = await renderFrame();
       act(() => result.current.setViewport(pan(PANNED)));
       const before = await times(PANNED);
-      act(() => result.current.toggleBreak(seamX(PANNED), "axis"));
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
       expect(sync).toHaveBeenLastCalledWith(view(), box.ZERO);
       expectSameTimes(await times(view()), before);
     });
 
     it("should return a held zoom to the times it held", async () => {
-      const { result, plot, view, seamX, times } = await renderFrame();
+      const { result, plot, view, times } = await renderFrame();
       const zoom = { lower: 0.2, upper: 0.8 };
       act(() => result.current.setViewport(pan(PANNED)));
       const before = await times(PANNED);
       act(() => result.current.toggleZoom("outer", zoom));
-      act(() => result.current.toggleBreak(seamX(view()), "axis"));
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
       act(() => result.current.toggleZoom("outer", zoom));
       expectSameTimes(await times(view()), before);
     });
 
     it("should report the open breaks with the view and the selection", async () => {
-      const { result, view, seamX, times, reported } = await renderFrame();
+      const { result, view, times, reported } = await renderFrame();
       act(() => result.current.setViewport(select(SELECTION)));
       const before = await times(SELECTION);
-      act(() => result.current.toggleBreak(seamX(), "axis"));
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(reported()?.openBreaks).toEqual([GAP]));
       const change = reported();
       if (change == null) throw new Error("no change");
@@ -1118,10 +1902,10 @@ describe("LinePlot", () => {
     });
 
     it("should mask the selection at the times it held", async () => {
-      const { result, plot, sync, view, seamX, times } = await renderFrame();
+      const { result, plot, sync, view, times } = await renderFrame();
       act(() => result.current.setViewport(select(SELECTION)));
       const before = await times(SELECTION);
-      act(() => result.current.toggleBreak(seamX(), "axis"));
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
       const [synced, mask] = sync.mock.lastCall ?? [];
       if (synced == null || mask == null) throw new Error("no sync");
@@ -1130,10 +1914,10 @@ describe("LinePlot", () => {
     });
 
     it("should map no selection after the view moves", async () => {
-      const { result, seamX, reported } = await renderFrame();
+      const { result, reported } = await renderFrame();
       act(() => result.current.setViewport(select(SELECTION)));
       act(() => result.current.setViewport(pan(PANNED)));
-      act(() => result.current.toggleBreak(seamX(PANNED), "axis"));
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(reported()?.openBreaks).toEqual([GAP]));
       expect(reported()?.selection).toEqual(box.ZERO);
     });
@@ -1141,7 +1925,6 @@ describe("LinePlot", () => {
     it("should ask for no break change while the breaks are hidden", async () => {
       const getSeams = vi.spyOn(lineplot.LinePlot.prototype, "getSeams");
       const { result, ref, actions } = await renderFrame({ breaksHidden: true });
-      act(() => result.current.toggleBreak(500, "plot"));
       act(() =>
         result.current.setViewport({
           box: box.DECIMAL,
@@ -1159,7 +1942,7 @@ describe("LinePlot", () => {
     });
 
     it("should map no selection after a click dismisses it", async () => {
-      const { result, seamX, reported } = await renderFrame();
+      const { result, reported } = await renderFrame();
       act(() => result.current.setViewport(select(SELECTION)));
       act(() =>
         result.current.setViewport({
@@ -1169,13 +1952,13 @@ describe("LinePlot", () => {
           cursor: { x: 120, y: 40 },
         }),
       );
-      act(() => result.current.toggleBreak(seamX(), "axis"));
+      act(() => result.current.toggleBreak(GAP));
       await waitFor(() => expect(reported()?.openBreaks).toEqual([GAP]));
       expect(reported()?.selection).toEqual(box.ZERO);
     });
 
     it("should keep a selection made while a break change loads", async () => {
-      const { result, plot, getBreakChange, seamX, reported } = await renderFrame();
+      const { result, plot, getBreakChange, reported } = await renderFrame();
       act(() => result.current.setViewport(select(SELECTION)));
       const later = decimal(0.7, 0.8);
       getBreakChange.mockImplementationOnce((req) => {
@@ -1183,21 +1966,21 @@ describe("LinePlot", () => {
         return plot.getBreakChange(req);
       });
       await act(async () => {
-        result.current.toggleBreak(seamX(), "axis");
+        result.current.toggleBreak(GAP);
         await expect.poll(() => reported()?.openBreaks).toEqual([GAP]);
       });
       expect(reported()?.selection).toEqual(later);
     });
 
     it("should map again a view set while a break change loads", async () => {
-      const { result, plot, getBreakChange, view, seamX, times } = await renderFrame();
+      const { result, plot, getBreakChange, view, times } = await renderFrame();
       const before = await times(PANNED);
       getBreakChange.mockImplementationOnce((req) => {
         result.current.setViewport(pan(PANNED));
         return plot.getBreakChange(req);
       });
       await act(async () => {
-        result.current.toggleBreak(seamX(), "axis");
+        result.current.toggleBreak(GAP);
         await expect.poll(() => plot.state.openBreaks).toEqual([GAP]);
       });
       expectSameTimes(await times(view()), before);
@@ -1219,40 +2002,84 @@ describe("LinePlot", () => {
       );
     });
 
-    it("should toggle the break under a click on the x axis", async () => {
-      const { plot, seamX } = await renderFrame();
+    it("should toggle the break of the mark under the press on a click on the x axis", async () => {
+      const { plot, press, seamX, ticksY } = await renderFrame();
       const axis = document.querySelector(".pluto-x-axis");
-      expect(axis).not.toBeNull();
-      fireEvent.click(axis!, { clientX: seamX() });
+      assert(axis != null);
+      press(axis, { x: seamX(), y: ticksY().ticks });
+      fireEvent.click(axis);
       await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+    });
+
+    it("should send no pointer over the x axis while x1 shows a break", async () => {
+      const { pointer, hover } = await renderFrame({
+        extra: () => <LinePlot.Viewport />,
+      });
+      const targets: (readonly string[] | null)[] = [];
+      const stop = pointer.onChange(({ target }) => targets.push(target));
+      const axis = document.querySelector(".pluto-x-axis");
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(axis != null && viewport != null);
+      // A press sends a waiting move at once, so a move that the axis sent comes first.
+      fireEvent.pointerMove(axis, { clientX: 300, clientY: 480 });
+      fireEvent.pointerDown(axis);
+      await hover(viewport, { x: 300, y: 200 });
+      stop();
+      expect(targets).toHaveLength(1);
     });
 
     it("should not toggle a break on a click on the label of the x axis", async () => {
-      const { seamX, openAtSeam, actions } = await renderFrame({
+      const { press, seamX, ticksY, clickSeam, actions } = await renderFrame({
         x1: { label: "Time" },
       });
       const axis = document.querySelector(".pluto-x-axis");
-      expect(axis).not.toBeNull();
-      vi.spyOn(axis!, "getBoundingClientRect").mockReturnValue(
-        DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 60 }),
-      );
-      fireEvent.click(axis!, { clientX: seamX(), clientY: 55 });
-      await openAtSeam();
-      expect(actions()).toHaveLength(1);
+      assert(axis != null);
+      press(axis, { x: seamX(), y: ticksY().label });
+      fireEvent.click(axis);
+      await clickSeam();
+      expect(actions()).toEqual([{ variant: "open", lower: GAP }]);
     });
 
-    it("should toggle the break under a click on the range strip", async () => {
-      const { plot, seamX } = await renderFrame({
+    it("should open the break under the press once on a click on the range strip", async () => {
+      const { pressSeam, plot, actions } = await renderFrame({
         x1: { children: <LinePlot.Range.Provider /> },
       });
       const strip = document.querySelector(".pluto-lineplot-range-provider");
-      expect(strip).not.toBeNull();
-      fireEvent.click(strip!, { clientX: seamX() });
+      assert(strip != null);
+      pressSeam(strip);
+      fireEvent.click(strip);
       await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+      expect(actions()).toEqual([{ variant: "open", lower: GAP }]);
+    });
+
+    it("should zoom to the range under the press on a click on the range strip", async () => {
+      // The frame has no Core, so the plot answers the press with a range by stub.
+      const picked: lineplot.Picked = {
+        variant: "range",
+        range: {
+          key: uuid.create(),
+          name: "Burn",
+          hasChildren: false,
+          timeRange: new TimeRange(0, MINUTE),
+          labels: [],
+          viewport: { lower: 0.2, upper: 0.4 },
+        },
+      };
+      const pick = vi.spyOn(lineplot.LinePlot.prototype, "pick");
+      pick.mockReturnValue(picked);
+      const { result, press } = await renderFrame({
+        x1: { children: <LinePlot.Range.Provider /> },
+      });
+      const strip = document.querySelector(".pluto-lineplot-range-provider");
+      assert(strip != null);
+      press(strip, { x: 300, y: 10 });
+      fireEvent.click(strip);
+      await waitFor(() => expect(result.current.zoomedKey).toBe(picked.range.key));
+      expect(pick).toHaveBeenCalledWith({ x: 300, y: 10 });
     });
 
     it("should not toggle a break on a strip with breaks disabled", async () => {
-      const { seamX, openAtSeam, actions } = await renderFrame({
+      const { pressSeam, clickSeam, actions } = await renderFrame({
         extra: () => (
           <LinePlot.XAxis axisKey="x2" location="top" type="time">
             <LinePlot.Range.Provider breaksDisabled />
@@ -1260,21 +2087,28 @@ describe("LinePlot", () => {
         ),
       });
       const strip = document.querySelector(".pluto-lineplot-range-provider");
-      expect(strip).not.toBeNull();
-      fireEvent.click(strip!, { clientX: seamX() });
-      await openAtSeam();
-      expect(actions()).toHaveLength(1);
+      assert(strip != null);
+      pressSeam(strip);
+      fireEvent.click(strip);
+      await clickSeam();
+      expect(actions()).toEqual([{ variant: "open", lower: GAP }]);
     });
 
     it("should not toggle a break on a click on the x2 axis", async () => {
-      const { seamX, openAtSeam, actions } = await renderFrame({
-        extra: () => <LinePlot.XAxis axisKey="x2" location="top" type="time" />,
+      const { pressSeam, clickSeam, actions } = await renderFrame({
+        extra: () => (
+          <>
+            <LinePlot.Viewport />
+            <LinePlot.XAxis axisKey="x2" location="top" type="time" />
+          </>
+        ),
       });
       const axis = document.querySelector(".pluto-x-axis.lyra--location-top");
-      expect(axis).not.toBeNull();
-      fireEvent.click(axis!, { clientX: seamX() });
-      await openAtSeam();
-      expect(actions()).toHaveLength(1);
+      assert(axis != null);
+      pressSeam(axis);
+      fireEvent.click(axis);
+      await clickSeam();
+      expect(actions()).toEqual([{ variant: "open", lower: GAP }]);
     });
 
     it("should open every break from its ref", async () => {
@@ -1284,12 +2118,12 @@ describe("LinePlot", () => {
     });
 
     it("should close every break when the home view changes", async () => {
-      const home = { initial: box.DECIMAL };
+      const home = { initial: positions(0, 1) };
       const { rerender, reported } = await renderFrame({
         initialOpenBreaks: [GAP],
         extra: () => <LinePlot.Viewport initial={home.initial} />,
       });
-      home.initial = decimal(0.2, 0.8);
+      home.initial = positions(0.2, 0.8);
       rerender();
       await waitFor(() => expect(reported()?.openBreaks).toEqual([]));
     });
@@ -1312,15 +2146,61 @@ describe("LinePlot", () => {
       await waitFor(() => expect(reported()?.openBreaks).toEqual([]));
     });
 
+    it("should count each reset of the view and each new home view, and no gesture", async () => {
+      const home = { initial: positions(0, 1) };
+      const { result, rerender, plot } = await renderFrame({
+        extra: () => <LinePlot.Viewport initial={home.initial} />,
+      });
+      const first = plot.state.resets;
+      act(() => result.current.setViewport(pan(PANNED)));
+      await waitFor(() => expect(plot.state.viewport).toEqual(PANNED));
+      expect(plot.state.resets).toBe(first);
+      act(() => result.current.setViewport(ZOOM_RESET));
+      await waitFor(() => expect(plot.state.resets).toBe(first + 1));
+      home.initial = positions(0.2, 0.8);
+      rerender();
+      await waitFor(() => expect(plot.state.resets).toBe(first + 2));
+      expect(plot.state.viewport).toEqual(decimal(0.2, 0.8));
+    });
+
+    it("should open on a held initial view until the zoom resets", async () => {
+      const held: lineplot.HeldView = {
+        variant: "time",
+        timeRange: { start: 100, end: 200 },
+        y: { y1: { lower: -5, upper: 5, lines: ["l1"], units: "psi" } },
+      };
+      const { result, plot } = await renderFrame({
+        extra: () => <LinePlot.Viewport initial={held} />,
+      });
+      expect(plot.state.open).toEqual(held);
+      expect(plot.state.viewport).toEqual(decimal(0, 1));
+      act(() => result.current.setViewport(ZOOM_RESET));
+      await waitFor(() => expect(plot.state.open).toBeNull());
+    });
+
+    it("should give each zoom to a range its own y frame, and return to the old one", async () => {
+      const { result, plot } = await renderFrame();
+      const toggle = async (key: string, yFrame: number) => {
+        act(() => result.current.toggleZoom(key, { lower: 0.2, upper: 0.6 }));
+        await waitFor(() => expect(plot.state.yFrame).toBe(yFrame));
+      };
+      expect(plot.state.yFrame).toBe(0);
+      await toggle("outer", 1);
+      await toggle("inner", 2);
+      await toggle("inner", 1);
+      await toggle("outer", 0);
+      await toggle("outer", 3);
+    });
+
     it("should close the breaks that a change in flight opens", async () => {
-      const { result, plot, getBreakChange, onOpenBreaksChange, seamX, reported } =
+      const { result, plot, getBreakChange, onOpenBreaksChange, reported } =
         await renderFrame();
       getBreakChange.mockImplementationOnce((req) => {
         result.current.setViewport(ZOOM_RESET);
         return plot.getBreakChange(req);
       });
       await act(async () => {
-        result.current.toggleBreak(seamX(), "axis");
+        result.current.toggleBreak(GAP);
         await expect.poll(() => onOpenBreaksChange.mock.calls.length).toEqual(2);
       });
       expect(reported()?.openBreaks).toEqual([]);
@@ -1364,20 +2244,15 @@ describe("LinePlot", () => {
         timeRange: { start, end: start.add(TimeSpan.seconds(1)) },
       });
       projectKey = (await client.projects.create({ name: id.create() })).key;
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       channels = await client.channels.create([
-        { name: id.create(), dataType: DataType.FLOAT32, index: index.key },
-        { name: id.create(), dataType: DataType.FLOAT32, index: index.key },
+        { name: id.create(), dataType: DataType.FLOAT32 },
+        { name: id.create(), dataType: DataType.FLOAT32 },
       ]);
     });
 
     const renderPlot = async (items: Haul.Item[], editable = true) => {
       const onSuccessfulDrop = vi.fn();
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: projectKey,
         name: id.create(),
       });
@@ -1604,6 +2479,26 @@ describe("LinePlot", () => {
         expect(lastDropped()).toEqual([first.key]);
       });
 
+      it("should fetch an uncached channel dropped on an X axis", async () => {
+        // A second client creates the channel, so the cache of the plot's client does
+        // not hold it.
+        const other = createTestClient();
+        const uncached = await other.channels.create({
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          virtual: true,
+        });
+        const { drop, xAxis, getByTestId, lastDropped } = await renderPlot([
+          Channel.createHaulItem(uncached.key),
+        ]);
+        await drop(xAxis);
+        expect(lastDropped()).toEqual([uncached.key]);
+        await waitFor(() =>
+          expect(getByTestId("x1").textContent).toBe(String(uncached.key)),
+        );
+        expect(getByTestId("x1-kind").textContent).toBe("value");
+      });
+
       it("should not set the channel of an X axis when the plot is not editable", async () => {
         const [first] = channels;
         const { drop, xAxis, getByTestId, lastDropped } = await renderPlot(
@@ -1612,7 +2507,7 @@ describe("LinePlot", () => {
         );
         await drop(xAxis);
         expect(lastDropped()).toEqual([]);
-        expect(getByTestId("x1").textContent).toBe("0");
+        expect(getByTestId("x1").textContent).toBe("");
       });
 
       it("should add a dropped channel to the first Y axis", async () => {
@@ -1705,7 +2600,7 @@ describe("LinePlot", () => {
           const rendered = await renderPlot([Channel.createHaulItem(json().key)]);
           await rendered.drop(rendered[target]);
           expect(rendered.lastDropped()).toBeUndefined();
-          expect(rendered.getByTestId("x1").textContent).toBe("0");
+          expect(rendered.getByTestId("x1").textContent).toBe("");
           expect(rendered.getByTestId("y1").textContent).toBe("");
         },
       );

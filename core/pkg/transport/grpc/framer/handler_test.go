@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
-	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api"
@@ -29,14 +28,32 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	grpcframer "github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
-	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/control"
+	controlpb "github.com/synnaxlabs/x/control/pb"
 	"github.com/synnaxlabs/x/telem"
 	telempb "github.com/synnaxlabs/x/telem/pb"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
+)
+
+// selection names a unit in each of the ways that a reader can, and selectionPB is its
+// message.
+var (
+	selection = framer.UnitSelection{
+		Stored: true,
+		Texts:  map[channel.Key]string{3: "psi"},
+		Keys:   map[channel.Key]uint16{7: 2},
+	}
+	selectionPB = &grpcframer.UnitSelection{
+		Stored: true,
+		Texts:  map[uint32]string{3: "psi"},
+		Keys:   map[uint32]uint32{7: 2},
+	}
 )
 
 func createVirtualChannel(ctx context.Context, dt telem.DataType) channel.Keys {
@@ -135,12 +152,25 @@ func exchange[RQ, RS any](
 	return responses
 }
 
+// tooManyKeys returns one key more than the decode limit of the suite allows.
+func tooManyKeys() channel.Keys {
+	return make(channel.Keys, decodeLimit/codec.SeriesOverhead+1)
+}
+
+func matchTooManyKeys() OmegaMatcher {
+	return SatisfyAll(
+		MatchError(validate.ErrValidation),
+		MatchError(ContainSubstring("channel keys are more than the limit")),
+	)
+}
+
 var _ = Describe("gRPC Framer Transport", func() {
 	Describe("New", func() {
 		It("Should bind every framer server onto the API transport", func() {
-			Expect(bindable).To(HaveLen(2))
+			Expect(bindable).To(HaveLen(3))
 			Expect(bindable).To(ContainElements(
 				transport.FrameWriter,
+				transport.FrameIterator,
 				transport.FrameStreamer,
 			))
 		})
@@ -179,7 +209,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(write.Command).To(Equal(framer.WriterCommandWrite))
 			Expect(channel.Keys(write.Frame.KeysSlice())).To(Equal(keys))
 			Expect(
-				write.Frame.SeriesAt(0),
+				SeriesAt(write.Frame, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 
@@ -199,7 +229,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Eventually(requests).Should(Receive(&write))
 			Expect(channel.Keys(write.Frame.KeysSlice())).To(Equal(keys))
 			Expect(
-				write.Frame.SeriesAt(0),
+				SeriesAt(write.Frame, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int32](4, 5, 6)))
 		})
 
@@ -226,7 +256,47 @@ var _ = Describe("gRPC Framer Transport", func() {
 			)))
 		})
 
-		It("Should fail to receive an open command for a missing channel", func(
+		It("Should reject a buffer that decodes to more than the limit", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.BooleanT)
+			requests, errs := serve(transport.FrameWriter, 3)
+			enc := newClientCodec(ctx, keys)
+			write := func(samples int64) *grpcframer.WriterRequest {
+				GinkgoHelper()
+				return &grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandWrite),
+					Buffer: MustSucceed(enc.Encode(ctx, frame.NewUnary(
+						keys[0],
+						telem.Series{
+							DataType: telem.BooleanT,
+							Data:     make([]byte, samples),
+						},
+					))),
+				}
+			}
+			fits := decodeLimit - codec.SeriesOverhead
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config:  &grpcframer.WriterConfig{Keys: keys.Uint32()},
+				},
+				write(fits),
+				write(fits+1),
+			)
+			Eventually(requests).Should(Receive())
+			var received framer.WriterRequest
+			Eventually(requests).Should(Receive(&received))
+			Expect(received.Frame.Get(keys[0]).Series[0].Len()).To(Equal(fits))
+			Eventually(errs).Should(Receive(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("limit of 1048576 bytes")),
+			)))
+		})
+
+		It("Should reject an open command with more keys than the limit", func(
 			ctx SpecContext,
 		) {
 			_, errs := serve(transport.FrameWriter, 1)
@@ -236,28 +306,47 @@ var _ = Describe("gRPC Framer Transport", func() {
 				&grpcframer.WriterRequest{
 					Command: int32(framer.WriterCommandOpen),
 					Config: &grpcframer.WriterConfig{
-						Keys: []uint32{uint32(distchannel.NewKey(1, 999999))},
+						Keys: tooManyKeys().Uint32(),
 					},
 				},
 			)
-			Eventually(errs).Should(Receive(MatchError(query.ErrNotFound)))
+			Eventually(errs).Should(Receive(matchTooManyKeys()))
 		})
 
-		It("Should not resolve the keys of a set authority command", func(
+		It("Should receive an open command for a missing channel", func(
+			ctx SpecContext,
+		) {
+			missing := distchannel.NewKey(1, 999999)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config:  &grpcframer.WriterConfig{Keys: []uint32{uint32(missing)}},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Command).To(Equal(framer.WriterCommandOpen))
+			Expect(open.Config.Keys).To(Equal(channel.Keys{missing}))
+		})
+
+		It("Should not resolve the keys of an open or set authority command", func(
 			ctx SpecContext,
 		) {
 			keys := createVirtualChannel(ctx, telem.Int32T)
 			resolver := &countingResolver{ChannelResolver: apiChannelSvc}
 			var (
 				t    api.Transport
-				pool *fgrpc.Pool
+				pool *Pool
 			)
-			addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
-				grpcframer.New(&t, resolver, api.NewErrorCodec()).BindTo(reg)
+			addr := StartServer(func(reg grpc.ServiceRegistrar, p *Pool) {
+				grpcframer.New(&t, resolver, decodeLimit, api.NewErrorCodec()).
+					BindTo(reg)
 				pool = p
 			})
 			c := MustSucceed(pool.Acquire(addr))
-			DeferCleanup(c.Release)
 			requests, _ := serve(t.FrameWriter, 4)
 			setAuthority := &grpcframer.WriterRequest{
 				Command: int32(framer.WriterCommandSetAuthority),
@@ -280,7 +369,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			for range 4 {
 				Eventually(requests).Should(Receive())
 			}
-			Expect(resolver.calls.Load()).To(Equal(int32(1)))
+			Expect(resolver.calls.Load()).To(BeZero())
 		})
 
 		It("Should receive a set authority command for a missing channel", func(
@@ -321,6 +410,88 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(channel.Keys(write.Frame.KeysSlice())).To(Equal(keys))
 		})
 
+		It("Should translate the time fields of an open command", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys:         keys.Uint32(),
+						ArrivalTimed: true,
+						TimeOf:       7,
+						TimeGroups: []*grpcframer.TimeGroup{
+							{Keys: []uint32{3, 4}},
+							{Keys: []uint32{5}},
+						},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.ArrivalTimed).To(BeTrue())
+			Expect(open.Config.TimeOf).To(Equal(channel.Key(7)))
+			Expect(open.Config.TimeGroups).To(Equal(
+				[]channel.Keys{{3, 4}, {5}},
+			))
+		})
+
+		It("Should translate the control subject of an open command", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys: keys.Uint32(),
+						ControlSubject: &controlpb.WriterSubject{
+							Name:   "rig",
+							Group:  3,
+							Source: &controlpb.Reference{Type: "task", Key: "1"},
+						},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.ControlSubject).To(Equal(control.WriterSubject{
+				Name:   "rig",
+				Group:  3,
+				Source: &control.Reference{Type: "task", Key: "1"},
+			}))
+		})
+
+		It("Should translate the data types of an open command", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys:      keys.Uint32(),
+						DataTypes: map[uint32]string{uint32(keys[0]): "float32"},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.DataTypes).To(Equal(
+				map[channel.Key]telem.DataType{keys[0]: telem.Float32T},
+			))
+		})
+
 		DescribeTable(
 			"Should send the command, end, and authorization of a response",
 			func(ctx SpecContext, authorized bool) {
@@ -343,6 +514,248 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Entry("authorized", true),
 			Entry("unauthorized", false),
 		)
+
+		It("Should say that a commit has unsaved writes", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command: framer.WriterCommandCommit,
+				Unsaved: true,
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandCommit),
+				},
+			)[0]
+			Expect(res.Unsaved).To(BeTrue())
+		})
+
+		It("Should translate the units of an open command", func(ctx SpecContext) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys:     keys.Uint32(),
+						Units:    map[uint32]string{uint32(keys[0]): "psi"},
+						UnitKeys: map[uint32]uint32{7: 2, 8: 65538},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.Units).
+				To(Equal(map[channel.Key]string{keys[0]: "psi"}))
+			Expect(open.Config.UnitKeys).
+				To(Equal(map[channel.Key]uint16{7: 2, 8: telem.UnknownUnit}))
+		})
+
+		It("Should send the clocks of the open reply", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command: framer.WriterCommandOpen,
+				Clocks:  channel.Keys{3, 7},
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+				},
+			)[0]
+			Expect(res.Clocks).To(Equal([]uint32{3, 7}))
+		})
+
+		It("Should send the subject key of the open reply", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command:    framer.WriterCommandOpen,
+				SubjectKey: "7f0c",
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+				},
+			)[0]
+			Expect(res.SubjectKey).To(Equal("7f0c"))
+		})
+
+		It("Should send the late samples of a write", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command: framer.WriterCommandWrite,
+				Late: []svcframer.WriterLate{{
+					Clock:   3,
+					Keys:    channel.Keys{4, 5},
+					Samples: 2,
+					Stamp:   7,
+					Last:    9,
+					Outcome: svcframer.WriterLateOutcomeOld,
+				}},
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandWrite),
+				},
+			)[0]
+			Expect(res.Late).To(HaveLen(1))
+			Expect(res.Late[0].Clock).To(Equal(uint32(3)))
+			Expect(res.Late[0].Keys).To(Equal([]uint32{4, 5}))
+			Expect(res.Late[0].Samples).To(Equal(int64(2)))
+			Expect(res.Late[0].Stamp).To(Equal(int64(7)))
+			Expect(res.Late[0].Last).To(Equal(int64(9)))
+			Expect(res.Late[0].Outcome).To(Equal(int32(1)))
+		})
+
+		It("Should read the option of a writer that skips late samples", func(
+			ctx SpecContext,
+		) {
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config:  &grpcframer.WriterConfig{SkipsLate: true},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.SkipsLate).To(BeTrue())
+		})
+	})
+
+	Describe("Iterator", func() {
+		var client grpcframer.FrameIteratorServiceClient
+		BeforeEach(func() { client = grpcframer.NewFrameIteratorServiceClient(conn) })
+
+		openRequest := func(keys channel.Keys) *grpcframer.IteratorRequest {
+			GinkgoHelper()
+			return &grpcframer.IteratorRequest{
+				Command:    int32(framer.IteratorCommandSeekGE),
+				Keys:       keys.Uint32(),
+				ChunkSize:  100,
+				Span:       5,
+				Stamp:      7,
+				Bounds:     &telempb.TimeRange{Start: 1, End: 9},
+				Contiguous: true,
+			}
+		}
+
+		It("Should translate the request and encode data with the codec", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameIterator, 1, framer.IteratorResponse{
+				Variant: framer.IteratorResponseVariantData,
+				Command: framer.IteratorCommandNext,
+				Frame: frame.NewMulti(
+					keys,
+					[]telem.Series{telem.NewSeriesV[int32](1, 2, 3)},
+				),
+			})
+			res := exchange(MustSucceed(client.Exec(ctx)), 1, openRequest(keys))[0]
+			var req framer.IteratorRequest
+			Eventually(requests).Should(Receive(&req))
+			Expect(req).To(Equal(framer.IteratorRequest{
+				Command:    framer.IteratorCommandSeekGE,
+				Keys:       keys,
+				ChunkSize:  100,
+				Span:       5,
+				Stamp:      7,
+				Bounds:     telem.TimeRange{Start: 1, End: 9},
+				Contiguous: true,
+			}))
+			Expect(res.Variant).To(Equal(int32(framer.IteratorResponseVariantData)))
+			Expect(res.Frame).To(BeNil())
+			fr := MustSucceed(newClientCodec(ctx, keys).Decode(res.Buffer))
+			Expect(channel.Keys(fr.KeysSlice())).To(Equal(keys))
+			Expect(
+				SeriesAt(fr, 0),
+			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
+		})
+
+		It("Should reject a request with more keys than the limit", func(
+			ctx SpecContext,
+		) {
+			_, errs := serve(transport.FrameIterator, 1)
+			exchange(MustSucceed(client.Exec(ctx)), 0, openRequest(tooManyKeys()))
+			Eventually(errs).Should(Receive(matchTooManyKeys()))
+		})
+
+		It("Should translate the units of the request and of the ack", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameIterator, 1, framer.IteratorResponse{
+				Variant: framer.IteratorResponseVariantAck,
+				Ack:     true,
+				Units:   selection,
+			})
+			open := openRequest(keys)
+			open.Units = selectionPB
+			res := exchange(MustSucceed(client.Exec(ctx)), 1, open)[0]
+			var req framer.IteratorRequest
+			Eventually(requests).Should(Receive(&req))
+			Expect(req.Units).To(Equal(selection))
+			Expect(proto.Equal(res.Units, selectionPB)).To(BeTrue())
+		})
+
+		It("Should send an ack without a frame or a buffer", func(ctx SpecContext) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			serve(transport.FrameIterator, 1, framer.IteratorResponse{
+				Variant: framer.IteratorResponseVariantAck,
+				Command: framer.IteratorCommandNext,
+				Ack:     true,
+			})
+			res := exchange(MustSucceed(client.Exec(ctx)), 1, openRequest(keys))[0]
+			Expect(res.Variant).To(Equal(int32(framer.IteratorResponseVariantAck)))
+			Expect(res.Command).To(Equal(int32(framer.IteratorCommandNext)))
+			Expect(res.Ack).To(BeTrue())
+			Expect(res.Buffer).To(BeEmpty())
+			Expect(res.Frame).To(BeNil())
+			Expect(res.Error).To(BeNil())
+		})
+
+		It("Should send the error of an ack", func(ctx SpecContext) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			serve(transport.FrameIterator, 1, framer.IteratorResponse{
+				Variant: framer.IteratorResponseVariantAck,
+				Command: framer.IteratorCommandError,
+				Error:   validate.ErrValidation,
+			})
+			res := exchange(MustSucceed(client.Exec(ctx)), 1, openRequest(keys))[0]
+			Expect(res.Error).ToNot(BeNil())
+			Expect(res.Error.Type).To(Equal("sy.validation"))
+		})
+
+		It("Should send a frame without the codec when no request names keys", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			serve(transport.FrameIterator, 1, framer.IteratorResponse{
+				Variant: framer.IteratorResponseVariantData,
+				Frame: frame.NewMulti(
+					keys,
+					[]telem.Series{telem.NewSeriesV[int32](4, 5)},
+				),
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.IteratorRequest{Command: int32(framer.IteratorCommandNext)},
+			)[0]
+			Expect(res.Buffer).To(BeEmpty())
+			fr := MustSucceed(telempb.FrameFromPB[channel.Key](res.Frame))
+			Expect(fr.KeysSlice()).To(Equal([]channel.Key(keys)))
+			Expect(
+				SeriesAt(fr, 0),
+			).To(MatchSeriesData(telem.NewSeriesV[int32](4, 5)))
+		})
 	})
 
 	Describe("Streamer", func() {
@@ -371,9 +784,26 @@ var _ = Describe("gRPC Framer Transport", func() {
 			fr := MustSucceed(newClientCodec(ctx, keys).Decode(res.Buffer))
 			Expect(channel.Keys(fr.KeysSlice())).To(Equal(keys))
 			Expect(
-				fr.SeriesAt(0),
+				SeriesAt(fr, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int64](10, 20, 30)))
 		})
+
+		DescribeTable("Should reject a request with more keys than the limit", func(
+			ctx SpecContext, earlier ...*grpcframer.StreamerRequest,
+		) {
+			_, errs := serve(transport.FrameStreamer, len(earlier)+1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				append(earlier, &grpcframer.StreamerRequest{
+					Keys: tooManyKeys().Uint32(),
+				})...,
+			)
+			Eventually(errs).Should(Receive(matchTooManyKeys()))
+		},
+			Entry("in the open request"),
+			Entry("in an update", &grpcframer.StreamerRequest{}),
+		)
 
 		It("Should send an empty frame with no buffer", func(ctx SpecContext) {
 			keys := createVirtualChannel(ctx, telem.Int64T)
@@ -406,7 +836,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			)[0]
 			fr := MustSucceed(newClientCodec(ctx, keys).Decode(res.Buffer))
 			Expect(
-				fr.SeriesAt(0),
+				SeriesAt(fr, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int64](1, 2, 3)))
 		})
 
@@ -448,7 +878,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 				second := MustSucceed(dec.Decode(res[1].Buffer))
 				Expect(channel.Keys(second.KeysSlice())).To(Equal(b))
 				Expect(
-					second.SeriesAt(0),
+					SeriesAt(second, 0),
 				).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
 			},
 		)
@@ -483,7 +913,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(dec.Update(ctx, both)).To(Succeed())
 			fr := MustSucceed(dec.Decode(res[1].Buffer))
 			Expect(channel.Keys(fr.KeysSlice())).To(Equal(b))
-			Expect(fr.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
+			Expect(SeriesAt(fr, 0)).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
 		}, SpecTimeout(10*time.Second))
 
 		It(
@@ -526,7 +956,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 				second := MustSucceed(dec.Decode(res[1].Buffer))
 				Expect(channel.Keys(second.KeysSlice())).To(Equal(b))
 				Expect(
-					second.SeriesAt(0),
+					SeriesAt(second, 0),
 				).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
 			},
 			SpecTimeout(10*time.Second),
@@ -564,7 +994,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(channel.Keys(first.KeysSlice())).To(Equal(b))
 			third := MustSucceed(dec.Decode(res[2].Buffer))
 			Expect(channel.Keys(third.KeysSlice())).To(Equal(b))
-			Expect(third.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](3)))
+			Expect(SeriesAt(third, 0)).To(MatchSeriesData(telem.NewSeriesV[int64](3)))
 		}, SpecTimeout(10*time.Second))
 
 		It("Should send a protobuf frame before a request names keys", func(
@@ -586,8 +1016,36 @@ var _ = Describe("gRPC Framer Transport", func() {
 			fr := MustSucceed(telempb.FrameFromPB[channel.Key](res.Frame))
 			Expect(fr.KeysSlice()).To(Equal([]channel.Key(keys)))
 			Expect(
-				fr.SeriesAt(0),
+				SeriesAt(fr, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int64](7, 8, 9)))
+		})
+
+		It("Should translate the units of a request and of an ack", func(
+			ctx SpecContext,
+		) {
+			requests, _ := serve(transport.FrameStreamer, 1, framer.StreamerResponse{
+				Ack:   true,
+				Units: selection,
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.StreamerRequest{Units: selectionPB},
+			)[0]
+			var req framer.StreamerRequest
+			Eventually(requests).Should(Receive(&req))
+			Expect(req.Units).To(Equal(selection))
+			Expect(proto.Equal(res.Units, selectionPB)).To(BeTrue())
+		})
+
+		It("Should send no units when a response names none", func(ctx SpecContext) {
+			serve(transport.FrameStreamer, 1, framer.StreamerResponse{Ack: true})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.StreamerRequest{},
+			)[0]
+			Expect(res.Units).To(BeNil())
 		})
 
 		It("Should receive a request for an ack", func(ctx SpecContext) {

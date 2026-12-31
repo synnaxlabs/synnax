@@ -12,6 +12,7 @@ package schematic_test
 import (
 	"context"
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -44,6 +46,7 @@ var (
 	enumSvc    *enumeration.Service
 	groupSvc   *group.Service
 	colorSvc   *color.Service
+	textSvc    *text.Service
 	proj       project.Project
 	projectSvc *project.Service
 	svc        *schematic.Service
@@ -58,19 +61,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        db,
-	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      db,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, db)
+	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 3))
 	ch1, ch2, ch3 = keys[0], keys[1], keys[2]
 	enumSvc = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{
@@ -80,6 +72,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:    db,
 		Group: groupSvc,
 	}))
+	textSvc = MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	imexSvc = imex.NewService()
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
@@ -89,12 +82,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Group:       groupSvc,
 		ImEx:        imexSvc,
 		Enumeration: enumSvc,
+		Units:       channelSvc.UnitTexts,
 	}))
-	proj.Name = "test-project"
+})
+
+// Each spec gets a project of its own, because a name is unique in its project.
+var _ = BeforeEach(func(ctx SpecContext) {
+	proj = project.Project{Name: uuid.New().String()}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return projectSvc.NewWriter(tx).Create(ctx, &proj)
 	})).To(Succeed())
-})
+}, OncePerOrdered)
 
 // dispatch runs Writer.Apply in a transaction of its own.
 func dispatch(

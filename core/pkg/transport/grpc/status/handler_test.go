@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/status/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svcstatus "github.com/synnaxlabs/synnax/pkg/service/status"
+	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	grpcstatus "github.com/synnaxlabs/synnax/pkg/transport/grpc/status"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -118,5 +119,25 @@ var _ = Describe("SetByKeyOrName", func() {
 		}))
 		Expect(res.Key).To(Equal("k"))
 		Expect(res.MultipleMatches).To(BeTrue())
+	})
+})
+
+var _ = Describe("Invalid keys", func() {
+	It("Should reject a status with a bad label key", func(ctx SpecContext) {
+		transport.StatusSet.BindHandler(func(
+			context.Context,
+			status.SetRequest,
+		) (status.SetResponse, error) {
+			return status.SetResponse{}, nil
+		})
+		Expect(grpcstatus.NewStatusSetServiceClient(conn).Exec(
+			ctx,
+			&grpcstatus.SetRequest{
+				Statuses: []*statuspb.Status{{
+					Variant: statuspb.Variant_VARIANT_SUCCESS,
+					Labels:  []string{"bad"},
+				}},
+			},
+		)).Error().To(MatchError(ContainSubstring(`"path":["statuses"`)))
 	})
 })

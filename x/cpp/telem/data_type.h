@@ -39,6 +39,7 @@ const std::string STRING_T = DATA_TYPE_NAME_STRING;
 const std::string JSON_T = DATA_TYPE_NAME_JSON;
 const std::string BYTES_T = DATA_TYPE_NAME_BYTES;
 const std::string BOOLEAN_T = DATA_TYPE_NAME_BOOLEAN;
+const std::string VIDEO_T = DATA_TYPE_NAME_VIDEO;
 }
 
 /// @brief Holds the name and properties of a datatype.
@@ -99,7 +100,7 @@ public:
                     return DataType(details::UINT16_T);
                 else if constexpr (std::is_same_v<T, uint8_t>)
                     return DataType(details::UINT8_T);
-                else if constexpr (std::is_same_v<T, TimeStamp>)
+                else if constexpr (std::is_same_v<T, Timestamp>)
                     return DataType(details::TIMESTAMP_T);
                 else {
                     static_assert(std::is_same_v<T, std::string>);
@@ -139,6 +140,13 @@ public:
     /// @returns the wire code of the data type, or Unknown if it has none.
     [[nodiscard]] DataTypeCode code() const { return this->type_code; }
 
+    /// @returns true if the data type is an integer or a floating point number.
+    [[nodiscard]] bool is_number() const {
+        // The wire codes of the number types are 1 through 10.
+        return this->type_code >= DataTypeCode::Uint8 &&
+               this->type_code <= DataTypeCode::Float64;
+    }
+
     /// @brief Checks if this data type matches any of the provided data types.
     /// @param others Vector of data types to compare against
     /// @returns true if this data type matches any in the vector, false otherwise
@@ -171,14 +179,14 @@ public:
         if (*this == details::UINT32_T) return telem::cast<uint32_t>(value);
         if (*this == details::UINT16_T) return telem::cast<uint16_t>(value);
         if (*this == details::UINT8_T) return telem::cast<uint8_t>(value);
-        if (*this == details::TIMESTAMP_T) return telem::cast<TimeStamp>(value);
+        if (*this == details::TIMESTAMP_T) return telem::cast<Timestamp>(value);
         if (*this == details::BOOLEAN_T) {
             return std::visit(
                 []<typename IT>(const IT &arg) -> SampleValue {
                     using T = std::decay_t<IT>;
                     if constexpr (std::is_arithmetic_v<T>)
                         return static_cast<uint8_t>(arg != 0 ? 1 : 0);
-                    else if constexpr (std::is_same_v<T, TimeStamp>)
+                    else if constexpr (std::is_same_v<T, Timestamp>)
                         return static_cast<uint8_t>(arg.nanoseconds() != 0 ? 1 : 0);
                     else if constexpr (std::is_same_v<T, std::string>)
                         return static_cast<uint8_t>(!arg.empty() ? 1 : 0);
@@ -224,7 +232,7 @@ public:
         if (value_type == details::BOOLEAN_T)
             return this->cast(*static_cast<const uint8_t *>(value));
         if (value_type == details::TIMESTAMP_T)
-            return this->cast(*static_cast<const TimeStamp *>(value));
+            return this->cast(*static_cast<const Timestamp *>(value));
         if (value_type == details::STRING_T)
             return this->cast(*static_cast<const std::string *>(value));
         if (value_type == details::JSON_T)
@@ -281,7 +289,6 @@ public:
         return os;
     }
 
-    // Add hash support for DataType
     friend struct std::hash<telem::DataType>;
 
 private:
@@ -308,6 +315,7 @@ private:
         {details::BYTES_T, {0, true, DataTypeCode::Bytes}},
         {details::JSON_T, {0, true, DataTypeCode::Json}},
         {details::BOOLEAN_T, {1, false, DataTypeCode::Boolean}},
+        {details::VIDEO_T, {0, true, DataTypeCode::Video}},
     };
 
     /// @brief stores a map of C++ type indexes to their corresponding synnax data
@@ -336,7 +344,7 @@ private:
         {std::type_index(typeid(unsigned long long)), details::UINT64_T},
         {std::type_index(typeid(std::uint64_t)), details::UINT64_T},
         {std::type_index(typeid(std::string)), details::STRING_T},
-        {std::type_index(typeid(TimeStamp)), details::TIMESTAMP_T},
+        {std::type_index(typeid(Timestamp)), details::TIMESTAMP_T},
         {std::type_index(typeid(bool)), details::BOOLEAN_T},
     };
 };
@@ -384,6 +392,9 @@ const DataType BYTES_T(details::BYTES_T);
 /// @brief identifier for a boolean data type in a Synnax cluster. Samples are a
 /// single byte with canonical values 0x00 (false) and 0x01 (true).
 const DataType BOOLEAN_T(details::BOOLEAN_T);
+/// @brief identifier for a uint32-length-prefixed, variable-length encoded video data
+/// type in a Synnax cluster. Each sample is one video frame.
+const DataType VIDEO_T(details::VIDEO_T);
 }
 
 template<>

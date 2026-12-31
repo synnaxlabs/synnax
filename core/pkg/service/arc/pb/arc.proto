@@ -16,6 +16,7 @@ package service.arc.pb;
 import "arc/go/graph/pb/graph.proto";
 import "arc/go/program/pb/program.proto";
 import "arc/go/text/pb/text.proto";
+import "core/pkg/service/channel/pb/channel.proto";
 import "core/pkg/service/status/pb/status.proto";
 import "x/go/filter/pb/filter.proto";
 
@@ -47,14 +48,15 @@ enum Mode {
 
 // Base carries the fields that every Arc shares.
 message Base {
+  reserved 8;
   // key is the unique identifier for this module.
   string key = 1;
   // name is a human-readable name for the module.
   string name = 2;
   // source is the Arc's source code, written as text or drawn as a graph.
   Source source = 3;
-  // directory is the key of the directory that holds the Arc.
-  optional string directory = 4;
+  // folder is the key of the folder that holds the Arc.
+  optional string folder = 4;
   // reads are the channels that the Arc reads, as the last compile of its source that
   // succeeded found them. A graph holds only the channels its functions read, since
   // each node config holds its own.
@@ -63,6 +65,10 @@ message Base {
   // succeeded found them. A graph holds only the channels its functions write, since
   // each node config holds its own.
   repeated uint32 writes = 6;
+  // units are the units that the numbers of the Arc are in, at most one for each
+  // channel. 65535 is no unit: the numbers are from before the channel had one. A
+  // channel of reads or writes with none here has the unit of its new samples.
+  repeated .service.channel.pb.UnitUse units = 7;
 }
 
 // Change is one difference between an automation's content and what its task last ran.
@@ -92,6 +98,7 @@ message UuidSet {
 
 // Where is a filter that selects Arcs.
 message Where {
+  reserved 7;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -102,16 +109,24 @@ message Where {
   optional UuidSet key = 4;
   // name selects by name.
   optional .x.filter.pb.String name = 5;
-  // directories matches the Arcs in any of the given directories.
-  UuidList directories = 6;
+  // folders matches the Arcs in any of the given folders.
+  UuidList folders = 6;
 }
 
 // Calculation is a calculated channel that an automation reads, compiled to a module.
 message Calculation {
   // channel is the key of the calculated channel.
   uint32 channel = 1;
+  // primary is the key of the input whose stamps time the channel: each output takes
+  // the clock of the series of primary that it came from. It is zero when the channel
+  // has a clock of its own, and when the inputs pair by arrival, so the outputs have no
+  // clock.
+  uint32 primary = 2;
   // program is the compiled module that computes the channel.
-  .arc.program.pb.Program program = 2;
+  .arc.program.pb.Program program = 3;
+  // cumulative is true when a value of the channel depends on every sample since the
+  // calculation started, so a read of stored samples cannot give a live value.
+  bool cumulative = 4;
 }
 message SourceTextPayload {
   // text is the text-based Arc source code.
@@ -122,14 +137,11 @@ message SourceGraphPayload {
   .arc.graph.pb.Graph graph = 1;
 }
 message ArcAutomationPayload {
-  reserved 2;
+  reserved 2, 3;
   // program is the compiled module output including IR and WebAssembly bytecode.
   optional .arc.program.pb.Program program = 1;
   // changes is what changed in the automation since its task was deployed.
   repeated Change changes = 4;
-  // calculations are the calculated channels that the program reads, nested ones
-  // included. Dependencies come before the channels that read them.
-  repeated Calculation calculations = 3;
 }
 message ArcModulePayload {
   // status is the result of the module's last compile on the Core.

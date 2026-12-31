@@ -18,10 +18,9 @@
 #include <variant>
 #include <vector>
 
-#include "client/cpp/channel/types.gen.h"
+#include "client/cpp/http/auth/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
-#include "client/cpp/secret/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/tls/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -35,19 +34,32 @@
 #include "x/cpp/telem/time_span.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/http/server/pb/http_server.pb.h"
-#include "core/pkg/service/http/server/pb/http_server.pb.h"
+namespace api::http_server::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::http_server::pb {
+class BaseResponse;
+class HealthCheck;
+class Response;
+class ResponseBooleanPayload;
+class ResponseNullPayload;
+class ResponseNumberPayload;
+class ResponseStringPayload;
+class Server;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::http::server {
 
 struct BaseResponse;
-struct Request;
-struct ReadRequest;
 struct StatusDetails;
 struct Where;
 struct Cursor;
-struct Write;
-struct Read;
 struct Order;
 struct HealthCheck;
 struct RetrieveRequest;
@@ -73,151 +85,13 @@ struct BaseResponse {
     from_proto(const ::service::http_server::pb::BaseResponse &pb);
 };
 
-/// @brief Request identifies the request that a write task sends.
-struct Request {
-    /// @brief method is the method of the request.
-    std::string method = ::x::http::METHOD_POST;
-    /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    ::x::http::Path path = "";
-    /// @brief query are the query parameters of the request, in sorted order.
-    std::vector<::x::http::QueryParam> query = {};
-
-    static Request parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::Request;
-    [[nodiscard]] std::pair<::service::http_server::pb::Request, x::errors::Error>
-    to_proto() const;
-    static std::pair<Request, x::errors::Error>
-    from_proto(const ::service::http_server::pb::Request &pb);
-};
-
-/// @brief ReadRequest identifies the request that a read task polls.
-struct ReadRequest {
-    /// @brief method is the method of the request.
-    std::string method = ::x::http::METHOD_GET;
-    /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    ::x::http::Path path = "";
-    /// @brief query are the query parameters of the request, in sorted order.
-    std::vector<::x::http::QueryParam> query = {};
-
-    static ReadRequest parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::ReadRequest;
-    [[nodiscard]] std::pair<::service::http_server::pb::ReadRequest, x::errors::Error>
-    to_proto() const;
-    static std::pair<ReadRequest, x::errors::Error>
-    from_proto(const ::service::http_server::pb::ReadRequest &pb);
-};
-
-/// @brief NoneAuth sends no credentials.
-struct NoneAuth {
-    std::string type = "none";
-
-    static NoneAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::AuthNonePayload;
-    [[nodiscard]] std::
-        pair<::service::http_server::pb::AuthNonePayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<NoneAuth, x::errors::Error>
-    from_proto(const ::service::http_server::pb::AuthNonePayload &pb);
-};
-
-/// @brief BearerAuth sends a bearer token in the Authorization header.
-struct BearerAuth {
-    std::string type = "bearer";
-    /// @brief token is the secret that holds the bearer token.
-    ::synnax::secret::Key token;
-
-    static BearerAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::AuthBearerPayload;
-    [[nodiscard]] std::
-        pair<::service::http_server::pb::AuthBearerPayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<BearerAuth, x::errors::Error>
-    from_proto(const ::service::http_server::pb::AuthBearerPayload &pb);
-};
-
-/// @brief BasicAuth sends a user name and password with HTTP basic authentication.
-struct BasicAuth {
-    std::string type = "basic";
-    /// @brief username is the user name to authenticate with.
-    std::string username;
-    /// @brief password is the secret that holds the password.
-    ::synnax::secret::Key password;
-
-    static BasicAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::AuthBasicPayload;
-    [[nodiscard]] std::
-        pair<::service::http_server::pb::AuthBasicPayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<BasicAuth, x::errors::Error>
-    from_proto(const ::service::http_server::pb::AuthBasicPayload &pb);
-};
-
-/// @brief APIKeyHeaderAuth sends an API key in a request header.
-struct APIKeyHeaderAuth {
-    std::string type = "api_key_header";
-    /// @brief key is the secret that holds the API key.
-    ::synnax::secret::Key key;
-    /// @brief header is the name of the header that carries the key.
-    std::string header;
-
-    static APIKeyHeaderAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::AuthApiKeyHeaderPayload;
-    [[nodiscard]] std::
-        pair<::service::http_server::pb::AuthApiKeyHeaderPayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<APIKeyHeaderAuth, x::errors::Error>
-    from_proto(const ::service::http_server::pb::AuthApiKeyHeaderPayload &pb);
-};
-
-/// @brief APIKeyQueryParamAuth sends an API key in a URL query parameter.
-struct APIKeyQueryParamAuth {
-    std::string type = "api_key_query_param";
-    /// @brief key is the secret that holds the API key.
-    ::synnax::secret::Key key;
-    /// @brief parameter is the name of the URL query parameter that carries the key.
-    std::string parameter;
-
-    static APIKeyQueryParamAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::AuthApiKeyQueryParamPayload;
-    [[nodiscard]] std::
-        pair<::service::http_server::pb::AuthApiKeyQueryParamPayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<APIKeyQueryParamAuth, x::errors::Error>
-    from_proto(const ::service::http_server::pb::AuthApiKeyQueryParamPayload &pb);
-};
-
-/// @brief Auth holds the credentials that the Driver sends with each request.
-using Auth = std::
-    variant<NoneAuth, BearerAuth, BasicAuth, APIKeyHeaderAuth, APIKeyQueryParamAuth>;
-
-Auth parse_auth(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Auth &value);
-[[nodiscard]] std::pair<::service::http_server::pb::Auth, x::errors::Error>
-to_proto(const Auth &value);
-std::pair<Auth, x::errors::Error>
-auth_from_proto(const ::service::http_server::pb::Auth &pb);
-
 /// @brief StatusDetails identifies the server and rack that a status pertains to.
 struct StatusDetails {
     /// @brief rack is the key of the rack the server belongs to.
     ::synnax::rack::Key rack = 0;
     /// @brief server is the key of the server.
     Key server;
-    /// @brief connected is true when the server passed the last health check.
+    /// @brief connected is true when the server answered the last health check.
     bool connected = false;
 
     static StatusDetails parse(x::json::Parser parser);
@@ -381,48 +255,6 @@ response_from_proto(const ::service::http_server::pb::Response &pb);
     return std::visit([](const auto &v) -> const BaseResponse & { return v; }, value);
 }
 
-/// @brief Write binds a request to the channel whose commands send it.
-struct Write {
-    /// @brief key uniquely identifies the binding within the server.
-    std::string key;
-    /// @brief request is the request that commands send.
-    Request request;
-    /// @brief channel is the channel whose commands send the request.
-    ::synnax::channel::Key channel = 0;
-
-    static Write parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::Write;
-    [[nodiscard]] std::pair<::service::http_server::pb::Write, x::errors::Error>
-    to_proto() const;
-    static std::pair<Write, x::errors::Error>
-    from_proto(const ::service::http_server::pb::Write &pb);
-};
-
-/// @brief Read binds a value in the responses of a request to a channel.
-struct Read {
-    /// @brief key uniquely identifies the binding within the server.
-    std::string key;
-    /// @brief request is the request whose responses hold the value.
-    ReadRequest request;
-    /// @brief pointer is the JSON Pointer to the value in the response body.
-    ::x::payload::Pointer pointer = "";
-    /// @brief index is the index channel of the channel.
-    ::synnax::channel::Key index = 0;
-    /// @brief channel is the channel that holds the samples of the value.
-    ::synnax::channel::Key channel = 0;
-
-    static Read parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::http_server::pb::Read;
-    [[nodiscard]] std::pair<::service::http_server::pb::Read, x::errors::Error>
-    to_proto() const;
-    static std::pair<Read, x::errors::Error>
-    from_proto(const ::service::http_server::pb::Read &pb);
-};
-
 /// @brief Order is a sort of servers.
 struct Order {
     /// @brief field is the field to sort by. Records with equal values sort in storage
@@ -546,13 +378,11 @@ struct Server {
     /// the server.
     std::uint32_t max_concurrent_requests = 6;
     /// @brief auth holds the credentials that the Driver sends with each request.
-    Auth auth = Auth{std::in_place_type<NoneAuth>};
+    ::synnax::http::auth::Auth auth = ::synnax::http::auth::Auth{
+        std::in_place_type<::synnax::http::auth::NoneAuth>
+    };
     /// @brief health_check is the request that the Driver checks the server with.
     HealthCheck health_check = {};
-    /// @brief reads bind the values that read tasks poll to channels.
-    std::vector<Read> reads = {};
-    /// @brief writes bind the requests that write tasks send to channels.
-    std::vector<Write> writes = {};
     /// @brief status is the current connection status of the server.
     std::optional<Status> status;
 

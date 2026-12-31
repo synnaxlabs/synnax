@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -36,6 +37,7 @@
 #include "x/cpp/json/text.h"
 #include "x/cpp/json/timestamp.h"
 #include "x/cpp/payload/types.gen.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
@@ -62,7 +64,7 @@ struct Variant {
     /// JSON value.
     std::optional<std::string> fallback;
     std::optional<double> float_fallback;
-    std::optional<x::telem::TimeStamp> timestamp_fallback;
+    std::optional<x::telem::Timestamp> timestamp_fallback;
     /// @brief entry_default is true when the default is an entry value, which takes no
     /// scale.
     bool entry_default = false;
@@ -363,9 +365,11 @@ x::errors::Error JSON::Field::append_float(double v, x::telem::Series &dst) cons
     return this->sample.append_float(v, dst);
 }
 
-std::pair<JSON, x::errors::Error>
-JSON::create(const std::vector<JSONMessage> &messages) {
-    auto [router, router_err] = Router::create(messages);
+std::pair<JSON, x::errors::Error> JSON::create(
+    const std::vector<JSONMessage> &messages,
+    const std::set<std::size_t> &replies
+) {
+    auto [router, router_err] = Router::create(messages, replies);
     if (router_err) return {JSON{}, router_err};
     JSON j;
     j.router = std::move(router);
@@ -426,9 +430,9 @@ x::errors::Error JSON::extract(const std::string_view doc) {
 }
 
 std::pair<std::optional<std::size_t>, x::errors::Error>
-JSON::decode(const std::string_view doc) {
+JSON::decode(const std::string_view doc, const std::optional<std::size_t> reply) {
     if (const auto err = this->extract(doc)) return {std::nullopt, err};
-    auto [message, err] = this->router.find(this->values);
+    auto [message, err] = this->router.find(this->values, reply);
     if (err || !message.has_value()) return {message, err};
     auto &m = this->messages[*message];
     m.decode(this->values);
@@ -640,7 +644,7 @@ x::errors::Error JSONEncoder::Default::append(std::string &out) {
     if (this->err) return this->err.wrap("default");
     switch (this->generator) {
         case Generator::NOW:
-            this->sample.set(0, x::telem::TimeStamp::now());
+            this->sample.set(0, x::telem::Timestamp::now());
             return this->now.append(this->sample, 0, out);
         case Generator::UUID:
             out += '"';
@@ -668,7 +672,7 @@ std::pair<JSONEncoder::Field, x::errors::Error> JSONEncoder::Field::create(
     field.scale = b.scale;
     field.offset = b.offset;
     field.base = static_cast<const icd::BaseField &>(b);
-    field.density = dt.is_variable() ? 0 : dt.density();
+    field.data_type = dt;
     auto [v, variant_err] = read_variant(f, dt, enumerations);
     if (variant_err) return {Field{}, variant_err};
     field.kind = v.kind;
@@ -707,11 +711,12 @@ std::pair<JSONEncoder::Field, x::errors::Error> JSONEncoder::Field::create(
     return {std::move(field), x::errors::NIL};
 }
 
-std::string_view
-JSONEncoder::Field::bytes(const x::telem::Series &s, std::size_t i) const {
+std::string_view JSONEncoder::Field::bytes(const x::telem::Series &s, std::size_t i) {
     const auto *p = s.data();
-    if (this->density != 0)
-        return {reinterpret_cast<const char *>(p + (i * this->density)), this->density};
+    if (const auto &dt = s.data_type(); !dt.is_variable()) {
+        const auto density = dt.density();
+        return {reinterpret_cast<const char *>(p + (i * density)), density};
+    }
     auto size = VARIABLE_LENGTH_PREFIX_SIZE + read_u32_le(p);
     for (; i > 0; i--) {
         p += size;
@@ -725,22 +730,39 @@ x::errors::Error JSONEncoder::Field::append(
     const std::size_t i,
     std::string &out
 ) const {
+    const bool other = s.data_type() != this->data_type;
+    if (other && !numeric(this->kind)) {
+        const auto [converted, err] = x::telem::convert(
+            s.sample(static_cast<int>(i)),
+            this->data_type
+        );
+        if (err) return invalid(err.data());
+        return this->append(converted, 0, out);
+    }
     if (this->kind == payload::KIND_JSON) {
         const auto text = s.at<std::string>(static_cast<int>(i));
         if (!x::json::valid(text)) return invalid("invalid JSON");
         out += text;
         return x::errors::NIL;
     }
-    if (!this->converted && !this->worded) return this->encoder.append(s, i, out);
-    auto sample = s.at(static_cast<int>(i));
+    if (!other && !this->converted && !this->worded)
+        return this->encoder.append(s, i, out);
+    auto sample = command_at(s, i);
     // A boolean matches and converts as 0 or 1.
     if (s.data_type() == x::telem::BOOLEAN_T) sample = x::telem::BOOLEAN_T.cast(sample);
+    if (const auto *ts = std::get_if<x::telem::Timestamp>(&sample))
+        sample = ts->nanoseconds();
     // An enum label writes a value that the ICD names, with no conversion or check.
     if (const auto *label = this->encoder.label(sample)) {
         out += *label;
         return x::errors::NIL;
     }
-    const auto n = x::json::to_number(sample).value();
+    const auto number = x::json::to_number(sample);
+    if (!number.has_value())
+        return invalid(
+            x::json::quote(std::get<std::string>(sample)) + " is not a number"
+        );
+    const auto &n = *number;
     const auto v = n.to_float64();
     // A device that sends words misreads a bare number.
     if (this->worded)
@@ -829,9 +851,7 @@ JSONEncoder::create(const JSONMessage &message) {
             if (fallback.err)
                 return fail(fallback.err.wrap("field " + b.name + ": default"));
             if (!fallback.defined())
-                return fail(
-                    invalid("field " + b.name + ": needs a channel or a default")
-                );
+                return {JSONEncoder{}, unfilled(message.name, b.name, message.filler)};
             tf.literal = fallback.text;
             fields.push_back(std::move(tf));
             e.slots.push_back({.fallback = std::move(fallback)});
@@ -878,7 +898,7 @@ x::errors::Error JSONEncoder::encode(
             auto &f = this->fields[*s.binding];
             const auto &sample = samples[*s.binding];
             if (!f.sample.empty() && !sample.empty() &&
-                f.bytes(sample, 0) == f.sample) {
+                sample.data_type() == f.sample_type && f.bytes(sample, 0) == f.sample) {
                 out += f.text;
                 return x::errors::NIL;
             }
@@ -903,6 +923,7 @@ x::errors::Error JSONEncoder::check(
     if (auto err = f.append(s, i, this->text))
         return err.wrap("message " + this->name + ": field " + f.name);
     f.sample.assign(f.bytes(s, i));
+    f.sample_type = s.data_type();
     f.text.assign(this->text);
     return x::errors::NIL;
 }

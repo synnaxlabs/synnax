@@ -20,6 +20,7 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/pb";
 
 // Chassis is an NI chassis that holds device modules.
 message Chassis {
+  reserved 9;
   // key uniquely identifies the chassis.
   string key = 1;
   // rack is the key of the rack the chassis is connected to.
@@ -35,6 +36,8 @@ message Chassis {
   string model = 6;
   // status is the current operational status of the chassis.
   optional .service.status.pb.Status status = 7;
+  // group is the group the chassis sits in, if any.
+  optional string group = 8;
 }
 message WhereList {
   repeated Where values = 1;
@@ -63,9 +66,13 @@ message RackKeySet {
   // in matches a value equal to an element of in.
   RackKeyList in = 2;
 }
+message GroupKeyList {
+  repeated string values = 1;
+}
 
 // Where is a filter that selects NI chassis.
 message Where {
+  reserved 12;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -84,6 +91,10 @@ message Where {
   optional .x.filter.pb.String model = 8;
   // rack selects by rack.
   optional RackKeySet rack = 9;
+  // groups matches the chassis in any of the given groups.
+  GroupKeyList groups = 10;
+  // grouped matches the chassis in a group, or in no group when false.
+  optional bool grouped = 11;
 }
 
 // StatusDetails identifies the chassis and rack that a status pertains to.

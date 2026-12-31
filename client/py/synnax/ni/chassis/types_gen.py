@@ -11,14 +11,20 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import rack as rack_, status as status_
+from synnax import (
+    group as group_,
+    project as project_,
+    rack as rack_,
+    status as status_,
+)
 from synnax.resource import ID
 from x import filter
+from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -70,6 +76,9 @@ class Where(BaseModel):
         resource_name: Selects by resource_name.
         model: Selects by model.
         rack: Selects by rack.
+        groups: Matches the chassis in any of the given groups.
+        grouped: Matches the chassis in a group, or in no group when false.
+        projects: Matches the chassis in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -83,6 +92,14 @@ class Where(BaseModel):
     resource_name: filter.String | None = None
     model: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    groups: list[group_.Key] | None = None
+    grouped: bool | None = None
+    projects: list[project_.Key] | None = None
+
+    @field_validator("groups", "projects", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -99,6 +116,9 @@ WhereInput = TypedDict(
         "resource_name": filter.StringInput,
         "model": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "groups": group_.Key | list[group_.Key],
+        "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -165,6 +185,9 @@ class Chassis(BaseModel):
             renames.
         model: Is the product name of the chassis.
         status: Is the current operational status of the chassis.
+        group: Is the group the chassis sits in, if any.
+        project: Is the project that holds the chassis. Absent when the chassis is
+            global.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -174,6 +197,8 @@ class Chassis(BaseModel):
     resource_name: str = Field(min_length=1)
     model: str = Field(min_length=1)
     status: Status | None = None
+    group: group_.Key | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

@@ -11,7 +11,7 @@ package blankimport
 
 import (
 	_ "github.com/synnaxlabs/x/testutil"
-) // want "missing testutil import for MustSucceed"
+) // want "missing testutil import"
 
 func Expect(any) Assertion { return Assertion{} }
 func HaveOccurred() any    { return nil }

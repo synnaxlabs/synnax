@@ -12,6 +12,7 @@
 package formatter
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -30,29 +31,23 @@ func SplitLines(content string) []string {
 }
 
 func Format(content string, cfgs ...parser.Config) string {
-	if content == "" {
-		return ""
-	}
-
 	tokens := parser.NewLexer(content, parser.ConfigOf(cfgs...)).GetAllTokens()
-
-	hasVisibleTokens := false
-	for _, tok := range tokens {
-		tokType := tok.GetTokenType()
-		if tokType != parser.ArcLexerWS && tokType != antlr.TokenEOF {
-			hasVisibleTokens = true
-			break
-		}
-	}
-	if !hasVisibleTokens {
+	visible := slices.ContainsFunc(tokens, func(t antlr.Token) bool {
+		tt := t.GetTokenType()
+		return tt != parser.ArcLexerWS && tt != antlr.TokenEOF
+	})
+	if !visible {
 		return content
 	}
 
 	p := newPrinter()
+	p.markStructValues(tokens)
 	// The printer puts each body item on its own line, which the hoist needs.
-	return HoistDeclarations(p.print(tokens), cfgs...)
+	return align(HoistDeclarations(p.print(tokens), nil, cfgs...), cfgs...)
 }
 
+// FormatRange formats the top-level items that hold the lines from startLine to
+// endLine, zero-based, and keeps the other lines as they are.
 func FormatRange(
 	content string,
 	startLine, endLine int,
@@ -62,23 +57,45 @@ func FormatRange(
 	if startLine < 0 || endLine >= len(lines) || startLine > endLine {
 		return content
 	}
+	itemStarts := topLevelItemStarts(content, len(lines), parser.ConfigOf(cfgs...))
+	for !itemStarts[startLine] {
+		startLine--
+	}
+	for endLine+1 < len(lines) && !itemStarts[endLine+1] {
+		endLine++
+	}
 	rangeContent := strings.Join(lines[startLine:endLine+1], "\n")
 	formatted := Format(rangeContent, cfgs...)
 	formatted = strings.TrimSuffix(formatted, "\n")
-	var result strings.Builder
-	for i := range startLine {
-		if i > 0 {
-			result.WriteString("\n")
+	return strings.Join(
+		slices.Concat(lines[:startLine], []string{formatted}, lines[endLine+1:]),
+		"\n",
+	)
+}
+
+// topLevelItemStarts reports, for each of the n lines of content, whether the line
+// starts outside every open delimiter, string, and comment, so a top-level item can
+// start there.
+func topLevelItemStarts(content string, n int, cfg parser.Config) []bool {
+	starts := make([]bool, n)
+	depth, line := 0, 0
+	for _, tok := range parser.NewLexer(content, cfg).GetAllTokens() {
+		first := tok.GetLine() - 1
+		for ; line <= first && line < n; line++ {
+			starts[line] = depth == 0
 		}
-		result.WriteString(lines[i])
+		switch tok.GetTokenType() {
+		case parser.ArcLexerSTR_LITERAL_MULTI, parser.ArcLexerMULTI_LINE_COMMENT:
+			// The lines after the first line of the token are inside it.
+			line = max(line, first+1+strings.Count(tok.GetText(), "\n"))
+		case parser.ArcLexerLBRACE, parser.ArcLexerLPAREN, parser.ArcLexerLBRACKET:
+			depth++
+		case parser.ArcLexerRBRACE, parser.ArcLexerRPAREN, parser.ArcLexerRBRACKET:
+			depth = max(depth-1, 0)
+		}
 	}
-	if startLine > 0 {
-		result.WriteString("\n")
+	for ; line < n; line++ {
+		starts[line] = depth == 0
 	}
-	result.WriteString(formatted)
-	for i := endLine + 1; i < len(lines); i++ {
-		result.WriteString("\n")
-		result.WriteString(lines[i])
-	}
-	return result.String()
+	return starts
 }

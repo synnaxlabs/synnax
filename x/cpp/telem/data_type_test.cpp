@@ -48,13 +48,13 @@ INSTANTIATE_TEST_SUITE_P(
         TypeTestCase{UINT64_T, []() { return DataType::infer<uint64_t>(); }},
         TypeTestCase{FLOAT32_T, []() { return DataType::infer<float>(); }},
         TypeTestCase{FLOAT64_T, []() { return DataType::infer<double>(); }},
-        TypeTestCase{TIMESTAMP_T, []() { return DataType::infer<TimeStamp>(); }},
+        TypeTestCase{TIMESTAMP_T, []() { return DataType::infer<Timestamp>(); }},
         TypeTestCase{STRING_T, []() { return DataType::infer<std::string>(); }}
     )
 );
 
 /// @brief it should allow overriding the inferred data type.
-TEST(DataTypeTests, testInferOveride) {
+TEST(DataTypeTests, testInferOverride) {
     const auto dt = DataType::infer<int8_t>(INT16_T);
     ASSERT_EQ(dt, INT16_T);
 }
@@ -81,6 +81,7 @@ TEST(DataTypeTests, testDensity) {
     ASSERT_EQ(UUID_T.density(), 16);
     ASSERT_EQ(STRING_T.density(), 0);
     ASSERT_EQ(JSON_T.density(), 0);
+    ASSERT_EQ(VIDEO_T.density(), 0);
     ASSERT_EQ(BOOLEAN_T.density(), 1);
 }
 
@@ -88,9 +89,36 @@ TEST(DataTypeTests, testDensity) {
 TEST(DataTypeTests, testIsVariable) {
     ASSERT_TRUE(STRING_T.is_variable());
     ASSERT_TRUE(JSON_T.is_variable());
+    ASSERT_TRUE(VIDEO_T.is_variable());
     ASSERT_FALSE(FLOAT32_T.is_variable());
     ASSERT_FALSE(INT64_T.is_variable());
     ASSERT_FALSE(BOOLEAN_T.is_variable());
+}
+
+/// @brief it should identify the integer and floating point number types.
+TEST(DataTypeTests, testIsNumber) {
+    for (const auto &dt:
+         {FLOAT64_T,
+          FLOAT32_T,
+          INT64_T,
+          INT32_T,
+          INT16_T,
+          INT8_T,
+          UINT64_T,
+          UINT32_T,
+          UINT16_T,
+          UINT8_T})
+        EXPECT_TRUE(dt.is_number()) << dt.name();
+    for (const auto &dt:
+         {TIMESTAMP_T,
+          UUID_T,
+          STRING_T,
+          JSON_T,
+          BYTES_T,
+          BOOLEAN_T,
+          VIDEO_T,
+          DataType()})
+        EXPECT_FALSE(dt.is_number()) << dt.name();
 }
 
 /// @brief it should check if a data type matches a set of types.
@@ -151,13 +179,13 @@ TEST(DataTypeTests, testCastIntegerTypes) {
 /// @brief it should cast a sample value to a timestamp.
 TEST(DataTypeTests, testCastTimestamp) {
     const SampleValue v = static_cast<int64_t>(42);
-    ASSERT_EQ(std::get<TimeStamp>(TIMESTAMP_T.cast(v)), TimeStamp(42));
+    ASSERT_EQ(std::get<Timestamp>(TIMESTAMP_T.cast(v)), Timestamp(42));
 }
 
 /// @brief it should cast timestamps and strings to booleans.
 TEST(DataTypeTests, testCastBooleanFromTimestampAndString) {
-    ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(TimeStamp(5)))), 1);
-    ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(TimeStamp(0)))), 0);
+    ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(Timestamp(5)))), 1);
+    ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(Timestamp(0)))), 0);
     ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(std::string("a")))), 1);
     ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(std::string()))), 0);
 }

@@ -7,46 +7,31 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type device,
-  type mqtt,
-  type rack,
-  type Synnax,
-  task,
-} from "@synnaxlabs/client";
-import { deep, TimeStamp } from "@synnaxlabs/x";
+import { type mqtt, rack, type Synnax, task } from "@synnaxlabs/client";
+import { startRackHeartbeat } from "@synnaxlabs/client/testutil";
+import { TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen, within } from "@testing-library/react";
 import { onTestFinished } from "vitest";
 
-import { Device } from "@/feature/mqtt/device";
-import { createTestDevice, startRackHeartbeat } from "@/platform/device/testutil";
+import { Broker } from "@/feature/mqtt/broker";
 import { awaitCommand, clickListButton } from "@/platform/task/testutil";
 
 export interface CreateBrokerOptions {
-  configured?: boolean;
-  properties?: Partial<Device.Properties>;
   /** Defaults to a new rack. */
   rack?: rack.Key;
 }
 
-/** Creates an MQTT broker device on the live Core. */
+/** Creates an MQTT broker on the live Core. */
 export const createBroker = async (
   client: Synnax,
-  { configured = true, properties, rack: rackKey }: CreateBrokerOptions = {},
-): Promise<device.Device> =>
-  await createTestDevice(
-    client,
-    {
-      name: uniqueName("mqtt_broker"),
-      make: Device.MAKE,
-      model: "MQTT broker",
-      configured,
-      properties: { ...deep.copy(Device.ZERO_PROPERTIES), ...properties },
-      rack: rackKey,
-    },
-    Device.SCHEMAS,
-  );
+  { rack: rackKey }: CreateBrokerOptions = {},
+): Promise<mqtt.broker.Broker> =>
+  await client.mqtt.brokers.create({
+    rack: rackKey ?? (await createRack(client)).key,
+    name: uniqueName("mqtt_broker"),
+    address: { host: "localhost", port: 1883 },
+  });
 
 export interface ScannerReply {
   variant?: "success" | "error";
@@ -76,8 +61,8 @@ export const openScanner = async (
   const rck = await client.racks.retrieve({ key: rackKey });
   onTestFinished(await startRackHeartbeat(client, rck));
   const scanTask = await rck.createTask({
-    name: "MQTT scanner",
-    type: Device.SCAN_TYPE,
+    name: uniqueName("MQTT scanner"),
+    type: Broker.SCAN_TYPE,
     config: {},
   });
   const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
@@ -116,15 +101,20 @@ export const openAddData = async () => {
 
 /** Creates a rack that runs the MQTT integration on the live Core. */
 export const createRack = async (client: Synnax): Promise<rack.Rack> =>
-  await client.racks.create({ name: uniqueName("mqtt_rack"), integrations: ["mqtt"] });
+  await client.racks.create({
+    name: uniqueName("mqtt_rack"),
+    integrations: [rack.integrationZ.enum.mqtt],
+  });
 
 /** Creates a typed MQTT broker on the live Core. */
 export const createTypedBroker = async (
   client: Synnax,
   rack: rack.Key,
+  overrides: Partial<mqtt.broker.New> = {},
 ): Promise<mqtt.broker.Broker> =>
   await client.mqtt.brokers.create({
     rack,
     name: uniqueName("mqtt_broker"),
     address: { host: "mqtt.example.com" },
+    ...overrides,
   });

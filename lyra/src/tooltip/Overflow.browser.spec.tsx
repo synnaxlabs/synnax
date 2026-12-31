@@ -13,6 +13,7 @@ import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Dialog } from "@/dialog";
+import { createRect } from "@/testutil";
 import { Text } from "@/text";
 import { Tooltip } from "@/tooltip";
 
@@ -21,17 +22,7 @@ const PAST_DELAY = TimeSpan.milliseconds(110);
 const PAST_CLOSE = TimeSpan.milliseconds(200);
 const LONG_NAME = "Reactor coolant loop outlet temperature";
 
-const LABEL_RECT = {
-  left: 100,
-  top: 100,
-  right: 200,
-  bottom: 120,
-  width: 100,
-  height: 20,
-  x: 100,
-  y: 100,
-  toJSON: () => ({}),
-} as DOMRect;
+const LABEL_RECT = createRect(100, 100, 100, 20);
 
 const Wrapper = ({ children }: { children: ReactNode }): ReactElement => (
   <Tooltip.Config delay={DELAY}>
@@ -179,5 +170,25 @@ describe("Tooltip.Overflow", () => {
     const tips = getTooltips();
     expect(tips).toHaveLength(1);
     expect(tips[0].textContent).toBe("Own tooltip");
+  });
+  it("should open an element's tooltip at once after a cut label's tooltip", () => {
+    const c = render(
+      <>
+        <Text.Text overflow="fade">{LONG_NAME}</Text.Text>
+        <Tooltip.Dialog>
+          Own tooltip
+          <button>Go</button>
+        </Tooltip.Dialog>
+      </>,
+      { wrapper: Wrapper },
+    );
+    const label = c.getByText(LONG_NAME);
+    mockWidth(label, 300);
+    const button = c.getByText("Go");
+    button.getBoundingClientRect = () => LABEL_RECT;
+    fireEvent.pointerOver(label);
+    advance(PAST_DELAY);
+    fireEvent.pointerOver(button);
+    expect(getTooltips().map((t) => t.textContent)).toEqual(["Own tooltip"]);
   });
 });

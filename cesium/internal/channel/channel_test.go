@@ -12,7 +12,6 @@ package channel_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -67,12 +66,12 @@ var _ = Describe("Channel", func() {
 	},
 		Entry("ChannelKey has no datatype",
 			"data_type: required",
-			cesium.Channel{Key: 9990, IsIndex: true},
+			channel.Channel{Key: 9990, IsIndex: true},
 		),
 		Entry(
 			"ChannelKey IsIndex - Non Int64 Series Variant",
 			"data_type: index channel must be of type timestamp",
-			cesium.Channel{
+			channel.Channel{
 				Key:      9993,
 				IsIndex:  true,
 				DataType: telem.Float32T,
@@ -81,7 +80,7 @@ var _ = Describe("Channel", func() {
 		Entry(
 			"ChannelKey IsIndex - LocalIndex non-zero",
 			"index: index channel cannot be indexed by another channel",
-			cesium.Channel{
+			channel.Channel{
 				Key:      9995,
 				IsIndex:  true,
 				Index:    500,
@@ -90,12 +89,12 @@ var _ = Describe("Channel", func() {
 		),
 		Entry("ChannelKey has no index",
 			"index: non-indexed channel must have an index",
-			cesium.Channel{Key: 9998, DataType: telem.Float32T},
+			channel.Channel{Key: 9998, DataType: telem.Float32T},
 		),
 		Entry(
 			"Virtual channel has an index",
 			"index: virtual channel cannot be indexed",
-			cesium.Channel{
+			channel.Channel{
 				Key:      9998,
 				Virtual:  true,
 				Index:    123,
@@ -105,7 +104,7 @@ var _ = Describe("Channel", func() {
 		Entry(
 			"Virtual channel is an index",
 			"is_index: virtual channel cannot be an index",
-			cesium.Channel{
+			channel.Channel{
 				Key:      9998,
 				Virtual:  true,
 				IsIndex:  true,

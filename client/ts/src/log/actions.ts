@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
+import { type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
+import * as z from "zod";
 
 import { actions } from "@/actions";
+import { group } from "@/group";
 import {
   type Action,
   addChannel,
@@ -26,15 +28,26 @@ import {
   setChannelPrecision,
   setChannelTimestampFormat,
   setChannelTimestampTimeZone,
+  setTextColor,
+  setTextStyle,
   setTimestampPrecision,
   setTimestampsHidden,
   setTimeZone,
   swapChannel,
 } from "@/log/actions.gen";
-import { channelEntryZ, type Log, logZ } from "@/log/types.gen";
+import { channelEntryZ, type Log } from "@/log/types.gen";
+import { project } from "@/project";
+
+// The fields that path actions edit, as the Core's document holds them. The Core
+// sends a cleared group or project as null.
+const documentZ = z.object({
+  name: z.string(),
+  group: zod.nullToUndefined(group.keyZ),
+  project: zod.nullToUndefined(project.keyZ),
+});
 
 const applyPath = (state: Draft<Log>, action: patch.Action): HandlerResult =>
-  actions.applyPath(state, action, logZ);
+  actions.applyField(state, action, documentZ);
 
 // Handlers report the narrowest resource each action touches as its target. Log-level
 // config (timestamp precision, display flags) targets the log key itself, and a path
@@ -165,6 +178,18 @@ const handlers: Handlers = {
     };
   },
 
+  setTextStyle: (state, payload) => {
+    const oldStyle = actions.snapshotDraft(state.textStyle);
+    state.textStyle = payload.textStyle;
+    return { inverse: [setTextStyle({ textStyle: oldStyle })], targets: [state.key] };
+  },
+
+  setTextColor: (state, payload) => {
+    const oldColor = actions.snapshotDraft(state.textColor);
+    state.textColor = payload.textColor;
+    return { inverse: [setTextColor({ textColor: oldColor })], targets: [state.key] };
+  },
+
   setTimestampPrecision: (state, payload) => {
     const oldPrecision = state.timestampPrecision;
     state.timestampPrecision = payload.timestampPrecision;
@@ -205,15 +230,13 @@ const handlers: Handlers = {
 
 export const reduceAll = createReduceAll(handlers);
 
-// createOf hands the dispatch controller the document carried by a create
-// action so frames for never-cached documents ingest instead of drop.
 export const createOf = (action: Action) =>
   action.type === "create" ? action.create.log : undefined;
 
-// kindOf keys single-channel edits by channel so rapid edits to one
-// channel's config coalesce into a single undoable, while edits to distinct
-// channels stay separate. Log-level edits (name, precision, flags) key by their
-// action type; multi-action batches collapse into one "transaction" undoable.
+// kindOf keys single-channel edits by channel so rapid edits to one channel's config
+// coalesce into a single undoable, while edits to distinct channels stay separate.
+// Log-level edits (name, precision, flags) key by their action type; multi-action
+// batches collapse into one "transaction" undoable.
 export const kindOf = (actions: Action[]): string => {
   if (actions.length === 0) return "default";
   if (actions.length > 1) return "transaction";

@@ -15,6 +15,8 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/compare"
 )
 
@@ -25,7 +27,7 @@ const tableName = "icd"
 // Retrieve is used to retrieve ICD records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, ICD]
+	gorp    gorp.Retrieve[Key, *ICD]
 	indexes indexes
 }
 
@@ -34,8 +36,10 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, ICD, string]
-	search *gorp.SearchIndex[Key, ICD]
+	name    *gorp.SortedIndex[Key, *ICD, string]
+	project *gorp.KeyReference[Key, *ICD, project.Key]
+	search  *gorp.SearchIndex[Key, *ICD]
+	sibling *gorp.UniqueIndex[Key, *ICD, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -43,11 +47,37 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, ICD, string](
+		name: gorp.NewSortedIndex[Key, *ICD, string](
 			"name",
 			func(e *ICD) string { return compare.TextKey(string(e.Name)) },
 		),
-		search: gorp.NewWeightedSearchIndex[Key, ICD](
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *ICD, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Owner:    true,
+			Targets: func(e *ICD) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ICD,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
+		search: gorp.NewWeightedSearchIndex[Key, *ICD](
 			"search",
 			func(e *ICD) []string {
 				return []string{e.Name}
@@ -60,28 +90,60 @@ func newIndexes() indexes {
 				return texts
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the ICD records.
+func siblingOf(e *ICD) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *ICD],
+) group.NamedTable[Key, *ICD] {
+	return group.NamedTable[Key, *ICD]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *ICD, name string) { e.Name = name },
 	}
 }
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, ICD] {
-	return []gorp.Index[Key, ICD]{
+func (i indexes) all() []gorp.Index[Key, *ICD] {
+	return []gorp.Index[Key, *ICD]{
 		i.name,
 		i.search,
+		i.sibling,
+	}
+}
+
+// references returns the references packaged for registration via
+// gorp.TableConfig.References when opening the underlying table.
+func (i indexes) references() []gorp.Reference[Key, *ICD] {
+	return []gorp.Reference[Key, *ICD]{
+		i.project,
 	}
 }
 
 // MatchSearch matches the icds whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, ICD] {
+	return func(r Retrieve) gorp.Filter[Key, *ICD] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, ICD]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *ICD]
 
 // OrderBy walks the icds in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -91,7 +153,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, ICD] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *ICD] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -103,7 +165,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, ICD] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *ICD] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -120,27 +182,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, ICD]
+type Filter = gorp.BoundFilter[Retrieve, Key, *ICD]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *ICD) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, ICD](f)
+	return gorp.MatchBound[Retrieve, Key, *ICD](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, ICD](fs...)
+	return gorp.AndBound[Retrieve, Key, *ICD](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, ICD](fs...)
+	return gorp.OrBound[Retrieve, Key, *ICD](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, ICD](f)
+	return gorp.NotBound[Retrieve, Key, *ICD](f)
 }
 
 // Search filters the icds to those whose text matches
@@ -158,8 +220,25 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, ICD] {
-		return gorp.MatchKeys[Key, ICD](keys...)
+	return func(Retrieve) gorp.Filter[Key, *ICD] {
+		return gorp.MatchKeys[Key, *ICD](keys...)
+	}
+}
+
+// MatchProjects returns a filter for icds
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *ICD] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for icds whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *ICD] {
+		return r.indexes.project.FilterHolding(has)
 	}
 }
 
@@ -176,14 +255,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple icds match, the first one is
 // used.
 func (r Retrieve) Entry(e *ICD) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of icds as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]ICD) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

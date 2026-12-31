@@ -12,7 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
-from synnax import group as group_
+from synnax import group as group_, project as project_
 from synnax.color import actions_gen
 from synnax.color.types_gen import (
     Cursor,
@@ -25,6 +25,7 @@ from synnax.color.types_gen import (
     WhereInput,
 )
 from synnax.exceptions import ValidationError
+from synnax.group import member as group_member
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import color as color_, filter
 from x.lists import normalize
@@ -32,9 +33,14 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     colors: list[Named]
+    rename_if_taken: bool = False
 
 
 _CreateResponse = _CreateRequest
+
+
+class _RetrieveBuiltinsResponse(BaseModel):
+    colors: list[Named] = []
 
 
 class Client:
@@ -48,14 +54,30 @@ class Client:
 
     @overload
     def create(
-        self, *, name: str, light: color_.Crude, dark: color_.Crude | None = None
+        self,
+        *,
+        name: str,
+        light: color_.Crude,
+        dark: color_.Crude | None = None,
+        project: project_.Key | None = None,
+        rename_if_taken: bool = ...,
     ) -> Named: ...
 
     @overload
-    def create(self, colors: Named) -> Named: ...
+    def create(
+        self,
+        colors: Named,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Named: ...
 
     @overload
-    def create(self, colors: list[Named]) -> list[Named]: ...
+    def create(
+        self,
+        colors: list[Named],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Named]: ...
 
     def create(
         self,
@@ -64,16 +86,23 @@ class Client:
         name: str | None = None,
         light: color_.Crude | None = None,
         dark: color_.Crude | None = None,
+        project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Named | list[Named]:
         """Creates one or more named colors.
 
         :param colors: A single named color or a list of them. When omitted, a named
-            color is created from the ``name``, ``light``, and ``dark`` keyword
-            arguments.
+            color is created from the ``name``, ``light``, ``dark``, and ``project``
+            keyword arguments.
         :param name: The name of the color to create when ``colors`` is omitted.
         :param light: The color in the light theme when ``colors`` is omitted.
         :param dark: The color in the dark theme when ``colors`` is omitted. When
             None, the theme derives it.
+        :param project: The key of the project that holds the color when ``colors`` is
+            omitted. When None, the color is global.
+        :param rename_if_taken: Whether a color whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created named color, or a list of them when ``colors`` is a
             list.
         :raises ValidationError: If ``colors`` is omitted and ``name`` or ``light`` is
@@ -87,8 +116,9 @@ class Client:
                 name=name,
                 light=color_.Color(light),
                 dark=None if dark is None else color_.Color(dark),
+                project=project,
             )
-        req = _CreateRequest(colors=normalize(colors))
+        req = _CreateRequest(colors=normalize(colors), rename_if_taken=rename_if_taken)
         res = self._client.send("/color/create", req, _CreateResponse)
         return res.colors[0] if is_single else res.colors
 
@@ -100,6 +130,7 @@ class Client:
         name: filter.StringInput = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -116,6 +147,7 @@ class Client:
         name: str,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -132,6 +164,7 @@ class Client:
         name: filter.StringInput = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -150,6 +183,7 @@ class Client:
         name: list[str] | filter.StringDict | filter.String = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -188,6 +222,7 @@ class Client:
         :param groups: Keeps named colors in any of these palettes.
         :param grouped: Keeps only named colors in a palette when True, and only named
             colors in no palette when False.
+        :param projects: Keeps the named colors of any of these projects.
         :param and_: Keeps named colors that match every filter in the list.
         :param or_: Keeps named colors that match any filter in the list.
         :param not_: Keeps named colors that do not match the filter.
@@ -249,3 +284,20 @@ class Client:
         self._client.send(
             "/color/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def retrieve_builtins(self) -> list[Named]:
+        """Retrieves the named colors that the Core ships, with their shipped values. A
+        stored built-in can differ from its shipped values, because users can edit it.
+        """
+        return self._client.send(
+            "/color/retrieve-builtins", Empty(), _RetrieveBuiltinsResponse
+        ).colors
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves colors into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the colors into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/color/dispatch", keys, group)

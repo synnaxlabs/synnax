@@ -13,19 +13,22 @@
    gradient. */
 .lyra-avatar {
     --pluto-avatar-size: var(--pluto-height-medium);
+    --pluto-avatar-ring: 2px;
+    --pluto-avatar-radius: var(--pluto-border-radius-small);
+    --pluto-avatar-shadow: var(--pluto-shadow-lift);
 
     display: flex;
     flex-shrink: 0;
     width: var(--pluto-avatar-size);
     height: var(--pluto-avatar-size);
-    padding: 2px;
-    border-radius: var(--pluto-border-radius-small);
+    padding: var(--pluto-avatar-ring);
+    border-radius: var(--pluto-avatar-radius);
     background: linear-gradient(
         135deg,
         oklch(80% 0.09 var(--pluto-avatar-hue) / 70%),
         oklch(62% 0.08 calc(var(--pluto-avatar-hue) + 70) / 70%)
     );
-    box-shadow: var(--pluto-shadow-lift);
+    box-shadow: var(--pluto-avatar-shadow);
     user-select: none;
 
     &.lyra--height-tiny {
@@ -51,13 +54,14 @@
     align-items: center;
     justify-content: center;
     overflow: hidden;
-    border-radius: calc(var(--pluto-border-radius-small) - 2px);
+    border-radius: calc(var(--pluto-avatar-radius) - var(--pluto-avatar-ring));
     background: linear-gradient(
         135deg,
         oklch(62% 0.17 var(--pluto-avatar-hue)),
         oklch(42% 0.16 calc(var(--pluto-avatar-hue) + 70))
     );
     color: oklch(90% 0.08 calc(var(--pluto-avatar-hue) + 20));
+    font-family: var(--pluto-font-family);
     font-size: round(calc(var(--pluto-avatar-size) * 0.48), 1px);
     font-weight: 500;
     line-height: 1;

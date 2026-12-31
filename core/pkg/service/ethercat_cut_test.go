@@ -14,54 +14,35 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("EtherCAT cut", func() {
 	var node testutil.Node
 	BeforeEach(func(ctx SpecContext) {
-		probe := testutil.NewNode(ctx)
-		rackKey := MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
-		node = testutil.NewNode(ctx)
-		markApplied(
-			ctx,
-			node.DB,
-			types.Name[device.Device](),
-			lo.Map(
-				deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
-				func(m gorp.Migration, _ int) string { return m.Key() },
-			)...,
-		)
-		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
-			ctx,
-			device.Device{
-				Key:      "ethercat_slave_1",
-				Rack:     rackKey,
-				Location: "eth0",
-				Make:     "ethercat",
-				Model:    "slave",
-				Name:     "EL3104",
-				Properties: map[string]any{
-					"network":  "eth0",
-					"position": 0,
-					"serial":   1,
-					"pdos": map[string]any{
-						"inputs":  []any{},
-						"outputs": []any{},
-					},
+		node, _ = newLegacyDeviceNode(ctx, device.Device{
+			Key:      "ethercat_slave_1",
+			Location: "eth0",
+			Make:     "ethercat",
+			Model:    "slave",
+			Name:     "EL3104",
+			Properties: map[string]any{
+				"network":  "eth0",
+				"position": 0,
+				"serial":   1,
+				"pdos": map[string]any{
+					"inputs":  []any{},
+					"outputs": []any{},
 				},
 			},
-		)).To(Succeed())
+		})
 	})
 
 	It("Should move a legacy slave before the stored configs re-key to it", func(
@@ -73,7 +54,7 @@ var _ = Describe("EtherCAT cut", func() {
 			BaseWriteChannel: v1.BaseWriteChannel{Key: "c", Device: "ethercat_slave_1"},
 			PDO:              "Output",
 		}}}
-		Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](node.DB).Set(ctx, write)).
+		Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](node.DB).Set(ctx, &write)).
 			To(Succeed())
 
 		layer := MustOpenContext(svclayer.Open(ctx, node))
@@ -94,21 +75,11 @@ var _ = Describe("EtherCAT cut", func() {
 	It("Should move the policies on a legacy slave onto the typed slave", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(
-			ctx,
-			node.DB,
-			device.ResourceID("ethercat_slave_1"),
-		)
-		every := storeRetrievePolicy(
-			ctx,
-			node.DB,
-			resource.ID{Type: resource.TypeDevice},
-		)
-		layer := MustOpenContext(svclayer.Open(ctx, node))
-		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
+		one, every := cutPolicies(ctx, node, "ethercat_slave_1")
+		Expect(one).To(Equal([]resource.ID{
 			slave.ResourceID(device.TypedKey("ethercat_slave_1")),
 		}))
-		Expect(policyObjects(ctx, layer, node.DB, every)).To(ContainElements(
+		Expect(every).To(ContainElements(
 			resource.ID{Type: resource.TypeDevice},
 			resource.ID{Type: resource.TypeEtherCATMaster},
 			resource.ID{Type: resource.TypeEtherCATSlave},

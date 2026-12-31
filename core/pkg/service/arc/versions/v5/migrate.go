@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v5 holds the version 5 format of a stored Arc, which is the current format,
+// and the migration that lifts version 4 Arcs to it.
 package v5
 
 import (
@@ -19,7 +21,9 @@ import (
 // MigrateBase lifts a v4 Base with no channel lists. The next compile of the Arc fills
 // them.
 func MigrateBase(ctx context.Context, old v4.Base) (Base, error) {
-	return autoMigrateBase(ctx, old)
+	b, err := autoMigrateBase(ctx, old)
+	b.Folder = old.Directory
+	return b, err
 }
 
 // MigrateArc lifts a v4 Arc as MigrateBase lifts its Base.

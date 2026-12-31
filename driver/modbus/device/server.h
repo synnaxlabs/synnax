@@ -13,10 +13,13 @@
 #include <utility>
 
 #include "client/cpp/modbus/server/types.gen.h"
-#include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 
 #include "driver/modbus/device/device.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::modbus::device {
 /// @brief the port of a Modbus TCP server whose address has none.

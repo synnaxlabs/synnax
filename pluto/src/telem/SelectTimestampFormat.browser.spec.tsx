@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import type { TimestampFormat } from "@synnaxlabs/x";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -32,7 +33,7 @@ describe("SelectTimestampFormat", () => {
 
   it("should open and show all format options", async () => {
     const c = await renderThemed(<TestSelect />);
-    await c.getByText("Timestamp format").click();
+    await clickInPage(c.getByText("Timestamp format"));
     await expect.element(c.getByText("ISO 8601")).toBeInTheDocument();
     await expect.element(c.getByText("ISO date")).toBeInTheDocument();
     await expect.element(c.getByText("Time", { exact: true })).toBeInTheDocument();
@@ -44,8 +45,8 @@ describe("SelectTimestampFormat", () => {
 
   it("should call onChange when a format is selected", async () => {
     const c = await renderThemed(<TestSelect />);
-    await c.getByText("Timestamp format").click();
-    await c.getByText("Precise date").click();
+    await clickInPage(c.getByText("Timestamp format"));
+    await clickInPage(c.getByText("Precise date"));
     expect(onChange).toHaveBeenCalledWith("preciseDate");
   });
 });

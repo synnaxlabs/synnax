@@ -12,29 +12,28 @@ package strings
 import "github.com/synnaxlabs/x/errors"
 
 const (
-	// MaxBytes is the most bytes of transient strings a ProgramState holds between two
-	// calls to Clear. Each handle also counts HandleBytes, which keeps transient
-	// handles below the literal handle base.
+	// MaxBytes is the most bytes of transient strings a ProgramState holds at once.
+	// Clear and Release free them. Each handle also counts HandleBytes, which keeps
+	// transient handles below the literal handle base. At each sample of a cycle, the
+	// string outputs of a node so far may also pass the string inputs it loaded so far
+	// by at most MaxBytes, or the cycle fails with ErrLimit.
 	MaxBytes = 16 << 20
 	// HandleBytes is the cost that each transient handle adds to MaxBytes.
 	HandleBytes = 64
 )
 
 // ErrLimit is the panic value of Create and CreateView when a string would pass
-// MaxBytes. A host function that panics traps the guest call that made it.
+// MaxBytes. A host function that panics traps the guest call that made it. A WASM node
+// also fails a cycle with ErrLimit when its string outputs pass their bound.
 var ErrLimit = errors.New("program made too many strings in one cycle")
 
-// literalHandleBase is the starting value for literal string handles.
-// Literal string handles are stable for the ProgramState lifetime and are never
-// cleared by Clear. Using a high base value ensures they cannot collide with
-// transient string handles, which start at 1 and reset back to 1 on every
-// Clear call.
+// literalHandleBase is the first literal handle. It sits far above the transient
+// handles, which start at 1, so the two never collide.
 const literalHandleBase uint32 = 1 << 24
 
-// ProgramState manages transient and literal string handles.
-// Transient handles are short-lived references used within a single execution
-// cycle and cleared on each flush. Literal handles persist for the ProgramState
-// lifetime.
+// ProgramState manages transient and literal string handles. Transient handles are
+// short-lived references that last until Clear, or until a Release of a mark made
+// before them. Literal handles persist for the ProgramState lifetime.
 type ProgramState struct {
 	strings              map[uint32]string
 	counter              uint32
@@ -117,4 +116,24 @@ func (s *ProgramState) Clear() {
 	clear(s.strings)
 	s.counter = 1
 	s.bytes = 0
+}
+
+// Mark is a point in the transient handles of a ProgramState. Release frees the handles
+// made after it.
+type Mark struct {
+	counter uint32
+	bytes   int
+}
+
+// Mark returns the current point in the transient handles, for a later Release.
+func (s *ProgramState) Mark() Mark { return Mark{counter: s.counter, bytes: s.bytes} }
+
+// Release deletes each transient handle made since m and returns its bytes to MaxBytes,
+// so the next Create reuses the first handle made after m. Literal handles and handles
+// made before m stay. m must come from a Mark after the last Clear.
+func (s *ProgramState) Release(m Mark) {
+	for handle := m.counter; handle < s.counter; handle++ {
+		delete(s.strings, handle)
+	}
+	s.counter, s.bytes = m.counter, m.bytes
 }

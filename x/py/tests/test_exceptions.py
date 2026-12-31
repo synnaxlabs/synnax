@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import pickle
+
 import pytest
 
 from x.exceptions import Error, ExceptionPayload, Provider, Registry
@@ -26,6 +28,12 @@ def _encode(exc: Exception) -> ExceptionPayload | None:
 
 def _decode(pld: ExceptionPayload) -> Exception | None:
     return _Error(pld.data) if pld.type == _TYPE else None
+
+
+class _KeywordError(Error):
+    def __init__(self, *, target: str) -> None:
+        self.target = target
+        super().__init__(f"cannot reach {target}")
 
 
 @pytest.fixture
@@ -83,3 +91,13 @@ class TestDecode:
         pld = ExceptionPayload(type=_TYPE, data="cat")
         assert isinstance(registry.decode(pld), _Error)
         assert type(Registry().decode(pld)) is Error
+
+
+class TestPickle:
+    def test_keyword_constructor(self) -> None:
+        """Should keep the message and attributes of an error whose constructor does not
+        take its args."""
+        exc = pickle.loads(pickle.dumps(_KeywordError(target="core")))
+        assert type(exc) is _KeywordError
+        assert str(exc) == "cannot reach core"
+        assert exc.target == "core"

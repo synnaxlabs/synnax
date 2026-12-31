@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	pd "github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -58,7 +57,7 @@ var (
 	db         *gorp.DB
 	statusSvc  *status.Service
 	channelSvc *channel.Service
-	tasks      *gorp.Table[task.Key, task.Task]
+	tasks      *gorp.Table[task.Key, *task.Task]
 	secretSvc  *secret.Service
 	alertSvc   *pd.Service
 )
@@ -73,26 +72,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))
-	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
+	groupSvc := channeltestutil.OpenGroups(ctx, node.DB)
+	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	// Task statuses and configs reference their task, so the task table must be open.
-	tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[task.Key, task.Task]{
+	tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[task.Key, *task.Task]{
 		DB:   db,
 		Name: string(resource.TypeTask),
 	}))
 	// File secrets reference their rack, so the rack table must be open.
-	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, rack.Rack]{
+	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
 		DB:   db,
 		Name: "rack",
 	}))
@@ -120,7 +108,7 @@ func createTask(ctx context.Context, t task.Task) task.Task {
 func createRoutingKey(ctx context.Context, value string) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Name: "Routing key"},
+		Base: secret.Base{Name: uuid.New().String()},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(value))
@@ -133,7 +121,7 @@ func createRoutingKey(ctx context.Context, value string) secret.Key {
 func createFileRoutingKey(ctx context.Context, r rack.Key) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.FileSecret{
-		Base:     secret.Base{Name: "Routing key file"},
+		Base:     secret.Base{Name: uuid.New().String()},
 		Filename: "routing.key",
 		Rack:     r,
 	}}
@@ -271,4 +259,26 @@ func (m *mockEventSender) setError(err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.err = err
+}
+
+// createUnchecked creates an alert task named "test" with cfg as its config, without
+// the validation that a save runs.
+func createUnchecked(ctx context.Context, cfg pd.TaskConfig) task.Task {
+	GinkgoHelper()
+	return createTask(ctx, task.Task{
+		Key:    uuid.New(),
+		Name:   uuid.New().String(),
+		Type:   pd.AlertTaskType,
+		Config: encodeConfig(cfg),
+	})
+}
+
+// statusOf returns the status of t.
+func statusOf(ctx context.Context, t task.Task) task.Status {
+	GinkgoHelper()
+	var stat task.Status
+	Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+		Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+		Entry(&stat).Exec(ctx, db)).To(Succeed())
+	return stat
 }

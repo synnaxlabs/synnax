@@ -8,58 +8,106 @@
 // included in the file licenses/APL.txt.
 
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
+#include "client/cpp/can/bus/bus.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/can/json.gen.h"
 #include "client/cpp/can/types.gen.h"
+#include "client/cpp/status/types.gen.h"
+#include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
 #include "driver/can/can.h"
 #include "driver/can/frame.h"
+#include "driver/can/port.h"
+#include "driver/can/scan_task.h"
+#include "driver/can/session.h"
+#include "driver/can/status.h"
 #include "driver/can/tasks.h"
 #include "driver/errors/errors.h"
+#include "driver/task/task.h"
 #include "driver/transport/connection.h"
-#include "driver/transport/errors.h"
 
 namespace driver::can {
-using Device = bus::Device<synnax::can::Properties>;
+using Device = bus::Device<synnax::can::bus::Bus>;
 
-std::unique_ptr<task::Factory> create_factory(const Open &open) {
+namespace {
+/// @brief reads the CAN bus with key.
+std::pair<Device, x::errors::Error>
+retrieve(const synnax::Synnax &client, const std::string &key) {
+    const auto [bus_key, parse_err] = x::uuid::UUID::parse(key);
+    if (parse_err) return {Device{}, parse_err};
+    auto [b, err] = client.can.buses.retrieve(bus_key);
+    if (err) return {Device{}, err};
+    auto dev_key = b.key.to_string();
+    auto name = b.name;
+    const auto rack = b.rack;
+    return {
+        Device{
+            .key = std::move(dev_key),
+            .name = std::move(name),
+            .props = std::move(b),
+            .rack = rack,
+        },
+        x::errors::NIL,
+    };
+}
+}
+
+Report report_status(std::shared_ptr<task::Context> ctx) {
+    return [ctx = std::move(ctx)](const synnax::can::bus::Status &status) {
+        ctx->set_device_status(
+            synnax::status::Status<x::json::json>::parse(
+                x::json::Parser(status.to_json())
+            )
+        );
+    };
+}
+
+std::unique_ptr<task::Factory> create_factory(std::shared_ptr<Backend> backend) {
+    auto sessions = std::make_shared<Sessions>(Session::Config{.backend = backend});
     return std::make_unique<bus::Factory<
         synnax::can::ReadConfig,
         synnax::can::WriteConfig,
-        synnax::can::Properties>>(bus::FactoryConfig<synnax::can::Properties>{
+        synnax::can::bus::Bus>>(bus::FactoryConfig<synnax::can::bus::Bus>{
         .name = INTEGRATION_NAME,
         .read_type = READ_TASK_TYPE,
         .write_type = WRITE_TASK_TYPE,
         .kind = "CAN",
-        .connect = [open](const Device &dev, const transport::Report &report)
-            -> std::pair<std::shared_ptr<transport::Connection>, x::errors::Error> {
-            auto conn = std::make_shared<transport::Connection>(
-                transport::Connection::Config{
-                    .open = [open, props = dev.props] { return open(props, {}); },
+        .connect =
+            [sessions](
+                const std::shared_ptr<task::Context> &ctx,
+                const Device &dev,
+                const transport::Report &report
+            ) -> std::pair<std::shared_ptr<transport::Connection>, x::errors::Error> {
+            auto [session, err] = sessions->acquire(dev.props, report_status(ctx));
+            if (err) return {nullptr, err};
+            return {
+                std::make_shared<transport::Connection>(transport::Connection::Config{
+                    .open = write_opener(std::move(session)),
                     .report = report,
-                }
-            );
-            auto guard = conn->lock();
-            if (const auto err = guard.transport().second.skip(
-                    transport::UNREACHABLE_ERROR
-                ))
-                return {nullptr, err};
-            return {std::move(conn), x::errors::NIL};
+                }),
+                x::errors::NIL,
+            };
         },
+        .retrieve = retrieve,
         .datagram = true,
+        // The session of the bus sets its status.
         .connectionless = true,
         .check_send =
             [](const Device &dev) {
                 if (!dev.props.listen_only) return x::errors::NIL;
                 return x::errors::Error(
                     driver::errors::CONFIGURATION_ERROR,
-                    "The device '" + dev.name +
+                    "The CAN bus '" + dev.name +
                         "' is listen-only, so it cannot send frames. Turn off "
-                        "listen-only on the device."
+                        "listen-only on the bus."
                 );
             },
         .header = [](const Device &dev,
@@ -69,13 +117,22 @@ std::unique_ptr<task::Factory> create_factory(const Open &open) {
             if (const auto err = check_fd(dev, ic, msg)) return {nullptr, err};
             return header(ic, msg);
         },
-        .read = [open](
+        .read = [sessions](
                     const std::shared_ptr<task::Context> &ctx,
                     const synnax::task::Task &task,
                     const synnax::task::PersistConfig &cfg,
                     const std::vector<synnax::bus::ReadEntry> &entries,
                     const Device &dev
-                ) { return configure_entries(ctx, task, cfg, entries, dev, open); },
+                ) { return configure_entries(ctx, task, cfg, entries, dev, sessions); },
+        .scan =
+            bus::Scan{
+                .type = SCAN_TASK_TYPE,
+                .name = SCAN_TASK_NAME,
+                .create = [backend = std::move(backend)](
+                              const std::shared_ptr<task::Context> &ctx,
+                              const synnax::task::Task &task
+                          ) { return std::make_unique<ScanTask>(ctx, task, backend); },
+            },
     });
 }
 }

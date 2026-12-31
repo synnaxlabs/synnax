@@ -51,7 +51,13 @@ source_from_pb(::service::secret::pb::Source pb) {
         case ::service::secret::pb::SOURCE_FILE:
             return {SOURCE_FILE, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Source protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Source protobuf value"
+                )
+            };
     }
 }
 
@@ -72,7 +78,13 @@ order_field_from_pb(::api::secret::pb::OrderField pb) {
         case ::api::secret::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -161,6 +173,7 @@ source_set_from_proto(const ::service::secret::pb::SourceSet &pb) {
 inline std::pair<::service::secret::pb::Base, x::errors::Error> Base::to_proto() const {
     ::service::secret::pb::Base pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     pb.set_name(this->name);
     pb.set_updated(this->updated.to_proto());
     if (this->uses.has_value()) {
@@ -182,8 +195,9 @@ Base::from_proto(const ::service::secret::pb::Base &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     cpp.name = pb.name();
-    cpp.updated = ::x::telem::TimeStamp::from_proto(pb.updated());
+    cpp.updated = ::x::telem::Timestamp::from_proto(pb.updated());
     if (pb.has_uses()) {
         cpp.uses.emplace();
         if (auto err = x::pb::from_proto_repeated<::synnax::resource::ID>(
@@ -223,6 +237,11 @@ Where::to_proto() const {
         auto [v, err] = uuid_set_to_proto(*this->key);
         if (err) return {{}, err};
         *pb.mutable_key() = v;
+    }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
     }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
@@ -264,6 +283,11 @@ Where::from_proto(const ::service::secret::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());
@@ -473,10 +497,7 @@ secret_from_proto(const ::service::secret::pb::Secret &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Secret: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Secret: no variant set")};
     }
 }
 

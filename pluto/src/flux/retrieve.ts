@@ -49,7 +49,7 @@ export type RetrieveParams<Query extends query.Params> = Suspend.RetrieveParams<
  * Binds a query definition onto its domain client's read surface: fetch =
  * `retrieve`, live updates = `onChange`, snapshot = `getCached`. Flux holds no
  * cache of its own; queries without `onChange` and `getCached` fetch on every
- * mount and never receive live updates.
+ * mount of `useResult` and never receive live updates.
  */
 export interface CreateRetrieveParams<
   Query extends query.Params,
@@ -203,32 +203,22 @@ const useSettled = <Query extends query.Params, Data extends query.Data>(
   );
 };
 
-/// A Suspense-shaped retrieve hook that returns the data directly. The hook
-/// either returns the resolved value or suspends on the in-flight promise.
-/// Concurrent reads of the same query share one fetch through the in-flight map
-/// of Flux. Client-side listeners push new values into the cache, which
-/// notifies subscribed consumers without re-suspending.
+/**
+ * A Suspense-shaped retrieve hook. It returns the resolved value or suspends on the
+ * in-flight promise. Concurrent reads of the same query share one fetch through the
+ * in-flight map of Flux. Client-side listeners push new values into the cache, which
+ * notifies subscribed consumers without re-suspending.
+ */
 export interface Use<Query extends query.Params, Data extends state.State> {
   (query: Query): Data;
 }
 
-/// A Suspense-shaped hook that ensures a query has been retrieved into the
-/// cache, then forgets about it: no cache subscription, no listener mounting.
-/// Returns nothing; the data lives in the cache for children to read.
-///
-/// This is a narrow tool. Prefer letting children suspend independently inside
-/// their own Suspense boundaries (the Twitter-shell pattern: parent renders
-/// immediately, each child shows its own loading state). Reach for this hook
-/// only when one of:
-///
-///   1. The parent must branch on the data before deciding which subtree to
-///      render (e.g. resource-type dispatch).
-///   2. Multiple children would otherwise issue the same query and each
-///      suspend independently; pre-warming the cache here collapses them into
-///      a single fetch.
-///
-/// Reach for `use` instead if the caller itself needs the data or
-/// needs to re-render when it changes.
+/**
+ * Suspends until the cache holds the query, then returns nothing and subscribes to
+ * nothing. Use it only when the parent must branch on the data, or to merge the same
+ * fetch of many children into one. Use `use` when the caller needs the data or must
+ * render again when the data changes.
+ */
 export interface UseEnsure<Query extends query.Params> {
   (query: Query): void;
 }
@@ -250,11 +240,13 @@ export interface UseRefresh<Query extends query.Params> {
   (): (query: Query) => void;
 }
 
-/// A hook reading a deletion as a value instead of throwing it: a Tombstone, which
-/// holds the deleted record's name, while the record is deleted, null while it is
-/// present, re-rendering when that flips. Reach for it only where rendering absence
-/// is the caller's job, so a restore heals the surface without an error boundary to
-/// reset. Every other read should suspend and throw.
+/**
+ * A hook reading a deletion as a value instead of throwing it: a Tombstone, which
+ * holds the deleted record's name, while the record is deleted, null while it is
+ * present, re-rendering when that flips. Reach for it only where rendering absence is
+ * the caller's job, so a restore heals the surface without an error boundary to reset.
+ * Every other read should suspend and throw.
+ */
 export interface UseTombstone<Query extends query.Params> {
   (query: Query): Tombstone | null;
 }
@@ -323,6 +315,14 @@ export interface CreateResultSelector<
   ): UseResult<ExtendedQuery, Selected>;
 }
 
+/**
+ * Returns a function that reads the live cached answer when it is called, or undefined
+ * while the cache holds none. The caller does not render again when the answer changes.
+ */
+export interface UseRead<Query extends query.Params, Data extends query.Data> {
+  (query: Query): () => Data | undefined;
+}
+
 export interface CreateRetrieveReturn<
   Query extends query.Params,
   Data extends state.State,
@@ -333,6 +333,7 @@ export interface CreateRetrieveReturn<
   useInvalidate: UseInvalidate<Query>;
   useRefresh: UseRefresh<Query>;
   useTombstone: UseTombstone<Query>;
+  useRead: UseRead<Query, Data>;
   createSelector: CreateSelector<Query, Data>;
   createResultSelector: CreateResultSelector<Query, Data>;
 }
@@ -505,7 +506,7 @@ const useSuspended = <Query extends query.Params, Data extends query.Data>(
   const pending = Suspend.usePendingFetch<Query>(memoQuery);
 
   if (client == null)
-    throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected.`);
+    throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected`);
 
   const params = { client, query: memoQuery };
   const fetchParams = fetchParamsFor({
@@ -547,7 +548,7 @@ const useEnsure = <Query extends query.Params, Data extends query.Data>(
   const pending = Suspend.usePendingFetch<Query>(memoQuery);
 
   if (client == null)
-    throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected.`);
+    throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected`);
 
   const local = Suspend.localFor(locals, client);
   const params = { client, query: memoQuery };
@@ -625,6 +626,21 @@ const useTombstone = <Query extends query.Params, Data extends query.Data>(
   return Deleted.matches<Data>(cached) ? tombstoneOf(cached.corpse) : null;
 };
 
+const useRead = <Query extends query.Params, Data extends query.Data>(
+  { name, getCached, normalizeQuery }: Context<Query, Data>,
+  query: Query,
+): (() => Data | undefined) => {
+  const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
+  const client = Synnax.use();
+  if (getCached == null)
+    throw new UnexpectedError(`Cannot read ${name}: no getCached defined.`);
+  return () => {
+    if (client == null) return undefined;
+    const cached = getCached({ client, query: memoQuery });
+    return isLive<Data>(cached) ? cached : undefined;
+  };
+};
+
 const createSelector = <
   Query extends query.Params,
   Data extends query.Data,
@@ -675,7 +691,7 @@ const createSelector = <
     };
     const selector = (raw: query.Cached<Data> | undefined): Selected => {
       if (client == null)
-        throw new DisconnectedError(`Cannot select ${name}: no Core connected.`);
+        throw new DisconnectedError(`Cannot select ${name}: no Core connected`);
       if (raw === undefined) {
         const gone = missing.current;
         if (isHeld(gone, memoQuery, client)) throw gone.value;
@@ -779,14 +795,13 @@ const createResultSelector = <
     const unsettled = settled === undefined;
     // A render React discards must not fetch, and nothing dedupes one once the
     // in-flight entry clears, so the cold path starts its fetch after commit.
-    // A settled failure blocks only a fetch of the mount that settled it, so each new
-    // mount gets one fresh attempt and a failure cannot loop.
+    // A settled answer blocks only a fetch of the mount that settled it. Each new mount
+    // shows that answer and fetches once, and a failure cannot loop.
     useEffect(() => {
       if (client == null || memoQuery == null || slice.kind !== "none") return;
       const local = Suspend.localFor(locals, client);
       const params = { client, query: memoQuery };
       const prior = local.settled.get(query.hash(memoQuery));
-      if (prior != null && "data" in prior) return;
       const last = fetched.current;
       if (prior != null && last?.client === client && last.query === memoQuery) return;
       fetched.current = { client, query: memoQuery };
@@ -835,6 +850,7 @@ export const createRetrieve = <Query extends query.Params, Data extends query.Da
       useInvalidate<Query, Data>(locals, createParams.normalizeQuery),
     useRefresh: () => useRefresh<Query, Data>(context),
     useTombstone: (query: Query) => useTombstone(context, query),
+    useRead: (query: Query) => useRead(context, query),
     createSelector: <Selected, ExtendedQuery extends Query = Query>(
       select: Select<Data, ExtendedQuery, Selected>,
       equal?: (a: Selected, b: Selected) => boolean,

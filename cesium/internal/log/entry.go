@@ -64,8 +64,8 @@ func (e *Entry) Bytes() []byte {
 }
 
 // AddDeleteSeal appends s and leaves the entry free to use the delete reserve. Use it
-// for the Seal of a segment that a Tombstone left with no live pointer, as the delete
-// frees nothing until the segment is sealed.
+// for the Seal of a segment that a Tombstone left with no live pointer, or with enough
+// dead bytes for a rewrite, as the delete frees nothing until the segment is sealed.
 func (e *Entry) AddDeleteSeal(s *Seal) { e.add(s) }
 
 // Reset empties the entry and keeps its byte buffer. It does not reuse the slice of
@@ -91,6 +91,7 @@ type Decoder struct {
 	restart   Restart
 	check     Check
 	intent    Intent
+	kept      Kept
 }
 
 // Reset starts reading the entry at the start of b, and returns the length of the entry
@@ -204,6 +205,8 @@ func (d *Decoder) record(t uint16) Record {
 		return &d.check
 	case typeIntent:
 		return &d.intent
+	case typeKept:
+		return &d.kept
 	default:
 		return nil
 	}
@@ -246,6 +249,8 @@ func Clone(r Record) Record {
 	case *Check:
 		return copyOf(r)
 	case *Intent:
+		return copyOf(r)
+	case *Kept:
 		return copyOf(r)
 	default:
 		panic(fmt.Sprintf("log: clone of an unknown record %T", r))

@@ -30,10 +30,7 @@ var _ = Describe("Service", func() {
 		It("Should create a service", func(ctx SpecContext) {
 			testDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(testDB.Run)
-			testGroup := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				NameRules: channeltestutil.NameRules(),
-				DB:        testDB,
-			}))
+			testGroup := channeltestutil.OpenGroups(ctx, testDB)
 
 			testSvc := MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
 				DB:            testDB,
@@ -68,10 +65,7 @@ var _ = Describe("Service", func() {
 		It("Should apply later configurations as overrides", func(ctx SpecContext) {
 			testDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(testDB.Run)
-			testGroup := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				NameRules: channeltestutil.NameRules(),
-				DB:        testDB,
-			}))
+			testGroup := channeltestutil.OpenGroups(ctx, testDB)
 			// cfg1 omits the DB; cfg2 supplies it. OpenService merges later configs
 			// over earlier ones, so the service opens only because cfg2 fills the gap.
 			cfg1 := symbol.ServiceConfig{
@@ -104,10 +98,7 @@ var _ = Describe("Service", func() {
 		It("Should close the service cleanly", func(ctx SpecContext) {
 			testDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(testDB.Run)
-			testGroup := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				NameRules: channeltestutil.NameRules(),
-				DB:        testDB,
-			}))
+			testGroup := channeltestutil.OpenGroups(ctx, testDB)
 
 			testSvc := MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
 				DB:            testDB,

@@ -7,9 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <chrono>
 #include <future>
+#include <map>
 #include <memory>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -49,7 +55,7 @@ read_while_writing(Streamer &streamer, Writer &writer, const x::telem::Frame &fr
 TEST(StreamerTests, testStreamBasic) {
     auto client = new_test_client();
     auto data = create_virtual_channel(client);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
 
     auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
         synnax::framer::StreamerConfig{
@@ -73,11 +79,147 @@ TEST(StreamerTests, testStreamBasic) {
     ASSERT_NIL(streamer.close());
 }
 
+/// @brief it should give the samples of a calculation the time of its input.
+TEST(StreamerTests, CalculationHasTheTimeOfItsInput) {
+    auto client = new_test_client();
+    const auto data = create_stored_channel(client);
+    const auto calc = ASSERT_NIL_P(create_calculated_channel(
+        client,
+        make_unique_channel_name("calc"),
+        "return " + data.name + " * 2"
+    ));
+    auto streamer = ASSERT_NIL_P(
+        client.telem.open_streamer(synnax::framer::StreamerConfig{{data.key, calc.key}})
+    );
+    const auto now = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(timed_writer_config({data.key}, now))
+    );
+    // The calculation subscribes to its input in the background. Each write brings a
+    // frame of the stored data, so no read waits forever.
+    int calculated = 0;
+    for (int i = 0; i < 500 && calculated < 3; i++) {
+        auto frame = x::telem::Frame(1);
+        frame.emplace_time(0, x::telem::Series(now + x::telem::SECOND * i));
+        frame.emplace(data.key, x::telem::Series(static_cast<float>(i)));
+        ASSERT_NIL(writer.write(frame));
+        const auto got = ASSERT_NIL_P(streamer.read());
+        ASSERT_NE(got.times, nullptr);
+        for (const auto &[key, series]: got) {
+            const auto time = std::ranges::find_if(*got.times, [&](const auto &t) {
+                return t.series.clock == series.clock;
+            });
+            ASSERT_NE(time, got.times->end());
+            ASSERT_EQ(time->series.size(), series.size());
+            const auto scale = key == calc.key ? 2 : 1;
+            for (int j = 0; std::cmp_less(j, series.size()); j++) {
+                const auto input = static_cast<int>(series.at<float>(j)) / scale;
+                EXPECT_EQ(
+                    time->series.at<std::int64_t>(j),
+                    (now + x::telem::SECOND * input).nanoseconds()
+                );
+            }
+            if (key == calc.key) calculated++;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ASSERT_GE(calculated, 3);
+    ASSERT_NIL(writer.close());
+    ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should give each sample of two writers on the times of one source once and
+/// with its time, when one writer is behind the other, so a time comes twice.
+TEST(StreamerTests, GivesEachSampleItsTimeWhenATimeComesTwice) {
+    auto client = new_test_client();
+    const auto start = x::telem::Timestamp::now();
+    const auto source = create_stored_channel(client);
+    const auto ahead = create_stored_channel(client);
+    const auto behind = create_stored_channel(client);
+    // Each value is the number of seconds from start to its stamp.
+    const std::vector<float> values{0, 1, 2, 3};
+    std::vector<x::telem::Timestamp> stamps;
+    stamps.reserve(values.size());
+    for (const auto value: values)
+        stamps.push_back(start + x::telem::SECOND * static_cast<std::int64_t>(value));
+    auto stored = ASSERT_NIL_P(
+        client.telem.open_writer(timed_writer_config({source.key}, start, "source"))
+    );
+    x::telem::Frame samples(source.key, x::telem::Series(values));
+    samples.emplace_time(0, x::telem::Series(stamps));
+    ASSERT_NIL(stored.write(samples));
+    ASSERT_NIL_P(stored.commit());
+    ASSERT_NIL(stored.close());
+    auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
+        StreamerConfig{
+            .channels = {ahead.key, behind.key},
+        }
+    ));
+    const auto open = [&](const channel::Key key, const std::string &subject) {
+        auto cfg = absolute_writer_config({key}, start, subject);
+        cfg.time_of = source.key;
+        return ASSERT_NIL_P(client.telem.open_writer(cfg));
+    };
+    auto first = open(ahead.key, "ahead"), second = open(behind.key, "behind");
+    auto got = std::async(std::launch::async, [&] {
+        std::map<channel::Key, std::vector<float>> given;
+        for (size_t count = 0; count < 2 * values.size();) {
+            const auto frame = ASSERT_NIL_P(streamer.read());
+            if (frame.empty()) break;
+            for (const auto &[key, series]: frame) {
+                const auto at = series.alignment.uint64();
+                const auto *time = [&]() -> const x::telem::Series * {
+                    for (const auto &[_, t]: *frame.times)
+                        if (const auto from = t.alignment.uint64();
+                            t.clock == series.clock && from <= at &&
+                            at + series.size() <= from + t.size())
+                            return &t;
+                    return nullptr;
+                }();
+                EXPECT_NE(time, nullptr) << "channel " << key << " at " << at;
+                for (size_t i = 0; i < series.size(); i++) {
+                    const auto value = series.at<float>(static_cast<int>(i));
+                    given[key].push_back(value);
+                    if (time == nullptr) continue;
+                    const auto offset = at - time->alignment.uint64() + i;
+                    EXPECT_EQ(
+                        time->at<x::telem::Timestamp>(static_cast<int>(offset)),
+                        stamps[static_cast<size_t>(value)]
+                    );
+                }
+                count += series.size();
+            }
+        }
+        return given;
+    });
+    x::telem::Frame all(ahead.key, x::telem::Series(values));
+    all.emplace_time(0, x::telem::Series(stamps));
+    ASSERT_NIL(first.write(all));
+    for (size_t i = 0; i < values.size(); i++) {
+        x::telem::Frame one(behind.key, x::telem::Series(values[i]));
+        one.emplace_time(0, x::telem::Series(stamps[i]));
+        ASSERT_NIL(second.write(one));
+    }
+    if (got.wait_for(std::chrono::seconds(10)) != std::future_status::ready)
+        streamer.close_send();
+    const auto given = got.get();
+    EXPECT_EQ(
+        given,
+        (std::map<channel::Key, std::vector<float>>{
+            {ahead.key, values},
+            {behind.key, values},
+        })
+    );
+    ASSERT_NIL(first.close());
+    ASSERT_NIL(second.close());
+    ASSERT_NIL(streamer.close());
+}
+
 /// @brief it should update streamer channels after construction.
 TEST(StreamerTests, testStreamSetChannels) {
     auto client = new_test_client();
     auto data = create_virtual_channel(client);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
 
     auto streamer = ASSERT_NIL_P(
         client.telem.open_streamer(synnax::framer::StreamerConfig{})
@@ -106,6 +248,35 @@ TEST(StreamerTests, testStreamSetChannels) {
     ASSERT_NIL(streamer.close());
 }
 
+/// @brief it should return NOT_FOUND from set_channels for a key that has no channel,
+/// and keep streaming its previous channels.
+TEST(StreamerTests, SetChannelsMissingKeyKeepsChannels) {
+    auto client = new_test_client();
+    auto data = create_virtual_channel(client);
+    auto streamer = ASSERT_NIL_P(
+        client.telem.open_streamer(synnax::framer::StreamerConfig{{data.key}})
+    );
+    ASSERT_OCCURRED_AS(streamer.set_channels({data.key, 1000}), x::errors::NOT_FOUND);
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        absolute_writer_config({data.key}, x::telem::Timestamp::now())
+    ));
+    const auto frame = x::telem::Frame(data.key, x::telem::Series(1.0f));
+    auto res_frame = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
+    ASSERT_EQ(res_frame.size(), 1);
+    ASSERT_EQ(res_frame.series->at(0).values<float>()[0], 1.0);
+    ASSERT_NIL(writer.close());
+    ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should return NOT_FOUND from open_streamer for a key that has no channel.
+TEST(StreamerTests, OpenMissingKey) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS_P(
+        client.telem.open_streamer(synnax::framer::StreamerConfig{{1000}}),
+        x::errors::NOT_FOUND
+    );
+}
+
 /// @brief it should read frames after setting the channels the streamer already has.
 TEST(StreamerTests, StreamSetSameChannels) {
     auto client = new_test_client();
@@ -115,7 +286,7 @@ TEST(StreamerTests, StreamSetSameChannels) {
     );
     ASSERT_NIL(streamer.set_channels({data.key}));
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({data.key}, x::telem::TimeStamp::now())
+        absolute_writer_config({data.key}, x::telem::Timestamp::now())
     ));
     const auto frame = x::telem::Frame(data.key, x::telem::Series(1.0f));
     auto res_frame = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
@@ -135,7 +306,7 @@ TEST(StreamerTests, StreamSetChannelsAfterNone) {
     ASSERT_NIL(streamer.set_channels({}));
     ASSERT_NIL(streamer.set_channels({data.key}));
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({data.key}, x::telem::TimeStamp::now())
+        absolute_writer_config({data.key}, x::telem::Timestamp::now())
     ));
     const auto frame = x::telem::Frame(data.key, x::telem::Series(1.0f));
     auto res_frame = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
@@ -189,7 +360,7 @@ TEST(StreamerTests, TestStreamVariableChannel) {
         x::telem::STRING_T,
         true
     ));
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     std::vector channels = {data.key};
     auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
         synnax::framer::StreamerConfig{
@@ -219,7 +390,7 @@ void test_downsample(
 ) {
     auto client = new_test_client();
     auto data = create_virtual_channel(client, x::telem::INT32_T);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     std::vector channels = {data.key};
     auto writer = ASSERT_NIL_P(
         client.telem.open_writer(absolute_writer_config(channels, now))
@@ -250,7 +421,7 @@ void test_downsample(
 TEST(StreamerTests, testExcludeGroupsFiltersMatchingGroup) {
     auto client = new_test_client();
     auto data = create_virtual_channel(client);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     std::vector channels = {data.key};
 
     auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
@@ -265,7 +436,7 @@ TEST(StreamerTests, testExcludeGroupsFiltersMatchingGroup) {
             .channels = channels,
             .start = now,
             .authorities = {x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"grouped_writer", "gw-1", 42},
+            .subject = x::control::WriterSubject{"grouped_writer", 42},
         }
     ));
 
@@ -280,7 +451,7 @@ TEST(StreamerTests, testExcludeGroupsFiltersMatchingGroup) {
             .channels = channels,
             .start = now + 10 * x::telem::SECOND,
             .authorities = {x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"other_writer", "ow-1", 99},
+            .subject = x::control::WriterSubject{"other_writer", 99},
         }
     ));
 
@@ -303,7 +474,7 @@ TEST(StreamerTests, testExcludeGroupsFiltersMatchingGroup) {
 TEST(StreamerTests, testExcludeGroupsPassesZeroGroup) {
     auto client = new_test_client();
     auto data = create_virtual_channel(client);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
         synnax::framer::StreamerConfig{
             .channels = {data.key},
@@ -342,7 +513,7 @@ void test_downsample_string(
     };
     ASSERT_NIL(client.channels.create(virtual_channel));
 
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     std::vector channels = {virtual_channel.key};
     auto writer = ASSERT_NIL_P(
         client.telem.open_writer(absolute_writer_config(channels, now))

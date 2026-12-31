@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v10"
@@ -29,6 +30,145 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v14.Version
 
+// Links are the fields of an exported Schematic that name other records.
+var Links = []imex.Link{
+	{
+		Path:     "nodes.*.config.label.text_style.key",
+		Type:     "text_style",
+		Union:    "nodes.*.config.label.text_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "nodes.*.config.label.text_color.key",
+		Type:     "color",
+		Union:    "nodes.*.config.label.text_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "nodes.*.config.stroke_color.key",
+		Type:     "color",
+		Union:    "nodes.*.config.stroke_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "nodes.*.config.fill_color.key",
+		Type:     "color",
+		Union:    "nodes.*.config.fill_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "nodes.*.config.command_channel",
+		Type:     "channel",
+		Union:    "nodes.*.config.variant",
+		Variants: []string{"button", "input", "select", "setpoint"},
+	},
+	{
+		Path:     "nodes.*.config.channel",
+		Type:     "channel",
+		Union:    "nodes.*.config.variant",
+		Variants: []string{"gauge", "scale", "readout", "tank"},
+	},
+	{
+		Path:     "nodes.*.config.state_channel",
+		Type:     "channel",
+		Union:    "nodes.*.config.variant",
+		Variants: []string{"input", "select", "setpoint"},
+	},
+	{
+		Path:     "nodes.*.config.enumeration",
+		Type:     "enumeration",
+		Union:    "nodes.*.config.variant",
+		Variants: []string{"select", "readout"},
+	},
+	{
+		Path:     "nodes.*.config.level_color.key",
+		Type:     "color",
+		Union:    "nodes.*.config.level_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "nodes.*.config.axis_color.key",
+		Type:     "color",
+		Union:    "nodes.*.config.axis_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "nodes.*.config.text_color.key",
+		Type:     "color",
+		Union:    "nodes.*.config.text_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "nodes.*.config.text_style.key",
+		Type:     "text_style",
+		Union:    "nodes.*.config.text_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "nodes.*.config.wall.outline.key",
+		Type:     "schematic_symbol",
+		Union:    "nodes.*.config.wall.outline.type",
+		Variants: []string{"custom"},
+	},
+	{
+		Path:     "nodes.*.config.spec.key",
+		Type:     "schematic_symbol",
+		Union:    "nodes.*.config.spec.type",
+		Variants: []string{"custom"},
+	},
+	{
+		Path:     "nodes.*.config.color.key",
+		Type:     "color",
+		Union:    "nodes.*.config.color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "nodes.*.config.states.*.source.key",
+		Type:     "channel",
+		Union:    "nodes.*.config.states.*.source.type",
+		Variants: []string{"channel"},
+	},
+	{
+		Path:     "nodes.*.config.states.*.source.command",
+		Type:     "channel",
+		Union:    "nodes.*.config.states.*.source.type",
+		Variants: []string{"channel"},
+	},
+	{Path: "nodes.*.config.states.*.enumeration", Type: "enumeration"},
+	{Path: "nodes.*.config.commands.*.channel", Type: "channel"},
+	{
+		Path:     "edges.*.config.stroke_color.key",
+		Type:     "color",
+		Union:    "edges.*.config.stroke_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "edges.*.config.label.text_style.key",
+		Type:     "text_style",
+		Union:    "edges.*.config.label.text_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "edges.*.config.label.text_color.key",
+		Type:     "color",
+		Union:    "edges.*.config.label.text_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "edges.*.config.states.*.source.key",
+		Type:     "channel",
+		Union:    "edges.*.config.states.*.source.type",
+		Variants: []string{"channel"},
+	},
+	{
+		Path:     "edges.*.config.states.*.source.command",
+		Type:     "channel",
+		Union:    "edges.*.config.states.*.source.type",
+		Variants: []string{"channel"},
+	},
+	{Path: "edges.*.config.states.*.enumeration", Type: "enumeration"},
+}
+
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Schematic
 // shape and lifts it through the per-version migration chain to the current shape. A
 // version the ladder does not cover is rejected with a path-scoped validation error.
@@ -43,7 +183,7 @@ func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 		if err != nil {
 			return Schematic{}, err
 		}
-		t9, err := v9.MigrateSchematic(ctx, t8)
+		t9, err := v9.MigrateSchematic(ctx, t8, env.DecodeOptions()...)
 		if err != nil {
 			return Schematic{}, err
 		}
@@ -73,7 +213,7 @@ func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 		if err != nil {
 			return Schematic{}, err
 		}
-		t9, err := v9.MigrateSchematic(ctx, t8)
+		t9, err := v9.MigrateSchematic(ctx, t8, env.DecodeOptions()...)
 		if err != nil {
 			return Schematic{}, err
 		}
@@ -196,12 +336,12 @@ func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 
 // liftFirst lifts the first exported Schematic shape to the current shape. A decoder
 // of an older shape builds the first exported shape and enters the ladder here.
-func liftFirst(ctx context.Context, t7 v7.Schematic) (Schematic, error) {
+func liftFirst(ctx context.Context, t7 v7.Schematic, opts ...json.Options) (Schematic, error) {
 	t8, err := v8.MigrateSchematic(ctx, t7)
 	if err != nil {
 		return Schematic{}, err
 	}
-	t9, err := v9.MigrateSchematic(ctx, t8)
+	t9, err := v9.MigrateSchematic(ctx, t8, opts...)
 	if err != nil {
 		return Schematic{}, err
 	}

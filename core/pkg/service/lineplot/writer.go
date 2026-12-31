@@ -17,8 +17,9 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
-	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	v11 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -28,10 +29,12 @@ import (
 
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, LinePlot]
+	table      *gorp.Table[Key, *LinePlot]
+	named      group.NamedTable[Key, *LinePlot]
 	dispatcher actions.Dispatcher[Key, Action]
 	color      *color.Service
 	ranger     *ranger.Service
+	channel    *channel.Service
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
@@ -41,15 +44,47 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a line plot whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the given line plot, assigning a new key when lp.Key is zero. Each
 // line and rule with no color gets a series color, and a repeated range reference is
-// dropped. The line plot must belong to a project. A line plot in a group belongs to
-// the project that holds the group. Create returns an error wrapping
-// validate.ErrValidation when a line plot with lp.Key exists.
+// dropped. The x1 kind must match the data type of the x1 channel. The line plot must
+// belong to a project. A line plot in a group belongs to the project that holds the
+// group. Create returns an error wrapping validate.ErrValidation when a line plot with
+// lp.Key exists, or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	if lp.Key == uuid.Nil() {
 		lp.Key = uuid.New()
 	}
+	return w.write(ctx, lp, func(ctx context.Context, tx gorp.Tx) error {
+		return w.named.Create(ctx, tx, lp)
+	})
+}
+
+// replace gives lp the key of the stored line plot id and writes lp in its place, by
+// the rules of Create. It returns an error wrapping query.ErrNotFound when there is
+// none.
+func (w Writer) replace(ctx context.Context, id resource.ID, lp *LinePlot) (err error) {
+	if lp.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, lp, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *LinePlot](lp.Key)).
+		Change(func(gorp.Context, *LinePlot) *LinePlot { return lp }).
+		Exec))
+}
+
+// write fills in and checks lp, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	lp *LinePlot,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if lp.Group != nil {
 		proj, err := project.GroupProject(ctx, w.tx, lp.Group, resource.TypeLineplot)
 		if err != nil {
@@ -59,7 +94,7 @@ func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	}
 	// Materialize lines for any channel/range bindings supplied at creation so a plot
 	// created with channels and ranges but no lines is fully populated.
-	lp.Lines = v10.ReconcileLines(lp.Key, lp.Channels, lp.Lines)
+	lp.Lines = v11.ReconcileLines(lp.Key, lp.Channels, lp.Lines)
 	lp.Ranges = v11.UniqueRanges(lp.Ranges)
 	colored, err := w.fillColors(ctx, *lp)
 	if err != nil {
@@ -68,13 +103,16 @@ func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	if *lp, err = Reduce(*lp, colored...); err != nil {
 		return err
 	}
-	if err = lp.Validate(); err != nil {
+	if err := lp.Validate(); err != nil {
+		return err
+	}
+	if err = w.checkKind(ctx, *lp); err != nil {
 		return err
 	}
 	if err := project.CheckMember(lp.Project); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(lp).Exec(ctx, w.tx); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -91,12 +129,12 @@ func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) erro
 	var moved []Key
 	if err := w.table.NewUpdate().
 		Where(gorp.And(
-			gorp.MatchKeys[Key, LinePlot](keys...),
+			gorp.MatchKeys[Key, *LinePlot](keys...),
 			gorp.Match(func(_ gorp.Context, e *LinePlot) (bool, error) {
 				return e.Project == nil || *e.Project != p, nil
 			}),
 		)).
-		Change(func(_ gorp.Context, e LinePlot) LinePlot {
+		Change(func(_ gorp.Context, e *LinePlot) *LinePlot {
 			moved = append(moved, e.Key)
 			e.Project = &p
 			return e
@@ -126,7 +164,7 @@ func (w Writer) CreateMany(ctx context.Context, plots *[]LinePlot) error {
 }
 
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
-	return w.table.NewDelete().Where(gorp.MatchKeys[Key, LinePlot](keys...)).
+	return w.table.NewDelete().Where(gorp.MatchKeys[Key, *LinePlot](keys...)).
 		Exec(ctx, w.tx)
 }
 
@@ -136,21 +174,22 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 // moves the line plot into the project that holds the group, and a move into another
 // project moves it out of its group. Apply attaches the actions of each such color and
 // move after acts and returns them. It returns a validation error, and stores nothing,
-// if the actions leave the line plot invalid.
+// if the actions leave the line plot invalid, or change its x1 channel or kind to a
+// kind that does not match the data type of the channel.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
-	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, LinePlot](key)).
-		ChangeErr(func(_ gorp.Context, prev LinePlot) (LinePlot, error) {
-			next, err := Reduce(prev, acts...)
+	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *LinePlot](key)).
+		ChangeErr(func(_ gorp.Context, prev *LinePlot) (*LinePlot, error) {
+			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return LinePlot{}, err
+				return nil, err
 			}
 			colored, err := w.fillColors(ctx, next)
 			if err != nil {
-				return LinePlot{}, err
+				return nil, err
 			}
 			if next, err = Reduce(next, colored...); err != nil {
-				return LinePlot{}, err
+				return nil, err
 			}
 			added = colored
 			var placed project.Placement
@@ -164,16 +203,21 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return LinePlot{}, err
+				return nil, err
 			}
 			added = append(added, moved...)
 			next.Group, next.Project = placed.Group, placed.Project
-			if err = next.Validate(); err != nil {
-				return LinePlot{}, err
+			if err := next.Validate(); err != nil {
+				return nil, err
 			}
-			return next, project.CheckMember(next.Project)
+			if xChanged(*prev, next) {
+				if err = w.checkKind(ctx, next); err != nil {
+					return nil, err
+				}
+			}
+			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil

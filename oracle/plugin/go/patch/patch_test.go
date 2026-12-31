@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -55,19 +56,12 @@ var _ = Describe("Go Patch Plugin", func() {
 		p = patch.New(patch.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("go/patch"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should require go/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"go/types"}))
-		})
-	})
+	DescribePlugin(
+		patch.New(patch.DefaultOptions()),
+		"go/patch",
+		[]string{"go"},
+		[]string{"go/types"},
+	)
 
 	Describe("Generate", func() {
 		const document = `
@@ -213,6 +207,32 @@ var _ = Describe("Go Patch Plugin", func() {
 			},
 		)
 
+		It("Should fit the default of a removed field to its lte rule", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/mode"
+
+				Doc struct {
+					sample_rate float64 = 10 {
+						@patch
+					}
+					stream_rate float64 = 5 {
+						@patch
+						@validate lte sample_rate
+					}
+
+					action Set extends patch.Set {}
+				}
+			`, "mode", loader, p)
+			ExpectContent(resp, "patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"d.SampleRate = max(def.SampleRate, d.StreamRate)",
+					"d.StreamRate = min(def.StreamRate, d.SampleRate)",
+				)
+		})
+
 		It(
 			"Should reset a removed field only when its default sets a value",
 			func() {
@@ -345,6 +365,26 @@ var _ = Describe("Go Patch Plugin", func() {
 				ExpectContent(resp, "patch.gen.go").
 					ToContain("func (cv *Cell) Patch(c patch.Cursor) error {")
 			},
+		)
+
+		DescribeTable(
+			"Should not name a receiver after a Go keyword or builtin",
+			func(name, receiver string) {
+				resp := MustGenerate(`
+				@go output "core/pkg/service/cell"
+
+				`+name+` struct {
+					labels string[]
+
+					@patch
+				}
+			`, "cell", loader, p)
+				ExpectContent(resp, "patch.gen.go").
+					ToBeValidGoSource().
+					ToContain("func (" + receiver + " *" + name + ") Patch(")
+			},
+			Entry("a keyword", "GraphOverlay", "goVal"),
+			Entry("a builtin", "LabelEntryName", "lenVal"),
 		)
 
 		It(
@@ -774,6 +814,62 @@ var _ = Describe("Go Patch Plugin", func() {
 			)
 		})
 
+		It("Should patch into a struct whose type parameters have defaults", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/doc"
+
+				Range struct<T extends numeric = float64> {
+					lower T
+					upper T
+				}
+
+				Doc struct {
+					range Range {
+						@patch
+					}
+
+					action Set extends patch.Set {}
+				}
+			`, "doc", loader, p)
+			ExpectContent(resp, "core/pkg/service/doc/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"return d.Range.Patch(c)",
+					"func (r *Range) Patch(c patch.Cursor) error {",
+					"return patch.Value(&r.Lower, c.Next())",
+				)
+		})
+
+		DescribeTable("Should reject a struct with a type parameter without a default",
+			func(typ string) {
+				req := MustGenerateRequest(`
+					import "schemas/x/patch"
+
+					@go output "core/pkg/service/doc"
+
+					Pair struct<T> {
+						key   string
+						value T
+					}
+
+					Doc struct {
+						pair `+typ+` {
+							@patch
+						}
+
+						action Set extends patch.Set {}
+					}
+				`, "doc", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"doc.Doc.pair: path actions do not support a generic struct",
+				)))
+			},
+			Entry("as a field", "Pair<float64>"),
+			Entry("as a list entry", "Pair<float64>[]"),
+		)
+
 		It("Should leave the hash out for a document with @patch fields", func() {
 			resp := MustGenerate(`
 				import "schemas/x/patch"
@@ -790,6 +886,42 @@ var _ = Describe("Go Patch Plugin", func() {
 			`, "cell", loader, p)
 			ExpectContent(resp, "core/pkg/service/cell/patch.gen.go").
 				ToNotContain("HashContent", "x/content")
+		})
+
+		It("Should name the entries of a map with string keys by their key", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/port"
+
+				Pair struct {
+					a uint32
+				}
+
+				Port struct {
+					reads  map<string, Pair> = {} {
+						@patch
+					}
+					names  map<string, string> {
+						@patch
+					}
+					counts map<uint16, Pair> {
+						@patch
+					}
+
+					action Set extends patch.Set {}
+				}
+			`, "port", loader, p)
+			ExpectContent(resp, "core/pkg/service/port/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"return patch.Defaulted(&p.Reads, c, func(def *Port) {",
+					"return patch.Map(&p.Reads, c)",
+					"return patch.Value(&p.Names, c)",
+					"return patch.Map(&p.Names, c)",
+					"return patch.Value(&p.Counts, c.Next())",
+				).
+				ToNotContain("patch.Map(&p.Counts")
 		})
 
 		DescribeTable("Should reject a value that the hash cannot write",
@@ -876,7 +1008,7 @@ Doc struct {
 					"schemas/synnax/doc.oracle", "doc",
 					analyzer.NewStandardFileLoader(root), table,
 				)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(p.Generate(&plugin.Request{
 					Resolutions: table, RepoRoot: root, Versions: resolver,
 				}))
@@ -898,6 +1030,126 @@ Doc struct {
 				Expect(resp.Deletions).ToNot(ContainElement(
 					"core/pkg/service/doc/versions/v0/patch.gen.go",
 				))
+			},
+		)
+
+		It(
+			"Should generate the methods of a struct that no version declares in the "+
+				"package root",
+			func() {
+				root := GinkgoT().TempDir()
+				write := func(rel, content string) {
+					GinkgoHelper()
+					full := filepath.Join(root, rel)
+					Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+					Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+				}
+				write("schemas/x/patch.oracle", patchSchema)
+				write("schemas/synnax/versions/doc/v0.oracle", `
+Doc struct {
+	name string
+}
+`)
+				chains := MustSucceed(versions.Discover(root))
+				resolver := versions.NewResolver(
+					chains,
+					analyzer.NewStandardFileLoader(root),
+				)
+				table := resolution.NewTable()
+				diag := analyzer.AnalyzeSeeded(
+					`
+import "schemas/x/patch"
+
+@go output "core/pkg/service/doc"
+
+Doc struct {
+	name string {
+		@patch
+	}
+
+	action Set extends patch.Set {}
+}
+
+Draft struct {
+	title string {
+		@patch
+	}
+
+	action Set extends patch.Set {}
+}
+`,
+					"schemas/synnax/doc.oracle", "doc",
+					analyzer.NewStandardFileLoader(root), table,
+				)
+				Expect(diag).To(HaveNoDiagnostics())
+				resp := MustSucceed(p.Generate(&plugin.Request{
+					Resolutions: table, RepoRoot: root, Versions: resolver,
+				}))
+				ExpectContent(resp, "core/pkg/service/doc/patch.gen.go").
+					ToContain(
+						"package doc",
+						"func (d *Draft) Patch(c patch.Cursor) error {",
+					).
+					ToNotContain("Doc) Patch")
+				ExpectContent(resp, "core/pkg/service/doc/versions/v0/patch.gen.go").
+					ToContain("func (d *Doc) Patch(c patch.Cursor) error {").
+					ToNotContain("Draft) Patch")
+			},
+		)
+
+		It(
+			"Should generate the methods of an ended chain's structs in the package root",
+			func() {
+				root := GinkgoT().TempDir()
+				write := func(rel, content string) {
+					GinkgoHelper()
+					full := filepath.Join(root, rel)
+					Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+					Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+				}
+				write("schemas/x/patch.oracle", patchSchema)
+				write("schemas/synnax/versions/doc/v0.oracle", `
+Doc struct {
+	name string
+}
+`)
+				write("schemas/synnax/versions/doc/v1.oracle", "// gone\n")
+				chains := MustSucceed(versions.Discover(root))
+				resolver := versions.NewResolver(
+					chains,
+					analyzer.NewStandardFileLoader(root),
+				)
+				table := resolution.NewTable()
+				diag := analyzer.AnalyzeSeeded(
+					`
+import "schemas/x/patch"
+
+@go output "core/pkg/service/doc"
+
+Doc struct {
+	name string {
+		@patch
+	}
+
+	action Set extends patch.Set {}
+}
+`,
+					"schemas/synnax/doc.oracle", "doc",
+					analyzer.NewStandardFileLoader(root), table,
+				)
+				Expect(diag).To(HaveNoDiagnostics())
+				resp := MustSucceed(p.Generate(&plugin.Request{
+					Resolutions: table, RepoRoot: root, Versions: resolver,
+				}))
+				ExpectContent(resp, "core/pkg/service/doc/patch.gen.go").ToContain(
+					"package doc",
+					"func (d *Doc) Patch(c patch.Cursor) error {",
+				)
+				for _, f := range resp.Files {
+					Expect(
+						f.Path,
+					).ToNot(HavePrefix("core/pkg/service/doc/versions/v1/"))
+				}
 			},
 		)
 	})

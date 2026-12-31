@@ -11,13 +11,14 @@ import { access, color, group, type resource, user } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
+  holdRequests,
   type TestPolicy,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color as xcolor, deep, id } from "@synnaxlabs/x";
+import { color as xcolor, deep, id, observe } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -28,11 +29,12 @@ import {
   within,
 } from "@testing-library/react";
 import { type FC, type PropsWithChildren, type ReactElement, useEffect } from "react";
-import { beforeAll, describe, expect, it } from "vitest";
-import { z } from "zod";
+import { beforeAll, describe, expect, it, onTestFailed } from "vitest";
+import * as z from "zod";
 
 import { Access } from "@/access";
 import { Color } from "@/color";
+import { untilStored } from "@/color/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -61,8 +63,7 @@ describe("Color.Field", () => {
   let wrapper: FC<PropsWithChildren>;
   beforeAll(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
-    // `other` serves a cached read until its stream goes live, which can outlast a
-    // poll.
+    // `other` serves a cached read until its stream goes live.
     await waitForStreamLive(other.connection);
   });
 
@@ -92,7 +93,7 @@ describe("Color.Field", () => {
     await waitFor(() => {
       if (!committed) throw new Error("the field never rendered");
     });
-    return { result, values: () => methods.value() };
+    return { result, values: () => methods.value(), form: methods };
   };
 
   const openPicker = (result: RenderResult): void => {
@@ -110,9 +111,20 @@ describe("Color.Field", () => {
     fireEvent.click(plus);
   };
 
-  const createdColor = async (values: () => z.infer<typeof schema>) => {
-    await waitFor(() => expect(values().fill?.type).toBe("named"));
-    const fill = values().fill;
+  /**
+   * Resolves with the color that the field links to once a create saves. A create makes
+   * two calls to the Core, so the save time has no fixed bound.
+   */
+  const createdColor = async (form: Form.UseReturn<typeof schema>) => {
+    // The wait has no timer, so a failure shows the field value in the log.
+    onTestFailed(() => {
+      console.error(`last field value: ${JSON.stringify(form.value())}`);
+    });
+    const { fill } = await observe.until(
+      { onChange: (handle) => form.bind(() => handle(form.value())) },
+      form.value,
+      (value) => value.fill?.type === "named",
+    );
     if (fill?.type !== "named") throw new Error("the field is not linked");
     return await other.colors.retrieve(fill.key);
   };
@@ -145,7 +157,7 @@ describe("Color.Field", () => {
   };
 
   const enterPaletteName = (name: string): void => {
-    const input = screen.getByPlaceholderText("Palette name");
+    const input = screen.getByLabelText("Palette name");
     fireEvent.change(input, { target: { value: name } });
     fireEvent.keyDown(input, { key: "Enter" });
   };
@@ -196,13 +208,13 @@ describe("Color.Field", () => {
 
     it("should create a named color from the shown color and link the field", async () => {
       const { palette } = await createInPalette();
-      const { result, values } = await renderField();
+      const { result, form } = await renderField();
       openPicker(result);
       await openCreate(palette);
       const name = `created-${id.create()}`;
       fireEvent.change(nameInput(), { target: { value: name } });
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
-      const created = await createdColor(values);
+      const created = await createdColor(form);
       expect(created.name).toBe(name);
       expect(created.group).toBe(palette.key);
       expect(xcolor.hex(created.light)).toBe("#000000");
@@ -214,13 +226,13 @@ describe("Color.Field", () => {
 
     it("should create one color for a second Enter while the first saves", async () => {
       const { palette } = await createInPalette();
-      const { result, values } = await renderField();
+      const { result, form } = await renderField();
       openPicker(result);
       await openCreate(palette);
       const name = `created-${id.create()}`;
       enterColorName(name);
       fireEvent.keyDown(nameInput(), { key: "Enter" });
-      await createdColor(values);
+      await createdColor(form);
       const stored = await other.colors.retrieve({ where: { name: { eq: name } } });
       expect(stored).toHaveLength(1);
     });
@@ -233,7 +245,7 @@ describe("Color.Field", () => {
         dark: "#112233",
         group: palette.key,
       });
-      const { result, values } = await renderField(
+      const { result, values, form } = await renderField(
         { type: "named", key: linked.key },
         fieldWrapper,
       );
@@ -243,7 +255,7 @@ describe("Color.Field", () => {
       await waitFor(() =>
         expect(values().fill).not.toEqual({ type: "named", key: linked.key }),
       );
-      return await createdColor(values);
+      return await createdColor(form);
     };
 
     it("should copy the light value of a linked color and start Dark on Auto", async () => {
@@ -262,11 +274,11 @@ describe("Color.Field", () => {
 
     it("should keep the shown color in the dark theme", async () => {
       const { palette } = await createInPalette();
-      const { result, values } = await renderField(undefined, darkWrapper);
+      const { result, form } = await renderField(undefined, darkWrapper);
       openPicker(result);
       await openCreate(palette);
       enterColorName(`created-${id.create()}`);
-      const created = await createdColor(values);
+      const created = await createdColor(form);
       expect(xcolor.hex(created.light)).toBe("#000000");
       expect(created.dark == null ? undefined : xcolor.hex(created.dark)).toBe(
         "#000000",
@@ -275,14 +287,14 @@ describe("Color.Field", () => {
 
     it("should save a custom color to the library and link the field", async () => {
       await createInPalette();
-      const { result, values } = await renderField();
+      const { result, form } = await renderField();
       openPicker(result);
       fireEvent.click(await screen.findByText("Custom"));
       fireEvent.change(screen.getByLabelText("Hex"), { target: { value: "0000ff" } });
       fireEvent.click(screen.getByRole("button", { name: "Save to library" }));
       const name = `saved-${id.create()}`;
       enterColorName(name);
-      const created = await createdColor(values);
+      const created = await createdColor(form);
       expect(created.name).toBe(name);
       expect(xcolor.hex(created.light)).toBe("#0000ff");
       const swatch = await screen.findByRole("button", { name });
@@ -292,12 +304,12 @@ describe("Color.Field", () => {
     it("should create the color in the palette picked in the view", async () => {
       const { palette } = await createInPalette();
       const { palette: picked } = await createInPalette();
-      const { result, values } = await renderField();
+      const { result, form } = await renderField();
       openPicker(result);
       await openCreate(palette);
       await pickPalette(picked.name);
       enterColorName(`created-${id.create()}`);
-      const created = await createdColor(values);
+      const created = await createdColor(form);
       expect(created.group).toBe(picked.key);
     });
 
@@ -305,7 +317,7 @@ describe("Color.Field", () => {
       const { palette } = await createInPalette();
       // A loose color makes the library list No palette as a palette too.
       await client.colors.create({ name: `loose-${id.create()}`, light: "#0000FF" });
-      const { result, values } = await renderField();
+      const { result, form } = await renderField();
       openPicker(result);
       await openCreate(palette);
       fireEvent.click(screen.getByRole("button", { name: /^Palette/ }));
@@ -315,7 +327,7 @@ describe("Color.Field", () => {
       expect(none[0].closest("[role='listbox']")).toBeNull();
       fireEvent.click(none[0]);
       enterColorName(`created-${id.create()}`);
-      const created = await createdColor(values);
+      const created = await createdColor(form);
       expect(created.group).toBeUndefined();
     });
 
@@ -349,9 +361,11 @@ describe("Color.Field", () => {
       fireEvent.change(await screen.findByLabelText("Hex"), {
         target: { value: "0000ff" },
       });
-      await expect
-        .poll(async () => xcolor.hex((await other.colors.retrieve(named.key)).light))
-        .toBe("#0000ff");
+      await untilStored(
+        other,
+        named.key,
+        ({ light }) => xcolor.hex(light) === "#0000ff",
+      );
     });
 
     it("should save a dark edit and clear it on Auto from the edit view", async () => {
@@ -363,13 +377,13 @@ describe("Color.Field", () => {
       const view = within(await screen.findByRole("group", { name: "Edit color" }));
       fireEvent.click(view.getByText("Dark"));
       fireEvent.change(view.getByLabelText("Hex"), { target: { value: "112233" } });
-      const darkOf = async (): Promise<string | undefined> => {
-        const { dark } = await other.colors.retrieve(named.key);
-        return dark == null ? undefined : xcolor.hex(dark);
-      };
-      await expect.poll(darkOf).toBe("#112233");
+      await untilStored(
+        other,
+        named.key,
+        ({ dark }) => dark != null && xcolor.hex(dark) === "#112233",
+      );
       fireEvent.click(view.getByLabelText("Auto"));
-      await expect.poll(darkOf).toBeUndefined();
+      await untilStored(other, named.key, ({ dark }) => dark == null);
     });
 
     it("should keep a rename when Back closes the view before a blur", async () => {
@@ -382,9 +396,7 @@ describe("Color.Field", () => {
         target: { value: name },
       });
       fireEvent.click(screen.getByLabelText("Back"));
-      await expect
-        .poll(async () => (await other.colors.retrieve(named.key)).name)
-        .toBe(name);
+      await untilStored(other, named.key, (stored) => stored.name === name);
     });
 
     describe("focus", () => {
@@ -423,8 +435,8 @@ describe("Color.Field", () => {
         await waitFor(() => expect(document.activeElement).toBe(plusOf(name)));
       });
 
-      const escape = (placeholder: string): void => {
-        fireEvent.keyDown(screen.getByPlaceholderText(placeholder), {
+      const escape = (label: string): void => {
+        fireEvent.keyDown(screen.getByLabelText(label), {
           key: "Escape",
           code: "Escape",
         });
@@ -432,13 +444,13 @@ describe("Color.Field", () => {
 
       it("should link and focus a color that saves after Back", async () => {
         const { palette } = await createInPalette();
-        const { result, values } = await renderField();
+        const { result, form } = await renderField();
         openPicker(result);
         await openCreate(palette);
         const name = `created-${id.create()}`;
         enterColorName(name);
         fireEvent.click(screen.getByLabelText("Back"));
-        const created = await createdColor(values);
+        const created = await createdColor(form);
         expect(created.name).toBe(name);
         const swatch = await screen.findByRole("button", { name });
         await waitFor(() => expect(document.activeElement).toBe(swatch));
@@ -446,7 +458,7 @@ describe("Color.Field", () => {
 
       it("should link a color that saves after Back and keep a view opened since", async () => {
         const { palette } = await createInPalette();
-        const { result, values } = await renderField();
+        const { result, form } = await renderField();
         openPicker(result);
         await openCreate(palette);
         const name = `created-${id.create()}`;
@@ -457,21 +469,21 @@ describe("Color.Field", () => {
         );
         const next = `next-${id.create()}`;
         fireEvent.change(nameInput(), { target: { value: next } });
-        const created = await createdColor(values);
+        const created = await createdColor(form);
         expect(created.name).toBe(name);
         expect(nameValue()).toBe(next);
       });
 
       it("should link a color that saves after the picker closes", async () => {
         const { palette } = await createInPalette();
-        const { result, values } = await renderField();
+        const { result, form } = await renderField();
         openPicker(result);
         await openCreate(palette);
         const name = `created-${id.create()}`;
         enterColorName(name);
         openPicker(result);
         expect(screen.queryByLabelText("Back")).toBeNull();
-        const created = await createdColor(values);
+        const created = await createdColor(form);
         expect(created.name).toBe(name);
       });
 
@@ -481,10 +493,14 @@ describe("Color.Field", () => {
         openPicker(result);
         fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
         const name = `palette-${id.create()}`;
+        const { release } = holdRequests(client, "/group/create");
         enterPaletteName(name);
+        const cancel = screen.getByRole("button", { name: "Cancel" });
+        await waitFor(() => expect(cancel.getAttribute("aria-disabled")).toBe("true"));
         escape("Palette name");
-        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-        expect(screen.getByPlaceholderText("Palette name")).toBeTruthy();
+        fireEvent.click(cancel);
+        expect(screen.getByLabelText("Palette name")).toBeTruthy();
+        release();
         await waitFor(() => expect(document.activeElement).toBe(plusOf(name)));
       });
 
@@ -537,16 +553,34 @@ describe("Color.Field", () => {
         });
       });
 
+      it("should show a taken palette name under the name field", async () => {
+        const { palette } = await createInPalette();
+        const { result } = await renderField();
+        openPicker(result);
+        fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
+        const field = screen.getByLabelText("Palette name");
+        const cancel = screen.getByRole("button", { name: "Cancel" });
+        const offset = (): number =>
+          cancel.getBoundingClientRect().top - field.getBoundingClientRect().top;
+        const before = offset();
+        enterPaletteName(palette.name);
+        expect(
+          await screen.findByText(`A palette named ${palette.name} already exists`),
+        ).toBeTruthy();
+        expect(field.isConnected).toBe(true);
+        expect(offset()).toBe(before);
+      });
+
       it("should keep the picker open and focus Create palette on Escape", async () => {
         await createInPalette();
         const { result } = await renderField();
         openPicker(result);
         fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
-        fireEvent.keyDown(screen.getByPlaceholderText("Palette name"), {
+        fireEvent.keyDown(screen.getByLabelText("Palette name"), {
           key: "Escape",
           code: "Escape",
         });
-        expect(screen.queryByPlaceholderText("Palette name")).toBeNull();
+        expect(screen.queryByLabelText("Palette name")).toBeNull();
         expect(screen.getByRole("dialog")).toBeTruthy();
         expect(document.activeElement).toBe(
           screen.getByRole("button", { name: "Create palette" }),
@@ -680,7 +714,7 @@ describe("Color.Field", () => {
         ["create"],
         [group.resourceID(palette.key)],
       );
-      const { result, values } = await renderField(
+      const { result, values, form } = await renderField(
         { type: "named", key: named.key },
         limited,
       );
@@ -693,7 +727,7 @@ describe("Color.Field", () => {
       await waitFor(() =>
         expect(values().fill).not.toEqual({ type: "named", key: named.key }),
       );
-      const created = await createdColor(values);
+      const created = await createdColor(form);
       expect(created.group).toBe(palette.key);
     });
 
@@ -718,14 +752,14 @@ describe("Color.Field", () => {
     it("should let a user who cannot update colors create one in no palette", async () => {
       await client.colors.create({ name: `loose-${id.create()}`, light: "#00FF00" });
       const limited = await createLimitedWrapper(["create"]);
-      const { result, values } = await renderField(undefined, limited);
+      const { result, form } = await renderField(undefined, limited);
       openPicker(result);
       fireEvent.click(
         await screen.findByRole("button", { name: "Create a color in No palette" }),
       );
       const name = `created-${id.create()}`;
       enterColorName(name);
-      const created = await createdColor(values);
+      const created = await createdColor(form);
       expect(created.name).toBe(name);
       expect(created.group).toBeUndefined();
     });

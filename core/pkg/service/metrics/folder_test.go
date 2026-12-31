@@ -17,15 +17,11 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -131,46 +127,26 @@ var _ = Describe("Folder", func() {
 // the service.
 func openFolder(ctx context.Context) metrics.ServiceConfig {
 	GinkgoHelper()
+	cfg := openConfig(ctx)
+	Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
+	return cfg
+}
+
+// openConfig opens a node with the services that the metrics service needs, and returns
+// the config of the service.
+func openConfig(ctx context.Context) metrics.ServiceConfig {
+	GinkgoHelper()
 	node := testutil.NewNode(ctx)
-	groups := MustOpen(
-		group.OpenService(ctx, group.ServiceConfig{
-			DB:        node.DB,
-			NameRules: channeltestutil.NameRules(),
-		}),
-	)
-	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
-	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-	channels := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statuses,
-		Group:   groups,
-		Framer:  node.Framer,
-	}))
-	graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:      node.DB,
-		Channel: channels,
-		Status:  statuses,
-		Group:   groups,
-	}))
-	framers := MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-		DB:           node.DB,
-		Framer:       node.Framer,
-		Channel:      channels,
-		ChannelGraph: graph,
-	}))
-	cfg := metrics.ServiceConfig{
-		Status:             statuses,
-		Channel:            channels,
-		Group:              groups,
-		Framer:             framers,
+	svcs := framertestutil.OpenServices(ctx, node)
+	return metrics.ServiceConfig{
+		Status:             svcs.Status,
+		Channel:            svcs.Channel,
+		Calculation:        svcs.Calculation,
+		Group:              svcs.Group,
+		Framer:             svcs.OpenFramer(ctx, node),
 		DB:                 node.DB,
 		HostKey:            node.Identity.HostKey,
 		Storage:            node.Storage,
 		CollectionInterval: 5 * time.Second,
 	}
-	Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
-	return cfg
 }

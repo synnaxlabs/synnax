@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -102,9 +103,16 @@ var _ = Describe("Modules", func() {
 			"Should allow an authority block and a top-level flow outside a module",
 			func(bCtx SpecContext) {
 				ctx := analyze(bCtx, "authority 255\nin -> out", false)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
+
+		It("Should allow a top-level stage with no name outside a module", func(
+			bCtx SpecContext,
+		) {
+			ctx := analyze(bCtx, "stage {\n    1 -> out\n}", false)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+		})
 
 		It("Should reject export outside a module", func(bCtx SpecContext) {
 			ctx := analyze(bCtx, "export func f() {}", false)
@@ -126,10 +134,10 @@ var _ = Describe("Modules", func() {
 			Entry("function", "export func f() {}", "func f() {}"),
 			Entry(
 				"sequence",
-				"export sequence s { stage a {} }",
-				"sequence s { stage a {} }",
+				"export sequence s() { stage a {} }",
+				"sequence s() { stage a {} }",
 			),
-			Entry("stage", "export stage s {}", "stage s {}"),
+			Entry("stage", "export stage s() {}", "stage s() {}"),
 			Entry("variable", "export x := 1", "x := 1"),
 			Entry(
 				"declaration after another",
@@ -155,8 +163,9 @@ var _ = Describe("Modules", func() {
 				Expect(fixes[0].Title).To(Equal("Remove export"))
 				result := testutil.ApplyFix(source, fixes[0])
 				Expect(result).To(Equal(fixed))
-				after := analyze(bCtx, result, true)
-				Expect(after.Diagnostics.Ok()).To(BeTrue(), after.Diagnostics.String())
+				after := *analyze(bCtx, result, true).Diagnostics
+				Expect(after).To(HaveLen(1), after.String())
+				Expect(after[0].Code).To(Equal(codes.ModuleFlow.Code))
 			},
 			Entry(
 				"sequence",
@@ -164,6 +173,22 @@ var _ = Describe("Modules", func() {
 				"sequence { stage s {} }",
 			),
 			Entry("stage", "export stage {}", "stage {}"),
+		)
+
+		DescribeTable(
+			"Should ask for a name on a top-level stage or sequence with no name",
+			func(bCtx SpecContext, source, noun string) {
+				diag := *analyze(bCtx, source, true).Diagnostics
+				Expect(diag).To(HaveLen(1), diag.String())
+				Expect(diag[0].Code).To(Equal(codes.ModuleFlow.Code))
+				Expect(diag[0].Message).To(Equal(
+					"a module cannot have a top-level flow: a " + noun +
+						" in a module needs a name",
+				))
+				Expect(diag[0].Fixes).To(BeEmpty())
+			},
+			Entry("stage", "stage {}", "stage"),
+			Entry("sequence", "sequence { stage s {} }", "sequence"),
 		)
 
 		It("Should reject an unnamed exported declaration", func(bCtx SpecContext) {
@@ -179,18 +204,18 @@ var _ = Describe("Modules", func() {
 			"Should mark an exported declaration",
 			func(bCtx SpecContext, source, name string) {
 				ctx := analyze(bCtx, source, true)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(ctx.Scope.FindChild(name).Exported).To(BeTrue())
 			},
 			Entry("function", "export func f() {}", "f"),
-			Entry("sequence", "export sequence s { stage a {} }", "s"),
-			Entry("stage", "export stage s {}", "s"),
+			Entry("sequence", "export sequence s() { stage a {} }", "s"),
+			Entry("stage", "export stage s() {}", "s"),
 			Entry("variable", "export x := 1", "x"),
 		)
 
 		It("Should leave an unexported declaration unmarked", func(bCtx SpecContext) {
 			ctx := analyze(bCtx, "export func f() {}\nfunc g() {}", true)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(ctx.Scope.FindChild("g").Exported).To(BeFalse())
 		})
 
@@ -199,6 +224,48 @@ var _ = Describe("Modules", func() {
 			Expect(ctx.Diagnostics.String()).To(ContainSubstring(
 				"stateful variables cannot be declared at the top level",
 			))
+		})
+
+		It("Should mark an exported struct", func(bCtx SpecContext) {
+			ctx := analyze(
+				bCtx,
+				"export struct tank { level chan u8 }\nstruct pump { level chan u8 }",
+				true,
+			)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			Expect(ctx.Scope.FindChild("tank").Exported).To(BeTrue())
+			Expect(ctx.Scope.FindChild("pump").Exported).To(BeFalse())
+		})
+
+		It("Should mark each field of an exported struct variable", func(
+			bCtx SpecContext,
+		) {
+			ctx := analyze(
+				bCtx,
+				"struct tank { level chan u8, limit u8 }\n"+
+					"export a := tank{level = in, limit = 3}\n"+
+					"b := tank{level = in, limit = 3}",
+				true,
+			)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			Expect(ctx.Scope.FindChild("a").Exported).To(BeTrue())
+			Expect(ctx.Scope.FindChild("a.level").Exported).To(BeTrue())
+			Expect(ctx.Scope.FindChild("a.limit").Exported).To(BeTrue())
+			Expect(ctx.Scope.FindChild("b.level").Exported).To(BeFalse())
+		})
+
+		It("Should give a fix that removes export from a struct outside a module", func(
+			bCtx SpecContext,
+		) {
+			source := "export struct tank { level chan u8 }"
+			ctx := analyze(bCtx, source, false)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.ExportOutsideModule.Code))
+			Expect(d.Fixes).To(HaveLen(1))
+			Expect(d.Fixes[0].Title).To(Equal("Remove export"))
+			Expect(testutil.ApplyFix(source, d.Fixes[0])).
+				To(Equal("struct tank { level chan u8 }"))
 		})
 	})
 })

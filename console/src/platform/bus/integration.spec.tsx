@@ -15,7 +15,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Bus } from "@/platform/bus";
-import { createTestDevice, renderMenuItem } from "@/platform/device/testutil";
+import { renderMenuItem } from "@/platform/device/testutil";
 import { Session } from "@/session";
 import { resolveFocusedTab } from "@/testutil";
 
@@ -29,23 +29,30 @@ const NETWORK = { icon: <Icon.Serial />, make: "bus_spec" };
 describe("Bus.createIntegration", () => {
   it("should return an item that creates each task for one device", () => {
     const { TASK_ITEMS } = Bus.createIntegration({
-      prefix: "bus_spec",
+      prefix: "serial",
       name: "spec",
       network: NETWORK,
+      retrieveDevices: async () => await Promise.resolve([]),
       read: READ,
       write: WRITE,
     });
     expect(TASK_ITEMS.map(({ itemKey }) => itemKey)).toEqual([
-      "bus_spec.readTask",
-      "bus_spec.writeTask",
+      "serial.readTask",
+      "serial.writeTask",
     ]);
   });
 
   it("should bind a new task to the one device that retrieveDevices lists", async () => {
-    const dev = await createTestDevice(client);
-    const retrieveDevices = vi.fn(async () => [{ key: dev.key, configured: true }]);
+    const rack = await client.racks.create({ name: uniqueName("bus_rack") });
+    const port = await client.serial.ports.create({
+      rack: rack.key,
+      name: uniqueName("bus_port"),
+      path: "/dev/ttyUSB0",
+      line: serial.port.lineZ.parse({}),
+    });
+    const retrieveDevices = vi.fn(async () => [{ key: port.key, configured: true }]);
     const { TASK_ITEMS } = Bus.createIntegration({
-      prefix: "bus_spec",
+      prefix: "serial",
       name: "spec",
       network: NETWORK,
       retrieveDevices,
@@ -64,7 +71,7 @@ describe("Bus.createIntegration", () => {
     if (tab.variant !== "resource") throw new Error("expected a resource tab");
     expect(tab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
     const created = await client.tasks.retrieve({ key: tab.resource.key });
-    expect(created.config).toMatchObject({ device: dev.key });
+    expect(created.config).toMatchObject({ device: port.key });
     expect(retrieveDevices).toHaveBeenCalledWith(expect.anything(), {
       limit: 2,
       rack: undefined,

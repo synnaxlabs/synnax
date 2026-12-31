@@ -11,7 +11,7 @@ import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { labjack } from "@/labjack";
-import { namesInOrder } from "@/testutil";
+import { createTestClient, namesInOrder } from "@/testutil";
 import { vectors } from "@/testutil/vectors";
 
 describe("whereZ", () => {
@@ -36,6 +36,7 @@ describe("live list order", () => {
     order: labjack.device.Order | undefined,
   ): Promise<string[]> =>
     await namesInOrder(
+      createTestClient(),
       (client) => client.labjack.devices,
       async (client, names) => {
         const rack = await client.racks.create({ name: `where-order-${id.create()}` });
@@ -46,7 +47,6 @@ describe("live list order", () => {
             serial: Math.floor(Math.random() * 0xfffffffe) + 1,
             connection: "LJM_ctUSB" as const,
             model: "t7" as const,
-            ports: { model: "t7" as const },
           })),
         );
       },

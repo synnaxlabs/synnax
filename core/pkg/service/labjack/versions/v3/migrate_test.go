@@ -152,7 +152,9 @@ var _ = Describe("ReadMigration", func() {
 			Key:      uuid.New(),
 			Channels: []v2.ReadChannel{analog(199), analog(300)},
 		}
-		Expect(gorp.NewCreate[uuid.UUID, v2.ReadConfig]().Entry(&stored).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[uuid.UUID, *v2.ReadConfig]().Entry(&stored).Exec(ctx, db),
+		).
 			To(Succeed())
 		ins, logs := observe()
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -162,9 +164,9 @@ var _ = Describe("ReadMigration", func() {
 			Migrations:      []gorp.Migration{v3.ReadMigration},
 		})).To(Succeed())
 		var got v3.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v3.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v3.ReadConfig](stored.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v3.ReadConfig](stored.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(negChanOf(got.Channels[0])).To(BeNil())
 		Expect(got.Channels[0].Base().Disabled).To(BeFalse())
 		Expect(negChanOf(got.Channels[1])).To(HaveValue(BeEquivalentTo(127)))
@@ -188,7 +190,9 @@ var _ = Describe("ScanMigration", func() {
 			Key:               uuid.New(),
 			TCPScanMultiplier: -2,
 		}
-		Expect(gorp.NewCreate[uuid.UUID, v2.ScanConfig]().Entry(&stored).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[uuid.UUID, *v2.ScanConfig]().Entry(&stored).Exec(ctx, db),
+		).
 			To(Succeed())
 		ins, logs := observe()
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -198,9 +202,9 @@ var _ = Describe("ScanMigration", func() {
 			Migrations:      []gorp.Migration{v3.ScanMigration},
 		})).To(Succeed())
 		var got v3.ScanConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v3.ScanConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v3.ScanConfig](stored.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.ScanConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v3.ScanConfig](stored.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.TCPScanMultiplier).To(BeEquivalentTo(1))
 		clamped := logs.FilterField(zap.String("field", "tcp_scan_multiplier")).All()
 		Expect(clamped).To(HaveLen(1))

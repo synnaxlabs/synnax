@@ -29,3 +29,17 @@ var _ = Describe("Enum", func() {
 		Expect(pb.Enum[port]("DIO9")).Error().To(MatchError(validate.ErrValidation))
 	})
 })
+
+var _ = Describe("KnownEnums", func() {
+	It("Should drop each value that no member has", func() {
+		Expect(pb.KnownEnums[port]([]string{"DIO0", "DIO9", "DIO1"})).
+			To(Equal([]port{"DIO0", "DIO1"}))
+	})
+
+	DescribeTable("Should return nil for no values", func(values []string) {
+		Expect(pb.KnownEnums[port](values)).To(BeNil())
+	},
+		Entry("nil", nil),
+		Entry("an empty list", []string{}),
+	)
+})

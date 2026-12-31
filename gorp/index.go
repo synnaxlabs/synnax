@@ -12,7 +12,6 @@ package gorp
 import (
 	"cmp"
 	"context"
-	"math"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp/internal/index"
@@ -21,16 +20,9 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// ErrIndexInvalid indicates that a registered secondary index failed to populate. The
-// Filter of the index catches this sentinel and falls back to a sequential scan, so
-// queries continue to return correct results at scan cost. Direct callers of Get
-// receive the sentinel and are responsible for their own fallback.
-//
-// A populate failure is logged via the table's instrumentation and stays
-// sticky for the lifetime of the process: there is no automatic rebuild.
-// Operators should investigate the underlying error and restart the affected
-// node to retry population.
-var ErrIndexInvalid = errors.New("gorp: index failed to populate")
+// errIndexInvalid is the error of every read of a secondary index that failed to
+// populate. The failure stays for the life of the process.
+var errIndexInvalid = errors.New("gorp: index failed to populate")
 
 // Index is a registered secondary index on a Table. Implementations are provided by
 // Gorp (LookupIndex, SortedIndex, SearchIndex) and constructed via NewLookupIndex,
@@ -47,13 +39,13 @@ type Index[K Key, E Entry[K]] interface {
 	// implementations hold a write lock across the populate phase and
 	// signal readiness to readers blocked in Filter; skipping finish leaks
 	// the lock and deadlocks every blocked reader.
-	populate() (func(entry *E), func(error))
+	populate() (func(entry E), func(error))
 	// stageSet records a pending insert or update of entry against tx's
 	// per-tx delta, keyed by entry.GorpKey(). Committed index state is
 	// not modified until tx commits. When tx has no per-tx identity (a
 	// DB used directly), the mutation applies to committed state
 	// immediately.
-	stageSet(tx Tx, entry *E)
+	stageSet(tx Tx, entry E)
 	// stageDelete records a pending deletion of key against tx's per-tx
 	// delta. Committed index state is not modified until tx commits.
 	// When tx has no per-tx identity, the deletion applies to committed
@@ -74,7 +66,7 @@ func populateErr(name string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return errors.Wrapf(ErrIndexInvalid, "%q", name)
+	return errors.Wrapf(errIndexInvalid, "%q", name)
 }
 
 // scopeOf returns the per-tx state of snap, or nil when snap is nil or is not a real
@@ -141,37 +133,68 @@ func probeEach[K Key, V comparable](
 }
 
 // indexFilter returns a Filter matching entries that hold any of values. The filter
-// resolves its keys through store at Exec time. When store failed to populate, it
-// leaves its keys unbounded, so holds checks every entry.
+// resolves its keys through store at Exec time.
 func indexFilter[K Key, E Entry[K], V comparable](
 	store indexStore[K, V],
-	holds func(e *E, in func(V) bool) bool,
+	holds func(e E, in func(V) bool) bool,
 	values []V,
 ) Filter[K, E] {
 	captured := lo.Uniq(values)
 	in := index.AnyOf(captured)
 	return Filter[K, E]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
+		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
 			// eval drops the keys of a commit in flight that fails.
 			keys, err := probe(ctx, store, snap, captured)
-			if errors.Is(err, ErrIndexInvalid) {
-				return resolved[K, E]{}, nil
-			}
 			if err != nil {
 				return resolved[K, E]{}, err
 			}
 			return resolved[K, E]{keys: keyset.Hashed(keys)}, nil
 		},
-		eval: func(_ Context, e *E, _, _ []byte) (bool, error) {
+		eval: func(_ Context, e E, _, _ []byte) (bool, error) {
 			return holds(e, in), nil
+		},
+	}
+}
+
+// funcIndex is an index that a FilterFunc probes and checks.
+type funcIndex[K Key, E any, V comparable] interface {
+	// readSide returns the read side of the engine behind the index.
+	readSide() indexStore[K, V]
+	// holds reports whether e holds a value that in accepts.
+	holds(e E, in func(V) bool) bool
+}
+
+// indexFilterFunc is indexFilter for the values that f returns when the query runs.
+// idx is a type parameter so that a filter allocates only its closure: a method value
+// allocates on each call.
+func indexFilterFunc[K Key, E Entry[K], V comparable, I funcIndex[K, E, V]](
+	idx I,
+	f func(ctx Context) ([]V, error),
+) Filter[K, E] {
+	return Filter[K, E]{
+		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
+			values, err := f(newContext(ctx, snap))
+			if err != nil {
+				return resolved[K, E]{}, err
+			}
+			values = lo.Uniq(values)
+			in := index.AnyOf(values)
+			eval := func(_ Context, e E, _, _ []byte) (bool, error) {
+				return idx.holds(e, in), nil
+			}
+			keys, err := probe(ctx, idx.readSide(), snap, values)
+			if err != nil {
+				return resolved[K, E]{}, err
+			}
+			return resolved[K, E]{keys: keyset.Hashed(keys), eval: eval}, nil
 		},
 	}
 }
 
 // holdsValue returns a predicate reporting whether in holds the field that extract
 // reads.
-func holdsValue[E any, V comparable](extract func(e *E) V) func(*E, func(V) bool) bool {
-	return func(e *E, in func(V) bool) bool { return in(extract(e)) }
+func holdsValue[E any, V comparable](extract func(e E) V) func(E, func(V) bool) bool {
+	return func(e E, in func(V) bool) bool { return in(extract(e)) }
 }
 
 // LookupIndex is an in-memory exact-match secondary index on a field of type V
@@ -181,7 +204,7 @@ type LookupIndex[K Key, E Entry[K], V comparable] struct {
 	// name is the human-readable index name, used in diagnostics.
 	name string
 	// extract reads the indexed field from an entry.
-	extract func(e *E) V
+	extract func(e E) V
 	store   *index.Lookup[*txState, K, V]
 }
 
@@ -191,7 +214,7 @@ type LookupIndex[K Key, E Entry[K], V comparable] struct {
 // reads the stored entry and must not change it.
 func NewLookupIndex[K Key, E Entry[K], V comparable](
 	name string,
-	extract func(e *E) V,
+	extract func(e E) V,
 ) *LookupIndex[K, E, V] {
 	return &LookupIndex[K, E, V]{
 		name:    name,
@@ -203,14 +226,14 @@ func NewLookupIndex[K Key, E Entry[K], V comparable](
 // Name implements Index.
 func (l *LookupIndex[K, E, V]) Name() string { return l.name }
 
-func (l *LookupIndex[K, E, V]) populate() (func(*E), func(error)) {
+func (l *LookupIndex[K, E, V]) populate() (func(E), func(error)) {
 	insert, finish := l.store.Populate()
-	return func(entry *E) { insert((*entry).GorpKey(), l.extract(entry)) },
+	return func(entry E) { insert(entry.GorpKey(), l.extract(entry)) },
 		func(err error) { finish(populateErr(l.name, err)) }
 }
 
-func (l *LookupIndex[K, E, V]) stageSet(tx Tx, entry *E) {
-	l.store.Stage(tx.txIdentity(), (*entry).GorpKey(), l.extract(entry))
+func (l *LookupIndex[K, E, V]) stageSet(tx Tx, entry E) {
+	l.store.Stage(tx.txIdentity(), entry.GorpKey(), l.extract(entry))
 }
 
 func (l *LookupIndex[K, E, V]) stageDelete(tx Tx, key K) {
@@ -223,8 +246,8 @@ func (l *LookupIndex[K, E, V]) stageDelete(tx Tx, key K) {
 // in flight, which can fail, so check each key against storage. The keys come in the
 // order of values, and the keys of a commit in flight come last.
 //
-// Get waits for the index to populate, or for ctx to end. It returns ErrIndexInvalid
-// if population failed. The caller owns the returned slice.
+// Get waits for the index to populate, or for ctx to end. It fails if population
+// failed. The caller owns the returned slice.
 func (l *LookupIndex[K, E, V]) Get(
 	ctx context.Context,
 	snap Snapshot,
@@ -240,9 +263,8 @@ func (l *LookupIndex[K, E, V]) Get(
 // only. A Retrieve that no other filter narrows, with no limit, cursor, or order,
 // returns the entries in the order of values.
 //
-// Filter blocks the Retrieve until the index has finished populating. If population
-// fails, the Filter falls back to a sequential scan, so queries continue to return
-// correct results at scan cost, in storage order instead of the order of values.
+// Filter blocks the Retrieve until the index has finished populating. The Retrieve
+// fails if population failed.
 func (l *LookupIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 	return indexFilter[K, E](l.store, holdsValue(l.extract), values)
 }
@@ -263,7 +285,7 @@ type SortedIndex[K Key, E Entry[K], V cmp.Ordered] struct {
 	// name is the human-readable index name, used in diagnostics.
 	name string
 	// extract reads the indexed field from an entry.
-	extract func(e *E) V
+	extract func(e E) V
 	store   *index.Sorted[*txState, K, V]
 }
 
@@ -272,7 +294,7 @@ type SortedIndex[K Key, E Entry[K], V cmp.Ordered] struct {
 // integers, floats, or strings). extract reads the stored entry and must not change it.
 func NewSortedIndex[K Key, E Entry[K], V cmp.Ordered](
 	name string,
-	extract func(e *E) V,
+	extract func(e E) V,
 ) *SortedIndex[K, E, V] {
 	return &SortedIndex[K, E, V]{
 		name:    name,
@@ -284,14 +306,14 @@ func NewSortedIndex[K Key, E Entry[K], V cmp.Ordered](
 // Name implements Index.
 func (s *SortedIndex[K, E, V]) Name() string { return s.name }
 
-func (s *SortedIndex[K, E, V]) populate() (func(*E), func(error)) {
+func (s *SortedIndex[K, E, V]) populate() (func(E), func(error)) {
 	insert, finish := s.store.Populate()
-	return func(entry *E) { insert((*entry).GorpKey(), s.extract(entry)) },
+	return func(entry E) { insert(entry.GorpKey(), s.extract(entry)) },
 		func(err error) { finish(populateErr(s.name, err)) }
 }
 
-func (s *SortedIndex[K, E, V]) stageSet(tx Tx, entry *E) {
-	s.store.Stage(tx.txIdentity(), (*entry).GorpKey(), s.extract(entry))
+func (s *SortedIndex[K, E, V]) stageSet(tx Tx, entry E) {
+	s.store.Stage(tx.txIdentity(), entry.GorpKey(), s.extract(entry))
 }
 
 func (s *SortedIndex[K, E, V]) stageDelete(tx Tx, key K) {
@@ -313,22 +335,19 @@ func (s *SortedIndex[K, E, V]) Get(
 // LookupIndex.Filter. Ordered cursor iteration (SortedIndex.Ordered / OrderBy) is not
 // covered; only equality Filter.
 //
-// Filter blocks the Retrieve until the index has finished populating and falls back to
-// a sequential scan when populate fails. See LookupIndex.Filter for the
-// populate-failure contract.
+// Filter blocks the Retrieve until the index has finished populating. See
+// LookupIndex.Filter for the populate-failure contract.
 func (s *SortedIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 	return indexFilter[K, E](s.store, holdsValue(s.extract), values)
 }
 
 // FilterRange returns a Filter matching entries whose indexed value lies between lower
 // and upper. A nil bound leaves its end of the range open. Read-your-own-writes and the
-// populate-failure fallback match Filter.
+// populate-failure contract match Filter.
 func (s *SortedIndex[K, E, V]) FilterRange(lower, upper *Bound[V]) Filter[K, E] {
 	return Filter[K, E]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
-			if err := s.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
-				return resolved[K, E]{}, nil
-			} else if err != nil {
+		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
+			if err := s.store.Wait(ctx); err != nil {
 				return resolved[K, E]{}, err
 			}
 			// eval drops the keys of a commit in flight that fails.
@@ -342,22 +361,18 @@ func (s *SortedIndex[K, E, V]) FilterRange(lower, upper *Bound[V]) Filter[K, E] 
 			}
 			return resolved[K, E]{keys: keyset.Hashed(keys)}, nil
 		},
-		eval: func(_ Context, e *E, _, _ []byte) (bool, error) {
+		eval: func(_ Context, e E, _, _ []byte) (bool, error) {
 			return index.InRange(s.extract(e), lower, upper), nil
 		},
 		span: &span[K]{
 			count: func(ctx context.Context) (int, error) {
-				if err := s.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
-					return math.MaxInt, nil
-				} else if err != nil {
+				if err := s.store.Wait(ctx); err != nil {
 					return 0, err
 				}
 				return s.store.Count(lower, upper), nil
 			},
 			keep: func(ctx context.Context, snap Snapshot, keys []K) ([]K, error) {
-				if err := s.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
-					return keys, nil
-				} else if err != nil {
+				if err := s.store.Wait(ctx); err != nil {
 					return nil, err
 				}
 				return s.store.Keep(scopeOf(snap), keys, lower, upper), nil

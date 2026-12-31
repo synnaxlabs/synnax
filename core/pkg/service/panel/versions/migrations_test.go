@@ -12,12 +12,15 @@ package versions_test
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/panel/versions"
@@ -58,10 +61,10 @@ var _ = Describe("Migrations", func() {
 			Migrations: migrations,
 		})).To(Succeed())
 	}
-	openTable := func() *gorp.Table[versions.Key, versions.Panel] {
+	openTable := func() *gorp.Table[versions.Key, *versions.Panel] {
 		GinkgoHelper()
 		return MustOpen(
-			gorp.OpenTable(ctx, gorp.TableConfig[versions.Key, versions.Panel]{
+			gorp.OpenTable(ctx, gorp.TableConfig[versions.Key, *versions.Panel]{
 				DB:         db,
 				Migrations: versions.Migrations,
 			}),
@@ -71,11 +74,11 @@ var _ = Describe("Migrations", func() {
 	own := func(key versions.Key) uuid.UUID {
 		GinkgoHelper()
 		owner := uuid.New()
-		Expect(gorp.WrapWriter[projectv3.Key, projectv3.Project](db).
-			Set(ctx, projectv3.Project{Key: owner, Name: "Owner"})).To(Succeed())
-		Expect(gorp.WrapWriter[string, ontology.Relationship](db).Set(
+		Expect(gorp.WrapWriter[projectv3.Key, *projectv3.Project](db).
+			Set(ctx, &projectv3.Project{Key: owner, Name: "Owner"})).To(Succeed())
+		Expect(gorp.WrapWriter[string, *ontology.Relationship](db).Set(
 			ctx,
-			ontology.Relationship{
+			&ontology.Relationship{
 				From: project.Project{Key: owner}.ResourceID(),
 				Type: ontology.RelationshipTypeParentOf,
 				To:   resource.ID{Type: resource.TypePanel, Key: key.String()},
@@ -86,16 +89,15 @@ var _ = Describe("Migrations", func() {
 	retrieve := func(key versions.Key) versions.Panel {
 		GinkgoHelper()
 		var p versions.Panel
-		Expect(gorp.NewRetrieve[versions.Key, versions.Panel]().
-			Where(gorp.MatchKeys[versions.Key, versions.Panel](key)).
-			Entry(&p).
+		Expect(gorp.BindValue(gorp.NewRetrieve[versions.Key, *versions.Panel]().
+			Where(gorp.MatchKeys[versions.Key, *versions.Panel](key)), &p).
 			Exec(ctx, db)).To(Succeed())
 		return p
 	}
 
 	Describe("Table chain", func() {
 		It("Should lift the v0 panels of a v0.58 Core to the latest version", func() {
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Panel]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Panel]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.Migration},
 			}))
@@ -124,7 +126,7 @@ var _ = Describe("Migrations", func() {
 					}}},
 				}},
 			}
-			Expect(gorp.WrapWriter[v0.Key, v0.Panel](db).Set(ctx, old)).To(Succeed())
+			Expect(gorp.WrapWriter[v0.Key, *v0.Panel](db).Set(ctx, &old)).To(Succeed())
 			owner := own(old.Key)
 			recordComposition(v0.ResourceTabTypesMigration)
 			openTable()
@@ -141,7 +143,7 @@ var _ = Describe("Migrations", func() {
 		})
 
 		It("Should not lift again the panels of a v0.60 Core", func() {
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, v2.Panel]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, *v2.Panel]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.Migration},
 			}))
@@ -163,7 +165,7 @@ var _ = Describe("Migrations", func() {
 				v1.Migration,
 				v2.Migration,
 			)
-			Expect(gorp.WrapWriter[v2.Key, v2.Panel](db).Set(ctx, stored)).
+			Expect(gorp.WrapWriter[v2.Key, *v2.Panel](db).Set(ctx, &stored)).
 				To(Succeed())
 			owner := own(stored.Key)
 			openTable()
@@ -183,7 +185,7 @@ var _ = Describe("Migrations", func() {
 		})
 
 		It("Should remove the Arc explorer tabs of a v0.58 Core", func() {
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Panel]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Panel]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.Migration},
 			}))
@@ -196,7 +198,7 @@ var _ = Describe("Migrations", func() {
 					{Variant: v0.ViewTab{Key: docs, Type: "docs"}},
 				}}},
 			}
-			Expect(gorp.WrapWriter[v0.Key, v0.Panel](db).Set(ctx, old)).To(Succeed())
+			Expect(gorp.WrapWriter[v0.Key, *v0.Panel](db).Set(ctx, &old)).To(Succeed())
 			own(old.Key)
 			recordComposition(v0.ResourceTabTypesMigration)
 			openTable()
@@ -209,7 +211,7 @@ var _ = Describe("Migrations", func() {
 		})
 
 		It("Should remove the Arc explorer tabs of a v0.60 Core", func() {
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, v2.Panel]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, *v2.Panel]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.Migration},
 			}))
@@ -237,7 +239,7 @@ var _ = Describe("Migrations", func() {
 				v1.Migration,
 				v2.Migration,
 			)
-			Expect(gorp.WrapWriter[v2.Key, v2.Panel](db).Set(ctx, stored)).
+			Expect(gorp.WrapWriter[v2.Key, *v2.Panel](db).Set(ctx, &stored)).
 				To(Succeed())
 			own(stored.Key)
 			openTable()
@@ -252,12 +254,50 @@ var _ = Describe("Migrations", func() {
 		})
 	})
 
+	Describe("v0.62 panels", func() {
+		It("Should drop the group of a panel and keep its project", func() {
+			noop := func(context.Context, gorp.Tx, alamos.Instrumentation) error {
+				return nil
+			}
+			last := slices.IndexFunc(versions.Migrations, func(m gorp.Migration) bool {
+				return m.Key() == v5.NameMigration.Key()
+			})
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:        db,
+				Namespace: "Panel",
+				Migrations: lo.Map(
+					versions.Migrations[:last+1],
+					func(m gorp.Migration, _ int) gorp.Migration {
+						return migrate.New(m.Key(), noop)
+					},
+				),
+			})).To(Succeed())
+			proj, folder := uuid.New(), uuid.New()
+			stored := v5.Panel{
+				Key:     uuid.New(),
+				Name:    "Grouped",
+				Root:    v1.Node{Variant: v1.LeafNode{Tabs: []v1.Tab{}}},
+				Group:   &folder,
+				Project: &proj,
+			}
+			Expect(gorp.WrapWriter[v5.Key, *v5.Panel](db).Set(ctx, &stored)).
+				To(Succeed())
+			openTable()
+			Expect(retrieve(stored.Key)).To(Equal(versions.Panel{
+				Key:     stored.Key,
+				Name:    "Grouped",
+				Root:    v1.Node{Variant: v1.LeafNode{Tabs: []v1.Tab{}}},
+				Project: &proj,
+			}))
+		})
+	})
+
 	Describe("Composition", func() {
 		It("Should store each panel of a legacy layout at the latest version", func() {
 			lpKey := uuid.New().String()
 			lpID := resource.ID{Type: resource.TypeLineplot, Key: lpKey}
-			Expect(gorp.WrapWriter[string, ontology.Resource](db).
-				Set(ctx, ontology.Resource{ID: lpID})).To(Succeed())
+			Expect(gorp.WrapWriter[string, *ontology.Resource](db).
+				Set(ctx, &ontology.Resource{ID: lpID})).To(Succeed())
 			projectKey := uuid.New()
 			blob := MustSucceed(json.Marshal(map[string]any{
 				"mosaics": map[string]any{
@@ -277,7 +317,9 @@ var _ = Describe("Migrations", func() {
 			recordComposition(versions.CompositionMigrations(table)...)
 
 			var panels []versions.Panel
-			Expect(table.NewRetrieve().Entries(&panels).Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValues(table.NewRetrieve(), &panels).Exec(ctx, db),
+			).To(Succeed())
 			Expect(panels).To(HaveLen(1))
 			lf, ok := panels[0].Root.Variant.(versions.LeafNode)
 			Expect(ok).To(BeTrue())
@@ -311,6 +353,7 @@ var _ = Describe("Migrations", func() {
 			"v62_require_name",
 			"v63_color_ref",
 			"v63_strip_range_alias_tabs",
+			"v63_rename_arc_directory_tabs",
 		}))
 	})
 })

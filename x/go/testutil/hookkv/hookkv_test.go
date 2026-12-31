@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var errRefused = errors.New("refused")
@@ -47,7 +46,7 @@ func stored(db kv.DB, key string) bool {
 
 var _ = Describe("DB", func() {
 	var db *hookkv.DB
-	BeforeEach(func() { db = hookkv.Wrap(DeferClose(memkv.New())) })
+	BeforeEach(func() { db = DeferClose(hookkv.New()) })
 
 	It("Should commit a transaction that no hook intercepts", func(ctx SpecContext) {
 		Expect(set(ctx, db, "a")).To(Succeed())

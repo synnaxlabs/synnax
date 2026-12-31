@@ -27,11 +27,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -51,19 +51,10 @@ var _ = Describe("Compile keys", Ordered, func() {
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}
 	}
-	retrieve := func(ctx SpecContext, key arc.Key) arc.Base {
-		GinkgoHelper()
-		var a arc.Arc
-		Expect(svc.NewRetrieve().
-			Where(arc.MatchKeys(key)).
-			Entry(&a).
-			Exec(ctx, db)).To(Succeed())
-		return a.Base()
-	}
 	// lists returns the stored reads and writes of the Arc with key.
 	lists := func(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
 		return func() [2][]channel.Key {
-			b := retrieve(ctx, key)
+			b := retrieveArc(ctx, key).Base()
 			return [2][]channel.Key{b.Reads, b.Writes}
 		}
 	}
@@ -78,25 +69,8 @@ var _ = Describe("Compile keys", Ordered, func() {
 	// overwrite replaces the text of the Arc with key by raw.
 	overwrite := func(ctx SpecContext, key arc.Key, raw string) {
 		GinkgoHelper()
-		doc := textOf(retrieve(ctx, key)).Doc
 		editor++
-		client := crdt.New(editor)
-		client.Load(doc.Inserts, doc.Deletes)
-		deletes := client.Delete(0, client.Len())
-		inserts := client.Insert(0, raw)
-		acts := make([]arc.Action, 0, len(deletes)+len(inserts))
-		for _, op := range deletes {
-			acts = append(
-				acts,
-				arc.NewDeleteCharAction(arc.DeleteCharPayload{ID: op.ID}),
-			)
-		}
-		for _, op := range inserts {
-			acts = append(acts, arc.NewInsertCharAction(arc.InsertCharPayload{
-				ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
-			}))
-		}
-		Expect(dispatch(ctx, key, "ck", acts)).To(Succeed())
+		replaceText(ctx, retrieveArc(ctx, key).Base(), editor, "ck", raw)
 	}
 	configHash := func(ctx SpecContext, key task.Key) func() string {
 		return func() string {
@@ -223,8 +197,8 @@ var _ = Describe("Compile keys", Ordered, func() {
 			`func count(target chan f64) {
 	target = 1.0
 }
-ck_other => main
-sequence main {
+ck_other => main()
+sequence main() {
 	stage first {
 		ck_in > 25.0 => count(target=ck_out)
 	}
@@ -249,8 +223,8 @@ ck_other -> positional_read(ck_in) -> ck_out`,
 			`func count(target chan f64) {
 	target = 1.0
 }
-ck_other => main
-sequence main {
+ck_other => main()
+sequence main() {
 	v f64 := 0.0
 	ck_in -> v
 }`,
@@ -279,7 +253,7 @@ sequence main {
 		b.Reads, b.Writes = nil, nil
 		stored.SetBase(b)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, stored)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &stored)
 		})).To(Succeed())
 		started := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
 			DB:               db,
@@ -289,14 +263,77 @@ sequence main {
 			Task:             taskSvc,
 			MatchTasks:       arcTaskSvc.MatchArcs,
 			Status:           statusSvc,
+			Calculation:      calculationSvc,
 			ImEx:             imex.NewService(),
 			TaskSyncDebounce: 5 * telem.Millisecond,
 		}))
+		StartRun(started.Run)
 		Consistently(lists(ctx, key)).
 			WithTimeout(100 * time.Millisecond).
 			Should(Equal([2][]channel.Key{nil, nil}))
 		Expect(started.FillLists(ctx)).To(Succeed())
 		Eventually(lists(ctx, key)).Should(Equal(want))
+	})
+
+	Describe("StoreLists", func() {
+		// store stores lists for each Arc as a Core start after an upgrade does, and
+		// returns those of the Arc with key at the end of the transaction.
+		store := func(ctx SpecContext, key arc.Key) (stored [2][]channel.Key) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.StoreLists(ctx, tx); err != nil {
+					return err
+				}
+				var a arc.Arc
+				err := svc.NewRetrieve().
+					Where(arc.MatchKeys(key)).
+					Entry(&a).
+					Exec(ctx, tx)
+				stored = [2][]channel.Key{a.Base().Reads, a.Base().Writes}
+				return err
+			})).To(Succeed())
+			return stored
+		}
+		// createWith creates an Arc that holds lists of want, and then replaces them
+		// with held.
+		createWith := func(ctx SpecContext, want, held [2][]channel.Key) arc.Key {
+			GinkgoHelper()
+			key := createArc(
+				ctx, arc.TypeAutomation, textBase("ck_store", "ck_in * 2.0 -> ck_out"),
+			).Base().Key
+			Eventually(lists(ctx, key)).Should(Equal(want))
+			a := retrieveArc(ctx, key)
+			b := a.Base()
+			b.Reads, b.Writes = held[0], held[1]
+			a.SetBase(b)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
+			})).To(Succeed())
+			return key
+		}
+
+		It("Should store the lists of an Arc with none", func(ctx SpecContext) {
+			want := [2][]channel.Key{keys(in), keys(out)}
+			key := createWith(ctx, want, [2][]channel.Key{})
+			Expect(store(ctx, key)).To(Equal(want))
+		})
+
+		It("Should complete the lists of an Arc with a part of them", func(
+			ctx SpecContext,
+		) {
+			want := [2][]channel.Key{keys(in), keys(out)}
+			key := createWith(ctx, want, [2][]channel.Key{keys(in), nil})
+			Expect(store(ctx, key)).To(Equal(want))
+		})
+
+		It("Should keep the lists of an Arc that does not compile", func(
+			ctx SpecContext,
+		) {
+			want := [2][]channel.Key{keys(in), keys(out)}
+			key := createWith(ctx, want, want)
+			overwrite(ctx, key, "ck_in * -> ck_out")
+			Expect(store(ctx, key)).To(Equal(want))
+		})
 	})
 
 	It("Should keep the lists when an edit does not compile", func(ctx SpecContext) {
@@ -444,7 +481,7 @@ sequence main {
 			}),
 		})).To(And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(`unknown object member name "reads"`)),
+			MatchError(ContainSubstring(`[reads]: the path names no editable field`)),
 		))
 	})
 
@@ -475,9 +512,7 @@ sequence main {
 	It("Should name an Arc and its task as uses of a channel and keep both after the "+
 		"channel is deleted", func(ctx SpecContext) {
 		ch := channel.Channel{Name: "ck_gone", Virtual: true, DataType: telem.Float64T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		a := createArc(
 			ctx,
 			arc.TypeAutomation,
@@ -500,9 +535,7 @@ sequence main {
 		"made again under its name and the Core restarts", func(ctx SpecContext) {
 		gone := channel.Channel{Name: "ck_again", DataType: telem.Float64T}
 		gone.Virtual = true
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &gone)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &gone)
 		a := createArc(
 			ctx,
 			arc.TypeAutomation,
@@ -549,4 +582,85 @@ sequence main {
 		Expect(uses(ctx, in)).ToNot(ContainElement(drifted))
 		Expect(uses(ctx, other)).To(ContainElement(drifted))
 	})
+
+	DescribeTable("Should build an automation that stops reading a kept channel in a "+
+		"folder and imports a module that reads the channel of its name that is not in a "+
+		"folder",
+		func(ctx SpecContext, p string, calls bool) {
+			top := newChannel(ctx, p+"_pt")
+			plant := MustSucceed(
+				groupSvc.CreateOrRetrieve(ctx, p+"_plant", resource.TypeChannel),
+			)
+			held := channel.Channel{
+				Name:     p + "_pt",
+				Virtual:  true,
+				DataType: telem.Float64T,
+				Group:    &plant.Key,
+			}
+			channeltestutil.Create(ctx, db, channelSvc, &held)
+			m := createArc(ctx, arc.TypeModule, textBase(
+				p+"_pumps",
+				"export func f() f64 { return "+p+"_pt }",
+			))
+			Eventually(lists(ctx, m.Base().Key)).
+				Should(Equal([2][]channel.Key{keys(top), nil}))
+			a := createArc(ctx, arc.TypeAutomation, textBase(
+				p+"_reader",
+				"func g() {t u8} f64 { return "+p+"_plant."+p+"_pt }",
+			))
+			Eventually(lists(ctx, a.Base().Key)).
+				Should(Equal([2][]channel.Key{keys(held), nil}))
+			read := "1.0"
+			if calls {
+				read = p + "_pumps.f()"
+			}
+			overwrite(
+				ctx,
+				a.Base().Key,
+				"import "+p+"_pumps\n\nfunc g() {t u8} f64 { return "+read+" }",
+			)
+			MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
+			Eventually(lists(ctx, a.Base().Key)).
+				Should(Equal([2][]channel.Key{keys(top), nil}))
+		},
+		Entry("that it calls", "kc", true),
+		Entry("that it does not call", "kn", false),
+	)
+
+	It("Should refuse an automation whose bare name moves to the channel that is not "+
+		"in a folder while a module that it imports reads the kept channel by its path",
+		func(ctx SpecContext) {
+			newChannel(ctx, "cm_pt")
+			plant := MustSucceed(
+				groupSvc.CreateOrRetrieve(ctx, "cm_plant", resource.TypeChannel),
+			)
+			held := channel.Channel{
+				Name:     "cm_pt",
+				Virtual:  true,
+				DataType: telem.Float64T,
+				Group:    &plant.Key,
+			}
+			channeltestutil.Create(ctx, db, channelSvc, &held)
+			m := createArc(ctx, arc.TypeModule, textBase(
+				"cm_pumps",
+				"export func f() f64 { return cm_plant.cm_pt }",
+			))
+			want := [2][]channel.Key{keys(held), nil}
+			Eventually(lists(ctx, m.Base().Key)).Should(Equal(want))
+			a := createArc(ctx, arc.TypeAutomation, textBase(
+				"cm_reader",
+				"func g() {t u8} f64 { return cm_plant.cm_pt }",
+			))
+			Eventually(lists(ctx, a.Base().Key)).Should(Equal(want))
+			overwrite(
+				ctx,
+				a.Base().Key,
+				"import cm_pumps\n\nfunc g() {t u8} f64 { return cm_pt + cm_pumps.f() }",
+			)
+			Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(
+				ContainSubstring(`"cm_pt" now reads a channel that is not in a folder`),
+			))
+			Expect(lists(ctx, a.Base().Key)()).To(Equal(want))
+		},
+	)
 })

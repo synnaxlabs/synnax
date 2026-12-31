@@ -15,12 +15,12 @@ import (
 	"context"
 	"encoding/json/v2"
 	"io"
+	nethttp "net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
@@ -29,9 +29,19 @@ import (
 	"go.uber.org/zap"
 )
 
-// BindTo binds the integration endpoints to f. Streams end when life ends.
-func BindTo(life context.Context, f *fiber.App) error {
-	router, err := http.NewRouter(life, http.RouterConfig{
+// Server serves the integration endpoints.
+type Server struct {
+	*nethttp.ServeMux
+	router *http.Router
+}
+
+// Run runs the streams of the Server until ctx ends, and then ends them and waits for
+// their handlers to return.
+func (s *Server) Run(ctx context.Context) error { return s.router.Run(ctx) }
+
+// New returns a Server for the integration endpoints. Run runs its streams.
+func New() (*Server, error) {
+	router, err := http.NewRouter(http.RouterConfig{
 		Instrumentation: testutil.Instrumentation("freighter-integration"),
 		Errors: errors.NewCodec(
 			freighter.ErrorProvider(),
@@ -40,7 +50,7 @@ func BindTo(life context.Context, f *fiber.App) error {
 		StreamWriteDeadline: 50 * time.Millisecond,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	bindStreamServers(router)
 	bindUnaryServers(router)
@@ -73,9 +83,10 @@ func BindTo(life context.Context, f *fiber.App) error {
 		func(_ context.Context, req message) (message, error) { return req, nil },
 	)
 
-	router.BindTo(f)
-	bindRawRoutes(f)
-	return nil
+	mux := nethttp.NewServeMux()
+	mux.Handle("/", router)
+	bindRawRoutes(mux)
+	return &Server{ServeMux: mux, router: router}, nil
 }
 
 func bindStreamServers(router *http.Router) {
@@ -132,20 +143,22 @@ func bindMiddlewareServers(router *http.Router) {
 	streamMiddlewareCheckServer.Use(freighter.MiddlewareFunc(checkMiddleware))
 }
 
-func bindRawRoutes(f *fiber.App) {
-	// Bound as a raw fiber route rather than a Freighter unary server because Freighter
+func bindRawRoutes(mux *nethttp.ServeMux) {
+	// Bound as a raw route rather than a Freighter unary server because Freighter
 	// maps every handler error to 400, and this endpoint needs to return 503 to model a
 	// transient, retryable transport failure (a 400 validation error would not, and
 	// must not, be retried).
-	f.Post("/unary/flakyUnavailable", flakyUnavailable(newSeen()))
+	flaky := flakyUnavailable(newSeen())
+	mux.Handle("POST /unary/flakyUnavailable", flaky)
+	mux.Handle("POST /unary/flakyUnavailable/{$}", flaky)
 
-	// Bound as a raw fiber route so it can return a 200 with a genuinely empty body,
-	// which a Freighter unary server would never produce; lets clients verify they
-	// reject an empty successful response rather than accepting it.
-	f.Post("/unary/emptyResponse", func(c fiber.Ctx) error {
-		c.Status(fiber.StatusOK)
-		return nil
-	})
+	// Bound as a raw route so it can return a 200 with an empty body, which a Freighter
+	// unary server never produces. Clients must reject an empty successful response.
+	empty := func(w nethttp.ResponseWriter, _ *nethttp.Request) {
+		w.WriteHeader(nethttp.StatusOK)
+	}
+	mux.HandleFunc("POST /unary/emptyResponse", empty)
+	mux.HandleFunc("POST /unary/emptyResponse/{$}", empty)
 }
 
 // truncatingEncoder writes the message once per unit of its ID, then fails. It lets
@@ -154,11 +167,7 @@ type truncatingEncoder struct{}
 
 func (truncatingEncoder) ContentType() string { return "application/x-truncated" }
 
-func (truncatingEncoder) Encode(any) ([]byte, error) {
-	return nil, errors.New("truncating encoder only streams")
-}
-
-func (truncatingEncoder) EncodeStream(w io.Writer, v any) error {
+func (truncatingEncoder) EncodeStream(_ context.Context, w io.Writer, v any) error {
 	msg, ok := v.(message)
 	if !ok {
 		return errors.Newf("truncating encoder cannot encode %T", v)
@@ -236,25 +245,34 @@ func (s *seen) contains(msg string) bool {
 // (unlike a validation error), so it lets clients exercise retry behavior
 // deterministically: a caller that retries recovers on the second attempt, while a
 // caller that does not retry surfaces the 503.
-func flakyUnavailable(flaky *seen) fiber.Handler {
-	return func(c fiber.Ctx) error {
+func flakyUnavailable(flaky *seen) nethttp.HandlerFunc {
+	return func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		var req message
-		if err := json.Unmarshal(c.Body(), &req); err != nil {
-			return err
+		if err := json.UnmarshalRead(r.Body, &req); err != nil {
+			nethttp.Error(w, err.Error(), nethttp.StatusBadRequest)
+			return
 		}
-		c.Set(fiber.HeaderContentType, "application/json")
+		w.Header().Set("Content-Type", "application/json")
 		if flaky.add(req.Message) {
-			c.Status(fiber.StatusServiceUnavailable)
-			return c.SendString(
+			w.WriteHeader(nethttp.StatusServiceUnavailable)
+			write(w, []byte(
 				`{"type":"integration.error","data":"1,transient unavailable"}`,
-			)
+			))
+			return
 		}
 		req.ID++
 		body, err := json.Marshal(req)
 		if err != nil {
-			return err
+			nethttp.Error(w, err.Error(), nethttp.StatusInternalServerError)
+			return
 		}
-		return c.Send(body)
+		write(w, body)
+	}
+}
+
+func write(w io.Writer, body []byte) {
+	if _, err := w.Write(body); err != nil {
+		zap.S().Debugw("failed to write response", "error", err)
 	}
 }
 
@@ -298,12 +316,14 @@ func streamSlamMessages(
 	}
 }
 
+// streamEventuallyResponseWithMessage answers only after the client sends a second
+// message, so the client controls when the answer arrives.
 func streamEventuallyResponseWithMessage(_ context.Context, stream serverStream) error {
-	_, err := stream.Receive()
-	if err != nil {
-		return err
+	for range 2 {
+		if _, err := stream.Receive(); err != nil {
+			return err
+		}
 	}
-	time.Sleep(250 * time.Millisecond)
 	return stream.Send(message{Message: "hello", ID: 1})
 }
 

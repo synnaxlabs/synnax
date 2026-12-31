@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  group,
-  panel,
-  project,
-  schematic,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { group, panel, project, schematic, type Synnax } from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createTestClient,
@@ -91,9 +85,14 @@ interface Rendered {
 const BINDINGS = Command.createBindings(PanelFeature.COMMANDS);
 
 const setup = async (tabs: panel.Tab[], tabKey: string): Promise<Rendered> => {
-  const existing = await createServerPanel(client, { variant: "leaf", tabs });
+  const existing = await createServerPanel(
+    client,
+    { variant: "leaf", tabs },
+    tabProject.key,
+  );
   const { wrapper, store } = await createPanelWrapper({
     client,
+    project: tabProject.key,
     panelKey: existing.key,
     tabKey,
     bindings: BINDINGS,
@@ -286,9 +285,8 @@ describe("Panel.TabMenuItems", () => {
 
     it("mints a panel named after the tab and opens a window showing it", async () => {
       mocks.engine = "tauri";
-      const proj = await client.projects.create({ name: uniqueName("project") });
       const sch = await client.schematics.create({
-        project: proj.key,
+        project: tabProject.key,
         name: uniqueName("schematic"),
       });
       const moved: panel.Tab = {
@@ -297,12 +295,14 @@ describe("Panel.TabMenuItems", () => {
         resource: schematic.resourceID(sch.key),
       };
       const stays = await resourceTab();
-      const existing = await createServerPanel(client, {
-        variant: "leaf",
-        tabs: [moved, stays],
-      });
+      const existing = await createServerPanel(
+        client,
+        { variant: "leaf", tabs: [moved, stays] },
+        tabProject.key,
+      );
       const { wrapper, store } = await createPanelWrapper({
         client,
+        project: tabProject.key,
         panelKey: existing.key,
         tabKey: moved.key,
       });
@@ -344,13 +344,11 @@ describe("Panel.TabMenuItems", () => {
 
   describe("move to panel", () => {
     it("opens the picker on the tab the menu was opened on", async () => {
-      const projectKey = (await client.projects.create({ name: uniqueName("project") }))
-        .key;
       const [front, moved] = await Promise.all([resourceTab(), resourceTab()]);
       const source = await client.panels.create({
         key: uuid.create(),
         name: uniqueName("panel"),
-        project: projectKey,
+        project: tabProject.key,
         // The menu opens on the second tab, so a picker fed the panel's front tab
         // instead moves the wrong one.
         root: { variant: "leaf", tabs: [front, moved] },
@@ -358,12 +356,12 @@ describe("Panel.TabMenuItems", () => {
       const destination = await client.panels.create({
         key: uuid.create(),
         name: uniqueName("panel"),
-        project: projectKey,
+        project: tabProject.key,
         root: { variant: "leaf", tabs: [] },
       });
       const { wrapper } = await createPanelWrapper({
         client,
-        project: projectKey,
+        project: tabProject.key,
         panelKey: source.key,
         tabKey: moved.key,
       });
@@ -419,16 +417,17 @@ describe("Panel.TabMenuItems", () => {
 
 describe("Panel.TabMenuItems permissions", () => {
   const setupAs = async (
-    as: Client,
+    as: Synnax,
     tab: panel.Tab,
   ): Promise<FC<PropsWithChildren>> => {
-    const existing = await createServerPanel(client, { variant: "leaf", tabs: [tab] });
-    const { key } = await client.projects.create({
-      name: uniqueName("project"),
-    });
+    const existing = await createServerPanel(
+      client,
+      { variant: "leaf", tabs: [tab] },
+      tabProject.key,
+    );
     const { wrapper } = await createPanelWrapper({
       client: as,
-      project: key,
+      project: tabProject.key,
       panelKey: existing.key,
       tabKey: tab.key,
     });

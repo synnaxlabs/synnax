@@ -7,20 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, labjack } from "@synnaxlabs/client";
-import { Device, Flux } from "@synnaxlabs/pluto";
+import { labjack, type Synnax, type task } from "@synnaxlabs/client";
+import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 
-import { type Device as GenericDevice, SCHEMAS } from "@/feature/labjack/device/types";
-
-const generic = Device.createRetrieve(SCHEMAS);
-
-export const { use } = generic;
-
-/** The device with the key from the generic device table, or undefined until it
- * resolves or on failure. */
-export const useByKey = (key: device.Key): GenericDevice | undefined =>
-  generic.useResult({ key }).data;
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "LabJack device";
 
@@ -108,6 +99,20 @@ export const { useUpdate: useChangeIdentifier } =
       return data;
     },
   });
+
+export const useReplace = Device.createUseReplace({
+  name: RESOURCE_NAME,
+  replace: async (client, { key, replacement, ports }) =>
+    await client.labjack.devices.replace(key, replacement, { ports }),
+  affected: (_, key) => [labjack.device.resourceID(key)],
+});
+
+/** Returns what a replace of the device would change in its tasks. */
+export const planReplace = async (
+  client: Synnax,
+  { key, replacement, ports }: Device.ReplaceParams,
+): Promise<task.Refit> =>
+  await client.labjack.devices.replace(key, replacement, { ports, dryRun: true });
 
 export type DeleteParams = labjack.device.Key | labjack.device.Key[];
 

@@ -102,8 +102,7 @@ TEST(ConnectionTest, testBasicConn) {
     server_cfg.test_nodes = {node};
 
     testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -114,16 +113,12 @@ TEST(ConnectionTest, testBasicConn) {
     auto ser = ASSERT_NIL_P(opcua::testutil::simple_read(client, "NS=1;S=test"));
     ASSERT_EQ(ser.data_type(), x::telem::FLOAT32_T);
     ASSERT_EQ(ser.at<float>(0), 5.0f);
-
-    server.stop();
 }
 
 /// @brief it should log open62541 messages with their UA_String arguments formatted.
 TEST(ConnectionTest, testLogFormatsUAString) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -134,16 +129,14 @@ TEST(ConnectionTest, testLogFormatsUAString) {
         "for SecurityPolicy http://opcfoundation.org/UA/SecurityPolicy#None and a "
         "revised lifetime of"
     ));
-
-    server.stop();
 }
 
-/// @brief it should return unreachable error when connection is refused.
+/// @brief it should say that no channel opened when the connection is refused.
 TEST(ConnectionTest, connectionRefused) {
     Config cfg;
     cfg.endpoint = "opc.tcp://localhost:9999";
 
-    ASSERT_OCCURRED_AS_P(connect(cfg, {}, "test"), opcua::errors::UNREACHABLE);
+    ASSERT_OCCURRED_AS_P(connect(cfg, {}, "test"), opcua::errors::NOT_OPENED);
 }
 
 /// @brief it should return invalid endpoint error for malformed endpoint.
@@ -172,10 +165,8 @@ TEST(ConnectionTest, invalidHostname) {
 
 /// @brief it should reconnect successfully after disconnect.
 TEST(ConnectionTest, disconnectAndReconnect) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -196,16 +187,13 @@ TEST(ConnectionTest, disconnectAndReconnect) {
 
     UA_Client_getState(client.get(), &channel_state, &session_state, nullptr);
     EXPECT_EQ(session_state, UA_SESSIONSTATE_ACTIVATED);
-
-    server.stop();
 }
 
 /// @brief it should handle server stop during active connection.
 TEST(ConnectionTest, serverStopDuringConnection) {
     testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
     auto server = std::make_unique<testutil::Server>(server_cfg);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
 
     Config cfg;
     cfg.endpoint = server->endpoint();
@@ -238,8 +226,7 @@ TEST(ConnectionTest, connectionAfterServerRestart) {
     testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
 
     auto server = std::make_unique<testutil::Server>(server_cfg);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
 
     Config cfg;
     cfg.endpoint = server->endpoint();
@@ -251,20 +238,15 @@ TEST(ConnectionTest, connectionAfterServerRestart) {
     server.reset();
 
     server = std::make_unique<testutil::Server>(server_cfg);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
 
     auto client2 = ASSERT_NIL_P(connect(cfg, {}, "test"));
-
-    server->stop();
 }
 
 /// @brief it should read successfully before disconnect changes session state.
 TEST(ConnectionTest, readAfterDisconnect) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -279,16 +261,12 @@ TEST(ConnectionTest, readAfterDisconnect) {
     UA_SecureChannelState channel_state = UA_SECURECHANNELSTATE_CLOSED;
     UA_Client_getState(client.get(), &channel_state, &session_state, nullptr);
     EXPECT_NE(session_state, UA_SESSIONSTATE_ACTIVATED);
-
-    server.stop();
 }
 
 /// @brief it should handle multiple consecutive disconnects gracefully.
 TEST(ConnectionTest, multipleDisconnects) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -298,18 +276,14 @@ TEST(ConnectionTest, multipleDisconnects) {
     UA_Client_disconnect(client.get());
     UA_Client_disconnect(client.get());
     UA_Client_disconnect(client.get());
-
-    server.stop();
 }
 
 /// @brief it should reject username/password authentication without encryption.
 TEST(ConnectionTest, usernamePasswordWithoutEncryption) {
     // Mock server rejects username/password without encryption to prevent
     // credential leaks over the network
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -317,18 +291,14 @@ TEST(ConnectionTest, usernamePasswordWithoutEncryption) {
     cfg.password = "any_password";
 
     ASSERT_OCCURRED_AS_P(connect(cfg, {}, "test"), opcua::errors::SESSION_REJECTED);
-
-    server.stop();
 }
 
 /// @brief it should reject empty username with password without encryption.
 TEST(ConnectionTest, emptyUsernameWithPassword) {
     // When password is provided without encryption, the server rejects the
     // identity token to prevent credential leaks
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -336,18 +306,14 @@ TEST(ConnectionTest, emptyUsernameWithPassword) {
     cfg.password = "password";
 
     ASSERT_OCCURRED_AS_P(connect(cfg, {}, "test"), opcua::errors::SESSION_REJECTED);
-
-    server.stop();
 }
 
 /// @brief it should reject username with empty password without encryption.
 TEST(ConnectionTest, usernameWithEmptyPassword) {
     // When username is provided without encryption, the server rejects the
     // identity token to prevent credential leaks
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -355,16 +321,12 @@ TEST(ConnectionTest, usernameWithEmptyPassword) {
     cfg.password = "";
 
     ASSERT_OCCURRED_AS_P(connect(cfg, {}, "test"), opcua::errors::SESSION_REJECTED);
-
-    server.stop();
 }
 
 /// @brief it should apply default timeout of 5 seconds when client_timeout_ms is 0.
 TEST(ConnectionTest, DefaultClientTimeout) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -373,16 +335,12 @@ TEST(ConnectionTest, DefaultClientTimeout) {
     auto client = ASSERT_NIL_P(connect(cfg, {}, "test"));
     auto *config = UA_Client_getConfig(client.get());
     EXPECT_EQ(config->timeout, 5000);
-
-    server.stop();
 }
 
 /// @brief it should apply custom client timeout when specified.
 TEST(ConnectionTest, CustomClientTimeout) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -391,17 +349,13 @@ TEST(ConnectionTest, CustomClientTimeout) {
     auto client = ASSERT_NIL_P(connect(cfg, {}, "test"));
     auto *config = UA_Client_getConfig(client.get());
     EXPECT_EQ(config->timeout, 15000);
-
-    server.stop();
 }
 
 /// @brief it should apply default secure channel (10 min) and session (20 min)
 /// timeouts when not specified.
 TEST(ConnectionTest, DefaultSessionAndChannelTimeouts) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -412,16 +366,12 @@ TEST(ConnectionTest, DefaultSessionAndChannelTimeouts) {
     auto *config = UA_Client_getConfig(client.get());
     EXPECT_EQ(config->secureChannelLifeTime, 600000); // 10 minutes
     EXPECT_EQ(config->requestedSessionTimeout, 1200000); // 20 minutes
-
-    server.stop();
 }
 
 /// @brief it should apply custom secure channel and session timeouts.
 TEST(ConnectionTest, CustomSessionAndChannelTimeouts) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -432,8 +382,6 @@ TEST(ConnectionTest, CustomSessionAndChannelTimeouts) {
     auto *config = UA_Client_getConfig(client.get());
     EXPECT_EQ(config->secureChannelLifeTime, 30000);
     EXPECT_EQ(config->requestedSessionTimeout, 60000);
-
-    server.stop();
 }
 
 /// @brief it should refuse a client certificate that read_certificates did not read,

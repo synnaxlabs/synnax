@@ -20,41 +20,17 @@
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/ir/ir.h"
-#include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/node/node.h"
 #include "arc/cpp/runtime/state/state.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 #include "arc/cpp/stl/variable/variable.h"
 
 namespace arc::stl::variable { namespace {
 
 using x::bench::run_with_alloc_tracking;
 
-/// @brief builds a param with the given name, type, and configured value.
-types::Param
-param(std::string name, const types::Kind kind, x::json::json value = nullptr) {
-    types::Param p;
-    p.name = std::move(name);
-    p.type.kind = kind;
-    p.value = std::move(value);
-    return p;
-}
-
-/// @brief builds an IR node with the given key, type, inputs, and outputs.
-ir::Node make_node(
-    std::string key,
-    std::string type,
-    const std::vector<types::Param> &inputs,
-    const std::vector<types::Param> &outputs
-) {
-    ir::Node n;
-    n.key = std::move(key);
-    n.type = std::move(type);
-    for (const auto &p: inputs)
-        n.inputs.push_back(p);
-    for (const auto &p: outputs)
-        n.outputs.push_back(p);
-    return n;
-}
+using testutil::make_node;
+using testutil::param;
 
 /// @brief builds a register variable "v" with a value-carrying first param and
 /// n feeder nodes edged into the params after it. last_changed scans every
@@ -137,10 +113,7 @@ public:
     std::unique_ptr<runtime::node::Node> node;
 
     explicit Program(ir::IR ir): prog(std::move(ir)) {
-        auto [opened, open_err] = runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        );
+        auto [opened, open_err] = runtime::state::State::open(prog);
         if (open_err) throw std::runtime_error(open_err.message());
         this->state = std::move(opened);
         auto [ns, ns_err] = this->state->node("v");
@@ -169,7 +142,7 @@ runtime::node::Context bench_context() {
         .mark_self_changed = [] {},
         .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
         .report_error = [](const x::errors::Error &) {},
-        .reserve_stamps = [](size_t) { return x::telem::TimeStamp(0); },
+        .reserve_stamps = [](size_t) { return x::telem::Timestamp(0); },
     };
 }
 
@@ -178,7 +151,7 @@ runtime::node::Context bench_context() {
 /// the counters.
 void prime(const runtime::state::Node &src) {
     *src.output(0) = x::telem::Series(std::vector<int64_t>{0});
-    *src.output_time(0) = x::telem::Series(x::telem::TimeStamp(0));
+    *src.output_time(0) = x::telem::Series(x::telem::Timestamp(0));
     src.mark_fresh(0);
 }
 
@@ -195,7 +168,7 @@ void run_feed_bench(
     run_with_alloc_tracking(state, [&] {
         ++t;
         src.output(0)->set(0, t);
-        src.output_time(0)->set(0, x::telem::TimeStamp(t * x::telem::SECOND));
+        src.output_time(0)->set(0, x::telem::Timestamp(t * x::telem::SECOND));
         src.mark_fresh(0);
         p.node->next(ctx);
     });

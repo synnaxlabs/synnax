@@ -11,6 +11,7 @@ package segment_test
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/testutil/opfs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
@@ -92,21 +94,32 @@ var _ = Describe("Budget", func() {
 				fs = opfs.New(makeFS(), "open", "close", "sync", "syncdir")
 			})
 
-			// dirty returns n handles of b with one write each since their last sync.
-			dirty := func(b *segment.Budget, n int, prefix string) []*segment.Handle {
+			// fresh returns n new handles of b with no write, so the first sync of each
+			// syncs only its directory.
+			fresh := func(b *segment.Budget, n int, prefix string) []*segment.Handle {
 				GinkgoHelper()
 				hs := make([]*segment.Handle, n)
 				for i := range hs {
 					name := fmt.Sprintf("%s%d.seg", prefix, i)
 					hs[i] = MustSucceed(b.Create(fs, name))
-					Expect(b.Sync(hs[i : i+1])).To(Succeed())
-					Expect(hs[i].WriteAt([]byte(name), 0)).To(Equal(len(name)))
 				}
 				DeferCleanup(func() {
 					for _, h := range hs {
 						Expect(h.Close()).To(Succeed())
 					}
 				})
+				return hs
+			}
+
+			// dirty returns n handles of b with one write each since their last sync.
+			dirty := func(b *segment.Budget, n int, prefix string) []*segment.Handle {
+				GinkgoHelper()
+				hs := fresh(b, n, prefix)
+				for i, h := range hs {
+					name := fmt.Sprintf("%s%d.seg", prefix, i)
+					Expect(b.Sync(hs[i : i+1])).To(Succeed())
+					Expect(h.WriteAt([]byte(name), 0)).To(Equal(len(name)))
+				}
 				return hs
 			}
 
@@ -131,10 +144,43 @@ var _ = Describe("Budget", func() {
 				Expect(fs.MaxOpen()).To(Equal(4))
 			})
 
-			It("Should run at most its width of syncs at once across callers", func() {
+			It(
+				"Should keep held handles of existing files open outside its limit",
+				func() {
+					b := MustSucceed(segment.NewBudget(1, 1, goExec))
+					held := make([]*segment.Handle, 3)
+					for i := range held {
+						name := fmt.Sprintf("w%d.seg", i)
+						Expect(
+							MustSucceed(b.CreateHeld(fs, name)).Close(),
+						).To(Succeed())
+					}
+					for i := range held {
+						held[i] = MustSucceed(b.OpenHeld(fs, fmt.Sprintf("w%d.seg", i)))
+					}
+					first := MustSucceed(b.Create(fs, "r0.seg"))
+					for _, h := range slices.Concat(held, []*segment.Handle{first}) {
+						Expect(h.Close()).To(Succeed())
+					}
+					Expect(fs.MaxOpen()).To(Equal(4))
+				},
+			)
+
+			It("Should mark a held open of a missing file as corrupt", func() {
+				b := MustSucceed(segment.NewBudget(1, 1, goExec))
+				Expect(b.OpenHeld(fs, "missing.seg")).Error().To(SatisfyAll(
+					beMarked(place.ErrCorrupt),
+					MatchError(os.ErrNotExist),
+					MatchError(ContainSubstring("segment file missing.seg is missing")),
+				))
+			})
+
+			It("Should run at most its width of file and directory syncs at once "+
+				"across callers", func() {
 				b := MustSucceed(segment.NewBudget(16, 2, goExec))
-				first, second := dirty(b, 3, "a"), dirty(b, 3, "b")
+				first, second := dirty(b, 3, "a"), fresh(b, 3, "b")
 				release := fs.Hold()
+				DeferCleanup(fs.Free)
 				done := make(chan error, 2)
 				go func() { done <- b.Sync(first) }()
 				go func() { done <- b.Sync(second) }()
@@ -147,7 +193,7 @@ var _ = Describe("Budget", func() {
 				Eventually(done).WithTimeout(syncTimeout).Should(Receive(BeNil()))
 				Expect(fs.MaxSyncs()).To(Equal(2))
 				Expect(b.Sync(slices.Concat(first, second))).To(Succeed())
-				Expect(fs.Ops()).To(HaveLen(6*3), "a synced handle syncs once")
+				Expect(fs.Ops()).To(HaveLen(3*3+3*2), "a synced handle syncs once")
 			})
 
 			It(
@@ -167,6 +213,23 @@ var _ = Describe("Budget", func() {
 					).Error().
 						To(MatchError(errInjected))
 					Expect(hs[2].WriteAt([]byte("x"), 0)).To(Equal(1))
+				},
+			)
+
+			It(
+				"Should return the error of each sync at the index of its handle",
+				func() {
+					b := MustSucceed(segment.NewBudget(16, 32, goExec))
+					hs := dirty(b, 3, "")
+					fs.FailSync("1.seg", errInjected)
+					errs := b.SyncEach(hs)
+					Expect(errs).To(HaveLen(3))
+					Expect(errs[0]).ToNot(HaveOccurred())
+					Expect(errs[1]).To(SatisfyAll(
+						MatchError(errInjected),
+						MatchError(ContainSubstring("file 1.seg")),
+					))
+					Expect(errs[2]).ToNot(HaveOccurred())
 				},
 			)
 

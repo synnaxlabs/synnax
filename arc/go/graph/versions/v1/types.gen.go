@@ -45,7 +45,7 @@ type Edge struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e Edge) Validate() error {
-	v := validate.New("Edge")
+	v := validate.New()
 	v.Exec(e.Edge.Validate)
 	return v.Error()
 }
@@ -71,7 +71,7 @@ type Graph struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g Graph) Validate() error {
-	v := validate.New("Graph")
+	v := validate.New()
 	for i := range g.Functions {
 		v.Exec(func() error { return validate.PathedError(g.Functions[i].Validate(), "functions", strconv.Itoa(i)) })
 	}

@@ -32,6 +32,10 @@ var _ = Describe("Dispatch", func() {
 		parent, child group.Group
 		moved         [][]group.Key
 	)
+	var (
+		p1 = resource.ID{Type: resource.TypeProject, Key: "p1"}
+		p2 = resource.ID{Type: resource.TypeProject, Key: "p2"}
+	)
 	write := func(ctx context.Context, fn func(group.Writer) error) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return fn(svc.NewWriter(tx).WithDispatchKey("dk"))
@@ -59,16 +63,16 @@ var _ = Describe("Dispatch", func() {
 				return nil
 			},
 		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, project]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *project]{
 			DB:   db,
 			Name: "project",
 		}))
-		Expect(gorp.NewCreate[string, project]().
-			Entry(&project{Key: "p1"}).
+		Expect(gorp.NewCreate[string, *project]().
+			Entries(&[]*project{{Key: "p1"}, {Key: "p2"}}).
 			Exec(ctx, db)).To(Succeed())
-		parent = group.Group{Name: "Parent", Scope: resource.TypeProject}
+		parent = group.Group{Name: "Parent", Parent: &p1}
 		create(ctx, &parent)
-		child = group.Group{Name: "Child", Scope: resource.TypeProject}
+		child = group.Group{Name: "Child", Parent: &p1}
 		create(ctx, &child)
 	})
 	set := func(path string, value any) group.Action {
@@ -113,7 +117,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(
 			err,
-		).To(MatchError(ContainSubstring(`unknown object member name "parent"`)))
+		).To(MatchError(ContainSubstring(`[parent]: the path names no editable field`)))
 		Expect(retrieve(ctx)).To(Equal(child))
 	})
 
@@ -122,10 +126,7 @@ var _ = Describe("Dispatch", func() {
 	) {
 		Expect(apply(ctx, setParent(new(parent.ResourceID())))).To(Succeed())
 		Expect(moved).To(BeEmpty())
-		Expect(apply(ctx, setParent(&resource.ID{
-			Type: resource.TypeProject,
-			Key:  "p1",
-		}))).To(Succeed())
+		Expect(apply(ctx, setParent(&p2))).To(Succeed())
 		Expect(moved).To(Equal([][]group.Key{{child.Key}}))
 	})
 
@@ -201,6 +202,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []group.Action{
 					group.NewCreateAction(group.CreatePayload{Group: created}),
 				},
@@ -209,6 +211,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         child.Key,
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions:     []group.Action{set("name", "Renamed")},
 			},
 		}))
@@ -237,20 +240,31 @@ var _ = Describe("Dispatch", func() {
 	It("Should apply one parent change and member move for each group", func(
 		ctx SpecContext,
 	) {
-		other := group.Group{Name: "Other", Scope: resource.TypeProject}
+		other := group.Group{Name: "Other", Parent: &p1}
 		create(ctx, &other)
 		rec := record()
-		top := resource.ID{Type: resource.TypeProject, Key: "p1"}
 		Expect(write(ctx, func(w group.Writer) error {
-			return w.SetParent(ctx, &top, child.Key, other.Key)
+			return w.SetParent(ctx, &p2, child.Key, other.Key)
 		})).To(Succeed())
 		Expect(moved).To(Equal([][]group.Key{{child.Key}, {other.Key}}))
 		frames := rec.Snapshot()
 		Expect(frames).To(HaveLen(2))
-		want := []group.Action{setParent(&top)}
+		want := []group.Action{setParent(&p2)}
 		Expect(frames).To(Equal([]frame{
-			{Key: child.Key, DispatchKey: "dk", Seq: frames[0].Seq, Actions: want},
-			{Key: other.Key, DispatchKey: "dk", Seq: frames[1].Seq, Actions: want},
+			{
+				Key:         child.Key,
+				DispatchKey: "dk",
+				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
+				Actions:     want,
+			},
+			{
+				Key:         other.Key,
+				DispatchKey: "dk",
+				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
+				Actions:     want,
+			},
 		}))
 	})
 })

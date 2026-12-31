@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <map>
@@ -19,7 +20,10 @@
 #include <utility>
 #include <vector>
 
+#include "x/cpp/telem/telem.h"
+
 #include "driver/labjack/device/device.h"
+#include "driver/labjack/device/restart.h"
 
 namespace driver::labjack::device {
 
@@ -34,11 +38,25 @@ class Mock final : public Device {
         return err;
     }
 
+    /// @brief reads one register by name.
+    x::errors::Error read_register(const std::string &name, double *value) const {
+        if (name == TIMER_REGISTER) {
+            if (this->timer_error) return this->timer_error;
+            *value = this->timer_ticks();
+            return x::errors::NIL;
+        }
+        const auto it = this->read_values.find(name);
+        *value = it == this->read_values.end() ? 0 : it->second;
+        return x::errors::NIL;
+    }
+
 public:
     /// @brief the errors that e_stream_read returns.
     mutable std::deque<x::errors::Error> stream_read_errors;
     /// @brief the errors that e_read_names returns.
     mutable std::deque<x::errors::Error> read_errors;
+    /// @brief the errors that e_write_name returns.
+    mutable std::deque<x::errors::Error> name_write_errors;
     /// @brief the errors that e_write_names returns.
     mutable std::deque<x::errors::Error> write_errors;
     /// @brief the interleaved scans that each e_stream_read copies into its buffer.
@@ -46,6 +64,16 @@ public:
     /// @brief the value that e_read_name and e_read_names return for each name. Other
     /// names read 0.
     std::map<std::string, double> read_values;
+    /// @brief returns the value of TIMER_REGISTER. Defaults to a device that booted
+    /// with the mock.
+    std::function<std::uint32_t()> timer_ticks =
+        [uptime = x::telem::Stopwatch()]() -> std::uint32_t {
+        return static_cast<std::uint32_t>(
+            uptime.elapsed().nanoseconds() / TIMER_TICK.nanoseconds()
+        );
+    };
+    /// @brief the error of each read of TIMER_REGISTER, or NIL.
+    x::errors::Error timer_error = x::errors::NIL;
     /// @brief the errors that tc_volts_to_temp returns.
     mutable std::deque<x::errors::Error> tc_errors;
     /// @brief the slope of the thermocouple conversion of the mock.
@@ -54,6 +82,9 @@ public:
     double library_version = 1.2305;
     /// @brief the values of each successful e_write_names call, by name.
     mutable std::vector<std::map<std::string, double>> name_write_calls;
+    /// @brief the address that names_to_addrs returns for each name. A name without one
+    /// gets its own.
+    mutable std::map<std::string, int> addresses;
     /// @brief the value that calibration_invalid returns.
     bool invalid_calibration = false;
 
@@ -101,9 +132,7 @@ public:
     [[nodiscard]] x::errors::Error
     e_read_name(const char *name, double *value) const override {
         if (this->should_fail) return x::errors::Error("mock failure");
-        const auto it = this->read_values.find(name);
-        *value = it == this->read_values.end() ? 0 : it->second;
-        return x::errors::NIL;
+        return this->read_register(name, value);
     }
 
     /// @brief converts linearly, at kelvin_per_volt.
@@ -126,6 +155,7 @@ public:
     [[nodiscard]] x::errors::Error
     e_write_name(const char *name, double value) const override {
         if (this->should_fail) return x::errors::Error("mock failure");
+        if (auto err = next(this->name_write_errors)) return err;
         ++this->name_writes;
         this->name_values[name] = value;
         return x::errors::NIL;
@@ -152,6 +182,10 @@ public:
         int *types
     ) const override {
         if (this->should_fail) return x::errors::Error("mock failure");
+        for (size_t i = 0; i < num_frames; ++i) {
+            const auto next = static_cast<int>(this->addresses.size());
+            addrs[i] = this->addresses.try_emplace(names[i], next).first->second;
+        }
         return x::errors::NIL;
     }
 
@@ -163,10 +197,8 @@ public:
     ) const override {
         if (this->should_fail) return x::errors::Error("mock failure");
         if (auto err = next(this->read_errors)) return err;
-        for (size_t i = 0; i < num_frames; ++i) {
-            const auto it = this->read_values.find(a_names[i]);
-            a_values[i] = it == this->read_values.end() ? 0 : it->second;
-        }
+        for (size_t i = 0; i < num_frames; ++i)
+            if (auto err = this->read_register(a_names[i], &a_values[i])) return err;
         return x::errors::NIL;
     }
 
@@ -246,7 +278,10 @@ public:
         int connection_type = LJM_ctUSB;
         int serial_number = 0;
     };
-    /// @brief the devices that list_all() reports on their connection type.
+    /// @brief the serial number of each acquire, in order.
+    std::vector<std::string> acquired;
+    /// @brief the devices that list_all() reports on their connection type. As in
+    /// LJM, a TCP scan reports Ethernet and Wi-Fi devices.
     std::vector<Listing> listed;
 
     x::errors::Error list_all(
@@ -260,7 +295,10 @@ public:
     ) override {
         *num_found = 0;
         for (const auto &listing: this->listed) {
-            if (conn_type != LJM_ctANY && listing.connection_type != conn_type)
+            const bool tcp = conn_type == LJM_ctTCP &&
+                             (listing.connection_type == LJM_ctETHERNET ||
+                              listing.connection_type == LJM_ctWIFI);
+            if (conn_type != LJM_ctANY && listing.connection_type != conn_type && !tcp)
                 continue;
             dev_types[*num_found] = listing.device_type;
             conn_types[*num_found] = listing.connection_type;
@@ -272,7 +310,8 @@ public:
     }
 
     std::pair<std::shared_ptr<Device>, x::errors::Error>
-    acquire(const std::string &) override {
+    acquire(const std::string &serial_number) override {
+        this->acquired.push_back(serial_number);
         const auto i = this->acquire_call_count++;
         if (i < this->acquire_errors.size() && this->acquire_errors[i])
             return {nullptr, this->acquire_errors[i]};

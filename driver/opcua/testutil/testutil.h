@@ -81,23 +81,47 @@ inline x::errors::Error set_connection(
     const std::string &key,
     const synnax::opcua::server::Connection &conn
 ) {
-    return client.opcua.servers
-        .dispatch(
-            x::uuid::UUID::parse(key).first,
-            {synnax::opcua::server::set(
-                {.path = {"connection"}, .value = conn.to_json()}
-            )}
-        )
-        .second;
+    return client.opcua.servers.dispatch(
+        x::uuid::UUID::parse(key).first,
+        {synnax::opcua::server::set({.path = {"connection"}, .value = conn.to_json()})}
+    );
+}
+
+/// @brief pins the certificate with key cert on the server with the given key, as the
+/// health check does. The server must trust the first certificate.
+inline x::errors::Error
+pin(synnax::Synnax &client,
+    const synnax::opcua::server::Key &key,
+    const std::string &endpoint,
+    const synnax::certificate::Key &cert) {
+    return client.opcua.servers.dispatch(
+        key,
+        {synnax::opcua::server::pin({
+            .endpoint = endpoint,
+            .policy = synnax::opcua::server::SECURITY_POLICY_BASIC_256_SHA_256,
+            .certificate = cert,
+            .unconfirmed = true,
+        })}
+    );
+}
+
+/// @returns the connection to endpoint, secured with Basic256Sha256, that trusts the
+/// server certificates that trust allows.
+inline synnax::opcua::server::Connection
+secured_connection(const std::string &endpoint, synnax::opcua::server::Trust trust) {
+    synnax::opcua::server::SignAndEncryptSecurity security;
+    security.policy = synnax::opcua::server::SECURITY_POLICY_BASIC_256_SHA_256;
+    security.server_trust = std::move(trust);
+    return {.endpoint = endpoint, .security = security};
 }
 
 /// @returns the connection to endpoint, secured with Basic256Sha256 and pinned to the
 /// certificate with key cert.
 inline synnax::opcua::server::Connection
 secured_connection(const std::string &endpoint, const synnax::certificate::Key &cert) {
-    synnax::opcua::server::SignAndEncryptSecurity security;
-    security.policy = synnax::opcua::server::SECURITY_POLICY_BASIC_256_SHA_256;
-    security.server_trust = synnax::opcua::server::PinnedTrust{.certificate = cert};
-    return {.endpoint = endpoint, .security = security};
+    return secured_connection(
+        endpoint,
+        synnax::opcua::server::PinnedTrust{.certificate = cert}
+    );
 }
 }

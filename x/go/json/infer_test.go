@@ -12,6 +12,7 @@ package json_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -858,6 +859,70 @@ var _ = Describe("Infer", func() {
 			documents("a", len(texts), func(i int) string { return texts[i] }),
 		)
 		Expect(isJSON).To(Equal([]bool{true, false, false, false, false, true}))
+	})
+
+	Describe("Bounds", func() {
+		nested := func(depth int) string {
+			return strings.Repeat(`{"a":`, depth) + "1" + strings.Repeat("}", depth)
+		}
+		scalars := func(n int) string {
+			fields := make([]string, n)
+			for i := range fields {
+				fields[i] = fmt.Sprintf(`"f%d":%d`, i, i)
+			}
+			return "{" + strings.Join(fields, ",") + "}"
+		}
+		inferOne := func(text string) ([]xjson.Shape, bool) {
+			shapes, isJSON := xjson.Infer(
+				documents("a", 1, func(int) string { return text }),
+			)
+			return shapes, isJSON[0]
+		}
+
+		It("Should infer a field that 64 objects hold", func() {
+			shapes, isJSON := inferOne(nested(64))
+			Expect(isJSON).To(BeTrue())
+			Expect(shapes).To(HaveLen(1))
+			Expect(shapes[0].Fields[0].Pointer).To(
+				Equal(strings.Repeat("/a", 64)),
+			)
+		})
+
+		It("Should refuse a document that nests deeper than 64 objects", func() {
+			shapes, isJSON := inferOne(nested(65))
+			Expect(isJSON).To(BeFalse())
+			Expect(shapes).To(BeEmpty())
+		})
+
+		It("Should infer a document that holds 4096 scalars", func() {
+			_, isJSON := inferOne(scalars(4096))
+			Expect(isJSON).To(BeTrue())
+		})
+
+		It("Should refuse a document that holds more than 4096 values", func() {
+			_, isJSON := inferOne(scalars(4097))
+			Expect(isJSON).To(BeFalse())
+			empties := make([]string, 4097)
+			for i := range empties {
+				empties[i] = fmt.Sprintf(`"e%d":{}`, i)
+			}
+			_, isJSON = inferOne("{" + strings.Join(empties, ",") + "}")
+			Expect(isJSON).To(BeFalse())
+		})
+
+		It("Should bound the memory of pointers under a long name", func() {
+			text := fmt.Sprintf(
+				`{"%s":%s}`, strings.Repeat("n", 64<<10), scalars(2000),
+			)
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, isJSON := inferOne(text)
+			runtime.ReadMemStats(&after)
+			Expect(isJSON).To(BeFalse())
+			Expect(after.TotalAlloc - before.TotalAlloc).To(
+				BeNumerically("<", 16<<20),
+			)
+		})
 	})
 
 	It("Should write fields in their config form", func() {

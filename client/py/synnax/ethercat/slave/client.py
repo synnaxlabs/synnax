@@ -22,7 +22,14 @@ from synnax.ethercat.slave.types_gen import (
     Slave,
     Where,
 )
-from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
+from synnax.util import (
+    DeleteRequest,
+    DispatchRequest,
+    ReplaceRequest,
+    request_where,
+    returns_one,
+    sole,
+)
 from x.lists import normalize
 
 SET_CHANNEL = "sy_ethercat_slave_set"
@@ -31,6 +38,7 @@ DELETE_CHANNEL = "sy_ethercat_slave_delete"
 
 class _CreateRequest(BaseModel):
     slaves: list[Slave]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -46,20 +54,27 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, slaves: Slave) -> Slave: ...
+    def create(self, slaves: Slave, *, rename_if_taken: bool = ...) -> Slave: ...
 
     @overload
-    def create(self, slaves: list[Slave]) -> list[Slave]: ...
+    def create(
+        self, slaves: list[Slave], *, rename_if_taken: bool = ...
+    ) -> list[Slave]: ...
 
-    def create(self, slaves: Slave | list[Slave]) -> Slave | list[Slave]:
+    def create(
+        self, slaves: Slave | list[Slave], *, rename_if_taken: bool = False
+    ) -> Slave | list[Slave]:
         """Creates EtherCAT slaves.
 
         :param slaves: The slave to create, or a list of slaves.
+        :param rename_if_taken: Whether a slave whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created slave, or the list of created slaves.
         """
         res = self._client.send(
             "/ethercat/slave/create",
-            _CreateRequest(slaves=normalize(slaves)),
+            _CreateRequest(slaves=normalize(slaves), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.slaves[0] if isinstance(slaves, Slave) else res.slaves
@@ -171,3 +186,22 @@ class Client:
         """
         req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ethercat/slave/delete", req, Empty)
+
+    def replace(self, key: Key, replacement: Key) -> None:
+        """Gives a slave the hardware of another slave, then deletes the other one.
+
+        Use it when a new unit takes the place of a broken one. The slave keeps its
+        name, tasks, and channels. The Core first stops the tasks that run on the bus,
+        and they stay stopped.
+
+        :param key: The key of the slave to keep.
+        :param replacement: The key of the slave whose hardware moves to the first.
+        :raises NotFoundError: If either slave does not exist.
+        :raises ValidationError: If the slaves differ in product or bus, or a task uses
+            the replacement or does not stop in time.
+        """
+        self._client.send(
+            "/ethercat/slave/replace",
+            ReplaceRequest[Key](key=key, replacement=replacement),
+            Empty,
+        )

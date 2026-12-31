@@ -79,7 +79,7 @@ type Config struct {
 }
 
 func (c Config) validate() error {
-	v := validate.New("fault.Config")
+	v := validate.New()
 	validateRate(v, "sync_error_rate", c.SyncErrorRate)
 	validateRate(v, "eviction_rate", c.EvictionRate)
 	validateRate(v, "read_corruption_rate", c.ReadCorruptionRate)

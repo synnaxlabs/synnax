@@ -37,19 +37,6 @@ SETTLED_VARIANTS: tuple[sy.status.Variant, ...] = (
 )
 
 
-def _keys_in(value: JsonValue) -> set[int]:
-    """Collect every integer nested in a device property subtree."""
-    if isinstance(value, bool):
-        return set()
-    if isinstance(value, int):
-        return {value}
-    if isinstance(value, dict):
-        return set().union(*(_keys_in(v) for v in value.values()))
-    if isinstance(value, list):
-        return set().union(*(_keys_in(v) for v in value))
-    return set()
-
-
 class ConsoleTaskCase(SimulatorCase, ConsoleCase):
     """ConsoleCase against a simulated device. Tracks the tasks a test creates
     through the Console and deletes them, plus the channels deploy created, in
@@ -227,7 +214,7 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
         page.set_parameters(sample_rate=10, stream_rate=100)
         page.deploy(expect=None)
         message = page.field_help_text("Stream rate")
-        assert "less than or equal to the sample rate" in message, (
+        assert message == "Must be at most the sample rate", (
             f"Stream rate field should report the rate conflict, got '{message}'"
         )
         self.assert_not_deployed(page, label="invalid rates")
@@ -248,24 +235,7 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             for task in tasks:
                 keys.update(self.channel_keys(task))
                 self.client.tasks.delete(task.key)
-        # Deploy records every channel it creates on the device, including ones a
-        # later config edit no longer references.
-        try:
-            device = self.client.devices.retrieve(name=self.sim_classes[0].device_name)
-            for group in ("read", "write"):
-                keys.update(_keys_in(device.properties.get(group, {})))
-        except sy.NotFoundError:
-            pass
         name = self.sim_classes[0].device_name
-        for server in self.client.opcua.servers.retrieve(name=[name]):
-            bindings = [*server.reads, *server.writes, *server.unresolved]
-            keys.update(b.channel for b in bindings)
-            keys.update(
-                b.index for b in bindings if isinstance(b, sy.opcua.server.Read)
-            )
-        for modbus_server in self.client.modbus.servers.retrieve(name=[name]):
-            keys.update(r.channel for r in modbus_server.reads)
-            keys.update(r.index for r in modbus_server.reads)
-            keys.update(w.channel for w in modbus_server.writes)
         self.delete_test_servers()
+        keys.discard(0)
         delete_channels(self.client, list(keys))

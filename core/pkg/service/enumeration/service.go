@@ -17,6 +17,8 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -41,7 +43,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("enumeration")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -56,7 +58,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Service stores enumerations.
 type Service struct {
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Enumeration]
+	table   *gorp.Table[Key, *Enumeration]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -74,23 +76,24 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Enumeration]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Enumeration]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
+		Migrations: versions.Migrations,
 		// A named color delete inlines the color into each entry that names it, which
 		// no enumeration write does, so the service sends the enumeration as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, e Enumeration) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, e *Enumeration) error {
 			s.state.Dispatcher().
-				Attach(tx, e.Key, NewCreateAction(CreatePayload{Enumeration: e}))
+				Attach(tx, e.Key, NewCreateAction(CreatePayload{Enumeration: *e}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	if err = s.createBuiltins(ctx, cfg.DB); err != nil {
+	if err := s.createBuiltins(ctx, cfg.DB); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -100,12 +103,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Changes returns the changes that c made to enumerations.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Enumeration] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Enumeration] {
 	return s.table.Changes(c)
 }
 
 // Actions returns the action batches that writers attach to their transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
+
+// Idempotency returns the idempotency index of enumerations.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a query for enumerations.
 func (s *Service) NewRetrieve() Retrieve {
@@ -114,7 +120,21 @@ func (s *Service) NewRetrieve() Retrieve {
 
 // NewWriter opens a Writer that changes enumerations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
-	return Writer{tx: tx, table: s.table, dispatcher: s.state.Dispatcher()}
+	return Writer{
+		tx:         tx,
+		table:      s.table,
+		named:      s.indexes.named(s.table),
+		dispatcher: s.state.Dispatcher(),
+	}
+}
+
+// NumberDuplicateNames gives a free name to each stored enumeration whose name another
+// one holds at its place, and returns the renames. A built-in keeps its name.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx, builtinKeys()...)
 }
 
 // DropDangling removes each reference of e whose target the Core does not hold, such as
@@ -124,12 +144,12 @@ func (s *Service) DropDangling(ctx context.Context, tx gorp.Tx, e *Enumeration) 
 	return err
 }
 
-// Uses returns the ID of every record in snap that uses the enumeration with key. Each
-// one refuses the delete of the enumeration.
+// Uses returns the ID of every record in snap that uses the enumeration with key, once
+// each. Each one refuses the delete of the enumeration.
 func (s *Service) Uses(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key Key,
 ) ([]resource.ID, error) {
-	return resource.Dependents(ctx, snap, s.table, key)
+	return resource.Uses(ctx, snap, s.table, key)
 }

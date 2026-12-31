@@ -16,6 +16,7 @@ Every conductor invocation creates a single run directory under
 - ``summary.json``    -> structured per-test outcomes
 - ``tests/<case>/``   -> per-test bundle (trace.zip, sliced server.log,
                          screenshots, exports)
+- ``tests/<case> (attempt <n>)/`` -> the bundle of a test that runs again
 
 ``ExecutionClient`` creates each test's bundle and passes it to the test case as
 ``results_dir``.
@@ -46,10 +47,9 @@ def create(name: str | None = None) -> Path:
 def _update_latest_symlink(target: Path) -> None:
     link = _RESULTS_ROOT / "latest"
     try:
-        if link.is_symlink() or link.exists():
-            link.unlink()
+        link.unlink(missing_ok=True)
         link.symlink_to(target.name)
     except OSError:
-        # Windows without dev-mode and some restricted filesystems disallow
-        # symlinks. The bundle is still usable; just no `latest` shortcut.
+        # Windows without dev-mode and some restricted filesystems disallow symlinks.
+        # The bundle is still usable without the `latest` shortcut.
         pass

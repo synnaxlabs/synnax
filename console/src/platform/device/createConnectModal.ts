@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device } from "@synnaxlabs/client";
+import type { rack } from "@synnaxlabs/client";
 import { Rack as PRack } from "@synnaxlabs/pluto";
 
 import type { ConnectParams } from "@/platform/device/types";
@@ -19,11 +19,11 @@ import { Rack } from "@/platform/rack";
  * caller that names no rack gets {@link Rack.getDefault}.
  */
 export const createConnectModal = (
-  Connect: Modals.Content<ConnectParams, device.Key>,
-  integration: string,
-): Modals.PromptHook<ConnectParams, device.Key> => {
-  const usePrompt = Modals.createPrompt<device.Key, ConnectParams>(Connect);
-  const useConnectModal = (): Modals.Prompt<device.Key, ConnectParams> => {
+  Connect: Modals.Content<ConnectParams, string>,
+  integration: rack.Integration,
+): Modals.PromptHook<ConnectParams, string> => {
+  const usePrompt = Modals.createPrompt<string, ConnectParams>(Connect);
+  const useConnectModal = (): Modals.Prompt<string, ConnectParams> => {
     const prompt = usePrompt();
     const { data: racks } = PRack.useResultMultiple({});
     return (params?: ConnectParams) =>

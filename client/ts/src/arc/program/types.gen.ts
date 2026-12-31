@@ -14,5 +14,8 @@ import type { z } from "zod";
 import { compiler } from "@/arc/compiler";
 import { ir } from "@/arc/ir";
 
-export const programZ = ir.irZ.extend(compiler.outputZ.shape);
+const programZSchema = ir.irZ.extend(compiler.outputZ.shape);
+type ProgramZSchema = typeof programZSchema;
+export interface ProgramZ extends ProgramZSchema {}
+export const programZ: ProgramZ = programZSchema;
 export interface Program extends z.infer<typeof programZ> {}

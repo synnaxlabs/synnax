@@ -10,10 +10,16 @@
 import { type Middleware, Unreachable } from "@synnaxlabs/freighter";
 import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, test, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { role } from "@/access/role";
-import { AccessDeniedError, AuthError, NotFoundError, ValidationError } from "@/index";
+import {
+  AccessDeniedError,
+  NotFoundError,
+  RepeatedUsernameError,
+  UserDisabledError,
+  ValidationError,
+} from "@/index";
 import { query } from "@/query";
 import {
   createEmptyRole,
@@ -108,7 +114,7 @@ describe("User", () => {
           client.users.create({ key: userOne.key, name: "test", role: empty.key }),
         ).rejects.toThrow(ValidationError));
     });
-    test("should not create a second user when it retries a create", async () => {
+    test("should not send a create again after the Core may have run it", async () => {
       let attempts = 0;
       // Fails the first create after the Core runs it, as a connection that drops
       // before the response headers arrive.
@@ -127,9 +133,9 @@ describe("User", () => {
       const send = spyOnSend(local);
       const name = id.create();
       await expect(local.users.create({ name, role: empty.key })).rejects.toThrow(
-        ValidationError,
+        Unreachable,
       );
-      expect(attempts).toEqual(2);
+      expect(attempts).toEqual(1);
       const [, req] =
         send.mock.calls.find(([target]) => target === "/user/create") ?? [];
       const { users } = z.object({ users: user.userZ.array() }).parse(req);
@@ -204,28 +210,28 @@ describe("User", () => {
   describe("Change Name", () => {
     test("rename made during the create goes after the create", async () => {
       const key = uuid.create();
-      const fetch = globalThis.fetch;
       const sending = Promise.withResolvers<void>();
       // Holds the create back so the rename would reach the Core first.
-      const spy = vi
-        .spyOn(globalThis, "fetch")
-        .mockImplementation(async (input, init) => {
-          if (typeof input === "string" && input.endsWith("/user/create")) {
-            sending.resolve();
-            await sleep.sleep(TimeSpan.milliseconds(200));
-          }
-          return await fetch(input, init);
-        });
-      try {
-        const created = client.users.create({ key, name: "test", role: empty.key });
-        await sending.promise;
-        const renamed = client.users.rename(key, "renamed-during-create");
-        await created;
-        await renamed;
-      } finally {
-        spy.mockRestore();
-      }
-      const stored = await client.users.retrieve(key);
+      const delayed = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            if (ctx.target.endsWith("/user/create")) {
+              sending.resolve();
+              await sleep.sleep(TimeSpan.milliseconds(200));
+            }
+            return await next(ctx);
+          },
+        ],
+      });
+      await delayed.connect();
+      const created = delayed.users.create({ key, name: "test", role: empty.key });
+      await sending.promise;
+      const renamed = delayed.users.rename(key, "renamed-during-create");
+      await created;
+      await renamed;
+      // A client with no cache reads what the Core stored. The shared client can still
+      // hold the create from its stream, before the echo of the rename arrives.
+      const stored = await createTestClient().users.retrieve(key);
       expect(stored.name).toBe("renamed-during-create");
     });
     test("Successful", async () => {
@@ -276,7 +282,7 @@ describe("User", () => {
       } = await createTestUser(client, { role: r.key });
       // a self-rename needs update on the user, as any rename does
       await client.access.policies.create({
-        name: "self rename",
+        name: `self rename ${id.create()}`,
         role: r.key,
         objects: [user.resourceID(u.key)],
         actions: ["update"],
@@ -298,7 +304,7 @@ describe("User", () => {
       const { username } = await createTestUser(client, { role: empty.key });
       const { user: u } = await createTestUser(client, { role: empty.key });
       await expect(client.users.changeUsername(u.key, username)).rejects.toThrow(
-        AuthError,
+        RepeatedUsernameError,
       );
     });
     test("should refuse a user with no password", async () => {
@@ -462,6 +468,7 @@ describe("cached reads", () => {
     const off = client.users.watch(u.key).onChange(handler);
     try {
       await client.users.retrieve(u.key);
+      await waitForStreamLive(client.connection);
       await remote.users.rename(u.key, "Abigail Adams");
       await expect
         .poll(() => {
@@ -475,6 +482,45 @@ describe("cached reads", () => {
     } finally {
       off();
     }
+  });
+
+  test("should disable a user and enable them again", async () => {
+    const role = await createEmptyRole(client);
+    const u = await createTestUser(client, { role: role.key });
+    const { username, password } = u;
+    const theirs = createTestClient({ username, password });
+    await theirs.users.current.retrieve();
+    await client.users.setDisabled(u.user.key, true);
+    expect((await client.users.retrieve(u.user.key)).disabled).toBe(true);
+    await expect(theirs.auth.sessions.retrieve()).rejects.toThrow(UserDisabledError);
+    await client.users.setDisabled(u.user.key, false);
+    const again = createTestClient({ username, password });
+    expect((await again.users.current.retrieve()).disabled).toBe(false);
+  });
+
+  test("should deliver a remote disable to a held list of users", async () => {
+    const u = await createUser();
+    const list = client.users.watch({ where: { key: { in: [u.key] } } });
+    const off = list.onChange(vi.fn());
+    try {
+      await list.retrieve();
+      await waitForStreamLive(client.connection);
+      for (const disabled of [true, false]) {
+        await remote.users.setDisabled(u.key, disabled);
+        await expect
+          .poll(() => list.getCached()?.records.map((held) => held.disabled))
+          .toEqual([disabled]);
+      }
+    } finally {
+      off();
+    }
+  });
+
+  test("should refuse to disable the root user", async () => {
+    const root = await retrieveRoot();
+    await expect(client.users.setDisabled(root.key, true)).rejects.toThrow(
+      ValidationError,
+    );
   });
 
   test("should reduce a root_user set locally before the Core rejects it", async () => {
@@ -492,6 +538,7 @@ describe("cached reads", () => {
     const r = await createEmptyRole(client);
     const u = await createUser();
     await client.users.retrieve(u.key);
+    await waitForStreamLive(client.connection);
     await remote.users.setRole(u.key, r.key);
     await expect
       .poll(() => expectLive(client.users.watch(u.key).getCached()).role)
@@ -504,6 +551,7 @@ describe("cached reads", () => {
     const off = client.users.watch(u.key).onChange((res) => results.push(res));
     try {
       await client.users.retrieve(u.key);
+      await waitForStreamLive(client.connection);
       await remote.users.delete(u.key);
       await expect
         .poll(() => query.Deleted.matches(client.users.watch(u.key).getCached()))

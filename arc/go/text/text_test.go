@@ -10,6 +10,9 @@
 package text_test
 
 import (
+	"context"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -27,11 +30,67 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
+
+// mustAnalyze parses and analyzes source with the standard library and extras in scope,
+// and expects no diagnostics.
+func mustAnalyze(ctx context.Context, source string, extras ...symbol.Symbol) ir.IR {
+	GinkgoHelper()
+	parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+	inter, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, extras...))
+	Expect(diagnostics).To(HaveNoDiagnostics())
+	return inter
+}
+
+// mustFailAnalyze parses and analyzes source like mustAnalyze, and expects
+// diagnostics.
+func mustFailAnalyze(
+	ctx context.Context,
+	source string,
+	extras ...symbol.Symbol,
+) *xdiagnostics.Diagnostics {
+	GinkgoHelper()
+	parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+	_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, extras...))
+	Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+	return diagnostics
+}
+
+// analyzeWarnings parses and analyzes source like mustAnalyze, and returns its
+// warnings.
+func analyzeWarnings(
+	ctx context.Context,
+	source string,
+	extras ...symbol.Symbol,
+) []xdiagnostics.Diagnostic {
+	GinkgoHelper()
+	parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+	_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, extras...))
+	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	return testutil.Warnings(diagnostics)
+}
+
+// expectDeprecated analyzes source like mustAnalyze, and expects one deprecation
+// warning that names the replacement.
+func expectDeprecated(
+	ctx context.Context,
+	source string,
+	replacement string,
+	extras ...symbol.Symbol,
+) {
+	GinkgoHelper()
+	warnings := analyzeWarnings(ctx, source, extras...)
+	Expect(warnings).To(HaveLen(1))
+	Expect(warnings[0].Message).To(And(
+		ContainSubstring("deprecated"),
+		ContainSubstring(replacement),
+	))
+}
 
 // findNodeByKey finds a node by key and asserts it exists.
 func findNodeByKey(nodes ir.Nodes, key string) ir.Node {
@@ -75,19 +134,32 @@ func countNodesByType(nodes ir.Nodes, nodeType string) int {
 	return count
 }
 
-// findTopLevelScope returns the top-level Scope member whose key matches.
-// Fails the spec if no such member exists. Top-level scopes are always
-// members of the root scope's first stratum.
+// runMain is a stage that runs the stage or sequence main from the start.
+const runMain = "\nstage {\nmain()\n}"
+
+// findTopLevelScope returns the scope keyed key, or the first copy of the stage or
+// sequence named key. Fails the spec if the program holds neither.
 func findTopLevelScope(prog ir.IR, key string) ir.Scope {
 	GinkgoHelper()
-	for _, stratum := range prog.Root.Strata {
-		for _, m := range stratum {
-			if m.Scope != nil && m.Scope.Key == key {
-				return *m.Scope
+	var find func(s ir.Scope) *ir.Scope
+	find = func(s ir.Scope) *ir.Scope {
+		for _, m := range slices.Concat(slices.Concat(s.Strata...), s.Steps) {
+			if m.Scope == nil {
+				continue
+			}
+			if m.Scope.Key == key || strings.HasPrefix(m.Scope.Key, "$"+key+"_") {
+				return m.Scope
+			}
+			if found := find(*m.Scope); found != nil {
+				return found
 			}
 		}
+		return nil
 	}
-	Fail("expected top-level scope '" + key + "' to exist")
+	if found := find(prog.Root); found != nil {
+		return *found
+	}
+	Fail("expected scope '" + key + "' to exist")
 	return ir.Scope{}
 }
 
@@ -151,6 +223,49 @@ func applyFix(source string, fix xdiagnostics.Fix) string {
 }
 
 var _ = Describe("Text", func() {
+	DescribeTable("Should reject a number where the text needs a channel",
+		func(ctx SpecContext, source, message string) {
+			channel := func(name string, id int) symbol.Symbol {
+				return symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   id,
+				}
+			}
+			_, diagnostics := text.Analyze(
+				ctx,
+				MustSucceed(text.Parse(text.Text{Raw: `
+					struct rig { pt chan f64 }
+					func set(c chan f64) { c = 5.0 }
+					func fill(r rig) { r.pt = 5.0 }
+					` + source})),
+				NewRoot(nil, channel("in", 100), channel("out", 200)),
+			)
+			Expect(*diagnostics).To(HaveLen(1), diagnostics.String())
+			d := (*diagnostics)[0]
+			Expect(d.Message).To(ContainSubstring(message))
+			Expect(d.Notes).To(ContainElement(
+				HaveField("Message", codes.ChannelNameNote),
+			))
+			Expect(d.Range.Start.Line).To(BeNumerically(">=", 4))
+		},
+		Entry("a flow argument", `in -> set(100)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a named flow argument", `in -> set(c=100)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a float flow argument", `in -> set(1.0)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a flow argument that names a variable of a number", `x := 100
+			in -> set(x)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("an argument in a function", `func f() { set(100) }
+			in -> f()`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a struct field", `in -> fill(rig{pt=100})`,
+			"field 'pt' of struct 'rig' must be a channel"),
+	)
+
 	Describe("Variables", func() {
 		varResolver := []symbol.Symbol{
 			{
@@ -252,20 +367,17 @@ var _ = Describe("Text", func() {
 			"Should lower a written variable to a node wired between channel reads and writes",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				counter i64 := 0
 				stage s1 {
 					count_ch -> counter
 					counter -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				counter := vars[0]
@@ -287,19 +399,16 @@ var _ = Describe("Text", func() {
 			"Should reject a flow write to a channel-read variable",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				r i64 := count_ch + 1
 				stage s1 {
 					count_ch -> r
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(
 					diagnostics.String(),
 				).To(ContainSubstring("channel-read variable"))
@@ -310,19 +419,16 @@ var _ = Describe("Text", func() {
 			"Should inline a never-reassigned constant flow read as a constant node",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				k i64 := 5
 				stage s1 {
 					k -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				Expect(variableNodes(inter)).To(BeEmpty())
 				writeKey := nodeWriting(inter, 902)
 				Expect(writeKey).ToNot(BeEmpty())
@@ -344,13 +450,7 @@ var _ = Describe("Text", func() {
 			"Should reject a top-level stateful variable declaration",
 			func(ctx SpecContext) {
 				source := `total i64 $= 0`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring(
 					"stateful variables cannot be declared at the top level",
 				))
@@ -360,18 +460,15 @@ var _ = Describe("Text", func() {
 		It("Should reject a flow write to a top-level variable", func(ctx SpecContext) {
 			source := `
 			k i64 := 5
-			sequence main {
+			sequence main() {
 				stage s1 {
 					count_ch -> k
 				}
+			}
+			stage {
+			    main()
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			_, diagnostics := text.Analyze(
-				ctx,
-				parsedText,
-				NewRoot(nil, varResolver...),
-			)
-			Expect(diagnostics.Ok()).To(BeFalse())
+			diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 			Expect(diagnostics.String()).To(
 				ContainSubstring("cannot reassign top-level variable"),
 			)
@@ -381,19 +478,16 @@ var _ = Describe("Text", func() {
 			"Should lower a written stateful variable to a stateful_variable node",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				total i64 $= 0
 				stage s1 {
 					count_ch -> total
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				Expect(vars[0].Type).To(Equal("stateful_variable"))
@@ -404,20 +498,17 @@ var _ = Describe("Text", func() {
 			"Should bind a derivation's trigger read to the alias's register",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				p := count_ch
 				r i64 := p + 1
 				stage s1 {
 					p = out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				found := false
 				for _, e := range inter.Edges {
 					if e.Target.Param == "channel" &&
@@ -450,13 +541,7 @@ var _ = Describe("Text", func() {
 				source := `import math
 			cpu := sensor_f
 			cpu -> math.avg() -> out_f`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				Expect(nodeReading(inter, 905)).ToNot(BeEmpty(),
 					"expected an on-node reading the aliased channel")
 				Expect(nodeWriting(inter, 906)).ToNot(BeEmpty())
@@ -487,7 +572,7 @@ var _ = Describe("Text", func() {
 					},
 				}, varResolver...)
 				source := `import math
-			sequence main {
+			sequence main() {
 				p := sensor_f
 				stage s1 {
 					p -> math.avg() -> out_f
@@ -495,14 +580,11 @@ var _ = Describe("Text", func() {
 				stage s2 {
 					p = backup_f
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				found := false
 				for _, e := range inter.Edges {
 					if e.Target.Param == "channel" &&
@@ -517,11 +599,12 @@ var _ = Describe("Text", func() {
 
 		DescribeTable("Should convert a variable to the unit of the input",
 			func(ctx SpecContext, declaration string, expected telem.TimeSpan) {
-				source := declaration + "\ncount_ch -> wait(duration=d) -> flag_ch"
+				source := "import time\n" + declaration +
+					"\ncount_ch -> time.wait(duration=d) -> flag_ch"
 				inter, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				duration := MustBeOk(
-					findNodeByKey(inter.Nodes, "wait_0").Inputs.Get("duration"),
+				Expect(diagnostics).To(HaveNoDiagnostics())
+				duration := MustBeOK(
+					findNodeByKey(inter.Nodes, "time.wait_0").Inputs.Get("duration"),
 				)
 				Expect(duration.Type).To(Equal(types.TimeSpan()))
 				Expect(duration.Value).To(Equal(expected))
@@ -531,18 +614,24 @@ var _ = Describe("Text", func() {
 			Entry("typed milliseconds from seconds", `d i64 ms := 5s`, 5*telem.Second),
 			Entry("typed nanoseconds", `d i64 ns := 5s`, 5*telem.Second),
 			Entry("negated", `d := -5s`, -5*telem.Second),
+			Entry("double negated", `d := --5s`, 5*telem.Second),
 			Entry("a rate into a typed time span",
 				`d i64 ms := 10hz`, 100*telem.Millisecond),
+			Entry("an integer above 2^53",
+				`d := 9007199254740993us`, telem.TimeSpan(9007199254740993000)),
+			Entry("a cast of an integer above 2^53",
+				`d i64 ns := i64 us(9007199254740993)`,
+				telem.TimeSpan(9007199254740993000)),
 		)
 
 		DescribeTable("Should give the period of an interval the period of a rate",
 			func(ctx SpecContext, declaration, rate string, expected telem.TimeSpan) {
-				source := declaration + "\ncount_ch -> interval(period=" + rate +
-					") -> flag_ch"
+				source := "import time\n" + declaration +
+					"\ncount_ch -> time.interval(period=" + rate + ") -> flag_ch"
 				inter, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				period := MustBeOk(
-					findNodeByKey(inter.Nodes, "interval_0").Inputs.Get("period"),
+				Expect(diagnostics).To(HaveNoDiagnostics())
+				period := MustBeOK(
+					findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
 				)
 				Expect(period.Type).To(Equal(types.TimeSpan()))
 				Expect(period.Value).To(Equal(expected))
@@ -556,6 +645,26 @@ var _ = Describe("Text", func() {
 			Entry("a variable with a period that rounds",
 				`r := 60hz`, "r", telem.TimeSpan(16666667)),
 			Entry("a typed variable", `r i64 khz := 2`, "r", 500*telem.Microsecond),
+		)
+
+		DescribeTable(
+			"Should give the period of an interval the period of a rate parameter",
+			func(ctx SpecContext, argument string, expected telem.TimeSpan) {
+				source := "import time\nv := 10hz\n" +
+					"stage s(r i64 hz) {\n" +
+					"count_ch -> time.interval(period=r) -> flag_ch\n}\n" +
+					"true => s(r=" + argument + ")"
+				inter, diagnostics := analyzeText(ctx, source)
+				Expect(diagnostics).To(HaveNoDiagnostics())
+				period := MustBeOK(
+					findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
+				)
+				Expect(period.Type).To(Equal(types.TimeSpan()))
+				Expect(period.Value).To(Equal(expected))
+			},
+			Entry("a literal", "10hz", 100*telem.Millisecond),
+			Entry("a literal in kilohertz", "1khz", telem.Millisecond),
+			Entry("a variable", "v", 100*telem.Millisecond),
 		)
 
 		DescribeTable("Should reject a rate as an argument of another function",
@@ -573,7 +682,7 @@ var _ = Describe("Text", func() {
 				"incompatible dimensions: cannot write hz to parameter 'duration' "+
 					"of 'wait' (ns)"),
 			Entry("a reassigned variable for a wait",
-				"sequence main {\nr := 10hz\nstage s1 {\nr = 20hz\n"+
+				"sequence main() {\nr := 10hz\nstage s1 {\nr = 20hz\n"+
 					"count_ch -> wait(duration=r) -> flag_ch\n}\n}",
 				"incompatible dimensions: cannot write hz to parameter 'duration' "+
 					"of 'wait' (ns)"),
@@ -601,12 +710,13 @@ var _ = Describe("Text", func() {
 		DescribeTable("Should take a rate that a cast converts as an argument",
 			func(ctx SpecContext, source string) {
 				_, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 			Entry("a literal for a wait",
-				"count_ch -> wait(duration=i64 ns(10hz)) -> flag_ch"),
+				"import time\ncount_ch -> time.wait(duration=i64 ns(10hz)) -> flag_ch"),
 			Entry("a variable for a wait",
-				"r := 10hz\ncount_ch -> wait(duration=i64 ns(r)) -> flag_ch"),
+				"import time\nr := 10hz\n"+
+					"count_ch -> time.wait(duration=i64 ns(r)) -> flag_ch"),
 			Entry("a variable for a function in a function",
 				"func hold(x i64 ns) i64 ns {\nreturn x\n}\n"+
 					"func f(r i64 hz) i64 ns {\nreturn hold(i64 ns(r))\n}"),
@@ -615,15 +725,15 @@ var _ = Describe("Text", func() {
 		DescribeTable(
 			"Should convert a literal to the unit of the variable it is written to",
 			func(ctx SpecContext, declaration, write string, expected any) {
-				source := "sequence main {\n" + declaration + "\nstage s1 {\n" + write +
-					" -> d\n}\n}"
+				source := "sequence main() {\n" + declaration + "\nstage s1 {\n" + write +
+					" -> d\n}\n}" + runMain
 				inter, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				value := MustBeOk(
+				Expect(diagnostics).To(HaveNoDiagnostics())
+				value := MustBeOK(
 					findNodeByKey(inter.Nodes, "const_0").Inputs.Get("value"),
 				)
 				Expect(value.Value).To(Equal(expected))
-				register := MustBeOk(
+				register := MustBeOK(
 					findNodeByKey(
 						inter.Nodes,
 						"var_d_0",
@@ -643,59 +753,129 @@ var _ = Describe("Text", func() {
 
 		DescribeTable(
 			"Should convert a variable written to a variable of another unit",
-			func(ctx SpecContext, declarations, write, from, to string) {
-				source := "sequence main {\n" + declarations + "\nstage s1 {\n" + write +
-					"\ncount_ch -> f\"{d} {other}\" -> msg_ch\n}\n}"
+			func(ctx SpecContext, declarations, write, from, to string, truncates bool) {
+				source := "sequence main() {\n" + declarations + "\nstage s1 {\n" + write +
+					"\ncount_ch -> f\"{d} {other}\" -> msg_ch\n}\n}" + runMain
 				resolver := append([]symbol.Symbol{{
 					Name: "msg_ch",
 					Kind: symbol.KindChannel,
 					Type: types.Chan(types.String()),
 					ID:   950,
 				}}, varResolver...)
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diagnostics := text.Analyze(
 					ctx,
-					parsedText,
+					parsed,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				if truncates {
+					Expect(*diagnostics).To(ConsistOf(
+						HaveField("Code", codes.UnitPrecisionLoss.Code),
+					))
+				} else {
+					Expect(diagnostics).To(HaveNoDiagnostics())
+				}
 				scale := findNodeByKey(inter.Nodes, "scale_0")
 				Expect(scale.Type).To(Equal(compiler.ScaleSyntheticPrefix + "scale_0"))
 				Expect(scale.Inputs[0].Type.Unit.Name).To(Equal(from))
 				Expect(scale.Outputs[0].Type.Unit.Name).To(Equal(to))
-				fn := MustBeOk(inter.Functions.Find(scale.Type))
+				fn := MustBeOK(inter.Functions.Find(scale.Type))
 				Expect(fn.Inputs).To(Equal(scale.Inputs))
 				Expect(fn.Outputs).To(Equal(scale.Outputs))
 				register := findNodeByKey(inter.Nodes, "var_d_0")
 				Expect(register.Outputs[0].Type.Unit.Name).To(Equal(to))
 				Expect(hasEdge(inter, "scale_0", "var_d_0")).To(BeTrue())
 			},
-			Entry("a flow", "d := 1min\nother := 120s", `other -> d`, "s", "min"),
-			Entry("typed variables",
-				"d i64 ms := 1s\nother i64 min := 2min", `other -> d`, "min", "ms"),
+			Entry("a flow into a larger unit",
+				"d := 1min\nother := 120s", `other -> d`, "s", "min", true),
+			Entry("a flow into a smaller unit",
+				"d := 60s\nother := 2min", `other -> d`, "min", "s", false),
+			Entry(
+				"typed variables",
+				"d i64 ms := 1s\nother i64 min := 2min",
+				`other -> d`,
+				"min",
+				"ms",
+				false,
+			),
 			Entry(
 				"floats",
 				"d := 1.0bar\nother := 250.0kPa",
 				`other -> d`,
 				"kPa",
 				"bar",
+				false,
 			),
-			Entry("a reassigned source",
-				"d := 1min\nother := 120s", "180s -> other\nother -> d", "s", "min"),
+			Entry(
+				"a reassigned source",
+				"d := 1min\nother := 120s",
+				"180s -> other\nother -> d",
+				"s",
+				"min",
+				true,
+			),
+		)
+
+		It(
+			"Should convert a routed value written to a variable of another unit",
+			func(ctx SpecContext) {
+				inter := mustAnalyze(ctx, `
+			func split() {v i64} (hi i64 s, lo i64) {
+			    hi = v
+			    lo = v
+			}
+			sequence main() {
+			    d i64 ms := 0
+			    stage s1 {
+			        count_ch -> split() -> { hi: d }
+			    }
+			}`+runMain, varResolver...)
+				scale := findNodeByKey(inter.Nodes, "scale_0")
+				Expect(scale.Inputs[0].Type.Unit.Name).To(Equal("s"))
+				Expect(scale.Outputs[0].Type.Unit.Name).To(Equal("ms"))
+				Expect(hasEdge(inter, "split_0", "scale_0")).To(BeTrue())
+				Expect(hasEdge(inter, "scale_0", "var_d_0")).To(BeTrue())
+			},
+		)
+
+		It(
+			"Should convert from the unit of the last node in a routed chain",
+			func(ctx SpecContext) {
+				inter := mustAnalyze(ctx, `
+			func split() {v i64} (hi i64 s, lo i64) {
+			    hi = v
+			    lo = v
+			}
+			func to_min() {x i64 s} i64 min {
+			    return i64 min(x)
+			}
+			sequence main() {
+			    d i64 ms := 0
+			    stage s1 {
+			        count_ch -> split() -> { hi: to_min() -> d }
+			    }
+			}`+runMain, varResolver...)
+				scale := findNodeByKey(inter.Nodes, "scale_0")
+				Expect(scale.Inputs[0].Type.Unit.Name).To(Equal("min"))
+				Expect(scale.Outputs[0].Type.Unit.Name).To(Equal("ms"))
+				Expect(hasEdge(inter, "split_0", "to_min_0")).To(BeTrue())
+				Expect(hasEdge(inter, "to_min_0", "scale_0")).To(BeTrue())
+				Expect(hasEdge(inter, "scale_0", "var_d_0")).To(BeTrue())
+			},
 		)
 
 		DescribeTable("Should warn when a converted write truncates an integer",
 			func(ctx SpecContext, declarations, write string, warns bool) {
-				source := "sequence main {\n" + declarations + "\nstage s1 {\n" + write +
+				source := "sequence main() {\n" + declarations + "\nstage s1 {\n" + write +
 					"\n}\n}"
 				_, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				truncates := ContainSubstring("truncates an integer toward zero")
-				if warns {
-					Expect(diagnostics.String()).To(truncates)
-				} else {
-					Expect(diagnostics.String()).ToNot(truncates)
+				if !warns {
+					Expect(diagnostics).To(HaveNoDiagnostics())
+					return
 				}
+				Expect(*diagnostics).To(ConsistOf(
+					HaveField("Code", codes.UnitPrecisionLoss.Code),
+				))
 			},
 			Entry("an assignment to a larger unit",
 				"d := 1min\nother := 120s", `d = other`, true),
@@ -720,13 +900,11 @@ var _ = Describe("Text", func() {
 		DescribeTable("Should warn when a value truncates an integer on its way",
 			func(ctx SpecContext, source string, warnings int) {
 				_, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				Expect(lo.Filter(
-					*diagnostics,
-					func(d xdiagnostics.Diagnostic, _ int) bool {
-						return d.Code == codes.UnitPrecisionLoss.Code
-					},
-				)).To(HaveLen(warnings), diagnostics.String())
+				loss := HaveField("Code", codes.UnitPrecisionLoss.Code)
+				Expect(*diagnostics).To(ConsistOf(lo.RepeatBy(
+					warnings,
+					func(int) any { return loss },
+				)))
 			},
 			Entry("an argument in a function",
 				"func g(m i64 min) i64 min {\nreturn m\n}\n"+
@@ -746,7 +924,7 @@ var _ = Describe("Text", func() {
 			Entry("a typed declaration at the top level", "d i64 s := 1500ms", 1),
 			Entry(
 				"a typed declaration in a sequence",
-				"sequence main {\nd i64 s := 1500ms\nstage s1 {\nd -> count_ch\n}\n}",
+				"sequence main() {\nd i64 s := 1500ms\nstage s1 {\nd -> count_ch\n}\n}",
 				1,
 			),
 			Entry(
@@ -765,6 +943,23 @@ var _ = Describe("Text", func() {
 				"func f(r i64 hz) i64 s {\nreturn r\n}", 0),
 			Entry("a rate with a period that rounds to 0 at the top level",
 				"d i64 s := 10hz", 1),
+			Entry("a rate parameter with a period that rounds to 0",
+				"import time\nstage s(r i64 hz) {\n"+
+					"count_ch -> time.interval(period=r) -> flag_ch\n}\n"+
+					"true => s(r=3000mhz)", 1),
+			Entry(
+				"a rate variable with a period that rounds to 0",
+				"import time\nv := 3000mhz\ncount_ch -> time.interval(period=v) -> flag_ch",
+				1,
+			),
+			Entry("a rate variable bound to a parameter with a period that rounds to 0",
+				"import time\nv := 3000mhz\nstage s(r i64 hz) {\n"+
+					"count_ch -> time.interval(period=r) -> flag_ch\n}\n"+
+					"true => s(r=v)", 1),
+			Entry("a parameter that truncates an integer",
+				"func hold(x i64 s) i64 s {\nreturn x\n}\n"+
+					"stage s(d i64 ms) {\ncount_ch -> hold(x=d) -> sink_ch\n}\n"+
+					"true => s(d=1500ms)", 1),
 			Entry("a smaller unit by a factor that is not whole",
 				"func f(x i64 psi) i64 Pa {\nreturn x\n}", 1),
 			Entry("a literal by a factor that is not whole",
@@ -823,22 +1018,24 @@ var _ = Describe("Text", func() {
 			Entry("an assignment to a variable that is not whole in the other unit",
 				"func f(x i64 Pa) {\nd i64 psi := 5psi\nd = x\n}",
 				"func f(x i64 Pa) {\nd f64 psi := 5psi\nd = f64 Pa(x)\n}"),
-			Entry("a flow of a variable",
-				"sequence main {\nd := 1min\nspan := 90s\nstage s1 {\nspan -> d\n}\n}",
-				"sequence main {\nd f64 min := 1min\nspan := 90s\n"+
+			Entry(
+				"a flow of a variable",
+				"sequence main() {\nd := 1min\nspan := 90s\nstage s1 {\nspan -> d\n}\n}",
+				"sequence main() {\nd f64 min := 1min\nspan := 90s\n"+
 					"stage s1 {\nf64 s(span) -> d\n}\n}",
-				"sequence main {\nd := 60s\nspan := 90s\nstage s1 {\nspan -> d\n}\n}"),
+				"sequence main() {\nd := 60s\nspan := 90s\nstage s1 {\nspan -> d\n}\n}",
+			),
 			Entry("a flow of a calculation",
-				"sequence main {\nd := 1min\nspan := 90s\n"+
+				"sequence main() {\nd := 1min\nspan := 90s\n"+
 					"stage s1 {\nspan * 60 -> d\n}\n}",
-				"sequence main {\nd f64 min := 1min\nspan := 90s\n"+
+				"sequence main() {\nd f64 min := 1min\nspan := 90s\n"+
 					"stage s1 {\nf64 s(span * 60) -> d\n}\n}",
-				"sequence main {\nd := 60s\nspan := 90s\n"+
+				"sequence main() {\nd := 60s\nspan := 90s\n"+
 					"stage s1 {\nspan * 60 -> d\n}\n}"),
 			Entry("a flow of a literal",
-				"sequence main {\nd $= 1min\nstage s1 {\n90s -> d\n}\n}",
-				"sequence main {\nd f64 min $= 1min\nstage s1 {\n90s -> d\n}\n}",
-				"sequence main {\nd $= 60s\nstage s1 {\n90s -> d\n}\n}"),
+				"sequence main() {\nd $= 1min\nstage s1 {\n90s -> d\n}\n}",
+				"sequence main() {\nd f64 min $= 1min\nstage s1 {\n90s -> d\n}\n}",
+				"sequence main() {\nd $= 60s\nstage s1 {\n90s -> d\n}\n}"),
 			Entry("a declaration from a variable",
 				"func f(x i64 s) {\nd i64 min := x\n}"),
 			Entry("an assignment to a variable declared from a variable",
@@ -853,13 +1050,10 @@ var _ = Describe("Text", func() {
 			"Should warn when a cast with no unit removes a unit that converts",
 			func(ctx SpecContext, source string, warnings int) {
 				_, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				Expect(lo.Filter(
-					*diagnostics,
-					func(d xdiagnostics.Diagnostic, _ int) bool {
-						return d.Code == codes.UnitDropped.Code
-					},
-				)).To(HaveLen(warnings), diagnostics.String())
+				Expect(*diagnostics).To(ConsistOf(lo.RepeatBy(
+					warnings,
+					func(int) any { return HaveField("Code", codes.UnitDropped.Code) },
+				)))
 			},
 			Entry(
 				"a declaration in a function",
@@ -868,17 +1062,17 @@ var _ = Describe("Text", func() {
 			),
 			Entry(
 				"a declaration in a sequence",
-				"sequence main {\nd i64 ms := i64(5s)\nstage s1 {\nd -> count_ch\n}\n}",
+				"sequence main() {\nd i64 ms := i64(5s)\nstage s1 {\nd -> count_ch\n}\n}",
 				1,
 			),
 			Entry("an assignment of a variable",
 				"func f(x i64 s) {\nd i64 ms := 0ms\nd = i64(x)\n}", 1),
 			Entry("an assignment in a stage",
-				"sequence main {\nd i64 ms := 0ms\nstage s1 {\nd = i64(5s)\n}\n}", 1),
+				"sequence main() {\nd i64 ms := 0ms\nstage s1 {\nd = i64(5s)\n}\n}", 1),
 			Entry("a result", "func f(x i64 s) i64 ms {\nreturn i64(x)\n}", 1),
 			Entry("an argument",
 				"func g(m i64 ms) {\n}\nfunc f(x i64 s) {\ng(i64(x))\n}", 1),
-			Entry("an input", "import time\nsequence main {\nt := 5s\nstage s1 {\n"+
+			Entry("an input", "import time\nsequence main() {\nt := 5s\nstage s1 {\n"+
 				"count_ch -> time.wait(i64(t)) -> flag_ch\n}\n}", 1),
 			Entry("the same unit", "func f() {\nd i64 s := i64(5s)\n}", 0),
 			Entry("another dimension", "func f() {\nd i64 psi := i64(5s)\n}", 0),
@@ -923,7 +1117,7 @@ var _ = Describe("Text", func() {
 			func(ctx SpecContext, body, message string) {
 				_, diagnostics := analyzeText(ctx, "func f() {\n"+body+"\n}")
 				if message == "" {
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 					return
 				}
 				Expect(diagnostics.String()).To(ContainSubstring(message))
@@ -943,10 +1137,20 @@ var _ = Describe("Text", func() {
 				"a series of i32 in min does not convert to ns"),
 			Entry("a compound sum, which converts the value",
 				"xs := [5psi]\nxs += 1Pa", ""),
-			Entry("a series in the smaller unit", "ps := [5Pa]\nys := ps + 1psi", ""),
 			Entry("a float series", "xs := [5.0psi]\nys := xs + 1.0Pa", ""),
 			Entry("a whole factor", "xs := [5min]\nys := xs + 1s", ""),
 		)
+
+		It("Should warn when a series in the smaller unit meets a value by a factor "+
+			"that is not whole", func(ctx SpecContext) {
+			_, diagnostics := analyzeText(
+				ctx,
+				"func f() {\nps := [5Pa]\nys := ps + 1psi\n}",
+			)
+			Expect(*diagnostics).To(ConsistOf(
+				HaveField("Code", codes.UnitPrecisionLoss.Code),
+			))
+		})
 
 		DescribeTable("Should fix a cast that removes a unit",
 			func(ctx SpecContext, source string, fixed ...string) {
@@ -970,35 +1174,35 @@ var _ = Describe("Text", func() {
 				Expect(found.Message).To(Equal("missing unit: " + message))
 			},
 			Entry("an assignment",
-				"import time\nsequence main {\nlast $= 0\n"+
+				"import time\nsequence main() {\nlast $= 0\n"+
 					"stage s1 {\nlast = time.now()\n}\n}",
 				"'last' has no unit and cannot take a value in ns",
-				"import time\nsequence main {\nlast i64 ns $= 0\n"+
+				"import time\nsequence main() {\nlast i64 ns $= 0\n"+
 					"stage s1 {\nlast = time.now()\n}\n}",
-				"import time\nsequence main {\nlast $= 0\n"+
+				"import time\nsequence main() {\nlast $= 0\n"+
 					"stage s1 {\nlast = i64(time.now())\n}\n}"),
 			Entry(
 				"an assignment after a read",
-				"import time\nsequence main {\nlast $= 0\nq i64 ns := 0\nstage s1 {\n"+
+				"import time\nsequence main() {\nlast $= 0\nq i64 ns := 0\nstage s1 {\n"+
 					"q = last + 5\nlast = time.now()\n}\n}",
 				"'last' has no unit and cannot take a value in ns",
-				"import time\nsequence main {\nlast i64 ns $= 0\nq i64 ns := 0\nstage s1 {\n"+
+				"import time\nsequence main() {\nlast i64 ns $= 0\nq i64 ns := 0\nstage s1 {\n"+
 					"q = last + 5\nlast = time.now()\n}\n}",
-				"import time\nsequence main {\nlast $= 0\nq i64 ns := 0\nstage s1 {\n"+
+				"import time\nsequence main() {\nlast $= 0\nq i64 ns := 0\nstage s1 {\n"+
 					"q = last + 5\nlast = i64(time.now())\n}\n}",
 			),
 			Entry("a flow of a literal",
-				"sequence main {\nlast i64 := 0\nstage s1 {\n5s -> last\n}\n}",
+				"sequence main() {\nlast i64 := 0\nstage s1 {\n5s -> last\n}\n}",
 				"'last' has no unit and cannot take a value in s",
-				"sequence main {\nlast i64 s := 0\nstage s1 {\n5s -> last\n}\n}",
-				"sequence main {\nlast i64 := 0\nstage s1 {\ni64(5s) -> last\n}\n}"),
+				"sequence main() {\nlast i64 s := 0\nstage s1 {\n5s -> last\n}\n}",
+				"sequence main() {\nlast i64 := 0\nstage s1 {\ni64(5s) -> last\n}\n}"),
 			Entry("a flow of a variable",
-				"sequence main {\nlast i64 := 0\nspan := 5s\n"+
+				"sequence main() {\nlast i64 := 0\nspan := 5s\n"+
 					"stage s1 {\nspan -> last\n}\n}",
 				"'last' has no unit and cannot take a value in s",
-				"sequence main {\nlast i64 s := 0\nspan := 5s\n"+
+				"sequence main() {\nlast i64 s := 0\nspan := 5s\n"+
 					"stage s1 {\nspan -> last\n}\n}",
-				"sequence main {\nlast i64 := 0\nspan := 5s\n"+
+				"sequence main() {\nlast i64 := 0\nspan := 5s\n"+
 					"stage s1 {\ni64(span) -> last\n}\n}"),
 			Entry("an assignment in a function",
 				"import time\nfunc f() {\nlast := 0\nlast = time.now()\n}",
@@ -1050,7 +1254,7 @@ var _ = Describe("Text", func() {
 		DescribeTable("Should accept a value with a unit where the unit has a place",
 			func(ctx SpecContext, source string) {
 				_, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 			Entry("a declaration, which takes the unit",
 				"import time\nfunc f() i64 ns {\nstart i64 := time.now()\n"+
@@ -1059,7 +1263,7 @@ var _ = Describe("Text", func() {
 				"import time\nfunc f(start i64) i64 {\nreturn start\n}\n"+
 					"func g() i64 {\nreturn f(i64(time.now()))\n}"),
 			Entry("a channel with no unit",
-				"sequence main {\nstage s1 {\n5s -> count_ch\n}\n}"),
+				"sequence main() {\nstage s1 {\n5s -> count_ch\n}\n}"),
 		)
 
 		DescribeTable("Should reject a series written to a series in another unit",
@@ -1106,7 +1310,7 @@ var _ = Describe("Text", func() {
 		DescribeTable(
 			"Should reject a write between untyped variables of different kinds",
 			func(ctx SpecContext, write, message string) {
-				source := "sequence main {\na := 5s\nb := 0.5ms\nstage s1 {\n" + write +
+				source := "sequence main() {\na := 5s\nb := 0.5ms\nstage s1 {\n" + write +
 					"\n}\n}"
 				_, diagnostics := analyzeText(ctx, source)
 				Expect(*diagnostics).To(HaveLen(1), diagnostics.String())
@@ -1120,10 +1324,10 @@ var _ = Describe("Text", func() {
 
 		DescribeTable("Should accept a calculation with variables in another unit",
 			func(ctx SpecContext, statement string) {
-				source := "import time\nsequence main {\nd := 1min\nt := 120s\n" +
+				source := "import time\nsequence main() {\nd := 1ms\nt := 120s\n" +
 					"u f64 ms $= 5.0s\nc := t + t\nstage s1 {\n" + statement + "\n}\n}"
 				_, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 			Entry("an input", `count_ch -> time.wait(t * 2) -> flag_ch`),
 			Entry("an input with two variables",
@@ -1145,15 +1349,15 @@ var _ = Describe("Text", func() {
 				_, diagnostics := analyzeText(ctx, "import math\nx f64 s := math.inf\n"+
 					"func hold(v f64 ms) i64 {\nreturn 1\n}\n"+
 					"count_ch -> hold(v=x) -> out_ch")
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			})
 
 		DescribeTable("Should accept a calculation in the unit of its target",
 			func(ctx SpecContext, statement string) {
-				source := "import time\nsequence main {\nd := 1min\nn i64 ns := 5s\n" +
+				source := "import time\nsequence main() {\nd := 1min\nn i64 ns := 5s\n" +
 					"stage s1 {\n" + statement + "\n}\n}"
 				_, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 			Entry("literals", `count_ch -> time.wait(10ms + 10ms) -> flag_ch`),
 			Entry("a variable in the unit of the input",
@@ -1167,20 +1371,15 @@ var _ = Describe("Text", func() {
 			func(ctx SpecContext, unit, body string, warns bool) {
 				source := "func hold(x i64 " + unit + ") i64 " + unit +
 					" {\nreturn x\n}\n" +
-					"sequence main {\nd i64 s := 120s\nstage s1 {\n" + body + "\n}\n}"
+					"sequence main() {\nd i64 s := 120s\nstage s1 {\n" + body + "\n}\n}"
 				_, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				found := lo.Filter(
-					*diagnostics,
-					func(d xdiagnostics.Diagnostic, _ int) bool {
-						return d.Code == codes.UnitPrecisionLoss.Code
-					},
-				)
 				if !warns {
-					Expect(found).To(BeEmpty())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 					return
 				}
-				Expect(found).To(HaveLen(1), diagnostics.String())
+				Expect(*diagnostics).To(ConsistOf(
+					HaveField("Code", codes.UnitPrecisionLoss.Code),
+				))
 			},
 			Entry("a write before the call", "min",
 				"d = 100s\ncount_ch -> hold(x=d) -> sink_ch", true),
@@ -1194,10 +1393,10 @@ var _ = Describe("Text", func() {
 
 		DescribeTable("Should not convert a write that needs no conversion",
 			func(ctx SpecContext, declarations, write string) {
-				source := "sequence main {\n" + declarations + "\nstage s1 {\n" + write +
+				source := "sequence main() {\n" + declarations + "\nstage s1 {\n" + write +
 					"\n}\n}"
 				inter, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				for _, n := range inter.Nodes {
 					Expect(n.Type).ToNot(HavePrefix(compiler.ScaleSyntheticPrefix))
 				}
@@ -1215,19 +1414,19 @@ var _ = Describe("Text", func() {
 			},
 			Entry(
 				"a flow of another dimension",
-				"sequence main {\nd := 1min\nother := 100psi\nstage s1 {\nother -> d\n}\n}",
+				"sequence main() {\nd := 1min\nother := 100psi\nstage s1 {\nother -> d\n}\n}",
 				"incompatible dimensions: cannot write psi to 'd' (min)",
 			),
 			Entry(
 				"an assignment of another dimension",
-				"sequence main {\nd := 1min\nother := 100psi\nstage s1 {\nd = other\n}\n}",
+				"sequence main() {\nd := 1min\nother := 100psi\nstage s1 {\nd = other\n}\n}",
 				"incompatible dimensions: cannot write psi to 'd' (min)",
 			),
 			Entry("a literal of another dimension",
-				"sequence main {\nd := 1min\nstage s1 {\n5psi -> d\n}\n}",
+				"sequence main() {\nd := 1min\nstage s1 {\n5psi -> d\n}\n}",
 				"incompatible"),
 			Entry("a float into an integer",
-				"sequence main {\nd := 5\nstage s1 {\n2.5 -> d\n}\n}",
+				"sequence main() {\nd := 5\nstage s1 {\n2.5 -> d\n}\n}",
 				"does not match"),
 			Entry("an input of another dimension",
 				"p := 100psi\ncount_ch -> wait(duration=p) -> flag_ch",
@@ -1257,19 +1456,22 @@ var _ = Describe("Text", func() {
 			func hold(x i64 ns) i64 ns {
 			    return x
 			}
-			sequence main {
+			sequence main() {
 			    d := 5s
 			    stage s1 {
 			        d = 6s
 			        count_ch -> hold(x=d) -> sink_ch
 			    }
+			}
+			stage {
+			    main()
 			}`
 			inter, diagnostics := analyzeText(ctx, source)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			scale := findNodeByKey(inter.Nodes, "scale_0")
 			Expect(scale.Type).To(Equal(compiler.ScaleSyntheticPrefix + "scale_0"))
 			Expect(scale.Inputs[0].Type).To(Equal(
-				types.VarRef(MustBeOk(
+				types.VarRef(MustBeOK(
 					findNodeByKey(
 						inter.Nodes,
 						"var_d_0",
@@ -1278,7 +1480,7 @@ var _ = Describe("Text", func() {
 					),
 				).Type, "var_d_0"),
 			))
-			x := MustBeOk(findNodeByKey(inter.Nodes, "hold_0").Inputs.Get("x"))
+			x := MustBeOK(findNodeByKey(inter.Nodes, "hold_0").Inputs.Get("x"))
 			Expect(x.Type).To(Equal(types.VarRef(types.TimeSpan(), "scale_0")))
 			Expect(x.Value).To(Equal(5 * telem.Second))
 			Expect(hasEdge(inter, nodeReading(inter, 901), "scale_0")).To(BeTrue(),
@@ -1289,17 +1491,21 @@ var _ = Describe("Text", func() {
 			ctx SpecContext,
 		) {
 			source := `
-			sequence main {
+			import time
+			sequence main() {
 			    d := 5s
 			    stage s1 {
 			        d = 6s
-			        count_ch -> wait(duration=d) -> flag_ch
+			        count_ch -> time.wait(duration=d) -> flag_ch
 			    }
+			}
+			stage {
+			    main()
 			}`
 			inter, diagnostics := analyzeText(ctx, source)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			duration := MustBeOk(
-				findNodeByKey(inter.Nodes, "wait_0").Inputs.Get("duration"),
+			Expect(diagnostics).To(HaveNoDiagnostics())
+			duration := MustBeOK(
+				findNodeByKey(inter.Nodes, "time.wait_0").Inputs.Get("duration"),
 			)
 			Expect(duration.Type.Kind).To(Equal(types.KindVarRef))
 			Expect(duration.Type.Unit.Name).To(Equal("ns"))
@@ -1312,17 +1518,21 @@ var _ = Describe("Text", func() {
 
 		It("Should stamp both units on a reassigned rate", func(ctx SpecContext) {
 			source := `
-			sequence main {
+			import time
+			sequence main() {
 			    r := 10hz
 			    stage s1 {
 			        r = 20hz
-			        count_ch -> interval(period=r) -> flag_ch
+			        count_ch -> time.interval(period=r) -> flag_ch
 			    }
+			}
+			stage {
+			    main()
 			}`
 			inter, diagnostics := analyzeText(ctx, source)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			period := MustBeOk(
-				findNodeByKey(inter.Nodes, "interval_0").Inputs.Get("period"),
+			Expect(diagnostics).To(HaveNoDiagnostics())
+			period := MustBeOK(
+				findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
 			)
 			Expect(period.Type.Kind).To(Equal(types.KindVarRef))
 			Expect(period.Type.Unit.Name).To(Equal("ns"))
@@ -1332,11 +1542,12 @@ var _ = Describe("Text", func() {
 		})
 
 		It("Should give a computed rate the unit of the input", func(ctx SpecContext) {
-			source := `count_ch -> interval(period=25hz+25hz) -> flag_ch`
+			source := "import time\n" +
+				"count_ch -> time.interval(period=25hz+25hz) -> flag_ch"
 			inter, diagnostics := analyzeText(ctx, source)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			period := MustBeOk(
-				findNodeByKey(inter.Nodes, "interval_0").Inputs.Get("period"),
+			Expect(diagnostics).To(HaveNoDiagnostics())
+			period := MustBeOK(
+				findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
 			)
 			arg := findNodeByKey(inter.Nodes, period.Type.Name)
 			Expect(arg.Type).To(HavePrefix("expression_"))
@@ -1344,16 +1555,10 @@ var _ = Describe("Text", func() {
 		})
 
 		It("Should sample a computed config input per fire", func(ctx SpecContext) {
-			source := `count_ch -> wait(duration=1s+1s) -> flag_ch`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			inter, diagnostics := text.Analyze(
-				ctx,
-				parsedText,
-				NewRoot(nil, varResolver...),
-			)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			duration := MustBeOk(
-				findNodeByKey(inter.Nodes, "wait_0").Inputs.Get("duration"),
+			source := "import time\ncount_ch -> time.wait(duration=1s+1s) -> flag_ch"
+			inter := mustAnalyze(ctx, source, varResolver...)
+			duration := MustBeOK(
+				findNodeByKey(inter.Nodes, "time.wait_0").Inputs.Get("duration"),
 			)
 			Expect(duration.Type.Kind).To(Equal(types.KindVarRef))
 			arg := findNodeByKey(inter.Nodes, duration.Type.Name)
@@ -1377,20 +1582,17 @@ var _ = Describe("Text", func() {
 			func stamp(tag str) {n u8} str {
 				return tag
 			}
-			sequence main {
+			sequence main() {
 				fp str := "init"
 				stage s1 {
 					1 -> stamp(tag="seed") -> fp
 					flag_ch -> stamp(tag=fp) -> out_str
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				var ref types.Param
@@ -1434,20 +1636,18 @@ var _ = Describe("Text", func() {
 					},
 				}, varResolver...)
 				source := `
-			sequence main {
+			import time
+			sequence main() {
 				d := 1ns
 				stage s1 {
 					span_ch -> d
-					flag_ch -> wait(duration=d) -> done_ch
+					flag_ch -> time.wait(duration=d) -> done_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				found := false
@@ -1479,19 +1679,16 @@ var _ = Describe("Text", func() {
 			func stamp(tag str) {n u8} str {
 				return tag
 			}
-			sequence main {
+			sequence main() {
 				k str := "abc"
 				stage s1 {
 					flag_ch -> stamp(tag=k) -> out_str
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				Expect(variableNodes(inter)).To(BeEmpty())
 				found := false
 				for _, n := range inter.Nodes {
@@ -1511,20 +1708,17 @@ var _ = Describe("Text", func() {
 			func my_func(tag i64) {n u8} i64 {
 				return tag
 			}
-			sequence main {
+			sequence main() {
 				acc i64 $= 5
 				stage s1 {
 					count_ch -> acc
 					flag_ch -> my_func(tag=acc) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				Expect(vars[0].Type).To(Equal("stateful_variable"))
@@ -1562,20 +1756,18 @@ var _ = Describe("Text", func() {
 					},
 				}, varResolver...)
 				source := `
-			sequence main {
+			import time
+			sequence main() {
 				d $= 1ns
 				stage s1 {
 					span_ch -> d
-					flag_ch -> wait(duration=d) -> done_ch
+					flag_ch -> time.wait(duration=d) -> done_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				Expect(vars[0].Type).To(Equal("stateful_variable"))
@@ -1600,19 +1792,16 @@ var _ = Describe("Text", func() {
 			func my_func(tag i64) {n u8} i64 {
 				return tag
 			}
-			sequence main {
+			sequence main() {
 				acc i64 $= 7
 				stage s1 {
 					flag_ch -> my_func(tag=acc) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				Expect(variableNodes(inter)).To(BeEmpty())
 				found := false
 				for _, n := range inter.Nodes {
@@ -1636,19 +1825,17 @@ var _ = Describe("Text", func() {
 				},
 			}, varResolver...)
 			source := `
-			sequence main {
+			import time
+			sequence main() {
 				d := i64 ns(1s)
 				stage s1 {
-					flag_ch -> wait(duration=d) -> done_ch
+					flag_ch -> time.wait(duration=d) -> done_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			inter, diagnostics := text.Analyze(
-				ctx,
-				parsedText,
-				NewRoot(nil, resolver...),
-			)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			inter := mustAnalyze(ctx, source, resolver...)
 			Expect(variableNodes(inter)).To(BeEmpty())
 			found := false
 			for _, n := range inter.Nodes {
@@ -1679,20 +1866,18 @@ var _ = Describe("Text", func() {
 					},
 				}, varResolver...)
 				source := `
-			sequence main {
+			import time
+			sequence main() {
 				d := i64 ns(1s)
 				stage s1 {
 					span_ch -> d
-					flag_ch -> wait(duration=d) -> done_ch
+					flag_ch -> time.wait(duration=d) -> done_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				found := false
@@ -1710,24 +1895,21 @@ var _ = Describe("Text", func() {
 			},
 		)
 
-		It("Should inline a folded plain-cast initializer", func(ctx SpecContext) {
+		It("Should inline a folded plain()-cast initializer", func(ctx SpecContext) {
 			source := `
 			func my_func(tag i64) {n u8} i64 {
 				return tag
 			}
-			sequence main {
+			sequence main() {
 				k := i64(5)
 				stage s1 {
 					flag_ch -> my_func(tag=k) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			inter, diagnostics := text.Analyze(
-				ctx,
-				parsedText,
-				NewRoot(nil, varResolver...),
-			)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			inter := mustAnalyze(ctx, source, varResolver...)
 			Expect(variableNodes(inter)).To(BeEmpty())
 			found := false
 			for _, n := range inter.Nodes {
@@ -1746,21 +1928,18 @@ var _ = Describe("Text", func() {
 			func my_func(tag i64) {n u8} i64 {
 				return tag
 			}
-			sequence main {
+			sequence main() {
 				a := 1
 				k := i64(a)
 				stage s1 {
 					flag_ch -> my_func(tag=k) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				tag := MustBeOk(
+				inter := mustAnalyze(ctx, source, varResolver...)
+				tag := MustBeOK(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
 				Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
@@ -1776,20 +1955,17 @@ var _ = Describe("Text", func() {
 			func my_func(tag i64) {n u8} i64 {
 				return tag
 			}
-			sequence main {
+			sequence main() {
 				r := count_ch + 1
 				stage s1 {
 					flag_ch -> my_func(tag=r) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				tag := MustBeOk(
+				inter := mustAnalyze(ctx, source, varResolver...)
+				tag := MustBeOK(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
 				Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
@@ -1805,19 +1981,16 @@ var _ = Describe("Text", func() {
 			func reader(channel chan i64) i64 {
 				return channel
 			}
-			sequence main {
+			sequence main() {
 				r := count_ch + 1
 				stage s1 {
 					reader(channel=r) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring("must be a channel"))
 			},
 		)
@@ -1840,21 +2013,19 @@ var _ = Describe("Text", func() {
 					},
 				}, varResolver...)
 				source := `
-			sequence main {
+			import time
+			sequence main() {
 				r := span_ch + 1ns
 				stage s1 {
-					flag_ch -> wait(duration=r) -> done_ch
+					flag_ch -> time.wait(duration=r) -> done_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				duration := MustBeOk(
-					findNodeByKey(inter.Nodes, "wait_0").Inputs.Get("duration"),
+				inter := mustAnalyze(ctx, source, resolver...)
+				duration := MustBeOK(
+					findNodeByKey(inter.Nodes, "time.wait_0").Inputs.Get("duration"),
 				)
 				Expect(duration.Type.Kind).To(Equal(types.KindVarRef))
 				Expect(duration.Type.Name).To(Equal("var_r_0"))
@@ -1905,26 +2076,23 @@ var _ = Describe("Text", func() {
 						},
 					}, varResolver...)
 					source := `
-				sequence main {
+				sequence main() {
 					t := "hello"
 					stage s1 {
 						str_ch -> t
 						flag_ch -> t -> out_str
 					}
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 					noEmptyEdgeTargets(inter)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
 					reads := liveReads(inter)
 					Expect(reads).To(HaveLen(1))
-					p := MustBeOk(reads[0].Inputs.Get("value"))
+					p := MustBeOK(reads[0].Inputs.Get("value"))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(p.Type.Elem.Kind).To(Equal(types.KindString))
 					Expect(p.Value).To(Equal("hello"))
@@ -1944,7 +2112,7 @@ var _ = Describe("Text", func() {
 				"Should lower a mid-chain read of an assignment-written variable to a live read",
 				func(ctx SpecContext) {
 					source := `
-				sequence main {
+				sequence main() {
 					k i64 := 5
 					stage s1 {
 						flag_ch -> k -> out_ch
@@ -1952,20 +2120,17 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						k = 9
 					}
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, varResolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, varResolver...)
 					noEmptyEdgeTargets(inter)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
 					reads := liveReads(inter)
 					Expect(reads).To(HaveLen(1))
-					p := MustBeOk(reads[0].Inputs.Get("value"))
+					p := MustBeOK(reads[0].Inputs.Get("value"))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(p.Type.Elem.Kind).To(Equal(types.KindI64))
 					Expect(p.Value).To(BeEquivalentTo(5))
@@ -1980,20 +2145,17 @@ var _ = Describe("Text", func() {
 				"Should keep a chain-head read wired straight off the register",
 				func(ctx SpecContext) {
 					source := `
-				sequence main {
+				sequence main() {
 					k i64 := 5
 					stage s1 {
 						count_ch -> k
 						k -> out_ch
 					}
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, varResolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, varResolver...)
 					noEmptyEdgeTargets(inter)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
@@ -2016,25 +2178,22 @@ var _ = Describe("Text", func() {
 						},
 					}, varResolver...)
 					source := `
-				sequence main {
+				sequence main() {
 					t := "hello"
 					stage s1 {
 						flag_ch -> t -> out_str
 					}
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 					noEmptyEdgeTargets(inter)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
 					reads := liveReads(inter)
 					Expect(reads).To(HaveLen(1))
-					p := MustBeOk(reads[0].Inputs.Get("value"))
+					p := MustBeOK(reads[0].Inputs.Get("value"))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(p.Value).To(Equal("hello"))
 					Expect(hasEdge(inter, nodeReading(inter, 903), reads[0].Key)).
@@ -2046,21 +2205,18 @@ var _ = Describe("Text", func() {
 
 			It("Should synthesize one live read per use site", func(ctx SpecContext) {
 				source := `
-				sequence main {
+				sequence main() {
 					k i64 := 5
 					stage s1 {
 						count_ch -> k
 						flag_ch -> k -> out_ch
 						flag_ch -> k -> sink_ch
 					}
+				}
+				stage {
+				    main()
 				}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				noEmptyEdgeTargets(inter)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
@@ -2068,7 +2224,7 @@ var _ = Describe("Text", func() {
 				Expect(reads).To(HaveLen(2))
 				Expect(reads[0].Key).ToNot(Equal(reads[1].Key))
 				for _, r := range reads {
-					p := MustBeOk(r.Inputs.Get("value"))
+					p := MustBeOK(r.Inputs.Get("value"))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 				}
 			})
@@ -2077,27 +2233,24 @@ var _ = Describe("Text", func() {
 				"Should lower a mid-chain read of a stateful variable to a live read",
 				func(ctx SpecContext) {
 					source := `
-				sequence main {
+				sequence main() {
 					acc i64 $= 7
 					stage s1 {
 						count_ch -> acc
 						flag_ch -> acc -> out_ch
 					}
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, varResolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, varResolver...)
 					noEmptyEdgeTargets(inter)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
 					Expect(vars[0].Type).To(Equal("stateful_variable"))
 					reads := liveReads(inter)
 					Expect(reads).To(HaveLen(1))
-					p := MustBeOk(reads[0].Inputs.Get("value"))
+					p := MustBeOK(reads[0].Inputs.Get("value"))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(p.Value).To(BeEquivalentTo(7))
 				},
@@ -2110,20 +2263,17 @@ var _ = Describe("Text", func() {
 				func double() {n i64} i64 {
 					return n * 2
 				}
-				sequence main {
+				sequence main() {
 					k i64 := 5
 					stage s1 {
 						count_ch -> k
 						flag_ch -> k -> double() -> out_ch
 					}
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, varResolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, varResolver...)
 					noEmptyEdgeTargets(inter)
 					reads := liveReads(inter)
 					Expect(reads).To(HaveLen(1))
@@ -2180,13 +2330,7 @@ var _ = Describe("Text", func() {
 			}
 			analyze := func(ctx SpecContext, source string) ir.IR {
 				GinkgoHelper()
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, exprResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, exprResolver...)
 				return inter
 			}
 
@@ -2194,7 +2338,7 @@ var _ = Describe("Text", func() {
 				"Should bind a triggered format-string read of a reassigned variable as a var ref",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, `
-				sequence main {
+				sequence main() {
 					k i64 := 5
 					stage s1 {
 						flag_ch -> f"v={k}" -> msg_ch
@@ -2202,11 +2346,14 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						k = 9
 					}
+				}
+				stage {
+				    main()
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
-					fmtNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(fmtNode.Inputs.Get("k"))
+					fmtNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(fmtNode.Inputs.Get("k"))
 					Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(p.Type.Elem.Kind).To(Equal(types.KindI64))
@@ -2223,7 +2370,7 @@ var _ = Describe("Text", func() {
 				"Should bind a triggered expression read of a reassigned variable as a var ref",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, `
-				sequence main {
+				sequence main() {
 					k i64 := 5
 					stage s1 {
 						flag_ch -> str(k) -> msg_ch
@@ -2231,11 +2378,14 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						k = 9
 					}
+				}
+				stage {
+				    main()
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
-					exprNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(exprNode.Inputs.Get("k"))
+					exprNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(exprNode.Inputs.Get("k"))
 					Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(edgeInto(inter, exprNode.Key, "k")).To(BeFalse(),
@@ -2247,7 +2397,7 @@ var _ = Describe("Text", func() {
 				"Should leave the synthesized function's params unstamped",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, `
-				sequence main {
+				sequence main() {
 					k i64 := 5
 					stage s1 {
 						flag_ch -> f"v={k}" -> msg_ch
@@ -2255,6 +2405,9 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						k = 9
 					}
+				}
+				stage {
+				    main()
 				}`)
 					synth := lo.Filter(
 						inter.Functions,
@@ -2266,7 +2419,7 @@ var _ = Describe("Text", func() {
 						},
 					)
 					Expect(synth).To(HaveLen(1))
-					fp := MustBeOk(synth[0].Inputs.Get("k"))
+					fp := MustBeOK(synth[0].Inputs.Get("k"))
 					Expect(fp.Type.Kind).To(Equal(types.KindI64),
 						"the function param must keep the value type")
 				},
@@ -2276,7 +2429,7 @@ var _ = Describe("Text", func() {
 				"Should keep a chain-head format string fed from the register",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, `
-				sequence main {
+				sequence main() {
 					k i64 := 5
 					stage s1 {
 						f"v={k}" -> msg_ch
@@ -2284,11 +2437,14 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						k = 9
 					}
+				}
+				stage {
+				    main()
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
-					fmtNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(fmtNode.Inputs.Get("k"))
+					fmtNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(fmtNode.Inputs.Get("k"))
 					Expect(p.Type.Kind).To(Equal(types.KindI64))
 					Expect(edgeInto(inter, fmtNode.Key, "k")).To(BeTrue(),
 						"a head read must stay edge-fed so writes fire it")
@@ -2300,18 +2456,21 @@ var _ = Describe("Text", func() {
 				"Should bind a triggered read of a stateful variable as a var ref",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, `
-				sequence main {
+				sequence main() {
 					acc i64 $= 7
 					stage s1 {
 						count_ch -> acc
 						flag_ch -> f"a={acc}" -> msg_ch
 					}
+				}
+				stage {
+				    main()
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
 					Expect(vars[0].Type).To(Equal("stateful_variable"))
-					fmtNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(fmtNode.Inputs.Get("acc"))
+					fmtNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(fmtNode.Inputs.Get("acc"))
 					Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 				},
@@ -2321,16 +2480,19 @@ var _ = Describe("Text", func() {
 				"Should keep a triggered read of a reactive variable edge-fed",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, `
-				sequence main {
+				sequence main() {
 					r := count_ch + 1
 					stage s1 {
 						flag_ch -> f"r={r}" -> msg_ch
 					}
+				}
+				stage {
+				    main()
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
-					fmtNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(fmtNode.Inputs.Get("r"))
+					fmtNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(fmtNode.Inputs.Get("r"))
 					Expect(p.Type.Kind).ToNot(Equal(types.KindVarRef))
 					Expect(edgeInto(inter, fmtNode.Key, "r")).To(BeTrue(),
 						"a reactive read must stay edge-fed")
@@ -2342,7 +2504,7 @@ var _ = Describe("Text", func() {
 				"Should keep a triggered read of a rebound alias edge-fed",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, `
-				sequence main {
+				sequence main() {
 					src := sensor_f
 					stage s1 {
 						flag_ch -> f"v={src}" -> msg_ch
@@ -2350,9 +2512,12 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						src = backup_f
 					}
+				}
+				stage {
+				    main()
 				}`)
-					fmtNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(fmtNode.Inputs.Get("src"))
+					fmtNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(fmtNode.Inputs.Get("src"))
 					Expect(p.Type.Kind).To(Equal(types.KindF64))
 					Expect(edgeInto(inter, fmtNode.Key, "src")).To(BeTrue(),
 						"an alias read must stay edge-fed through its read node")
@@ -2363,7 +2528,7 @@ var _ = Describe("Text", func() {
 				"Should stamp every variable in a multi-placeholder format string",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, `
-				sequence main {
+				sequence main() {
 					a i64 := 1
 					b i64 := 2
 					stage s1 {
@@ -2373,12 +2538,15 @@ var _ = Describe("Text", func() {
 						a = 3
 						b = 4
 					}
+				}
+				stage {
+				    main()
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(2))
-					fmtNode := MustBeOk(findExpression(inter))
-					pa := MustBeOk(fmtNode.Inputs.Get("a"))
-					pb := MustBeOk(fmtNode.Inputs.Get("b"))
+					fmtNode := MustBeOK(findExpression(inter))
+					pa := MustBeOK(fmtNode.Inputs.Get("a"))
+					pb := MustBeOK(fmtNode.Inputs.Get("b"))
 					Expect(pa.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(pb.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(pa.Type.Name).ToNot(Equal(pb.Type.Name))
@@ -2391,7 +2559,7 @@ var _ = Describe("Text", func() {
 				"Should mix a var ref with a channel placeholder",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, `
-				sequence main {
+				sequence main() {
 					k i64 := 5
 					stage s1 {
 						flag_ch -> f"v={k} c={count_ch}" -> msg_ch
@@ -2399,9 +2567,12 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						k = 9
 					}
+				}
+				stage {
+				    main()
 				}`)
-					fmtNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(fmtNode.Inputs.Get("k"))
+					fmtNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(fmtNode.Inputs.Get("k"))
 					Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(edgeInto(inter, fmtNode.Key, "k")).To(BeFalse())
 					Expect(fmtNode.Channels.Read).To(HaveKey(uint32(901)))
@@ -2412,16 +2583,19 @@ var _ = Describe("Text", func() {
 				"Should stamp a self-incrementing expression and keep its feeder edge",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, `
-				sequence main {
+				sequence main() {
 					stage s1 {
 						counter i64 := 0
-						1 => counter + 1 => counter
+						1 -> counter + 1 -> counter
 					}
+				}
+				stage {
+				    main()
 				}`)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
-					exprNode := MustBeOk(findExpression(inter))
-					p := MustBeOk(exprNode.Inputs.Get("counter"))
+					exprNode := MustBeOK(findExpression(inter))
+					p := MustBeOK(exprNode.Inputs.Get("counter"))
 					Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 					Expect(p.Type.Name).To(Equal(vars[0].Key))
 					Expect(hasEdge(inter, exprNode.Key, vars[0].Key)).To(BeTrue(),
@@ -2433,14 +2607,17 @@ var _ = Describe("Text", func() {
 				"Should not lift a never-reassigned variable placeholder",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, `
-				sequence main {
+				sequence main() {
 					k i64 := 5
 					stage s1 {
 						flag_ch -> f"v={k}" -> msg_ch
 					}
+				}
+				stage {
+				    main()
 				}`)
 					Expect(variableNodes(inter)).To(BeEmpty())
-					fmtNode := MustBeOk(findExpression(inter))
+					fmtNode := MustBeOK(findExpression(inter))
 					_, ok := fmtNode.Inputs.Get("k")
 					Expect(ok).To(BeFalse(), "a folded read must not become a param")
 				},
@@ -2454,21 +2631,18 @@ var _ = Describe("Text", func() {
 			func my_func(tag i64) {n u8} i64 {
 				return tag
 			}
-			sequence main {
+			sequence main() {
 				r := count_ch + 1
 				stage s1 {
 					r = count_ch * 2
 					flag_ch -> my_func(tag=r) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				tag := MustBeOk(
+				inter := mustAnalyze(ctx, source, varResolver...)
+				tag := MustBeOK(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
 				Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
@@ -2483,20 +2657,17 @@ var _ = Describe("Text", func() {
 			func reader(channel chan i64) i64 {
 				return channel
 			}
-			sequence main {
+			sequence main() {
 				r := count_ch + 1
 				stage s1 {
 					r = count_ch * 2
 					reader(channel=r) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring("must be a channel"))
 			},
 		)
@@ -2508,20 +2679,17 @@ var _ = Describe("Text", func() {
 			func my_func(tag i64) {n u8} i64 {
 				return tag
 			}
-			sequence main {
+			sequence main() {
 				r := count_ch + 1
 				stage s1 {
 					flag_ch -> my_func(tag=r + 1) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				tag := MustBeOk(
+				inter := mustAnalyze(ctx, source, varResolver...)
+				tag := MustBeOK(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
 				Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
@@ -2535,7 +2703,7 @@ var _ = Describe("Text", func() {
 		)
 
 		It(
-			"Should reject a write-channel alias as an input value",
+			"Should sample a write-channel alias that gives the value of an input",
 			func(ctx SpecContext) {
 				resolver := append([]symbol.Symbol{
 					{
@@ -2549,20 +2717,20 @@ var _ = Describe("Text", func() {
 			func my_func(tag i64) {n u8} i64 {
 				return tag
 			}
-			sequence main {
+			sequence main() {
 				w := cmd_ch
 				stage s1 {
 					flag_ch -> my_func(tag=w) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
+				inter := mustAnalyze(ctx, source, resolver...)
+				tag := MustBeOK(
+					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
-				Expect(diagnostics.Ok()).To(BeFalse())
-				Expect(diagnostics.String()).To(ContainSubstring("cannot be a channel"))
+				Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
 			},
 		)
 
@@ -2573,19 +2741,16 @@ var _ = Describe("Text", func() {
 			func reader(channel chan i64) i64 {
 				return channel
 			}
-			sequence main {
+			sequence main() {
 				a := count_ch
 				stage s1 {
 					reader(channel=a) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				found := false
 				for _, n := range inter.Nodes {
 					for _, p := range n.Inputs {
@@ -2619,19 +2784,16 @@ var _ = Describe("Text", func() {
 			func writer(channel chan i64) {value i64} {
 				channel = value
 			}
-			sequence main {
+			sequence main() {
 				w := cmd_ch
 				stage s1 {
 					count_ch -> writer(channel=w)
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				found := false
 				for _, n := range inter.Nodes {
 					for _, name := range n.Channels.Write {
@@ -2653,20 +2815,17 @@ var _ = Describe("Text", func() {
 			func reader(channel chan i64) i64 {
 				return channel
 			}
-			sequence main {
+			sequence main() {
 				a := count_ch
 				stage s1 {
 					a = sink_ch
 					reader(channel=a) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				mustAnalyze(ctx, source, varResolver...)
 			},
 		)
 
@@ -2677,7 +2836,7 @@ var _ = Describe("Text", func() {
 			func reader(channel chan i64) i64 {
 				return channel
 			}
-			sequence main {
+			sequence main() {
 				a := count_ch
 				stage s1 {
 					reader(channel=a) -> out_ch
@@ -2685,14 +2844,11 @@ var _ = Describe("Text", func() {
 				stage s2 {
 					a = sink_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				n := findNodeByType(inter.Nodes, "reader")
 				Expect(n.Channels.Read).To(HaveKey(uint32(901)),
 					"declared binding must stay a read candidate")
@@ -2722,7 +2878,7 @@ var _ = Describe("Text", func() {
 			func writer(channel chan i64) {value i64} {
 				channel = value
 			}
-			sequence main {
+			sequence main() {
 				w := cmd_ch
 				stage s1 {
 					count_ch -> writer(channel=w)
@@ -2730,14 +2886,11 @@ var _ = Describe("Text", func() {
 				stage s2 {
 					w = cmd2_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				n := findNodeByType(inter.Nodes, "writer")
 				Expect(n.Channels.Write).To(HaveKey(uint32(905)),
 					"declared binding must stay a write candidate")
@@ -2753,20 +2906,17 @@ var _ = Describe("Text", func() {
 			func reader(channel chan i64) i64 {
 				return channel
 			}
-			sequence main {
+			sequence main() {
 				d := 5
 				stage s1 {
 					reader(channel=d) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse())
-				Expect(diagnostics.String()).To(ContainSubstring("type mismatch"))
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
+				Expect(diagnostics.String()).To(ContainSubstring("channel expected"))
 			},
 		)
 
@@ -2777,89 +2927,144 @@ var _ = Describe("Text", func() {
 			func reader(channel chan i64) i64 {
 				return channel
 			}
-			sequence main {
+			sequence main() {
 				d i64 $= 5
 				stage s1 {
 					reader(channel=d) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse())
-				Expect(diagnostics.String()).To(ContainSubstring("type mismatch"))
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
+				Expect(diagnostics.String()).To(ContainSubstring("channel expected"))
 			},
 		)
 
-		It("Should reject a channel alias as an input value", func(ctx SpecContext) {
+		It("Should sample a channel that gives the value of an input", func(
+			ctx SpecContext,
+		) {
+			source := `
+			func half(x i64) i64 {
+				return x / 2
+			}
+			half(count_ch) -> out_ch`
+			inter := mustAnalyze(ctx, source, varResolver...)
+			x := MustBeOK(findNodeByKey(inter.Nodes, "half_0").Inputs.Get("x"))
+			Expect(x.Type.Kind).To(Equal(types.KindVarRef))
+			arg := findNodeByKey(inter.Nodes, x.Type.Name)
+			Expect(arg.Type).To(HavePrefix("expression_"))
+			reader := nodeReading(inter, 901)
+			Expect(hasEdge(inter, reader, "half_0")).To(BeTrue(),
+				"the channel must fire the function")
+			Expect(hasEdge(inter, reader, arg.Key)).To(BeTrue(),
+				"the channel must fire the read of its value")
+		})
+
+		It("Should sample a channel after a trigger as the value of an input", func(
+			ctx SpecContext,
+		) {
 			source := `
 			func my_func(tag i64) {n u8} i64 {
 				return tag
 			}
-			sequence main {
+			flag_ch -> my_func(count_ch) -> out_ch`
+			inter := mustAnalyze(ctx, source, varResolver...)
+			tag := MustBeOK(findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"))
+			Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
+			arg := findNodeByKey(inter.Nodes, tag.Type.Name)
+			Expect(hasEdge(inter, nodeReading(inter, 903), arg.Key)).To(BeTrue(),
+				"the trigger must fire the read of the channel")
+		})
+
+		DescribeTable("Should read a call that starts a flow as its expression",
+			func(ctx SpecContext, fn, call string) {
+				bare := mustAnalyze(ctx, fn+call+" -> out_ch", varResolver...)
+				wrapped := mustAnalyze(ctx, fn+"("+call+") -> out_ch", varResolver...)
+				Expect(bare.Nodes).To(Equal(wrapped.Nodes))
+				Expect(bare.Edges).To(Equal(wrapped.Edges))
+			},
+			Entry("of a func with triggers only",
+				"func sum() {a i64, b i64} i64 {\nreturn a + b\n}\n",
+				"sum(count_ch, sink_ch)"),
+			Entry("of a func with an input and a trigger",
+				"func scale(k i64) {v i64} i64 {\nreturn v * k\n}\n",
+				"scale(2, count_ch)"),
+			Entry("of a builtin", "", "len(str(count_ch))"),
+		)
+
+		It("Should keep the first trigger for the node before a call", func(
+			ctx SpecContext,
+		) {
+			source := `
+			func sum() {a i64, b i64} i64 {
+				return a + b
+			}
+			flag_ch -> sum(count_ch, sink_ch) -> out_ch`
+			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, varResolver...))
+			Expect(diagnostics.String()).To(ContainSubstring("too many arguments"))
+		})
+
+		It("Should sample a channel alias that gives the value of an input", func(
+			ctx SpecContext,
+		) {
+			source := `
+			func my_func(tag i64) {n u8} i64 {
+				return tag
+			}
+			sequence main() {
 				p := count_ch
 				stage s1 {
 					flag_ch -> my_func(tag=p) -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			_, diagnostics := text.Analyze(
-				ctx,
-				parsedText,
-				NewRoot(nil, varResolver...),
-			)
-			Expect(diagnostics.Ok()).To(BeFalse())
-			Expect(diagnostics.String()).To(ContainSubstring("cannot be a channel"))
+			inter := mustAnalyze(ctx, source, varResolver...)
+			tag := MustBeOK(findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"))
+			Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
 		})
 
 		DescribeTable(
 			"Should lower a flow on a variable with a computed initializer",
 			func(ctx SpecContext, source string) {
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				Expect(inter.Nodes).ToNot(BeEmpty())
 			},
 			Entry("top-level source", "y := 1 + 2\ny -> out_ch"),
 			Entry("stage source",
-				"sequence main {\nstage a {\ny := 1 + 2\ny -> out_ch\n}\n}"),
-			Entry("stage sink",
-				"sequence main {\nstage a {\ny := 1 + 2\ncount_ch -> y\n}\n}"),
+				"sequence main() {\nstage a {\ny := 1 + 2\ny -> out_ch\n}\n}"+runMain),
+			Entry(
+				"stage sink",
+				"sequence main() {\nstage a {\ny := 1 + 2\ncount_ch -> y\n}\n}"+runMain,
+			),
 			Entry("derived from a reactive variable",
-				"sequence main {\na i64 := count_ch + 1\ny i64 := a + 2\n"+
-					"stage s {\ny -> sink_ch\n}\n}"),
+				"sequence main() {\na i64 := count_ch + 1\ny i64 := a + 2\n"+
+					"stage s {\ny -> sink_ch\n}\n}"+runMain),
 			Entry("written and read in a sequence",
-				"sequence main {\ny := 1 + 2\nstage a {\ncount_ch -> y\n"+
-					"y -> out_ch\n}\n}"),
+				"sequence main() {\ny := 1 + 2\nstage a {\ncount_ch -> y\n"+
+					"y -> out_ch\n}\n}"+runMain),
 		)
 
 		DescribeTable("Should lower reactive re-expression and alias rebind",
 			func(ctx SpecContext, source string) {
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				Expect(inter.Nodes).ToNot(BeEmpty())
 			},
 			Entry("reactive variable reassigned to a new expression", `
-				sequence main {
+				sequence main() {
 					r i64 := count_ch + 1
 					stage s1 {
 						r = count_ch + 2
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("channel read/write alias rebound to another channel", `
-				sequence main {
+				sequence main() {
 					p := count_ch
 					stage s1 {
 						count_ch > 0 => s2
@@ -2867,16 +3072,22 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						p = out_ch
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("alias drives a flow after rebind", `
-				sequence main {
+				sequence main() {
 					p := count_ch
 					stage s1 {
 						p -> sink_ch
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("reactive variable reassigned across two stages", `
-				sequence main {
+				sequence main() {
 					r i64 := count_ch + 1
 					stage s1 {
 						count_ch > 5 => s2
@@ -2885,9 +3096,12 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						r = count_ch + 3
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("alias rebound in two stages", `
-				sequence main {
+				sequence main() {
 					p := count_ch
 					stage s1 {
 						count_ch > 0 => s2
@@ -2896,24 +3110,33 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						p = sink_ch
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("reactive variable feeds a flow and is reassigned", `
-				sequence main {
+				sequence main() {
 					r i64 := count_ch + 1
 					stage s1 {
 						r -> out_ch
 						r = count_ch + 2
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("alias is written by a flow", `
-				sequence main {
+				sequence main() {
 					p := count_ch
 					stage s1 {
 						out_ch -> p
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("alias written by a flow then rebound", `
-				sequence main {
+				sequence main() {
 					p := count_ch
 					stage s1 {
 						out_ch -> p
@@ -2922,17 +3145,23 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						p = sink_ch
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("value variable written then read in a flow", `
-				sequence main {
+				sequence main() {
 					v i64 := 0
 					stage s1 {
 						count_ch -> v
 						v -> out_ch
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("reactive variable reassigned across three stages", `
-				sequence main {
+				sequence main() {
 					r i64 := count_ch + 1
 					stage s1 {
 						count_ch > 1 => s2
@@ -2945,9 +3174,12 @@ var _ = Describe("Text", func() {
 					stage s3 {
 						r = count_ch + 4
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("alias read in a transition then written", `
-				sequence main {
+				sequence main() {
 					p := count_ch
 					stage s1 {
 						p > 0 => s2
@@ -2955,9 +3187,12 @@ var _ = Describe("Text", func() {
 					}
 					stage s2 {
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("value variable initialized then reassigned to a literal", `
-				sequence main {
+				sequence main() {
 					level i64 := 5
 					stage s1 {
 						count_ch > 0 => s2
@@ -2965,18 +3200,24 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						level = 10
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("value variable copied from another value variable", `
-				sequence main {
+				sequence main() {
 					v i64 := 0
 					w i64 := 0
 					stage s1 {
 						count_ch -> v
 						w = v
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("alias read in an expression in a later stage", `
-				sequence main {
+				sequence main() {
 					p := count_ch
 					stage s1 {
 						count_ch > 0 => s2
@@ -2984,14 +3225,20 @@ var _ = Describe("Text", func() {
 					stage s2 {
 						p + 1 -> out_ch
 					}
+				}
+				stage {
+				    main()
 				}`),
 			Entry("reactive variable copied to a value variable", `
-				sequence main {
+				sequence main() {
 					r i64 := count_ch + 1
 					m i64 := 0
 					stage s1 {
 						m = r
 					}
+				}
+				stage {
+				    main()
 				}`),
 		)
 
@@ -3011,14 +3258,15 @@ var _ = Describe("Text", func() {
 				},
 			}
 			source := `
-			sequence main {
+			sequence main() {
 				stage s1 {
 					f"count={count_ch}" -> msg_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			_, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil, res...))
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			mustAnalyze(ctx, source, res...)
 		})
 
 		DescribeTable("Should initialize a variable node with its literal value",
@@ -3026,14 +3274,8 @@ var _ = Describe("Text", func() {
 				// A never-reassigned variable lowers to no node; reassign with
 				// the same literal so the register exists.
 				lit := strings.SplitN(decl, ":= ", 2)[1]
-				source := "sequence main {\n" + decl + "\na = " + lit + "\n}"
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				source := "sequence main() {\n" + decl + "\na = " + lit + "\n}" + runMain
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				Expect(vars[0].Inputs[0].Value).To(Equal(expected))
@@ -3049,17 +3291,14 @@ var _ = Describe("Text", func() {
 
 		It("Should reject a write to a channel-read variable", func(ctx SpecContext) {
 			source := `
-			sequence main {
+			sequence main() {
 				r := count_ch + 1
 				count_ch -> r
+			}
+			stage {
+			    main()
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			_, diagnostics := text.Analyze(
-				ctx,
-				parsedText,
-				NewRoot(nil, varResolver...),
-			)
-			Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+			diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 			Expect(diagnostics.String()).To(ContainSubstring(
 				"cannot write to channel-read variable r",
 			))
@@ -3069,17 +3308,14 @@ var _ = Describe("Text", func() {
 			"Should lower a literal reassignment to a feeder into the variable node",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				msg := "hello"
 				msg = "world"
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				var msg *ir.Node
 				for _, n := range variableNodes(inter) {
 					if n.Inputs[0].Value == "hello" {
@@ -3105,17 +3341,14 @@ var _ = Describe("Text", func() {
 			"Should fold a re-expressed variable's derivations into one dispatcher",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				r := count_ch + 1
 				r = count_ch + 2
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				// r's deref and its sel register.
 				Expect(vars).To(HaveLen(2))
@@ -3137,13 +3370,13 @@ var _ = Describe("Text", func() {
 					}
 				}
 				Expect(disp.Key).ToNot(BeEmpty(), "expected a dispatcher node")
-				fn := MustBeOk(inter.Functions.Find(disp.Type))
+				fn := MustBeOK(inter.Functions.Find(disp.Type))
 				branches := strings.Split(fn.Body.Raw, ",")
 				Expect(
 					branches,
 				).To(HaveLen(2), "the dispatcher must fold both derivations")
 				for _, key := range branches {
-					MustBeOk(inter.Functions.Find(key))
+					MustBeOK(inter.Functions.Find(key))
 				}
 				Expect(inter.Functions).To(HaveLen(3),
 					"two branch synths and the dispatcher, no duplicates")
@@ -3174,19 +3407,16 @@ var _ = Describe("Text", func() {
 			"initializes the literal register and leaves the derivation reader edge-fed",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				k := 5
 				r := count_ch + 1
 				k = 6
 				r = count_ch + 2
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				// k's register, r's derivation reader, and r's sel register. k needs
 				// a reassignment to lower to a register at all.
 				vars := variableNodes(inter)
@@ -3213,18 +3443,15 @@ var _ = Describe("Text", func() {
 			"Should register both channels as rebind candidates on the alias read",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				a := count_ch
 				a = out_ch
 				a -> sink_ch
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				// Every channel the alias can point at is opened up front; the bind
 				// register selects between them at runtime.
 				var readNode ir.Node
@@ -3252,18 +3479,12 @@ var _ = Describe("Text", func() {
 			"Should type an integer literal by the channel alias it writes to",
 			func(ctx SpecContext) {
 				source := `
-			sequence s {
+			sequence s() {
 				vlv := flag_ch
 				1 -> vlv
 			}
-			count_ch == 1 => s`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			count_ch == 1 => s()`
+				inter := mustAnalyze(ctx, source, varResolver...)
 				constant := findNodeByType(inter.Nodes, "constant")
 				Expect(constant.Outputs[0].Type).To(Equal(types.U8()))
 				Expect(constant.Inputs[0].Value).To(Equal(uint8(1)))
@@ -3276,17 +3497,14 @@ var _ = Describe("Text", func() {
 			"Should reject rebinding an alias to a nonexistent channel",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				a := count_ch
 				a = missing_ch
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring(
 					"use '<value> -> a' to write to 'a'",
 				))
@@ -3297,18 +3515,15 @@ var _ = Describe("Text", func() {
 			"Should reject rebinding an alias to a non-channel value",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				a := count_ch
 				k := 5
 				a = k
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring(
 					"use '<value> -> a' to write to 'a'",
 				))
@@ -3319,17 +3534,14 @@ var _ = Describe("Text", func() {
 			"Should reject rebinding an alias to a channel of a different type",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				a := count_ch
 				a = flag_ch
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(
 					diagnostics.String(),
 				).To(ContainSubstring("type mismatch: cannot rebind 'a'"))
@@ -3342,13 +3554,7 @@ var _ = Describe("Text", func() {
 				source := `
 			a := count_ch
 			a = out_ch`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring(
 					"cannot reassign top-level variable 'a'",
 				))
@@ -3366,14 +3572,8 @@ var _ = Describe("Text", func() {
 				return 1
 			}
 			count_ch -> f()`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				f := MustBeOk(inter.Functions.Find("f"))
+				inter := mustAnalyze(ctx, source, varResolver...)
+				f := MustBeOK(inter.Functions.Find("f"))
 				Expect(f.Channels.Write).To(HaveKey(uint32(902)))
 				Expect(f.Channels.Read).To(HaveKey(uint32(901)))
 			},
@@ -3393,17 +3593,14 @@ var _ = Describe("Text", func() {
 
 		It("Should reject compound reassignment of a variable", func(ctx SpecContext) {
 			source := `
-			sequence main {
+			sequence main() {
 				c i64 := 0
 				c += 1
+			}
+			stage {
+			    main()
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			_, diagnostics := text.Analyze(
-				ctx,
-				parsedText,
-				NewRoot(nil, varResolver...),
-			)
-			Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+			diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 			Expect(diagnostics.String()).To(ContainSubstring(
 				"compound assignment to a variable is not supported",
 			))
@@ -3413,17 +3610,14 @@ var _ = Describe("Text", func() {
 			"Should reject redeclaring a variable in the same scope",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				c i64 := 0
 				c i64 := 1
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring(
 					"name c conflicts with existing variable",
 				))
@@ -3434,17 +3628,14 @@ var _ = Describe("Text", func() {
 			"Should reject reassigning a variable with an incompatible value type",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				c i64 := 0
 				c = "hello"
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring(
 					"cannot assign str to 'c' (type i64)",
 				))
@@ -3455,21 +3646,18 @@ var _ = Describe("Text", func() {
 			"Should reject reading a variable outside its declaring scope",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				stage s1 {
 					x i64 := 0
 				}
 				stage s2 {
 					x -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring("undefined symbol: x"))
 			},
 		)
@@ -3483,10 +3671,10 @@ var _ = Describe("Text", func() {
 				b := 2.0
 				return a.b
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
-				Expect(diagnostics.String()).To(ContainSubstring("a.b does not exist"))
+				diagnostics := mustFailAnalyze(ctx, source)
+				Expect(
+					diagnostics.String(),
+				).To(ContainSubstring("channel a.b does not exist"))
 			},
 		)
 
@@ -3494,16 +3682,13 @@ var _ = Describe("Text", func() {
 			"Should reject assigning a channel read/write to a stateful variable",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				c i64 $= count_ch
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring(
 					"channels and channel-read expressions cannot be assigned to stateful variables",
 				))
@@ -3514,16 +3699,13 @@ var _ = Describe("Text", func() {
 			"Should reject assigning a reactive expression to a stateful variable",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				c i64 $= count_ch + 1
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring(
 					"channels and channel-read expressions cannot be assigned to stateful variables",
 				))
@@ -3534,19 +3716,16 @@ var _ = Describe("Text", func() {
 			"Should reject a stateful initializer whose later-declared callee reads a channel",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				c i64 $= readRaw()
 			}
 			func readRaw() {} i64 {
 				return count_ch
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring(
 					"channels and channel-read expressions cannot be assigned to stateful variables",
 				))
@@ -3558,19 +3737,16 @@ var _ = Describe("Text", func() {
 			func(ctx SpecContext) {
 				source := `
 			x := 2 + 3
-			sequence main {
+			sequence main() {
 				y i64 $= x + 1
 				stage s1 {
 					y -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				mustAnalyze(ctx, source, varResolver...)
 			},
 		)
 
@@ -3578,20 +3754,14 @@ var _ = Describe("Text", func() {
 			"Should lower a computed stateful initializer as an entry node into f0",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				c i64 $= 2 + 3
 				stage s1 {
 					c -> out_ch
 				}
 			}
-			flag_ch => main`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			flag_ch != 0 => main()`
+				inter := mustAnalyze(ctx, source, varResolver...)
 				register := findNodeByType(inter.Nodes, "stateful_variable")
 				Expect(register.Inputs).To(HaveLen(1), "the initializer feeds f0")
 				var init ir.Node
@@ -3613,17 +3783,14 @@ var _ = Describe("Text", func() {
 			"Should reject initializing a ':=' variable from a stateful variable",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				s i64 $= 0
 				y := s
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
 				Expect(diagnostics.String()).To(ContainSubstring(
 					"stateful variables cannot be assigned to ':=' variables",
 				))
@@ -3634,25 +3801,23 @@ var _ = Describe("Text", func() {
 			"Should assign distinct keys to variables in sibling sequences",
 			func(ctx SpecContext) {
 				source := `
-			sequence a {
+			sequence a() {
 				x i64 := 0
 				stage s1 {
 					count_ch -> x
 				}
 			}
-			sequence b {
+			sequence b() {
 				y i64 := 0
 				stage s1 {
 					count_ch -> y
 				}
+			}
+			stage {
+			    a()
+			    b()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(2))
 				Expect(vars[0].Key).ToNot(Equal(vars[1].Key))
@@ -3663,7 +3828,7 @@ var _ = Describe("Text", func() {
 			"Should compile a variable read inside a transition condition",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				counter i64 := 0
 				stage s1 {
 					count_ch -> counter
@@ -3671,14 +3836,11 @@ var _ = Describe("Text", func() {
 				}
 				stage s2 {
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				prog := MustSucceed(compiler.Compile(ctx, inter))
 				Expect(prog.WASM).ToNot(BeEmpty())
 			},
@@ -3688,20 +3850,17 @@ var _ = Describe("Text", func() {
 			"Should lower a stage-local variable to a node wired between channel reads and writes",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				stage s1 {
 					counter i64 := 0
 					count_ch -> counter
 					counter -> out_ch
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				counter := vars[0]
@@ -3723,7 +3882,7 @@ var _ = Describe("Text", func() {
 			"Should assign distinct keys to stage-local variables in sibling stages",
 			func(ctx SpecContext) {
 				source := `
-			sequence main {
+			sequence main() {
 				stage s1 {
 					x i64 := 0
 					count_ch -> x
@@ -3732,14 +3891,11 @@ var _ = Describe("Text", func() {
 					y i64 := 0
 					count_ch -> y
 				}
+			}
+			stage {
+			    main()
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(2))
 				Expect(vars[0].Key).ToNot(Equal(vars[1].Key))
@@ -3762,7 +3918,7 @@ var _ = Describe("Text", func() {
 
 			adder() -> print()`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			Expect(parsedText.AST).ToNot(BeNil())
+			Expect(parsedText.AST.AllTopLevelItem()).To(HaveLen(4))
 		})
 	})
 
@@ -3795,7 +3951,7 @@ var _ = Describe("Text", func() {
 				parsedText,
 				NewRoot(nil, resolver...),
 			)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			Expect(inter.Functions).To(HaveLen(3))
 			Expect(inter.Nodes).To(HaveLen(3))
 			Expect(inter.Edges).To(HaveLen(2))
@@ -3835,13 +3991,7 @@ var _ = Describe("Text", func() {
 				func print() {}
 
 				sensor -> print()`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 
 				Expect(inter.Nodes).To(HaveLen(2))
 				Expect(inter.Edges).To(HaveLen(1))
@@ -3866,9 +4016,7 @@ var _ = Describe("Text", func() {
 				func print() {}
 
 				unknown_channel -> print()`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-				Expect(diagnostics.Ok()).To(BeFalse())
+				diagnostics := mustFailAnalyze(ctx, source)
 				Expect(diagnostics.String()).To(ContainSubstring("unknown_channel"))
 			})
 		})
@@ -3883,16 +4031,14 @@ var _ = Describe("Text", func() {
 				func print() {}
 
 				(add(1, 2)) -> print()`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source)
 
 				Expect(inter.Nodes).To(HaveLen(2))
 				Expect(inter.Edges).To(HaveLen(1))
 
 				exprNode := inter.Nodes[0]
-				Expect(exprNode.Key).ToNot(BeEmpty())
-				Expect(exprNode.Type).ToNot(BeEmpty())
+				Expect(exprNode.Key).To(Equal("expression_0_0"))
+				Expect(exprNode.Type).To(Equal("expression_0"))
 
 				printNode := findNodeByKey(inter.Nodes, "print_0")
 				Expect(printNode.Type).To(Equal("print"))
@@ -3911,7 +4057,7 @@ var _ = Describe("Text", func() {
 						root.Parent.AddChild(&s)
 					}
 					inter, diagnostics := text.Analyze(ctx, parsedText, root)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					constantCount := countNodesByType(inter.Nodes, "constant")
 					if expectConstant {
@@ -4037,6 +4183,92 @@ var _ = Describe("Text", func() {
 		})
 
 		Context("Input Values", func() {
+			DescribeTable("Should reject a number for a series or string input",
+				func(ctx SpecContext, source, target string) {
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					_, diagnostics := text.Analyze(
+						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
+					)
+					Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+					Expect(diagnostics.String()).To(SatisfyAll(
+						ContainSubstring("type mismatch"),
+						ContainSubstring("integer"),
+						ContainSubstring(target),
+					))
+				},
+				Entry("an argument", `
+				func count(s series i64) i64 { return len(s) }
+				func print() {}
+				count(s=5) -> print()`, "series i64"),
+				Entry("a negated argument", `
+				func count(s series i64) i64 { return len(s) }
+				func print() {}
+				count(s=-5) -> print()`, "series i64"),
+				Entry("a default", `
+				func count(s series i64 = 5) i64 { return len(s) }
+				func print() {}
+				count() -> print()`, "series i64"),
+				Entry("an argument of a stage", `
+				stage count(s series i64) {}
+				interval(1s) => count(5)`, "series i64"),
+				Entry("an argument of a sequence", `
+				sequence count(s series i64) {
+					stage first {}
+				}
+				interval(1s) => count(5)`, "series i64"),
+				Entry("a string argument", `
+				func count(s str) i64 { return len(s) }
+				func print() {}
+				count(s=5) -> print()`, "str"),
+				Entry("a string argument of a stage", `
+				stage count(s str) {}
+				interval(1s) => count(5)`, "str"),
+			)
+
+			DescribeTable("Should reject a number as a bool default",
+				func(ctx SpecContext, source, message string) {
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					_, diagnostics := text.Analyze(
+						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
+					)
+					Expect(diagnostics.String()).To(ContainSubstring(message))
+				},
+				Entry("a func in a flow", `
+				func check(e bool = 1) bool { return e }
+				func print() {}
+				check() -> print()`, "cannot assign integer to bool"),
+				Entry("a stage", `
+				stage hold(e bool = -0.5) {}
+				interval(1s) => hold()`, "cannot assign float to bool"),
+				Entry("a sequence", `
+				sequence hold(e bool = 5ms) {
+					stage first {}
+				}
+				interval(1s) => hold()`, "cannot assign integer to bool"),
+			)
+
+			DescribeTable("Should accept a bool literal as a bool default",
+				func(ctx SpecContext, source string) {
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					_, diagnostics := text.Analyze(
+						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
+					)
+					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				},
+				Entry("true in a func", `
+				func check(e bool = true) bool { return e }
+				func print() {}
+				check() -> print()`),
+				Entry("false in a stage", `
+				stage hold(e bool = false) {}
+				interval(1s) => hold()`),
+				Entry("true in a sequence", `
+				sequence hold(e bool = true) {
+					stage first {}
+				}
+				interval(1s) => hold()`),
+			)
+
 			It("Should extract named input values", func(ctx SpecContext) {
 				source := `
 				func processor(threshold i64, scale f64) i64 {
@@ -4046,9 +4278,7 @@ var _ = Describe("Text", func() {
 				func print() {}
 
 				processor(threshold=100, scale=2.5) -> print()`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source)
 
 				Expect(inter.Nodes).To(HaveLen(2))
 				node := findNodeByKey(inter.Nodes, "processor_0")
@@ -4073,9 +4303,7 @@ var _ = Describe("Text", func() {
 				func print() {}
 
 				calculator(a=10, b=20, c=30) -> print()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source)
 
 					node := findNodeByKey(inter.Nodes, "calculator_0")
 					Expect(node.Type).To(Equal("calculator"))
@@ -4106,9 +4334,7 @@ var _ = Describe("Text", func() {
 
 				processor(threshold=-100) -> print()
 				`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source)
 
 				node := findNodeByKey(inter.Nodes, "processor_0")
 				Expect(node.Inputs).To(HaveLen(1))
@@ -4131,9 +4357,7 @@ var _ = Describe("Text", func() {
 
 				processor(threshold=-128) -> print()
 				`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source)
 
 					node := findNodeByKey(inter.Nodes, "processor_0")
 					Expect(node.Inputs).To(HaveLen(1))
@@ -4155,9 +4379,7 @@ var _ = Describe("Text", func() {
 
 				scaler(factor=-2.5) -> print()
 				`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source)
 
 				node := findNodeByKey(inter.Nodes, "scaler_0")
 				Expect(node.Inputs).To(HaveLen(1))
@@ -4197,13 +4419,7 @@ var _ = Describe("Text", func() {
 						Trigger: symbol.TriggerOnly,
 					},
 				}
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 
 				delayNode := findNodeByType(inter.Nodes, "delay")
 				Expect(delayNode).ToNot(BeNil())
@@ -4234,13 +4450,7 @@ var _ = Describe("Text", func() {
 				func display() {value f64} {}
 
 				reader(channel=temp_sensor) -> display()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					readerNode := findNodeByKey(inter.Nodes, "reader_0")
 					Expect(readerNode.Inputs).To(HaveLen(1))
@@ -4270,13 +4480,7 @@ var _ = Describe("Text", func() {
 				func display() {value f64} {}
 
 				reader(temp_sensor) -> display()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					readerNode := findNodeByKey(inter.Nodes, "reader_0")
 					Expect(readerNode.Inputs[0].Value).To(Equal(uint32(10042)))
@@ -4305,13 +4509,7 @@ var _ = Describe("Text", func() {
 				func display() {value f64} {}
 
 				reader(channel=temp_sensor) -> display()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeFalse())
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
 					diagStr := diagnostics.String()
 					Expect(diagStr).To(ContainSubstring("type mismatch"))
 					Expect(diagStr).To(ContainSubstring("channel"))
@@ -4332,13 +4530,7 @@ var _ = Describe("Text", func() {
 				func display() {value f64} {}
 
 				reader(channel=unknown_sensor) -> display()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeFalse())
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
 					diagStr := diagnostics.String()
 					Expect(diagStr).To(ContainSubstring("undefined symbol"))
 					Expect(diagStr).To(ContainSubstring("unknown_sensor"))
@@ -4418,16 +4610,7 @@ var _ = Describe("Text", func() {
 
 				source() -> set_authority(value=200, channel=write_ch)
 				`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(HaveLen(1))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("deprecated"))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("control.set_authority"))
+					expectDeprecated(ctx, source, "control.set_authority", resolver...)
 				},
 			)
 
@@ -4450,10 +4633,7 @@ var _ = Describe("Text", func() {
 
 				source() -> control.set_authority(value=200, channel=write_ch)
 				`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(BeEmpty())
+					Expect(analyzeWarnings(ctx, source, resolver...)).To(BeEmpty())
 				},
 			)
 
@@ -4473,16 +4653,7 @@ var _ = Describe("Text", func() {
 					},
 				}
 				source := `sensor -> avg() -> output`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-				Expect(diags.Ok()).To(BeTrue())
-				Expect(testutil.Warnings(diags)).To(HaveLen(1))
-				Expect(
-					testutil.Warnings(diags)[0].Message,
-				).To(ContainSubstring("deprecated"))
-				Expect(
-					testutil.Warnings(diags)[0].Message,
-				).To(ContainSubstring("math.avg"))
+				expectDeprecated(ctx, source, "math.avg", resolver...)
 			})
 
 			It(
@@ -4504,10 +4675,7 @@ var _ = Describe("Text", func() {
 					}
 					source := `import math
 sensor -> math.avg() -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(BeEmpty())
+					Expect(analyzeWarnings(ctx, source, resolver...)).To(BeEmpty())
 				},
 			)
 
@@ -4529,10 +4697,7 @@ sensor -> math.avg() -> output`
 						},
 					}
 					source := `flag -> select() -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(BeEmpty())
+					Expect(analyzeWarnings(ctx, source, resolver...)).To(BeEmpty())
 				},
 			)
 
@@ -4579,9 +4744,7 @@ sensor -> math.avg() -> output`
 					// no source. Previously this compiled and panicked at runtime when
 					// the node state tried to materialize a series from a nil value.
 					source := `trigger -> (1 > 0) select() -> { true: "hello" + "!" -> log,}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeFalse())
+					diags := mustFailAnalyze(ctx, source, resolver...)
 					Expect(
 						diags.String(),
 					).To(ContainSubstring("missing required argument"))
@@ -4606,16 +4769,7 @@ sensor -> math.avg() -> output`
 						},
 					}
 					source := `sensor -> stable_for(duration=1s) -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(HaveLen(1))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("deprecated"))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("stable.for"))
+					expectDeprecated(ctx, source, "stable.for", resolver...)
 				},
 			)
 
@@ -4638,10 +4792,7 @@ sensor -> math.avg() -> output`
 					}
 					source := `import stable
 sensor -> stable.for(duration=1s) -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(BeEmpty())
+					Expect(analyzeWarnings(ctx, source, resolver...)).To(BeEmpty())
 				},
 			)
 
@@ -4664,9 +4815,7 @@ sensor -> stable.for(duration=1s) -> output`
 					}
 					source := `import stable
 sensor -> stable.for(duration=1s) -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeFalse())
+					diags := mustFailAnalyze(ctx, source, resolver...)
 					Expect(diags.String()).To(
 						ContainSubstring("must be a numeric or bool type"),
 					)
@@ -4709,20 +4858,7 @@ sensor -> stable.for(duration=1s) -> output`
 						},
 					}
 					source := `sensor -> set_status(status_key="alarm", variant="error", message="Bad")`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, statusResolver...),
-					)
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(HaveLen(1))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("deprecated"))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("status.set"))
+					expectDeprecated(ctx, source, "status.set", statusResolver...)
 				},
 			)
 
@@ -4759,7 +4895,7 @@ sensor -> stable.for(duration=1s) -> output`
 sensor -> status.set(status_key="alarm", variant="error", message="Bad")`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					_, diags := text.Analyze(ctx, parsedText, root)
-					Expect(diags.Ok()).To(BeTrue(), diags.String())
+					Expect(diags).To(HaveNoDiagnostics())
 					Expect(testutil.Warnings(diags)).To(BeEmpty())
 				},
 			)
@@ -4782,16 +4918,7 @@ sensor -> status.set(status_key="alarm", variant="error", message="Bad")`
 						},
 					}
 					source := `sensor -> derivative() -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(HaveLen(1))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("deprecated"))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("math.derivative"))
+					expectDeprecated(ctx, source, "math.derivative", resolver...)
 				},
 			)
 
@@ -4807,16 +4934,7 @@ sensor -> status.set(status_key="alarm", variant="error", message="Bad")`
 						},
 					}
 					source := `interval(period=100ms) -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(HaveLen(1))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("deprecated"))
-					Expect(
-						testutil.Warnings(diags)[0].Message,
-					).To(ContainSubstring("time.interval"))
+					expectDeprecated(ctx, source, "time.interval", resolver...)
 				},
 			)
 
@@ -4833,10 +4951,7 @@ sensor -> status.set(status_key="alarm", variant="error", message="Bad")`
 					}
 					source := `import time
 time.interval(period=100ms) -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(BeEmpty())
+					Expect(analyzeWarnings(ctx, source, resolver...)).To(BeEmpty())
 				},
 			)
 
@@ -4850,16 +4965,7 @@ time.interval(period=100ms) -> output`
 					},
 				}
 				source := `wait(duration=500ms) -> output`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-				Expect(diags.Ok()).To(BeTrue())
-				Expect(testutil.Warnings(diags)).To(HaveLen(1))
-				Expect(
-					testutil.Warnings(diags)[0].Message,
-				).To(ContainSubstring("deprecated"))
-				Expect(
-					testutil.Warnings(diags)[0].Message,
-				).To(ContainSubstring("time.wait"))
+				expectDeprecated(ctx, source, "time.wait", resolver...)
 			})
 
 			It(
@@ -4875,10 +4981,7 @@ time.interval(period=100ms) -> output`
 					}
 					source := `import time
 time.wait(duration=500ms) -> output`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-					Expect(diags.Ok()).To(BeTrue())
-					Expect(testutil.Warnings(diags)).To(BeEmpty())
+					Expect(analyzeWarnings(ctx, source, resolver...)).To(BeEmpty())
 				},
 			)
 
@@ -4903,13 +5006,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				source() -> writer(channel=output_channel)`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					writerNode := findNodeByKey(inter.Nodes, "writer_0")
 					Expect(writerNode.Inputs).To(HaveLen(2))
@@ -4961,13 +5058,7 @@ time.wait(duration=500ms) -> output`
 
 				toggle_1 -> count_rising(counter=counter_1)
 				toggle_2 -> count_rising(counter=counter_2)`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// Find the two count_rising nodes
 					node1 := findNodeByKey(inter.Nodes, "count_rising_0")
@@ -5018,13 +5109,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				toggle_1 -> count_rising()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// Find the count_rising node
 					node := findNodeByKey(inter.Nodes, "count_rising_0")
@@ -5084,13 +5169,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				do_0_state -> count_rising_test(counter_ch=do_0_counter, max_ch=do_0_counter_max)`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					node := findNodeByKey(inter.Nodes, "count_rising_test_0")
 					Expect(
@@ -5120,9 +5199,7 @@ time.wait(duration=500ms) -> output`
 				func print() {}
 
 				calculator(a=A, b=B, c=C) -> print()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source)
 
 					node := findNodeByKey(inter.Nodes, "calculator_0")
 					Expect(node.Type).To(Equal("calculator"))
@@ -5152,9 +5229,7 @@ time.wait(duration=500ms) -> output`
 				func sink() {}
 
 				0.0 -> transform(scale=SCALE, offset=OFFSET) -> sink()`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source)
 
 				node := findNodeByKey(inter.Nodes, "transform_0")
 				Expect(node.Inputs).To(HaveLen(3))
@@ -5184,9 +5259,7 @@ time.wait(duration=500ms) -> output`
 				func sink() {}
 
 				0 -> filter(threshold=THRESHOLD, enabled=1) -> sink()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source)
 
 					node := findNodeByKey(inter.Nodes, "filter_0")
 					Expect(node.Inputs).To(HaveLen(3))
@@ -5213,9 +5286,7 @@ time.wait(duration=500ms) -> output`
 				func sink() {}
 
 				i32(0) -> clamp(max=MAX_VALUE) -> sink()`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source)
 
 				node := findNodeByKey(inter.Nodes, "clamp_0")
 				Expect(node.Inputs).To(HaveLen(2))
@@ -5237,7 +5308,7 @@ time.wait(duration=500ms) -> output`
 				0.0 -> transform(2.5, 0.1) -> sink()`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					node := findNodeByKey(inter.Nodes, "transform_0")
 					Expect(node.Inputs).To(HaveLen(3))
@@ -5261,7 +5332,7 @@ time.wait(duration=500ms) -> output`
 				0.0 -> controller(100.0) -> sink()`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					node := findNodeByKey(inter.Nodes, "controller_0")
 					Expect(node.Inputs).To(HaveLen(3))
@@ -5289,13 +5360,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				sensor_chan -> controller(sensor_chan, 100.0)`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					node := findNodeByKey(inter.Nodes, "controller_0")
 					Expect(node.Inputs).To(HaveLen(2))
@@ -5328,13 +5393,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				sensor -> filter() -> transform()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					Expect(inter.Nodes).To(HaveLen(3))
 					Expect(inter.Edges).To(HaveLen(2))
@@ -5382,7 +5441,7 @@ time.wait(duration=500ms) -> output`
 				generator() -> processor()`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					Expect(inter.Edges).To(HaveLen(1))
 					edge := inter.Edges[0]
@@ -5410,13 +5469,7 @@ time.wait(duration=500ms) -> output`
 				func display() {value f64} {}
 
 				temp -> display()`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 
 				channelNode := findNodeByKey(inter.Nodes, "on_temp_0")
 				Expect(channelNode.Outputs).To(HaveLen(1))
@@ -5481,19 +5534,13 @@ time.wait(duration=500ms) -> output`
 				func logger() {value f64} {}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: 1.0 -> alarm(),
-				    low: 1.0 -> logger()
+				    high: alarm(),
+				    low: logger()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
-					Expect(inter.Nodes).To(HaveLen(6))
-					Expect(inter.Edges).To(HaveLen(5))
+					Expect(inter.Nodes).To(HaveLen(4))
+					Expect(inter.Edges).To(HaveLen(3))
 
 					demuxNode := findNodeByKey(inter.Nodes, "demux_0")
 					alarmNode := findNodeByKey(inter.Nodes, "alarm_0")
@@ -5503,29 +5550,15 @@ time.wait(duration=500ms) -> output`
 					Expect(demuxNode.Outputs.Has("high")).To(BeTrue())
 					Expect(demuxNode.Outputs.Has("low")).To(BeTrue())
 
-					// The routed output only gates the entry's constant; the
-					// constant's own value feeds the target func.
 					highEdge := findEdgeBySourceParam(inter.Edges, "high")
 					Expect(highEdge.Source.Node).To(Equal("demux_0"))
-					highConst := findNodeByKey(inter.Nodes, highEdge.Target.Node)
-					Expect(highConst.Type).To(Equal("constant"))
-					alarmIn := MustBeOk(inter.Edges.FindByTarget(
-						ir.Handle{Node: alarmNode.Key, Param: "value"},
-					))
-					Expect(alarmIn.Source).To(Equal(
-						ir.Handle{Node: highConst.Key, Param: ir.DefaultOutputParam},
-					))
+					Expect(highEdge.Target.Node).To(Equal(alarmNode.Key))
+					Expect(highEdge.Target.Param).To(Equal("value"))
 
 					lowEdge := findEdgeBySourceParam(inter.Edges, "low")
 					Expect(lowEdge.Source.Node).To(Equal("demux_0"))
-					lowConst := findNodeByKey(inter.Nodes, lowEdge.Target.Node)
-					Expect(lowConst.Type).To(Equal("constant"))
-					loggerIn := MustBeOk(inter.Edges.FindByTarget(
-						ir.Handle{Node: loggerNode.Key, Param: "value"},
-					))
-					Expect(loggerIn.Source).To(Equal(
-						ir.Handle{Node: lowConst.Key, Param: ir.DefaultOutputParam},
-					))
+					Expect(lowEdge.Target.Node).To(Equal(loggerNode.Key))
+					Expect(lowEdge.Target.Param).To(Equal("value"))
 				},
 			)
 
@@ -5599,21 +5632,15 @@ time.wait(duration=500ms) -> output`
 				signal > 1.0 -> select() -> {
 				    true: 1.0 -> scale(k=one()): b
 				} -> mix()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-					k := MustBeOk(findNodeByKey(inter.Nodes, "scale_0").Inputs.Get("k"))
+					inter := mustAnalyze(ctx, source, resolver...)
+					k := MustBeOK(findNodeByKey(inter.Nodes, "scale_0").Inputs.Get("k"))
 					Expect(k.Type.Kind).To(Equal(types.KindVarRef))
 					constKey := findNodeByType(inter.Nodes, "constant").Key
-					call := MustBeOk(inter.Edges.FindByTarget(
+					call := MustBeOK(inter.Edges.FindByTarget(
 						ir.Handle{Node: "scale_0", Param: "b"},
 					))
 					Expect(call.Source.Node).To(Equal(constKey))
-					arg := MustBeOk(inter.Edges.FindByTarget(
+					arg := MustBeOK(inter.Edges.FindByTarget(
 						ir.Handle{Node: k.Type.Name, Param: ir.DefaultInputParam},
 					))
 					Expect(arg.Source.Node).To(Equal(constKey))
@@ -5647,17 +5674,81 @@ time.wait(duration=500ms) -> output`
 				func mix() {a f64, b f64} {}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: doubler(): nosuch
+				    high: doubler(): missing
 				} -> mix()`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeFalse())
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
 					Expect(diagnostics.String()).To(
-						ContainSubstring("does not have parameter 'nosuch'"),
+						ContainSubstring("does not have parameter 'missing'"),
+					)
+				},
+			)
+
+			It(
+				"Should reject a target param that the last func of the entry does not have",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "signal",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   10108,
+						},
+					}
+					source := `
+				func demux() {value f64} (high f64, low f64) {
+				    high = value
+				    low = value
+				}
+
+				func doubler() {v f64 = 0.0} f64 {
+				    return v * 2.0
+				}
+
+				func mix() {a f64} {}
+
+				signal -> demux() -> {
+				    high: doubler(): a
+				} -> mix()`
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
+					Expect(diagnostics.String()).To(
+						ContainSubstring("node 'doubler_0' does not have input 'a'"),
+					)
+				},
+			)
+
+			It(
+				"Should reject a write to a channel-read variable before a target param",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "signal",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   10109,
+						},
+						{
+							Name: "sensor",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   10110,
+						},
+					}
+					source := `
+				rv := sensor * 2.0
+
+				func demux() {value f64} (high f64, low f64) {
+				    high = value
+				    low = value
+				}
+
+				func mix() {a f64} {}
+
+				signal -> demux() -> {
+				    high: rv: a
+				} -> mix()`
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
+					Expect(diagnostics.String()).To(
+						ContainSubstring("cannot write to channel-read variable 'rv'"),
 					)
 				},
 			)
@@ -5687,30 +5778,16 @@ time.wait(duration=500ms) -> output`
 				func display() {value f64} {}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: 1.0 -> amplify() -> display()
+				    high: amplify() -> display()
 				}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 
-				Expect(inter.Nodes).To(HaveLen(5))
-				Expect(inter.Edges).To(HaveLen(4))
+				Expect(inter.Nodes).To(HaveLen(4))
+				Expect(inter.Edges).To(HaveLen(3))
 
-				// The routed output gates the entry's constant, which feeds
-				// amplify.
-				highEdge := findEdgeBySourceParam(inter.Edges, "high")
-				Expect(highEdge.Source.Node).To(Equal("demux_0"))
-				highConst := findNodeByKey(inter.Nodes, highEdge.Target.Node)
-				Expect(highConst.Type).To(Equal("constant"))
-
-				constToAmplify := MustBeOk(inter.Edges.FindByTarget(
-					ir.Handle{Node: "amplify_0", Param: "signal"},
-				))
-				Expect(constToAmplify.Source.Node).To(Equal(highConst.Key))
+				demuxToAmplify := findEdgeBySourceParam(inter.Edges, "high")
+				Expect(demuxToAmplify.Source.Node).To(Equal("demux_0"))
+				Expect(demuxToAmplify.Target.Node).To(Equal("amplify_0"))
 
 				var amplifyToDisplay ir.Edge
 				for _, e := range inter.Edges {
@@ -5748,17 +5825,11 @@ time.wait(duration=500ms) -> output`
 				func display() {value f64} {}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: 1.0 -> amplify() => display()
+				    high: amplify() => display()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
-					// The routed output gates the entry's constant continuously...
+					// The routed output feeds the first node continuously...
 					Expect(findEdgeBySourceParam(inter.Edges, "high").Kind).
 						To(Equal(ir.EdgeKindContinuous))
 
@@ -5799,15 +5870,9 @@ time.wait(duration=500ms) -> output`
 				func sink() {value f64} {}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: 1.0 -> filter() -> amplify() => sink()
+				    high: filter() -> amplify() => sink()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					edgeFrom := func(node string) ir.Edge {
 						for _, e := range inter.Edges {
@@ -5818,7 +5883,7 @@ time.wait(duration=500ms) -> output`
 						return ir.Edge{}
 					}
 
-					// high gates the entry's constant: continuous.
+					// high -> filter: routed feed, continuous.
 					Expect(findEdgeBySourceParam(inter.Edges, "high").Kind).
 						To(Equal(ir.EdgeKindContinuous))
 					// filter -> amplify: continuous.
@@ -5863,13 +5928,7 @@ time.wait(duration=500ms) -> output`
 				signal -> demux(threshold=100.0) -> {
 				    high: stage { mark(ch=counter) }
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					outputSet := make(set.Set[ir.Handle])
 					for _, n := range inter.Nodes {
@@ -5904,36 +5963,103 @@ time.wait(duration=500ms) -> output`
 				},
 			)
 
-			It("Should reject a bare routing entry target", func(ctx SpecContext) {
-				resolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.Bool()),
-						ID:   10107,
-					},
-					{
-						Name: "vlv_cmd",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.Bool()),
-						ID:   10108,
-					},
-				}
-				source := `
+			It(
+				"Should feed the routed output into a bare channel",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "flag",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.Bool()),
+							ID:   10107,
+						},
+						{
+							Name: "vlv_cmd",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   10108,
+						},
+					}
+					source := `
 				flag -> select() -> {
 				    false: vlv_cmd
 				}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse())
-				Expect(diagnostics.String()).To(
-					ContainSubstring("must be a full statement"),
-				)
-			})
+					inter := mustAnalyze(ctx, source, resolver...)
+
+					selectNode := findNodeByType(inter.Nodes, "select")
+					falseEdge := findEdgeBySourceParam(inter.Edges, "false")
+					Expect(falseEdge.Source.Node).To(Equal(selectNode.Key))
+					Expect(falseEdge.Kind).To(Equal(ir.EdgeKindContinuous))
+					Expect(
+						findNodeByKey(inter.Nodes, falseEdge.Target.Node).Type,
+					).To(Equal("write"))
+				},
+			)
+
+			DescribeTable(
+				"Should give a func the type of the variable that heads its branch",
+				func(ctx SpecContext, value string, t types.Type) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "flag",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.Bool()),
+							ID:   10110,
+						},
+						{
+							Name: "out",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(t),
+							ID:   10111,
+						},
+					}
+					source := `
+				x := ` + value + `
+				func g() {v ` + t.String() + `} ` + t.String() + ` {
+				    return v
+				}
+
+				flag -> select() -> {
+				    true: x -> g() -> out
+				}`
+					inter := mustAnalyze(ctx, source, resolver...)
+					g := findNodeByType(inter.Nodes, "g")
+					Expect(g.Inputs[0].Type).To(Equal(t))
+				},
+				Entry("an integer", "1", types.U8()),
+				Entry("a float", "1.5", types.F32()),
+			)
+
+			It(
+				"Should start a bare sequence only on a true routed output",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "flag",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.Bool()),
+							ID:   10107,
+						},
+					}
+					source := `
+				sequence alarm() {
+				    stage active {}
+				}
+
+				flag -> select() -> {
+				    true: alarm()
+				}`
+					inter := mustAnalyze(ctx, source, resolver...)
+
+					selectNode := findNodeByType(inter.Nodes, "select")
+					alarm := findTopLevelScope(inter, "alarm")
+					Expect(alarm.Activations).To(HaveLen(1))
+					Expect(alarm.Activations[0].On).To(Equal(
+						ir.Handle{Node: selectNode.Key, Param: "true"},
+					))
+					Expect(alarm.Activations[0].Kind).To(Equal(ir.EdgeKindConditional))
+				},
+			)
 
 			It(
 				"Should gate a select branch transition on the entry's constant",
@@ -5947,20 +6073,14 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence alarm {
+				sequence alarm() {
 				    stage active {}
 				}
 
 				flag -> select() -> {
-				    true: true => alarm
+				    true: true => alarm()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					selectNode := findNodeByType(inter.Nodes, "select")
 					trueEdge := findEdgeBySourceParam(inter.Edges, "true")
@@ -6049,7 +6169,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			})
 
 			It(
@@ -6086,7 +6206,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 				},
 			)
 		})
@@ -6111,13 +6231,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				sensor -> filter() => transform()`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 
 				Expect(inter.Root.Strata).To(HaveLen(3))
 				Expect(inter.Root.Strata[0][0].Key()).To(Equal("on_sensor_0"))
@@ -6149,30 +6263,17 @@ time.wait(duration=500ms) -> output`
 
 				func logger() {value f64} {}
 
-				signal => demux(threshold=100.0) -> {
-				    high: 1.0 -> alarm(),
-				    low: 1.0 -> logger()
+				signal -> demux(threshold=100.0) -> {
+				    high: alarm(),
+				    low: logger()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
-					Expect(inter.Root.Strata).To(HaveLen(4))
+					Expect(inter.Root.Strata).To(HaveLen(3))
 					Expect(inter.Root.Strata[0][0].Key()).To(Equal("on_signal_0"))
 					Expect(inter.Root.Strata[1][0].Key()).To(Equal("demux_0"))
-					// Stratum 2 holds the per-entry constants that gate the
-					// targets in stratum 3.
-					for _, m := range inter.Root.Strata[2] {
-						Expect(
-							findNodeByKey(inter.Nodes, m.Key()).Type,
-						).To(Equal("constant"))
-					}
 					keys := lo.Map(
-						inter.Root.Strata[3],
+						inter.Root.Strata[2],
 						func(m ir.Member, _ int) string {
 							return m.Key()
 						},
@@ -6206,13 +6307,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				input_chan -> double() -> output_chan`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					Expect(inter.Nodes).To(HaveLen(3))
 
@@ -6247,13 +6342,7 @@ time.wait(duration=500ms) -> output`
 					},
 				}
 				source := `chan1 -> chan2`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 
 				Expect(inter.Nodes).To(HaveLen(2))
 				Expect(inter.Nodes[0].Type).To(Equal("on"))
@@ -6293,18 +6382,12 @@ time.wait(duration=500ms) -> output`
 				}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: 1.0 -> high_chan,
-				    low: 1.0 -> low_chan
+				    high: high_chan,
+				    low: low_chan
 				}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 
-				Expect(inter.Nodes).To(HaveLen(6))
+				Expect(inter.Nodes).To(HaveLen(4))
 
 				writeCount := countNodesByType(inter.Nodes, "write")
 				Expect(writeCount).To(Equal(2))
@@ -6344,23 +6427,17 @@ time.wait(duration=500ms) -> output`
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   10051,
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    stage run {}
 				}
 
-				trigger => main`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				trigger => main()`
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// The channel read is the only node; the scope activation is
 					// stamped directly on main's Scope (no synthesized entry
@@ -6388,38 +6465,6 @@ time.wait(duration=500ms) -> output`
 				},
 			)
 
-			It("Should handle continuous flow to sequence", func(ctx SpecContext) {
-				resolver := []symbol.Symbol{
-					{
-						Name: "sensor",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-						ID:   10061,
-					},
-				}
-				source := `
-				sequence main {
-				    stage run {}
-				}
-
-				sensor -> main`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-
-				// Continuous flow into a sequence activates the sequence
-				// scope just like a conditional transition would; the
-				// difference in source syntax doesn't change the IR shape.
-				Expect(inter.Edges).To(BeEmpty())
-				main := findTopLevelScope(inter, "main")
-				Expect(main.Activations).To(HaveLen(1))
-				Expect(main.Activations[0].On.Node).To(Equal("on_sensor_0"))
-			})
-
 			It(
 				"Should handle sequence with multiple stages - activates first stage",
 				func(ctx SpecContext) {
@@ -6427,24 +6472,18 @@ time.wait(duration=500ms) -> output`
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   10051,
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    stage first {}
 				    stage second {}
 				}
 
-				trigger => main`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				trigger => main()`
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// Only the trigger read exists; stages are Scope members,
 					// not IR nodes.
@@ -6471,22 +6510,16 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence empty {}
+				sequence empty() {}
 
-				trigger => empty`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeFalse())
+				trigger => empty()`
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
 					Expect(diagnostics.String()).To(ContainSubstring("no steps"))
 				},
 			)
 
 			It(
-				"Should emit an inline stage case body as a gated synth nested in its enclosing scope with Activation bound",
+				"Should emit an anonymous stage case body as a gated synth nested in its enclosing scope with Activation bound",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
@@ -6517,7 +6550,7 @@ time.wait(duration=500ms) -> output`
 				    }
 				}
 
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        trigger -> gate() -> {
 				            yes: stage {
@@ -6526,18 +6559,15 @@ time.wait(duration=500ms) -> output`
 				            }
 				        }
 				    }
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					hold := findMember(main, "hold").Scope
-					synth := findMember(*hold, "__inline_0").Scope
+					synth := findMember(*hold, "$main_0.__inline_0").Scope
 					Expect(synth.Liveness).To(Equal(ir.LivenessGated))
 					Expect(synth.Activations).To(HaveLen(1))
 					Expect(synth.Activations[0].On.Param).To(Equal("yes"))
@@ -6545,7 +6575,7 @@ time.wait(duration=500ms) -> output`
 			)
 
 			It(
-				"Should emit an inline sequence case body as a sequential synth nested in its enclosing scope",
+				"Should emit an anonymous sequence case body as a sequential synth nested in its enclosing scope",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
@@ -6576,7 +6606,7 @@ time.wait(duration=500ms) -> output`
 				    }
 				}
 
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        trigger -> gate() -> {
 				            yes: sequence {
@@ -6585,25 +6615,22 @@ time.wait(duration=500ms) -> output`
 				            }
 				        }
 				    }
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					hold := findMember(main, "hold").Scope
-					synth := findMember(*hold, "__inline_0").Scope
+					synth := findMember(*hold, "$main_0.__inline_0").Scope
 					Expect(synth.Mode).To(Equal(ir.ScopeModeSequential))
 					Expect(synth.Steps).To(HaveLen(2))
 				},
 			)
 
 			It(
-				"Should emit two distinct synths for two inline case bodies in the same table",
+				"Should emit two distinct synths for two anonymous case bodies in the same table",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
@@ -6634,26 +6661,23 @@ time.wait(duration=500ms) -> output`
 				    }
 				}
 
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        trigger -> gate() -> {
 				            yes: stage { 1 -> yes_ch },
 				            no: stage { 1 -> no_ch }
 				        }
 				    }
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					hold := findMember(main, "hold").Scope
-					yesBody := findMember(*hold, "__inline_0").Scope
-					noBody := findMember(*hold, "__inline_1").Scope
+					yesBody := findMember(*hold, "$main_0.__inline_0").Scope
+					noBody := findMember(*hold, "$main_0.__inline_1").Scope
 					params := []string{
 						yesBody.Activations[0].On.Param,
 						noBody.Activations[0].On.Param,
@@ -6663,7 +6687,7 @@ time.wait(duration=500ms) -> output`
 			)
 
 			It(
-				"Should emit only one synth when one entry is inline and another is a chain",
+				"Should emit only one synth when one entry is anonymous and another is a chain",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
@@ -6688,41 +6712,38 @@ time.wait(duration=500ms) -> output`
 				    }
 				}
 
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        trigger -> gate() -> {
-				            yes: stage { "yes_inline" -> log },
+				            yes: stage { "yes_anonymous" -> log },
 				            no: "no_chain" -> log
 				        }
 				    }
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					hold := findMember(main, "hold").Scope
-					synth := findMember(*hold, "__inline_0").Scope
+					synth := findMember(*hold, "$main_0.__inline_0").Scope
 					Expect(synth.Activations[0].On.Param).To(Equal("yes"))
-					inlineCount := 0
+					anonymousCount := 0
 					for _, stratum := range hold.Strata {
 						for _, m := range stratum {
 							if m.Scope != nil &&
-								strings.HasPrefix(m.Scope.Key, ir.InlinePrefix) {
-								inlineCount++
+								strings.Contains(m.Scope.Key, ir.AnonymousPrefix) {
+								anonymousCount++
 							}
 						}
 					}
-					Expect(inlineCount).To(Equal(1))
+					Expect(anonymousCount).To(Equal(1))
 				},
 			)
 
 			It(
-				"Should not wrap a top-level stage with inline routing in a synthetic Sequential scope",
+				"Should not wrap a top-level stage with anonymous routing in a synthetic Sequential scope",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
@@ -6739,34 +6760,31 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				stage main {
+				stage main() {
 				    flag -> select() -> {
 				        true: stage { "true_branch" -> log_str },
 				        false: stage { "false_branch" -> log_str }
 				    }
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Mode).To(Equal(ir.ScopeModeParallel))
 					Expect(main.Steps).To(BeEmpty())
 					Expect(
-						findMember(main, "__inline_0").Scope.Activations,
+						findMember(main, "$main_0.__inline_0").Scope.Activations,
 					).To(HaveLen(1))
 					Expect(
-						findMember(main, "__inline_1").Scope.Activations,
+						findMember(main, "$main_0.__inline_1").Scope.Activations,
 					).To(HaveLen(1))
 				},
 			)
 
 			It(
-				"Should not emit a duplicate transition when inline routing sits directly in a sequence body",
+				"Should not emit a duplicate transition when anonymous routing sits directly in a sequence body",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
@@ -6791,18 +6809,15 @@ time.wait(duration=500ms) -> output`
 				    }
 				}
 
-				sequence main {
+				sequence main() {
 				    trigger -> gate() -> {
 				        yes: stage { 1 -> ch_a }
 				    }
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					perHandle := map[ir.Handle]int{}
@@ -6817,7 +6832,7 @@ time.wait(duration=500ms) -> output`
 			)
 
 			It(
-				"Should not auto-advance the enclosing sequence when inline routing fires",
+				"Should not auto-advance the enclosing sequence when anonymous routing fires",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
@@ -6827,7 +6842,7 @@ time.wait(duration=500ms) -> output`
 							ID:   30071,
 						},
 						{
-							Name: "inline_out",
+							Name: "anonymous_out",
 							Kind: symbol.KindChannel,
 							Type: types.Chan(types.U8()),
 							ID:   30072,
@@ -6840,29 +6855,26 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    stage first {
 				        flag -> select() -> {
-				            true: stage { 1 -> inline_out }
+				            true: stage { 1 -> anonymous_out }
 				        }
 				    }
 				    stage second {
 				        1 -> second_out
 				    }
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					for _, t := range main.Transitions {
 						if strings.HasPrefix(t.On.Node, "select") {
 							Fail(
-								"inline routing must not register a transition on main; " +
+								"anonymous routing must not register a transition on main; " +
 									"completion of select must not auto-advance to 'second'",
 							)
 						}
@@ -6871,13 +6883,13 @@ time.wait(duration=500ms) -> output`
 			)
 
 			It(
-				"Should preserve activation on a named top-level stage with an inline case body",
+				"Should preserve activation on a named top-level stage with an anonymous case body",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   11025,
 						},
 						{
@@ -6894,21 +6906,15 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger => main
+				trigger => main()
 
-				stage main {
+				stage main() {
 				    flag -> select() -> {
 				        true: stage { "true_branch" -> log_str },
 				        false: stage { "false_branch" -> log_str }
 				    }
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Activations).To(HaveLen(1),
@@ -6918,13 +6924,13 @@ time.wait(duration=500ms) -> output`
 			)
 
 			It(
-				"Should emit an inline stage flow target as a gated synth root sibling with Activation bound",
+				"Should emit an anonymous stage flow target as a gated synth root sibling with Activation bound",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   31001,
 						},
 						{
@@ -6941,17 +6947,11 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> stage {
+				trigger => stage {
 				    1 -> ch_a
 				    "fired" -> log
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					var synth *ir.Scope
 					for _, stratum := range inter.Root.Strata {
@@ -6963,24 +6963,24 @@ time.wait(duration=500ms) -> output`
 						}
 					}
 					Expect(synth).ToNot(BeNil(),
-						"inline flow target must surface as a root-level synth sibling")
+						"anonymous flow target must surface as a root-level synth sibling")
 					Expect(synth.Liveness).To(Equal(ir.LivenessGated),
-						"synth inline must be gated by its activation handle")
+						"synth anonymous must be gated by its activation handle")
 					Expect(synth.Activations).To(HaveLen(1),
-						"synth inline must have an Activation handle bound")
+						"synth anonymous must have an Activation handle bound")
 					Expect(synth.Activations[0].On.Node).ToNot(BeEmpty(),
 						"activation must fire on the upstream source's output node")
 				},
 			)
 
 			It(
-				"Should emit an inline sequence flow target as a sequential synth sibling",
+				"Should emit an anonymous sequence flow target as a sequential synth sibling",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   31011,
 						},
 						{
@@ -6997,17 +6997,11 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> sequence {
+				trigger => sequence {
 				    1 -> ch_a
 				    2 -> ch_b
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					var synth *ir.Scope
 					for _, stratum := range inter.Root.Strata {
@@ -7021,24 +7015,24 @@ time.wait(duration=500ms) -> output`
 					Expect(synth).ToNot(BeNil())
 					Expect(synth.Mode).To(Equal(ir.ScopeModeSequential))
 					Expect(synth.Steps).To(HaveLen(2),
-						"inline sequence with 2 flow statements must expose 2 sequential steps")
+						"anonymous sequence with 2 flow statements must expose 2 sequential steps")
 				},
 			)
 
 			It(
-				"Should emit two distinct synth siblings for two inline flow targets in the same scope",
+				"Should emit two distinct synth siblings for two anonymous flow targets in the same scope",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   31021,
 						},
 						{
 							Name: "other",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   31022,
 						},
 						{
@@ -7055,15 +7049,9 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> stage { 1 -> yes_ch }
-				other -> stage { 1 -> no_ch }`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				trigger => stage { 1 -> yes_ch }
+				other => stage { 1 -> no_ch }`
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					var synths []*ir.Scope
 					for _, stratum := range inter.Root.Strata {
@@ -7075,7 +7063,7 @@ time.wait(duration=500ms) -> output`
 						}
 					}
 					Expect(synths).To(HaveLen(2),
-						"each inline flow target must produce a distinct synth sibling")
+						"each anonymous flow target must produce a distinct synth sibling")
 					Expect(synths[0].Key).ToNot(Equal(synths[1].Key))
 					Expect(synths[0].Activations).To(HaveLen(1))
 					Expect(synths[1].Activations).To(HaveLen(1))
@@ -7087,19 +7075,19 @@ time.wait(duration=500ms) -> output`
 			)
 
 			It(
-				"Should emit only one synth sibling when one flow statement is inline and another is a plain chain",
+				"Should emit only one synth sibling when one flow statement is anonymous and another is a plain() chain",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   31031,
 						},
 						{
 							Name: "sink",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   31032,
 						},
 						{
@@ -7110,15 +7098,9 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> stage { "yes_inline" -> log }
+				trigger => stage { "yes_anonymous" -> log }
 				trigger -> sink`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					var synths []*ir.Scope
 					for _, stratum := range inter.Root.Strata {
@@ -7130,13 +7112,13 @@ time.wait(duration=500ms) -> output`
 						}
 					}
 					Expect(synths).To(HaveLen(1),
-						"only the inline flow target must produce a synth sibling")
+						"only the anonymous flow target must produce a synth sibling")
 					Expect(synths[0].Activations).To(HaveLen(1))
 				},
 			)
 
 			It(
-				"Should not wrap a top-level stage with inline flow targets in a synthetic Sequential scope",
+				"Should not wrap a top-level stage with anonymous flow targets in a synthetic Sequential scope",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
@@ -7148,7 +7130,7 @@ time.wait(duration=500ms) -> output`
 						{
 							Name: "other",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   31042,
 						},
 						{
@@ -7159,38 +7141,35 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				stage main {
-				    flag -> stage { "true_branch" -> log_str }
-				    other -> stage { "false_branch" -> log_str }
+				stage main() {
+				    flag => stage { "true_branch" -> log_str }
+				    other => stage { "false_branch" -> log_str }
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Mode).To(Equal(ir.ScopeModeParallel))
 					Expect(main.Steps).To(BeEmpty())
 					Expect(
-						findMember(main, "__inline_0").Scope.Activations,
+						findMember(main, "$main_0.__inline_0").Scope.Activations,
 					).To(HaveLen(1))
 					Expect(
-						findMember(main, "__inline_1").Scope.Activations,
+						findMember(main, "$main_0.__inline_1").Scope.Activations,
 					).To(HaveLen(1))
 				},
 			)
 
 			It(
-				"Should not emit a duplicate transition when an inline flow target sits directly in a sequence body",
+				"Should not emit a duplicate transition when an anonymous flow target sits directly in a sequence body",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   31051,
 						},
 						{
@@ -7201,16 +7180,13 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
-				    trigger -> stage { 1 -> ch_a }
+				sequence main() {
+				    trigger => stage { 1 -> ch_a }
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					perHandle := map[ir.Handle]int{}
@@ -7225,7 +7201,7 @@ time.wait(duration=500ms) -> output`
 			)
 
 			It(
-				"Should not auto-advance the enclosing sequence when an inline flow target fires",
+				"Should not auto-advance the enclosing sequence when an anonymous flow target fires",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
@@ -7235,7 +7211,7 @@ time.wait(duration=500ms) -> output`
 							ID:   31061,
 						},
 						{
-							Name: "inline_out",
+							Name: "anonymous_out",
 							Kind: symbol.KindChannel,
 							Type: types.Chan(types.U8()),
 							ID:   31062,
@@ -7248,37 +7224,34 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    stage first {
-				        flag -> stage { 1 -> inline_out }
+				        flag => stage { 1 -> anonymous_out }
 				    }
 				    stage second {
 				        1 -> second_out
 				    }
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(BeEmpty(),
-						"inline flow target completion must not register a transition on main; "+
+						"anonymous flow target completion must not register a transition on main; "+
 							"'second' must not auto-advance")
 				},
 			)
 
 			It(
-				"Should preserve activation on a named top-level stage with an inline flow target",
+				"Should preserve activation on a named top-level stage with an anonymous flow target",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   31071,
 						},
 						{
@@ -7295,18 +7268,12 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger => main
+				trigger => main()
 
-				stage main {
-				    flag -> stage { "true_branch" -> log_str }
+				stage main() {
+				    flag => stage { "true_branch" -> log_str }
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Activations).To(HaveLen(1),
@@ -7316,13 +7283,13 @@ time.wait(duration=500ms) -> output`
 			)
 
 			It(
-				"Should emit a distinct gated synth for each body when inline flow targets are nested",
+				"Should emit a distinct gated synth for each body when anonymous flow targets are nested",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   31081,
 						},
 						{
@@ -7333,16 +7300,10 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> stage {
-				    1 -> stage { 1 -> inner_ch }
+				trigger => stage {
+				    true => stage { 1 -> inner_ch }
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					outer := findMember(inter.Root, "__inline_0").Scope
 					inner := findMember(*outer, "__inline_1").Scope
@@ -7353,9 +7314,8 @@ time.wait(duration=500ms) -> output`
 				},
 			)
 
-			It(
-				"Should reject `=> next` inside an inline routing case body",
-				func(ctx SpecContext) {
+			DescribeTable("Should end a body that a flow starts on `next`",
+				func(ctx SpecContext, line string) {
 					resolver := []symbol.Symbol{
 						{
 							Name: "flag",
@@ -7371,158 +7331,41 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    stage first {
-				        flag -> select() -> {
+				        ` + line + `
+				    }
+				    stage second {
+				        1 -> second_out
+				    }
+				}` + runMain
+					inter := mustAnalyze(ctx, source, resolver...)
+
+					main := findTopLevelScope(inter, "main")
+					Expect(main.Transitions).To(BeEmpty())
+					first := findMember(main, "first").Scope
+					body := findMember(*first, "$main_0.__inline_0").Scope
+					Expect(body.Transitions).To(HaveLen(1))
+					Expect(
+						body.Transitions[0].Target.Variant,
+					).To(Equal(ir.ExitTarget{}))
+				},
+				Entry("a stage in a routing table", `flag -> select() -> {
 				            true: stage {
 				                flag => next
 				            }
-				        }
-				    }
-				    stage second {
-				        1 -> second_out
-				    }
-				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeFalse(),
-						"`=> next` from an inline routing case body must be rejected")
-					Expect(diagnostics.String()).To(ContainSubstring(
-						"'next' is not valid inside an inline routing case body",
-					))
-				},
-			)
-
-			It(
-				"Should reject `=> next` that escapes an inline sequence routing case body",
-				func(ctx SpecContext) {
-					resolver := []symbol.Symbol{
-						{
-							Name: "flag",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.Bool()),
-							ID:   30091,
-						},
-						{
-							Name: "second_out",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   30092,
-						},
-					}
-					source := `
-				sequence main {
-				    stage first {
-				        flag -> select() -> {
+				        }`),
+				Entry("a sequence in a routing table", `flag -> select() -> {
 				            true: sequence {
 				                flag => next
 				            }
-				        }
-				    }
-				    stage second {
-				        1 -> second_out
-				    }
-				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeFalse(),
-						"`=> next` escaping an inline sequence body must be rejected")
-					Expect(diagnostics.String()).To(ContainSubstring(
-						"'next' is not valid inside an inline routing case body",
-					))
-				},
-			)
-
-			It(
-				"Should reject `=> next` inside an inline stage flow target",
-				func(ctx SpecContext) {
-					resolver := []symbol.Symbol{
-						{
-							Name: "flag",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.Bool()),
-							ID:   31081,
-						},
-						{
-							Name: "second_out",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   31082,
-						},
-					}
-					source := `
-				sequence main {
-				    stage first {
-				        flag -> stage {
+				        }`),
+				Entry("a stage in a flow", `flag => stage {
 				            flag => next
-				        }
-				    }
-				    stage second {
-				        1 -> second_out
-				    }
-				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeFalse(),
-						"`=> next` from an inline stage flow target must be rejected")
-					Expect(diagnostics.String()).To(ContainSubstring(
-						"'next' is not valid inside an inline routing case body",
-					))
-				},
-			)
-
-			It(
-				"Should reject `=> next` that escapes an inline sequence flow target",
-				func(ctx SpecContext) {
-					resolver := []symbol.Symbol{
-						{
-							Name: "flag",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.Bool()),
-							ID:   31091,
-						},
-						{
-							Name: "second_out",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   31092,
-						},
-					}
-					source := `
-				sequence main {
-				    stage first {
-				        flag -> sequence {
+				        }`),
+				Entry("a sequence in a flow", `flag => sequence {
 				            flag => next
-				        }
-				    }
-				    stage second {
-				        1 -> second_out
-				    }
-				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeFalse(),
-						"`=> next` escaping an inline sequence flow target must be rejected")
-					Expect(diagnostics.String()).To(ContainSubstring(
-						"'next' is not valid inside an inline routing case body",
-					))
-				},
+				        }`),
 			)
 
 			It(
@@ -7543,7 +7386,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence alarm {
+				sequence alarm() {
 				    stage active {}
 				}
 
@@ -7556,42 +7399,30 @@ time.wait(duration=500ms) -> output`
 				}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: true => alarm,
-				    low: 1.0 -> high_chan
+				    high: alarm(),
+				    low: high_chan
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
-					// on node for signal + demux node + a constant per entry +
-					// write node for the `low` branch. The `high` branch's
-					// constant gates alarm's scope activation.
-					Expect(inter.Nodes).To(HaveLen(5))
+					// on node for signal + demux node + write node for the `low`
+					// branch. The `high` branch is an activation of alarm.
+					Expect(inter.Nodes).To(HaveLen(3))
 
 					demuxNode := findNodeByType(inter.Nodes, "demux")
 					writeNode := findNodeByType(inter.Nodes, "write")
 					Expect(writeNode.Channels.Write).To(HaveKey(uint32(10071)))
 
-					Expect(inter.Edges).To(HaveLen(4))
-					highEdge := findEdgeBySourceParam(inter.Edges, "high")
-					Expect(highEdge.Source.Node).To(Equal(demuxNode.Key))
-					highConst := findNodeByKey(inter.Nodes, highEdge.Target.Node)
-					Expect(highConst.Type).To(Equal("constant"))
+					Expect(inter.Edges).To(HaveLen(2))
 
 					alarm := findTopLevelScope(inter, "alarm")
 					Expect(alarm.Activations).To(HaveLen(1))
-					Expect(alarm.Activations[0].On.Node).To(Equal(highConst.Key))
-					Expect(
-						alarm.Activations[0].On.Param,
-					).To(Equal(ir.DefaultOutputParam))
+					Expect(alarm.Activations[0].On).To(Equal(
+						ir.Handle{Node: demuxNode.Key, Param: "high"},
+					))
 				},
 			)
 			DescribeTable(
-				"Should record the arrow kind on every scope jump",
+				"Should record the arrow kind on every start and transition",
 				func(ctx SpecContext, arrow string, kind ir.EdgeKind) {
 					resolver := []symbol.Symbol{{
 						Name: "cmd",
@@ -7600,34 +7431,27 @@ time.wait(duration=500ms) -> output`
 						ID:   10060,
 					}}
 					source := strings.ReplaceAll(`
-				sequence main {
+				sequence main() {
 				    stage a {
 				        cmd == 1 ARROW b
-				        cmd == 2 ARROW abort
 				    }
 				    stage b {}
 				}
-				sequence abort {
-				    stage hold {}
-				}
-				cmd == 3 ARROW main`, "ARROW", arrow)
+				cmd == 3 ARROW main()`, "ARROW", arrow)
 					parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
 						ctx,
 						parsed,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Activations).To(HaveLen(1))
 					Expect(main.Activations[0].Kind).To(Equal(kind))
-					Expect(main.Transitions).To(HaveLen(2))
-					for _, t := range main.Transitions {
-						Expect(t.Kind).To(Equal(kind), t.String())
-					}
+					Expect(main.Transitions).To(HaveLen(1))
+					Expect(main.Transitions[0].Kind).To(Equal(kind))
 				},
 				Entry("=>", "=>", ir.EdgeKindConditional),
-				Entry("->", "->", ir.EdgeKindContinuous),
 			)
 		})
 
@@ -7644,19 +7468,16 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    stage first {
 				        input > 10 => second
 				    }
 				    stage second {}
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// The `=> second` edge becomes a Transition on main whose
 					// on-handle fires from the comparison node.
@@ -7665,6 +7486,75 @@ time.wait(duration=500ms) -> output`
 					t := main.Transitions[0]
 					Expect(t.Target.Variant).To(Equal(ir.StepTarget{Key: "second"}))
 					Expect(t.On.Node).To(HavePrefix("expression_"))
+				},
+			)
+
+			It(
+				"Should target a stage named like the key of a step with no name",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   10082,
+						},
+					}
+					inter := mustAnalyze(ctx, `
+				sequence main() {
+				    stage step_1 {
+				        input == 1 => next
+				    }
+				    1 -> input
+				    stage last {
+				        input == 2 => step_1
+				    }
+				}`+runMain, resolver...)
+					main := findTopLevelScope(inter, "main")
+					keys := lo.Map(main.Steps, func(m ir.Member, _ int) string {
+						return m.Key()
+					})
+					Expect(keys).To(HaveLen(3))
+					Expect(lo.Uniq(keys)).To(Equal(keys))
+					back := main.Transitions[len(main.Transitions)-1]
+					Expect(back.Target.Variant).To(Equal(ir.StepTarget{Key: keys[0]}))
+				},
+			)
+
+			It(
+				"Should give a step with no name a key apart from a step variable's copy",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   10082,
+						},
+					}
+					inter := mustAnalyze(ctx, `
+				sequence first() {
+				    stage s {
+				        1 -> input
+				    }
+				}
+				sequence main() {
+				    input == 1 => next
+				    stage step_0 {
+				        input == 2 => next
+				    }
+				    step := first()
+				}`+runMain, resolver...)
+					main := findTopLevelScope(inter, "main")
+					keys := lo.Map(main.Steps, func(m ir.Member, _ int) string {
+						return m.Key()
+					})
+					Expect(keys).To(HaveLen(3))
+					Expect(lo.Uniq(keys)).To(Equal(keys))
+					Expect(main.Transitions).To(ContainElement(HaveField(
+						"Target.Variant",
+						Equal(ir.StepTarget{Key: keys[2]}),
+					)))
 				},
 			)
 		})
@@ -7685,7 +7575,7 @@ time.wait(duration=500ms) -> output`
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   20001,
 						},
 						{
@@ -7696,7 +7586,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    stage first {
 				        sequence {
 				            trigger => second
@@ -7705,21 +7595,18 @@ time.wait(duration=500ms) -> output`
 				    stage second {
 				        1 -> ch
 				    }
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// The transition must live on `main` (the frame whose
 					// memberKeys contain `second`), not on the anonymous nested
 					// sequence inside `first`.
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(1),
-						"=> second must be placed on main's frame")
+						"=> second() must be placed on main's frame")
 					t := main.Transitions[0]
 					Expect(t.Target.Variant).To(Equal(ir.StepTarget{Key: "second"}))
 					Expect(t.On.Node).To(HavePrefix("on_trigger"))
@@ -7743,7 +7630,7 @@ time.wait(duration=500ms) -> output`
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   20003,
 						},
 						{
@@ -7754,7 +7641,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence outer {
+				sequence outer() {
 				    sequence inner {
 				        stage a {
 				            trigger => target
@@ -7766,14 +7653,11 @@ time.wait(duration=500ms) -> output`
 				    sequence target {
 				        1 -> ch
 				    }
+				}
+				stage {
+				    outer()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// The jump must land on `inner` (innermost sibling that
 					// owns `target`), not on `outer`. outer carries only the
@@ -7796,6 +7680,52 @@ time.wait(duration=500ms) -> output`
 			)
 
 			It(
+				"Targets an outer stage named like the key of an inner step with no name",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "trigger",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   20009,
+						},
+						{
+							Name: "ch",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   20010,
+						},
+					}
+					inter := mustAnalyze(ctx, `
+				sequence main() {
+				    stage step_1 {
+				        trigger == 1 => next
+				    }
+				    sequence inner {
+				        stage a {
+				            trigger == 2 => next
+				        }
+				        1 -> ch
+				        stage b {
+				            trigger == 3 => step_1
+				        }
+				    }
+				}`+runMain, resolver...)
+					main := findTopLevelScope(inter, "main")
+					Expect(main.Transitions).To(ContainElement(
+						HaveField(
+							"Target.Variant",
+							Equal(ir.StepTarget{Key: "step_1"}),
+						),
+					))
+					inner := findMember(main, "inner").Scope
+					Expect(inner).ToNot(BeNil())
+					Expect(inner.Transitions).To(HaveLen(2),
+						"inner must carry only a's => next and the flow's completion")
+				},
+			)
+
+			It(
 				"Emits exactly one transition per flow step that ends in an explicit => X (no auto-wire duplicate)",
 				func(ctx SpecContext) {
 					// Regression guard: before the auto-wire-suppression fix,
@@ -7808,7 +7738,7 @@ time.wait(duration=500ms) -> output`
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   20005,
 						},
 						{
@@ -7819,7 +7749,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    stage first {
 				        sequence {
 				            trigger => second
@@ -7828,14 +7758,11 @@ time.wait(duration=500ms) -> output`
 				    stage second {
 				        1 -> ch
 				    }
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					// Count transitions across main's frame and the inner anon
 					// sequence's frame — the total must be 1.
@@ -7845,48 +7772,6 @@ time.wait(duration=500ms) -> output`
 					total := len(main.Transitions) + len(inner.Transitions)
 					Expect(total).To(Equal(1),
 						"a single explicit => X must produce exactly one transition across all frames")
-				},
-			)
-
-			It(
-				"Should record a jump to a top-level scope on the scope that holds it",
-				func(ctx SpecContext) {
-					resolver := []symbol.Symbol{
-						{
-							Name: "trigger",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   20007,
-						},
-						{
-							Name: "ch",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   20008,
-						},
-					}
-					source := `
-				sequence main {
-				    trigger => other
-				}
-				sequence other {
-				    1 -> ch
-				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-
-					Expect(findTopLevelScope(inter, "other").Activations).To(BeEmpty())
-					main := findTopLevelScope(inter, "main")
-					Expect(main.Transitions).To(HaveLen(1))
-					Expect(main.Transitions[0].On.Node).To(HavePrefix("on_trigger"))
-					Expect(
-						main.Transitions[0].Target.Variant,
-					).To(Equal(ir.ScopeTarget{Key: "other"}))
 				},
 			)
 		})
@@ -7904,19 +7789,16 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    sequence first {
 				        1 -> a
 				    }
 				    stage after {}
+				}
+				stage {
+				    main()
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(1),
@@ -7950,11 +7832,14 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    1 -> a
 				    sequence tail {
 				        1 -> b
 				    }
+				}
+				stage {
+				    main()
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7962,7 +7847,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(2))
@@ -7993,13 +7878,16 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    sequence mid {
 				        sequence deep {
 				            1 -> a
 				        }
 				    }
 				    stage after {}
+				}
+				stage {
+				    main()
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -8007,7 +7895,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(1),
@@ -8037,12 +7925,15 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    stage holder {
 				        sequence sub {
 				            1 -> a
 				        }
 				    }
+				}
+				stage {
+				    main()
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -8050,7 +7941,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(BeEmpty(),
@@ -8074,7 +7965,7 @@ time.wait(duration=500ms) -> output`
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   20106,
 						},
 						{
@@ -8091,7 +7982,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    sequence inner {
 				        1 -> a
 				        trigger => skip
@@ -8099,6 +7990,9 @@ time.wait(duration=500ms) -> output`
 				    stage skip {
 				        1 -> b
 				    }
+				}
+				stage {
+				    main()
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -8106,7 +8000,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(1),
@@ -8160,7 +8054,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				return inter
 			}
 			stepNode := func(inter ir.IR, scope ir.Scope, key string) ir.Node {
@@ -8180,10 +8074,10 @@ time.wait(duration=500ms) -> output`
 					kind ir.EdgeKind,
 				) {
 					inter := analyze(ctx, funcs+`
-				sequence main {
+				sequence main() {
 				    `+step+`
 				    stage after {}
-				}`)
+				}`+runMain)
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(1))
 					t := main.Transitions[0]
@@ -8221,9 +8115,12 @@ time.wait(duration=500ms) -> output`
 				"Exits the sequence when its terminal node has no outputs",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, funcs+`
-				sequence main {
+				sequence main() {
 				    produce()
 				    notify("done")
+				}
+				stage {
+				    main()
 				}`)
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(2))
@@ -8241,11 +8138,14 @@ time.wait(duration=500ms) -> output`
 				"Escalates a nested terminal step without outputs to the parent",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, funcs+`
-				sequence main {
+				sequence main() {
 				    sequence first {
 				        notify("one")
 				    }
 				    stage after {}
+				}
+				stage {
+				    main()
 				}`)
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(1))
@@ -8266,12 +8166,15 @@ time.wait(duration=500ms) -> output`
 				"Keeps a stage-declared sequence's exit without outputs on its own frame",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, funcs+`
-				sequence main {
+				sequence main() {
 				    stage holder {
 				        sequence sub {
 				            notify("one")
 				        }
 				    }
+				}
+				stage {
+				    main()
 				}`)
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(BeEmpty())
@@ -8294,13 +8197,13 @@ time.wait(duration=500ms) -> output`
 				"Alternates done and output transitions through a wait",
 				func(ctx SpecContext) {
 					inter := analyze(ctx, "import time\n"+funcs+`
-				sequence main {
+				sequence main() {
 				    notify("one")
 				    time.wait(1s)
 				    notify("two")
 				}
 
-				true => main`)
+				true => main()`)
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(3))
 					first := stepNode(inter, main, "step_0")
@@ -8347,7 +8250,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 					Expect(inter.Root.Strata).To(HaveLen(1))
 					var scopeMembers []ir.Member
 					for _, m := range inter.Root.Strata[0] {
@@ -8384,7 +8287,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 					Expect(inter.Root.Strata).To(HaveLen(1))
 					var scopeMembers []ir.Member
 					for _, m := range inter.Root.Strata[0] {
@@ -8400,9 +8303,9 @@ time.wait(duration=500ms) -> output`
 				},
 			)
 
-			It(
-				"Should compile a named top-level sequence as LivenessGated with no activation when nothing targets it",
-				func(ctx SpecContext) {
+			DescribeTable(
+				"Should add nothing to the program for a named body that no line uses",
+				func(ctx SpecContext, source string) {
 					resolver := []symbol.Symbol{
 						{
 							Name: "ch",
@@ -8411,79 +8314,36 @@ time.wait(duration=500ms) -> output`
 							ID:   11010,
 						},
 					}
-					source := `
-				sequence main {
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					inter, diagnostics := text.Analyze(
+						ctx,
+						parsedText,
+						NewRoot(nil, resolver...),
+					)
+					Expect(diagnostics).To(HaveNoDiagnostics())
+					Expect(inter.Root.Strata).To(BeEmpty())
+					Expect(inter.Nodes).To(BeEmpty())
+				},
+				Entry("a sequence", `
+				sequence main() {
 				    stage s {
 				        1 -> ch
 				    }
-				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-					Expect(inter.Root.Strata).To(HaveLen(1))
-					var scopeMembers []ir.Member
-					for _, m := range inter.Root.Strata[0] {
-						if m.Scope != nil {
-							scopeMembers = append(scopeMembers, m)
-						}
-					}
-					Expect(scopeMembers).To(HaveLen(1))
-					s := scopeMembers[0].Scope
-					Expect(s.Key).To(Equal("main"))
-					Expect(s.Liveness).To(Equal(ir.LivenessGated))
-					Expect(s.Activations).To(BeEmpty())
-				},
-			)
-
-			It(
-				"Should compile a named top-level stage as LivenessGated with no activation when nothing targets it",
-				func(ctx SpecContext) {
-					resolver := []symbol.Symbol{
-						{
-							Name: "ch",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   11011,
-						},
-					}
-					source := `
-				stage main {
+				}`),
+				Entry("a stage", `
+				stage main() {
 				    1 -> ch
-				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-					Expect(inter.Root.Strata).To(HaveLen(1))
-					var scopeMembers []ir.Member
-					for _, m := range inter.Root.Strata[0] {
-						if m.Scope != nil {
-							scopeMembers = append(scopeMembers, m)
-						}
-					}
-					Expect(scopeMembers).To(HaveLen(1))
-					s := scopeMembers[0].Scope
-					Expect(s.Key).To(Equal("main"))
-					Expect(s.Liveness).To(Equal(ir.LivenessGated))
-					Expect(s.Activations).To(BeEmpty())
-				},
+				}`),
 			)
 
 			It(
-				"Should compile a named top-level sequence as LivenessGated with an activation handle when `trigger => name` targets it",
+				"Should compile a copy of a named sequence as LivenessGated with an activation when `trigger => name` starts it",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
 							Name: "trigger",
 							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
+							Type: types.Chan(types.Bool()),
 							ID:   11012,
 						},
 						{
@@ -8494,9 +8354,9 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger => main
+				trigger => main()
 
-				sequence main {
+				sequence main() {
 				    stage s {
 				        1 -> ch
 				    }
@@ -8507,23 +8367,15 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-					var main *ir.Scope
-					for _, stratum := range inter.Root.Strata {
-						for _, m := range stratum {
-							if m.Scope != nil && m.Scope.Key == "main" {
-								main = m.Scope
-							}
-						}
-					}
-					Expect(main).ToNot(BeNil())
+					Expect(diagnostics).To(HaveNoDiagnostics())
+					main := findTopLevelScope(inter, "main")
 					Expect(main.Liveness).To(Equal(ir.LivenessGated))
 					Expect(main.Activations).To(HaveLen(1))
 				},
 			)
 
 			It(
-				"Should compile named nested scopes as LivenessGated at every depth",
+				"Should compile each named step inside a copy as LivenessGated",
 				func(ctx SpecContext) {
 					resolver := []symbol.Symbol{
 						{
@@ -8534,7 +8386,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence outer {
+				sequence outer() {
 				    stage s {
 				        sequence inner {
 				            stage t {
@@ -8542,6 +8394,9 @@ time.wait(duration=500ms) -> output`
 				            }
 				        }
 				    }
+				}
+				stage {
+				    outer()
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -8549,17 +8404,9 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-					var outer *ir.Scope
-					for _, stratum := range inter.Root.Strata {
-						for _, m := range stratum {
-							if m.Scope != nil && m.Scope.Key == "outer" {
-								outer = m.Scope
-							}
-						}
-					}
-					Expect(outer).ToNot(BeNil())
-					Expect(outer.Liveness).To(Equal(ir.LivenessGated))
+					Expect(diagnostics).To(HaveNoDiagnostics())
+					outer := findTopLevelScope(inter, "outer")
+					Expect(outer.Liveness).To(Equal(ir.LivenessAlways))
 					Expect(outer.Steps).To(HaveLen(1))
 					stageS := outer.Steps[0].Scope
 					Expect(stageS).ToNot(BeNil())
@@ -8574,7 +8421,7 @@ time.wait(duration=500ms) -> output`
 						}
 					}
 					Expect(inner).ToNot(BeNil())
-					Expect(inner.Liveness).To(Equal(ir.LivenessGated))
+					Expect(inner.Liveness).To(Equal(ir.LivenessAlways))
 					Expect(inner.Steps).To(HaveLen(1))
 					stageT := inner.Steps[0].Scope
 					Expect(stageT).ToNot(BeNil())
@@ -8610,7 +8457,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 					var outer *ir.Scope
 					for _, stratum := range inter.Root.Strata {
 						for _, m := range stratum {
@@ -8655,7 +8502,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    stage first {
 				        sequence {
 				            stage {
@@ -8663,6 +8510,9 @@ time.wait(duration=500ms) -> output`
 				            }
 				        }
 				    }
+				}
+				stage {
+				    main()
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -8670,17 +8520,9 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-					var main *ir.Scope
-					for _, stratum := range inter.Root.Strata {
-						for _, m := range stratum {
-							if m.Scope != nil && m.Scope.Key == "main" {
-								main = m.Scope
-							}
-						}
-					}
-					Expect(main).ToNot(BeNil())
-					Expect(main.Liveness).To(Equal(ir.LivenessGated))
+					Expect(diagnostics).To(HaveNoDiagnostics())
+					main := findTopLevelScope(inter, "main")
+					Expect(main.Liveness).To(Equal(ir.LivenessAlways))
 					Expect(main.Steps).To(HaveLen(1))
 					first := main.Steps[0].Scope
 					Expect(first).ToNot(BeNil())
@@ -8710,7 +8552,7 @@ time.wait(duration=500ms) -> output`
 				"Should emit a member-key transition targeting the following stage",
 				func(ctx SpecContext) {
 					source := `
-				sequence main {
+				sequence main() {
 				    stage first {
 				        1 -> output
 				        input > 10 => next
@@ -8718,6 +8560,9 @@ time.wait(duration=500ms) -> output`
 				    stage second {
 				        0 -> output
 				    }
+				}
+				stage {
+				    main()
 				}`
 					resolver := []symbol.Symbol{
 						{
@@ -8739,7 +8584,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					main := findTopLevelScope(inter, "main")
 					nextT, ok := lo.Find(main.Transitions, func(t ir.Transition) bool {
@@ -8750,133 +8595,89 @@ time.wait(duration=500ms) -> output`
 				},
 			)
 
-			It(
-				"Should exit a top-level sequence from its last stage",
-				func(ctx SpecContext) {
-					source := `
-				sequence main {
-				    stage only {
-				        input > 10 => next
-				    }
-				}
-				input => main`
-					resolver := []symbol.Symbol{{
-						Name: "input",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F32()),
-						ID:   10093,
-					}}
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diag := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
-					main := findTopLevelScope(inter, "main")
-					Expect(main.Transitions).To(HaveLen(1))
-					Expect(
-						main.Transitions[0].Target.Variant,
-					).To(Equal(ir.ExitTarget{}))
-				},
-			)
-
-			It(
-				"Should advance the parent from the last stage of a nested sequence",
-				func(ctx SpecContext) {
-					source := `
-				sequence main {
-				    sequence inner {
-				        stage only {
-				            input > 10 => next
-				        }
-				    }
-				    stage after {
-				        1 -> output
-				    }
-				}`
+			DescribeTable(
+				"Should record what `next` ends",
+				func(ctx SpecContext, source, holder string, target ir.TargetVariant) {
 					resolver := []symbol.Symbol{
 						{
 							Name: "input",
 							Kind: symbol.KindChannel,
 							Type: types.Chan(types.F32()),
-							ID:   10094,
-						},
-						{
-							Name: "output",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   10095,
+							ID:   10091,
 						},
 					}
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					parsedText := MustSucceed(
+						text.Parse(text.Text{Raw: source + runMain}),
+					)
 					inter, diag := text.Analyze(
 						ctx,
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
-					main := findTopLevelScope(inter, "main")
-					Expect(main.Transitions).To(ContainElement(HaveField(
-						"Target.Variant", Equal(ir.StepTarget{Key: "after"}),
-					)))
-					inner := findMember(main, "inner").Scope
-					Expect(inner.Transitions).To(BeEmpty())
-				},
-			)
-
-			It(
-				"Should exit a sequence inside an inline stage body from its last stage",
-				func(ctx SpecContext) {
-					source := `
-				sequence main {
-				    stage first {
-				        flag -> stage {
-				            sequence inner {
-				                stage only {
-				                    flag => next
-				                }
-				            }
-				        }
-				    }
-				}`
-					resolver := []symbol.Symbol{{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.Bool()),
-						ID:   10097,
-					}}
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diag := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
-					first := findMember(findTopLevelScope(inter, "main"), "first").Scope
-					var body *ir.Scope
-					for _, stratum := range first.Strata {
-						for _, m := range stratum {
-							if m.Scope != nil &&
-								strings.HasPrefix(m.Scope.Key, "__inline_") {
-								body = m.Scope
+					Expect(diag).To(HaveNoDiagnostics())
+					// holders maps the key of each scope with a transition to its
+					// transitions.
+					holders := map[string][]ir.Transition{}
+					var walk func(s ir.Scope)
+					walk = func(s ir.Scope) {
+						if len(s.Transitions) > 0 {
+							holders[s.Key] = s.Transitions
+						}
+						for _, m := range slices.Concat(slices.Concat(s.Strata...), s.Steps) {
+							if m.Scope != nil {
+								walk(*m.Scope)
 							}
 						}
 					}
-					Expect(body).ToNot(BeNil())
-					inner := findMember(*body, "inner").Scope
-					Expect(inner.Transitions).To(HaveLen(1))
-					Expect(
-						inner.Transitions[0].Target.Variant,
-					).To(Equal(ir.ExitTarget{}))
+					walk(inter.Root)
+					Expect(holders).To(HaveLen(1))
+					for key, transitions := range holders {
+						Expect(key).To(HavePrefix(holder))
+						Expect(transitions).To(HaveLen(1))
+						Expect(transitions[0].Target.Variant).To(Equal(target))
+					}
 				},
-			)
-
-			It(
-				"Should exit a sequence declared inside a stage from its last stage",
-				func(ctx SpecContext) {
-					source := `
-				sequence main {
+				Entry("the last stage of a sequence, which completes the sequence", `
+				sequence main() {
+				    stage only {
+				        input > 10 => next
+				    }
+				}`, "$main_0", ir.ExitTarget{}),
+				Entry("a stage of a sequence, which moves to the next stage", `
+				sequence main() {
+				    stage first {
+				        input > 10 => next
+				    }
+				    stage second {}
+				}`, "$main_0", ir.StepTarget{Key: "second"}),
+				Entry("a stage that is not a step, which ends the stage", `
+				stage main() {
+				    input > 10 => next
+				}`, "$main_0", ir.ExitTarget{}),
+				Entry("a stage in a stage, which ends the inner stage", `
+				stage main() {
+				    stage {
+				        input > 10 => next
+				    }
+				}`, "stage_", ir.ExitTarget{}),
+				Entry(
+					"the last stage of a nested sequence, which moves its parent on",
+					`
+				sequence main() {
+				    sequence inner {
+				        stage only {
+				            input > 10 => next
+				        }
+				    }
+				    stage after {}
+				}`,
+					"$main_0",
+					ir.StepTarget{Key: "after"},
+				),
+				Entry(
+					"the last stage of a sequence in a stage, which ends the sequence",
+					`
+				sequence main() {
 				    stage outer {
 				        sequence inner {
 				            stage only {
@@ -8884,29 +8685,22 @@ time.wait(duration=500ms) -> output`
 				            }
 				        }
 				    }
-				}`
-					resolver := []symbol.Symbol{{
-						Name: "input",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F32()),
-						ID:   10096,
-					}}
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diag := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
-					main := findTopLevelScope(inter, "main")
-					Expect(main.Transitions).To(BeEmpty())
-					outer := findMember(main, "outer").Scope
-					inner := findMember(*outer, "inner").Scope
-					Expect(inner.Transitions).To(HaveLen(1))
-					Expect(
-						inner.Transitions[0].Target.Variant,
-					).To(Equal(ir.ExitTarget{}))
-				},
+				}`,
+					"inner",
+					ir.ExitTarget{},
+				),
+				Entry("the last stage of a sequence in an anonymous stage", `
+				sequence main() {
+				    stage first {
+				        input > 10 => stage {
+				            sequence inner {
+				                stage only {
+				                    input > 10 => next
+				                }
+				            }
+				        }
+				    }
+				}`, "inner", ir.ExitTarget{}),
 			)
 
 			DescribeTable(
@@ -8925,12 +8719,15 @@ time.wait(duration=500ms) -> output`
 				Entry(
 					"next as the first node of a flow",
 					`
-					sequence main {
+					sequence main() {
 					    stage first {
 					        next -> output
 					    }
 					    stage second {
 					    }
+					}
+					stage {
+					    main()
 					}`,
 					[]symbol.Symbol{
 						{
@@ -8943,7 +8740,33 @@ time.wait(duration=500ms) -> output`
 					"[E5005]: invalid transition target: transition target requires a source",
 				),
 				Entry(
-					"next outside sequence",
+					"a go to a stage that a stage declares",
+					`stage main() {
+					    stage vent {
+					        1 -> output
+					    }
+					    input > 10 => vent
+					}
+					input > 20 => main()`,
+					[]symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F32()),
+							ID:   10081,
+						},
+						{
+							Name: "output",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F32()),
+							ID:   10082,
+						},
+					},
+					"[E5005]: invalid transition target: 'vent' is not a step of an enclosing "+
+						"sequence",
+				),
+				Entry(
+					"next outside a stage or sequence",
 					`input > 10 => next`,
 					[]symbol.Symbol{
 						{
@@ -8953,7 +8776,7 @@ time.wait(duration=500ms) -> output`
 							ID:   10081,
 						},
 					},
-					"[E5005]: invalid transition target: 'next' used outside of a sequence",
+					"[E5005]: invalid transition target: 'next' used outside of a stage or sequence",
 				),
 				Entry(
 					"a func that reads a top-level series",
@@ -8975,177 +8798,61 @@ time.wait(duration=500ms) -> output`
 					},
 					"[E5004]: invalid flow connection: function 'sink' has no output to connect in flow chain",
 				),
-				Entry("next inside inline routing stage body",
-					`
-					sequence main {
-					    stage first {
-					        flag -> select() -> {
-					            true: stage { 1 => next }
-					        }
-					    }
-					    stage second { 1 -> sink }
-					}`,
-					[]symbol.Symbol{
-						{
-							Name: "flag",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.Bool()),
-							ID:   10082,
-						},
-						{
-							Name: "sink",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   10083,
-						},
-					},
-					"not valid inside an inline routing case body",
-				),
-				Entry("next on last step of inline routing sequence body",
-					`
-					sequence main {
-					    stage first {
-					        flag -> select() -> {
-					            true: sequence {
-					                1 -> sink,
-					                2 => next
-					            }
-					        }
-					    }
-					    stage second { 1 -> sink }
-					}`,
-					[]symbol.Symbol{
-						{
-							Name: "flag",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.Bool()),
-							ID:   10082,
-						},
-						{
-							Name: "sink",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   10083,
-						},
-					},
-					"not valid inside an inline routing case body",
-				),
-				Entry("next inside doubly-nested inline routing stage body",
-					`
-					sequence main {
-					    stage first {
-					        flag -> select() -> {
-					            true: stage {
-					                flag -> select() -> {
-					                    true: stage { 1 => next }
-					                }
-					            }
-					        }
-					    }
-					    stage second { 1 -> sink }
-					}`,
-					[]symbol.Symbol{
-						{
-							Name: "flag",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.Bool()),
-							ID:   10082,
-						},
-						{
-							Name: "sink",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   10083,
-						},
-					},
-					"not valid inside an inline routing case body",
-				),
-				Entry("next inside inline stage flow target",
-					`
-					sequence main {
-					    stage first {
-					        flag -> stage { 1 => next }
-					    }
-					    stage second { 1 -> sink }
-					}`,
-					[]symbol.Symbol{
-						{
-							Name: "flag",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.Bool()),
-							ID:   10082,
-						},
-						{
-							Name: "sink",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   10083,
-						},
-					},
-					"not valid inside an inline routing case body",
-				),
-				Entry("next on last step of inline sequence flow target",
-					`
-					sequence main {
-					    stage first {
-					        flag -> sequence {
-					            1 -> sink,
-					            2 => next
-					        }
-					    }
-					    stage second { 1 -> sink }
-					}`,
-					[]symbol.Symbol{
-						{
-							Name: "flag",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.Bool()),
-							ID:   10082,
-						},
-						{
-							Name: "sink",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   10083,
-						},
-					},
-					"not valid inside an inline routing case body",
-				),
-				Entry("next inside doubly-nested inline stage flow target",
-					`
-					sequence main {
-					    stage first {
-					        flag -> stage {
-					            flag -> stage { 1 => next }
-					        }
-					    }
-					    stage second { 1 -> sink }
-					}`,
-					[]symbol.Symbol{
-						{
-							Name: "flag",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.Bool()),
-							ID:   10082,
-						},
-						{
-							Name: "sink",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.U8()),
-							ID:   10083,
-						},
-					},
-					"not valid inside an inline routing case body",
-				),
 			)
 		})
+
+		DescribeTable(
+			"Should take a node that gives a series",
+			func(ctx SpecContext, source string) {
+				source = `
+			func gen() series f64 {
+				return [1.0, 2.0]
+			}
+			func pair() {v f64} series f64 {
+				return [v, v]
+			}
+			func names() {v f64} series str {
+				return ["a"]
+			}
+			func named() {v f64} (o series f64) {
+				o = [v]
+			}
+			func pick(s series f64) {v f64} f64 {
+				return s[0]
+			}
+			func size() {s series f64} i64 {
+				return len(s)
+			}
+			` + source
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, symbol.Symbol{
+					Name: "input",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   10081,
+				}))
+				Expect(diagnostics.Errors()).To(BeEmpty(), diagnostics.String())
+			},
+			Entry("in the middle of a flow", "input -> pair() -> size()"),
+			Entry("at the end of a flow", "input -> pair()"),
+			Entry("at the start of a flow", "gen() -> size()"),
+			Entry("with a str element", "input -> names()"),
+			Entry("with a named output", "input -> named()"),
+			Entry("as an expression", "input * [1.0, 2.0] -> size()"),
+			Entry("as an argument", "input -> pick(gen())"),
+			Entry("as an argument that an expression computes",
+				"input -> pick(s=[1.0, 2.0] * 2.0)"),
+			Entry("in a routing table",
+				"input > 1.0 -> select() -> {true: gen()}"),
+			Entry("in a stage", "stage main() {\n input -> pair()\n}"),
+		)
 
 		Context("Implicit Call Triggers", func() {
 			resolver := []symbol.Symbol{
 				{
 					Name: "start",
 					Kind: symbol.KindChannel,
-					Type: types.Chan(types.U8()),
+					Type: types.Chan(types.Bool()),
 					ID:   10160,
 				},
 				{
@@ -9164,19 +8871,19 @@ time.wait(duration=500ms) -> output`
 			analyze := func(ctx SpecContext, fn, call string) ir.IR {
 				GinkgoHelper()
 				source := fn + `
-				sequence main {
+				sequence main() {
 					stage run {
 						` + call + `
 					}
 				}
-				start => main`
+				start => main()`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diagnostics := text.Analyze(
 					ctx,
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				return inter
 			}
 
@@ -9281,7 +8988,7 @@ time.wait(duration=500ms) -> output`
 				Entry(
 					"middle of three, with a => trigger",
 					`func check(a f32, input f32, b f32) f32 { return a + input + b }`,
-					`sensor => check(4.0, 5.0, 6.0) -> out`,
+					`sensor > 0 => check(4.0, 5.0, 6.0) -> out`,
 				),
 				Entry(
 					"a channel after a literal, with a -> trigger",
@@ -9334,7 +9041,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					Expect(inter.Nodes).To(HaveLen(3))
 
@@ -9378,13 +9085,13 @@ time.wait(duration=500ms) -> output`
 							ID:   10192,
 						},
 					}
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: `a + 1 => b`}))
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: `a + 1 -> b`}))
 					inter, diagnostics := text.Analyze(
 						ctx,
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					Expect(countNodesByType(inter.Nodes, "constant")).To(Equal(0),
 						"a non-self-writing flow keeps its channel trigger and needs no pulse")
@@ -9422,7 +9129,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					Expect(inter.Nodes).To(HaveLen(4))
 
@@ -9471,7 +9178,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					Expect(inter.Nodes).To(HaveLen(2))
 
@@ -9501,7 +9208,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					Expect(inter.Nodes).To(HaveLen(3))
 
@@ -9524,11 +9231,14 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence main {
+				sequence main() {
 				    stage monitoring {
 				        sensor > 100 => next
 				    }
 				    stage alarm {}
+				}
+				stage {
+				    main()
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -9536,7 +9246,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					triggerCount := countNodesByType(inter.Nodes, "on")
 					Expect(triggerCount).To(Equal(1))
@@ -9551,35 +9261,23 @@ time.wait(duration=500ms) -> output`
 			It(
 				"Should generate one-shot edge for interval triggering function",
 				func(ctx SpecContext) {
-					resolver := []symbol.Symbol{
-						{
-							Name: "interval",
-							Kind: symbol.KindFunction,
-							Type: types.Function(types.FunctionProperties{
-								Inputs: types.Params{
-									{Name: "period", Type: types.TimeSpan()},
-								},
-								Outputs: types.Params{
-									{Name: "output", Type: types.U8()},
-								},
-							}),
-						},
-					}
 					source := `
+				import time
+
 				func press() {}
 
-				interval(period=50ms) => press()`
+				time.interval(period=50ms) => press()`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
 						ctx,
 						parsedText,
-						NewRoot(nil, resolver...),
+						NewRoot(nil),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					Expect(inter.Nodes).To(HaveLen(2))
 
-					intervalNode := findNodeByType(inter.Nodes, "interval")
+					intervalNode := findNodeByType(inter.Nodes, "time.interval")
 					Expect(intervalNode.Inputs).To(HaveLen(1))
 					Expect(intervalNode.Inputs[0].Name).To(Equal("period"))
 
@@ -9595,31 +9293,19 @@ time.wait(duration=500ms) -> output`
 			It(
 				"Should generate continuous edge for interval with -> operator",
 				func(ctx SpecContext) {
-					resolver := []symbol.Symbol{
-						{
-							Name: "interval",
-							Kind: symbol.KindFunction,
-							Type: types.Function(types.FunctionProperties{
-								Inputs: types.Params{
-									{Name: "period", Type: types.TimeSpan()},
-								},
-								Outputs: types.Params{
-									{Name: "output", Type: types.U8()},
-								},
-							}),
-						},
-					}
 					source := `
+				import time
+
 				func handler() {}
 
-				interval(period=50ms) -> handler()`
+				time.interval(period=50ms) -> handler()`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
 						ctx,
 						parsedText,
-						NewRoot(nil, resolver...),
+						NewRoot(nil),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					Expect(inter.Edges).To(HaveLen(1))
 					edge := inter.Edges[0]
@@ -9645,10 +9331,13 @@ time.wait(duration=500ms) -> output`
 				    out = v
 				}
 
-				sequence main {
+				sequence main() {
 				    stage start {
 				        f("x")
 				    }
+				}
+				stage {
+				    main()
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -9656,7 +9345,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					callNode := findNodeByType(inter.Nodes, "f")
 					for _, edge := range inter.Edges {
@@ -9689,7 +9378,7 @@ time.wait(duration=500ms) -> output`
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 
 					constNode := findNodeByType(inter.Nodes, "constant")
 					callNode := findNodeByType(inter.Nodes, "f")
@@ -9729,7 +9418,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 
 				synth := lo.Filter(inter.Functions, func(f ir.Function, _ int) bool {
 					return strings.HasPrefix(f.Key, "expression_")
@@ -9781,7 +9470,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 
 				synth := lo.Filter(inter.Functions, func(f ir.Function, _ int) bool {
 					return strings.HasPrefix(f.Key, "expression_")
@@ -9818,7 +9507,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 
 				synth := lo.Filter(inter.Functions, func(f ir.Function, _ int) bool {
 					return strings.HasPrefix(f.Key, "expression_")
@@ -9852,7 +9541,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 
 				for _, f := range inter.Functions {
 					Expect(
@@ -9893,7 +9582,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 
 				synth := lo.Filter(inter.Functions, func(f ir.Function, _ int) bool {
 					return strings.HasPrefix(f.Key, "expression_")
@@ -9930,7 +9619,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 
 				synth := lo.Filter(inter.Functions, func(f ir.Function, _ int) bool {
 					return strings.HasPrefix(f.Key, "expression_")
@@ -9972,7 +9661,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 
 				synth := lo.Filter(inter.Functions, func(f ir.Function, _ int) bool {
 					return strings.HasPrefix(f.Key, "expression_")
@@ -10023,7 +9712,7 @@ time.wait(duration=500ms) -> output`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diag := text.Analyze(ctx, parsedText, NewRoot(nil))
 				if expectOk {
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 				} else {
 					Expect(diag.Ok()).To(BeFalse())
 					Expect(diag.String()).To(ContainSubstring(expectedErrorContains))
@@ -10057,14 +9746,17 @@ time.wait(duration=500ms) -> output`
 				source := `
 			func setup() {}
 
-			sequence main {
+			sequence main() {
 			    stage start {
 			        setup()
 			    }
+			}
+			stage {
+			    main()
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 
 				setupNode := findNodeByType(inter.Nodes, "setup")
 				Expect(setupNode.Inputs).To(BeEmpty())
@@ -10078,14 +9770,17 @@ time.wait(duration=500ms) -> output`
 
 		It("Should compile standalone expression to IR node", func(ctx SpecContext) {
 			source := `
-			sequence main {
+			sequence main() {
 			    stage start {
 			        1 + 2
 			    }
+			}
+			stage {
+			    main()
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 			inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 
 			exprNodes := lo.Filter(inter.Nodes, func(n ir.Node, _ int) bool {
 				return strings.HasPrefix(n.Type, "expression_")
@@ -10123,11 +9818,14 @@ time.wait(duration=500ms) -> output`
 			    ch = ch + 1
 			}
 
-			sequence main {
+			sequence main() {
 			    stage first {
 			        trigger => increment(ch=counter) => next
 			    }
 			    stage second {}
+			}
+			stage {
+			    main()
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -10148,14 +9846,17 @@ time.wait(duration=500ms) -> output`
 			    return 1
 			}
 
-			sequence main {
+			sequence main() {
 			    stage start {
 			        initialize()
 			    }
+			}
+			stage {
+			    main()
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 
 				initNode := findNodeByType(inter.Nodes, "initialize")
 				Expect(initNode.Inputs).To(BeEmpty())
@@ -10195,7 +9896,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				Expect(inter.Authorities.Default).ToNot(BeNil())
 				Expect(*inter.Authorities.Default).To(Equal(uint8(200)))
 			},
@@ -10233,13 +9934,74 @@ time.wait(duration=500ms) -> output`
 				parsedText,
 				NewRoot(nil, resolver...),
 			)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			Expect(inter.Authorities.Default).ToNot(BeNil())
 			Expect(*inter.Authorities.Default).To(Equal(uint8(200)))
 			Expect(inter.Authorities.Channels).To(HaveLen(2))
 			Expect(inter.Authorities.Channels[100]).To(Equal(uint8(100)))
 			Expect(inter.Authorities.Channels[200]).To(Equal(uint8(150)))
 		})
+
+		It(
+			"Should give the authority of an alias to its channel",
+			func(ctx SpecContext) {
+				resolver := []symbol.Symbol{{
+					Name: "valve",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   100,
+				}}
+				source := `
+			authority (
+			    cmd 150
+			)
+
+			cmd := valve
+
+			func a() f64 {
+			    return 0.0
+			}
+			a() -> cmd`
+				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+				inter, diagnostics := text.Analyze(
+					ctx,
+					parsedText,
+					NewRoot(nil, resolver...),
+				)
+				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(inter.Authorities.Channels).To(Equal(map[uint32]uint8{100: 150}))
+			},
+		)
+
+		It(
+			"Should report a channel and its alias as duplicates",
+			func(ctx SpecContext) {
+				resolver := []symbol.Symbol{{
+					Name: "valve",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   100,
+				}}
+				source := `
+			authority (
+			    valve 100
+			    cmd 150
+			)
+
+			cmd := valve`
+				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(
+					ctx,
+					parsedText,
+					NewRoot(nil, resolver...),
+				)
+				Expect(
+					diagnostics.String(),
+				).To(ContainSubstring(
+					"duplicate authority: 'cmd' is the same channel as 'valve'",
+				))
+			},
+		)
 
 		It("Should report error for authority after function", func(ctx SpecContext) {
 			source := `
@@ -10259,7 +10021,7 @@ time.wait(duration=500ms) -> output`
 			{
 				Name: "trig",
 				Kind: symbol.KindChannel,
-				Type: types.Chan(types.U8()),
+				Type: types.Chan(types.Bool()),
 				ID:   100,
 			},
 			{
@@ -10289,7 +10051,7 @@ time.wait(duration=500ms) -> output`
 				parsedText,
 				NewRoot(nil, resolver...),
 			)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			return inter
 		}
 		// initOf returns the node whose output feeds register's first feeder.
@@ -10327,20 +10089,20 @@ time.wait(duration=500ms) -> output`
 			x := 1 + 2
 			trig -> f"{x}" -> log_ch`)
 				register := findNodeByType(inter.Nodes, "variable")
-				f0 := MustBeOk(register.Inputs.Get("f0"))
+				f0 := MustBeOK(register.Inputs.Get("f0"))
 				Expect(f0.Value).To(Equal(int64(0)))
 				Expect(edgeInto(inter, register.Key, "f0")).To(BeFalse(),
-					"the initial param must stay unedged so reset restores it")
+					"the initial param must have no edge so reset restores it")
 				init := initOf(inter, register)
 				Expect(init.Type).To(HavePrefix("expression_"))
 				Expect(init.Inputs).To(BeEmpty())
 				order := orderOf(scopeNodeRefs(inter.Root), init.Key, register.Key)
 				Expect(order[0]).To(BeNumerically(">=", 0))
 				Expect(order[0]).To(BeNumerically("<", order[1]))
-				fmtNode := MustBeOk(lo.Find(inter.Nodes, func(n ir.Node) bool {
+				fmtNode := MustBeOK(lo.Find(inter.Nodes, func(n ir.Node) bool {
 					return strings.HasPrefix(n.Type, "expression_") && n.Key != init.Key
 				}))
-				p := MustBeOk(fmtNode.Inputs.Get("x"))
+				p := MustBeOK(fmtNode.Inputs.Get("x"))
 				Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 				Expect(p.Type.Name).To(Equal(register.Key))
 			},
@@ -10350,11 +10112,11 @@ time.wait(duration=500ms) -> output`
 			"Should place a sequence initializer before its register in the strata",
 			func(ctx SpecContext) {
 				inter := analyze(ctx, `
-			sequence main {
+			sequence main() {
 				k := 1 + 2
 				k -> out
 			}
-			trig => main`)
+			trig => main()`)
 				register := findNodeByType(inter.Nodes, "variable")
 				init := initOf(inter, register)
 				main := findTopLevelScope(inter, "main")
@@ -10367,13 +10129,13 @@ time.wait(duration=500ms) -> output`
 			"Should place a stage initializer before its register",
 			func(ctx SpecContext) {
 				inter := analyze(ctx, `
-			sequence main {
+			sequence main() {
 				stage s1 {
 					k := 1 + 2
 					k -> out
 				}
 			}
-			trig => main`)
+			trig => main()`)
 				register := findNodeByType(inter.Nodes, "variable")
 				init := initOf(inter, register)
 				s1 := findMember(findTopLevelScope(inter, "main"), "s1")
@@ -10386,16 +10148,16 @@ time.wait(duration=500ms) -> output`
 			"Should sample an earlier computed variable inside a later initializer",
 			func(ctx SpecContext) {
 				inter := analyze(ctx, `
-			sequence main {
+			sequence main() {
 				x := 1 + 2
 				y := x + 1
 				y -> out
 			}
-			trig => main`)
+			trig => main()`)
 				xReg := findNodeByKey(inter.Nodes, "var_x_0")
 				yReg := findNodeByKey(inter.Nodes, "var_y_0")
 				yInit := initOf(inter, yReg)
-				p := MustBeOk(yInit.Inputs.Get("x"))
+				p := MustBeOK(yInit.Inputs.Get("x"))
 				Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 				Expect(p.Type.Name).To(Equal(xReg.Key))
 				Expect(edgeInto(inter, yInit.Key, "x")).To(BeFalse(),
@@ -10408,12 +10170,12 @@ time.wait(duration=500ms) -> output`
 			func(ctx SpecContext) {
 				inter := analyze(ctx, `
 			import time
-			func f(t i64 ns) {n u8} i64 ns {
+			func f(t i64 ns) {n bool} i64 ns {
 				return t
 			}
 			trig -> f(time.now()) -> out`)
 				call := findNodeByKey(inter.Nodes, "f_0")
-				t := MustBeOk(call.Inputs.Get("t"))
+				t := MustBeOK(call.Inputs.Get("t"))
 				Expect(t.Type.Kind).To(Equal(types.KindVarRef))
 				Expect(t.Value).To(Equal(int64(0)))
 				arg := findNodeByKey(inter.Nodes, t.Type.Name)
@@ -10439,7 +10201,7 @@ time.wait(duration=500ms) -> output`
 				true: f(time.now()) -> out
 			}`)
 				call := findNodeByKey(inter.Nodes, "f_0")
-				t := MustBeOk(call.Inputs.Get("t"))
+				t := MustBeOK(call.Inputs.Get("t"))
 				Expect(t.Type.Kind).To(Equal(types.KindVarRef))
 				arg := findNodeByKey(inter.Nodes, t.Type.Name)
 				Expect(arg.Type).To(HavePrefix("expression_"))
@@ -10459,7 +10221,7 @@ time.wait(duration=500ms) -> output`
 				yReg := findNodeByKey(inter.Nodes, "var_y_0")
 				init := initOf(inter, yReg)
 				Expect(init.Type).To(HavePrefix("expression_"))
-				p := MustBeOk(init.Inputs.Get("x"))
+				p := MustBeOK(init.Inputs.Get("x"))
 				Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 				Expect(p.Type.Name).To(Equal("var_x_0"))
 			},
@@ -10469,16 +10231,16 @@ time.wait(duration=500ms) -> output`
 			"Should stamp a var ref with the typed zero on a triggered read",
 			func(ctx SpecContext) {
 				inter := analyze(ctx, `
-			sequence main {
+			sequence main() {
 				k := 1 + 2
 				stage s1 {
 					trig -> k -> out
 				}
 			}
-			trig => main`)
+			trig => main()`)
 				register := findNodeByType(inter.Nodes, "variable")
 				read := findNodeByKey(inter.Nodes, "read_k_0")
-				p := MustBeOk(read.Inputs.Get("value"))
+				p := MustBeOK(read.Inputs.Get("value"))
 				Expect(p.Type.Kind).To(Equal(types.KindVarRef))
 				Expect(p.Type.Name).To(Equal(register.Key))
 				Expect(p.Value).To(Equal(int64(0)))
@@ -10506,7 +10268,7 @@ time.wait(duration=500ms) -> output`
 			in -> adder() -> print()`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 			ir, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 
 			module := MustSucceed(compiler.Compile(ctx, ir))
 			Expect(module.WASM).ToNot(BeEmpty())
@@ -10538,7 +10300,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				module := MustSucceed(compiler.Compile(ctx, ir))
 				Expect(module.WASM).ToNot(BeEmpty())
 			},
@@ -10605,7 +10367,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				module := MustSucceed(compiler.Compile(ctx, ir))
 				Expect(module.WASM).ToNot(BeEmpty())
 			},
@@ -10623,7 +10385,7 @@ time.wait(duration=500ms) -> output`
 				source := `func pow_ff() {base f64, exp f64} f64 { return base ^ exp }`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				ir, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 
 				module := MustSucceed(compiler.Compile(ctx, ir))
 				Expect(module.WASM).ToNot(BeEmpty())
@@ -10685,7 +10447,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				Expect(ir.Nodes).To(HaveLen(3))
 				Expect(ir.Nodes[1].Channels.Read).To(HaveLen(1))
 				Expect(ir.Nodes[1].Channels.Read).To(HaveKey(uint32(10025)))
@@ -10737,7 +10499,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				Expect(ir.Nodes).To(HaveLen(3))
 
 				// The writer function node should have write_target (200) in
@@ -10794,7 +10556,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				Expect(ir.Nodes).To(HaveLen(3))
 
 				writerNode := ir.Nodes[1]
@@ -10833,7 +10595,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				Expect(inter.Nodes).To(HaveLen(3))
 				exprNode := findNodeByType(inter.Nodes, "expression_0")
 				Expect(exprNode.Outputs[0].Type).To(Equal(types.I64()))
@@ -10879,7 +10641,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				exprNode := findNodeByType(inter.Nodes, "expression_0")
 				Expect(exprNode.Outputs[0].Type).To(Equal(types.F32()))
 				Expect(exprNode.Channels.Read).To(Equal(reads))
@@ -10918,7 +10680,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				exprNode := findNodeByType(inter.Nodes, "expression_0")
 				Expect(exprNode.Inputs).To(BeEmpty())
 				Expect(exprNode.Outputs[0].Type).To(Equal(types.String()))
@@ -10955,7 +10717,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				exprNode := findNodeByType(inter.Nodes, "expression_0")
 				Expect(exprNode.Inputs).To(BeEmpty())
 				Expect(exprNode.Outputs[0].Type).To(Equal(types.String()))
@@ -10981,7 +10743,7 @@ time.wait(duration=500ms) -> output`
 			`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 			_, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 		})
 
 		It(
@@ -11007,7 +10769,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -11023,10 +10785,11 @@ time.wait(duration=500ms) -> output`
 					},
 				}
 				source := `
+			import time
 			func print() {
 			}
 
-			interval(100ms) -> print()
+			time.interval(100ms) -> print()
 			`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -11034,7 +10797,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -11057,7 +10820,7 @@ time.wait(duration=500ms) -> output`
 				}
 				source := `
 			import time
-			interval(100ms) -> time.now() -> ts_out
+			time.interval(100ms) -> time.now() -> ts_out
 			`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -11065,7 +10828,7 @@ time.wait(duration=500ms) -> output`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -11097,7 +10860,7 @@ time.wait(duration=500ms) -> output`
 sensor -> stub.both(key_or_name="x", message="y", variant="info")`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diags := text.Analyze(ctx, parsedText, root)
-				Expect(diags.Ok()).To(BeTrue(), diags.String())
+				Expect(diags).To(HaveNoDiagnostics())
 				n := findNodeByType(inter.Nodes, "stub.both")
 				Expect(n.Inputs).To(HaveLen(3))
 			},
@@ -11121,7 +10884,7 @@ sensor -> stub.both(key_or_name="x", message="y", variant="info")`
 			`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diags := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
-				Expect(diags.Ok()).To(BeTrue(), diags.String())
+				Expect(diags).To(HaveNoDiagnostics())
 				n := findNodeByType(inter.Nodes, "handler")
 				Expect(n.Inputs).To(HaveLen(1))
 				Expect(n.Inputs[0].Name).To(Equal("x"))
@@ -11153,7 +10916,7 @@ sensor -> stub.both(key_or_name="x", message="y", variant="info")`
 sensor -> stub.sink()`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diags := text.Analyze(ctx, parsedText, root)
-				Expect(diags.Ok()).To(BeTrue(), diags.String())
+				Expect(diags).To(HaveNoDiagnostics())
 				n := findNodeByType(inter.Nodes, "stub.sink")
 				Expect(n.Inputs).To(HaveLen(1))
 				Expect(n.Inputs[0].Name).To(Equal("value"))
@@ -11161,7 +10924,7 @@ sensor -> stub.sink()`
 		)
 
 		It(
-			"Should allow time.now() to write into a plain i64 channel",
+			"Should allow time.now() to write into a plain() i64 channel",
 			func(ctx SpecContext) {
 				resolver := []symbol.Symbol{
 					{
@@ -11173,7 +10936,7 @@ sensor -> stub.sink()`
 				}
 				source := `
 			import time
-			interval(100ms) -> time.now() -> int_out
+			time.interval(100ms) -> time.now() -> int_out
 			`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				_, diagnostics := text.Analyze(
@@ -11181,7 +10944,7 @@ sensor -> stub.sink()`
 					parsedText,
 					NewRoot(nil, resolver...),
 				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -11234,14 +10997,2214 @@ var _ = Describe("Module constants in node params", func() {
 			return a
 		}
 		x -> f(a=-math.inf)`})), root)
-			Expect(diags.Ok()).To(BeTrue(), diags.String())
+			Expect(diags).To(HaveNoDiagnostics())
 			var values []any
 			for _, n := range inter.Nodes {
 				if n.Type == "f" {
-					values = append(values, MustBeOk(n.Inputs.Get("a")).Value)
+					values = append(values, MustBeOK(n.Inputs.Get("a")).Value)
 				}
 			}
 			Expect(values).To(Equal([]any{"-Infinity"}))
 		},
+	)
+})
+
+var _ = Describe("Sequences and stages with parameters", func() {
+	resolver := []symbol.Symbol{
+		{
+			Name: "start",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.Bool()),
+			ID:   101,
+		},
+		{
+			Name: "pressure",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   102,
+		},
+		{
+			Name: "valve",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   103,
+		},
+		{
+			Name: "valve_b",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   104,
+		},
+		{
+			Name: "label",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.String()),
+			ID:   105,
+		},
+		{
+			Name: "tank_pt",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   106,
+		},
+		{
+			Name: "abort_cmd",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.Bool()),
+			ID:   107,
+		},
+		{
+			Name: "vent_vlv_cmd",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.U8()),
+			ID:   108,
+		},
+	}
+	const declaration = `
+		sequence main(limit f64, out chan f64) {
+			stage press {
+				1.0 -> out
+				pressure > limit => next
+			}
+			stage vent {
+				0.0 -> out
+			}
+		}
+	`
+	// faulty is a declaration with an error that only the lowering reports.
+	const (
+		faulty = `
+		func scale(k f64) {v f64} f64 {
+			return v * k
+		}
+		sequence main(src chan f64, out chan f64) {
+			stage run {
+				pressure -> scale(k=nope) -> out
+			}
+		}
+	`
+		faultyMessage = "undefined symbol: nope"
+	)
+	analyze := func(ctx SpecContext, source string) ir.IR {
+		GinkgoHelper()
+		parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+		inter, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+		Expect(diagnostics).To(HaveNoDiagnostics())
+		return inter
+	}
+	// nodesOf returns the nodes of inter that scope holds, at any depth.
+	var nodesOf func(inter ir.IR, scope ir.Scope) []ir.Node
+	nodesOf = func(inter ir.IR, scope ir.Scope) []ir.Node {
+		var nodes []ir.Node
+		members := slices.Concat(slices.Concat(scope.Strata...), scope.Steps)
+		for _, m := range members {
+			if m.Scope != nil {
+				nodes = append(nodes, nodesOf(inter, *m.Scope)...)
+				continue
+			}
+			nodes = append(nodes, findNodeByKey(inter.Nodes, *m.NodeKey))
+		}
+		return nodes
+	}
+	keysOf := func(inter ir.IR, scope ir.Scope) []string {
+		return lo.Map(nodesOf(inter, scope), func(n ir.Node, _ int) string {
+			return n.Key
+		})
+	}
+
+	emptyLists := func() []TableEntry {
+		return []TableEntry{
+			Entry("with nothing in the parentheses", "()"),
+			Entry("with a space in the parentheses", "( )"),
+			Entry("with spaces in the parentheses", "(    )"),
+			Entry("with tabs in the parentheses", "(\t\t)"),
+			Entry("with a new line in the parentheses", "(\n)"),
+			Entry("with spaces and a new line in the parentheses", "(    \n  )"),
+			Entry("with a space before the parentheses", " ()"),
+			Entry("with spaces before and in the parentheses", "   (    )"),
+			Entry("with a tab before the parentheses", "\t()"),
+		}
+	}
+
+	DescribeTable("Should accept an empty parameter list at the top level",
+		func(ctx SpecContext, parens string) {
+			for _, body := range []string{
+				"sequence main%s {\nstage press {\n1.0 -> valve\n}\n}\nstart => main()",
+				"stage main%s {\n1.0 -> valve\n}\nstart => main()",
+			} {
+				analyze(ctx, fmt.Sprintf(body, parens))
+			}
+		},
+		emptyLists(),
+	)
+
+	DescribeTable("Should fix an empty parameter list on a stage in a sequence",
+		func(ctx SpecContext, parens string) {
+			body := "sequence outer() {\nstage main%s {\n1.0 -> valve\n}\n}\n" +
+				"start => outer()"
+			source, fixed := fmt.Sprintf(body, parens), fmt.Sprintf(body, "")
+			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			found := lo.Filter(
+				*diagnostics,
+				func(d xdiagnostics.Diagnostic, _ int) bool {
+					return d.Code == codes.BodyDeclaration.Code
+				},
+			)
+			Expect(found).To(HaveLen(1), source)
+			Expect(found[0].Message).To(Equal(
+				"invalid stage or sequence declaration: " +
+					"sequence members cannot declare parameters",
+			))
+			Expect(found[0].Notes).To(BeEmpty())
+			Expect(found[0].Fixes).To(HaveLen(1))
+			Expect(found[0].Fixes[0].Title).To(Equal("Remove the parentheses"))
+			Expect(applyFix(source, found[0].Fixes[0])).To(Equal(fixed))
+			analyze(ctx, fixed)
+		},
+		emptyLists(),
+	)
+
+	DescribeTable("Should fix a top-level declaration with no parentheses",
+		func(ctx SpecContext, kind, source, fixed string) {
+			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			errs := diagnostics.Errors()
+			Expect(errs).To(HaveLen(1), diagnostics.String())
+			d := errs[0]
+			Expect(d.Message).To(Equal(
+				"invalid stage or sequence declaration: a top-level " + kind +
+					" needs parentheses after its name",
+			))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal("write main()"))
+			Expect(d.Fixes).To(HaveLen(1))
+			Expect(d.Fixes[0].Title).To(Equal("Add the parentheses"))
+			Expect(applyFix(source, d.Fixes[0])).To(Equal(fixed))
+			analyze(ctx, fixed)
+		},
+		Entry("a sequence", "sequence",
+			"sequence main {\nstage press {\n1.0 -> valve\n}\n}\nstart => main()",
+			"sequence main() {\nstage press {\n1.0 -> valve\n}\n}\nstart => main()"),
+		Entry("a stage", "stage",
+			"stage main {\n1.0 -> valve\n}\nstart => main()",
+			"stage main() {\n1.0 -> valve\n}\nstart => main()"),
+		Entry("a stage with a space before the brace", "stage",
+			"stage main   {\n1.0 -> valve\n}\nstart => main()",
+			"stage main()   {\n1.0 -> valve\n}\nstart => main()"),
+	)
+
+	DescribeTable("Should fix the name of a top-level stage with no parentheses",
+		func(ctx SpecContext, source, fixed string) {
+			const hold = "stage hold() {\n1.0 -> valve\n}\n"
+			parsed := MustSucceed(text.Parse(text.Text{Raw: hold + source}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			errs := diagnostics.Errors()
+			Expect(errs).To(HaveLen(1), diagnostics.String())
+			d := errs[0]
+			Expect(d.Message).To(Equal(
+				"invalid transition target: hold needs parentheses",
+			))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal("use hold()"))
+			Expect(d.Fixes).To(HaveLen(1))
+			Expect(d.Fixes[0].Title).To(Equal("Add the parentheses"))
+			Expect(applyFix(hold+source, d.Fixes[0])).To(Equal(hold + fixed))
+			analyze(ctx, hold+fixed)
+		},
+		Entry("after a trigger", "start => hold", "start => hold()"),
+		Entry("alone on a line",
+			"stage outer() {\nhold\n}\nstart => outer()",
+			"stage outer() {\nhold()\n}\nstart => outer()"),
+		Entry("in the declaration of a variable",
+			"a := hold\nstart => a", "a := hold()\nstart => a"),
+	)
+
+	DescribeTable("Should remove the parentheses of a member with a fix",
+		func(ctx SpecContext, body, params, message string) {
+			source, fixed := fmt.Sprintf(body, params), fmt.Sprintf(body, "")
+			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			errs := diagnostics.Errors()
+			Expect(errs).To(HaveLen(1), diagnostics.String())
+			d := errs[0]
+			Expect(d.Code).To(Equal(codes.BodyDeclaration.Code))
+			Expect(d.Message).To(HaveSuffix(": " + message))
+			Expect(d.Fixes).To(HaveLen(1))
+			Expect(d.Fixes[0].Title).To(Equal("Remove the parentheses"))
+			Expect(applyFix(source, d.Fixes[0])).To(Equal(fixed))
+			analyze(ctx, fixed)
+		},
+		Entry(
+			"a stage in a sequence",
+			"sequence outer() {\nstage main%s {\n1.0 -> valve\n}\n}\nstart => outer()",
+			"(limit f64)",
+			"sequence members cannot declare parameters",
+		),
+		Entry(
+			"a sequence in a stage",
+			"stage outer() {\nsequence main%s {\n1.0 -> valve\n}\n}\nstart => outer()",
+			"(limit f64)",
+			"stage members cannot declare parameters",
+		),
+		Entry(
+			"a stage in a flow",
+			"start => stage%s {\n1.0 -> valve\n}",
+			"(limit f64)",
+			"a stage in a flow cannot declare parameters",
+		),
+		Entry(
+			"a sequence in a stage, with empty parentheses",
+			"stage outer() {\nsequence main%s {\n1.0 -> valve\n}\n}\nstart => outer()",
+			"()",
+			"stage members cannot declare parameters",
+		),
+		Entry(
+			"a stage in a flow, with empty parentheses",
+			"start => stage%s {\n1.0 -> valve\n}",
+			"()",
+			"a stage in a flow cannot declare parameters",
+		),
+	)
+
+	It("Should lower nothing at the declaration", func(ctx SpecContext) {
+		parsed := MustSucceed(text.Parse(text.Text{Raw: `
+			sequence main(limit f64, out chan f64) {
+				high := limit * 2.0
+				stage press {
+					1.0 -> out
+					pressure > high => next
+				}
+				stage vent {
+					0.0 -> out
+				}
+			}
+			stage hold(out chan f64) {
+				0.0 -> out
+			}
+		`}))
+		inter, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+		Expect(diagnostics).To(HaveNoDiagnostics())
+		Expect(inter.Nodes).To(BeEmpty())
+		Expect(inter.Edges).To(BeEmpty())
+		Expect(inter.Root.Strata).To(BeEmpty())
+	})
+
+	It("Should lower nothing at a declaration with a stage or sequence parameter", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, `
+			stage watch(target stage, run sequence) {
+				1.0 -> valve
+			}
+			sequence main(limit f64, target stage, run sequence) {
+				stage press {
+					pressure > limit => next
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+		`)
+		Expect(inter.Nodes).To(BeEmpty())
+		Expect(inter.Edges).To(BeEmpty())
+		Expect(inter.Root.Strata).To(BeEmpty())
+	})
+
+	DescribeTable("Should report an error in a declaration one time",
+		func(ctx SpecContext, source, message string) {
+			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
+			Expect(diagnostics.Errors()[0].Message).To(Equal(message))
+		},
+		Entry("with no call of a sequence", faulty, faultyMessage),
+		Entry("with no call of a stage", `
+			func scale(k f64) {v f64} f64 {
+				return v * k
+			}
+			stage hold(src chan f64, out chan f64) {
+				pressure -> scale(k=nope) -> out
+			}
+		`, faultyMessage),
+		Entry("with no call, for a target with no steps", `
+			sequence empty() {}
+			sequence main(out chan f64) {
+				e := empty()
+				stage run {
+					0.0 -> out
+					pressure > 5.0 => e
+				}
+			}
+		`, "empty sequence: sequence 'empty' has no steps"),
+		Entry("with no use of a sequence with no parameters", `
+			sequence empty() {}
+			sequence main() {
+				e := empty()
+				stage run {
+					pressure > 5.0 => e
+				}
+			}
+		`, "empty sequence: sequence 'empty' has no steps"),
+		Entry("with a call after the declaration", faulty+`
+			start => main(valve, valve_b)
+		`, faultyMessage),
+		Entry("with a call before the declaration", `
+			start => main(valve, valve_b)
+		`+faulty, faultyMessage),
+		Entry("with two calls", faulty+`
+			start => main(valve, valve_b)
+			start => main(valve_b, valve)
+		`, faultyMessage),
+	)
+
+	It("Should add nothing to the program for a declaration with no call", func(
+		ctx SpecContext,
+	) {
+		program := declaration + `
+			start => main(50.0, valve)
+		`
+		alone := analyze(ctx, program)
+		beside := analyze(ctx, program+`
+			sequence watch(limit f64, out chan f64, id i64) {
+				stage armed {
+					f"id {id}" -> label
+					pressure > limit => stage {
+						1.0 -> out
+					}
+				}
+			}
+		`)
+		keys := func(inter ir.IR) []string {
+			return lo.Map(inter.Nodes, func(n ir.Node, _ int) string { return n.Key })
+		}
+		Expect(keys(beside)).To(Equal(keys(alone)))
+		Expect(beside.Edges).To(Equal(alone.Edges))
+		Expect(beside.Root).To(Equal(alone.Root))
+	})
+
+	It("Should record the channels of a declaration with no call on its symbol", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, declaration)
+		main := MustSucceed(inter.Symbols.Resolve(ctx, "main"))
+		Expect(main.Channels.Read).To(HaveKey(uint32(102)))
+		Expect(main.Channels.Write).ToNot(HaveKey(uint32(103)))
+		out := MustBeOK(lo.Find(main.Children(), func(s *symbol.Symbol) bool {
+			return s.Name == "out"
+		}))
+		Expect(main.Channels.Write).To(HaveKey(uint32(out.ID)))
+	})
+
+	It("Should lower one copy for a use of a sequence with no parameters", func(
+		ctx SpecContext,
+	) {
+		parsed := MustSucceed(text.Parse(text.Text{Raw: `
+			sequence main(out chan f64) {
+				stage vent {
+					0.0 -> out
+				}
+			}
+			sequence plain() {
+				stage vent {
+					0.0 -> valve
+				}
+			}
+			start => plain()
+		`}))
+		inter, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+		Expect(diagnostics).To(HaveNoDiagnostics())
+		var keys []string
+		for _, stratum := range inter.Root.Strata {
+			for _, m := range stratum {
+				if m.Scope != nil {
+					keys = append(keys, m.Scope.Key)
+				}
+			}
+		}
+		Expect(keys).To(Equal([]string{"$plain_0"}))
+		Expect(findTopLevelScope(inter, "plain").Activations).To(HaveLen(1))
+	})
+
+	It("Should lower each call to its own root scope", func(ctx SpecContext) {
+		inter := analyze(ctx, declaration+`
+			start => main(50.0, valve)
+			start => main(80.0, valve_b)
+		`)
+		first := findTopLevelScope(inter, "$main_0")
+		second := findTopLevelScope(inter, "$main_1")
+		Expect(first.Mode).To(Equal(ir.ScopeModeSequential))
+		Expect(first.Liveness).To(Equal(ir.LivenessGated))
+		Expect(first.Activations).To(HaveLen(1))
+		Expect(second.Activations).To(HaveLen(1))
+		Expect(first.Activations[0].On).ToNot(Equal(second.Activations[0].On))
+		Expect(keysOf(inter, first)).ToNot(BeEmpty())
+		for _, key := range keysOf(inter, second) {
+			Expect(keysOf(inter, first)).ToNot(ContainElement(key))
+		}
+	})
+
+	DescribeTable("Should lower a declared copy of a body to one scope no flow starts",
+		func(ctx SpecContext, source string, mode ir.ScopeMode) {
+			scope := findTopLevelScope(analyze(ctx, source), "a")
+			Expect(scope.Mode).To(Equal(mode))
+			Expect(scope.Liveness).To(Equal(ir.LivenessGated))
+			Expect(scope.Activations).To(BeEmpty())
+		},
+		Entry("a call of a sequence", declaration+`
+			a := main(50.0, valve)
+		`, ir.ScopeModeSequential),
+		Entry("the name of a sequence", `
+			sequence plain() {
+				stage vent {
+					0.0 -> valve
+				}
+			}
+			a := plain()
+		`, ir.ScopeModeSequential),
+		Entry("a call of a stage", `
+			stage vent(out chan f64) {
+				0.0 -> out
+			}
+			a := vent(valve)
+		`, ir.ScopeModeParallel),
+		Entry("the name of a stage", `
+			stage vent() {
+				0.0 -> valve
+			}
+			a := vent()
+		`, ir.ScopeModeParallel),
+	)
+
+	It("Should start the copy of a body that a variable names from each flow", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, declaration+`
+			a := main(50.0, valve)
+			start => a
+			pressure > 80.0 => a
+		`)
+		scope := findTopLevelScope(inter, "a")
+		Expect(scope.Liveness).To(Equal(ir.LivenessGated))
+		Expect(scope.Activations).To(HaveLen(2))
+		Expect(scope.Activations[0].On).ToNot(Equal(scope.Activations[1].On))
+		scopes := lo.Filter(
+			slices.Concat(inter.Root.Strata...),
+			func(m ir.Member, _ int) bool { return m.Scope != nil },
+		)
+		Expect(scopes).To(HaveLen(1))
+	})
+
+	// topLabels returns the label of each top-level scope of inter.
+	topLabels := func(inter ir.IR) []string {
+		return lo.FilterMap(
+			slices.Concat(inter.Root.Strata...),
+			func(m ir.Member, _ int) (string, bool) {
+				if m.Scope == nil {
+					return "", false
+				}
+				return m.Scope.Label, true
+			},
+		)
+	}
+
+	It("Should hold the copy of a call after a trigger in the stage", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, declaration+`
+			stage holder() {
+				pressure > 80.0 => main(50.0, valve)
+			}
+			start => holder()
+		`)
+		Expect(topLabels(inter)).To(ConsistOf("holder"))
+		holder := findTopLevelScope(inter, "holder")
+		Expect(holder.Transitions).To(BeEmpty())
+		copies := lo.Filter(
+			slices.Concat(holder.Strata...),
+			func(m ir.Member, _ int) bool { return m.Scope != nil },
+		)
+		Expect(copies).To(HaveLen(1))
+		Expect(copies[0].Scope.Key).To(Equal("$main_0"))
+		Expect(copies[0].Scope.Liveness).To(Equal(ir.LivenessGated))
+		Expect(copies[0].Scope.Activations).To(HaveLen(1))
+	})
+
+	It(
+		"Should hold the copy of the body of a variable of a sequence at its line",
+		func(ctx SpecContext) {
+			inter := analyze(ctx, declaration+`
+				sequence holder() {
+					stage idle {
+						pressure > 80.0 => a
+					}
+					a := main(50.0, valve)
+					stage done {
+					}
+				}
+				start => holder()
+			`)
+			Expect(topLabels(inter)).To(ConsistOf("holder"))
+			holder := findTopLevelScope(inter, "holder")
+			Expect(lo.Map(holder.Steps, func(m ir.Member, _ int) string {
+				return m.Scope.Key
+			})).To(Equal([]string{"idle", "$a_0", "done"}))
+			Expect(holder.Steps[1].Scope.Activations).To(BeEmpty())
+			Expect(holder.Transitions).To(HaveLen(1))
+			Expect(holder.Transitions[0].Target.Variant).To(
+				Equal(ir.StepTarget{Key: "$a_0"}),
+			)
+		},
+	)
+
+	It("Should start a sequence that holds only a variable at the copy of its body",
+		func(ctx SpecContext) {
+			inter := analyze(ctx, declaration+`
+				sequence holder() {
+					a := main(50.0, valve)
+				}
+				start => holder()
+			`)
+			holder := findTopLevelScope(inter, "holder")
+			Expect(holder.Steps).To(HaveLen(1))
+			Expect(holder.Steps[0].Scope.Key).To(Equal("$a_0"))
+			Expect(holder.Transitions).To(BeEmpty())
+		},
+	)
+
+	DescribeTable("Should make a stage that takes a call and the copy of the call "+
+		"the steps of one sequence",
+		func(ctx SpecContext, source string) {
+			inter := analyze(ctx, declaration+source+`
+				pressure > 80.0 => watch(main(50.0, valve))
+			`)
+			Expect(topLabels(inter)).To(ConsistOf("watch"))
+			holder := findTopLevelScope(inter, "watch")
+			Expect(holder.Mode).To(Equal(ir.ScopeModeSequential))
+			Expect(holder.Liveness).To(Equal(ir.LivenessGated))
+			Expect(holder.Activations).To(HaveLen(1))
+			Expect(holder.Steps).To(HaveLen(2))
+			stage, call := holder.Steps[0].Scope, holder.Steps[1].Scope
+			Expect(stage.Mode).To(Equal(ir.ScopeModeParallel))
+			Expect(stage.Label).To(BeEmpty())
+			Expect(stage.Transitions).To(BeEmpty())
+			Expect(call.Key).To(Equal("$run_0"))
+			Expect(call.Label).To(Equal("main"))
+			Expect(call.Activations).To(BeEmpty())
+			Expect(holder.Transitions).To(HaveLen(1))
+			Expect(holder.Transitions[0].Target.Variant).To(
+				Equal(ir.StepTarget{Key: "$run_0"}),
+			)
+			Expect(keysOf(inter, *stage)).To(
+				ContainElement(holder.Transitions[0].On.Node),
+			)
+		},
+		Entry("with a go to in the stage", `
+			stage watch(run sequence) {
+				start => run
+			}
+		`),
+		Entry("with a go to in a call that the stage passes the parameter to", `
+			stage inner(body sequence) {
+				start => body
+			}
+			stage watch(run sequence) {
+				inner(run)
+			}
+		`),
+	)
+
+	It("Should start the sequence of a stage that takes a call at a step of the call",
+		func(ctx SpecContext) {
+			inter := analyze(ctx, declaration+`
+				stage watch(run sequence) {
+					start => run.vent
+				}
+				pressure > 80.0 => watch(main(50.0, valve))
+			`)
+			holder := findTopLevelScope(inter, "watch")
+			Expect(holder.Transitions).To(BeEmpty())
+			Expect(holder.Activations).To(ConsistOf(
+				HaveField("Path", BeEmpty()),
+				HaveField("Path", Equal([]string{"$run_0", "vent"})),
+			))
+		},
+	)
+
+	It("Should hold the sequence of a stage that takes a call in the stage that "+
+		"makes the call", func(ctx SpecContext) {
+		inter := analyze(ctx, declaration+`
+			stage watch(run sequence) {
+				start => run
+			}
+			sequence outer() {
+				stage first {
+					watch(main(50.0, valve))
+				}
+			}
+			pressure > 80.0 => outer()
+		`)
+		outer := findTopLevelScope(inter, "outer")
+		Expect(outer.Transitions).To(BeEmpty())
+		holders := lo.Filter(
+			slices.Concat(findMember(outer, "first").Scope.Strata...),
+			func(m ir.Member, _ int) bool { return m.Scope != nil },
+		)
+		Expect(holders).To(HaveLen(1))
+		Expect(holders[0].Scope.Mode).To(Equal(ir.ScopeModeSequential))
+		Expect(holders[0].Scope.Liveness).To(Equal(ir.LivenessAlways))
+		Expect(holders[0].Scope.Steps).To(HaveLen(2))
+		Expect(holders[0].Scope.Transitions).To(HaveLen(1))
+		Expect(holders[0].Scope.Transitions[0].Target.Variant).To(
+			Equal(ir.StepTarget{Key: "$run_0"}),
+		)
+	})
+
+	It("Should make the copy of a call that is an argument a step of the sequence "+
+		"that takes it", func(ctx SpecContext) {
+		inter := analyze(ctx, declaration+`
+			sequence holder(run sequence) {
+				stage idle {
+					start => run
+				}
+			}
+			pressure > 80.0 => holder(main(50.0, valve))
+		`)
+		holder := findTopLevelScope(inter, "holder")
+		Expect(lo.Map(holder.Steps, func(m ir.Member, _ int) string {
+			return m.Scope.Key
+		})).To(Equal([]string{"idle", "$run_0"}))
+		Expect(holder.Transitions).To(HaveLen(1))
+		Expect(holder.Transitions[0].Target.Variant).To(
+			Equal(ir.StepTarget{Key: "$run_0"}),
+		)
+	})
+
+	It("Should lower a second name for a parameter as the parameter", func(
+		ctx SpecContext,
+	) {
+		lower := func(name string) ir.IR {
+			GinkgoHelper()
+			parsed := MustSucceed(text.Parse(text.Text{Raw: declaration + `
+				stage watch(run sequence) {
+					r := run
+					start => ` + name + `
+					pressure > 90.0 => ` + name + `.vent
+				}
+				a := main(50.0, valve)
+				pressure > 80.0 => watch(a)
+			`}))
+			inter, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			Expect(*diagnostics).To(ConsistOf(
+				HaveField("Code", codes.StageHandler.Code),
+			))
+			return inter
+		}
+		second, first := lower("r"), lower("run")
+		Expect(second.Root).To(Equal(first.Root))
+		Expect(second.Nodes).To(Equal(first.Nodes))
+		Expect(second.Edges).To(Equal(first.Edges))
+	})
+
+	It(
+		"Should give each variable of one name that two sequences declare its own "+
+			"scope",
+		func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, declaration+`
+			sequence holder() {
+				sequence one {
+					a := main(50.0, valve)
+				}
+				sequence two {
+					a := main(60.0, valve)
+				}
+			}
+			start => holder()
+		`)
+			Expect(topLabels(inter)).To(ConsistOf("holder"))
+			var copies ir.Members
+			for _, step := range findTopLevelScope(inter, "holder").Steps {
+				copies = append(copies, step.Scope.Steps...)
+			}
+			Expect(copies).To(HaveLen(2))
+			Expect(copies[0].Scope.Label).To(Equal("main"))
+			Expect(copies[1].Scope.Label).To(Equal("main"))
+			Expect(copies[0].Scope.Key).ToNot(Equal(copies[1].Scope.Key))
+		},
+	)
+
+	DescribeTable("Should start the copy of a body at the member that a flow names",
+		func(ctx SpecContext, source string, path ...string) {
+			scope := findTopLevelScope(analyze(ctx, source), "a")
+			Expect(scope.Activations).To(HaveLen(1))
+			Expect(scope.Activations[0].Path).To(Equal(path))
+		},
+		Entry("a stage of a sequence", declaration+`
+			a := main(50.0, valve)
+			start => a.vent
+		`, "vent"),
+		Entry("a stage two sequences down", `
+			sequence outer() {
+				sequence phase {
+					stage hold {
+						1.0 -> valve
+					}
+				}
+			}
+			a := outer()
+			start => a.phase.hold
+		`, "phase", "hold"),
+	)
+
+	DescribeTable(
+		"Should bind a flow only to the copy of a variable with the name of a body",
+		func(ctx SpecContext, source string, bound int) {
+			var count func(s ir.Scope) int
+			count = func(s ir.Scope) int {
+				n := min(len(s.Activations), 1)
+				for _, m := range slices.Concat(slices.Concat(s.Strata...), s.Steps) {
+					if m.Scope != nil {
+						n += count(*m.Scope)
+					}
+				}
+				return n
+			}
+			Expect(count(analyze(ctx, source).Root)).To(Equal(bound))
+		},
+		Entry("a stage of its own body", `
+			sequence pressurize() {
+				stage press {
+					1.0 -> valve
+					pressure > 10.0 => next
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+			vent := pressurize()
+			start => vent
+		`, 1),
+		Entry("a sequence in a stage", `
+			sequence purge_seq() {
+				stage open {
+					1.0 -> valve
+				}
+			}
+			stage station() {
+				sequence purge {
+					stage open {
+						0.0 -> valve
+						pressure > 10.0 => next
+					}
+				}
+			}
+			purge := purge_seq()
+			start => station()
+			pressure > 80.0 => purge
+		`, 2),
+		Entry("a sequence that is a step of a sequence", `
+			sequence purge_seq() {
+				stage open {
+					1.0 -> valve
+				}
+			}
+			sequence run() {
+				stage first {
+					pressure > 10.0 => next
+				}
+				sequence purge {
+					stage open {
+						0.0 -> valve
+					}
+				}
+			}
+			purge := purge_seq()
+			start => run()
+			pressure > 80.0 => purge
+		`, 2),
+	)
+
+	It("Should keep the flows of a stage of a variable as members of the stage", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, `
+			stage monitor() {
+				level := 0.0
+				pressure -> valve
+				stage watch {
+					pressure -> level
+				}
+			}
+			a := monitor()
+		`)
+		var (
+			nodes  []string
+			scopes []ir.Scope
+		)
+		for _, m := range slices.Concat(findTopLevelScope(inter, "a").Strata...) {
+			if m.Scope != nil {
+				scopes = append(scopes, *m.Scope)
+				continue
+			}
+			nodes = append(nodes, *m.NodeKey)
+		}
+		Expect(len(nodes)).To(BeNumerically(">", 1))
+		Expect(scopes).To(ConsistOf(And(
+			HaveField("Key", "watch"),
+			HaveField("Liveness", ir.LivenessAlways),
+		)))
+	})
+
+	It("Should report a variable that names a sequence of its own body", func(
+		ctx SpecContext,
+	) {
+		parsed := MustSucceed(text.Parse(text.Text{Raw: `
+			sequence main() {
+				s := inner
+				sequence inner {
+					1.0 -> valve
+				}
+			}
+		`}))
+		_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+		Expect(*diagnostics).To(HaveLen(1), diagnostics.String())
+		Expect((*diagnostics)[0].Message).To(Equal(
+			"not a constant: variable 's' of type sequence cannot have a computed " +
+				"initializer",
+		))
+	})
+
+	It("Should bind each argument in the nodes of a declared copy of a body", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, declaration+`
+			a := main(50.0, valve)
+			b := main(80.0, valve_b)
+		`)
+		bound := func(key string) (limits []any, written []uint32) {
+			for _, n := range nodesOf(inter, findTopLevelScope(inter, key)) {
+				if p, ok := n.Inputs.Get("limit"); ok {
+					limits = append(limits, p.Value)
+				}
+				for channel := range n.Channels.Write {
+					written = append(written, channel)
+				}
+			}
+			return limits, written
+		}
+		limits, written := bound("a")
+		Expect(limits).To(Equal([]any{50.0}))
+		Expect(written).To(Equal([]uint32{103, 103}))
+		limits, written = bound("b")
+		Expect(limits).To(Equal([]any{80.0}))
+		Expect(written).To(Equal([]uint32{104, 104}))
+	})
+
+	It("Should bind each argument in the nodes of its instance", func(ctx SpecContext) {
+		inter := analyze(ctx, declaration+`
+			start => main(50.0, valve)
+			start => main(80.0, valve_b)
+		`)
+		bound := func(key string) (limits []any, written []uint32) {
+			for _, n := range nodesOf(inter, findTopLevelScope(inter, key)) {
+				if p, ok := n.Inputs.Get("limit"); ok {
+					limits = append(limits, p.Value)
+				}
+				for channel := range n.Channels.Write {
+					written = append(written, channel)
+				}
+			}
+			return limits, written
+		}
+		limits, written := bound("$main_0")
+		Expect(limits).To(Equal([]any{50.0}))
+		Expect(written).To(Equal([]uint32{103, 103}))
+		limits, written = bound("$main_1")
+		Expect(limits).To(Equal([]any{80.0}))
+		Expect(written).To(Equal([]uint32{104, 104}))
+	})
+
+	It("Should share one compiled expression between the instances", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, declaration+`
+			start => main(50.0, valve)
+			start => main(80.0, valve_b)
+		`)
+		expression := func(key string) string {
+			for _, n := range nodesOf(inter, findTopLevelScope(inter, key)) {
+				if _, ok := n.Inputs.Get("limit"); ok {
+					return n.Type
+				}
+			}
+			return ""
+		}
+		Expect(expression("$main_0")).To(HavePrefix("expression_"))
+		Expect(expression("$main_1")).To(Equal(expression("$main_0")))
+	})
+
+	It("Should replace the slot of a channel parameter with its channel", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, `
+			sequence scale(src chan f64, out chan f64) {
+				stage run {
+					src * 2.0 -> out
+				}
+			}
+			start => scale(pressure, valve)
+		`)
+		var reads []map[uint32]string
+		for _, n := range nodesOf(inter, findTopLevelScope(inter, "$scale_0")) {
+			if p, ok := n.Inputs.Get("src"); ok {
+				Expect(p.Value).To(Equal(uint32(102)))
+				reads = append(reads, n.Channels.Read)
+			}
+		}
+		Expect(reads).To(Equal([]map[uint32]string{{102: "pressure"}}))
+		for _, n := range inter.Nodes {
+			for channel := range n.Channels.Read {
+				Expect(channel).To(BeNumerically(">", 100), "%s reads a slot", n.Key)
+			}
+		}
+	})
+
+	// caller starts main with argument from a sequence that writes its variable local.
+	caller := func(argument string) string {
+		return declaration + `
+			sequence outer() {
+				local := 5.0
+				a := main(` + argument + `, valve)
+				stage idle {
+					7.0 -> local
+					start => a
+				}
+			}
+			start => outer()
+		`
+	}
+	// limitWriter returns the node that writes the limit parameter of the copy a.
+	limitWriter := func(inter ir.IR) ir.Node {
+		GinkgoHelper()
+		var limit types.Type
+		for _, n := range nodesOf(inter, findTopLevelScope(inter, "a")) {
+			if p, ok := n.Inputs.Get("limit"); ok {
+				limit = p.Type
+			}
+		}
+		Expect(limit).To(Equal(types.VarRef(types.F64(), "var_limit_0")))
+		var writers []ir.Node
+		for _, e := range inter.Edges {
+			if e.Target.Node == "var_limit_0" {
+				writers = append(writers, findNodeByKey(inter.Nodes, e.Source.Node))
+			}
+		}
+		Expect(writers).To(HaveLen(1))
+		return writers[0]
+	}
+
+	DescribeTable("Should set a parameter from its argument when the copy starts",
+		func(ctx SpecContext, argument, writer string) {
+			inter := analyze(ctx, caller(argument))
+			w := limitWriter(inter)
+			Expect(w.Type).To(HavePrefix(writer))
+			Expect(
+				keysOf(inter, findTopLevelScope(inter, "a")),
+			).To(ContainElement(w.Key))
+		},
+		Entry("a variable", "local", "constant"),
+		Entry("an expression over a variable", "local * 2.0", "expression_"),
+	)
+
+	DescribeTable("Should reject a value argument that reads a channel",
+		func(ctx SpecContext, source string) {
+			parsed := MustSucceed(text.Parse(text.Text{Raw: declaration + source}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
+			d := diagnostics.Errors()[0]
+			Expect(d.Message).To(Equal("invalid argument value: argument for " +
+				"parameter 'limit' of sequence 'main' cannot read a channel"))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal("pass the channel to a chan parameter"))
+		},
+		Entry("an expression", `start => main(pressure * 2.0, valve)`),
+		Entry("a channel-read variable", `
+			double := pressure * 2.0
+			start => main(double, valve)
+		`),
+		Entry("an expression over a channel-read variable", `
+			double := pressure * 2.0
+			start => main(double + 1.0, valve)
+		`),
+		Entry("a call of a function that reads a channel", `
+			start => main(read() * 2.0, valve)
+			func read() f64 {
+				return pressure
+			}
+		`),
+		Entry("a channel parameter of the caller", `
+			sequence outer(src chan f64) {
+				a := main(src * 2.0, valve)
+				stage idle {
+					start => a
+				}
+			}
+		`),
+		Entry("a call of a function with a channel as its argument", `
+			start => main(double(pressure), valve)
+			func double(x f64) f64 {
+				return x * 2.0
+			}
+		`),
+		Entry("an expression for a copy in place", `
+			stage holder() {
+				main(pressure * 2.0, valve)
+			}
+			start => holder()
+		`),
+		Entry("a channel-read variable for a copy in place", `
+			stage holder() {
+				double := pressure * 2.0
+				main(double, valve)
+			}
+			start => holder()
+		`),
+		Entry("a call of a function with a channel for a copy in place", `
+			stage holder() {
+				main(double(pressure), valve)
+			}
+			start => holder()
+			func double(x f64) f64 {
+				return x * 2.0
+			}
+		`),
+	)
+
+	It("Should reject an expression argument for a series parameter", func(
+		ctx SpecContext,
+	) {
+		parsed := MustSucceed(text.Parse(text.Text{Raw: `
+			func build() series f64 {
+				return [1.0, 2.0]
+			}
+			sequence take(values series f64) {
+				stage run {
+					1.0 -> valve
+				}
+			}
+			start => take(build())
+		`}))
+		_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+		Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
+		Expect(diagnostics.Errors()[0].Message).To(Equal(
+			"not a constant: parameter 'values' of type series f64 takes only a constant",
+		))
+	})
+
+	// bodies returns take declared as a stage and as a sequence of one stage.
+	bodies := func(params, body string) []string {
+		return []string{
+			"stage take(" + params + ") {\n" + body + "\n}\n",
+			"sequence take(" + params + ") {\nstage run {\n" + body + "\n}\n}\n",
+		}
+	}
+
+	DescribeTable("Should pass a channel parameter to control.set_authority",
+		func(ctx SpecContext, call string, named bool) {
+			for _, take := range bodies("out chan f64", call+"\n1.0 -> out") {
+				inter := analyze(ctx, "import control\n"+take+`
+					start => take(valve)
+					start => take(valve_b)
+				`)
+				target := func(key string) (channels []any, written []map[uint32]string) {
+					GinkgoHelper()
+					for _, n := range nodesOf(inter, findTopLevelScope(inter, key)) {
+						if !strings.HasSuffix(n.Type, "set_authority") {
+							continue
+						}
+						channels = append(
+							channels,
+							MustBeOK(n.Inputs.Get("channel")).Value,
+						)
+						written = append(written, n.Channels.Write)
+					}
+					return channels, written
+				}
+				channels, written := target("$take_0")
+				Expect(channels).To(Equal([]any{uint32(103)}), take)
+				first := written
+				channels, written = target("$take_1")
+				Expect(channels).To(Equal([]any{uint32(104)}), take)
+				if named {
+					Expect(first).To(Equal([]map[uint32]string{{103: "valve"}}), take)
+					Expect(
+						written,
+					).To(Equal([]map[uint32]string{{104: "valve_b"}}), take)
+				}
+			}
+		},
+		Entry("as a step", "control.set_authority(value=220, channel=out)", true),
+		Entry(
+			"after a trigger",
+			"u8(start) -> control.set_authority(value=220, channel=out)",
+			true,
+		),
+		Entry("by position", "u8(start) -> control.set_authority(220, out)", false),
+	)
+
+	It("Should bind each authority and each channel of control.set_authority", func(
+		ctx SpecContext,
+	) {
+		for _, take := range bodies("high u8, low u8, first chan f64, second chan f64", `
+			control.set_authority(value=high, channel=first)
+			control.set_authority(value=low, channel=second)
+			control.set_authority(value=low)
+			1.0 -> first
+			1.0 -> second
+		`) {
+			inter := analyze(ctx, "import control\n"+take+`
+				start => take(220, 90, valve, valve_b)
+				start => take(240, 80, valve_b, valve)
+			`)
+			// bound returns the authority and the channel of each call in the instance.
+			bound := func(key string) (calls [][2]float64) {
+				GinkgoHelper()
+				for _, n := range nodesOf(inter, findTopLevelScope(inter, key)) {
+					if !strings.HasSuffix(n.Type, "set_authority") {
+						continue
+					}
+					channel := MustBeOK(n.Inputs.Get("channel"))
+					value := MustBeOK(n.Inputs.Get("value"))
+					calls = append(calls, [2]float64{
+						telem.CastNumeric[float64](value.Value),
+						telem.CastNumeric[float64](channel.Value),
+					})
+				}
+				return calls
+			}
+			Expect(bound("$take_0")).To(ConsistOf(
+				[2]float64{220, 103}, [2]float64{90, 104}, [2]float64{90, 0},
+			), take)
+			Expect(bound("$take_1")).To(ConsistOf(
+				[2]float64{240, 104}, [2]float64{80, 103}, [2]float64{80, 0},
+			), take)
+		}
+	})
+
+	DescribeTable(
+		"Should keep each argument in the dispatcher of a reassigned variable",
+		func(ctx SpecContext, declaration string) {
+			inter := analyze(ctx, declaration+`
+				start => scale(pressure, 3.0, valve)
+				start => scale(pressure, 5.0, valve_b)
+			`)
+			var gains, sources []float64
+			for _, n := range inter.Nodes {
+				if !strings.HasPrefix(n.Type, ir.DispatcherSyntheticPrefix) {
+					continue
+				}
+				gains = append(gains,
+					telem.CastNumeric[float64](MustBeOK(n.Inputs.Get("gain")).Value))
+				sources = append(sources,
+					telem.CastNumeric[float64](MustBeOK(n.Inputs.Get("src")).Value))
+				Expect(n.Channels.Read).To(HaveKey(uint32(102)))
+			}
+			Expect(gains).To(ConsistOf(3.0, 5.0))
+			Expect(sources).To(Equal([]float64{102, 102}))
+		},
+		Entry("of a sequence", `
+			sequence scale(src chan f64, gain f64, out chan f64) {
+				x := src * gain
+				stage first {
+					x -> out
+					start => next
+				}
+				stage second {
+					x = src * gain * 2.0
+					x -> out
+				}
+			}
+		`),
+		Entry("of a stage", `
+			stage scale(src chan f64, gain f64, out chan f64) {
+				x := src * gain
+				x = src * gain * 2.0
+				x -> out
+			}
+		`),
+	)
+
+	DescribeTable("Should compile a reassigned variable in a declaration with no call",
+		func(ctx SpecContext, declaration string) {
+			inter := analyze(ctx, declaration)
+			Expect(inter.Nodes).To(BeEmpty())
+		},
+		Entry("of a sequence", `
+			sequence scale(src chan f64, gain f64, out chan f64) {
+				x := src * gain
+				stage first {
+					x = src * gain * 2.0
+					x -> out
+				}
+			}
+		`),
+		Entry("of a stage", `
+			stage scale(src chan f64, gain f64, out chan f64) {
+				x := src * gain
+				x = src * gain * 2.0
+				x -> out
+			}
+		`),
+	)
+
+	DescribeTable("Should reject a change to a variable declared outside the body",
+		func(ctx SpecContext, outer, statement, message string) {
+			for _, take := range bodies("out chan f64", statement) {
+				parsed := MustSucceed(text.Parse(text.Text{Raw: outer + "\n" + take + `
+					start => take(valve)
+				`}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+				Expect(diagnostics.Errors()).To(HaveLen(1), take+diagnostics.String())
+				Expect(diagnostics.Errors()[0].Message).To(Equal(message), take)
+			}
+		},
+		Entry("a reassign of a variable that reads a channel",
+			"y := pressure * 2.0",
+			"y = pressure * 5.0\ny -> out",
+			"invalid assignment: cannot reassign top-level variable 'y'",
+		),
+		Entry("a rebind of a channel alias",
+			"y := valve_b",
+			"y = valve\n1.0 -> y",
+			"invalid assignment: cannot reassign top-level variable 'y'",
+		),
+		Entry("a write to a variable that reads a channel",
+			"y := pressure * 2.0",
+			"pressure * 5.0 -> y\ny -> out",
+			"read-only write: cannot write to channel-read variable y; it is read-only",
+		),
+		Entry("a write to a constant",
+			"k f64 := 1.0",
+			"2.0 -> k\nk -> out",
+			"invalid assignment: cannot reassign top-level variable 'k'",
+		),
+	)
+
+	// waits returns the duration, in nanoseconds, of each time.wait in the instance.
+	waits := func(inter ir.IR, key string) []float64 {
+		var durations []float64
+		for _, n := range nodesOf(inter, findTopLevelScope(inter, key)) {
+			if p, ok := n.Inputs.Get("duration"); ok {
+				durations = append(durations, telem.CastNumeric[float64](p.Value))
+			}
+		}
+		return durations
+	}
+
+	DescribeTable("Should convert a parameter to the unit of a function input",
+		func(ctx SpecContext, params, wait, calls string, first, second float64) {
+			for _, take := range bodies(params, wait+" => next") {
+				inter := analyze(ctx, "import time\n"+take+calls)
+				Expect(waits(inter, "$take_0")).To(Equal([]float64{first}), take)
+				Expect(waits(inter, "$take_1")).To(Equal([]float64{second}), take)
+			}
+		},
+		Entry("from milliseconds", "d i64 ms", "time.wait(duration=d)", `
+			start => take(2s)
+			start => take(500ms)
+		`, 2e9, 5e8),
+		Entry("from seconds", "d i64 s", "time.wait(duration=d)", `
+			start => take(3s)
+			start => take(2min)
+		`, 3e9, 1.2e11),
+		Entry("from nanoseconds", "d i64 ns", "time.wait(duration=d)", `
+			start => take(2s)
+			start => take(500ms)
+		`, 2e9, 5e8),
+		Entry("by position", "d i64 ms", "time.wait(d)", `
+			start => take(2s)
+			start => take(500ms)
+		`, 2e9, 5e8),
+		Entry("from a default", "d i64 ms = 250ms", "time.wait(duration=d)", `
+			start => take()
+			start => take(d=2s)
+		`, 2.5e8, 2e9),
+		Entry("from a top-level constant", "d i64 ms", "time.wait(duration=d)", `
+			hold_time i64 s := 2s
+			start => take(hold_time)
+			start => take(500ms)
+		`, 2e9, 5e8),
+	)
+
+	DescribeTable("Should keep each digit of an integer above 2^53 in a parameter",
+		func(ctx SpecContext, params, calls string) {
+			for _, take := range bodies(params, "time.wait(duration=d) => next") {
+				inter := analyze(ctx, "import time\n"+take+calls)
+				var durations []any
+				for _, n := range nodesOf(inter, findTopLevelScope(inter, "$take_0")) {
+					if p, ok := n.Inputs.Get("duration"); ok {
+						durations = append(durations, p.Value)
+					}
+				}
+				Expect(durations).To(
+					Equal([]any{telem.TimeSpan(9007199254740993000)}),
+					take,
+				)
+			}
+		},
+		Entry("from a parameter in microseconds",
+			"d i64 us", "start => take(9007199254740993us)"),
+		Entry("from a top-level constant in microseconds", "d i64 ns", `
+			hold_time i64 us := 9007199254740993us
+			start => take(hold_time)
+		`),
+	)
+
+	It("Should warn one time when an argument loses precision in its parameter", func(
+		ctx SpecContext,
+	) {
+		for _, take := range bodies("d i64 s", "time.wait(duration=d) => next") {
+			parsed := MustSucceed(text.Parse(text.Text{
+				Raw: "import time\n" + take + "start => take(2500ms)",
+			}))
+			inter, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			Expect(*diagnostics).To(ConsistOf(
+				HaveField("Code", codes.UnitPrecisionLoss.Code),
+			), take)
+			Expect((*diagnostics)[0].Message).To(Equal(
+				"unit precision loss: unit conversion from ms to s truncates an integer " +
+					"toward zero",
+			))
+			Expect(waits(inter, "$take_0")).To(Equal([]float64{2e9}), take)
+		}
+	})
+
+	It("Should warn when a parameter loses precision in a function input", func(
+		ctx SpecContext,
+	) {
+		for _, take := range bodies("d i64 ms, out chan f64", "start -> pass(x=d) -> out") {
+			parsed := MustSucceed(text.Parse(text.Text{Raw: `
+				func pass(x i64 s) {t bool} f64 {
+					return 1.0
+				}
+			` + take + "start => take(2500ms, valve)"}))
+			inter, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			Expect(*diagnostics).To(ConsistOf(
+				HaveField("Code", codes.UnitPrecisionLoss.Code),
+			), take)
+			Expect((*diagnostics)[0].Message).To(Equal(
+				"unit precision loss: unit conversion from ms to s truncates an integer " +
+					"toward zero",
+			))
+			var seconds []float64
+			for _, n := range nodesOf(inter, findTopLevelScope(inter, "$take_0")) {
+				if p, ok := n.Inputs.Get("x"); ok {
+					seconds = append(seconds, telem.CastNumeric[float64](p.Value))
+				}
+			}
+			Expect(seconds).To(Equal([]float64{2}), take)
+		}
+	})
+
+	// places returns a program that uses a named body in each place, and where its copy
+	// is.
+	places := func() []TableEntry {
+		uses := []struct{ name, use, key string }{
+			{"a call", "main(50.0, valve)", "$main_0"},
+			{"a name", "plain()", "$plain_0"},
+		}
+		entries := make([]TableEntry, 0, 3*len(uses))
+		for _, u := range uses {
+			entries = append(entries,
+				Entry(u.name+" as an item of a stage",
+					"stage holder() {\n"+u.use+"\n}\nstart => holder()",
+					[]string{"$holder_0", u.key}, ir.LivenessAlways, 0),
+				Entry(u.name+" as a step of a sequence",
+					"sequence holder() {\n"+u.use+"\n}\nstart => holder()",
+					[]string{"$holder_0", "step_0"}, ir.LivenessGated, 0),
+				Entry(u.name+" in a flow at the top level",
+					"start => "+u.use,
+					[]string{u.key}, ir.LivenessGated, 1),
+			)
+		}
+		return entries
+	}
+
+	DescribeTable("Should place a copy in the scope that holds its use",
+		func(
+			ctx SpecContext,
+			source string,
+			path []string,
+			liveness ir.Liveness,
+			activations int,
+		) {
+			inter := analyze(ctx, declaration+`
+			sequence plain() {
+				stage vent {
+					0.0 -> valve
+				}
+			}
+			`+source)
+			scope := inter.Root
+			for _, key := range path {
+				// The use does not end the scope that holds it.
+				Expect(scope.Transitions).To(BeEmpty())
+				scope = *findMember(scope, key).Scope
+			}
+			Expect(scope.Liveness).To(Equal(liveness))
+			Expect(scope.Activations).To(HaveLen(activations))
+		},
+		places(),
+	)
+
+	It("Should key an anonymous body by its instance", func(ctx SpecContext) {
+		inter := analyze(ctx, `
+			sequence watch(limit f64, out chan f64) {
+				stage armed {
+					pressure > limit => stage {
+						1.0 -> out
+					}
+				}
+			}
+			start => watch(50.0, valve)
+			start => watch(80.0, valve_b)
+		`)
+		anonymous := func(key string) ir.Scope {
+			armed := findMember(findTopLevelScope(inter, key), "armed").Scope
+			for _, stratum := range armed.Strata {
+				for _, m := range stratum {
+					if m.Scope != nil {
+						return *m.Scope
+					}
+				}
+			}
+			return ir.Scope{}
+		}
+		Expect(
+			anonymous("$watch_0").Key,
+		).To(HavePrefix("$watch_0." + ir.AnonymousPrefix))
+		Expect(
+			anonymous("$watch_1").Key,
+		).To(HavePrefix("$watch_1." + ir.AnonymousPrefix))
+		Expect(anonymous("$watch_0").Activations).To(HaveLen(1))
+		Expect(anonymous("$watch_1").Activations).To(HaveLen(1))
+	})
+
+	Describe("A parameter in the body that a variable declares", func() {
+		const callees = `
+			func double(x f64) f64 {
+				return x * 2.0
+			}
+			stage set(value f64, out chan f64) {
+				value -> out
+			}
+			stage open() {
+				1.0 -> valve_b
+			}
+		`
+		// inEachBody returns an entry for each kind of body that can hold line.
+		inEachBody := func(description, line string, args ...any) []TableEntry {
+			return lo.Map([][2]string{
+				{"a stage", "w := stage {\n%s\n}"},
+				{"a sequence", "w := sequence {\nstage s {\n%s\n}\n}"},
+				{"a body in a body", "w := sequence {\nv := stage {\n%s\n}\n}"},
+			}, func(body [2]string, _ int) TableEntry {
+				return Entry(
+					description+" in "+body[0],
+					append([]any{fmt.Sprintf(body[1], line)}, args...)...,
+				)
+			})
+		}
+		// inputsOf returns the value of input on each node that scope holds.
+		inputsOf := func(inter ir.IR, scope ir.Scope, input string) []any {
+			return lo.FilterMap(
+				nodesOf(inter, scope),
+				func(n ir.Node, _ int) (any, bool) {
+					param, ok := n.Inputs.Get(input)
+					return param.Value, ok
+				},
+			)
+		}
+
+		DescribeTable("Should use the channel of each call",
+			func(ctx SpecContext, body string) {
+				inter := analyze(ctx, callees+`
+					sequence m(c chan f64) {
+						`+body+`
+					}
+					start => m(valve)
+					abort_cmd => m(tank_pt)
+				`)
+				for key, channel := range map[string]map[uint32]string{
+					"$m_0": {103: "valve"},
+					"$m_1": {106: "tank_pt"},
+				} {
+					scope := findTopLevelScope(inter, key)
+					Expect(inputsOf(inter, scope, "channel")).
+						To(ContainElement(BeKeyOf(channel)))
+					used := types.NewChannels()
+					for _, n := range nodesOf(inter, scope) {
+						maps.Copy(used.Read, n.Channels.Read)
+						maps.Copy(used.Write, n.Channels.Write)
+					}
+					delete(used.Write, 104)
+					Expect(lo.Assign(used.Read, used.Write)).To(Equal(channel))
+				}
+			},
+			inEachBody("a write", "5.0 -> c"),
+			inEachBody("a read", "c -> valve_b"),
+			inEachBody("a read in an expression", "c + 1.0 -> valve_b"),
+			inEachBody("an argument of a call", "set(5.0, c)"),
+		)
+
+		DescribeTable("Should use the value of each call",
+			func(ctx SpecContext, body, input string) {
+				inter := analyze(ctx, callees+`
+					sequence m(l f64) {
+						`+body+`
+					}
+					start => m(3.0)
+					abort_cmd => m(4.0)
+				`)
+				for key, value := range map[string]float64{"$m_0": 3, "$m_1": 4} {
+					scope := findTopLevelScope(inter, key)
+					Expect(inputsOf(inter, scope, input)).To(Equal([]any{value}))
+					Expect(inputsOf(inter, scope, "channel")).
+						To(Equal([]any{uint32(103)}))
+					for _, n := range nodesOf(inter, scope) {
+						Expect(n.Channels.Read).To(BeEmpty())
+					}
+				}
+			},
+			inEachBody("a read", "l -> valve", "value"),
+			inEachBody("an expression", "l + 0.0 -> valve", "l"),
+			inEachBody("an argument of a function", "double(l) -> valve", "x"),
+			inEachBody("an argument of a call", "set(l, valve)", "value"),
+		)
+
+		DescribeTable("Should go to the stage that the call passes",
+			func(ctx SpecContext, body string) {
+				inter := analyze(ctx, callees+`
+					sequence m(t stage) {
+						`+body+`
+					}
+					sequence main() {
+						e := stage {
+							1.0 -> valve
+						}
+						stage run {
+							m(e)
+						}
+					}
+					start => main()
+					abort_cmd => m(open())
+				`)
+				for key, target := range map[string]string{
+					"$main_0": "$e_0", "$m_1": "$t_0",
+				} {
+					holder := findTopLevelScope(inter, key)
+					Expect(holder.Transitions).To(HaveLen(1))
+					Expect(holder.Transitions[0].Target.Variant).
+						To(Equal(ir.StepTarget{Key: target}))
+					Expect(keysOf(inter, holder)).
+						To(ContainElement(holder.Transitions[0].On.Node))
+				}
+			},
+			inEachBody("a go to", "tank_pt > 500 => t"),
+		)
+	})
+
+	DescribeTable("Should use the arguments of each call of a stage that takes itself",
+		func(ctx SpecContext, line, call string) {
+			inter := analyze(ctx, `
+				stage hold(value f64, t stage) {
+					`+line+` -> valve
+					tank_pt > 500 => t
+				}
+				stage open() {
+					1.0 -> valve_b
+				}
+				sequence main() {
+					x f64 := 1.0
+					stage change {
+						x = 2.0
+					}
+					stage run {
+						`+call+`
+					}
+				}
+				start => main()
+			`)
+			sources := lo.FilterMap(
+				inter.Edges,
+				func(e ir.Edge, _ int) (ir.Node, bool) {
+					target := findNodeByKey(inter.Nodes, e.Target.Node)
+					channel, ok := target.Inputs.Get("channel")
+					return findNodeByKey(inter.Nodes, e.Source.Node), ok &&
+						target.Type == "write" && channel.Value == uint32(103)
+				},
+			)
+			held := lo.CountBy(sources, func(n ir.Node) bool {
+				return MustBeOK(lo.First(n.Inputs)).Value == 7.0
+			})
+			Expect(sources).To(HaveLen(2))
+			Expect(held).To(Equal(1))
+		},
+		Entry("a constant in a variable", "value", "hold(x, hold(7.0, open()))"),
+		Entry("a variable in a constant", "value + 0.0",
+			"hold(7.0, hold(x, open()))"),
+	)
+
+	Describe("A stage or sequence as a parameter", func() {
+		const watch = `
+			stage watch(target stage) {
+				tank_pt > 500 => target
+			}
+			stage monitor(run sequence) {
+				tank_pt > 500 => run
+			}
+		`
+		// copiesOf returns each scope in inter whose key has the prefix, at any depth.
+		copiesOf := func(inter ir.IR, prefix string) []ir.Scope {
+			var (
+				found []ir.Scope
+				walk  func(s ir.Scope)
+			)
+			walk = func(s ir.Scope) {
+				for _, m := range slices.Concat(slices.Concat(s.Strata...), s.Steps) {
+					if m.Scope == nil {
+						continue
+					}
+					if strings.HasPrefix(m.Scope.Key, prefix) {
+						found = append(found, *m.Scope)
+					}
+					walk(*m.Scope)
+				}
+			}
+			walk(inter.Root)
+			return found
+		}
+
+		DescribeTable("Should go to the step that a call passes",
+			func(ctx SpecContext, callee, source string) {
+				inter := analyze(ctx, watch+source)
+				holder := findTopLevelScope(inter, "main")
+				Expect(holder.Transitions).To(HaveLen(1))
+				Expect(holder.Transitions[0].Target.Variant).To(
+					Equal(ir.StepTarget{Key: "vent"}),
+				)
+				copies := copiesOf(inter, "$"+callee+"_")
+				Expect(copies).To(HaveLen(1))
+				Expect(copies[0].Transitions).To(BeEmpty())
+				Expect(keysOf(inter, copies[0])).To(
+					ContainElement(holder.Transitions[0].On.Node),
+				)
+			},
+			Entry("a step of the sequence that holds the call", "watch", `
+				sequence main() {
+					stage press {
+						watch(vent)
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				start => main()
+			`),
+			Entry("a step that is a sequence, for a sequence parameter", "monitor", `
+				sequence main() {
+					stage press {
+						monitor(vent)
+					}
+					sequence vent {
+						stage open {
+							0.0 -> valve
+						}
+					}
+				}
+				start => main()
+			`),
+			Entry("a step that a parameter passes on", "watch", `
+				stage outer(t stage) {
+					watch(t)
+				}
+				sequence main() {
+					stage press {
+						outer(vent)
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				start => main()
+			`),
+			Entry("a step of a sequence two levels up", "watch", `
+				sequence main() {
+					sequence press {
+						stage hold {
+							watch(vent)
+						}
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				start => main()
+			`),
+			Entry("a step that a call after a trigger takes", "watch", `
+				sequence main() {
+					stage press {
+						abort_cmd => watch(vent)
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				start => main()
+			`),
+			Entry("a step that a parameter passes to a call after a trigger", "watch", `
+				stage outer(t stage) {
+					abort_cmd => watch(t)
+				}
+				sequence main() {
+					stage press {
+						outer(vent)
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				start => main()
+			`),
+		)
+
+		It("Should go to the step of each call", func(ctx SpecContext) {
+			inter := analyze(ctx, watch+`
+				sequence main() {
+					stage press {
+						watch(vent)
+					}
+					stage vent {
+						watch(press)
+					}
+				}
+				start => main()
+			`)
+			targets := lo.Map(
+				findTopLevelScope(inter, "main").Transitions,
+				func(t ir.Transition, _ int) any { return t.Target.Variant },
+			)
+			Expect(targets).To(ConsistOf(
+				ir.StepTarget{Key: "vent"}, ir.StepTarget{Key: "press"},
+			))
+		})
+
+		const hotfire = `
+			stage high_level_monitor(hf sequence) {
+				pressure > 80.0 => hf.s1
+				pressure > 90.0 => hf.s2
+			}
+			sequence hotfire() {
+				stage s1 {
+					1.0 -> valve
+				}
+				stage s2 {
+					0.0 -> valve
+				}
+			}
+		`
+
+		It("Should start the variable that a call passes", func(ctx SpecContext) {
+			inter := analyze(ctx, hotfire+`
+				x := hotfire()
+				start => high_level_monitor(x)
+			`)
+			Expect(copiesOf(inter, "$hf_")).To(BeEmpty())
+			started := findTopLevelScope(inter, "x")
+			Expect(started.Activations).To(HaveLen(2))
+			Expect(started.Activations[0].Path).To(Equal([]string{"s1"}))
+		})
+
+		DescribeTable(
+			"Should end the top-level stage or sequence that goes to a variable "+
+				"through a parameter",
+			func(ctx SpecContext, source, holder, variable, path string) {
+				inter := analyze(ctx, watch+hotfire+declaration+source)
+				ended := findTopLevelScope(inter, holder)
+				Expect(ended.Transitions).To(HaveLen(1))
+				Expect(ended.Transitions[0].Target.Variant).To(Equal(ir.ExitTarget{}))
+				started := findTopLevelScope(inter, variable)
+				Expect(started.Transitions).ToNot(
+					ContainElement(HaveField("Target.Variant", ir.ExitTarget{})),
+				)
+				Expect(started.Activations).To(HaveLen(1))
+				Expect(started.Activations[0].On).To(Equal(ended.Transitions[0].On))
+				Expect(strings.Join(started.Activations[0].Path, ".")).To(Equal(path))
+			},
+			Entry("with no step after the parameter", `
+				m := main(50.0, valve)
+				start => monitor(m)
+			`, "monitor", "m", ""),
+			Entry("with a step after the parameter", `
+				stage skip(hf sequence) {
+					tank_pt > 500 => hf.s2
+				}
+				x := hotfire()
+				start => skip(x)
+			`, "skip", "x", "s2"),
+			Entry("from a call in a stage of a sequence", `
+				sequence outer(run sequence) {
+					stage idle {
+						monitor(run)
+					}
+					stage done {
+					}
+				}
+				m := main(50.0, valve)
+				start => outer(m)
+			`, "outer", "m", ""),
+			Entry("from the copy of a variable", `
+				m := main(50.0, valve)
+				w := monitor(m)
+				start => w
+			`, "w", "m", ""),
+		)
+
+		It("Should start a member of a variable that a call passes", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, watch+hotfire+`
+				x := hotfire()
+				start => watch(x.s2)
+			`)
+			started := findTopLevelScope(inter, "x")
+			Expect(started.Activations).To(HaveLen(1))
+			Expect(started.Activations[0].Path).To(Equal([]string{"s2"}))
+		})
+
+		It("Should start the whole copy for the name of the parameter", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, watch+declaration+`
+				m := main(50.0, valve)
+				start => monitor(m)
+			`)
+			started := findTopLevelScope(inter, "m")
+			Expect(started.Activations).To(HaveLen(1))
+			Expect(started.Activations[0].Path).To(BeEmpty())
+			written := lo.FlatMap(
+				nodesOf(inter, started),
+				func(n ir.Node, _ int) []uint32 {
+					return lo.Keys(n.Channels.Write)
+				},
+			)
+			Expect(written).To(ContainElement(uint32(103)))
+		})
+
+		It("Should give a parameter that a call passes on the same copy", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, hotfire+`
+				stage outer(run sequence) {
+					high_level_monitor(run)
+				}
+				x := hotfire()
+				start => outer(x)
+			`)
+			Expect(copiesOf(inter, "$hotfire_")).To(BeEmpty())
+			Expect(findTopLevelScope(inter, "x").Activations).To(HaveLen(2))
+			Expect(findTopLevelScope(inter, "outer").Transitions).To(HaveExactElements(
+				HaveField("Target.Variant", ir.ExitTarget{}),
+				HaveField("Target.Variant", ir.ExitTarget{}),
+			))
+			passed := copiesOf(inter, "$high_level_monitor_")
+			Expect(passed).To(HaveLen(1))
+			Expect(passed[0].Transitions).To(BeEmpty())
+		})
+
+		It("Should allow a call that takes a parameter in a stage at two depths", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, `
+				stage wrap(p stage) {
+					abort_cmd => hold(p)
+				}
+				stage hold(q stage) {
+					start => q
+				}
+				stage leaf() {
+					1.0 -> valve
+				}
+				l := leaf()
+				stage mid() {
+					wrap(l)
+				}
+				m := mid()
+				start => wrap(m)
+			`)
+			// The copy of mid that m names holds a second wrap, with its own hold.
+			Expect(copiesOf(inter, "$wrap_")).To(HaveLen(2))
+			Expect(copiesOf(inter, "$hold_")).To(HaveLen(2))
+			Expect(copiesOf(inter, "$m_")).To(HaveLen(1))
+			Expect(copiesOf(inter, "$l_")).To(HaveLen(1))
+		})
+
+		DescribeTable(
+			"Should report a label alone on a line",
+			func(ctx SpecContext, source, message string, line int) {
+				// The declaration takes the first five lines of each program.
+				source = "sequence fill() {\n    stage open {\n        1.0 -> valve\n" +
+					"    }\n}\n" + source
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+				errs := diagnostics.Errors()
+				Expect(errs).To(HaveLen(1), diagnostics.String())
+				Expect(
+					errs[0].Code,
+				).To(Equal(codes.TransitionTarget.Code), diagnostics.String())
+				Expect(
+					errs[0].Message,
+				).To(Equal("invalid transition target: " + message))
+				Expect(errs[0].Range.Start.Line + 1).To(BeEquivalentTo(line))
+			},
+			Entry("a variable of a sequence", `sequence outer() {
+				a := fill()
+				stage wait {
+					start => next
+				}
+				a
+			}
+			start => outer()`, "'a' already runs at line 7", 11),
+			Entry("a second name of a variable", `sequence outer() {
+				b := a
+				a := fill()
+				b
+			}
+			start => outer()`, "'b' already runs at line 8", 9),
+			Entry("a step of a variable", `sequence outer() {
+				a := fill()
+				a.open
+			}
+			start => outer()`, "'a.open' already runs in 'a'", 8),
+			Entry("a parameter of a sequence", `sequence outer(last sequence) {
+				last
+			}`, "'last' is a label and runs nothing alone on a line", 7),
+			Entry("a parameter of a stage", `stage outer(body stage) {
+				body
+			}`, "'body' is a label and runs nothing alone on a line", 7),
+		)
+
+		const mixed = `
+			sequence mixed() {
+				stage hold {
+					1.0 -> valve
+				}
+				sequence run {
+					stage a {
+						0.0 -> valve
+					}
+				}
+			}
+			stage watch(target stage) {
+				tank_pt > 500 => target
+			}
+			stage follow(seq sequence) {
+				start => seq
+			}
+		`
+
+		It("Should pass on a member that fits the parameter", func(ctx SpecContext) {
+			analyze(ctx, mixed+`
+				stage good(hf sequence) {
+					watch(hf.hold)
+					start => follow(hf.run)
+				}
+				x := mixed()
+				abort_cmd => good(x)
+			`)
+		})
+
+		DescribeTable(
+			"Should report what only a call shows, at the argument",
+			func(ctx SpecContext, source, code, message, at string) {
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+				errs := diagnostics.Errors()
+				Expect(errs).To(HaveLen(1), diagnostics.String())
+				Expect(string(errs[0].Code)).To(Equal(code))
+				Expect(errs[0].Message).To(Equal(message))
+				start := errs[0].Range.Start
+				line := strings.Split(source, "\n")[start.Line]
+				Expect(line[start.Character:]).To(HavePrefix(at))
+			},
+			Entry("a member that the body of a variable does not have", hotfire+`
+				stage bad(hf sequence) {
+					start => hf.nope
+				}
+				x := hotfire()
+				abort_cmd => bad(x)
+			`, "E4011", "channel x.nope does not exist", "x)"),
+			Entry("a member inside a stage of the body of a variable", `
+				sequence deep() {
+					stage hold {
+						1.0 -> valve
+						stage watch {
+							0.0 -> valve
+						}
+					}
+				}
+				stage bad(hf sequence) {
+					start => hf.hold.watch
+				}
+				x := deep()
+				abort_cmd => bad(x)
+			`, "E5019", "partial start of a stage: 'x.hold.watch' is inside the "+
+				"stage 'hold'", "x)"),
+			Entry("a member of the stage of a variable", `
+				stage top() {
+					1.0 -> valve
+					stage inner {
+						0.0 -> valve
+					}
+				}
+				stage bad(t stage) {
+					start => t.inner
+				}
+				x := top()
+				abort_cmd => bad(x)
+			`, "E5019", "partial start of a stage: 'x.inner' is inside the stage "+
+				"'top'", "x)"),
+			Entry("a sequence that a parameter passes on to a stage parameter", mixed+`
+				stage bad(hf sequence) {
+					watch(hf.run)
+				}
+				x := mixed()
+				abort_cmd => bad(x)
+			`, "E3005", "invalid argument value: argument 'x.run' for parameter "+
+				"'target' of stage 'watch' must be a stage", "x)"),
+			Entry("a sequence that a parameter passes on after an arrow", mixed+`
+				stage bad(hf sequence) {
+					start => watch(hf.run)
+				}
+				x := mixed()
+				abort_cmd => bad(x)
+			`, "E3005", "invalid argument value: argument 'x.run' for parameter "+
+				"'target' of stage 'watch' must be a stage", "x)"),
+			Entry("a stage that a parameter passes on to a sequence parameter", mixed+`
+				stage bad(hf sequence) {
+					follow(hf.hold)
+				}
+				x := mixed()
+				abort_cmd => bad(x)
+			`, "E3005", "invalid argument value: argument 'x.hold' for parameter "+
+				"'seq' of stage 'follow' must be a sequence", "x)"),
+			Entry("a member of a step", `
+				stage bad(t stage) {
+					start => t.m
+				}
+				sequence main() {
+					stage press {
+						bad(vent)
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				abort_cmd => main()
+			`, "E4011", "channel vent.m does not exist", "vent)"),
+			Entry("a stage that goes to the variable that names it", `
+				x := c()
+				stage wrap(p stage) {
+					start => p
+				}
+				stage c() {
+					wrap(x)
+				}
+				start => x
+			`, "E5005", "invalid transition target: a line inside the copy of 'x' "+
+				"cannot go to 'x'", "x)"),
+		)
+	})
+})
+
+var _ = Describe("Series conditions", func() {
+	DescribeTable("Should refuse a series as a condition",
+		func(ctx SpecContext, source, message string) {
+			channel := func(name string, id int) symbol.Symbol {
+				return symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   id,
+				}
+			}
+			Expect(mustFailAnalyze(ctx, `
+func pair() {v f64} series f64 { return [v, v] }
+func show() {s series f64} i64 { return len(s) }
+`+source, channel("x", 1), channel("out", 2)).String()).
+				To(ContainSubstring(message))
+		},
+		Entry("before a function", `x -> pair() => show()`,
+			"a series f64 cannot be a condition"),
+		Entry("before a stage", `
+stage main() { x -> out }
+x -> pair() => main()`, "a series f64 cannot be a condition"),
+		Entry("before next", `
+sequence main() {
+	stage a { x * [1.0] => next }
+	x -> out
+}
+x > 0.0 => main()`, "a series f64 cannot be a condition"),
+		Entry("before a stage in a routing table", `
+func routed() {v f64} (o series f64) { o = [v] }
+stage main() { x -> out }
+x -> routed() -> {o: main()}`, "a series f64 cannot be a condition"),
+		Entry("before a function in a routing table", `
+func routed() {v f64} (o f64) { o = v }
+x -> routed() -> {o: pair() => show()}`, "a series f64 cannot be a condition"),
+		Entry("at the end of a step", `
+sequence main() {
+	x -> pair()
+	x -> out
+}
+x > 0.0 => main()`, "a step cannot end with a series f64"),
+		Entry("in a step that is only a call", `
+func gen() series f64 { return [1.0] }
+sequence main() {
+	gen()
+	x -> out
+}
+x > 0.0 => main()`, "a step cannot end with a series f64"),
+	)
+})
+
+var _ = Describe("Series writes", func() {
+	DescribeTable("Should give the write of a channel the whole series",
+		func(ctx SpecContext, source string) {
+			prog := mustAnalyze(ctx, source,
+				symbol.Symbol{
+					Name: "x",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   1,
+				},
+				symbol.Symbol{
+					Name: "out",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   2,
+				},
+			)
+			write := findNodeByType(prog.Nodes, "write")
+			Expect(write.Inputs[0].Type).To(Equal(types.Series(types.F64())))
+		},
+		Entry("at the end of a flow", `
+func pair() {v f64} series f64 { return [v, v] }
+x -> pair() -> out`),
+		Entry("in a routing table", `
+func routed() {v f64} (o series f64) { o = [v] }
+x -> routed() -> {o: out}`),
 	)
 })

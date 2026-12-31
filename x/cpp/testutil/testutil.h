@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -21,6 +22,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 
 /// @brief testutil extends Google Test with eventual assertions, which check a
 /// condition until it holds or a timeout elapses. Use them to test asynchronous code.
@@ -52,20 +54,48 @@ constexpr std::chrono::milliseconds DEFAULT_TIMEOUT = std::chrono::seconds(1);
 /// @brief the time between the checks of an eventual assertion by default.
 constexpr std::chrono::milliseconds DEFAULT_INTERVAL{1};
 
+/// @brief the most that one sleep of an eventual assertion counts toward its timeout
+/// beyond its interval. A longer sleep means the process stalled, so the code under
+/// test did not run either. It is above the 15.6 ms sleep granularity of Windows.
+constexpr std::chrono::milliseconds MAX_SLEEP_OVERSHOOT{50};
+
+/// @brief the clock that an eventual assertion reads and sleeps on.
+struct Clock {
+    /// @brief returns the current time.
+    std::function<std::chrono::steady_clock::time_point()> now = [] {
+        return std::chrono::steady_clock::now();
+    };
+    /// @brief blocks the calling thread for at least the given time.
+    std::function<void(std::chrono::milliseconds)> sleep =
+        [](const std::chrono::milliseconds d) { std::this_thread::sleep_for(d); };
+};
+
 /// @brief checks condition every interval until it returns true or timeout elapses.
+/// Time that the process stalls in a sleep does not count toward timeout. The time
+/// that condition takes counts in full, because a stall in it looks the same as a slow
+/// condition, and a slow condition must still time out.
 /// @returns success if condition returned true, or a failure that holds
 /// failure_message() if timeout elapsed first.
 inline ::testing::AssertionResult eventually(
     const std::function<bool()> &condition,
     const std::function<std::string()> &failure_message,
     const std::chrono::milliseconds timeout = DEFAULT_TIMEOUT,
-    const std::chrono::milliseconds interval = DEFAULT_INTERVAL
+    const std::chrono::milliseconds interval = DEFAULT_INTERVAL,
+    const Clock &clock = {}
 ) {
-    const auto start = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::duration elapsed{0};
+    auto polled = clock.now();
     while (!condition()) {
-        if (std::chrono::steady_clock::now() - start >= timeout)
+        const auto checked = clock.now();
+        elapsed += checked - polled;
+        if (elapsed >= timeout)
             return ::testing::AssertionFailure() << failure_message();
-        std::this_thread::sleep_for(interval);
+        clock.sleep(interval);
+        polled = clock.now();
+        elapsed += std::min<std::chrono::steady_clock::duration>(
+            polled - checked,
+            interval + MAX_SLEEP_OVERSHOOT
+        );
     }
     return ::testing::AssertionSuccess();
 }
@@ -418,7 +448,7 @@ inline ::testing::AssertionResult eventually_bool(
     EXPECT_EVENTUALLY_GE_WITH_TIMEOUT((fn) (), expected, timeout, interval)
 
 namespace x::testutil {
-/// @brief Helper function for ASSERT_NIL_P macro that works with MSVC
+/// @brief implements ASSERT_NIL_P in a form that works with MSVC.
 /// @tparam Pair The pair type (automatically deduced)
 /// @param pair_result The pair to check
 /// @param file The source filename
@@ -441,7 +471,7 @@ auto assert_nil_p(Pair &&pair_result, const char *file, const int line)
 #define ASSERT_NIL_P(pair_expr)                                                        \
     x::testutil::assert_nil_p((pair_expr), __FILE__, __LINE__)
 
-/// @brief Helper function for ASSERT_OCCURRED_AS_P macro
+/// @brief implements ASSERT_OCCURRED_AS_P.
 /// @tparam Pair The pair type (automatically deduced)
 /// @param pair_result The pair to check
 /// @param expected The expected error
@@ -505,7 +535,18 @@ void expect_proto_round_trip(const T &v) {
     EXPECT_EQ(parsed.to_json(), v.to_json());
 }
 
-/// @brief macro asserting that the provided error matches the expeced err via a call
+/// @brief expects v to come back from JSON unchanged, comparing the JSON of each.
+/// @returns the value parsed from the JSON of v.
+template<typename T>
+T expect_json_round_trip(const T &v) {
+    x::json::Parser parser(v.to_json());
+    auto parsed = T::parse(parser);
+    EXPECT_NIL(parser.error());
+    EXPECT_EQ(parsed.to_json(), v.to_json());
+    return parsed;
+}
+
+/// @brief macro asserting that the provided error matches the expected err via a call
 /// to err.matches(expect).
 #define ASSERT_MATCHES(err, expected)                                                  \
     ASSERT_TRUE((err).matches(expected))                                               \

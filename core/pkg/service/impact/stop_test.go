@@ -49,7 +49,7 @@ var _ = Describe("Stop", func() {
 		svc     *impact.Service
 	)
 	label, rng := resource.TypeLabel, resource.TypeRange
-	labelOf := func(k string) resource.ID { return resource.ID{Type: label, Key: k} }
+	labelID := resource.ID{Type: label, Key: "1"}
 	rangeOf := func(k string) resource.ID { return resource.ID{Type: rng, Key: k} }
 	// deleter returns a Deleter whose records each restrict holds one of the same key
 	// and type holder, or none for an empty holder.
@@ -71,14 +71,7 @@ var _ = Describe("Stop", func() {
 				}
 				return ids, effects, nil
 			},
-			Delete: func(
-				context.Context,
-				gorp.Tx,
-				[]resource.ID,
-				gorp.DeleteEffects,
-			) error {
-				return nil
-			},
+			Delete: deleteNone,
 		}
 	}
 	BeforeEach(func() {
@@ -97,6 +90,7 @@ var _ = Describe("Stop", func() {
 			RecordOf: func(t gorp.Target) resource.ID {
 				return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 			},
+			Names: noNames,
 		}))
 	})
 
@@ -119,7 +113,7 @@ var _ = Describe("Stop", func() {
 			ctx SpecContext,
 		) {
 			Expect(
-				svc.Stopping(ctx, db, []resource.ID{labelOf("1")}, impact.ApplyOptions{
+				svc.Stopping(ctx, db, []resource.ID{labelID}, impact.ApplyOptions{
 					Picks: map[resource.ID]impact.Effect{
 						rangeOf("1"): impact.EffectDelete,
 					},
@@ -134,13 +128,23 @@ var _ = Describe("Stop", func() {
 					svc.Stopping(
 						ctx,
 						db,
-						[]resource.ID{labelOf("1")},
+						[]resource.ID{labelID},
 						impact.ApplyOptions{},
 					),
 				).
 					To(BeEmpty())
 			},
 		)
+
+		It("Should list the records of a delete whose token is current", func(
+			ctx SpecContext,
+		) {
+			ids := []resource.ID{rangeOf("1")}
+			current := MustSucceed(svc.Plan(ctx, db, ids, impact.PlanOptions{}))
+			Expect(svc.Stopping(ctx, db, ids, impact.ApplyOptions{
+				Token: current.Token,
+			})).To(Equal(ids))
+		})
 
 		It("Should list nothing for the token of another plan", func(ctx SpecContext) {
 			Expect(
@@ -152,7 +156,7 @@ var _ = Describe("Stop", func() {
 
 		It("Should list nothing of a type that does not stop", func(ctx SpecContext) {
 			Expect(
-				svc.Stopping(ctx, db, []resource.ID{labelOf("1")}, impact.ApplyOptions{
+				svc.Stopping(ctx, db, []resource.ID{labelID}, impact.ApplyOptions{
 					Picks: map[resource.ID]impact.Effect{
 						rangeOf("1"): impact.EffectCancel,
 					},
@@ -162,11 +166,11 @@ var _ = Describe("Stop", func() {
 
 		It("Should refuse a pick that is not a choice", func(ctx SpecContext) {
 			Expect(
-				svc.Stopping(ctx, db, []resource.ID{labelOf("1")}, impact.ApplyOptions{
+				svc.Stopping(ctx, db, []resource.ID{labelID}, impact.ApplyOptions{
 					Picks: map[resource.ID]impact.Effect{rangeOf("1"): "restrict"},
 				}),
 			).Error().
-				To(MatchError(ContainSubstring("restrict is not a choice")))
+				To(MatchError(ContainSubstring("\"restrict\" is not a choice")))
 			Expect(stopped).To(BeEmpty())
 		})
 	})
@@ -202,6 +206,7 @@ var _ = Describe("Stop", func() {
 				RecordOf: func(t gorp.Target) resource.ID {
 					return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 				},
+				Names: noNames,
 			}))
 		})
 		dropPick := impact.ApplyOptions{
@@ -214,7 +219,7 @@ var _ = Describe("Stop", func() {
 			p := MustSucceed(dropping.Plan(
 				ctx,
 				db,
-				[]resource.ID{labelOf("1")},
+				[]resource.ID{labelID},
 				impact.PlanOptions{},
 			))
 			Expect(p.Entries).To(HaveLen(1))
@@ -231,7 +236,7 @@ var _ = Describe("Stop", func() {
 			p := MustSucceed(svc.Plan(
 				ctx,
 				db,
-				[]resource.ID{labelOf("1")},
+				[]resource.ID{labelID},
 				impact.PlanOptions{},
 			))
 			Expect(p.Entries[0].Choices).To(Equal([]impact.Effect{
@@ -246,13 +251,13 @@ var _ = Describe("Stop", func() {
 			Expect(dropping.Stopping(
 				ctx,
 				db,
-				[]resource.ID{labelOf("1")},
+				[]resource.ID{labelID},
 				dropPick,
 			)).To(Equal([]resource.ID{rangeOf("1")}))
 		})
 
 		It("Should give a drop pick the token of no picks", func(ctx SpecContext) {
-			ids := []resource.ID{labelOf("1")}
+			ids := []resource.ID{labelID}
 			picked := MustSucceed(dropping.Plan(ctx, db, ids, impact.PlanOptions{
 				Picks: dropPick.Picks,
 			}))
@@ -267,14 +272,14 @@ var _ = Describe("Stop", func() {
 				StartRun(db.Run)
 				labels := MustOpen(gorp.OpenTable(
 					ctx,
-					gorp.TableConfig[string, linkedLabel]{DB: db, Name: string(label)},
+					gorp.TableConfig[string, *linkedLabel]{DB: db, Name: string(label)},
 				))
-				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, linkedRange]{
+				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *linkedRange]{
 					DB:   db,
 					Name: string(rng),
-					References: []gorp.Reference[string, linkedRange]{
+					References: []gorp.Reference[string, *linkedRange]{
 						gorp.NewKeyReference(
-							gorp.KeyReferenceConfig[string, linkedRange, string]{
+							gorp.KeyReferenceConfig[string, *linkedRange, string]{
 								Name:     "labels",
 								Table:    string(label),
 								OnDelete: gorp.Restrict,
@@ -291,7 +296,7 @@ var _ = Describe("Stop", func() {
 							},
 						),
 						gorp.NewKeyReference(
-							gorp.KeyReferenceConfig[string, linkedRange, string]{
+							gorp.KeyReferenceConfig[string, *linkedRange, string]{
 								Name:     "parent",
 								Table:    string(label),
 								OnDelete: gorp.Restrict,
@@ -327,8 +332,9 @@ var _ = Describe("Stop", func() {
 					RecordOf: func(t gorp.Target) resource.ID {
 						return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 					},
+					Names: noNames,
 				}))
-				Expect(gorp.NewCreate[string, linkedLabel]().
+				Expect(gorp.NewCreate[string, *linkedLabel]().
 					Entry(&linkedLabel{Key: "1"}).
 					Exec(ctx, db)).To(Succeed())
 			})
@@ -336,13 +342,13 @@ var _ = Describe("Stop", func() {
 			DescribeTable(
 				"Should offer drop only when each link of the holder can drop",
 				func(ctx SpecContext, holder linkedRange, choices []impact.Effect) {
-					Expect(gorp.NewCreate[string, linkedRange]().
+					Expect(gorp.NewCreate[string, *linkedRange]().
 						Entry(&holder).
 						Exec(ctx, db)).To(Succeed())
 					p := MustSucceed(linked.Plan(
 						ctx,
 						db,
-						[]resource.ID{labelOf("1")},
+						[]resource.ID{labelID},
 						impact.PlanOptions{},
 					))
 					Expect(p.Entries).To(HaveLen(1))

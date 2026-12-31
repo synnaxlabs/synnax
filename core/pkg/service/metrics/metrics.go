@@ -12,11 +12,16 @@
 package metrics
 
 import (
+	"context"
 	"fmt"
+	"math"
 
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/mem"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -31,13 +36,9 @@ type metric struct {
 	ch      channel.Channel
 }
 
-func (s *Service) createMetrics(namePrefix string, idxKey channel.LocalKey) []metric {
+func (s *Service) createMetrics(namePrefix string) []metric {
 	makeChannel := func(name string) channel.Channel {
-		return channel.Channel{
-			Name:       namePrefix + name,
-			LocalIndex: idxKey,
-			DataType:   telem.Float32T,
-		}
+		return channel.Channel{Name: namePrefix + name, DataType: telem.Float32T}
 	}
 	metrics := []metric{
 		{
@@ -66,7 +67,11 @@ func (s *Service) createMetrics(namePrefix string, idxKey channel.LocalKey) []me
 		{
 			ch: makeChannel(tsSizeMetricName),
 			collect: func() (float32, error) {
-				return float32(s.cfg.Storage.TSSize().Gigabytes()), nil
+				size, ok := s.cfg.Storage.TSSize()
+				if !ok {
+					return float32(math.NaN()), nil
+				}
+				return float32(size.Gigabytes()), nil
 			},
 		},
 		{
@@ -79,18 +84,33 @@ func (s *Service) createMetrics(namePrefix string, idxKey channel.LocalKey) []me
 	return metrics
 }
 
-func createCalculatedMetrics(namePrefix string) []channel.Channel {
-	return []channel.Channel{
-		{
-			Name:     namePrefix + "total_size_gb",
-			DataType: telem.Float32T,
-			Expression: fmt.Sprintf(
-				"return %s%s + %s%s",
-				namePrefix,
-				tsSizeMetricName,
-				namePrefix,
-				kvSizeMetricName,
-			),
-		},
+// createCalculatedMetrics creates, in the group with key g, each calculated metric
+// whose output does not exist there yet.
+func createCalculatedMetrics(
+	ctx context.Context,
+	tx gorp.Tx,
+	cfg ServiceConfig,
+	namePrefix string,
+	g *group.Key,
+) error {
+	name := namePrefix + "total_size_gb"
+	exists, err := cfg.Channel.NewRetrieve().
+		Where(channel.MatchSiblings(group.Sibling{Parent: *g, Name: name})).
+		Exists(ctx, tx)
+	if err != nil || exists {
+		return err
 	}
+	c := calculation.Calculation{Expression: fmt.Sprintf(
+		"return %[1]s.%[2]s%[3]s + %[1]s.%[2]s%[4]s",
+		folderName,
+		namePrefix,
+		tsSizeMetricName,
+		kvSizeMetricName,
+	)}
+	_, err = cfg.Calculation.NewWriter(tx).CreateOutput(
+		ctx,
+		&c,
+		channel.Channel{Name: name, Group: g},
+	)
+	return err
 }

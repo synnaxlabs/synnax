@@ -7,27 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package calculation defines the status of a calculated channel.
+// Package calculation stores calculations and their statuses.
 package calculation
 
 import (
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
-// Status is a calculated channel status entry.
-type Status = status.Status[struct{}]
-
-// StatusFromError builds the error status for a calculated channel whose expression
-// fails to compile.
-func StatusFromError(key channel.Key, name string, err error) *Status {
+// StatusFromError builds the error status for the calculation with key, whose output is
+// named name, when its expression fails to compile.
+func StatusFromError(key Key, name string, err error) *Status {
 	return &Status{
-		Owner:       new(channel.ResourceID(key)),
+		Owner:       new(ResourceID(key)),
 		Name:        name,
 		Variant:     status.VariantError,
 		Message:     "Failed to compile calculation",
-		Description: err.Error(),
+		Description: errors.MessageWithout(err, validate.ErrValidation),
 		Time:        telem.Now(),
 	}
 }

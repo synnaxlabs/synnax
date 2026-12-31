@@ -12,50 +12,15 @@
 package server
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/filter"
 )
 
 // Key uniquely identifies an HTTP server.
 type Key = versions.Key
-
-// Auth holds the credentials that the Driver sends with each request.
-type Auth = versions.Auth
-
-// AuthVariant is implemented by every Auth variant.
-type AuthVariant = versions.AuthVariant
-
-// AuthType is the "type" value that selects a variant of Auth.
-type AuthType = versions.AuthType
-
-const (
-	// NoneAuthType sends no credentials.
-	NoneAuthType AuthType = versions.NoneAuthType
-	// BearerAuthType sends a bearer token in the Authorization header.
-	BearerAuthType AuthType = versions.BearerAuthType
-	// BasicAuthType sends a user name and password with HTTP basic authentication.
-	BasicAuthType AuthType = versions.BasicAuthType
-	// APIKeyHeaderAuthType sends an API key in a request header.
-	APIKeyHeaderAuthType AuthType = versions.APIKeyHeaderAuthType
-	// APIKeyQueryParamAuthType sends an API key in a URL query parameter.
-	APIKeyQueryParamAuthType AuthType = versions.APIKeyQueryParamAuthType
-)
-
-// NoneAuth sends no credentials.
-type NoneAuth = versions.NoneAuth
-
-// BearerAuth sends a bearer token in the Authorization header.
-type BearerAuth = versions.BearerAuth
-
-// BasicAuth sends a user name and password with HTTP basic authentication.
-type BasicAuth = versions.BasicAuth
-
-// APIKeyHeaderAuth sends an API key in a request header.
-type APIKeyHeaderAuth = versions.APIKeyHeaderAuth
-
-// APIKeyQueryParamAuth sends an API key in a URL query parameter.
-type APIKeyQueryParamAuth = versions.APIKeyQueryParamAuth
 
 // BaseResponse carries the fields that every expected response shares.
 type BaseResponse = versions.BaseResponse
@@ -95,18 +60,6 @@ type NullResponse = versions.NullResponse
 // HealthCheck is the request that the Driver sends to check that a server answers.
 type HealthCheck = versions.HealthCheck
 
-// Request identifies the request that a write task sends.
-type Request = versions.Request
-
-// ReadRequest identifies the request that a read task polls.
-type ReadRequest = versions.ReadRequest
-
-// Read binds a value in the responses of a request to a channel.
-type Read = versions.Read
-
-// Write binds a request to the channel whose commands send it.
-type Write = versions.Write
-
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 
@@ -130,4 +83,10 @@ type Where struct {
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Rack selects by rack.
 	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	// Groups matches the servers in any of the given groups.
+	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
+	// Grouped matches the servers in a group, or in no group when false.
+	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Projects matches the servers in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

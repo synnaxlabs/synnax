@@ -53,7 +53,7 @@ import {
   takesCycles,
 } from "@/feature/ethercat/device/syncMode";
 import { isConfigured, MAKE } from "@/feature/ethercat/device/types";
-import { useRetrieve as useMaster } from "@/feature/ethercat/master/queries";
+import { useRetrieve } from "@/feature/ethercat/master/queries";
 import { slotOf } from "@/feature/ethercat/slave/hardware";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
@@ -134,27 +134,25 @@ const ModeSelect = ({
       variant="floating"
       triggerProps={{ status: stale ? "error" : undefined }}
       footer={
-        <Flex.Box className={CSS.BE("ethercat-sync", "auto")} full="x">
-          <Select.Item<number>
-            itemKey={AUTO}
-            textValue={autoName}
-            label={
-              <>
-                {autoName}
-                <Input.AutoBadge className={BADGE_CLASS} />
-              </>
-            }
-          >
-            <Icon.Auto />
-            <Text.Text>
+        <Select.Item<number>
+          itemKey={AUTO}
+          textValue={autoName}
+          label={
+            <>
               {autoName}
               <Input.AutoBadge className={BADGE_CLASS} />
-            </Text.Text>
-            <Select.ItemDescription>
-              {autoDescription(modes, catalog)}
-            </Select.ItemDescription>
-          </Select.Item>
-        </Flex.Box>
+            </>
+          }
+        >
+          <Icon.Auto />
+          <Text.Text>
+            {autoName}
+            <Input.AutoBadge className={BADGE_CLASS} />
+          </Text.Text>
+          <Select.ItemDescription>
+            {autoDescription(modes, catalog)}
+          </Select.ItemDescription>
+        </Select.Item>
       }
     >
       {modes.map((mode, i) => (
@@ -272,7 +270,7 @@ const useSlot = (
   key: ethercat.slave.Key,
   master: ethercat.master.Key,
 ): ReturnType<typeof slotOf> => {
-  const { data } = useMaster({ key: master });
+  const { data } = useRetrieve({ key: master });
   return data == null ? null : slotOf(data, key);
 };
 
@@ -360,7 +358,7 @@ export const Configure = ({
   const checked = useRef(false);
   // The checks show the platform's messages in place of the stored schema's.
   useEffect(() => form.addCheck(path.name, Device.nameZ), [form]);
-  const modes = Form.useFieldValue(path.opModes, { ctx: form }) ?? [];
+  const modes = Form.useFieldValue(path.opModes, { ctx: form });
   const choice =
     Form.useFieldValue(OP_MODE_PATH, { ctx: form, optional: true }) ?? null;
   const setChoice = (next: OpModeChoice | null) =>
@@ -427,7 +425,7 @@ export const Configure = ({
         />
       </Input.Item>
       {mode != null && index != null && (choice != null || cycleProblem != null) && (
-        <Flex.Box x>
+        <Form.Pair>
           <CycleField
             label="SYNC0 cycle"
             value={choice?.sync0Cycle ?? 0}
@@ -444,13 +442,15 @@ export const Configure = ({
               setChoice(withCycle(modes, choice, catalog, index, "sync1Cycle", ns))
             }
           />
-        </Flex.Box>
+        </Form.Pair>
       )}
       {help != null && <Help {...help} />}
     </Form.Section>
   );
+  // As a step of the connect flow, it has the frame of the other steps.
+  const Frame = onBack == null ? Modal.Frame : Device.ConnectFrame;
   return (
-    <Modal.Frame
+    <Frame
       className={CSS.cls(
         CSS.BE("ethercat-configure", "frame"),
         !shared && CSS.M("wide"),
@@ -552,6 +552,6 @@ export const Configure = ({
           </Button.Button>
         </Nav.Bar.End>
       </Modal.Footer>
-    </Modal.Frame>
+    </Frame>
   );
 };

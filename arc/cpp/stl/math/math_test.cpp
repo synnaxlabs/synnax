@@ -9,6 +9,9 @@
 
 #include <cstdint>
 #include <limits>
+#include <ostream>
+#include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -23,19 +26,12 @@
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/math/math.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 
 namespace arc::stl::math {
 namespace {
 
-runtime::node::Context make_context() {
-    return runtime::node::Context{
-        .cycle =
-            {.elapsed = x::telem::TimeSpan(0),
-             .reason = runtime::node::RunReason::TimerTick},
-        .mark_changed = [](size_t) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
+using testutil::make_context;
 
 struct TestSetup {
     ir::IR ir;
@@ -57,30 +53,25 @@ struct TestSetup {
             output_kind == types::Kind::Invalid ? kind : output_kind,
             extra_nodes
         )),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        state(testutil::open_state(ir)) {}
 
-    runtime::state::Node make_target_node() {
+    [[nodiscard]] runtime::state::Node make_target_node() const {
         return ASSERT_NIL_P(this->state->node("target"));
     }
 
     /// @returns the node that the math module creates for the target of the program.
-    std::unique_ptr<runtime::node::Node> create_node() {
-        Module module;
+    std::unique_ptr<runtime::node::Node> create_node(const bool sample_time = false) {
+        Module module(sample_time);
         return ASSERT_NIL_P(module.create(
             runtime::node::Config(this->ir, this->ir.nodes[1], this->make_target_node())
         ));
     }
 
-    runtime::state::Node make_source_node() {
+    [[nodiscard]] runtime::state::Node make_source_node() const {
         return ASSERT_NIL_P(this->state->node("source"));
     }
 
-    runtime::state::Node make_reset_node() {
+    [[nodiscard]] runtime::state::Node make_reset_node() const {
         return ASSERT_NIL_P(this->state->node("reset_signal"));
     }
 
@@ -262,6 +253,25 @@ TEST(MathAvgTest, ComputesRunningAverage) {
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 3 * sec);
 }
 
+/// @brief it should give the result of each operation a time of timestamps, which a
+/// join takes.
+TEST(MathTest, TimesEachResultByTimestamps) {
+    const auto sec = x::telem::SECOND.nanoseconds();
+    for (const auto &op: {"avg", "min", "max", "derivative"}) {
+        SCOPED_TRACE(op);
+        TestSetup setup(types::Kind::F64, op);
+        auto node = setup.create_node();
+        auto source = setup.make_source_node();
+        write_source_f64(source, {10.0, 20.0}, {sec, 2 * sec});
+        auto ctx = make_context();
+        ASSERT_NIL(node->next(ctx));
+        const auto time = setup.make_target_node().output_time(0);
+        ASSERT_FALSE(time->empty());
+        EXPECT_EQ(time->data_type(), x::telem::TIMESTAMP_T);
+        EXPECT_EQ(time->at<int64_t>(-1), 2 * sec);
+    }
+}
+
 /// @brief reset() keeps a consumed edge-fed input on stage re-entry.
 TEST(MathAvgTest, ResetKeepsConsumedEdgeFedInput) {
     TestSetup setup(types::Kind::F64, "avg");
@@ -359,6 +369,91 @@ TEST(MathAvgTest, ResetsWithCountInput) {
 
     auto checker2 = setup.make_target_node();
     EXPECT_DOUBLE_EQ(checker2.output(0)->at<double>(0), 50.0);
+}
+
+/// @brief A reduction, the values of one series, and its value after it restarts at
+/// the third value.
+struct SplitCase {
+    std::string op;
+    std::vector<double> values;
+    double expected;
+};
+
+class MathSplitTest : public testing::TestWithParam<SplitCase> {};
+
+/// @brief it should restart a count inside a series that crosses it.
+TEST_P(MathSplitTest, RestartsACountInsideASeriesThatCrossesIt) {
+    types::Param count_param;
+    count_param.name = "count";
+    count_param.type = types::Type{.kind = types::Kind::I64};
+    count_param.value = static_cast<int64_t>(2);
+
+    TestSetup setup(types::Kind::F64, GetParam().op, {count_param});
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, GetParam().values, {sec, 2 * sec, 3 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), GetParam().expected);
+}
+
+/// @brief it should start a window inside a series that crosses its end.
+TEST_P(MathSplitTest, StartsAWindowInsideASeriesThatCrossesItsEnd) {
+    types::Param duration_param;
+    duration_param.name = "duration";
+    duration_param.type = types::Type{.kind = types::Kind::I64};
+    duration_param.value = 5 * x::telem::SECOND.nanoseconds();
+
+    TestSetup setup(types::Kind::F64, GetParam().op, {duration_param});
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, GetParam().values, {sec, 2 * sec, 7 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), GetParam().expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Ops,
+    MathSplitTest,
+    testing::Values(
+        SplitCase{"avg", {10.0, 20.0, 30.0}, 30.0},
+        SplitCase{"min", {10.0, 20.0, 30.0}, 30.0},
+        SplitCase{"max", {30.0, 20.0, 10.0}, 10.0}
+    ),
+    [](const testing::TestParamInfo<SplitCase> &info) { return info.param.op; }
+);
+
+/// @brief it should split a series at a window end when count is the largest i64.
+TEST(MathAvgTest, SplitsASeriesAtAWindowEndWithTheLargestCount) {
+    types::Param duration_param;
+    duration_param.name = "duration";
+    duration_param.type = types::Type{.kind = types::Kind::I64};
+    duration_param.value = 5 * x::telem::SECOND.nanoseconds();
+    types::Param count_param;
+    count_param.name = "count";
+    count_param.type = types::Type{.kind = types::Kind::I64};
+    count_param.value = std::numeric_limits<int64_t>::max();
+
+    TestSetup setup(types::Kind::F64, "avg", {duration_param, count_param});
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {10.0, 20.0, 30.0}, {sec, 2 * sec, 7 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 30.0);
 }
 
 TEST(MathAvgTest, ResetsWithDurationInput) {
@@ -462,6 +557,46 @@ TEST(MathAvgTest, ResetsWithSignal) {
 
     auto checker2 = setup.make_target_node();
     EXPECT_DOUBLE_EQ(checker2.output(0)->at<double>(0), 150.0);
+}
+
+/// @brief it should apply a reset on arrival, before every sample of the series.
+TEST(MathAvgTest, AppliesAResetOnArrival) {
+    TestSetup setup(types::Kind::F64, "avg", {}, true);
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {10.0, 30.0}, {sec, 3 * sec});
+    auto reset = setup.make_reset_node();
+    write_reset(reset, {1}, {3 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 20.0);
+}
+
+/// @brief it should not fold the last sample again on a pass that brings only a false
+/// reset.
+TEST(MathAvgTest, DoesNotFoldASampleAgainOnAFalseReset) {
+    TestSetup setup(types::Kind::F64, "avg", {}, true);
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, {10.0, 20.0}, {sec, 2 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 15.0);
+
+    auto reset = setup.make_reset_node();
+    write_reset(reset, {0}, {3 * sec});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 15.0);
+
+    write_source_f64(source, {60.0}, {4 * sec});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), 30.0);
 }
 
 TEST(MathAvgTest, StampsFromTheDataInputWhenTheResetBatchIsLonger) {
@@ -752,8 +887,8 @@ TEST(MathMaxTest, SumsAlignmentFromResetSignal) {
     auto data_series = x::telem::Series(std::vector<double>{10.0, 20.0, 30.0});
     data_series.alignment = x::telem::Alignment(100);
     data_series.time_range = x::telem::TimeRange(
-        x::telem::TimeStamp(50 * sec),
-        x::telem::TimeStamp(150 * sec)
+        x::telem::Timestamp(50 * sec),
+        x::telem::Timestamp(150 * sec)
     );
     source.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(data_series)
@@ -767,8 +902,8 @@ TEST(MathMaxTest, SumsAlignmentFromResetSignal) {
     auto reset_series = x::telem::Series(false);
     reset_series.alignment = x::telem::Alignment(75);
     reset_series.time_range = x::telem::TimeRange(
-        x::telem::TimeStamp(25 * sec),
-        x::telem::TimeStamp(175 * sec)
+        x::telem::Timestamp(25 * sec),
+        x::telem::Timestamp(175 * sec)
     );
     reset.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(reset_series)
@@ -783,11 +918,11 @@ TEST(MathMaxTest, SumsAlignmentFromResetSignal) {
 
     auto checker = setup.make_target_node();
     EXPECT_EQ(checker.output(0)->alignment, x::telem::Alignment(175));
-    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::TimeStamp(25 * sec));
-    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::TimeStamp(175 * sec));
+    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::Timestamp(25 * sec));
+    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::Timestamp(175 * sec));
     EXPECT_EQ(checker.output_time(0)->alignment, x::telem::Alignment(175));
-    EXPECT_EQ(checker.output_time(0)->time_range.start, x::telem::TimeStamp(25 * sec));
-    EXPECT_EQ(checker.output_time(0)->time_range.end, x::telem::TimeStamp(175 * sec));
+    EXPECT_EQ(checker.output_time(0)->time_range.start, x::telem::Timestamp(25 * sec));
+    EXPECT_EQ(checker.output_time(0)->time_range.end, x::telem::Timestamp(175 * sec));
 }
 
 TEST(MathMaxTest, ExecutesBeforeResetSignalSendsData) {
@@ -817,8 +952,8 @@ TEST(MathDerivativeTest, ComputesPointwiseDerivative) {
     auto data_series = x::telem::Series(std::vector<double>{10.0, 20.0, 40.0});
     data_series.alignment = x::telem::Alignment(250);
     data_series.time_range = x::telem::TimeRange(
-        x::telem::TimeStamp(sec),
-        x::telem::TimeStamp(4 * sec)
+        x::telem::Timestamp(sec),
+        x::telem::Timestamp(4 * sec)
     );
     source.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(data_series)
@@ -839,8 +974,8 @@ TEST(MathDerivativeTest, ComputesPointwiseDerivative) {
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(1), 10.0);
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(2), 10.0);
     EXPECT_EQ(checker.output(0)->alignment, x::telem::Alignment(250));
-    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::TimeStamp(sec));
-    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::TimeStamp(4 * sec));
+    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::Timestamp(sec));
+    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::Timestamp(4 * sec));
     EXPECT_EQ(checker.output_time(0)->alignment, x::telem::Alignment(250));
 }
 
@@ -968,6 +1103,81 @@ TEST(MathDerivativeTest, U8InputNegativeDerivativeOutputsFloat64) {
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(2), -15.0);
 }
 
+/// @brief it should give nanoseconds per second for a time input.
+TEST(MathDerivativeTest, TimeInputGivesNanosecondsPerSecond) {
+    TestSetup setup(types::Kind::I64, "derivative", {}, false, types::Kind::F64);
+    const types::Unit ns{.dimensions = {.time = 1}, .scale = 1, .name = "ns"};
+    setup.ir.nodes[0].outputs[0].type.unit = ns;
+    setup.ir.nodes[1].inputs[0].type.unit = ns;
+    setup.state = testutil::open_state(setup.ir);
+    auto node = setup.create_node();
+
+    constexpr int64_t start = 1'700'000'000'000'000'001;
+    auto source = setup.make_source_node();
+    ASSERT_EQ(source.output(0)->data_type(), x::telem::TIMESTAMP_T);
+    const auto stamps = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<int64_t>{start, start + 1000, start + 3000},
+        x::telem::TIMESTAMP_T
+    );
+    source.output(0) = stamps;
+    source.output_time(0) = stamps;
+    source.mark_fresh(0);
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    ASSERT_EQ(checker.output(0)->size(), 3);
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 0.0);
+    EXPECT_NEAR(checker.output(0)->at<double>(1), 1e9, 0.01);
+    EXPECT_NEAR(checker.output(0)->at<double>(2), 1e9, 0.01);
+
+    source.output(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<int64_t>{start + 2000},
+        x::telem::TIMESTAMP_T
+    );
+    source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<int64_t>{start + 4000},
+        x::telem::TIMESTAMP_T
+    );
+    source.mark_fresh(0);
+    ASSERT_NIL(node->next(ctx));
+    ASSERT_EQ(checker.output(0)->size(), 1);
+    EXPECT_NEAR(checker.output(0)->at<double>(0), -1e9, 0.01);
+}
+
+template<typename T>
+class MathDerivativeWideTest : public testing::Test {};
+
+using WideInts = testing::Types<int64_t, uint64_t>;
+TYPED_TEST_SUITE(MathDerivativeWideTest, WideInts);
+
+/// @brief it should subtract inputs that span the full range of the type.
+TYPED_TEST(MathDerivativeWideTest, SubtractsTheFullRangeOfTheType) {
+    constexpr auto kind = std::is_signed_v<TypeParam> ? types::Kind::I64
+                                                      : types::Kind::U64;
+    TestSetup setup(kind, "derivative", {}, false, types::Kind::F64);
+    auto node = setup.create_node();
+    constexpr auto min = std::numeric_limits<TypeParam>::min();
+    constexpr auto max = std::numeric_limits<TypeParam>::max();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    source.output(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<TypeParam>{min, max, max - 1, min}
+    );
+    source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<int64_t>{sec, 2 * sec, 3 * sec, 4 * sec}
+    );
+    source.mark_fresh(0);
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    ASSERT_EQ(checker.output(0)->size(), 4);
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(1), 0x1p64);
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(2), -1.0);
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(3), -0x1p64);
+}
+
 TEST(MathAvgTest, HandlesEmptyInput) {
     TestSetup setup(types::Kind::F64, "avg");
     auto node = setup.create_node();
@@ -1078,6 +1288,49 @@ TEST(MathAvgTest, ClearsTheRunningSumAfterANodeReset) {
     EXPECT_EQ(checker.output(0)->at<int32_t>(0), 2);
 }
 
+/// @brief it should average 64-bit integers exactly, as the Core does.
+TEST(MathAvgTest, AveragesLargeIntegersExactly) {
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto ctx = make_context();
+    constexpr int64_t odd = (int64_t{1} << 53) + 1;
+    constexpr auto i64_max = std::numeric_limits<int64_t>::max();
+    constexpr auto i64_min = std::numeric_limits<int64_t>::min();
+    constexpr auto u64_max = std::numeric_limits<uint64_t>::max();
+
+    const auto avg_i64 = [&](const std::vector<int64_t> &values) {
+        TestSetup setup(types::Kind::I64, "avg");
+        auto node = setup.create_node();
+        auto source = setup.make_source_node();
+        source.output(0) = x::mem::make_local_shared<x::telem::Series>(values);
+        source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+            std::vector<int64_t>(values.size(), sec)
+        );
+        source.mark_fresh(0);
+        EXPECT_NIL(node->next(ctx));
+        return setup.make_target_node().output(0)->at<int64_t>(0);
+    };
+    EXPECT_EQ(avg_i64({odd}), odd);
+    EXPECT_EQ(avg_i64({i64_max, i64_max}), i64_max);
+    EXPECT_EQ(avg_i64({i64_min, i64_min}), i64_min);
+    EXPECT_EQ(avg_i64({i64_min, i64_min + 1}), i64_min + 1);
+    EXPECT_EQ(avg_i64({-odd, -1}), -(int64_t{1} << 52) - 1);
+
+    TestSetup setup(types::Kind::U64, "avg");
+    auto node = setup.create_node();
+    for (int64_t i = 1; i <= 3; i++) {
+        auto source = setup.make_source_node();
+        source.output(0) = x::mem::make_local_shared<x::telem::Series>(
+            std::vector<uint64_t>{u64_max}
+        );
+        source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+            std::vector<int64_t>{i * sec}
+        );
+        source.mark_fresh(0);
+        ASSERT_NIL(node->next(ctx));
+    }
+    EXPECT_EQ(setup.make_target_node().output(0)->at<uint64_t>(0), u64_max);
+}
+
 /// @brief it should drop the old minimum when the node resets.
 TEST(MathMinTest, DropsTheOldMinimumAfterANodeReset) {
     TestSetup setup(types::Kind::I32, "min");
@@ -1151,31 +1404,25 @@ struct BinaryTestSetup {
     std::shared_ptr<runtime::state::State> state;
 
     BinaryTestSetup(types::Kind kind, const std::string &node_type):
-        ir(build_ir(kind, node_type)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        ir(build_ir(kind, node_type)), state(testutil::open_state(ir)) {}
 
-    runtime::state::Node make_target_node() {
+    [[nodiscard]] runtime::state::Node make_target_node() const {
         return ASSERT_NIL_P(this->state->node("target"));
     }
 
     /// @returns the node that the math module creates for the target of the program.
-    std::unique_ptr<runtime::node::Node> create_node() {
-        Module module;
+    std::unique_ptr<runtime::node::Node> create_node(const bool sample_time = false) {
+        Module module(sample_time);
         return ASSERT_NIL_P(module.create(
             runtime::node::Config(this->ir, this->ir.nodes[2], this->make_target_node())
         ));
     }
 
-    runtime::state::Node make_lhs_node() {
+    [[nodiscard]] runtime::state::Node make_lhs_node() const {
         return ASSERT_NIL_P(this->state->node("lhs"));
     }
 
-    runtime::state::Node make_rhs_node() {
+    [[nodiscard]] runtime::state::Node make_rhs_node() const {
         return ASSERT_NIL_P(this->state->node("rhs"));
     }
 
@@ -1607,12 +1854,7 @@ ir::IR build_literal_ir(const bool literal_lhs) {
 
 TEST(MathArithmeticTest, TakesTimeFromTheEdgeFedInputNotTheLiteral) {
     const auto prog = build_literal_ir(false);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
     auto node = ASSERT_NIL_P(
@@ -1622,7 +1864,7 @@ TEST(MathArithmeticTest, TakesTimeFromTheEdgeFedInputNotTheLiteral) {
     auto lhs = ASSERT_NIL_P(state->node("lhs"));
     write_lhs_f64(lhs, {1.0}, {777 * sec});
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(1234 * sec);
+    ctx.cycle.now = x::telem::Timestamp(1234 * sec);
     ASSERT_NIL(node->next(ctx));
     auto checker = ASSERT_NIL_P(state->node("target"));
     ASSERT_EQ(checker.output_time(0)->size(), 1);
@@ -1631,12 +1873,7 @@ TEST(MathArithmeticTest, TakesTimeFromTheEdgeFedInputNotTheLiteral) {
 
 TEST(MathArithmeticTest, StampsTheCycleWhenEveryInputIsALiteral) {
     const auto prog = build_literal_ir(true);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
     auto node = ASSERT_NIL_P(
@@ -1644,7 +1881,7 @@ TEST(MathArithmeticTest, StampsTheCycleWhenEveryInputIsALiteral) {
     );
     const auto sec = x::telem::SECOND.nanoseconds();
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(1234 * sec);
+    ctx.cycle.now = x::telem::Timestamp(1234 * sec);
     ASSERT_NIL(node->next(ctx));
     auto checker = ASSERT_NIL_P(state->node("target"));
     ASSERT_EQ(checker.output_time(0)->size(), 1);
@@ -1678,12 +1915,7 @@ class MathLiteralInputTest : public testing::TestWithParam<std::string> {};
 
 TEST_P(MathLiteralInputTest, StampsTheCycleWhenTheInputIsALiteral) {
     const auto prog = build_literal_input_ir(GetParam());
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
     auto node = ASSERT_NIL_P(
@@ -1691,7 +1923,7 @@ TEST_P(MathLiteralInputTest, StampsTheCycleWhenTheInputIsALiteral) {
     );
     const auto sec = x::telem::SECOND.nanoseconds();
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(1234 * sec);
+    ctx.cycle.now = x::telem::Timestamp(1234 * sec);
     ASSERT_NIL(node->next(ctx));
     auto checker = ASSERT_NIL_P(state->node("target"));
     ASSERT_EQ(checker.output_time(0)->size(), 1);
@@ -1776,8 +2008,8 @@ TEST(MathArithmeticTest, PropagatesAlignmentFromBothInputs) {
     ASSERT_NIL(node->next(ctx));
     auto checker = setup.make_target_node();
     EXPECT_EQ(checker.output(0)->alignment, x::telem::Alignment(150));
-    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::TimeStamp(5000));
-    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::TimeStamp(30000));
+    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::Timestamp(5000));
+    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::Timestamp(30000));
     EXPECT_EQ(checker.output_time(0)->alignment, x::telem::Alignment(150));
 }
 
@@ -1818,8 +2050,8 @@ TEST(MathArithmeticTest, NegPropagatesAlignmentFromInput) {
     ASSERT_NIL(node->next(ctx));
     auto checker = setup.make_target_node();
     EXPECT_EQ(checker.output(0)->alignment, x::telem::Alignment(200));
-    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::TimeStamp(100000));
-    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::TimeStamp(300000));
+    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::Timestamp(100000));
+    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::Timestamp(300000));
 }
 
 // ───────────────── MultiFactory Qualified Routing ─────────────────
@@ -1892,32 +2124,16 @@ TEST(MathModuleTest, CreatesNodeWithBareTypeViaMultiFactory) {
 TEST(MathConstructionTest, ErrorsWhenInputMissing) {
     for (const auto *node_type: {"avg", "min", "max", "derivative", "neg", "add"}) {
         SCOPED_TRACE(node_type);
-        types::Param out;
-        out.name = ir::default_output_param;
-        out.type = types::Type{.kind = types::Kind::F32};
-        ir::Node n;
-        n.key = "math";
-        n.type = node_type;
-        n.outputs.push_back(out);
-        ir::IR ir;
-        ir.nodes.push_back(n);
-        const auto state = ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
+        const auto f = testutil::fixture_of(
+            testutil::make_node(
+                "math",
+                node_type,
+                {},
+                {testutil::param(ir::default_output_param, types::Kind::F32)}
             )
         );
         Module module;
-        ASSERT_OCCURRED_AS_P(
-            module.create(
-                runtime::node::Config(
-                    ir,
-                    ir.nodes[0],
-                    ASSERT_NIL_P(state->node("math"))
-                )
-            ),
-            x::errors::NOT_FOUND
-        );
+        ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::NOT_FOUND);
     }
 }
 
@@ -1946,5 +2162,330 @@ TEST(MathIntPowTest, HandlesALargeExponent) {
     EXPECT_EQ(int_pow<uint64_t>(1, std::numeric_limits<uint64_t>::max()), 1);
     EXPECT_EQ(int_pow<int64_t>(-1, std::numeric_limits<int64_t>::max()), -1);
     EXPECT_EQ(int_pow<uint32_t>(2, std::numeric_limits<uint32_t>::max()), 0);
+}
+
+namespace {
+const auto SEC = x::telem::SECOND.nanoseconds();
+
+/// @brief returns a duration param of 5 seconds.
+types::Param five_seconds() {
+    return testutil::param("duration", types::Kind::I64, 5 * SEC);
+}
+
+/// @brief the value and stamp that one pass of a math node emits.
+struct Emitted {
+    double value;
+    int64_t stamp;
+    bool operator==(const Emitted &) const = default;
+};
+
+std::ostream &operator<<(std::ostream &os, const Emitted &e) {
+    return os << "{" << e.value << ", " << e.stamp << "}";
+}
+
+/// @brief runs node until it stops waking itself, and returns what each pass emitted.
+std::vector<Emitted> drain(TestSetup &setup, runtime::node::Node &node) {
+    std::vector<Emitted> out;
+    for (bool woke = true; woke;) {
+        EXPECT_LT(out.size(), 16U);
+        if (out.size() >= 16) break;
+        bool changed = false;
+        woke = false;
+        auto ctx = make_context();
+        ctx.mark_changed = [&](size_t) { changed = true; };
+        ctx.mark_self_changed = [&] { woke = true; };
+        EXPECT_NIL(node.next(ctx));
+        if (!changed) continue;
+        auto target = setup.make_target_node();
+        out.push_back(
+            {target.output(0)->at<double>(0), target.output_time(0)->at<int64_t>(0)}
+        );
+    }
+    return out;
+}
+
+/// @brief writes values stamped at the given seconds to the source of setup.
+void push(TestSetup &setup, const std::vector<double> &values, std::vector<int64_t> s) {
+    for (auto &v: s)
+        v *= SEC;
+    auto source = setup.make_source_node();
+    write_source_f64(source, values, s);
+}
+
+/// @brief writes a true reset sample at each of the given seconds.
+void signal(TestSetup &setup, std::vector<int64_t> s) {
+    for (auto &v: s)
+        v *= SEC;
+    auto reset = setup.make_reset_node();
+    write_reset(reset, std::vector<uint8_t>(s.size(), 1), s);
+}
+}
+
+/// @brief by sample time, a window starts at a multiple of its duration.
+TEST(MathSampleTime, StartsAWindowAtAMultipleOfItsDuration) {
+    TestSetup setup(types::Kind::F64, "avg", {five_seconds()});
+    auto node = setup.create_node(true);
+    push(setup, {10, 20}, {3, 4});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{15, 4 * SEC}}));
+    push(setup, {100, 200}, {5, 6});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{150, 6 * SEC}}));
+}
+
+/// @brief an Arc flow starts a window at its first stamp, as before.
+TEST(MathSampleTime, StartsAWindowAtTheFirstStampWithoutTheOption) {
+    TestSetup setup(types::Kind::F64, "avg", {five_seconds()});
+    auto node = setup.create_node();
+    push(setup, {10, 20}, {3, 4});
+    drain(setup, *node);
+    push(setup, {100, 200}, {5, 6});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{82.5, 6 * SEC}}));
+}
+
+struct WindowCase {
+    std::string op;
+    std::vector<double> last;
+};
+
+class MathSampleTimeWindows : public testing::TestWithParam<WindowCase> {};
+
+/// @brief one series that spans three windows gives the last value of each, as one
+/// series for each sample gives it.
+TEST_P(MathSampleTimeWindows, GivesTheLastValueOfEachWindowThatOneSeriesSpans) {
+    const std::vector<double> values{4, 8, 1, 9, 5, 3};
+    const std::vector<int64_t> seconds{1, 2, 6, 7, 11, 12};
+    TestSetup whole(types::Kind::F64, GetParam().op, {five_seconds()});
+    auto whole_node = whole.create_node(true);
+    push(whole, values, seconds);
+    const auto windows = drain(whole, *whole_node);
+    const auto &last = GetParam().last;
+    EXPECT_EQ(
+        windows,
+        (std::vector<Emitted>{
+            {last[0], 2 * SEC},
+            {last[1], 7 * SEC},
+            {last[2], 12 * SEC},
+        })
+    );
+    TestSetup split(types::Kind::F64, GetParam().op, {five_seconds()});
+    auto split_node = split.create_node(true);
+    std::vector<Emitted> samples;
+    for (size_t i = 0; i < values.size(); i++) {
+        push(split, {values[i]}, {seconds[i]});
+        const auto got = drain(split, *split_node);
+        samples.insert(samples.end(), got.begin(), got.end());
+    }
+    ASSERT_EQ(samples.size(), values.size());
+    EXPECT_EQ(windows, (std::vector<Emitted>{samples[1], samples[3], samples[5]}));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Ops,
+    MathSampleTimeWindows,
+    testing::Values(
+        WindowCase{"avg", {6, 5, 4}},
+        WindowCase{"min", {4, 1, 3}},
+        WindowCase{"max", {8, 9, 5}}
+    ),
+    [](const testing::TestParamInfo<WindowCase> &info) { return info.param.op; }
+);
+
+/// @brief while window values remain, the node wakes itself on a timer that fires at
+/// once, and emits each with no new input.
+TEST(MathSampleTime, WakesOnATimerThatFiresAtOnceWhileWindowValuesRemain) {
+    TestSetup setup(types::Kind::F64, "max", {five_seconds()});
+    auto node = setup.create_node(true);
+    push(setup, {4, 8, 1, 9, 5, 3}, {1, 2, 6, 7, 11, 12});
+    const auto elapsed = 3 * x::telem::SECOND;
+    size_t woke = 0;
+    std::vector<x::telem::TimeSpan> deadlines;
+    auto ctx = make_context(elapsed);
+    ctx.mark_self_changed = [&] { woke++; };
+    ctx.set_deadline = [&](const x::telem::TimeSpan at, x::telem::TimeSpan) {
+        deadlines.push_back(at);
+    };
+    const std::vector<double> want{8, 9, 5};
+    for (const auto w: want) {
+        ASSERT_NIL(node->next(ctx));
+        EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), w);
+    }
+    EXPECT_EQ(woke, 2U);
+    EXPECT_EQ(deadlines, (std::vector{elapsed, elapsed}));
+}
+
+/// @brief a series that crosses a window end keeps the tail of the window, with the
+/// bounds of each window's last sample.
+TEST(MathSampleTime, KeepsTheTailOfAWindowThatASeriesCrosses) {
+    TestSetup setup(types::Kind::F64, "avg", {five_seconds()});
+    auto node = setup.create_node(true);
+    push(setup, {10}, {1});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{10, SEC}}));
+    push(setup, {20, 100}, {3, 6});
+    setup.make_source_node().output(0)->alignment = x::telem::Alignment(2, 40);
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    auto target = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(target.output(0)->at<double>(0), 15);
+    EXPECT_EQ(target.output_time(0)->at<int64_t>(0), 3 * SEC);
+    EXPECT_EQ(target.output(0)->alignment, x::telem::Alignment(2, 40));
+    EXPECT_EQ(target.output(0)->time_range, x::telem::TimeRange(3 * SEC, 3 * SEC + 1));
+    ASSERT_NIL(node->next(ctx));
+    auto tail = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(tail.output(0)->at<double>(0), 100);
+    EXPECT_EQ(tail.output(0)->alignment, x::telem::Alignment(2, 41));
+    EXPECT_EQ(
+        tail.output_time(0)->time_range,
+        x::telem::TimeRange(6 * SEC, 6 * SEC + 1)
+    );
+}
+
+/// @brief a reset restarts a window's value, and a reset with no new sample emits
+/// nothing.
+TEST(MathSampleTime, RestartsAWindowsValueOnAReset) {
+    TestSetup setup(types::Kind::F64, "avg", {five_seconds()}, true);
+    auto node = setup.create_node(true);
+    push(setup, {10, 20}, {1, 2});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{15, 2 * SEC}}));
+    push(setup, {30}, {3});
+    signal(setup, {3});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{30, 3 * SEC}}));
+    signal(setup, {4});
+    EXPECT_TRUE(drain(setup, *node).empty());
+    push(setup, {40}, {4});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{40, 4 * SEC}}));
+}
+
+/// @brief a reset applies at the first sample at or after its stamp.
+TEST(MathSampleTime, AppliesAResetAtTheFirstSampleAtOrAfterItsStamp) {
+    TestSetup setup(types::Kind::F64, "avg", {five_seconds()}, true);
+    auto node = setup.create_node(true);
+    signal(setup, {3});
+    push(setup, {10, 30}, {1, 3});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{10, SEC}, {30, 3 * SEC}}));
+}
+
+/// @brief a reset waits for a sample at or after its stamp.
+TEST(MathSampleTime, HoldsAResetUntilASampleAtOrAfterItsStamp) {
+    TestSetup setup(types::Kind::F64, "avg", {five_seconds()}, true);
+    auto node = setup.create_node(true);
+    signal(setup, {4});
+    push(setup, {10, 20}, {1, 2});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{15, 2 * SEC}}));
+    push(setup, {30}, {4});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{30, 4 * SEC}}));
+}
+
+/// @brief a reset that arrives after a sample past its stamp applies at the next
+/// sample, unless the window started after its stamp.
+TEST(MathSampleTime, AppliesALateResetAtTheNextSampleOfAWindowThatHeldItsStamp) {
+    TestSetup setup(types::Kind::F64, "avg", {five_seconds()}, true);
+    auto node = setup.create_node(true);
+    push(setup, {10, 20, 30}, {1, 2, 3});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{20, 3 * SEC}}));
+    signal(setup, {2});
+    push(setup, {40}, {4});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{40, 4 * SEC}}));
+
+    TestSetup later(types::Kind::F64, "avg", {five_seconds()}, true);
+    auto later_node = later.create_node(true);
+    push(later, {10, 20, 30}, {1, 2, 6});
+    EXPECT_EQ(
+        drain(later, *later_node),
+        (std::vector<Emitted>{{15, 2 * SEC}, {30, 6 * SEC}})
+    );
+    signal(later, {2});
+    push(later, {40}, {7});
+    EXPECT_EQ(drain(later, *later_node), (std::vector<Emitted>{{35, 7 * SEC}}));
+}
+
+struct ResetsCase {
+    std::string op;
+    std::vector<double> values;
+    std::vector<double> want;
+};
+
+class MathSampleTimeResets : public testing::TestWithParam<ResetsCase> {};
+
+/// @brief each of several resets applies at its own stamp inside one series.
+TEST_P(MathSampleTimeResets, AppliesEachResetAtItsOwnStampInsideOneSeries) {
+    TestSetup setup(types::Kind::F64, GetParam().op, {five_seconds()}, true);
+    auto node = setup.create_node(true);
+    signal(setup, {2, 4});
+    push(setup, GetParam().values, {1, 2, 3, 4});
+    const auto &want = GetParam().want;
+    EXPECT_EQ(
+        drain(setup, *node),
+        (std::vector<Emitted>{{want[0], SEC}, {want[1], 3 * SEC}, {want[2], 4 * SEC}})
+    );
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Ops,
+    MathSampleTimeResets,
+    testing::Values(
+        ResetsCase{"avg", {10, 20, 30, 40}, {10, 25, 40}},
+        ResetsCase{"min", {10, 20, 30, 40}, {10, 20, 40}},
+        ResetsCase{"max", {40, 30, 20, 10}, {40, 30, 10}}
+    ),
+    [](const testing::TestParamInfo<ResetsCase> &info) { return info.param.op; }
+);
+
+/// @brief with no window, a reset applies at the first sample at or after its stamp.
+TEST(MathSampleTime, AppliesAResetWithNoWindowAtItsStamp) {
+    TestSetup setup(types::Kind::F64, "avg", {}, true);
+    auto node = setup.create_node(true);
+    push(setup, {10, 30}, {1, 3});
+    signal(setup, {3});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{30, 3 * SEC}}));
+}
+
+/// @brief with no window, a pass that brings only a reset folds nothing.
+TEST(MathSampleTime, FoldsNothingForAPassThatBringsOnlyAReset) {
+    TestSetup setup(types::Kind::F64, "avg", {}, true);
+    auto node = setup.create_node(true);
+    push(setup, {10, 20}, {1, 2});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{15, 2 * SEC}}));
+    signal(setup, {3});
+    EXPECT_TRUE(drain(setup, *node).empty());
+    push(setup, {40}, {4});
+    EXPECT_EQ(drain(setup, *node), (std::vector<Emitted>{{40, 4 * SEC}}));
+}
+
+/// @brief by sample time, the output takes the bounds of the last input sample, not
+/// the sum with the reset's.
+TEST(MathSampleTime, GivesTheBoundsOfTheLastInputSampleNotTheResets) {
+    TestSetup setup(types::Kind::F64, "avg", {}, true);
+    auto node = setup.create_node(true);
+    push(setup, {10, 20, 30}, {1, 2, 3});
+    setup.make_source_node().output(0)->alignment = x::telem::Alignment(1, 4);
+    auto reset = setup.make_reset_node();
+    write_reset(reset, {0}, {2 * SEC});
+    reset.output(0)->alignment = x::telem::Alignment(1, 2);
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+    auto target = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(target.output(0)->at<double>(0), 20);
+    for (const auto &out: {target.output(0), target.output_time(0)}) {
+        EXPECT_EQ(out->alignment, x::telem::Alignment(1, 6));
+        EXPECT_EQ(out->time_range, x::telem::TimeRange(3 * SEC, 3 * SEC + 1));
+    }
+}
+
+/// @brief past the most resets that wait, the node reports an error and drops the
+/// oldest.
+TEST(MathSampleTime, ReportsAnErrorAndDropsTheOldestResetPastTheMostThatWait) {
+    TestSetup setup(types::Kind::F64, "avg", {}, true);
+    auto node = setup.create_node(true);
+    push(setup, {10}, {1});
+    drain(setup, *node);
+    std::vector<int64_t> stamps(MOST_RESETS + 1);
+    for (size_t i = 0; i < stamps.size(); i++)
+        stamps[i] = static_cast<int64_t>(i) + 2;
+    signal(setup, stamps);
+    std::vector<x::errors::Error> reported;
+    auto ctx = make_context();
+    ctx.report_error = [&](const x::errors::Error &err) { reported.push_back(err); };
+    ASSERT_NIL(node->next(ctx));
+    ASSERT_EQ(reported.size(), 1U);
+    EXPECT_NE(reported[0].message().find("oldest 1 were dropped"), std::string::npos);
 }
 }

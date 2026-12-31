@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export { httpAuth as auth } from "@/http/auth";
 export * from "@/http/client";
 export { httpServer as server } from "@/http/server";
 export * from "@/http/types.gen";

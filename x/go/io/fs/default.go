@@ -15,20 +15,36 @@ import (
 	"path/filepath"
 )
 
-type defaultFS struct{ dirPerm, filePerm os.FileMode }
+type defaultFS struct {
+	dirPerm, filePerm os.FileMode
+	syncer            syncer
+}
 
 var Default = NewDefault(defaultPerm, defaultPerm)
 
 // NewDefault returns an FS on the OS filesystem that creates directories with dirPerm
 // and files with filePerm. The process umask can remove bits from both. The modes of
-// files and directories that already exist do not change.
+// files and directories that already exist do not change. On macOS, syncs through one
+// FS share the flushes of the drive, so a process does best with one FS per drive.
 func NewDefault(dirPerm, filePerm os.FileMode) FS {
 	return &defaultFS{dirPerm: dirPerm, filePerm: filePerm}
 }
 
+type osFile struct {
+	*os.File
+	syncer *syncer
+}
+
+// Sync implements File.
+func (f osFile) Sync() error { return f.syncer.syncFile(f.File) }
+
 // Open implements FS.
 func (d *defaultFS) Open(name string, flag int) (File, error) {
-	return os.OpenFile(filepath.Clean(name), flag, d.filePerm)
+	f, err := os.OpenFile(filepath.Clean(name), flag, d.filePerm)
+	if err != nil {
+		return nil, err
+	}
+	return osFile{File: f, syncer: &d.syncer}, nil
 }
 
 // Sub implements FS.
@@ -84,4 +100,4 @@ func (d *defaultFS) Rename(name, newName string) error {
 func (d *defaultFS) Stat(name string) (os.FileInfo, error) { return os.Stat(name) }
 
 // SyncDir implements FS.
-func (d *defaultFS) SyncDir(name string) error { return syncDir(name) }
+func (d *defaultFS) SyncDir(name string) error { return d.syncer.syncDir(name) }

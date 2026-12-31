@@ -17,6 +17,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Command } from "@/platform/command";
+import { Palette } from "@/platform/palette";
 import { createConsoleWrapper } from "@/testutil";
 
 const BINDINGS = { cc: ["Mod+O"] };
@@ -282,6 +283,42 @@ describe("Command.create", () => {
     expect(useVisible).not.toHaveBeenCalled();
   });
 
+  it.each(["", "color", "toggle", "dark"])(
+    "should show only the name for '%s'",
+    async (term) => {
+      const Theme = Command.create({
+        key: "theme",
+        name: "Change color theme",
+        icon: <Icon.DarkMode />,
+        aliases: ["toggle", "dark mode", "light mode"],
+        useOnSelect: () => () => {},
+      });
+      const { wrapper } = await createConsoleWrapper({ client: null });
+      render(
+        <Palette.BaseList<Command.Command>
+          data={[Theme.key]}
+          getItem={
+            ((key: string | string[]) =>
+              Array.isArray(key) ? [Theme] : Theme) as List.GetItem<
+              string,
+              Command.Command
+            >
+          }
+          search={() => {}}
+          value={`>${term}`}
+          onChange={() => {}}
+          prefix=">"
+          inputPlaceholder={<>Search</>}
+          listItem={Component.renderProp(Theme)}
+        />,
+        { wrapper },
+      );
+      expect((await screen.findByRole("option")).textContent).toBe(
+        "Change color theme",
+      );
+    },
+  );
+
   describe("icon", () => {
     const renderIcon = async (icon: Icon.ReactElement): Promise<string | undefined> => {
       await renderCommand(
@@ -295,12 +332,8 @@ describe("Command.create", () => {
       return screen.getByText("Connect").querySelector("svg")?.style.color;
     };
 
-    it("should draw a third-party logo in its brand color", async () => {
-      expect(await renderIcon(<Icon.Logo.NI />)).toEqual("rgb(3, 181, 133)");
-    });
-
-    it("should draw a Synnax icon in the text color", async () => {
-      expect(await renderIcon(<Icon.Device />)).toEqual("");
+    it("should draw a third-party logo in the text color", async () => {
+      expect(await renderIcon(<Icon.Logo.NI />)).toEqual("");
     });
   });
 });

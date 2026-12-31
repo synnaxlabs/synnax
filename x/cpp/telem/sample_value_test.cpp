@@ -89,8 +89,8 @@ TEST(ToStringTests, testUint8Conversion) {
 }
 
 /// @brief it should convert a timestamp to a string.
-TEST(ToStringTests, testTimeStampConversion) {
-    const SampleValue value = TimeStamp(1234567890123456789);
+TEST(ToStringTests, testTimestampConversion) {
+    const SampleValue value = Timestamp(1234567890123456789);
     ASSERT_EQ(to_string(value), "1234567890123456789");
 }
 
@@ -132,7 +132,7 @@ TEST(ToStringTests, testZeroValues) {
     const SampleValue zero_float = 0.0f;
     ASSERT_EQ(to_string(zero_float), "0");
 
-    const SampleValue zero_timestamp = TimeStamp(0);
+    const SampleValue zero_timestamp = Timestamp(0);
     ASSERT_EQ(to_string(zero_timestamp), "0");
 }
 
@@ -209,9 +209,9 @@ TEST(ProtoConversionTests, testToProtoString) {
     ASSERT_EQ(pb.string_value(), "world");
 }
 
-/// @brief it should convert a TimeStamp SampleValue to protobuf.
-TEST(ProtoConversionTests, testToProtoTimeStamp) {
-    const SampleValue sv = TimeStamp(1234567890);
+/// @brief it should convert a Timestamp SampleValue to protobuf.
+TEST(ProtoConversionTests, testToProtoTimestamp) {
+    const SampleValue sv = Timestamp(1234567890);
     google::protobuf::Value pb;
     to_proto(sv, &pb);
     ASSERT_EQ(pb.kind_case(), google::protobuf::Value::kNumberValue);

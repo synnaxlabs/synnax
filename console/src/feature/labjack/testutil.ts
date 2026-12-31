@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax } from "@synnaxlabs/client";
+import type { labjack, Synnax } from "@synnaxlabs/client";
 import { id } from "@synnaxlabs/x";
 
 import { Device } from "@/feature/labjack/device";
@@ -26,8 +26,13 @@ const createIdentifier = (): string =>
 export interface CreateLabJackDeviceOptions {
   model?: Device.Model;
   configured?: boolean;
-  properties?: Partial<Device.Properties>;
 }
+
+const TYPED_MODELS: Record<Device.Model, labjack.device.Model> = {
+  [Device.T4_MODEL]: "t4",
+  [Device.T7_MODEL]: "t7",
+  [Device.T8_MODEL]: "t8",
+};
 
 /**
  * Creates a rack and a LabJack device on the live Core with a unique identifier so
@@ -35,74 +40,19 @@ export interface CreateLabJackDeviceOptions {
  */
 export const createLabJackDevice = async (
   client: Synnax,
-  {
-    model = Device.T4_MODEL,
-    configured = true,
-    properties = {},
-  }: CreateLabJackDeviceOptions = {},
-): Promise<Device.Device> => {
+  { model = Device.T4_MODEL, configured = true }: CreateLabJackDeviceOptions = {},
+): Promise<Device.Target> => {
   const rack = await client.racks.create({ name: `lj_rack_${id.create()}` });
-  return await client.devices.create(
-    {
-      key: id.create(),
-      name: `lj_dev_${id.create()}`,
-      rack: rack.key,
-      location: "dev1",
-      make: Device.MAKE,
-      model,
-      configured,
-      properties: {
-        ...Device.ZERO_PROPERTIES,
-        identifier: createIdentifier(),
-        ...properties,
-      },
-    },
-    Device.SCHEMAS,
-  );
-};
-
-export interface CreateTypedLabJackDeviceOptions {
-  model?: "t4" | "t7";
-  identifier?: string;
-}
-
-/**
- * Creates a rack and a typed LabJack device on the live Core, with a unique identifier
- * unless one is given. Task configs still reference the generic device table, so a
- * generic device holds the same key, as a migrated device does.
- */
-export const createTypedLabJackDevice = async (
-  client: Synnax,
-  {
-    model = "t7",
-    identifier = createIdentifier(),
-  }: CreateTypedLabJackDeviceOptions = {},
-): Promise<string> => {
-  const rack = await client.racks.create({ name: `lj_rack_${id.create()}` });
-  const name = `lj_dev_${id.create()}`;
+  const typedModel = TYPED_MODELS[model];
   const { key } = await client.labjack.devices.create({
     rack: rack.key,
-    name,
-    serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+    name: `lj_dev_${id.create()}`,
+    serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
     connection: "LJM_ctUSB",
-    model,
-    identifier,
-    ports: { model },
+    model: typedModel,
+    identifier: configured ? createIdentifier() : "",
   });
-  await client.devices.create(
-    {
-      key,
-      name,
-      rack: rack.key,
-      location: "dev1",
-      make: Device.MAKE,
-      model: model === "t7" ? Device.T7_MODEL : Device.T4_MODEL,
-      configured: true,
-      properties: { ...Device.ZERO_PROPERTIES, identifier },
-    },
-    Device.SCHEMAS,
-  );
-  return key;
+  return await Device.retrieveTarget(client, key);
 };
 
 /** Builds an analog read channel on the given port. */

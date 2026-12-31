@@ -420,7 +420,7 @@ bool is_session_rejection(const UA_StatusCode &status) {
 }
 
 x::errors::Error to_error(const UA_StatusCode &status, const bool connecting) {
-    if (UA_StatusCode_isGood(status)) return x::errors::NIL;
+    if (!UA_StatusCode_isBad(status)) return x::errors::NIL;
     const std::string status_name = UA_StatusCode_name(status);
     // The low 16 bits carry flags, not the condition the code names.
     const UA_StatusCode condition = status & 0xFFFF0000;
@@ -447,8 +447,8 @@ x::errors::Error parse_connect(const UA_StatusCode &status) {
     return to_error(status, true);
 }
 
-std::string channel_status(const std::string &name, const UA_StatusCode &status) {
-    std::string text = name + " returned " + UA_StatusCode_name(status) + ".";
+std::string value_status(const std::string &subject, const UA_StatusCode &status) {
+    std::string text = subject + " returned " + UA_StatusCode_name(status) + ".";
     if (UA_StatusCode_isBad(status)) text += " " + parse(status).data();
     return text;
 }

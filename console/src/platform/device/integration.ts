@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, rack, status } from "@synnaxlabs/client";
+import type { rack, status } from "@synnaxlabs/client";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { Location } from "@synnaxlabs/pluto";
 import type { ComponentType, ReactElement } from "react";
@@ -20,7 +20,7 @@ import type {
 
 export interface Integration {
   /** The name a rack lists in its integrations when its Driver runs this one. */
-  key: string;
+  key: rack.Integration;
   /** The display name, such as "OPC UA". */
   name: string;
   /** What the user connects, such as "OPC UA server". */
@@ -56,6 +56,13 @@ export interface Found {
   configured: boolean;
   /** Whether the last scan found the device. */
   connected: boolean;
+  /** Whether the user turned the device off. */
+  disabled?: boolean;
+  /**
+   * Equal for two devices when one can take the place of the other, such as two on one
+   * rack. Their models can differ.
+   */
+  fit: string;
   status?: status.Status;
 }
 
@@ -75,12 +82,6 @@ export interface Hardware extends Integration {
   /** The form that names a found device and sets it up. */
   Configure: ComponentType<ConfigureProps>;
   /**
-   * Returns where a found device is in the words of the user, such as "Ethernet 2, slot
-   * 3". The device holds its properties in the form that the Core stores them in.
-   * Without it, the find view shows the location of the device.
-   */
-  formatLocation?: (device: device.Device) => string;
-  /**
    * The names that the find view and the new device pop-up show in place of the models
    * of found devices.
    */
@@ -90,9 +91,6 @@ export interface Hardware extends Integration {
    * fixes the problem. It renders nothing when it does not apply.
    */
   ScanAction?: ComponentType<ScanActionProps>;
-  /**
-   * Lists the devices of the integration for the find view. Without it, the find view
-   * lists the generic devices of the make.
-   */
+  /** Lists the devices of the integration. The find view throws without it. */
   ListFound?: ComponentType<ListFoundProps>;
 }

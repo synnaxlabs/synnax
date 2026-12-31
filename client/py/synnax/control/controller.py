@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import time
 from asyncio import Future
 from collections.abc import Callable
 from threading import Event, RLock
@@ -18,8 +19,9 @@ import numpy as np
 
 from synnax import channel as channel_, framer
 from synnax.exceptions import UnexpectedError, ValidationError
-from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan, Timestamp
+from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan
 from synnax.timing import sleep
+from synnax.util import key_of
 from x.control import CrudeAuthority
 from x.params import deprecate_positional
 from x.thread import AsyncThread
@@ -127,19 +129,28 @@ class Controller:
     ) -> None:
         self._retriever = retriever
         self._channels = {}
+        # Looked up before the writer opens, so that a failed lookup leaves no control.
+        found = (
+            retriever.look_up_found(read)
+            if read is not None and len(channel_.lookups(read)) > 0
+            else None
+        )
         write_lookups = [] if write is None else channel_.lookups(write)
         if len(write_lookups) > 0:
             write_channels = self._retriever.look_up(write_lookups)
             self._index(dict(zip(write_lookups, write_channels, strict=True)))
-            write_keys = [ch.index for ch in write_channels if ch.index != 0]
-            write_keys.extend([ch.key for ch in write_channels])
+            distinct = list({ch.key: ch for ch in write_channels}.values())
+            groups = [[ch.key] for ch in distinct if not ch.virtual]
+            # The Core refuses a kind of time on a writer with no stored data channel.
+            stored = len(groups) > 0
             self._writer_opt = frame_client.open_writer(
                 name=name,
-                channels=write_keys,
+                channels=[ch.key for ch in distinct],
                 authorities=write_authorities,
+                time_groups=groups if stored else None,
+                arrival_timed=stored,
             )
-        if read is not None and len(channel_.lookups(read)) > 0:
-            found = retriever.look_up_found(read)
+        if found is not None:
             self._receiver_opt = _Receiver(frame_client, found, self)
             self._index(found)
             self._receiver.start()
@@ -156,8 +167,11 @@ class Controller:
     def _resolve(self, ch: channel_.Key | str | channel_.Payload) -> channel_.Payload:
         """Resolves a channel by the key or path that acquired it, or by any other key
         or path from the Core, which it then keeps.
+
+        :raises ValidationError: If ch is a channel with no key.
         """
         if isinstance(ch, channel_.Payload):
+            key_of("channel", ch)
             return ch
         pld = self._channels.get(ch)
         if pld is None:
@@ -217,23 +231,10 @@ class Controller:
         ... })
         """
         if isinstance(channel, dict):
-            values = list(channel.values())
-            channels = [self._resolve(ch) for ch in channel]
-            now = Timestamp.now()
-            updated = {channels[i].key: values[i] for i in range(len(channels))}
-            updated_idx = {
-                channels[i].index: now
-                for i in range(len(channels))
-                if not channels[i].virtual
-            }
-            self._writer.write({**updated, **updated_idx})
+            self._writer.write({self._resolve(k).key: v for k, v in channel.items()})
             return
-        ch = self._resolve(channel)
         assert value is not None
-        to_write: dict[channel_.Key, CrudeSample] = {ch.key: value}
-        if not ch.virtual:
-            to_write[ch.index] = Timestamp.now()
-        self._writer.write(to_write)
+        self._writer.write({self._resolve(channel).key: value})
 
     @overload
     def set_authority(
@@ -284,13 +285,10 @@ class Controller:
         if isinstance(value, dict):
             resolved: dict[channel_.Key | str | channel_.Payload, CrudeAuthority] = {}
             for k, a in value.items():
-                ch = self._resolve(k)
-                resolved[ch.key] = a
-                resolved[ch.index] = a
+                resolved[self._resolve(k).key] = a
             self._writer.set_authority(resolved)
         elif authority is not None:
-            ch = self._resolve(value)
-            self._writer.set_authority({ch.key: authority, ch.index: authority})
+            self._writer.set_authority({self._resolve(value).key: authority})
         elif isinstance(value, str):
             raise TypeError("authority must be provided when setting by channel name")
         else:
@@ -362,7 +360,7 @@ class Controller:
         self._receiver.add_processor(processor)
         try:
             timeout_seconds = (
-                TimeSpan.from_seconds(timeout).seconds if timeout else None
+                None if timeout is None else TimeSpan.from_seconds(timeout).seconds
             )
             ok = processor.event.wait(timeout=timeout_seconds)
         finally:
@@ -376,7 +374,7 @@ class Controller:
     def sleep(self, dur: CrudeTimeSpan, *, precise: bool = False) -> None:
         """Sleeps the controller for the provided duration.
 
-        :param dur: The duration to sleep for. This can be a flot or int representing
+        :param dur: The duration to sleep for. This can be a float or int representing
         the number of seconds to sleep, or a synnax TimeSpan object.
         :param precise: If True, the controller will use a more precise sleep method
         that is more accurate for short durations, but consumes more CPU resources.
@@ -395,7 +393,7 @@ class Controller:
         """Blocks until the controller has received at least one value from all the
         provided channels. A value that the controller received before the call counts,
         so the method can return at once. This is useful for ensuring that the
-        controlled has reached a valid state before proceeding.
+        controller has reached a valid state before proceeding.
 
         :param channels: A single channel key or name, or a list of channel keys or
         names to wait for.
@@ -440,10 +438,15 @@ class Controller:
         processor = _RemainsTrueFor(cond, percentage)
         self._receiver.add_processor(processor)
         try:
-            timeout_seconds = TimeSpan.from_seconds(duration).seconds
+            deadline = time.perf_counter() + TimeSpan.from_seconds(duration).seconds
             # The event sets when the target percentage is at least 1 and the callback
-            # returned False.
-            ok = not processor.event.wait(timeout=timeout_seconds)
+            # returned False. Event.wait can return early on the coarse Windows clock,
+            # so wait again until the deadline passes.
+            ok = True
+            while (remaining := deadline - time.perf_counter()) > 0:
+                if processor.event.wait(timeout=remaining):
+                    ok = False
+                    break
         finally:
             self._receiver.remove_processor(processor)
         self._receiver.raise_error()
@@ -479,9 +482,7 @@ class Controller:
 
     @override
     def __setattr__(self, key: str, value: CrudeSample) -> None:
-        """Commands the channel named key, unless key is private or a class
-        attribute.
-        """
+        """Commands the channel named key, except a private or class attribute."""
         if key.startswith("_") or hasattr(type(self), key):
             super().__setattr__(key, value)
         else:
@@ -600,7 +601,7 @@ class _Receiver(AsyncThread):
     def _apply(self, frame: framer.Frame) -> None:
         with self.lock:
             for i, key in enumerate(frame.channels):
-                if isinstance(key, int):
+                if isinstance(key, int) and len(frame.series[i]) > 0:
                     v = frame.series[i][-1]
                     if isinstance(v, (np.number, int, float)):
                         self.state[key] = v
@@ -645,9 +646,8 @@ class _Receiver(AsyncThread):
 
 
 class ScheduledCommand:
-    """A command that can be scheduled to run at a specific time in the future. This
-    command can be sent to the controller to be executed at a later time. A bare number
-    delay is in seconds.
+    """A command that the controller runs after a delay. A bare number delay is in
+    seconds.
     """
 
     channel: channel_.Key | str

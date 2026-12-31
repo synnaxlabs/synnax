@@ -130,7 +130,9 @@ var _ = Describe("Actions", func() {
 			Expect(panel.SetPayload{Path: []string{"icon"}, Value: "valve"}.Handle(p)).
 				Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(`unknown object member name "icon"`)),
+				MatchError(
+					ContainSubstring(`[icon]: the path names no editable field`),
+				),
 			))
 		})
 	})
@@ -224,7 +226,7 @@ var _ = Describe("Actions", func() {
 					TargetLeaf: new(int32(1)),
 					Location:   new(spatial.LocationBottom),
 				}.Handle(p))
-				split := MustBeOk(asSplit(next.Root))
+				split := MustBeOK(asSplit(next.Root))
 				Expect(split.Direction).To(Equal(spatial.DirectionY))
 				Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1}))
 				Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
@@ -238,7 +240,7 @@ var _ = Describe("Actions", func() {
 				TargetLeaf: new(int32(1)),
 				Location:   new(spatial.LocationLeft),
 			}.Handle(p))
-			split := MustBeOk(asSplit(next.Root))
+			split := MustBeOK(asSplit(next.Root))
 			Expect(split.Direction).To(Equal(spatial.DirectionX))
 			Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab2}))
 			Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab1}))
@@ -280,7 +282,7 @@ var _ = Describe("Actions", func() {
 				Tabs:      []panel.Tab{tab(tab3)},
 				TargetTab: &tab2,
 			}.Handle(p))
-			split := MustBeOk(asSplit(next.Root))
+			split := MustBeOK(asSplit(next.Root))
 			Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1}))
 			Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2, tab3}))
 		})
@@ -296,7 +298,7 @@ var _ = Describe("Actions", func() {
 				next := MustSucceed(panel.InsertTabsPayload{
 					Tabs: []panel.Tab{tab(tab3)},
 				}.Handle(p))
-				split := MustBeOk(asSplit(next.Root))
+				split := MustBeOK(asSplit(next.Root))
 				Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1, tab3}))
 				Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
 			},
@@ -324,10 +326,10 @@ var _ = Describe("Actions", func() {
 				next := MustSucceed(panel.InsertTabsPayload{
 					Tabs: []panel.Tab{tab(tab2)},
 				}.Handle(p))
-				split := MustBeOk(asSplit(next.Root))
+				split := MustBeOK(asSplit(next.Root))
 				Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1}))
 				Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
-				refreshed := MustBeOk(tabByKey(next.Root, tab2))
+				refreshed := MustBeOK(tabByKey(next.Root, tab2))
 				Expect(refreshed.Variant).To(Equal(panel.ResourceTab{
 					Key:      tab2,
 					Resource: tabResource(tab2),
@@ -434,11 +436,11 @@ var _ = Describe("Actions", func() {
 					TargetLeaf: new(int32(1)),
 					Location:   new(spatial.LocationRight),
 				}.Handle(p))
-				split := MustBeOk(asSplit(next.Root))
+				split := MustBeOK(asSplit(next.Root))
 				Expect(split.Direction).To(Equal(spatial.DirectionX))
 				Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1}))
 				Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
-				refreshed := MustBeOk(tabByKey(next.Root, tab2))
+				refreshed := MustBeOK(tabByKey(next.Root, tab2))
 				Expect(refreshed.Variant).To(Equal(panel.ResourceTab{
 					Key:      tab2,
 					Resource: tabResource(tab2),
@@ -488,7 +490,7 @@ var _ = Describe("Actions", func() {
 						Tabs:      []panel.Tab{tab(tab3)},
 						TargetTab: &missing,
 					}.Handle(p))
-					split := MustBeOk(asSplit(next.Root))
+					split := MustBeOK(asSplit(next.Root))
 					Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1, tab3}))
 					Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
 				},
@@ -506,7 +508,7 @@ var _ = Describe("Actions", func() {
 						Tabs:       []panel.Tab{tab(tab3)},
 						TargetLeaf: new(int32(128)),
 					}.Handle(p))
-					split := MustBeOk(asSplit(next.Root))
+					split := MustBeOK(asSplit(next.Root))
 					Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1, tab3}))
 					Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
 				},
@@ -524,7 +526,7 @@ var _ = Describe("Actions", func() {
 						Tabs:       []panel.Tab{tab(tab3)},
 						TargetLeaf: new(int32(1)),
 					}.Handle(p))
-					split := MustBeOk(asSplit(next.Root))
+					split := MustBeOK(asSplit(next.Root))
 					Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1, tab3}))
 					Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
 				},
@@ -551,7 +553,7 @@ var _ = Describe("Actions", func() {
 						Tabs:     []panel.Tab{tab(tab2)},
 						Location: new(spatial.LocationRight),
 					}.Handle(p))
-					split := MustBeOk(asSplit(next.Root))
+					split := MustBeOK(asSplit(next.Root))
 					Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1}))
 					Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
 				},
@@ -574,7 +576,7 @@ var _ = Describe("Actions", func() {
 					TargetLeaf: new(int32(1)),
 					Location:   new(spatial.LocationRight),
 				}.Handle(p))
-				split := MustBeOk(asSplit(next.Root))
+				split := MustBeOK(asSplit(next.Root))
 				Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1}))
 				Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2, tab3}))
 			})
@@ -669,7 +671,7 @@ var _ = Describe("Actions", func() {
 						TargetLeaf: new(int32(1)),
 						Location:   new(spatial.LocationRight),
 					}.Handle(p))
-					split := MustBeOk(asSplit(next.Root))
+					split := MustBeOK(asSplit(next.Root))
 					Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1}))
 					Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
 				},
@@ -726,7 +728,7 @@ var _ = Describe("Actions", func() {
 			func() {
 				p := panel.Panel{Root: leafNode(tab(tab1))}
 				next := MustSucceed(panel.RemoveTabPayload{Key: tab1}.Handle(p))
-				leaf := MustBeOk(asLeaf(next.Root))
+				leaf := MustBeOK(asLeaf(next.Root))
 				Expect(leaf.Tabs).To(BeEmpty())
 			},
 		)
@@ -755,7 +757,7 @@ var _ = Describe("Actions", func() {
 				leafNode(tab(tab3)),
 			)}
 			next := MustSucceed(panel.RemoveTabPayload{Key: tab1}.Handle(p))
-			split := MustBeOk(asSplit(next.Root))
+			split := MustBeOK(asSplit(next.Root))
 			Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab2}))
 		})
 
@@ -795,9 +797,23 @@ var _ = Describe("Actions", func() {
 			next := MustSucceed(panel.MoveTabPayload{
 				Key: tab1, TargetLeaf: 3, Index: new(int32(0)),
 			}.Handle(p))
-			split := MustBeOk(asSplit(next.Root))
+			split := MustBeOK(asSplit(next.Root))
 			Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab2}))
 			Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab1, tab3}))
+		})
+
+		It("Should append a tab moved to another leaf past that leaf's end", func() {
+			p := panel.Panel{Root: splitNode(
+				spatial.DirectionX, 0.5,
+				leafNode(tab(tab1), tab(tab2)),
+				leafNode(tab(tab3)),
+			)}
+			next := MustSucceed(panel.MoveTabPayload{
+				Key: tab1, TargetLeaf: 3, Index: new(int32(5)),
+			}.Handle(p))
+			split := MustBeOK(asSplit(next.Root))
+			Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab2}))
+			Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab3, tab1}))
 		})
 
 		It(
@@ -824,7 +840,7 @@ var _ = Describe("Actions", func() {
 					TargetLeaf: 1,
 					Location:   new(spatial.LocationRight),
 				}.Handle(p))
-				split := MustBeOk(asSplit(next.Root))
+				split := MustBeOK(asSplit(next.Root))
 				Expect(split.Direction).To(Equal(spatial.DirectionX))
 				Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1}))
 				Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
@@ -855,7 +871,7 @@ var _ = Describe("Actions", func() {
 				TargetLeaf: 3,
 				Location:   new(spatial.LocationTop),
 			}.Handle(p))
-			split := MustBeOk(asSplit(next.Root))
+			split := MustBeOK(asSplit(next.Root))
 			Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1}))
 			Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
 			Expect(split.Direction).To(Equal(spatial.DirectionY))
@@ -902,7 +918,7 @@ var _ = Describe("Actions", func() {
 					Key:       tab2,
 					Direction: spatial.DirectionX,
 				}.Handle(p))
-				split := MustBeOk(asSplit(next.Root))
+				split := MustBeOK(asSplit(next.Root))
 				Expect(split.Direction).To(Equal(spatial.DirectionX))
 				Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1}))
 				Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
@@ -917,7 +933,7 @@ var _ = Describe("Actions", func() {
 					Key:       tab2,
 					Direction: spatial.DirectionY,
 				}.Handle(p))
-				split := MustBeOk(asSplit(next.Root))
+				split := MustBeOK(asSplit(next.Root))
 				Expect(split.Direction).To(Equal(spatial.DirectionY))
 				Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab1}))
 				Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab2}))
@@ -936,8 +952,8 @@ var _ = Describe("Actions", func() {
 					Key:       tab1,
 					Direction: spatial.DirectionX,
 				}.Handle(p))
-				outer := MustBeOk(asSplit(next.Root))
-				inner := MustBeOk(asSplit(outer.First))
+				outer := MustBeOK(asSplit(next.Root))
+				inner := MustBeOK(asSplit(outer.First))
 				Expect(tabKeys(inner.First)).To(Equal([]uuid.UUID{tab2}))
 				Expect(tabKeys(inner.Last)).To(Equal([]uuid.UUID{tab1}))
 				Expect(tabKeys(outer.Last)).To(Equal([]uuid.UUID{tab3}))
@@ -975,7 +991,7 @@ var _ = Describe("Actions", func() {
 				leafNode(tab(tab2)),
 			)}
 			next := MustSucceed(panel.ResizeSplitPayload{Split: 1, Size: 0.7}.Handle(p))
-			split := MustBeOk(asSplit(next.Root))
+			split := MustBeOK(asSplit(next.Root))
 			Expect(split.Size).To(Equal(0.7))
 		})
 
@@ -1010,7 +1026,7 @@ var _ = Describe("Actions", func() {
 					p,
 				),
 			)
-			leaf := MustBeOk(asLeaf(next.Root))
+			leaf := MustBeOK(asLeaf(next.Root))
 			Expect(leaf.Tabs[0]).To(Equal(panel.Tab{Variant: panel.ResourceTab{
 				Key:      tab1,
 				Resource: tabResource(tab2),
@@ -1030,7 +1046,7 @@ var _ = Describe("Actions", func() {
 					),
 				)
 				Expect(tabKeys(next.Root)).To(Equal([]uuid.UUID{tab1}))
-				refreshed := MustBeOk(tabByKey(next.Root, tab1))
+				refreshed := MustBeOK(tabByKey(next.Root, tab1))
 				Expect(refreshed.Variant).To(Equal(panel.ResourceTab{
 					Key:      tab1,
 					Resource: tabResource(tab3),
@@ -1071,7 +1087,7 @@ var _ = Describe("Actions", func() {
 			next := MustSucceed(
 				panel.SetTabViewPayload{Key: tab1, View: view}.Handle(p),
 			)
-			leaf := MustBeOk(asLeaf(next.Root))
+			leaf := MustBeOK(asLeaf(next.Root))
 			Expect(leaf.Tabs[0]).To(Equal(panel.Tab{Variant: panel.ViewTab{
 				Key:  tab1,
 				View: view,

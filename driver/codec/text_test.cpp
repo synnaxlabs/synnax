@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -26,11 +27,13 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/codec/testutil/series.h"
 #include "driver/codec/text.h"
 
 namespace driver::codec {
 namespace {
 namespace icd = synnax::icd;
+using testutil::series_of;
 
 /// @brief returns a delimited field named name at position.
 icd::DelimitedTextField at(const std::string &name, const std::uint32_t position) {
@@ -89,15 +92,6 @@ TEST(Text, DecodeWithoutAllocating) {
 }
 
 namespace {
-/// @brief returns a vector that holds each series of s.
-template<typename... S>
-std::vector<x::telem::Series> series_of(S &&...s) {
-    std::vector<x::telem::Series> out;
-    out.reserve(sizeof...(s));
-    (out.push_back(std::forward<S>(s)), ...);
-    return out;
-}
-
 /// @brief returns an empty series, which takes the default of its field.
 x::telem::Series none() {
     return x::telem::Series(x::telem::FLOAT64_T, 0);
@@ -239,5 +233,33 @@ TEST(TextEncoder, CheckFloat32Limits) {
         x::telem::Series(std::nextafter(3.3F, 0.0F)),
         "message cmd: field b: 3.299999713897705 is below the min 3.3"
     );
+}
+
+/// @brief it should decode a line that no prefix claims as the reply that it is given,
+/// when two messages with no prefix are replies, and as no message with no reply.
+TEST(Text, DecodeUnclaimedLineAsReply) {
+    auto dec = ASSERT_NIL_P(
+        Text::create(
+            {message("x", {at("a", 0)}),
+             message("y", {at("a", 0)}),
+             message("t", {at("a", 1)}, "T")},
+            {0, 1}
+        )
+    );
+    EXPECT_EQ(dec.decode("1", 1), 1U);
+    EXPECT_EQ(dec.decode("1", 0), 0U);
+    EXPECT_EQ(dec.decode("1"), std::nullopt);
+    EXPECT_EQ(dec.decode("T,1", 1), 2U);
+}
+
+/// @brief it should refuse two messages with no prefix unless both are replies.
+TEST(Text, RejectTwoMessagesWithNoPrefixThatAreNotReplies) {
+    const auto err = Text::create(
+                         {message("x", {at("a", 0)}), message("y", {at("a", 0)})},
+                         {1}
+    )
+                         .second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    EXPECT_EQ(err.data(), "messages x and y both have no prefix");
 }
 }

@@ -26,7 +26,7 @@ const CLIMB_MS = 25_000;
 
 /**
  * Blog `labjack-data-acquisition` step 6 (Record and export): hold Alt, drag across the
- * warm-up on the live plot, and open the selection's menu on Download region as CSV.
+ * warm-up on the live plot, and open the selection's menu on Download region.
  * Needs a real T7 on USB, and LABJACK_WARM=1 with a person at the T7.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
@@ -63,7 +63,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const menu = page.locator(".lyra-menu-context").first();
     await session.waitFor(menu);
     await session.hold(600);
-    await session.moveTo(menu.getByText("Download region as CSV").first());
+    await session.moveTo(menu.getByText("Download region").first());
     await session.hold(3000);
   } finally {
     await client.close();

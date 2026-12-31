@@ -343,7 +343,7 @@ flow_trigger -> i32(in_f64) + 100 -> flow_num_arith
 // ──────────────────────── Unit conversion ────────────────────────
 // A value written to a variable of another unit of the same dimension converts. Each
 // variable then goes to a channel, which has no unit.
-sequence unit_main {
+sequence unit_main() {
     lit := 1min
     flow_up := 1min
     flow_down := 1s
@@ -400,7 +400,7 @@ sequence unit_main {
         1 -> unit_ready
     }
 }
-start_conversion_cmd => unit_main
+start_conversion_cmd => unit_main()
 // A variable converts to the unit of a function input.
 unit_bar := 1.0bar
 func unit_to_psi(x f64 psi) f64 psi {
@@ -543,7 +543,7 @@ func body(x i64 s) i64 {
 }
 
 // ─────────────── sequence and stage ───────────────
-sequence main {
+sequence main() {
     d := 1min
     span := 90s
     whole := 120s
@@ -573,7 +573,7 @@ sequence main {
     }
 }
 
-start_conversion_cmd => main
+start_conversion_cmd => main()
 """
 
 # The text that the Core must report for UNIT_ERRORS_SOURCE, in the order of its lines.
@@ -799,22 +799,22 @@ NARROW_CASES: list[NarrowCase] = [
     ),
     NarrowCase(
         input="in_sat_cast_f32",
-        value=70000.0,
-        expected={
-            "out_sat_cast_f32_u8": 255,
-            "out_sat_cast_f32_i8": 127,
-            "out_sat_cast_f32_u16": 65535,
-            "out_sat_cast_f32_i16": 32767,
-        },
-    ),
-    NarrowCase(
-        input="in_sat_cast_f32",
         value=-70000.0,
         expected={
             "out_sat_cast_f32_u8": 0,
             "out_sat_cast_f32_i8": -128,
             "out_sat_cast_f32_u16": 0,
             "out_sat_cast_f32_i16": -32768,
+        },
+    ),
+    NarrowCase(
+        input="in_sat_cast_f32",
+        value=70000.0,
+        expected={
+            "out_sat_cast_f32_u8": 255,
+            "out_sat_cast_f32_i8": 127,
+            "out_sat_cast_f32_u16": 65535,
+            "out_sat_cast_f32_i16": 32767,
         },
     ),
     NarrowCase(

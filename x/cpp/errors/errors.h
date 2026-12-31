@@ -45,12 +45,11 @@ public:
     /// @brief constructs the default version fo the error with TYPE_NIL.
     Error() = default;
 
-    /// @brief constructs the error from a particular string data and data.
+    /// @brief constructs an error of the given type with the given data.
     Error(std::string type, std::string data):
         payload(make(std::move(type), std::move(data))) {}
 
-    /// @brief constructs the error from a particular string freighter:Error and
-    /// data.
+    /// @brief constructs an error of the type of err with the given data.
     Error(const Error &err, std::string data):
         payload(make(err.type(), std::move(data))) {}
 
@@ -102,7 +101,6 @@ public:
         return {*this, context + ": " + this->data()};
     }
 
-    /// @brief copy constructor.
     Error(const Error &other) = default;
 
     /// @returns true if the error if of TYPE_NIL, and false otherwise.
@@ -183,17 +181,30 @@ inline const Error UNKNOWN = {TYPE_UNKNOWN, ""};
 inline const Error NIL = {TYPE_NIL, ""};
 inline const Error SY("sy");
 inline const Error VALIDATION = SY.sub("validation");
+/// @brief a write that overlaps data the Core already stores.
+inline const Error OVERLAP = VALIDATION.sub("overlap");
+/// @brief the Core refused a commit, because another writer holds a time range that it
+/// reaches.
+inline const Error HELD_WRITE = VALIDATION.sub("held");
 inline const Error QUERY = SY.sub("query");
 inline const Error MULTIPLE_RESULTS = QUERY.sub("multiple_results");
 inline const Error NOT_FOUND = QUERY.sub("not_found");
+/// @brief the queried entity cannot answer the query, such as the history of a
+/// calculation of a channel that stores no samples.
+inline const Error UNSUPPORTED = QUERY.sub("unsupported");
 inline const Error NOT_SUPPORTED = SY.sub("not_supported");
 
+/// @brief a reply that does not decode, often because the Core is at another version.
+inline const Error DECODE = SY.sub("decode");
 inline const Error INTERNAL = SY.sub("internal");
 inline const Error UNEXPECTED = SY.sub("unexpected");
 /// @brief work that stopped because its caller cancelled it.
 inline const Error CANCELLED = SY.sub("cancelled");
 inline const Error CONTROL = SY.sub("control");
 inline const Error UNAUTHORIZED = CONTROL.sub("unauthorized");
+/// @brief the Core refused a writer's open, because another writer holds a time range
+/// that it reaches. HELD_WRITE is the same refusal of a commit.
+inline const Error HELD = UNAUTHORIZED.sub("held");
 /// @brief the Core refused a writer, because another writer in the region holds its
 /// control subject.
 inline const Error SUBJECT_TAKEN = CONTROL.sub("subject_taken");

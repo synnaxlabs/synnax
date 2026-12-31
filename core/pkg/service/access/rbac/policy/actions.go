@@ -60,8 +60,8 @@ type document struct {
 }
 
 // edit applies a to a copy of the policy's document. It returns a validation error when
-// a is not a set of one whole member, or when the document gains a member it does not
-// declare, such as a path to the policy's key.
+// a is not a set of one whole member, or when a is outside the document, such as a path
+// to the policy's key.
 func edit(p Policy, a patch.Action) (Policy, error) {
 	if path, whole := target(a); !whole {
 		return Policy{}, errors.Wrapf(
@@ -72,7 +72,7 @@ func edit(p Policy, a patch.Action) (Policy, error) {
 	}
 	d, err := patch.Edit(
 		document{Name: p.Name, Objects: p.Objects, Actions: p.Actions, Role: p.Role},
-		a.Apply,
+		a,
 	)
 	if err != nil {
 		return Policy{}, err

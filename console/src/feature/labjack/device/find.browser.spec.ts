@@ -7,21 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
 import { Device } from "@/platform/device";
-import { createRunningRack } from "@/platform/device/testutil";
-import { findButton, renderModalOpener } from "@/platform/modals/testutil";
+import {
+  findButton,
+  findItemButton,
+  renderModalOpener,
+} from "@/platform/modals/testutil";
 
 const client = createTestClient();
 
 const randomSerial = (): number => Math.floor(Math.random() * 400_000) * 10_000 + 7;
 
-describe("LabJack.Device.TYPED_HARDWARE find view", () => {
+describe("LabJack.Device.HARDWARE find view", () => {
   it("should list typed devices and configure the one the user picks", async () => {
     const rack = await createRunningRack(client, LabJack.Device.INTEGRATION_KEY);
     const create = async (identifier?: string) =>
@@ -31,19 +34,17 @@ describe("LabJack.Device.TYPED_HARDWARE find view", () => {
         serial: randomSerial(),
         connection: "LJM_ctUSB",
         model: "t7",
-        ports: { model: "t7" },
         identifier,
       });
     const dev = await create();
     const configured = await create("t7_9");
     const { result } = await renderModalOpener(
       Device.useFindModal,
-      [{ hardware: LabJack.Device.TYPED_HARDWARE }],
+      [{ hardware: LabJack.Device.HARDWARE }],
       { client },
     );
-    await screen.findByText(dev.name);
     expect(await screen.findByText(configured.name)).toBeTruthy();
-    fireEvent.click(findButton("Configure"));
+    fireEvent.click(await findItemButton(dev.name, "Configure"));
     fireEvent.change(await screen.findByRole("textbox", { name: /^Identifier/ }), {
       target: { value: "t7_2" },
     });

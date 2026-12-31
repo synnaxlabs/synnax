@@ -18,7 +18,6 @@
 #include <variant>
 #include <vector>
 
-#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/ethercat/master/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
@@ -33,8 +32,47 @@
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/ethercat/slave/pb/ethercat_slave.pb.h"
-#include "core/pkg/service/ethercat/slave/pb/ethercat_slave.pb.h"
+namespace api::ethercat_slave::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::ethercat_slave::pb {
+class Address;
+class Calibration;
+class CatalogEntry;
+class CatalogInput;
+class CatalogMode;
+class Condition;
+class Identity;
+class InputEntry;
+class OpMode;
+class OpModeChoice;
+class Option;
+class OutputEntry;
+class PDOEntry;
+class PDOs;
+class Requirement;
+class Setting;
+class Settings;
+class Slave;
+class StartupParameter;
+class StartupParameterBase;
+class StartupParameterFloat32Payload;
+class StartupParameterFloat64Payload;
+class StartupParameterInt16Payload;
+class StartupParameterInt32Payload;
+class StartupParameterInt64Payload;
+class StartupParameterInt8Payload;
+class StartupParameterUint16Payload;
+class StartupParameterUint32Payload;
+class StartupParameterUint64Payload;
+class StartupParameterUint8Payload;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::ethercat::slave {
 
@@ -42,7 +80,6 @@ struct OpMode;
 struct OpModeChoice;
 struct PDOEntry;
 struct StartupParameterBase;
-struct WriteBinding;
 struct Address;
 struct Option;
 struct Calibration;
@@ -53,7 +90,6 @@ struct InputEntry;
 struct OutputEntry;
 struct Condition;
 struct CatalogEntry;
-struct ReadBinding;
 struct Order;
 struct PDOs;
 struct CatalogMode;
@@ -65,11 +101,6 @@ struct Settings;
 struct Slave;
 struct Identity;
 struct RetrieveResponse;
-
-constexpr const char *SAMPLES_RAW = "raw";
-constexpr const char *SAMPLES_CALIBRATED = "calibrated";
-constexpr const char *SAMPLES_SCALED = "scaled";
-constexpr const char *SAMPLES_CALIBRATED_SCALED = "calibrated_scaled";
 
 constexpr const char *ORDER_FIELD_NAME = "name";
 
@@ -171,28 +202,6 @@ struct StartupParameterBase {
         to_proto() const;
     static std::pair<StartupParameterBase, x::errors::Error>
     from_proto(const ::service::ethercat_slave::pb::StartupParameterBase &pb);
-};
-
-/// @brief WriteBinding is the pair of channels that a slave maps for one output entry.
-struct WriteBinding {
-    /// @brief index is the CoE object dictionary index of the output entry.
-    std::uint16_t index = 0;
-    /// @brief sub_index is the CoE object dictionary sub-index of the output entry.
-    std::uint8_t sub_index = 0;
-    /// @brief command is the channel that commands the entry.
-    ::synnax::channel::Key command = 0;
-    /// @brief state is the channel that holds the state of the entry.
-    std::optional<::synnax::channel::Key> state;
-
-    static WriteBinding parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ethercat_slave::pb::WriteBinding;
-    [[nodiscard]] std::
-        pair<::service::ethercat_slave::pb::WriteBinding, x::errors::Error>
-        to_proto() const;
-    static std::pair<WriteBinding, x::errors::Error>
-    from_proto(const ::service::ethercat_slave::pb::WriteBinding &pb);
 };
 
 /// @brief Address is the address of a CoE object of a slave.
@@ -633,28 +642,6 @@ struct CatalogEntry : public Address {
     from_proto(const ::service::ethercat_slave::pb::CatalogEntry &pb);
 };
 
-/// @brief ReadBinding is the channel that a slave maps for one input entry.
-struct ReadBinding {
-    /// @brief index is the CoE object dictionary index of the input entry.
-    std::uint16_t index = 0;
-    /// @brief sub_index is the CoE object dictionary sub-index of the input entry.
-    std::uint8_t sub_index = 0;
-    /// @brief samples is which samples of the entry the channel holds.
-    std::string samples = SAMPLES_RAW;
-    /// @brief channel is the channel that holds the samples of the entry.
-    ::synnax::channel::Key channel = 0;
-
-    static ReadBinding parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ethercat_slave::pb::ReadBinding;
-    [[nodiscard]] std::
-        pair<::service::ethercat_slave::pb::ReadBinding, x::errors::Error>
-        to_proto() const;
-    static std::pair<ReadBinding, x::errors::Error>
-    from_proto(const ::service::ethercat_slave::pb::ReadBinding &pb);
-};
-
 /// @brief Order is a sort of slaves.
 struct Order {
     /// @brief field is the field to sort by. Records with equal values sort in storage
@@ -893,7 +880,7 @@ struct Slave {
     std::vector<OpMode> op_modes = {};
     /// @brief switched_at is when the Driver last switched the slave to Synnax only.
     /// Absent when it never has.
-    std::optional<::x::telem::TimeStamp> switched_at;
+    std::optional<::x::telem::Timestamp> switched_at;
     /// @brief settings are the settings that the catalog describes, read at the last
     /// scan.
     std::optional<Settings> settings;
@@ -908,16 +895,6 @@ struct Slave {
     /// @brief startup_parameters are the CoE objects the Driver writes to the slave in
     /// PRE-OP.
     std::vector<StartupParameter> startup_parameters = {};
-    /// @brief read_index is the index channel of the channels that the slave reads
-    /// into.
-    std::optional<::synnax::channel::Key> read_index;
-    /// @brief write_state_index is the index channel of the state channels of the
-    /// slave's outputs.
-    std::optional<::synnax::channel::Key> write_state_index;
-    /// @brief read_bindings are the channels of the input entries.
-    std::vector<ReadBinding> read_bindings = {};
-    /// @brief write_bindings are the channels of the output entries.
-    std::vector<WriteBinding> write_bindings = {};
     /// @brief status is the current operational status of the slave.
     std::optional<Status> status;
 
@@ -953,7 +930,7 @@ struct Identity {
     std::optional<Settings> settings;
     /// @brief switched_at is when the Driver last switched the slave to Synnax only.
     /// Absent when it never has.
-    std::optional<::x::telem::TimeStamp> switched_at;
+    std::optional<::x::telem::Timestamp> switched_at;
 
     static Identity parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

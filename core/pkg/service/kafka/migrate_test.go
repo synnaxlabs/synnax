@@ -16,8 +16,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
@@ -28,7 +31,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -53,36 +55,42 @@ var _ = Describe("ICDMigration", func() {
 		}
 	})
 
-	// stage stores a config that the task named name owns, with its records staged as
-	// v1.ReadMigration stages them. Its field has enums as its enum values.
-	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
+	// stageRecords stores a config that the task named name owns, with records staged
+	// as v1.ReadMigration stages them.
+	stageRecords := func(
+		ctx SpecContext,
+		name string,
+		records ...v1.InlineRecord,
+	) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
-		Expect(gorp.WrapWriter[uuid.UUID, kafka.ReadConfig](db).Set(
+		Expect(gorp.WrapWriter[uuid.UUID, *kafka.ReadConfig](db).Set(
 			ctx,
-			kafka.ReadConfig{Key: key, Topics: []kafka.ReadTopic{{
+			&kafka.ReadConfig{Key: key, Topics: []kafka.ReadTopic{{
 				Key:     "t1",
 				Name:    "plant",
 				Records: []kafka.ReadRecord{},
 			}}},
 		)).To(Succeed())
-		b := MustSucceed(json.Marshal(v1.InlineRead{
-			Topic: "plant",
-			Records: []v1.InlineRecord{{
-				Key:       "r1",
-				RecordKey: "pump",
-				Fields: []v1.ReadField{{
-					Key:        "level",
-					Name:       "level",
-					Pointer:    "/level",
-					DataType:   telem.Float64T,
-					EnumValues: enums,
-				}},
-			}},
-		}))
+		b := MustSucceed(json.Marshal(v1.InlineRead{Topic: "plant", Records: records}))
 		Expect(db.Set(ctx, v1.StagedRecordsKVKey(key), b)).To(Succeed())
 		names[key] = name
 		return key
+	}
+	// stage stages one record whose field has enums as its enum values.
+	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
+		GinkgoHelper()
+		return stageRecords(ctx, name, v1.InlineRecord{
+			Key:       "r1",
+			RecordKey: "pump",
+			Fields: []v1.ReadField{{
+				Key:        "level",
+				Name:       "level",
+				Pointer:    "/level",
+				DataType:   telem.Float64T,
+				EnumValues: enums,
+			}},
+		})
 	}
 	run := func(ctx SpecContext) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -92,16 +100,16 @@ var _ = Describe("ICDMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) kafka.ReadConfig {
 		GinkgoHelper()
 		var cfg kafka.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, kafka.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, kafka.ReadConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *kafka.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *kafka.ReadConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
 
 	It("Should move the staged records of each config into an ICD named after its task",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Pump station")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v1.StagedRecordsKVKey(key))).Error().
@@ -117,7 +125,7 @@ var _ = Describe("ICDMigration", func() {
 				Where(icd.MatchKeys(records[0].ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Pump station"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(ic.Messages[0].Name).To(Equal("pump"))
 		},
@@ -137,7 +145,7 @@ var _ = Describe("ICDMigration", func() {
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
 		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
-		level := MustBeOk(p, ok).Fields[0]
+		level := MustBeOK(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,
@@ -147,6 +155,76 @@ var _ = Describe("ICDMigration", func() {
 			enumeration.Entry{Value: 1, Name: "LOW"},
 			enumeration.Entry{Value: 2, Name: "HIGH"},
 		)
+	})
+
+	Describe("Disabled fields", func() {
+		var on, off channel.Channel
+		BeforeEach(func(ctx SpecContext) {
+			on = createChannel(ctx, telem.Float64T)
+			off = createChannel(ctx, telem.Float64T)
+		})
+		field := func(pointer string, ch channel.Key, disabled bool) v1.ReadField {
+			return v1.ReadField{
+				Key:      pointer,
+				Name:     pointer,
+				Pointer:  pointer,
+				DataType: telem.Float64T,
+				Channel:  ch,
+				Disabled: disabled,
+			}
+		}
+		channelsOf := func(bindings []icd.ReadBinding) []channel.Key {
+			return lo.Map(bindings, func(b icd.ReadBinding, _ int) channel.Key {
+				return b.Channel
+			})
+		}
+		// lift moves records into an ICD, and returns the records of the config.
+		lift := func(ctx SpecContext, records ...v1.InlineRecord) []kafka.ReadRecord {
+			GinkgoHelper()
+			key := stageRecords(ctx, uuid.New().String(), records...)
+			Expect(run(ctx)).To(Succeed())
+			return read(ctx, key).Topics[0].Records
+		}
+
+		It("Should keep the channel of a disabled field beside an enabled one", func(
+			ctx SpecContext,
+		) {
+			rm := lift(ctx, v1.InlineRecord{Key: "r1", Fields: []v1.ReadField{
+				field("/on", on.Key(), false), field("/off", off.Key(), true),
+			}})[0].Messages[0]
+			Expect(channelsOf(rm.Bindings)).To(Equal([]channel.Key{on.Key()}))
+			Expect(channelsOf(rm.DisabledBindings)).To(Equal([]channel.Key{off.Key()}))
+		})
+
+		It("Should keep the channel of the only field of a record, which it disables",
+			func(ctx SpecContext) {
+				records := lift(
+					ctx,
+					v1.InlineRecord{Key: "r1", Fields: []v1.ReadField{
+						field("/on", on.Key(), false),
+					}},
+					v1.InlineRecord{
+						Key:       "r2",
+						RecordKey: "pump",
+						Fields:    []v1.ReadField{field("/off", off.Key(), true)},
+					},
+				)
+				Expect(records[0].Disabled).To(BeFalse())
+				Expect(records[1].Disabled).To(BeTrue())
+				rm := records[1].Messages[0]
+				Expect(rm.Bindings).To(BeEmpty())
+				Expect(channelsOf(rm.DisabledBindings)).
+					To(Equal([]channel.Key{off.Key()}))
+			},
+		)
+
+		It("Should drop a channel that does not exist", func(ctx SpecContext) {
+			rm := lift(ctx, v1.InlineRecord{Key: "r1", Fields: []v1.ReadField{
+				field("/on", on.Key(), false), field("/gone", 999999, true),
+			}})[0].Messages[0]
+			Expect(channelsOf(rm.Bindings)).To(Equal([]channel.Key{on.Key()}))
+			Expect(rm.DisabledBindings).To(BeEmpty())
+		})
 	})
 })
 
@@ -163,11 +241,7 @@ var _ = Describe("WriteICDMigration", func() {
 	)
 	BeforeEach(func() {
 		names, asked = map[uuid.UUID]string{}, nil
-		var core zapcore.Core
-		core, logs = observer.New(zapcore.WarnLevel)
-		ins = alamos.New("test", alamos.WithLogger(MustSucceed(alamos.NewLogger(
-			alamos.LoggerConfig{ZapLogger: zap.New(core)},
-		))))
+		ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
 		lookup = func(
 			_ context.Context,
 			_ gorp.Tx,
@@ -184,9 +258,9 @@ var _ = Describe("WriteICDMigration", func() {
 	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
-		Expect(gorp.WrapWriter[uuid.UUID, kafka.WriteConfig](db).Set(
+		Expect(gorp.WrapWriter[uuid.UUID, *kafka.WriteConfig](db).Set(
 			ctx,
-			kafka.WriteConfig{Key: key, Targets: []kafka.WriteTarget{}},
+			&kafka.WriteConfig{Key: key, Targets: []kafka.WriteTarget{}},
 		)).To(Succeed())
 		b := MustSucceed(json.Marshal(v1.InlineWrite{
 			Topic:     "plant",
@@ -215,16 +289,16 @@ var _ = Describe("WriteICDMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) kafka.WriteConfig {
 		GinkgoHelper()
 		var cfg kafka.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, kafka.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, kafka.WriteConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *kafka.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *kafka.WriteConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
 
 	It("Should move the staged channels of each config into targets of an ICD",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Valves")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v1.StagedChannelsKVKey(key))).Error().
@@ -239,7 +313,7 @@ var _ = Describe("WriteICDMigration", func() {
 				Where(icd.MatchKeys(t.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Valves"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(t.Message.Message).To(Equal(ic.Messages[0].Key))
 			Expect(logs.FilterMessage("changed a Kafka task field to v1").All()).To(
@@ -273,7 +347,7 @@ var _ = Describe("WriteICDMigration", func() {
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
 		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
-		value := MustBeOk(p, ok).Fields[0]
+		value := MustBeOK(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,

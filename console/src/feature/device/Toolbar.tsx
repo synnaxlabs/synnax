@@ -7,26 +7,39 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack } from "@synnaxlabs/client";
+import type { rack, Synnax } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Rack as PRack } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { useConnectModal } from "@/feature/device/Connect";
 import { useSearch } from "@/feature/device/search";
-import { listTreeRoot } from "@/feature/device/tree";
+import { Channel } from "@/platform/channel";
+import { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import type { Nav } from "@/platform/nav";
 import { Rack } from "@/platform/rack";
 import { Toolbar } from "@/platform/toolbar";
 import { Tree } from "@/platform/tree";
 
+/** Lists the top level of the device tree: its groups and the racks in no group. */
+const listTreeRoot = (client: Synnax): Tree.Source[] => [
+  Tree.createSource(
+    client.groups,
+    { scope: "device", nested: false },
+    Tree.toResource("group"),
+  ),
+  Tree.createSource(client.racks, { where: { grouped: false } }, (r: rack.Rack) =>
+    Tree.toResource("rack")(r.payload),
+  ),
+];
+
 const Content = (): ReactElement => {
   const openConnect = useConnectModal();
-  const canCreate = Access.useCreateGranted(device.TYPE_RESOURCE_ID);
-  const canCreateRack = Access.useCreateGranted(rack.TYPE_RESOURCE_ID);
+  const canCreate = Access.useCreateGranted(Device.SCOPE_RESOURCE_ID);
+  const canCreateRack = Rack.useCreateGranted();
   const openCreateRack = Rack.useCreateModal();
-  const search = useSearch(device.TYPE_RESOURCE_ID);
+  const search = useSearch(Device.SCOPE_RESOURCE_ID);
   return (
     <Toolbar.Content>
       <Toolbar.Header>
@@ -59,18 +72,21 @@ const Content = (): ReactElement => {
         )}
       </Toolbar.Header>
       <Toolbar.Body>
-        <Tree.Tree
-          root={device.TYPE_RESOURCE_ID}
-          listRoot={listTreeRoot}
-          emptyContent={
-            <Empty.Action
-              message="No devices"
-              action={canCreate ? "Connect device" : undefined}
-              onClick={() => openConnect()}
-            />
-          }
-          search={search}
-        />
+        {/* A toolbar that closes unmounts its content. */}
+        <Channel.Values visible>
+          <Tree.Tree
+            root={Device.SCOPE_RESOURCE_ID}
+            listRoot={listTreeRoot}
+            emptyContent={
+              <Empty.Action
+                message="No devices"
+                action={canCreate ? "Connect device" : undefined}
+                onClick={() => openConnect()}
+              />
+            }
+            search={search}
+          />
+        </Channel.Values>
       </Toolbar.Body>
     </Toolbar.Content>
   );
@@ -84,6 +100,6 @@ export const TOOLBAR: Nav.Toolbar = {
   name: "devices",
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 600 },
-  keys: ["D"],
-  useVisible: () => Access.useRetrieveGranted(device.TYPE_RESOURCE_ID),
+  keys: ["Alt+D"],
+  useVisible: () => Access.useRetrieveGranted(Device.SCOPE_RESOURCE_ID),
 };

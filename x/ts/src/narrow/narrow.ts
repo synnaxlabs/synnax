@@ -26,3 +26,7 @@ export const isPlainObject = (item?: unknown): item is Record<string, unknown> =
   const proto = Object.getPrototypeOf(item);
   return proto === Object.prototype || proto === null;
 };
+
+/** @returns the value, or undefined when it is null. */
+export const nullToUndefined = <T>(value: T | null): T | undefined =>
+  value ?? undefined;

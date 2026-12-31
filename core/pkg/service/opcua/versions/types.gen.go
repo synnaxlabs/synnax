@@ -19,6 +19,9 @@ type BaseChannel = v3.BaseChannel
 // ReadChannel is a single OPC UA node the task reads from.
 type ReadChannel = v3.ReadChannel
 
+// TimeNode is the OPC UA node that gives the time of each read of a task.
+type TimeNode = v3.TimeNode
+
 // WriteChannel is a single OPC UA node the task drives.
 type WriteChannel = v3.WriteChannel
 

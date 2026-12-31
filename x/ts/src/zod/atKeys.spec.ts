@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { zod } from "@/zod";
 
@@ -68,6 +68,13 @@ describe("parse error key presence", () => {
     });
     expect(messageOf(schema, {})).toContain(
       "  at a.b\n    × expected string, received {}",
+    );
+  });
+
+  it("should mark a missing key named after an inherited property as missing", () => {
+    const schema = z.object({ constructor: z.string(), name: z.string() });
+    expect(messageOf(schema, { name: "a" })).toContain(
+      '✗ "constructor": <missing>  × expected string',
     );
   });
 });

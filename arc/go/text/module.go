@@ -23,18 +23,27 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
+// Module is a module that a Loader reads.
+type Module struct {
+	// Text is the text of the module.
+	Text Text
+	// Channels resolves the channel names of Text. May be nil.
+	Channels symbol.Resolver
+}
+
 // LoaderConfig configures a Loader.
 type LoaderConfig struct {
-	// Source returns the module text at path, or an error wrapping ErrModuleNotFound.
-	Source func(ctx context.Context, path string) (Text, error)
+	// Source returns the module at path, or an error wrapping ErrModuleNotFound.
+	Source func(ctx context.Context, path string) (Module, error)
 	// Paths returns the import path of each module the root can read. May be nil.
 	Paths func(ctx context.Context) ([]string, error)
-	// Channels resolves channel names for each module's root. May be nil.
-	Channels symbol.Resolver
 	// Ambient returns the prelude symbols for each module's root. May be nil.
 	Ambient func() []*symbol.Symbol
 	// Config is the parser configuration for each module.
 	Config parser.Config
+	// ChannelNamesHidden hides channel names from the hints of each module's root, as
+	// symbol.WithChannelNamesHidden does.
+	ChannelNamesHidden bool
 }
 
 // unit is a loaded module, holding its lowered program and the variable nodes an
@@ -42,6 +51,18 @@ type LoaderConfig struct {
 type unit struct {
 	ir       ir.IR
 	varNodes map[*symbol.Symbol]varEntry
+	// members maps the key of a copy of a body to the variables that it declares.
+	members map[string]map[*symbol.Symbol]varEntry
+	// names, lines, places, and hidden hold what the status labels of the scopes need.
+	names  map[string]*symbol.Symbol
+	lines  map[string]int
+	places map[*ir.Scope]int
+	hidden set.Set[*ir.Scope]
+	// unbound holds each activation whose scope is in a module loaded before this one.
+	unbound map[string][]ir.Activation
+	// indirect holds the key of each node that writes a channel through an argument or
+	// an alias.
+	indirect set.Set[string]
 }
 
 // Loader resolves import paths to analyzed modules for one root. Each path loads
@@ -91,13 +112,13 @@ func (l *Loader) Resolve(ctx context.Context, path string) (*symbol.Symbol, erro
 }
 
 func (l *Loader) load(ctx context.Context, path string) (*unit, error) {
-	t, err := l.cfg.Source(ctx, path)
+	m, err := l.cfg.Source(ctx, path)
 	if err != nil {
 		return nil, err
 	}
 	l.stack = append(l.stack, path)
 	defer func() { l.stack = l.stack[:len(l.stack)-1] }()
-	parsed, diag := Parse(t, l.cfg.Config)
+	parsed, diag := Parse(m.Text, l.cfg.Config)
 	if diag != nil && !diag.Ok() {
 		return nil, compileError(path, diag)
 	}
@@ -106,10 +127,10 @@ func (l *Loader) load(ctx context.Context, path string) (*unit, error) {
 		ambient = l.cfg.Ambient()
 	}
 	root := symbol.NewRoot(
-		l.cfg.Channels,
+		m.Channels,
 		ambient,
 		symbol.WithModules(l),
-		symbol.WithParserConfig(l.cfg.Config),
+		symbol.WithChannelNamesHidden(l.cfg.ChannelNamesHidden),
 	)
 	root.Name, root.UserDefined = path, true
 	u, diag := analyzeUnit(ctx, parsed, root, true, []parser.Config{l.cfg.Config})
@@ -150,23 +171,26 @@ func LoadedPaths(root *symbol.Symbol) []string {
 	return slices.Sorted(maps.Keys(l.units))
 }
 
+// FailedPaths returns the import path of every module that root failed to load, at any
+// depth, sorted. A path that holds no module counts. It is nil when root resolves no
+// modules.
+func FailedPaths(root *symbol.Symbol) []string {
+	l := loaderOf(root)
+	if l == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(l.failed))
+}
+
 // link appends each unit's program to i. A module's top-level members join the
-// root stratum, and a pending activation binds to the module scope it names.
-func link(i *ir.IR, units []*unit, shell *shellBuilder, bound set.Set[string]) {
+// root stratum.
+func link(i *ir.IR, units []*unit) {
 	for _, u := range units {
 		i.Functions = append(i.Functions, u.ir.Functions...)
 		i.Nodes = append(i.Nodes, u.ir.Nodes...)
 		i.Edges = append(i.Edges, u.ir.Edges...)
-		maps.Copy(i.TypeMap, u.ir.TypeMap)
-		maps.Copy(i.FmtStrings, u.ir.FmtStrings)
 		for _, stratum := range u.ir.Root.Strata {
 			for _, m := range stratum {
-				if m.Scope != nil {
-					if a, ok := shell.activations[m.Scope.Key]; ok {
-						m.Scope.Activations = a
-						bound.Add(m.Scope.Key)
-					}
-				}
 				if len(i.Root.Strata) == 0 {
 					i.Root.Strata = []ir.Members{nil}
 				}

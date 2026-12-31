@@ -10,7 +10,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { filter, type Manifest } from "@/manifest";
 
@@ -20,15 +20,20 @@ export const OUT_ROOT = path.join(ROOT, "out");
 export const THEMES = ["light", "dark"] as const;
 
 /** VIDEOS is the docs site's file of the version and size of each uploaded video. */
-export const VIDEOS = path.resolve(
-  ROOT,
-  "../site/docs/src/components/media/videos.json",
-);
+export const VIDEOS = path.resolve(ROOT, "../site/common/src/media/videos.json");
 export const videosZ = z.record(
   z.string(),
   z.object({ version: z.string(), width: z.number(), height: z.number() }),
 );
 export type Videos = z.infer<typeof videosZ>;
+
+/** IMAGES is the sites' file of the size of each image on the CDN, by URL. */
+export const IMAGES = path.resolve(ROOT, "../site/common/src/image/sizes.json");
+export const imagesZ = z.record(
+  z.string(),
+  z.object({ width: z.number(), height: z.number() }),
+);
+export type Images = z.infer<typeof imagesZ>;
 
 /** Stamp written beside a produced entry, recording what produced it. */
 export interface Stamp {

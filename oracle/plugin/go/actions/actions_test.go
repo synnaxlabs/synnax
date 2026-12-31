@@ -35,19 +35,12 @@ var _ = Describe("Go Actions Plugin", func() {
 		p = actions.New(actions.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("go/actions"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should require go/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"go/types"}))
-		})
-	})
+	DescribePlugin(
+		actions.New(actions.DefaultOptions()),
+		"go/actions",
+		[]string{"go"},
+		[]string{"go/types"},
+	)
 
 	Describe("Generate", func() {
 		Context("structs without actions", func() {
@@ -62,6 +55,53 @@ var _ = Describe("Go Actions Plugin", func() {
 				`
 				resp := MustGenerate(source, "user", loader, p)
 				Expect(resp.Files).To(BeEmpty())
+			})
+		})
+
+		Context("types that Go omits", func() {
+			It("Should emit no actions for the omitted type", func() {
+				source := `
+					@go output "core/pkg/service/counter"
+
+					Counter struct {
+						key uuid
+
+						action Reset {}
+
+						@go omit
+					}
+
+					Gauge struct {
+						key uuid
+					}
+				`
+				resp := MustGenerate(source, "counter", loader, p)
+				Expect(resp.Files).To(BeEmpty())
+			})
+		})
+
+		Context("two types with actions in one output", func() {
+			It("Should return an error", func() {
+				source := `
+					@go output "core/pkg/service/counter"
+
+					Counter struct {
+						key uuid
+
+						action Reset {}
+					}
+
+					Gauge struct {
+						key uuid
+
+						action Clear {}
+					}
+				`
+				req := MustGenerateRequest(source, "counter", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"core/pkg/service/counter: only one type with actions is allowed per " +
+						"output, found counter.Counter and counter.Gauge",
+				)))
 			})
 		})
 

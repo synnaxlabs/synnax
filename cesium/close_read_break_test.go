@@ -10,9 +10,7 @@
 package cesium_test
 
 import (
-	"context"
 	"math/rand/v2"
-	"os"
 	"slices"
 	"strconv"
 	"sync"
@@ -21,7 +19,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -30,91 +27,70 @@ import (
 
 var _ = Describe("Break: a read of a deleted key that ends after Close", func() {
 	dir := strconv.Itoa(int(breakData))
-	// files returns the names in the directory of the deleted key, or nil when it is
-	// gone.
-	files := func(fs xfs.FS) ([]string, error) {
-		infos, err := fs.List(dir)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		names := make([]string, 0, len(infos))
-		for _, info := range infos {
-			names = append(names, info.Name())
-		}
-		return names, err
-	}
-	writeIdx := func(ctx context.Context, db *cesium.DB, s telem.TimeStamp) {
+	// reopen opens and runs the database on fs again until the spec ends.
+	reopen := func(ctx SpecContext, fs xfs.FS) *cesium.DB {
 		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{breakIdx},
-			Clock:    breakIdx,
-			Start:    s * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{breakIdx},
-			[]telem.Series{telem.NewSeriesSecondsTSV(s)},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		re := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs), heldIdentity(fs),
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithRandom(rand.NewPCG(1, 2)),
+		))
+		stopRe := StartRun(re.Run)
+		DeferCleanup(func(ctx SpecContext) {
+			stopRe()
+			Expect(re.Close(ctx)).To(Succeed())
+		})
+		return re
 	}
 
-	DescribeTable("Should remove no file of the key after Close returns, and leave "+
-		"the key for the next Open to remove", func(ctx SpecContext, covered bool) {
+	DescribeTable("Should remove the files of the key while an idle read of it stays "+
+		"open, so that no file goes after Close returns, and leave only the index for "+
+		"the next Open", func(ctx SpecContext, covered bool) {
 		fs := xfs.NewMem()
 		var work sync.WaitGroup
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithExecutor(func(f func()) { work.Go(f) }),
 		))
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
-		)).To(Succeed())
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{breakData},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(breakData).Len()).To(BeEquivalentTo(3))
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
 		Eventually(func() int { return len(MustSucceed(db.Keys())) }).Should(Equal(1))
 		if covered {
 			// Two commits of the index make the log cover the record of the Delete.
-			writeIdx(ctx, db, 20)
-			writeIdx(ctx, db, 21)
+			breakWriteIdx(ctx, db, 20)
+			breakWriteIdx(ctx, db, 21)
 		}
-		held := MustSucceed(files(fs))
-		Expect(held).ToNot(BeEmpty(), "the files of a segment a read holds")
+		Eventually(
+			dirNames,
+		).WithArguments(fs, dir).
+			Should(BeNil(), "the files of an idle read")
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(SatisfyAll(
+			MatchError(cesium.ErrChannelNotFound),
+			MatchError(ContainSubstring(dir)),
+		))
 		stop()
-		Expect(db.Close()).To(Succeed())
-		Expect(files(fs)).To(Equal(held), "a file went during Close")
-		Expect(iter.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
+		Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
 		done := make(chan struct{})
 		go func() { work.Wait(); close(done) }()
 		Eventually(done).Should(BeClosed())
-		Expect(files(fs)).To(Equal(held), "a file went after Close returned")
-		re := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithRandom(rand.NewPCG(1, 2)),
-		))
-		stopRe := StartRun(re.Run)
-		DeferCleanup(func() {
-			stopRe()
-			Expect(re.Close()).To(Succeed())
-		})
+		Expect(dirNames(fs, dir)).To(BeNil(), "a file came back after Close returned")
+		re := reopen(ctx, fs)
 		Eventually(func() []cesium.ChannelKey {
 			stored := MustSucceed(re.Keys())
 			keys := make([]cesium.ChannelKey, len(stored))
@@ -151,45 +127,25 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithExecutor(exec),
 		))
 		stop := StartRun(db.Run)
-		ch := cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
-			ch,
-		)).To(Succeed())
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{breakData},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
 		Eventually(func() int { return len(MustSucceed(db.Keys())) }).Should(Equal(1))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		closed.Store(true)
 		Expect(iter.Close()).To(Succeed())
-		re := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithRandom(rand.NewPCG(1, 2)),
-		))
-		stopRe := StartRun(re.Run)
-		DeferCleanup(func() {
-			stopRe()
-			Expect(re.Close()).To(Succeed())
-		})
-		Expect(re.CreateChannel(ctx, ch)).To(Succeed())
+		re := reopen(ctx, fs)
 		breakWrite(ctx, re, 30, 31, 32)
 		mu.Lock()
 		work := slices.Clone(late)

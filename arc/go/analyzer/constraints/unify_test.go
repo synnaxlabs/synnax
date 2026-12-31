@@ -53,6 +53,36 @@ var _ = Describe("Type Unification", func() {
 		})
 	})
 
+	Describe("Units", func() {
+		tv := types.Variable("T", nil)
+		inUnit := func(name string, scale float64) types.Type {
+			return types.WithUnit(types.F64(), &types.Unit{
+				Dimensions: types.DimPressure, Scale: scale, Name: name,
+			})
+		}
+		psi, bar := inUnit("psi", 6894.757), inUnit("bar", 1e5)
+
+		DescribeTable("Should give a variable the unit of one of its types",
+			func(first, second types.Type) {
+				system := constraints.New()
+				Expect(system.AddEquality(tv, first, nil, "test")).To(Succeed())
+				Expect(system.AddEquality(tv, second, nil, "test")).To(Succeed())
+				Expect(system.Unify()).To(Succeed())
+				Expect(system.ApplySubstitutions(tv)).To(Equal(psi))
+			},
+			Entry("the last one", types.F64(), psi),
+			Entry("the first one", psi, types.F64()),
+		)
+
+		It("Should refuse a second unit after a type with none", func() {
+			system := constraints.New()
+			Expect(system.AddEquality(tv, types.F64(), nil, "test")).To(Succeed())
+			Expect(system.AddEquality(tv, psi, nil, "test")).To(Succeed())
+			Expect(system.AddEquality(tv, bar, nil, "test")).
+				To(MatchError(ContainSubstring("bar")))
+		})
+	})
+
 	Describe("Defaults", func() {
 		It("Should give an unbound variable its default", func() {
 			system := constraints.New()
@@ -788,6 +818,9 @@ var _ = Describe("Type Unification", func() {
 			Expect(err.Constraint.Reason).To(Equal("assignment"))
 			Expect(err.Left).To(Equal(types.I32()))
 			Expect(err.Right).To(Equal(types.F64()))
+			Expect(err).To(MatchError(Equal(
+				"type mismatch: i32 is not compatible with f64 in assignment",
+			)))
 		})
 
 		It("Should be returned by UnifyConstraint on type mismatch", func() {
@@ -802,7 +835,7 @@ var _ = Describe("Type Unification", func() {
 				err,
 			).To(MatchError(ContainSubstring("str is not compatible with i32")))
 
-			ue := MustBeOk(errors.AsType[*constraints.UnificationError](err))
+			ue := MustBeOK(errors.AsType[*constraints.UnificationError](err))
 			Expect(ue.Message).To(ContainSubstring("is not compatible with"))
 		})
 
@@ -818,7 +851,7 @@ var _ = Describe("Type Unification", func() {
 				err,
 			).To(MatchError(ContainSubstring("f64 is not compatible with i64")))
 
-			ue := MustBeOk(errors.AsType[*constraints.UnificationError](err))
+			ue := MustBeOK(errors.AsType[*constraints.UnificationError](err))
 			Expect(ue.Hint).To(ContainSubstring("use"))
 			Expect(ue.Hint).To(ContainSubstring("to convert"))
 		})
@@ -832,7 +865,7 @@ var _ = Describe("Type Unification", func() {
 			Expect(err).To(
 				MatchError(ContainSubstring("u8 is not compatible with bool")),
 			)
-			ue := MustBeOk(errors.AsType[*constraints.UnificationError](err))
+			ue := MustBeOK(errors.AsType[*constraints.UnificationError](err))
 			Expect(ue.Hint).To(Equal(constraints.BoolHint))
 		})
 
@@ -846,7 +879,7 @@ var _ = Describe("Type Unification", func() {
 			Expect(err).To(
 				MatchError(ContainSubstring("u8 is not compatible with bool")),
 			)
-			ue := MustBeOk(errors.AsType[*constraints.UnificationError](err))
+			ue := MustBeOK(errors.AsType[*constraints.UnificationError](err))
 			Expect(ue.Hint).To(BeEmpty())
 		})
 	})
@@ -976,4 +1009,27 @@ var _ = Describe("Type Unification", func() {
 			}
 		})
 	})
+
+	DescribeTable(
+		"ConcreteTypeForHint",
+		func(t types.Type, expected string) {
+			Expect(constraints.ConcreteTypeForHint(t)).To(Equal(expected))
+		},
+		Entry("integer constant variable",
+			types.Variable("T", new(types.IntegerConstraint())), "i64"),
+		Entry("float constant variable",
+			types.Variable("T", new(types.FloatConstraint())), "f64"),
+		Entry("numeric constant variable",
+			types.Variable("T", new(types.NumericConstraint())), "f64"),
+		Entry("exact integer float constant variable",
+			types.Variable("T", new(types.ExactIntegerFloatConstraint())), "f64"),
+		Entry("integer constant", types.IntegerConstraint(), "i64"),
+		Entry("float constant", types.FloatConstraint(), "f64"),
+		Entry(
+			"exact integer float constant",
+			types.ExactIntegerFloatConstraint(),
+			"f64",
+		),
+		Entry("concrete type", types.F32(), "f32"),
+	)
 })

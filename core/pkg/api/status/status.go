@@ -14,12 +14,15 @@ package status
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -49,7 +52,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.status")
+	v := validate.New()
 	v.NotNil("status", c.Status)
 	return v.Error()
 }
@@ -81,17 +84,16 @@ func decodeDetails[D any](details any) (D, error) {
 	return decoded, nil
 }
 
-// resolveDetails returns an error if the owner of s cannot decode its details, since
-// such a status fails every read. A rack status takes its decoded details, so a status
-// sent without them reads as not running in every client.
+// resolveDetails returns an error at the owner or details path if the owner of s
+// cannot decode its details, since such a status fails every read. A rack status takes
+// its decoded details, so a status sent without them reads as not running in every
+// client.
 func resolveDetails(s *status.Status[any]) error {
 	if s.Owner == nil {
 		return nil
 	}
 	var err error
 	switch s.Owner.Type {
-	case resource.TypeDevice:
-		_, err = decodeDetails[device.StatusDetails](s.Details)
 	case resource.TypeTask:
 		_, err = decodeDetails[task.StatusDetails](s.Details)
 	case resource.TypeRack:
@@ -99,27 +101,43 @@ func resolveDetails(s *status.Status[any]) error {
 		if details, err = decodeDetails[rack.StatusDetails](s.Details); err == nil {
 			s.Details = details
 		}
-	case resource.TypeChannel:
+	case resource.TypeChannel, resource.TypeCalculation:
 		_, err = decodeDetails[struct{}](s.Details)
 	case resource.TypeArc, resource.TypeBuiltin, resource.TypeFramer,
 		resource.TypeGroup, resource.TypeLabel, resource.TypeLineplot, resource.TypeLog,
 		resource.TypeNode, resource.TypePanel, resource.TypePolicy,
 		resource.TypeProject, resource.TypeRange, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol,
-		resource.TypeStatus, resource.TypeTable, resource.TypeUser, resource.TypeView,
+		resource.TypeStatus, resource.TypeTable, resource.TypeUser, resource.TypeVideo,
+		resource.TypeView,
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
-		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeSiftEnvironment,
+		resource.TypeArcFolder, resource.TypeSecret, resource.TypeCertificate,
+		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
+		resource.TypeRetentionRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeScale,
+		resource.TypeTextStyle,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
-		resource.TypeSerialPort:
+		resource.TypeSerialPort,
+		resource.TypeCANBus,
+		resource.TypeWebsocketServer,
+		resource.TypeLogixController,
+		resource.TypeRTSPCamera:
+	case resource.TypeDevice:
+		fallthrough
+	default:
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"unknown owner type %s",
+			s.Owner.Type,
+		), "owner")
 	}
-	return err
+	return validate.PathedError(err, "details")
 }
 
 // SetRequest is a request to set (create or update) statuses in the cluster.
@@ -150,9 +168,7 @@ func (s *Service) Set(
 			return SetResponse{}, err
 		}
 		if err := resolveDetails(st); err != nil {
-			return SetResponse{}, validate.PathedError(
-				err, "statuses", strconv.Itoa(i), "details",
-			)
+			return SetResponse{}, validate.PathedError(err, "statuses", strconv.Itoa(i))
 		}
 		if err := w.Set(ctx, st); err != nil {
 			return SetResponse{}, err
@@ -178,7 +194,8 @@ type SetByKeyOrNameRequest struct {
 type SetByKeyOrNameResponse struct {
 	// Key is the key of the upserted status.
 	Key status.Key `json:"key"`
-	// MultipleMatches reports whether multiple statuses matched by name.
+	// MultipleMatches reports whether more than one status that the subject can
+	// retrieve or update matched by name.
 	MultipleMatches bool `json:"multiple_matches"`
 }
 
@@ -190,10 +207,13 @@ func (r SetByKeyOrNameResponse) Returned() []resource.ID {
 	return []resource.ID{status.ResourceID(r.Key)}
 }
 
-// SetByKeyOrName upserts a status by key or by name.
+// SetByKeyOrName upserts a status by key or by name. A name matches only the statuses
+// that rights allow the subject to retrieve or update. When only other statuses have
+// the name, it returns an error that wraps access.ErrDenied and names no status.
 func (s *Service) SetByKeyOrName(
 	ctx context.Context,
 	tx gorp.Tx,
+	rights rbac.Rights,
 	req SetByKeyOrNameRequest,
 ) (SetByKeyOrNameResponse, error) {
 	if !req.Variant.IsValid() {
@@ -205,6 +225,22 @@ func (s *Service) SetByKeyOrName(
 	matches, err := s.internal.ResolveKeyOrName(ctx, tx, req.KeyOrName)
 	if err != nil {
 		return SetByKeyOrNameResponse{}, err
+	}
+	retrievable := rights.Allowed(access.ActionRetrieve)
+	updatable := rights.Allowed(access.ActionUpdate)
+	named := len(matches) > 0
+	matches = slices.DeleteFunc(matches, func(st status.Status[any]) bool {
+		id := status.ResourceID(st.Key)
+		return st.Key != req.KeyOrName && !retrievable(id) && !updatable(id)
+	})
+	if named && len(matches) == 0 {
+		// The subject could not match a new status either, so each set would create one
+		// more status with the name.
+		return SetByKeyOrNameResponse{}, access.Denied(
+			auth.GetSubject(ctx),
+			access.ActionUpdate,
+			resource.ID{Type: resource.TypeStatus},
+		)
 	}
 	st, newer := status.SetTarget(
 		matches,
@@ -251,9 +287,7 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single status. DispatchKey
-// is a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single status.
 type DispatchRequest = actions.DispatchRequest[status.Key, status.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as the

@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type CrudeTimeStamp, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
-import { Text as TelemText } from "@/telem/text";
+import { Text } from "@/telem/text";
 
 /** The instants a typed expression may be anchored on. */
 export interface Anchors {
@@ -105,6 +105,10 @@ const parseAbsolute = (text: string, now: TimeStamp): ParsedTimeStamp | null => 
   return { value, kind: ZONE_RE.test(text) ? "iso" : "local" };
 };
 
+/** A timestamp is 64 bits, so it holds no time more than 292 years from the epoch. */
+export const isHeld = (value: TimeStamp): boolean =>
+  !new TimeSpan(value.valueOf()).abs().greaterThan(TimeSpan.MAX);
+
 /** Why a typed expression did not resolve. */
 export type ParseFailure = "invalid" | "no-parent" | "no-anchor";
 
@@ -134,18 +138,17 @@ export const parseTimeStamp = (text: string, anchors: Anchors): ParseResult => {
       if (span == null) return { ok: false, reason: "invalid" };
       offset = sign === "+" ? span.value : span.value.mult(-1);
     }
-    return { ok: true, value: base.add(offset), kind: "anchor", anchor, offset };
+    const value = base.add(offset);
+    if (!isHeld(value)) return { ok: false, reason: "invalid" };
+    return { ok: true, value, kind: "anchor", anchor, offset };
   }
   const absolute = parseAbsolute(trimmed, anchors.now);
-  if (absolute == null) return { ok: false, reason: "invalid" };
+  if (absolute == null || !isHeld(absolute.value))
+    return { ok: false, reason: "invalid" };
   return { ok: true, ...absolute };
 };
 
-/**
- * Rounds a form value (nanoseconds as a float64) to the nearest step. The step
- * defaults to the microsecond: a float holds about 0.25 us at today's epoch, so finer
- * digits of an instant are noise.
- */
+/** Rounds float64 nanoseconds to the nearest step, a microsecond by default. */
 export const roundNumeric = (
   value: number,
   step: TimeSpan = TimeSpan.MICROSECOND,
@@ -157,21 +160,18 @@ export const roundNumeric = (
   return ((ns + (ns < 0n ? -half : half)) / size) * size;
 };
 
-/** Converts a form value to an instant, rounded by {@link roundNumeric}. */
-export const fromNumeric = (value: number): TimeStamp =>
-  new TimeStamp(roundNumeric(value));
-
 /**
  * An instant the way a reading names it: `Today 14:05`. Digits below `resolution` are
  * dropped.
  */
 export const formatInstant = (
-  value: number,
-  now: TimeStamp,
+  value: CrudeTimeStamp,
+  now: CrudeTimeStamp,
   resolution?: TimeSpan,
 ): string => {
-  const ts = fromNumeric(value);
-  return `${TelemText.describeDay(ts, now)} ${TelemText.formatTime(ts, resolution)}`;
+  const ts = new TimeStamp(value);
+  const day = Text.describeDay(ts, new TimeStamp(now));
+  return `${day} ${Text.formatTime(ts, resolution)}`;
 };
 
 /** A unit of the fixed layout, in caret order. */
@@ -215,14 +215,20 @@ const UNIT_SPANS: Partial<Record<Unit, TimeSpan>> = {
 };
 
 /**
- * Moves an instant by `steps` of `unit`. Months and years move on the local calendar;
- * every other unit is a fixed span.
+ * Moves an instant by `steps` of `unit`. Months and years move on the local calendar,
+ * and a day the target month lacks becomes its last day; every other unit is a fixed
+ * span.
  */
 export const nudge = (ts: TimeStamp, unit: Unit, steps: number): TimeStamp => {
   const span = UNIT_SPANS[unit];
   if (span != null) return ts.add(span.mult(steps));
-  if (unit === "year") return ts.setLocalYear(ts.localYear + steps);
-  return ts.setLocalMonth(ts.localMonth + steps);
+  const moved =
+    unit === "year"
+      ? ts.setLocalYear(ts.localYear + steps)
+      : ts.setLocalMonth(ts.localMonth + steps);
+  // A day the target month lacks rolls into the next month. Day 0 goes back to the
+  // last day of the target month.
+  return moved.localDay === ts.localDay ? moved : moved.setLocalDay(0);
 };
 
 /** The local zone's short name for an instant, e.g. "PDT". */

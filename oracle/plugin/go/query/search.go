@@ -120,7 +120,7 @@ func (w *searchWalker) walkBelow(
 		kind:     stepField,
 		field:    goField,
 		name:     f.Name,
-		optional: f.Optional && !isSlice,
+		optional: isPointer(f, w.table),
 	})
 	if isSlice {
 		next = append(next, refStep{kind: stepArray})
@@ -211,8 +211,7 @@ func checkSearch(
 	return textType.Name == "string", nil
 }
 
-// searchText returns the Go expression of the text of a @search field that expr
-// reads.
+// searchText returns the Go expression of the text of a @search field that expr reads.
 func searchText(expr string, isString bool) string {
 	if isString {
 		return expr

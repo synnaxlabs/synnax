@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, zod } from "@synnaxlabs/x";
-import z from "zod";
+import { array, type destructor, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import type { batch } from "@/batch";
@@ -44,6 +44,7 @@ import {
 } from "@/group/where.gen";
 import { query } from "@/query";
 import { resource } from "@/resource";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_group_action_set";
 export const DELETE_CHANNEL_NAME = "sy_group_delete";
@@ -61,10 +62,7 @@ const emptyResZ = z.object({});
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 
 export interface CreateParams extends z.input<typeof newZ> {}
@@ -91,7 +89,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
     const store = cache.createTable<Key, Group>({
-      name: "groups",
+      name: "folders",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
@@ -100,10 +98,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
       store,
       listed: (action) =>
         action.type === "set_parent" || actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/group/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -127,9 +122,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
   }
 
   /**
-   * Builds a request that creates a group. The Core derives the scope from the parent;
-   * a group with no parent needs a scope. A request with a key and a scope writes the
-   * group to the cache.
+   * Builds a request that creates a group. The Core derives a missing scope from the
+   * parent. A group with no parent needs a scope, and so does a group of channels,
+   * colors, or symbols directly under a project. A request with a key and a scope
+   * writes the group to the cache.
    */
   createRequest(params: CreateParams): batch.Request<z.infer<typeof createReqZ>> {
     const created = zod.parse(newZ, params, { label: "group create request" });
@@ -205,7 +201,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
 
   /**
    * Creates a group. Give a parent to nest it under a group, project, or rack, or a
-   * scope to create a top-level group.
+   * scope to create a top-level group. Give both to put a group of channels, colors, or
+   * symbols directly under a project.
    * @throws {ValidationError} if neither a parent nor a scope is given, or if the scope
    * does not match the parent.
    */

@@ -14,6 +14,7 @@ from examples.mqtt_sim.server import (
 )
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import mqtt
 from tests.driver.mqtt_task import (
     MQTTWriteTaskCase,
@@ -22,7 +23,6 @@ from tests.driver.mqtt_task import (
     run_reader,
     write_until,
 )
-from tests.driver.task import create_channel, create_index
 
 
 class MQTTWriteValve(MQTTWriteTaskCase):
@@ -33,13 +33,11 @@ class MQTTWriteValve(MQTTWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[mqtt.WriteTarget]:
-        idx = create_index(client, "mqtt_valve_cmd_time")
         cmd = create_channel(
             client,
             name="mqtt_valve_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         return [
             create_plain_target(
                 client,
@@ -65,12 +63,11 @@ class MQTTWriteValve(MQTTWriteTaskCase):
     def test_command_reaches_broker(self) -> None:
         assert self.tsk is not None
         self.log("Testing: Command payload reaches the broker")
-        device = self.client.devices.retrieve(name=self.device_name)
         cmd = self.client.channels.retrieve(self._channel_keys(self.tsk)[0])
         with (
             run_reader(
                 self.client,
-                device=device.key,
+                device=self.broker_key(),
                 name=f"{self.task_name} Echo Reader",
                 channel="mqtt_valve_state_payload",
                 data_type=sy.DataType.JSON,
@@ -109,20 +106,18 @@ class MQTTWriteSparkplug(MQTTWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[mqtt.WriteTarget]:
-        idx = create_index(client, "mqtt_sparkplug_setpoint_cmd_time")
         cmd = create_channel(
             client,
             name="mqtt_sparkplug_setpoint_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         return [
             mqtt.SparkplugWriteTarget(
                 group=SPARKPLUG_GROUP,
                 edge_node=SPARKPLUG_EDGE_NODE,
                 device=SPARKPLUG_DEVICE,
                 tag="setpoint",
-                channel=cmd,
+                command=mqtt.ChannelWriteCommand(channel=cmd),
                 tag_type="double",
             ),
         ]
@@ -134,12 +129,11 @@ class MQTTWriteSparkplug(MQTTWriteTaskCase):
     def test_command_reaches_edge_node(self) -> None:
         assert self.tsk is not None
         self.log("Testing: Command reaches the edge node")
-        device = self.client.devices.retrieve(name=self.device_name)
         cmd = self.client.channels.retrieve(self._channel_keys(self.tsk)[0])
         with (
             run_reader(
                 self.client,
-                device=device.key,
+                device=self.broker_key(),
                 name=f"{self.task_name} State Reader",
                 channel="mqtt_sparkplug_setpoint_state",
                 data_type=sy.DataType.FLOAT64,

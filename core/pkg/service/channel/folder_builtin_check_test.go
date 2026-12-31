@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,17 +45,6 @@ var _ = Describe("Folders that hold a built-in name", func() {
 			return svc.NewWriter(tx).Declare(ctx, ch)
 		})
 	}
-	createFolder := func(ctx SpecContext, name string, parent *group.Key) group.Group {
-		GinkgoHelper()
-		g := group.Group{Name: name, Scope: resource.TypeChannel}
-		if parent != nil {
-			g.Parent = new(group.ResourceID(*parent))
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
-	}
 	folderName := func(ctx SpecContext, key group.Key) string {
 		GinkgoHelper()
 		var g group.Group
@@ -68,12 +56,7 @@ var _ = Describe("Folders that hold a built-in name", func() {
 	}
 	retrieve := func(ctx SpecContext, key channel.Key) channel.Channel {
 		GinkgoHelper()
-		var ch channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(key)).
-			Entry(&ch).
-			Exec(ctx, db)).To(Succeed())
-		return ch
+		return retrieveChannel(ctx, svc, db, key)
 	}
 	// warnings returns the warning statuses with message that name the record named.
 	warnings := func(ctx SpecContext, message, named string) []status.Status[any] {
@@ -92,13 +75,16 @@ var _ = Describe("Folders that hold a built-in name", func() {
 		return kept
 	}
 
-	DescribeTable("Should move a top-level folder and a channel that hold the name",
+	// Names are unique in a folder, so Declare moves only the top-level holders of a
+	// built-in's name.
+	DescribeTable("Should move a top-level folder that holds the name, and keep the "+
+		"name of a channel in a folder",
 		func(ctx SpecContext, inside bool) {
 			name := UniqueChannelName()
-			top := createFolder(ctx, name, nil)
+			top := CreateFolder(ctx, db, groupSvc, name)
 			parent := top.Key
 			if !inside {
-				parent = createFolder(ctx, UniqueChannelName(), nil).Key
+				parent = CreateFolder(ctx, db, groupSvc, UniqueChannelName()).Key
 			}
 			held := channel.Channel{
 				Name:     name,
@@ -106,19 +92,17 @@ var _ = Describe("Folders that hold a built-in name", func() {
 				Virtual:  true,
 				Group:    &parent,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &held)
-			})).To(Succeed())
+			Create(ctx, db, svc, &held)
 			ch := builtin(name)
 			Expect(declare(ctx, &ch)).To(Succeed())
 			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 			Expect(ch.Group).To(BeNil())
-			moved := retrieve(ctx, held.Key())
-			Expect(moved.Name).ToNot(Equal(name))
-			Expect(moved.Group).To(HaveValue(Equal(parent)))
+			kept := retrieve(ctx, held.Key())
+			Expect(kept.Name).To(Equal(name))
+			Expect(kept.Group).To(HaveValue(Equal(parent)))
 			renamed := folderName(ctx, top.Key)
 			Expect(renamed).ToNot(Equal(name))
-			Expect(warnings(ctx, "Renamed channel", moved.Name)).To(HaveLen(1))
+			Expect(warnings(ctx, "Renamed channel", name)).To(BeEmpty())
 			Expect(warnings(ctx, "Renamed folder", renamed)).To(HaveLen(1))
 		},
 		Entry("when the channel is in the folder", true),
@@ -127,8 +111,8 @@ var _ = Describe("Folders that hold a built-in name", func() {
 
 	It("Should move each of two top-level folders that hold two built-in names in one "+
 		"transaction", func(ctx SpecContext) {
-		first, second := createFolder(ctx, UniqueChannelName(), nil),
-			createFolder(ctx, UniqueChannelName(), nil)
+		first, second := CreateFolder(ctx, db, groupSvc, UniqueChannelName()),
+			CreateFolder(ctx, db, groupSvc, UniqueChannelName())
 		a, b := builtin(first.Name), builtin(second.Name)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := svc.NewWriter(tx)
@@ -146,7 +130,7 @@ var _ = Describe("Folders that hold a built-in name", func() {
 	It("Should move the folder once across two Declares of the built-in", func(
 		ctx SpecContext,
 	) {
-		top := createFolder(ctx, UniqueChannelName(), nil)
+		top := CreateFolder(ctx, db, groupSvc, UniqueChannelName())
 		ch := builtin(top.Name)
 		Expect(declare(ctx, &ch)).To(Succeed())
 		again := builtin(top.Name)
@@ -160,7 +144,7 @@ var _ = Describe("Folders that hold a built-in name", func() {
 	DescribeTable("Should keep the folder name and write no warning when the Declare "+
 		"that moves it rolls back",
 		func(ctx SpecContext, end func(gorp.Tx) error) {
-			top := createFolder(ctx, UniqueChannelName(), nil)
+			top := CreateFolder(ctx, db, groupSvc, UniqueChannelName())
 			ch := builtin(top.Name)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.NewWriter(tx).Declare(ctx, &ch); err != nil {

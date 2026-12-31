@@ -115,7 +115,6 @@ var _ = Describe("FormatGo", func() {
 				len(line),
 			).To(BeNumerically("<=", 88), "line exceeds 88 chars: %s", line)
 		}
-		// Verify that "functions, mapping" is not on its own short line
 		Expect(result).NotTo(ContainSubstring("// functions, mapping\n"))
 	})
 	It("should preserve paragraph breaks (double newline)", func() {
@@ -197,7 +196,6 @@ var _ = Describe("FormatCpp", func() {
 				len(line),
 			).To(BeNumerically("<=", 88), "line exceeds 88 chars: %s", line)
 		}
-		// Verify that "functions, mapping" is not on its own short line
 		Expect(result).NotTo(ContainSubstring("/// functions, mapping\n"))
 	})
 	It("should account for indentation when wrapping", func() {

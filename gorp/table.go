@@ -11,7 +11,9 @@ package gorp
 
 import (
 	"context"
+	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp/internal/key"
@@ -39,22 +41,30 @@ type TableConfig[K Key, E Entry[K]] struct {
 	// References are the fields of E that hold the keys of other entries. See
 	// NewKeyReference and NewTargetReference.
 	References []Reference[K, E]
+	// LinksAnyOwner lets the entries of the table hold entries of any owner. See
+	// KeyReferenceConfig.Owner.
+	LinksAnyOwner bool
 	// OnRewrite runs in the transaction of each delete that detaches, drops, or inlines
 	// a target in an entry of the table, and of each Retarget that moves an entry to a
 	// new target, after Gorp writes the entry. It gets the entry as written. An error
 	// fails the delete or the Retarget.
 	OnRewrite func(ctx context.Context, tx Tx, e E) error
 	// OnTargetSet maps the name of a table to a hook. The hook runs in the transaction
-	// of each write that sets an entry of that table which an entry of this table holds
-	// through a Use reference, or through a chain of them, after Gorp writes it, with
-	// the holding entry. Hooks of nearer holders run first. A holding entry's hook runs
-	// once for each entry that the write sets, so a hook must be idempotent. An error
-	// fails the write.
+	// of each write that sets an entry of that table which an entry of this table
+	// depends on, after Gorp writes it, with the dependent entry. An entry depends on
+	// each entry it holds through a Use reference, and on each entry that one of those
+	// reaches through references of any kind. Hooks of nearer entries run first. The
+	// hook of an entry runs once for each entry that the write sets, so a hook must be
+	// idempotent. An error fails the write.
 	OnTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
 	// Issued reports whether the table issued key k: a deleted entry's key counts, and
 	// a key the table has not issued yet does not. A Weak reference may point at the
 	// table only when Issued is set.
 	Issued func(k K) bool
+	// IdempotencyData is true when the table's idempotency records hold data. Each
+	// delete of an entry, a cascade included, then clears the data of every record
+	// whose create made the entry.
+	IdempotencyData bool
 	// Instrumentation is used for migration and populate logging.
 	alamos.Instrumentation
 }
@@ -65,6 +75,8 @@ type Table[K Key, E Entry[K]] struct {
 	db *DB
 	// keyPrefix is the Gorp key prefix for entry type E.
 	keyPrefix []byte
+	// typeName is the name of entry type E.
+	typeName string
 	// indexes is the set of secondary indexes registered on the Table, references
 	// included.
 	indexes []Index[K, E]
@@ -72,6 +84,10 @@ type Table[K Key, E Entry[K]] struct {
 	name string
 	// references are the references registered on the Table.
 	references []Reference[K, E]
+	// owner is the Owner reference among references, or nil.
+	owner Reference[K, E]
+	// anyOwner is TableConfig.LinksAnyOwner.
+	anyOwner bool
 	// uniques are the unique indexes of the Table, which its checked writes check.
 	uniques []checkedIndex[K, E]
 	// registered is true when the table is in the DB's registry.
@@ -86,7 +102,8 @@ type Table[K Key, E Entry[K]] struct {
 	// onTargetSet is TableConfig.OnTargetSet.
 	onTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
 	// issuedKey is TableConfig.Issued.
-	issuedKey func(k K) bool
+	issuedKey       func(k K) bool
+	idempotencyData bool
 }
 
 // Close stops the populate of the indexes of the table, waits for it to return, and
@@ -112,27 +129,37 @@ func (t *Table[K, E]) Close() error {
 //
 // idx.Filter and SortedIndex.FilterRange inside Retrieve block the query until the
 // index has finished populating. After populate completes the index serves queries
-// normally. If populate fails, the failure is logged via cfg.Instrumentation, and
-// idx.Filter, SortedIndex.FilterRange, and Referenced fall back to a sequential scan so
-// queries continue to return correct results. Every other read of a failed index
-// returns ErrIndexInvalid: idx.Get, Dependents, and the reference checks of each write
-// and delete.
+// normally. If populate fails, the failure is logged via cfg.Instrumentation, and every
+// read of a failed index fails until the process restarts: its filters, idx.Get,
+// Dependents, and the reference checks of each write and delete. OpenTable panics when
+// E is not a pointer type.
 func OpenTable[K Key, E Entry[K]](
 	ctx context.Context,
 	cfg TableConfig[K, E],
 ) (*Table[K, E], error) {
+	mustBePointer[E]()
+	typeName := types.Name[E]()
+	if overlaps(string(key.NamedPrefix(typeName)), key.IdempotencyPrefix) {
+		return nil, errors.Newf(
+			"[gorp] - table %q overlaps the prefix of idempotency records",
+			typeName,
+		)
+	}
 	t := &Table[K, E]{
-		db:          cfg.DB,
-		keyPrefix:   key.Prefix[E](),
-		indexes:     slices.Clone(cfg.Indexes),
-		name:        cfg.Name,
-		references:  cfg.References,
-		onRewrite:   cfg.OnRewrite,
-		onTargetSet: cfg.OnTargetSet,
-		issuedKey:   cfg.Issued,
+		db:              cfg.DB,
+		keyPrefix:       key.NamedPrefix(typeName),
+		typeName:        typeName,
+		indexes:         slices.Clone(cfg.Indexes),
+		name:            cfg.Name,
+		references:      cfg.References,
+		anyOwner:        cfg.LinksAnyOwner,
+		onRewrite:       cfg.OnRewrite,
+		onTargetSet:     cfg.OnTargetSet,
+		issuedKey:       cfg.Issued,
+		idempotencyData: cfg.IdempotencyData,
 	}
 	if t.name == "" {
-		t.name = types.Name[E]()
+		t.name = typeName
 	}
 	for _, idx := range cfg.Indexes {
 		if u, ok := idx.(checkedIndex[K, E]); ok {
@@ -146,7 +173,7 @@ func OpenTable[K Key, E Entry[K]](
 	}
 	if err := Migrate(ctx, MigrateConfig{
 		DB:              cfg.DB,
-		Namespace:       types.Name[E](),
+		Namespace:       typeName,
 		Migrations:      t.bindDangling(cfg.Migrations),
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
@@ -156,8 +183,17 @@ func OpenTable[K Key, E Entry[K]](
 	if len(t.indexes)+len(t.references) == 0 {
 		return t, nil
 	}
+	if err := t.startPopulate(ctx, cfg); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// startPopulate starts the scan that populates the indexes and references of t, and
+// returns once each index holds its populate lock. It unregisters t on failure.
+func (t *Table[K, E]) startPopulate(ctx context.Context, cfg TableConfig[K, E]) error {
 	var (
-		inserts   []func(*E)
+		inserts   []func(E)
 		finishes  []func(error)
 		locked    = make(chan struct{})
 		closing   = make(chan struct{})
@@ -169,14 +205,14 @@ func OpenTable[K Key, E Entry[K]](
 		t.runPopulate(ctx, closing, cfg.Instrumentation, inserts, finishes)
 	}); err != nil {
 		t.unregister()
-		return nil, err
+		return err
 	}
 	if err := t.registerIndexes(); err != nil {
 		close(closing)
 		close(locked)
 		<-populated
 		t.unregister()
-		return nil, err
+		return err
 	}
 	// Acquire each index's populate lock before OpenTable returns, so that no commit
 	// reaches an index before the scan that would insert the same entry again.
@@ -189,7 +225,7 @@ func OpenTable[K Key, E Entry[K]](
 	cfg.DB.registry.addIndexed(t.keyPrefix, t)
 	close(locked)
 	t.closing, t.populated = closing, populated
-	return t, nil
+	return nil
 }
 
 // runPopulate scans the table once and feeds every registered index from the same scan.
@@ -199,15 +235,14 @@ func (t *Table[K, E]) runPopulate(
 	ctx context.Context,
 	closing <-chan struct{},
 	ins alamos.Instrumentation,
-	inserts []func(*E),
+	inserts []func(E),
 	finishes []func(error),
 ) {
 	var scanErr error
 	defer func() {
 		if scanErr != nil {
 			ins.L.Error(
-				"gorp index populate failed; filters fall back to a sequential scan, and "+
-					"reference checks fail",
+				"gorp index populate failed; every read of its indexes fails",
 				zap.Error(scanErr),
 			)
 		}
@@ -215,8 +250,6 @@ func (t *Table[K, E]) runPopulate(
 			f(scanErr)
 		}
 	}()
-	// The iterator decodes each entry into one buffer, so the scan allocates no copy
-	// per entry.
 	it, openErr := wrapReader[K, E](t.db, t.keyPrefix).OpenIterator(IterOptions{})
 	if openErr != nil {
 		scanErr = openErr
@@ -225,10 +258,13 @@ func (t *Table[K, E]) runPopulate(
 	defer func() {
 		scanErr = errors.Combine(scanErr, errors.Combine(it.err, it.Close()))
 	}()
+	// Each entry decodes into one buffer, so the scan allocates no copy per entry.
+	value := newScanBuffer[E]()
 	for it.First(); it.Valid(); it.Next() {
-		e := it.Value()
-		if e == nil {
-			continue
+		e, err := value.decode(it)
+		if err != nil {
+			scanErr = err
+			return
 		}
 		select {
 		case <-ctx.Done():
@@ -246,8 +282,7 @@ func (t *Table[K, E]) runPopulate(
 }
 
 // NewCreate returns a Create query builder bound to this Table. Writes through the
-// returned query are visible to a Retrieve via idx.Filter in the same tx
-// (read-your-own-writes).
+// returned query are visible to a Retrieve via idx.Filter in the same tx.
 func (t *Table[K, E]) NewCreate() Create[K, E] {
 	c := NewCreate[K, E]()
 	c.keyPrefix = t.keyPrefix
@@ -271,8 +306,7 @@ func (t *Table[K, E]) NewRetrieve() Retrieve[K, E] {
 }
 
 // NewUpdate returns an Update query builder bound to this Table. Writes through the
-// returned query are visible to a Retrieve via idx.Filter in the same tx
-// (read-your-own-writes).
+// returned query are visible to a Retrieve via idx.Filter in the same tx.
 func (t *Table[K, E]) NewUpdate() Update[K, E] {
 	u := NewUpdate[K, E]()
 	u.retrieve.keyPrefix = t.keyPrefix
@@ -281,11 +315,39 @@ func (t *Table[K, E]) NewUpdate() Update[K, E] {
 }
 
 // NewDelete returns a Delete query builder bound to this Table. Deletions through the
-// returned query are visible to a Retrieve via idx.Filter in the same tx
-// (read-your-own-writes).
+// returned query are visible to a Retrieve via idx.Filter in the same tx.
 func (t *Table[K, E]) NewDelete() Delete[K, E] {
 	d := NewDelete[K, E]()
 	d.retrieve.keyPrefix = t.keyPrefix
 	d.table = t
 	return d
+}
+
+func overlaps(a, b string) bool {
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
+// scanBuffer is the one value that a scan decodes each entry into. Each decode reuses
+// the value that E points to.
+type scanBuffer[E any] struct {
+	// value is the decoded entry.
+	value E
+	// pointee is the value that value points to.
+	pointee reflect.Value
+}
+
+func newScanBuffer[E any]() *scanBuffer[E] {
+	b := &scanBuffer[E]{pointee: reflect.New(reflect.TypeFor[E]().Elem())}
+	var ok bool
+	if b.value, ok = reflect.TypeAssert[E](b.pointee); !ok {
+		panic("gorp: a scan buffer holds a value of a type that E does not point to")
+	}
+	return b
+}
+
+// decode zeroes the buffer, decodes the entry at the position of it into it, and
+// returns the entry. The next decode changes the entry.
+func (b *scanBuffer[E]) decode(it *Iterator[E]) (E, error) {
+	b.pointee.Elem().SetZero()
+	return b.value, it.decoder.Decode(it.Iterator.Value(), b.value)
 }

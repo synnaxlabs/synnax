@@ -32,7 +32,7 @@ Settings dirty() {
 /// @brief it should apply seven data bits, odd parity, two stop bits, and hardware flow
 /// control.
 TEST(Line, AppliesSevenDataBitsOddParityTwoStopBitsAndHardwareFlowControl) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.baud_rate = 19200;
     p.data_bits = 7;
     p.parity = synnax::serial::port::PARITY_ODD_;
@@ -56,7 +56,7 @@ TEST(Line, AppliesSevenDataBitsOddParityTwoStopBitsAndHardwareFlowControl) {
 /// defaults.
 TEST(Line, ClearsParityStopBitsAndFlowControlForTheDefaults) {
     auto s = dirty();
-    ASSERT_NIL(apply(synnax::serial::Properties{}, s));
+    ASSERT_NIL(apply(synnax::serial::port::Line{}, s));
     EXPECT_EQ(
         s.c_cflag,
         static_cast<tcflag_t>(BOTHER | (BOTHER << IBSHIFT) | CS8 | CREAD | CLOCAL)
@@ -65,19 +65,9 @@ TEST(Line, ClearsParityStopBitsAndFlowControlForTheDefaults) {
     EXPECT_EQ(s.c_ospeed, 9600u);
 }
 
-/// @brief it should apply software flow control.
-TEST(Line, AppliesSoftwareFlowControl) {
-    synnax::serial::Properties p;
-    p.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
-    auto s = dirty();
-    ASSERT_NIL(apply(p, s));
-    EXPECT_EQ(s.c_iflag, static_cast<tcflag_t>(INPCK | PARMRK | IXON | IXOFF));
-    EXPECT_FALSE(s.c_cflag & CRTSCTS);
-}
-
 /// @brief it should apply even parity.
 TEST(Line, AppliesEvenParity) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.parity = synnax::serial::port::PARITY_EVEN_;
     auto s = dirty();
     ASSERT_NIL(apply(p, s));
@@ -86,7 +76,7 @@ TEST(Line, AppliesEvenParity) {
 
 /// @brief it should apply mark parity.
 TEST(Line, AppliesMarkParity) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.parity = synnax::serial::port::PARITY_MARK_;
     Settings s{};
     ASSERT_NIL(apply(p, s));
@@ -99,7 +89,7 @@ TEST(Line, AppliesMarkParity) {
 
 /// @brief it should apply space parity.
 TEST(Line, AppliesSpaceParity) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.parity = synnax::serial::port::PARITY_SPACE_;
     auto s = dirty();
     ASSERT_NIL(apply(p, s));
@@ -111,7 +101,7 @@ TEST(Line, AppliesSpaceParity) {
 
 /// @brief it should carry a baud rate that the termios table does not hold.
 TEST(Line, CarriesABaudRateOutsideTheTermiosTable) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.baud_rate = 250000;
     auto s = dirty();
     ASSERT_NIL(apply(p, s));
@@ -125,7 +115,7 @@ TEST(Line, CarriesABaudRateOutsideTheTermiosTable) {
 
 /// @brief it should refuse 1.5 stop bits.
 TEST(Line, RejectsOneAndAHalfStopBits) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.stop_bits = synnax::serial::port::STOP_BITS_ONE_AND_HALF;
     Settings s{};
     const auto err = apply(p, s);

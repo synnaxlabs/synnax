@@ -13,7 +13,6 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "arc/cpp/ir/ir.h"
-#include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/control/control.h"
@@ -25,13 +24,7 @@ struct TestSetup {
     std::shared_ptr<runtime::state::State> state;
 
     TestSetup(const uint8_t auth_value, const uint32_t channel):
-        ir(build_ir(auth_value, channel)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        ir(build_ir(auth_value, channel)), state(testutil::open_state(ir)) {}
 
     [[nodiscard]] runtime::state::Node make_node() const {
         return ASSERT_NIL_P(this->state->node("set_auth"));
@@ -100,12 +93,7 @@ stl::testutil::Fixture const_config(const uint8_t value, const uint32_t channel)
 
 /// @brief returns a state used only to buffer authority changes.
 std::shared_ptr<runtime::state::State> auth_state() {
-    return ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = ir::IR{}, .channels = {}},
-            runtime::errors::noop_handler
-        )
-    );
+    return ASSERT_NIL_P(runtime::state::State::open(ir::IR{}));
 }
 
 TEST(SetAuthorityModuleTest, ReturnsErrorForNullAuthorityValue) {

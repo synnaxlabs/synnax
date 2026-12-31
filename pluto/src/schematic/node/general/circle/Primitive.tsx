@@ -25,6 +25,15 @@ interface RenderProps extends Omit<
   className?: string;
 }
 
+const padding = (strokeWidth: number): number => strokeWidth + 1;
+
+/** @returns the radius of a circle whose drawn width is width. */
+export const radiusOfWidth = (
+  width: number,
+  strokeWidth: number = Border.DEFAULT_STROKE_WIDTH,
+): number =>
+  Math.max(1, Math.round(width / (2 * Primitive.BASE_SCALE) - padding(strokeWidth)));
+
 export const Circle = ({
   radius,
   strokeColor,
@@ -32,10 +41,10 @@ export const Circle = ({
   className,
   strokeWidth = Border.DEFAULT_STROKE_WIDTH,
 }: RenderProps): ReactElement => {
-  const padding = strokeWidth + 1;
+  const pad = padding(strokeWidth);
   const diameter = radius * 2;
-  const width = diameter + 2 * padding;
-  const height = diameter + 2 * padding;
+  const width = diameter + 2 * pad;
+  const height = diameter + 2 * pad;
   const dimensions = { width, height };
   return (
     <Primitive.Div className={CSS.cls(className, CSS.B("circle-shape"))}>
@@ -44,27 +53,27 @@ export const Circle = ({
           location="top"
           orientation="left"
           left={50}
-          top={(padding / height) * 100}
+          top={(pad / height) * 100}
           id="1"
         />
         <Handle.Handle
           location="bottom"
           orientation="left"
           left={50}
-          top={((height - padding) / height) * 100}
+          top={((height - pad) / height) * 100}
           id="2"
         />
         <Handle.Handle
           location="left"
           orientation="left"
-          left={(padding / width) * 100}
+          left={(pad / width) * 100}
           top={50}
           id="3"
         />
         <Handle.Handle
           location="right"
           orientation="left"
-          left={((width - padding) / width) * 100}
+          left={((width - pad) / width) * 100}
           top={50}
           id="4"
         />

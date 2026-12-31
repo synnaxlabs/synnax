@@ -20,7 +20,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 export interface UseEvent {
   box: box.Box;
@@ -313,14 +313,20 @@ export const use = ({
   >(null);
   // The bound of the select drag in progress, or null when none is.
   const dragBoundRef = useRef<DragBound | null>(null);
+  // Counts the cancels and the view changes from outside a drag, so a select drag that
+  // waits for its bound drops when one comes after its release.
+  const generationRef = useRef(0);
   const [previewMode, setPreviewMode] = useState<Mode>(defaultMode);
   const [stateRef, setStateRef] = useStateRef<box.Box>(initial);
   // The cursor of the last pan change. Each change re-renders, so a pan sends one only
   // once the cursor moves CURSOR_TRANSLATION_THRESHOLD or more from this point.
   const prevCursorRef = useRef<xy.XY>(xy.ZERO);
+  // Whether the drag in progress sent a pan change, so its release is no click.
+  const pannedRef = useRef(false);
   const canvasRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    generationRef.current++;
     setMaskBox(box.ZERO);
     setStateRef(() => box.truncate(initial, calculateTruncPrecision(initial)));
   }, [initial]);
@@ -352,18 +358,21 @@ export const use = ({
     const stage = "end";
     const selection = selectionOf(box_, canvas, bound);
     const isClick_ = isClick(box_) || (mode === "zoom" && isSmallZoom(selection));
+    // A drag that moved the view commits as a pan, even when a key released before the
+    // button makes its release a click.
+    const panned = pannedRef.current && (mode === "pan" || isClick_);
     if (isClick_ && mode === "zoom") setMaskBox(box.ZERO);
     const isContext = button === RIGHT_BUTTON;
     // This prevents clicks from being registered as a drag
-    if (isClick_ && !isContext) {
+    if (isClick_ && !isContext && !panned) {
       onChange?.({ box: stateRef.current, mode: "click", stage, cursor });
       return;
     }
     setStateRef((prev) => {
-      if (mode === "pan") {
+      if (panned || mode === "pan") {
         const next = handlePan(box_, prev, canvas);
-        if (next === null || box.equals(next, prev)) return prev;
-        onChange?.({ box: next, mode, stage, cursor });
+        if (!panned && box.equals(next, prev)) return prev;
+        onChange?.({ box: next, mode: "pan", stage, cursor });
         return next;
       }
       // The bound holds the exact edges of the selection, which the rounding of the
@@ -397,11 +406,16 @@ export const use = ({
     if (canvasRef.current == null) return;
     const mode = modeOf(gestures, button, held);
     const canvas = box.construct(canvasRef.current);
+    if (stage === "start") {
+      pannedRef.current = false;
+      prevCursorRef.current = cursor;
+    }
     // A drag can end in any mode. A select end clears its bound once it reads it.
     if (stage === "end" && mode !== "select") dragBoundRef.current = null;
     if (mode == null) return;
 
     if (mode === "zoomReset") {
+      generationRef.current++;
       setMaskBox(box.ZERO);
       onChange?.({ box: box.DECIMAL, mode, stage, cursor });
       return setStateRef(box.DECIMAL);
@@ -420,9 +434,12 @@ export const use = ({
       dragBoundRef.current = null;
       const args = { box: box_, button, cursor, mode, canvas };
       // A select drag that ends before its bound arrives commits once it does.
-      if (drag != null && drag.bound == null)
-        void drag.loaded.then((b) => endDrag(args, b));
-      else endDrag(args, drag?.bound ?? bounds.INFINITE);
+      if (drag != null && drag.bound == null) {
+        const generation = generationRef.current;
+        void drag.loaded.then((b) => {
+          if (generationRef.current === generation) endDrag(args, b);
+        });
+      } else endDrag(args, drag?.bound ?? bounds.INFINITE);
       return;
     }
     const bound =
@@ -439,9 +456,16 @@ export const use = ({
     }
 
     setMaskBox((prev) => (!box.areaIsZero(prev) ? box.ZERO : prev));
-    if (xy.distance(cursor, prevCursorRef.current) < CURSOR_TRANSLATION_THRESHOLD)
+    // A pan starts to move the view only once the drag leaves the click box, so a
+    // click never moves it.
+    if (
+      stage === "during" &&
+      ((!pannedRef.current && isClick(box_)) ||
+        xy.distance(cursor, prevCursorRef.current) < CURSOR_TRANSLATION_THRESHOLD)
+    )
       return;
     prevCursorRef.current = cursor;
+    if (stage === "during") pannedRef.current = true;
     const next = handlePan(box_, stateRef.current, canvas);
     onChange?.({ box: next, mode, stage, cursor });
   };
@@ -449,6 +473,7 @@ export const use = ({
   const cancel = (): void => {
     setDragButton(null);
     dragBoundRef.current = null;
+    generationRef.current++;
     setMaskBox(box.ZERO);
     onChange?.({
       box: stateRef.current,
@@ -503,6 +528,7 @@ export const use = ({
     ref,
     () => ({
       reset: () => {
+        generationRef.current++;
         setMaskBox(box.ZERO);
         setStateRef(box.DECIMAL);
         onChange?.({
@@ -513,6 +539,7 @@ export const use = ({
         });
       },
       sync: (view, selection = box.ZERO) => {
+        generationRef.current++;
         setStateRef(view);
         const canvas = canvasRef.current;
         if (canvas == null || box.areaIsZero(selection)) return setMaskBox(box.ZERO);
@@ -538,9 +565,10 @@ export const use = ({
         return;
       const canvasBox = box.construct(canvas);
       if (!box.contains(canvasBox, xy.construct(e))) return;
-      let sf = 1;
-      if (e.deltaY < 0) sf -= 0.035;
-      else sf += 0.035;
+      // A mostly horizontal scroll, such as a sideways trackpad swipe, has no zoom
+      // direction.
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const sf = e.deltaY < 0 ? 1 - 0.035 : 1 + 0.035;
       const s2 = constructScale(stateRef.current, canvasBox);
       const cursor = s2.pos(xy.construct(e));
       // The keys come from the last key or pointer event, not the wheel event: a
@@ -553,6 +581,7 @@ export const use = ({
         x: holdX ? 0 : cursor.x * (1 - sf),
         y: holdY ? 0 : cursor.y * (1 - sf),
       });
+      generationRef.current++;
       setMaskBox(box.ZERO);
       setStateRef(next);
       onChange?.({

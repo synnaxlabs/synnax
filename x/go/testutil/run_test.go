@@ -119,8 +119,8 @@ var _ = Describe("GoRun", func() {
 					),
 				))
 				unlockFirst()
-				// The run now waits for its end, and a goroutine it started waits
-				// for second.
+				// The run now waits for its end, and a goroutine it started waits for
+				// second.
 				Eventually(added).WithTimeout(10 * time.Second).Should(ContainElement(
 					SatisfyAll(
 						ContainSubstring("[chan receive]"),

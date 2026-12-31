@@ -12,6 +12,8 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
+from synnax import group as group_
+from synnax.group import member as group_member
 from synnax.rack import Key as RackKey
 from synnax.serial.port.actions_gen import Action
 from synnax.serial.port.types_gen import (
@@ -30,6 +32,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     ports: list[Port]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -45,21 +48,28 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, ports: Port) -> Port: ...
+    def create(self, ports: Port, *, rename_if_taken: bool = ...) -> Port: ...
 
     @overload
-    def create(self, ports: list[Port]) -> list[Port]: ...
+    def create(
+        self, ports: list[Port], *, rename_if_taken: bool = ...
+    ) -> list[Port]: ...
 
-    def create(self, ports: Port | list[Port]) -> Port | list[Port]:
+    def create(
+        self, ports: Port | list[Port], *, rename_if_taken: bool = False
+    ) -> Port | list[Port]:
         """Creates ports. The Core gives each new port a pending status.
 
         :param ports: The ports to create.
+        :param rename_if_taken: Whether a port whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The stored ports, without their statuses.
         :raises ValidationError: If a port is invalid, its rack does not exist, or
             another port holds its key.
         """
         is_single = not isinstance(ports, list)
-        req = _CreateRequest(ports=normalize(ports))
+        req = _CreateRequest(ports=normalize(ports), rename_if_taken=rename_if_taken)
         res = self._client.send("/serial/port/create", req, _CreateResponse)
         return res.ports[0] if is_single else res.ports
 
@@ -83,6 +93,15 @@ class Client:
         self._client.send(
             "/serial/port/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves serial ports into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the serial ports into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/serial/port/dispatch", keys, group)
 
     @overload
     def retrieve(self, key: Key, /, *, include_status: bool = ...) -> Port: ...

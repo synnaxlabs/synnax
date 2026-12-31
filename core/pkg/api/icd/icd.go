@@ -15,6 +15,7 @@ import (
 	"context"
 	"maps"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -52,7 +53,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.icd")
+	v := validate.New()
 	v.NotNil("icd", c.ICD)
 	v.NotNil("errors", c.Errors)
 	return v.Error()
@@ -82,10 +83,46 @@ type CreateRequest struct {
 	ICDs []ICD `json:"icds"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
+	// RenameIfTaken gives an ICD whose name is taken the first free number, such as
+	// "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 type CreateResponse struct {
 	ICDs []ICD `json:"icds"`
+}
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.ICDs, func(e icd.ICD, _ int) resource.ID {
+		return icd.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the ICDs of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, icd.Key] {
+	return bind.Replay[CreateResponse, icd.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []icd.Key {
+			return lo.Map(res.ICDs, func(e icd.ICD, _ int) icd.Key { return e.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[icd.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(icd.MatchKeys(rec.Keys...)).
+				Entries(&res.ICDs).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 // Create creates the given ICDs in tx. It refuses an ICD whose key exists.
@@ -96,15 +133,14 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, &req.ICDs); err != nil {
 		return CreateResponse{}, err
 	}
 	return CreateResponse{ICDs: req.ICDs}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single ICD. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single ICD.
 type DispatchRequest = actions.DispatchRequest[icd.Key, icd.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as
@@ -239,21 +275,26 @@ type ImportRequest struct {
 	Data   []byte           `json:"data"`
 	// DispatchKey is stamped onto the create broadcast so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
+	// RenameIfTaken gives a new ICD whose name is taken the first free number, such as
+	// "Overview (1)". Without it, a taken name fails the import.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 type ImportResponse struct {
 	ICD ICD `json:"icd"`
 }
 
-// Import replaces the messages of an ICD in tx with those parsed from a DBC file or a
-// field table. With a name, it creates the ICD that holds them.
+// Import replaces the messages of an ICD in tx with those parsed from a DBC file, a
+// field table, or an XTCE file. With a name, it creates the ICD that holds them.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
 	req ImportRequest,
 ) (ImportResponse, error) {
 	var (
-		w   = s.internal.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+		w = s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			WithRenameIfTaken(req.RenameIfTaken)
 		ic  ICD
 		err error
 	)

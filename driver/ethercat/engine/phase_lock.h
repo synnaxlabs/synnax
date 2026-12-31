@@ -29,7 +29,7 @@ public:
         /// @brief the SYNC0 cycle. Must be positive.
         x::telem::TimeSpan cycle;
         /// @brief the time of a SYNC0 event.
-        x::telem::TimeStamp event;
+        x::telem::Timestamp event;
     };
 
 private:
@@ -46,7 +46,7 @@ private:
     /// @brief the longest span between SYNC0 events in a grid.
     double gap = 0;
     /// @brief a time half a grid before the target phase.
-    x::telem::TimeStamp origin;
+    x::telem::Timestamp origin;
     double error = 0;
     double integral = 0;
     bool held = false;
@@ -93,7 +93,7 @@ public:
     /// @brief returns how far to move the start of the next cycle, at most a tenth of
     /// the period either way. A positive value delays it.
     /// @param dc the DC time at which the latest frame passed the reference clock.
-    x::telem::TimeSpan update(const x::telem::TimeStamp dc) {
+    x::telem::TimeSpan update(const x::telem::Timestamp dc) {
         const auto since = ((dc - this->origin).nanoseconds() % this->cycle +
                             this->cycle) %
                            this->cycle;
