@@ -11,15 +11,25 @@
 
 #pragma once
 
-#include <cstdint>
 #include <string>
 #include <vector>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#include <cstdint>
 
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/scale/types.gen.h"
 #include "x/cpp/curve/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/timestamp.h"
 
@@ -28,6 +38,7 @@ namespace synnax::scale {
 inline Scale Scale::parse(x::json::Parser parser) {
     Scale result{
         .key = parser.field<Key>("key", x::uuid::create()),
+        .handle = parser.field<::x::handle::Handle>("handle", ""),
         .name = parser.field<std::string>("name"),
         .raw_unit = parser.field<std::string>("raw_unit", ""),
         .scaled_unit = parser.field<std::string>("scaled_unit", ""),
@@ -39,6 +50,15 @@ inline Scale Scale::parse(x::json::Parser parser) {
             "uses"
         ),
     };
+    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+        );
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
+        parser.field_err("handle", "must be at most 63 characters long");
     if (!parser.field_has_err("name") && result.name.empty())
         parser.field_err("name", "This field is required");
     return result;
@@ -47,6 +67,7 @@ inline Scale Scale::parse(x::json::Parser parser) {
 inline x::json::json Scale::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    j["handle"] = this->handle;
     j["name"] = this->name;
     j["raw_unit"] = this->raw_unit;
     j["scaled_unit"] = this->scaled_unit;
@@ -64,6 +85,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
+        .handle = parser.field<std::optional<::x::filter::String>>("handle"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
     };
 }
@@ -74,6 +96,7 @@ inline x::json::json Where::to_json() const {
     if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
+    if (this->handle.has_value()) j["handle"] = this->handle->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
     return j;
 }

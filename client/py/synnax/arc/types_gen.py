@@ -79,6 +79,8 @@ class Calculation(BaseModel):
             the channel has a clock of its own, and when the inputs pair by arrival, so
             the outputs have no clock.
         program: Is the compiled module that computes the channel.
+        program_units: Is the unit that program reads and writes each of its channels
+            in, as program_units of an automation.
         cumulative: Is true when a value of the channel depends on every sample since
             the calculation started, so a read of stored samples cannot give a live
             value.
@@ -87,6 +89,7 @@ class Calculation(BaseModel):
     channel: channel_.Key = Field(ge=0, le=4294967295)
     primary: channel_.Key = Field(ge=0, le=4294967295)
     program: program_.Program
+    program_units: list[channel_.UnitUse] = Field(default_factory=list)
     cumulative: bool = False
 
 
@@ -250,6 +253,7 @@ class AutomationPayload(Base):
 
     type: Literal["automation"] = "automation"
     program: program_.Program | None = None
+    program_units: list[channel_.UnitUse] = Field(default_factory=list)
     changes: list[Change] = Field(default_factory=list)
 
 

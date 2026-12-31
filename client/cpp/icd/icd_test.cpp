@@ -55,12 +55,15 @@ ICD status_icd(const std::string &name) {
 }
 }
 
-/// @brief it should create an ICD and retrieve it by key with every field intact.
+/// @brief it should create an ICD and retrieve it by key with every field intact and
+/// the handle that the Core made.
 TEST(ICDClient, CreatesAndRetrievesByKey) {
     const auto client = new_test_client();
     auto ic = status_icd(unique("Rig"));
-    const auto sent = ic.to_json();
+    auto sent = ic.to_json();
     ASSERT_NIL(client.icds.create(ic));
+    ASSERT_FALSE(ic.handle.empty());
+    sent["handle"] = ic.handle;
     const auto retrieved = ASSERT_NIL_P(client.icds.retrieve(ic.key));
     ASSERT_EQ(retrieved.to_json(), sent);
 }
