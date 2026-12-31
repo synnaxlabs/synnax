@@ -139,7 +139,7 @@ var _ = Describe("Service", Ordered, func() {
 				MatchError(ContainSubstring("channel")),
 				MatchError(ContainSubstring("group")),
 				MatchError(ContainSubstring("retention")),
-				MatchError(ContainSubstring("deleted_with")),
+				MatchError(ContainSubstring("entries_of")),
 				MatchError(ContainSubstring("record_of")),
 			))
 		})
@@ -193,7 +193,7 @@ var _ = Describe("Service", Ordered, func() {
 				Channel:     e.channels,
 				Group:       e.groups,
 				Retention:   e.rules,
-				DeletedWith: noRecords,
+				EntriesOf:   noEntries,
 				RecordOf:    recordOf,
 				DB:          e.db,
 				TextHolders: holders,
@@ -250,21 +250,23 @@ var _ = Describe("Service", Ordered, func() {
 			}))
 		})
 
-		It("Should list the records of other services that go with a folder", func(
+		It("Should list what it does to the records of other services", func(
 			ctx SpecContext,
 		) {
 			g, other := e.createFolder(ctx, nil), e.createFolder(ctx, nil)
-			record := resource.ID{
-				Type: resource.TypeReplicationRule, Key: uuid.New().String(),
+			entry := func() impact.Entry {
+				return impact.Entry{Effect: impact.EffectDetach, Record: resource.ID{
+					Type: resource.TypeReplicationRule, Key: uuid.New().String(),
+				}}
 			}
-			e.deletedWith[g.ResourceID()] = record
-			e.deletedWith[other.ResourceID()] = resource.ID{
-				Type: resource.TypeReplicationRule, Key: uuid.New().String(),
-			}
+			e.entries[g.ResourceID()], e.entries[other.ResourceID()] = entry(), entry()
+			want := []impact.Entry{e.entries[g.ResourceID()]}
 			p := MustSucceed(e.svc.PlanDelete(ctx, e.db, []group.Key{g.Key}))
-			Expect(p.Entries).To(Equal([]impact.Entry{
-				{Record: record, Effect: impact.EffectDelete},
-			}))
+			Expect(p.Entries).To(Equal(want))
+			p = MustSucceed(
+				e.svc.PlanUngroup(ctx, e.db, []group.Key{g.Key}, nil, nil),
+			)
+			Expect(p.Entries).To(Equal(want))
 		})
 
 		It("Should end the path of a tombstone in a stored folder cycle", func(

@@ -222,8 +222,8 @@ class Client:
         )
 
     def stop_read_back(self, link: link.Key) -> None:
-        """Ends what ``read_back`` started. The samples that came back stay. It does
-        nothing when no samples come back.
+        """Ends what ``read_back`` started, and makes the status forget which samples it
+        missed. The samples that came back stay. It does nothing without a read-back.
 
         :param link: The key of the link.
         :raises AccessDeniedError: If the caller may not update what holds for the

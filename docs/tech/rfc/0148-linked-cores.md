@@ -274,7 +274,9 @@ folder.
   or for a part of it, and can stop it. It needs no rule. The samples go into the
   original channels. A copy that holds averages or extremes (Phase 17) gives nothing
   back. The Core asks once what the other Core holds, takes away what is here, and reads
-  the rest, newest part first.
+  the rest, newest part first. What a person deletes here meanwhile does not come back.
+  When samples are missing at the end, the status says so, also after a restart, until a
+  person asks again or stops it.
 - **A receiving Core that was rebuilt**: The connectivity check returns the key of its
   data store. A Core that finds another store there sends again what that Core lost.
 

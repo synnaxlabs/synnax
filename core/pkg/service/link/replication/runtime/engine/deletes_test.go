@@ -35,6 +35,19 @@ var _ = Describe("Deletes", func() {
 		}))
 	})
 
+	It("Should take the deletes of every channel until the next Track", func() {
+		d := engine.NewDeletes()
+		d.TrackAll()
+		Expect(d.Add(1, early, telem.TimeStampMax)).To(BeTrue())
+		Expect(d.Add(2, later, telem.TimeStampMax)).To(BeTrue())
+		Expect(d.All()).To(HaveLen(2))
+		d.Track(channel.Keys{2})
+		Expect(d.Add(1, early, telem.TimeStampMax)).To(BeFalse())
+		Expect(d.All()).To(Equal([]engine.Delete{
+			{Channels: channel.Keys{2}, TimeRange: later},
+		}))
+	})
+
 	It("Should hold the lowest end of each channel with a delete", func() {
 		d := engine.NewDeletes()
 		d.Track(channel.Keys{1, 2})

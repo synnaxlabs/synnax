@@ -449,10 +449,9 @@ type SetDestinationRequest struct {
 }
 
 // SetDestination stores the destination of req. An earlier start copies more samples,
-// so
-// the subject needs the same access to those of the rules of the link as for Create. It
-// returns a validation error when its link does not exist, or when two of its entries
-// hold the same project.
+// so the subject needs the same access to those of the rules of the link as for Create.
+// It returns a validation error when its link does not exist, or when two of its
+// entries hold the same project.
 func (s *Service) SetDestination(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -533,8 +532,9 @@ type StopReadBackRequest struct {
 	Link link.Key `json:"link"`
 }
 
-// StopReadBack ends the read-back over the link, if any. The samples that came back
-// stay. The subject needs update on the destination of the link.
+// StopReadBack ends the read-back over the link, if any, and forgets what the last one
+// missed. The samples that came back stay. The subject needs update on the destination
+// of the link.
 func (s *Service) StopReadBack(
 	ctx context.Context,
 	req StopReadBackRequest,

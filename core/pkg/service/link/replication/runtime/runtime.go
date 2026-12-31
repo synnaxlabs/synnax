@@ -352,8 +352,9 @@ func (r *Runtime) keepWorkers(ctx context.Context) error {
 	}
 }
 
-// endStatuses deletes the status of each link that has no policy and no read-back. A
-// Core that stops right after the last policy went leaves one.
+// endStatuses deletes the status of each link that has no policy and no read-back, or
+// makes it say what the last read-back missed. A Core that stops right after the last
+// policy went leaves one.
 func (r *Runtime) endStatuses(ctx context.Context) error {
 	keep, err := r.links(ctx)
 	if err != nil {
@@ -516,14 +517,28 @@ func (r *Runtime) ReadBack(
 	return nil
 }
 
-// StopReadBack ends the read-back over the link with key, if any. The samples that came
-// back stay.
+// StopReadBack ends the read-back over the link with key, if any, and forgets what the
+// last one missed. The samples that came back stay.
 func (r *Runtime) StopReadBack(ctx context.Context, key link.Key) {
-	if p, ok := r.progress.of(key); ok {
-		p.askBack(nil)
-		p.save(ctx)
-		r.look()
+	p, ok := r.progress.of(key)
+	if !ok {
+		return
 	}
+	p.askBack(nil)
+	p.save(ctx)
+	r.look()
+	r.workersMu.Lock()
+	defer r.workersMu.Unlock()
+	if !r.works(key) {
+		newReporter(r.cfg, key, r.progress).end()
+	}
+}
+
+// works reports whether the link with key has a worker, which keeps its status.
+func (r *Runtime) works(key link.Key) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return lo.HasKey(r.workers, key)
 }
 
 // refusal returns err as a validation error when its text is for a person, so that the
@@ -564,14 +579,19 @@ func (r *Runtime) identify(ctx context.Context, key link.Key) (uuid.UUID, error)
 
 // CopyAgain forgets what this Core knows of the copies over the link with key, and
 // starts again: it asks the other Core what it holds and sends the rest, also what a
-// person deleted there. It returns an error that wraps link.ErrDown when this Core
-// cannot tell without the link which Core that is, and the link is down.
+// person deleted there. A read-back goes on. It returns an error that wraps
+// link.ErrDown when this Core cannot tell without the link which Core that is, and the
+// link is down.
 func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
-	r.workersMu.Lock()
-	defer r.workersMu.Unlock()
 	defer r.look()
+	// The other Core can be slow to answer, and every link waits for workersMu.
 	there, err := r.copiesTo(ctx, key)
 	if err != nil {
+		return err
+	}
+	r.workersMu.Lock()
+	defer r.workersMu.Unlock()
+	if err = r.checkFree(ctx, there, key); err != nil {
 		return err
 	}
 	r.closeWorker(key)
@@ -579,8 +599,8 @@ func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 }
 
 // copiesTo returns the cluster key of the Core that the link with key copies to. It
-// asks
-// that Core when no progress of the link names it, and refuses a link that cannot copy.
+// asks that Core when no progress of the link names it, and refuses a link back to this
+// Core.
 func (r *Runtime) copiesTo(ctx context.Context, key link.Key) (uuid.UUID, error) {
 	if p, ok := r.progress.of(key); ok {
 		return p.core(), nil
@@ -592,18 +612,28 @@ func (r *Runtime) copiesTo(ctx context.Context, key link.Key) (uuid.UUID, error)
 	if there == r.cfg.ClusterKey {
 		return uuid.Nil(), refusal(errSelf)
 	}
-	other, held := r.progress.find(there)
-	if !held {
-		return there, nil
+	return there, nil
+}
+
+// checkFree returns a validation error when another link than the one with key copies
+// to the Core with cluster key there.
+func (r *Runtime) checkFree(
+	ctx context.Context,
+	there uuid.UUID,
+	key link.Key,
+) error {
+	p, ok := r.progress.find(there)
+	if !ok || p.isOf(key) {
+		return nil
 	}
 	// The link of the progress can be gone since the last save.
-	other.save(ctx)
-	if !other.isOf(key) && !other.isFree() {
-		return uuid.Nil(), errors.Wrap(
-			validate.ErrValidation, "another link copies to the same Core",
-		)
+	p.save(ctx)
+	if p.isOf(key) || p.isFree() {
+		return nil
 	}
-	return there, nil
+	return errors.Wrap(
+		validate.ErrValidation, "another link copies to the same Core",
+	)
 }
 
 // Owed is samples of a channel that another Core does not have yet.

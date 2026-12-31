@@ -25,7 +25,8 @@ import (
 // line is a listener that takes and gives the bytes of each connection at one rate.
 type line struct {
 	net.Listener
-	// rate is in bytes a second. Zero sets no limit.
+	// rate is in bytes a second. Zero sets no limit, and one below zero holds all
+	// bytes.
 	rate atomic.Int64
 }
 
@@ -65,6 +66,9 @@ func (c *lineConn) Write(b []byte) (n int, err error) {
 
 // wait waits as long as the line takes for n bytes.
 func (c *lineConn) wait(n int) {
+	for c.line.rate.Load() < 0 {
+		time.Sleep(time.Millisecond)
+	}
 	if rate := c.line.rate.Load(); rate > 0 {
 		time.Sleep(time.Duration(n) * time.Second / time.Duration(rate))
 	}
@@ -72,7 +76,8 @@ func (c *lineConn) wait(n int) {
 
 // ServeOnLine opens a Core as Serve does, on a line that carries at most the bytes
 // a second that setRate sets, for each connection and each way. Zero, as at the start,
-// sets no limit.
+// sets no limit. One below zero holds all bytes until the next setRate, which a spec
+// must call.
 func ServeOnLine(
 	ctx context.Context,
 	name string,

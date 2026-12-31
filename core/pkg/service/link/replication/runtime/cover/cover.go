@@ -32,10 +32,9 @@ type Policies struct {
 
 // Coverage puts the samples that leave this Core in the deletes of an engine. A delete
 // goes to the other Core only when the policies allow that at the moment it happens:
-// one
-// covers the channel, and the other Core does not keep what is deleted here. A writer
-// and a commit wait for a Coverage, so none of its methods does I/O. It is safe for
-// concurrent use.
+// one covers the channel, and the other Core does not keep what is deleted here. A
+// writer and a commit wait for a Coverage, so none of its methods does I/O. It is safe
+// for concurrent use.
 type Coverage struct {
 	deletes *engine.Deletes
 	mu      sync.Mutex

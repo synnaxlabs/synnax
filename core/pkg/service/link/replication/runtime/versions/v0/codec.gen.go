@@ -226,7 +226,7 @@ func (mv *Memory) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv telem.TimeRange
+			var hv ReadBack
 			if err = hv.DecodeOrc(r); err != nil {
 				return err
 			}
@@ -279,6 +279,54 @@ func (p *Position) DecodeOrc(r *orc.Reader) error {
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rb ReadBack) EncodeOrc(w *orc.Writer) error {
+	if err := rb.TimeRange.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.Bool(rb.Deletes != nil)
+	if rb.Deletes != nil {
+		w.Uint32(uint32(len(rb.Deletes)))
+		for i := range rb.Deletes {
+			if err := rb.Deletes[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.String(rb.Missing)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rb *ReadBack) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if err = rb.TimeRange.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			rb.Deletes = make([]Span, n)
+			for i := range rb.Deletes {
+				if err = rb.Deletes[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if rb.Missing, err = r.String(); err != nil {
+		return err
 	}
 	return nil
 }

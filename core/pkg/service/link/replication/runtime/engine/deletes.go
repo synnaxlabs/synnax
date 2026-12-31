@@ -37,7 +37,9 @@ type Delete struct {
 type Deletes struct {
 	mu   sync.Mutex
 	keys set.Set[channel.Key]
-	list []Delete
+	// every is true while every channel is tracked.
+	every bool
+	list  []Delete
 	// byChannel holds what list holds of each channel.
 	byChannel map[channel.Key]channelDeletes
 	// count is how many times Add took a delete.
@@ -67,8 +69,15 @@ func NewDeletes() *Deletes {
 func (d *Deletes) Track(keys channel.Keys) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.keys = set.New(keys...)
+	d.keys, d.every = set.New(keys...), false
 	d.drop(func(key channel.Key) bool { return !d.keys.Contains(key) })
+}
+
+// TrackAll tracks every channel until the next Track.
+func (d *Deletes) TrackAll() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.every = true
 }
 
 // lack drops the deletes of the channels in keys, which have no copy to delete from.
@@ -140,7 +149,7 @@ func (d *Deletes) add(
 ) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if !d.keys.Contains(key) {
+	if !d.every && !d.keys.Contains(key) {
 		return false
 	}
 	own := d.byChannel[key]

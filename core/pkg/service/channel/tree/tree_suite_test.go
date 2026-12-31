@@ -39,12 +39,12 @@ func TestTree(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
-// noRecords is a tree.ServiceConfig.DeletedWith with no record.
-func noRecords(
+// noEntries is a tree.ServiceConfig.EntriesOf with no entry.
+func noEntries(
 	context.Context,
 	gorp.Snapshot,
 	[]resource.ID,
-) ([]resource.ID, error) {
+) ([]impact.Entry, error) {
 	return nil, nil
 }
 
@@ -76,9 +76,9 @@ type env struct {
 	groups   *group.Service
 	channels *channel.Service
 	rules    *retention.Service
-	// deletedWith holds the record of another service that goes with a folder.
-	deletedWith map[resource.ID]resource.ID
-	svc         *tree.Service
+	// entries holds what a delete of a folder does to a record of another service.
+	entries map[resource.ID]impact.Entry
+	svc     *tree.Service
 }
 
 // openEnv opens an env on a store that encodes with msgpack, since the records that the
@@ -109,17 +109,17 @@ func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 	}))
 	e.channels = openChannels(ctx, node, e.db, e.groups, cfgs...)
 	e.rules = MustOpen(retention.OpenService(ctx, retention.ServiceConfig{DB: e.db}))
-	e.deletedWith = make(map[resource.ID]resource.ID)
+	e.entries = make(map[resource.ID]impact.Entry)
 	e.svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:   e.channels,
 		Group:     e.groups,
 		Retention: e.rules,
-		DeletedWith: func(
+		EntriesOf: func(
 			_ context.Context,
 			_ gorp.Snapshot,
 			folders []resource.ID,
-		) ([]resource.ID, error) {
-			return lo.Values(lo.PickByKeys(e.deletedWith, folders)), nil
+		) ([]impact.Entry, error) {
+			return lo.Values(lo.PickByKeys(e.entries, folders)), nil
 		},
 		RecordOf:    recordOf,
 		DB:          e.db,

@@ -550,8 +550,7 @@ var _ = Describe("Placement", func() {
 })
 
 // deleteChannel deletes the channel of c with key, also when the writer of a copy,
-// whose
-// link was just cut, still ends.
+// whose link was just cut, still ends.
 func deleteChannel(ctx context.Context, c testutil.Core, key channel.Key) {
 	GinkgoHelper()
 	Eventually(func() error {

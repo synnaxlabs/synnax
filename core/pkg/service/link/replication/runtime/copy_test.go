@@ -1274,6 +1274,26 @@ var _ = Describe("Copy", func() {
 			Expect(here.memories(ctx)).To(BeZero())
 		})
 
+		It("Should let the other links go on while the other Core does not answer",
+			func(ctx SpecContext) {
+				far, setRate := testutil.ServeOnLine(ctx, "Far")
+				slow := here.linkTo(ctx, far, "Far")
+				setRate(-1)
+				DeferCleanup(setRate, int64(0))
+				ended := make(chan error, 1)
+				go func() { ended <- here.runtime.CopyAgain(ctx, slow) }()
+				Eventually(gleak.Goroutines).WithTimeout(10 * time.Second).
+					Should(ContainElement(HaveField(
+						"Backtrace", ContainSubstring("(*Runtime).identify"),
+					)))
+				here.awaitPolicies(ctx)
+				Expect(ended).ToNot(Receive())
+				setRate(0)
+				Eventually(ended).WithTimeout(30 * time.Second).
+					Should(Receive(Succeed()))
+			},
+		)
+
 		It("Should fail while it cannot tell which Core it is", func(ctx SpecContext) {
 			Expect(here.runtime.CopyAgain(ctx, here.LinkDown(ctx, "Core C"))).
 				To(MatchError(link.ErrDown))
