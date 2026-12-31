@@ -64,8 +64,8 @@ TEST(UnitReaderTest, ConvertsIntoTheUnitOfTheReader) {
 TEST(UnitReaderTest, ConvertsUnitsWithNoKey) {
     const auto out = read(
         frame_of(5, {2}),
-        {{5, {.text = "kPa"}}},
-        {{5, {.text = "Pa"}}}
+        {{5, {.key = x::unit::NAMED_KEY, .text = "kPa"}}},
+        {{5, {.key = x::unit::NAMED_KEY, .text = "Pa"}}}
     );
     EXPECT_FLOAT_EQ(out.series->at(0).at<float>(0), 2000);
 }

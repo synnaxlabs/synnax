@@ -1159,7 +1159,7 @@ TEST(TestCommonReadTask, WritesInTheStatedUnits) {
     EXPECT_EQ(
         factory->config.units,
         (synnax::framer::Units{
-            {1, {.key = 0, .text = "bar"}},
+            {1, {.key = x::unit::NAMED_KEY, .text = "bar"}},
             {2, {.key = 3, .text = "psi"}},
         })
     );

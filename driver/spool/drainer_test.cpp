@@ -702,7 +702,7 @@ TEST_F(DrainerTest, DrainsASegmentSpooledBeforeADataTypeChange) {
 TEST_F(DrainerTest, DrainsASegmentInANewUnit) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     auto header = this->header(this->cluster);
-    header.unit_keys = {0};
+    header.unit_keys = {x::unit::NAMED_KEY};
     header.unit_texts = {{this->data.key, "bar"}};
     this->write_segment({start}, header);
     const auto drainer = this->drainer();

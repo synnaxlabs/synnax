@@ -108,7 +108,7 @@ TEST(StateUnits, NamesTheUnitsOfTheTask) {
         units,
         (Units{
             {1, {.key = 7, .text = "bar", .first_key = 4, .first_text = "psi"}},
-            {2, {.text = "kPa"}},
+            {2, {.key = x::unit::NAMED_KEY, .text = "kPa"}},
             {3, {.key = 5, .text = "V"}},
         })
     );
@@ -128,7 +128,7 @@ TEST(IsIn, TellsTheUnitOfASample) {
     EXPECT_FALSE(is_in(psi, 5));
     EXPECT_FALSE(is_in(psi, x::unit::NAMED_KEY));
     // A unit that the channel never had.
-    const Unit bar{.text = "bar"};
+    const Unit bar{.key = x::unit::NAMED_KEY, .text = "bar"};
     EXPECT_TRUE(is_in(bar, x::unit::NAMED_KEY));
     EXPECT_FALSE(is_in(bar, 5));
     // A writer that names no unit, and a reader that has none.
@@ -137,5 +137,8 @@ TEST(IsIn, TellsTheUnitOfASample) {
         EXPECT_TRUE(is_in(unit, x::unit::UNKNOWN_KEY));
     }
     EXPECT_TRUE(is_in(Unit{}, 5));
+    // A channel created in V, so its samples with key 0 are in V.
+    EXPECT_FALSE(is_in({.key = 4, .text = "psi", .first_text = "V"}, 0));
+    EXPECT_TRUE(is_in({.key = x::unit::NAMED_KEY, .text = "V", .first_text = "V"}, 0));
 }
 }

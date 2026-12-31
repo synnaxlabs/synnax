@@ -231,9 +231,12 @@ TEST(SegmentHeaderTest, NamesTheUnitsOfTheWriter) {
         {},
         {},
         {},
-        {{2, {.key = 3, .text = "psi"}}, {3, {.text = "bar"}}}
+        {
+            {2, {.key = 3, .text = "psi"}},
+            {3, {.key = x::unit::NAMED_KEY, .text = "bar"}},
+        }
     );
-    ASSERT_EQ(header.unit_keys, (std::vector<std::uint16_t>{4, 3, 0}));
+    ASSERT_EQ(header.unit_keys, (std::vector<std::uint16_t>{4, 3, x::unit::NAMED_KEY}));
     ASSERT_EQ(header.unit_texts, (std::map<std::uint32_t, std::string>{{3, "bar"}}));
 }
 

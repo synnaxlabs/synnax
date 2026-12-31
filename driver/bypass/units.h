@@ -89,9 +89,8 @@ public:
             const auto from = written.find(channel);
             if (from == written.end()) continue;
             settle(to->second, from->second);
-            // Two units that only a text names both have key 0.
             if (from->second.key == to->second.key &&
-                (from->second.key != 0 || from->second.text == to->second.text))
+                (!to->second.named() || from->second.text == to->second.text))
                 continue;
             auto &series = frame.series->at(i);
             if (!x::unit::measures(series.data_type())) continue;

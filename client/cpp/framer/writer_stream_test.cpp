@@ -273,7 +273,11 @@ TEST(WriterStream, NamesTheUnitsOfTheConfig) {
         WriterConfig{
             .channels = {1, 3, 4},
             .time_of = 2,
-            .units = {{1, {}}, {3, {.key = 4, .text = "psi"}}, {4, {.text = "bar"}}},
+            .units = {
+                {1, {.key = 0, .text = "V"}},
+                {3, {.key = 4, .text = "psi"}},
+                {4, {.key = x::unit::NAMED_KEY, .text = "bar"}},
+            },
         }
     ));
     const auto &config = script->requests.at(0).config();

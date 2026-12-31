@@ -6922,7 +6922,7 @@ TEST_F(OutageTest, KeepsALimitWhenAChannelOfTheDriverChangesUnits) {
     const auto write = [&](const synnax::channel::Channel &ch, const float value) {
         this->bus->publish(
             x::telem::Frame(ch.key, x::telem::Series(value)),
-            bypass::Origin(ch.key, {}, {{ch.key, common::written_unit_of(ch)}})
+            bypass::Origin(ch.key, {}, {{ch.key, common::unit_of(ch)}})
         );
     };
     const auto pa = ASSERT_NIL_P(this->client->channels.retrieve(in.key));
