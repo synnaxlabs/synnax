@@ -1953,6 +1953,41 @@ var _ = Describe("Go Query Plugin", func() {
 					ToNotContain("r.indexes.level.Filter(")
 			})
 
+			It("Should sort an empty text by the text of its fallback", func() {
+				source := `
+					@go output "core/pkg/service/event"
+
+					Event struct {
+						key    uuid   { @key }
+						handle string {
+							@filter
+							@index sorted
+						}
+						name   string = "" {
+							@filter
+							@index {
+								sorted
+								fallback handle
+							}
+						}
+						@resource type "event"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "event", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"\"cmp\"",
+						"return compare.TextKey(\n\t\t\t\t\t"+
+							"cmp.Or(string(e.Name), string(e.Handle)),",
+						"// OrderByName returns an Order by name in lower case, or by "+
+							"handle where that is",
+						"r.indexes.handle.Filter(",
+					).
+					ToNotContain("r.indexes.name.Filter(")
+			})
+
 			It("Should sort a generic type over any", func() {
 				source := `
 					@go output "core/pkg/service/event"

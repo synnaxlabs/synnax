@@ -103,6 +103,8 @@ Channel struct {
             is free text that people read in place of the handle. It can repeat, and
             nothing names the channel by it. Empty shows the handle.
         """
+        @index sorted
+        @index fallback handle
         @search secondary
     }
     data_type telem.DataType       {

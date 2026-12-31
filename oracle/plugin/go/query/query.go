@@ -281,6 +281,11 @@ type indexInfo struct {
 	Rank []string
 	// Then is the text field that orders entries with the same member, set with Rank.
 	Then *indexInfo
+	// Fallback is the selector of the text field whose value stands in for an empty
+	// value of a sorted index. It is empty when none does.
+	Fallback string
+	// FallbackName is the name of the Fallback field.
+	FallbackName string
 	// Space is the space of a unique index, in which no two entries hold one value.
 	Space string
 	// Optional is true when a unique index holds an optional field, whose entries
@@ -297,7 +302,11 @@ func (i indexInfo) Order() string {
 	if i.Then != nil {
 		return i.FieldName + ", then by " + i.Then.Order()
 	}
-	return i.FieldName + lo.Ternary(i.Textual, " in lower case", "")
+	order := i.FieldName + lo.Ternary(i.Textual, " in lower case", "")
+	if i.Fallback != "" {
+		order += ", or by " + i.FallbackName + " where that is empty"
+	}
+	return order
 }
 
 // IsUnique reports whether the index refuses a value that another entry holds.
@@ -691,6 +700,14 @@ func addImports(
 		return lo.SomeBy(i.Indexes, func(idx indexInfo) bool { return idx.Textual })
 	}) {
 		addX("compare")
+	}
+	if lo.SomeBy(infos, func(i retrieveInfo) bool {
+		return lo.SomeBy(
+			i.Indexes,
+			func(idx indexInfo) bool { return idx.Fallback != "" },
+		)
+	}) {
+		imps.AddExternal("cmp")
 	}
 	if lo.SomeBy(infos, retrieveInfo.needsSlices) ||
 		lo.SomeBy(refRoots, referencesInfo.needsSlices) {
@@ -1300,8 +1317,9 @@ func (c *fieldCollector) addIndexes(
 	for _, idx := range fieldIndexes {
 		// Unexported, because the indexes struct itself is unexported.
 		idx.StructField = naming.LowerFirst(idx.GoName)
-		// A ranked index holds text after the member, so it cannot match on the field.
-		if idx.Access == access && idx.Then == nil {
+		// A ranked index holds text after the member, and a fallback holds the text of
+		// another field, so neither can match on the field.
+		if idx.Access == access && idx.Then == nil && idx.Fallback == "" {
 			indexField, textual = idx.StructField, idx.Textual
 		}
 		c.indexes = append(c.indexes, idx)
@@ -1368,6 +1386,11 @@ func (c *fieldCollector) sortedIndexes(
 		idx.GoType = idx.ValueGoType
 		if idx.Textual {
 			idx.GoType = "string"
+		}
+		if sort.Fallback != nil {
+			// The index of the field itself reports a field that a variant drops.
+			idx.Fallback, _ = matcher.Access(c.typ, *sort.Fallback, c.table)
+			idx.FallbackName = sort.Fallback.Name
 		}
 		if sort.Then != nil {
 			idx.GoType = "string"
@@ -1594,6 +1617,12 @@ func newIndexes({{refParams $ret.Inputs}}) indexes {
 {{- else if $idx.Then}}
 			func({{$ret.Param}}) string {
 				return {{$idx.StructField}}Key(e.{{$idx.Access}}, e.{{$idx.Then.Access}})
+			},
+{{- else if $idx.Fallback}}
+			func({{$ret.Param}}) string {
+				return compare.TextKey(
+					cmp.Or(string(e.{{$idx.Access}}), string(e.{{$idx.Fallback}})),
+				)
 			},
 {{- else if $idx.Textual}}
 			func({{$ret.Param}}) string { return compare.TextKey(string(e.{{$idx.Access}})) },

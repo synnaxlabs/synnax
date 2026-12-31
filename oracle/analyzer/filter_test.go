@@ -921,6 +921,42 @@ var _ = Describe("Filter definitions", func() {
 				To(Equal("sorts the things by level (high, low), then by name."))
 		})
 
+		It("Should describe the fallback of an empty text", func() {
+			table, diag := Analyze(`
+				import "schemas/x/filter"
+
+				Thing struct {
+					key    uuid   { @key }
+					handle string
+					name   string = "" {
+						@index {
+							sorted
+							fallback handle
+						}
+					}
+				}
+				Where filter Thing {
+					key
+				}
+			`, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+			cursor, ok := table.MustGet("test.Cursor").Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			Expect(fieldNames(cursor)).To(Equal([]string{"key", "name"}))
+			name := MustBeOK(cursor.Field("name"))
+			doc := MustBeOK(name.Domains["doc"].Expressions.Find("value"))
+			Expect(doc.Values[0].StringValue).To(Equal(
+				"is the name of the thing at the position, or its handle where that is " +
+					"empty, when the order sorts by it.",
+			))
+			field, ok := table.MustGet("test.OrderField").Form.(resolution.EnumForm)
+			Expect(ok).To(BeTrue())
+			Expect(field.Values).To(HaveLen(1))
+			doc = MustBeOK(field.Values[0].Domains["doc"].Expressions.Find("value"))
+			Expect(doc.Values[0].StringValue).
+				To(Equal("sorts the things by name, or by handle where that is empty."))
+		})
+
 		It("Should derive no order without sorted fields", func() {
 			table, diag := Analyze(`
 				import "schemas/x/filter"

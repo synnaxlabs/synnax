@@ -293,6 +293,35 @@ var _ = Describe("TS Filter Plugin", func() {
 			)
 		})
 
+		It("Should read the fallback of an empty text", func() {
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@ts output "client/ts/src/thing"
+
+				Thing struct {
+					key    uuid   { @key }
+					handle string
+					name   string = "" {
+						@index {
+							sorted
+							fallback handle
+						}
+					}
+				}
+				Where filter Thing {
+					key
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").ToContain(
+				"    name: /* @__PURE__ */ filter.orderBy(\n" +
+					"      (record: Thing): Cursor => ({ key: record.key, name: " +
+					"record.name || record.handle }),\n" +
+					"      (cursor: Cursor) => cursor.name,\n" +
+					"      compare.text,\n    ),",
+			)
+		})
+
 		It(
 			"Should list a reference but not a field whose @ref sets only a direction",
 			func() {

@@ -155,6 +155,8 @@ type orderData struct {
 	Cursor string
 	// Access reads the sort value from a record.
 	Access string
+	// Fallback reads the value that stands in for an empty sort value, if any.
+	Fallback string
 	// Compare is the function that orders two sort values.
 	Compare string
 	// Then is the order of records with the same sort value, for an enum's order.
@@ -475,6 +477,9 @@ func orderOf(sort resolution.Sort, data *templateData, outputPath string) orderD
 			".",
 		),
 	}
+	if sort.Fallback != nil {
+		od.Fallback = tstypes.FieldName(sort.Fallback.Name)
+	}
 	switch {
 	case sort.Then != nil:
 		od.Compare = "compare.ranked([" + strings.Join(
@@ -626,7 +631,7 @@ const orderer = /* @__PURE__ */ filter.createOrderer(
   {
 {{- range .Orders }}
     {{ .Name }}: /* @__PURE__ */ filter.orderBy(
-      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }}{{ with .Then }}, {{ .Cursor }}: record.{{ .Access }}{{ end }} }),
+      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }}{{ with .Fallback }} || record.{{ . }}{{ end }}{{ with .Then }}, {{ .Cursor }}: record.{{ .Access }}{{ end }} }),
       (cursor: Cursor) => cursor.{{ .Cursor }},
       {{ .Compare }},
 {{- with .Then }}

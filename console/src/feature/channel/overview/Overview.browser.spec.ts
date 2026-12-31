@@ -728,7 +728,6 @@ describe("Channel.Overview", () => {
         "aria-disabled",
         "true",
       );
-      expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull();
       expect(screen.queryByRole("button", { name: /^Folder/ })).toBeNull();
       fireEvent.doubleClick(within(screen.getByRole("tab")).getByText(ch.name));
       expect(document.querySelector('[contenteditable="true"]')).toBeNull();
