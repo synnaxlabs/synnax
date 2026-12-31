@@ -396,13 +396,10 @@ export const Keyboard = (): ReactElement => {
       </Page.Card>
       <Flex.Box y gap="medium">
         <Flex.Box x align="center" gap="medium">
-          <Flex.Box x align="center" className={CSS.BE("keyboard", "search")}>
-            <Search
-              {...search}
-              bindings={items.flatMap((item) => item.keys).map(normalize)}
-              size="medium"
-            />
-          </Flex.Box>
+          <Search
+            {...search}
+            bindings={items.flatMap((item) => item.keys).map(normalize)}
+          />
           <Button.Button
             variant="outlined"
             disabled={Object.keys(keys).length === 0}

@@ -18,6 +18,7 @@ const RenameCommand = Command.create({
   icon: <Icon.Rename />,
   useVisible: Command.useHidden,
   keys: ["Mod+E", "F2"],
+  job: "Edit",
 });
 
 export const COMMANDS = [RenameCommand];

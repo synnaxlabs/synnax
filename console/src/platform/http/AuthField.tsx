@@ -14,7 +14,6 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { CSS } from "@/platform/css";
 import { Secret } from "@/platform/secret";
 
 /** The auth choices the field shows. An API key is one choice sent two ways. */
@@ -85,22 +84,12 @@ export const AuthField = ({ path, rack, name }: AuthFieldProps): ReactElement =>
         <Secret.Field path={bearer.token} label="Token" {...secretField("token")} />
       )}
       {authType === "basic" && (
-        <Form.Field<string>
-          path={basic.username}
-          label="Username"
-          padHelpText={false}
-          emptiable
-        >
-          {({ value, onChange }) => (
-            <LoginField
-              value={value}
-              onChange={onChange}
-              path={basic}
-              rack={rack}
-              name={name}
-            />
-          )}
-        </Form.Field>
+        <Secret.OptionalPasswordLoginField
+          username={basic.username}
+          password={basic.password}
+          name={name}
+          rack={rack}
+        />
       )}
       {kindOf(authType) === "api_key" && (
         <>
@@ -127,51 +116,6 @@ export const AuthField = ({ path, rack, name }: AuthFieldProps): ReactElement =>
         </>
       )}
     </>
-  );
-};
-
-interface LoginFieldProps extends Input.Control<string> {
-  /** The path to the basic login in the form values. */
-  path: deep.Path<http.auth.BasicAuth>;
-  rack: rack.Key;
-  name: string;
-}
-
-/**
- * The basic auth username and password, equally wide on one line. A cleared password
- * leaves the login with no password.
- */
-const LoginField = ({
-  value,
-  onChange,
-  path,
-  rack,
-  name,
-}: LoginFieldProps): ReactElement => {
-  const { get, set } = Form.useContext();
-  const password = Form.useFieldValue(path.password, { optional: true });
-  const handlePassword = (next: string) => {
-    const { username } = get(path).value;
-    set(
-      path,
-      next === ""
-        ? { type: "basic", username }
-        : { type: "basic", username, password: next },
-    );
-  };
-  return (
-    <div className={CSS.B("login-field")}>
-      <Input.Text value={value} onChange={onChange} />
-      <Input.Item label="Password" padHelpText={false}>
-        <Secret.Select
-          value={password ?? ""}
-          onChange={handlePassword}
-          defaultName={`${name} password`}
-          rack={rack}
-          allowNone
-        />
-      </Input.Item>
-    </div>
   );
 };
 
