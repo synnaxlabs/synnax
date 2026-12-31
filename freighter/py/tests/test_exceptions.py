@@ -74,6 +74,15 @@ class TestRoundTrip:
         assert isinstance(exc, freighter.Unreachable)
         assert str(exc) == "no TLS"
 
+    def test_requires_tls(self, registry: Registry) -> None:
+        """Should keep RequiresTLS and its message through an encode and a decode."""
+        pld = registry.encode(freighter.RequiresTLS(message="uses TLS"))
+        assert pld == ExceptionPayload(type="freighter.requires_tls", data="uses TLS")
+        exc = registry.decode(pld)
+        assert isinstance(exc, freighter.RequiresTLS)
+        assert isinstance(exc, freighter.Unreachable)
+        assert str(exc) == "uses TLS"
+
     def test_timeout(self, registry: Registry) -> None:
         """Should decode an encoded Timeout into a Timeout with its message."""
         pld = registry.encode(freighter.Timeout("no response"))

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from keyring.errors import KeyringError
 
-from freighter.exceptions import NoTLS, Timeout, Unreachable
+from freighter.exceptions import NoTLS, RequiresTLS, Timeout, Unreachable
 from synnax import Synnax
 from synnax.auth import api_key_id
 from synnax.cli.prompt import Prompt
@@ -127,6 +127,12 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
         prompt.error(
             f"The Core at {host_port(opts.host, opts.port)} does not use TLS. If it "
             "runs with --insecure, run `sy login` again with --insecure."
+        )
+        return None
+    except RequiresTLS:
+        prompt.error(
+            f"The Core at {host_port(opts.host, opts.port)} uses TLS. Run `sy login` "
+            "again without --insecure."
         )
         return None
     except Unreachable as e:

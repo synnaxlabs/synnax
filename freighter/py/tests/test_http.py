@@ -263,6 +263,39 @@ def test_bad_request_without_service_error(host: str, body: bytes) -> None:
         assert len(received) == 1
 
 
+def _redirect(location: str) -> bytes:
+    return (
+        f"HTTP/1.1 301 Moved Permanently\r\nLocation: {location}\r\n"
+        "Content-Length: 0\r\nConnection: close\r\n\r\n"
+    ).encode()
+
+
+@pytest.mark.parametrize("retry", [True, False], ids=["retry", "no-retry"])
+class TestRedirect:
+    """A Core with TLS redirects a plain HTTP request to HTTPS on the same port."""
+
+    def _send(self, url: URL, retry: bool) -> None:
+        client = create_http_client(url)
+        client = client if retry else client.no_retry()
+        client.send("/echo", Message(id=1, message="hello"), Message)
+
+    def test_to_https(self, host: str, closed_url: URL, retry: bool) -> None:
+        """Should raise RequiresTLS when the redirect to HTTPS does not get through."""
+        location = closed_url.replace(protocol="https").child("/echo").stringify()
+        with _answering(host, _redirect(location)) as (url, _):
+            with pytest.raises(freighter.RequiresTLS) as exc:
+                self._send(url, retry)
+        assert str(exc.value) == f"{url.host}:{url.port} uses TLS"
+
+    def test_to_http(self, host: str, retry: bool) -> None:
+        """Should raise Unreachable, not RequiresTLS, for redirects to HTTP."""
+        with _answering(host, _redirect("/echo")) as (url, _):
+            with pytest.raises(freighter.Unreachable) as exc:
+                self._send(url, retry)
+        assert type(exc.value) is freighter.Unreachable
+        assert str(exc.value) == "too many redirects"
+
+
 @pytest.mark.parametrize("status_server", [413], indirect=True)
 class TestContentTooLarge:
     def test_send(self, status_server: URL) -> None:

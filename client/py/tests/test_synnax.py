@@ -12,8 +12,10 @@ import os
 import subprocess
 import sys
 import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 import trustme
@@ -83,6 +85,105 @@ def ca_cert(tmp_path: Path) -> Path:
     path = tmp_path / "ca.crt"
     trustme.CA().cert_pem.write_to_path(str(path))
     return path
+
+
+@pytest.fixture
+def tls_core() -> Iterator[tuple[str, int]]:
+    """Answers each plain HTTP request as a Core with TLS does: with a redirect to HTTPS
+    on the same port, where no TLS handshake succeeds."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(301)
+            host, port = server.server_address[:2]
+            self.send_header("Location", f"https://{host!s}:{port}{self.path}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+    thread.start()
+    yield "127.0.0.1", int(server.server_address[1])
+    server.shutdown()
+    server.server_close()
+    thread.join(10)
+
+
+class TestRequiresTLS:
+    """Specs that need no Core."""
+
+    @pytest.fixture(autouse=True)
+    def clear_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        for name in [n for n in os.environ if n.startswith("SYNNAX_")]:
+            monkeypatch.delenv(name)
+
+    def _fix(self, core: tuple[str, int], **kwargs: Any) -> str:
+        with pytest.raises(sy.RequiresTLS) as e:
+            sy.Synnax(**{"max_retries": 0, **kwargs})
+        host, port = core
+        prefix = f"The Core at {host}:{port} uses TLS. To connect with TLS, "
+        suffix = (
+            ". If this computer does not trust the certificate of the Core, also give "
+            "its CA certificate."
+        )
+        assert str(e.value).startswith(prefix)
+        assert str(e.value).endswith(suffix)
+        return str(e.value).removeprefix(prefix).removesuffix(suffix)
+
+    @pytest.mark.parametrize("max_retries", [0, 3])
+    def test_argument(self, tls_core: tuple[str, int], max_retries: int) -> None:
+        """Should name insecure, with and without retries, when it turned TLS off."""
+        host, port = tls_core
+        fix = self._fix(
+            tls_core,
+            host=host,
+            port=port,
+            api_key="syk_k",
+            insecure=True,
+            max_retries=max_retries,
+        )
+        assert fix == "leave insecure out"
+
+    def test_deprecated_argument(self, tls_core: tuple[str, int]) -> None:
+        """Should name secure when it turned TLS off."""
+        host, port = tls_core
+        with pytest.warns(DeprecationWarning, match="secure and SYNNAX_SECURE"):
+            fix = self._fix(
+                tls_core, host=host, port=port, api_key="syk_k", secure=False
+            )
+        assert fix == "leave secure out"
+
+    def test_environment(
+        self, tls_core: tuple[str, int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should name the variable that turned TLS off."""
+        host, port = tls_core
+        monkeypatch.setenv("SYNNAX_SECURE", "false")
+        with pytest.warns(DeprecationWarning, match="secure and SYNNAX_SECURE"):
+            fix = self._fix(tls_core, host=host, port=port, api_key="syk_k")
+        assert fix == "unset SYNNAX_SECURE"
+        monkeypatch.setenv("SYNNAX_CLIENT_INSECURE", "true")
+        fix = self._fix(tls_core, host=host, port=port, api_key="syk_k")
+        assert fix == "unset SYNNAX_CLIENT_INSECURE"
+
+    def test_saved_login(
+        self,
+        tls_core: tuple[str, int],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should suggest sy login when a saved login turned TLS off."""
+        host, port = tls_core
+        clusters = Clusters(File(config_dir=tmp_path), MemoryKeyring())
+        options = Options(host=host, port=port, api_key="syk_k", insecure=True)
+        clusters.set(Cluster(options=options))
+        monkeypatch.setattr(config, "default_clusters", lambda: clusters)
+        assert self._fix(tls_core) == "run `sy login` again without --insecure"
 
 
 class TestTLS:
