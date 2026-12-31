@@ -1031,8 +1031,7 @@ func (s *source) settle(c call, to []setting, inner []text.Edit) ([]text.Edit, b
 }
 
 // comma returns the end of the comma that follows the entry of a routing table that
-// ends
-// at end, or end with none.
+// ends at end, or end with none.
 func (s *source) comma(end int) int {
 	next := end
 	for next < len(s.runes) && blank(s.runes[next]) {

@@ -73,8 +73,7 @@ type printer struct {
 	reactiveBodyMultiline []bool
 	multilineParens       set.Set[int] // tracks which paren depth levels are multiline
 	// hanging holds the depth in delimiterStack of each bracket whose value goes on
-	// over
-	// the end of a line, so that its next lines have one more indent.
+	// over the end of a line, so that its next lines have one more indent.
 	hanging set.Set[int]
 	// importCollapseDepths tracks import paren depths whose LPAREN/RPAREN are
 	// suppressed because the block has exactly one item and is rendered bare.
@@ -1559,8 +1558,7 @@ func (p *printer) emitChar(char string) {
 }
 
 // hang indents the next lines of the innermost bracket when it has no line for each
-// item
-// and tokType, which starts a line, does not close it.
+// item and tokType, which starts a line, does not close it.
 func (p *printer) hang(tokType int) {
 	depth := len(p.delimiterStack)
 	if depth == 0 || p.hanging.Contains(depth) ||
