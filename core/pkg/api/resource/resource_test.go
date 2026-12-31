@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -52,17 +53,26 @@ var _ = Describe("Resource", func() {
 	})
 
 	Describe("Search", func() {
+		resourcesOf := func(matches []resource.Match) []resource.Resource {
+			return lo.Map(
+				matches,
+				func(m resource.Match, _ int) resource.Resource { return m.Resource },
+			)
+		}
+
 		It("Should return the matches of the types it searches, closest match first",
 			func(ctx SpecContext) {
 				u := createUser(ctx)
 				grant(ctx, u.ResourceID(), lbl.ResourceID(), rck.ResourceID())
-				Expect(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
+				res := MustSucceed(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
 					SearchTerm: term,
 					Types:      []resource.Type{resource.TypeLabel, resource.TypeRack},
-				})).To(Equal(apiresource.SearchResponse{Resources: []resource.Resource{
+				})).Resources
+				Expect(resourcesOf(res)).To(Equal([]resource.Resource{
 					{ID: lbl.ResourceID(), Name: lbl.Name},
 					{ID: rck.ResourceID(), Name: rck.Name},
-				}}))
+				}))
+				Expect(res[0].Rank).To(BeNumerically("<", res[1].Rank))
 			},
 		)
 
@@ -70,12 +80,13 @@ var _ = Describe("Resource", func() {
 			func(ctx SpecContext) {
 				u := createUser(ctx)
 				grant(ctx, u.ResourceID(), lbl.ResourceID())
-				Expect(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
+				res := MustSucceed(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
 					SearchTerm: term,
 					Types:      []resource.Type{resource.TypeLabel, resource.TypeRack},
-				})).To(Equal(apiresource.SearchResponse{Resources: []resource.Resource{
+				})).Resources
+				Expect(resourcesOf(res)).To(Equal([]resource.Resource{
 					{ID: lbl.ResourceID(), Name: lbl.Name},
-				}}))
+				}))
 			},
 		)
 
@@ -127,7 +138,7 @@ var _ = Describe("Resource", func() {
 				grant(ctx, u.ResourceID(), rck.ResourceID())
 				Expect(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
 					Types: []resource.Type{resource.TypeLabel, resource.TypeRack},
-				})).To(Equal(apiresource.SearchResponse{Resources: []resource.Resource{
+				})).To(Equal(apiresource.SearchResponse{Resources: []resource.Match{
 					{ID: rck.ResourceID(), Name: rck.Name},
 				}}))
 			},
@@ -321,7 +332,7 @@ var _ = Describe("Calculation", func() {
 			Expect(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
 				SearchTerm: term,
 				Types:      []resource.Type{resource.TypeCalculation},
-			})).To(Equal(apiresource.SearchResponse{Resources: []resource.Resource{}}))
+			})).To(Equal(apiresource.SearchResponse{Resources: []resource.Match{}}))
 		},
 		Entry("with the name of its output as the term", true),
 		Entry("with no term", false),

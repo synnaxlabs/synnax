@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/search"
 )
 
@@ -202,6 +203,97 @@ var _ = Describe("Result", func() {
 			).Keys,
 		).
 			To(Equal([]string{"a", "b", "d"}))
+	})
+
+	Describe("Ranks", func() {
+		It("Should give equal matches of two indexes one rank", func() {
+			q := search.Query[string]{Term: "pressure"}
+			a := newIndex(map[string]string{"a1": "pressure", "a2": "pressure feed"})
+			b := newIndex(map[string]string{"b1": "pressure feed"})
+			ranks := a.Search(q).Ranks()
+			Expect(ranks).To(HaveLen(2))
+			Expect(ranks[0]).To(BeNumerically("<", ranks[1]))
+			Expect(b.Search(q).Ranks()).To(Equal(ranks[1:]))
+		})
+
+		It("Should keep the rank of each key through Merge", func() {
+			q := search.Query[string]{Term: "pressure"}
+			a := newIndex(map[string]string{"a1": "pressure"}).Search(q)
+			b := newIndex(map[string]string{"b1": "pressure feed"}).Search(q)
+			merged := search.Merge(0, b, a)
+			Expect(merged.Keys).To(Equal([]string{"a1", "b1"}))
+			Expect(merged.Ranks()).To(Equal(append(a.Ranks(), b.Ranks()...)))
+		})
+	})
+
+	Describe("Partial", func() {
+		// partialOf returns the keys of r that lack a word of the term.
+		partialOf := func(r search.Result[string]) []string {
+			GinkgoHelper()
+			partial := r.Partial()
+			Expect(partial).To(HaveLen(len(r.Keys)))
+			return lo.Filter(r.Keys, func(_ string, i int) bool { return partial[i] })
+		}
+
+		DescribeTable("Search",
+			func(term string, found, partial []string) {
+				r := newIndex(map[string]string{"1": "blob tree", "2": "my blob"}).
+					Search(search.Query[string]{Term: term})
+				Expect(r.Keys).To(ConsistOf(found))
+				Expect(partialOf(r)).To(ConsistOf(partial))
+			},
+			Entry("Should be false for a text that matches every word",
+				"blob tree", []string{"1"}, nil),
+			Entry("Should be true for each text that matches some words",
+				"blob pump", []string{"1", "2"}, []string{"1", "2"}),
+			Entry("Should be empty when no text matches", "zzzzzzzz", nil, nil),
+		)
+
+		It(
+			"Should be false for an entry that matches every word with its secondary text",
+			func() {
+				i := search.New[string]()
+				for k, t := range describedTexts {
+					if k != "named" {
+						i.SetText(k, t)
+					}
+				}
+				r := i.Search(search.Query[string]{Term: "pump inlet"})
+				Expect(r.Keys).To(ConsistOf("pump", "inlet", "described"))
+				Expect(partialOf(r)).To(ConsistOf("pump", "inlet"))
+			},
+		)
+
+		It("Should keep the value of each key through Merge", func() {
+			q := search.Query[string]{Term: "pump inlet"}
+			described := search.New[string]()
+			described.SetText("described", describedTexts["described"])
+			named := newIndex(map[string]string{"pump": "pump"})
+			r := search.Merge(0, named.Search(q), described.Search(q))
+			Expect(r.Keys).To(ConsistOf("pump", "described"))
+			Expect(partialOf(r)).To(Equal([]string{"pump"}))
+		})
+
+		DescribeTable("Merge with a limit",
+			func(limit int, found []string) {
+				described := describedTexts["described"]
+				a, b := search.New[string](), search.New[string]()
+				a.SetText("pump", describedTexts["pump"])
+				a.SetText("a1", described)
+				b.SetText("b1", described)
+				b.SetText("b2", described)
+				q := search.Query[string]{Term: "pump inlet", Limit: limit}
+				r := search.Merge(limit, a.Search(q), b.Search(q))
+				Expect(r.Keys).To(Equal(found))
+				Expect(partialOf(r)).To(Equal([]string{"pump"}))
+			},
+			Entry("Should keep the value when the limit cuts every full match",
+				1, []string{"pump"}),
+			Entry("Should keep the value when the limit cuts some full matches",
+				3, []string{"pump", "a1", "b1"}),
+			Entry("Should keep the value when the limit cuts no match",
+				4, []string{"pump", "a1", "b1", "b2"}),
+		)
 	})
 
 	Describe("MapKeys", func() {

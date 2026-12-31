@@ -115,7 +115,7 @@ var _ = Describe("Legacy device upgrade", func() {
 				resource.TypeSiftEnvironment,
 			}},
 		))
-		Expect(lo.Map(records, func(r resource.Resource, _ int) string {
+		Expect(lo.Map(records, func(r resource.Match, _ int) string {
 			return r.Name
 		})).To(ConsistOf(want))
 

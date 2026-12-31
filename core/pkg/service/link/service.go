@@ -135,7 +135,9 @@ type Service struct {
 	errs    *errors.Codec
 	// listener gives the server the connections over which other Cores call this one.
 	listener *conn.Listener
-	peers    struct {
+	// changed wakes Run.
+	changed chan struct{}
+	peers   struct {
 		sync.Mutex
 		byKey map[Key]*peer
 	}
@@ -162,6 +164,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		errs:    NewErrorCodec(),
 
 		listener: conn.NewListener(cfg.Instrumentation),
+		changed:  make(chan struct{}, 1),
 	}
 	s.peers.byKey = make(map[Key]*peer)
 	s.visitors.connected = make(map[visitor]chan struct{})

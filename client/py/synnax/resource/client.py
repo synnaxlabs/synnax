@@ -25,6 +25,16 @@ class Resource(BaseModel):
     name: str
 
 
+class Match(Resource):
+    """A resource that a search found."""
+
+    rank: int
+    """Orders the matches of one term, also between two Cores. A lower rank is a closer
+    match. It is zero for an empty term."""
+    partial: bool
+    """Partial is true when the match lacks a word of the term."""
+
+
 class _SearchRequest(BaseModel):
     search_term: str
     types: list[Type] | None = None
@@ -37,6 +47,10 @@ class _RetrieveRequest(BaseModel):
 
 class _Response(BaseModel):
     resources: list[Resource]
+
+
+class _SearchResponse(BaseModel):
+    resources: list[Match]
 
 
 class Client:
@@ -53,7 +67,7 @@ class Client:
         *,
         types: list[Type] | None = None,
         limit: int | None = None,
-    ) -> list[Resource]:
+    ) -> list[Match]:
         """Searches the records of every type for a term.
 
         :param search_term: The text that a resource must match. An empty term lists
@@ -65,7 +79,7 @@ class Client:
         :raises ValidationError: If a type is unknown, or the limit is out of bounds.
         """
         req = _SearchRequest(search_term=search_term, types=types, limit=limit)
-        return self._client.send("/resource/search", req, _Response).resources
+        return self._client.send("/resource/search", req, _SearchResponse).resources
 
     @overload
     def retrieve(self, ids: CrudeID) -> Resource: ...
