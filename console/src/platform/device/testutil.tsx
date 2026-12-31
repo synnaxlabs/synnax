@@ -118,7 +118,7 @@ const useFound = (): Found[] | undefined =>
     configured: d.identifier != null,
     connected: d.status?.details.connected === true,
     status: d.status,
-    fit: `${d.rack}/${d.model}`,
+    fit: d.rack.toString(),
   }));
 
 /**
@@ -151,8 +151,8 @@ export const ADAPTER: Adapter = {
   useFound,
   useReplace: createUseReplace({
     name: "Test device",
-    replace: async (client, { key, replacement }) =>
-      await client.ni.devices.replace(key, replacement),
+    replace: async (client, { key, replacement, ports }) =>
+      await client.ni.devices.replace(key, replacement, { ports }),
     affected: (_, key) => [ni.device.resourceID(key)],
   }),
 };
@@ -169,7 +169,7 @@ export const ChangeIdentifierMenuItem = createChangeIdentifierMenuItem({
 /** The replace menu item of the test devices, through {@link ADAPTER}. */
 export const ReplaceMenuItem = createReplaceMenuItem({
   adapter: ADAPTER,
-  icon: <Icon.Device />,
+  hardware: { icon: <Icon.Device /> },
 });
 
 export interface CreateGrantProbeProps {
@@ -187,7 +187,7 @@ export const CreateGrantProbe = ({ resource }: CreateGrantProbeProps): ReactElem
 CreateGrantProbe.displayName = "CreateGrantProbe";
 
 export interface CreateTestDeviceOptions extends Partial<
-  Pick<ni.device.New, "key" | "name" | "rack" | "identifier">
+  Pick<ni.device.New, "key" | "name" | "rack" | "identifier" | "model">
 > {
   /** Whether the device has an identifier. Defaults to true. */
   configured?: boolean;
