@@ -23,6 +23,7 @@ export * from "@/platform/device/ConnectFrame";
 export * from "@/platform/device/createConnectModal";
 export * from "@/platform/device/createFoundNotifications";
 export * from "@/platform/device/createParentTreeItem";
+export * from "@/platform/device/createQueries";
 export * from "@/platform/device/createSelect";
 export * from "@/platform/device/createStatusTreeItem";
 export * from "@/platform/device/createTypedList";

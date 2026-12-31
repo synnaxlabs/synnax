@@ -355,7 +355,6 @@ class TestModbusReadTask:
 
     def test_create_and_retrieve_read_task(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         modbus_server: sy.modbus.server.Key,
     ) -> None:
@@ -383,11 +382,7 @@ class TestModbusReadTask:
                 ),
             ],
         )
-        created_task = task_targets.create(task, "test-modbus-read-task")
-        retrieved = sy.modbus.ReadTask(client.tasks.retrieve(created_task.key))
-        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
-            exclude={"key"}
-        )
+        task_targets.assert_round_trip(task, "test-modbus-read-task")
 
 
 @pytest.mark.modbus
@@ -558,7 +553,6 @@ class TestModbusWriteTask:
 
     def test_create_and_retrieve_write_task(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         modbus_server: sy.modbus.server.Key,
     ) -> None:
@@ -583,11 +577,7 @@ class TestModbusWriteTask:
                 ),
             ],
         )
-        created_task = task_targets.create(task, "test-modbus-write-task")
-        retrieved = sy.modbus.WriteTask(client.tasks.retrieve(created_task.key))
-        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
-            exclude={"key"}
-        )
+        task_targets.assert_round_trip(task, "test-modbus-write-task")
 
     def test_configure_a_text_command(
         self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
@@ -608,7 +598,6 @@ class TestModbusWriteTask:
 
     def test_write_task_serialization_round_trip(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         modbus_server: sy.modbus.server.Key,
     ) -> None:
@@ -638,26 +627,7 @@ class TestModbusWriteTask:
             ],
         )
 
-        created_task = task_targets.create(original_task, "test-round-trip")
-
-        retrieved_task = sy.modbus.WriteTask(created_task)
-
-        assert retrieved_task.config.device == original_task.config.device
-        assert retrieved_task.config.auto_start == original_task.config.auto_start
-        assert len(retrieved_task.config.channels) == len(original_task.config.channels)
-
-        for orig_ch, retr_ch in zip(
-            original_task.config.channels, retrieved_task.config.channels, strict=True
-        ):
-            assert retr_ch.key == orig_ch.key
-            assert retr_ch.address == orig_ch.address
-            assert retr_ch.channel == orig_ch.channel
-            assert retr_ch.disabled == orig_ch.disabled
-            if isinstance(orig_ch, sy.modbus.HoldingRegisterWriteChannel):
-                assert isinstance(retr_ch, sy.modbus.HoldingRegisterWriteChannel)
-                assert retr_ch.data_type == orig_ch.data_type
-                assert retr_ch.bytes_swapped == orig_ch.bytes_swapped
-                assert retr_ch.words_swapped == orig_ch.words_swapped
+        task_targets.assert_round_trip(original_task, "test-round-trip")
 
     def test_register_channel_without_override_follows_device(
         self,

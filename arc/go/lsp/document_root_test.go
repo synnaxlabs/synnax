@@ -68,11 +68,11 @@ var _ = Describe("NewDocumentRoot", func() {
 		OpenArcDocument(server, ctx, docURI, content)
 		return server, client
 	}
-	// refuse returns a check that refuses each read of sensor at the range that locate
+	// refuse returns a check that refuses each read of sensor at the range that Locate
 	// gives it.
-	refuse := func(_ context.Context, locate func(string) []protocol.Range) error {
+	refuse := func(_ context.Context, a lsp.Analysis) error {
 		var diag diagnostics.Diagnostics
-		for _, r := range locate("sensor") {
+		for _, r := range a.Locate("sensor") {
 			diag.Add(diagnostics.Diagnostic{
 				Severity: protocol.DiagnosticSeverityError,
 				Message:  "refused",
@@ -218,11 +218,8 @@ var _ = Describe("NewDocumentRoot", func() {
 		"Should locate each token that reads a channel by its bare name",
 		func(ctx SpecContext, docURI uri.URI, content string, expected []protocol.Range) {
 			var located []protocol.Range
-			open(ctx, docURI, content, func(
-				_ context.Context,
-				locate func(string) []protocol.Range,
-			) error {
-				located = locate("sensor")
+			open(ctx, docURI, content, func(_ context.Context, a lsp.Analysis) error {
+				located = a.Locate("sensor")
 				return nil
 			})
 			Expect(located).To(Equal(expected))
@@ -254,7 +251,7 @@ var _ = Describe("NewDocumentRoot", func() {
 	)
 
 	DescribeTable(
-		"Should publish the diagnostics of the check at the ranges that locate gives",
+		"Should publish the diagnostics of the check at the ranges that Locate gives",
 		func(ctx SpecContext, docURI uri.URI, content string, expected []protocol.Range) {
 			_, client := open(ctx, docURI, content, refuse)
 			Expect(client.Diagnostics()).To(HaveLen(len(expected)))
@@ -278,6 +275,24 @@ var _ = Describe("NewDocumentRoot", func() {
 	)
 
 	DescribeTable(
+		"Should let the check analyze the document with another root",
+		func(ctx SpecContext, docURI uri.URI, content string) {
+			_, client := open(ctx, docURI, content, func(
+				_ context.Context, a lsp.Analysis,
+			) error {
+				Expect(a.Analyze(newRoot())).To(BeEmpty())
+				diag := a.Analyze(NewRoot(StaticResolver{inStand}))
+				return &diag
+			})
+			Expect(client.Diagnostics()).To(ConsistOf(WithTransform(
+				DiagnosticMessage, ContainSubstring("undefined symbol: sensor"),
+			)))
+		},
+		Entry("a program", programURI, "func f() f32 { return sensor }"),
+		Entry("a function block", blockURI, "return sensor"),
+	)
+
+	DescribeTable(
 		"Should publish no check diagnostics when NewDocumentRoot gives no check",
 		func(ctx SpecContext, docURI uri.URI, content string) {
 			_, client := open(ctx, docURI, content, nil)
@@ -293,7 +308,7 @@ var _ = Describe("NewDocumentRoot", func() {
 			ctx,
 			programURI,
 			"func f() f32 { return sensor }",
-			func(context.Context, func(string) []protocol.Range) error {
+			func(context.Context, lsp.Analysis) error {
 				return errors.New("check failed to read")
 			},
 		)
@@ -338,10 +353,7 @@ var _ = Describe("NewDocumentRoot", func() {
 					uri.URI,
 				) (*symbol.Symbol, lsp.Check, error) {
 					root := newRoot()
-					return root, func(
-						context.Context,
-						func(string) []protocol.Range,
-					) error {
+					return root, func(context.Context, lsp.Analysis) error {
 						resolved.Store(root.ResolvedChannels())
 						return nil
 					}, nil
@@ -382,7 +394,7 @@ var _ = Describe("NewDocumentRoot", func() {
 				ctx,
 				docURI,
 				content,
-				func(context.Context, func(string) []protocol.Range) error {
+				func(context.Context, lsp.Analysis) error {
 					calls.Add(1)
 					return nil
 				},

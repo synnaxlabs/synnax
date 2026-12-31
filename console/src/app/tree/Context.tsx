@@ -103,7 +103,7 @@ const TREE_ITEMS: Tree.Items = {
 };
 
 const ROOT_ITEMS: Tree.Items = {
-  arc_directory: Arc.TREE_ITEMS.arc_directory,
+  arc_folder: Arc.TREE_ITEMS.arc_folder,
   channel: GROUP_ITEMS.group,
   device: GROUP_ITEMS.group,
 };
