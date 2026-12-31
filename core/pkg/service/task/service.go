@@ -204,8 +204,10 @@ func OpenService(
 				return s.NewWriter(tx).syncConfig(ctx, key)
 			},
 			OnTargetSet: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-				_, err := s.NewWriter(tx).targetSet(ctx, key)
-				return err
+				return gorp.Derive(tx, func() error {
+					_, err := s.NewWriter(tx).targetSet(ctx, key)
+					return err
+				})
 			},
 		})
 	}
