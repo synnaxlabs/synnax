@@ -266,9 +266,16 @@ var _ = Describe("Open", func() {
 			func(ctx SpecContext) {
 				openCtx, cancel := context.WithCancel(ctx)
 				defer cancel()
-				logger, _ := newTestLogger()
+				logger, buffer := newTestLogger()
 				Expect(driver.Open(openCtx, mockConfig(logger), driver.Config{
-					FS:           hookedFS{FS: mockFS, onRead: cancel},
+					// The extraction ends only after Open sees the cancel.
+					FS: hookedFS{FS: mockFS, onRead: func() {
+						defer GinkgoRecover()
+						cancel()
+						Eventually(buffer.String, 5*time.Second).Should(
+							ContainSubstring("stopping embedded Driver"),
+						)
+					}},
 					StartTimeout: time.Minute,
 				})).Error().To(SatisfyAll(
 					MatchError(context.Canceled),
