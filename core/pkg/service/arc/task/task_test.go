@@ -80,6 +80,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/tetratelabs/wazero/experimental"
 	"go.uber.org/zap"
@@ -6929,6 +6930,24 @@ var _ = Describe("Task", func() {
 				Expect(w.Write(frame.NewUnary(ch.Key(), s))).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
 			}
+
+			It("Should refuse a first unit for a stored channel that it writes", func(
+				ctx SpecContext,
+			) {
+				input := createVirtualCh(ctx, "in", telem.Uint8T)
+				output := createStored(ctx, "out")
+				startText(
+					ctx, arc.Text{Raw: input.Name + " -> " + output.Name}, "test-stored",
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						output.Key(),
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
+					)
+					return err
+				})).To(MatchError(validate.ErrValidation))
+			})
 
 			It("Should compare a channel in the unit of the program", func(
 				ctx SpecContext,

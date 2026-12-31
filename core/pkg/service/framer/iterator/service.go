@@ -11,7 +11,6 @@ package iterator
 
 import (
 	"context"
-	"maps"
 	"slices"
 
 	"github.com/samber/lo"
@@ -360,44 +359,49 @@ func (s *Service) newInputUnits(
 	ctx context.Context,
 	modules []compiler.Module,
 ) ([]*framer.UnitReader, error) {
+	type group struct {
+		units map[channel.Key]uint16
+		reads set.Set[channel.Key]
+	}
 	var (
-		units  []map[channel.Key]uint16
-		groups = make([]int, len(modules))
+		groups  []group
+		groupOf = make([]int, len(modules))
 	)
 	for i, m := range modules {
-		reads := maps.Clone(m.Dependencies.Units)
-		maps.DeleteFunc(reads, func(key channel.Key, _ uint16) bool {
-			return !m.Dependencies.Reads.Contains(key)
-		})
-		groups[i] = slices.IndexFunc(units, func(taken map[channel.Key]uint16) bool {
-			for key, unit := range reads {
-				if other, ok := taken[key]; ok && other != unit {
+		units, reads := m.Dependencies.Units, m.Dependencies.Reads
+		groupOf[i] = slices.IndexFunc(groups, func(g group) bool {
+			for key := range reads {
+				if g.reads.Contains(key) && g.units[key] != units[key] {
 					return false
 				}
 			}
 			return true
 		})
-		if groups[i] < 0 {
-			groups[i] = len(units)
-			units = append(units, reads)
-			continue
+		if groupOf[i] < 0 {
+			groupOf[i] = len(groups)
+			groups = append(groups, group{
+				units: make(map[channel.Key]uint16, len(units)),
+				reads: make(set.Set[channel.Key], len(reads)),
+			})
 		}
-		maps.Copy(units[groups[i]], reads)
+		g := groups[groupOf[i]]
+		for key := range reads {
+			g.reads.Add(key)
+			if unit, ok := units[key]; ok {
+				g.units[key] = unit
+			}
+		}
 	}
-	readers := make([]*framer.UnitReader, len(units))
-	for i, keys := range units {
+	readers := make([]*framer.UnitReader, len(groups))
+	for i, g := range groups {
 		var err error
 		if readers[i], err = s.cfg.Framer.NewUnitReader(
-			ctx,
-			framer.UnitSelection{Keys: keys},
-			slices.Collect(maps.Keys(keys)),
+			ctx, framer.UnitSelection{Keys: g.units}, g.reads.Slice(),
 		); err != nil {
 			return nil, err
 		}
 	}
-	return lo.Map(groups, func(group, _ int) *framer.UnitReader {
-		return readers[group]
-	}), nil
+	return lo.Map(groupOf, func(g, _ int) *framer.UnitReader { return readers[g] }), nil
 }
 
 // retrieveBases returns the stored channels at the end of the chains of calcGraph. It

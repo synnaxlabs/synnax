@@ -153,9 +153,11 @@ var _ = Describe("Dependencies", Ordered, func() {
 				})
 			}
 			kept, follows := moved("deps_kept"), moved("deps_follows")
+			none := createVirtual(ctx, "deps_none", telem.Float64T)
 			prog := program("node", "on", types.Channels{Read: map[uint32]string{
 				uint32(kept.Key()):    kept.Name,
 				uint32(follows.Key()): follows.Name,
+				uint32(none.Key()):    none.Name,
 			}})
 			deps := MustSucceed(runtime.NewDependencies(
 				ctx, db, channelSvc, prog,
@@ -164,6 +166,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			Expect(deps.Units).To(Equal(map[channel.Key]uint16{
 				kept.Key(): 0, follows.Key(): 1,
 			}))
+			Expect(deps.LaterUnits).To(Equal(map[channel.Key]uint16{follows.Key(): 1}))
 			dataTypes := make(map[uint32]telem.DataType)
 			for _, d := range deps.ChannelDigests {
 				dataTypes[d.Key] = d.DataType
@@ -171,6 +174,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			Expect(dataTypes).To(Equal(map[uint32]telem.DataType{
 				uint32(kept.Key()):    telem.Float64T,
 				uint32(follows.Key()): telem.Int16T,
+				uint32(none.Key()):    telem.Float64T,
 			}))
 		})
 

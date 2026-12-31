@@ -41,7 +41,9 @@ type Dependencies struct {
 	// Shared holds each channel the program touches whose writers share control: every
 	// virtual channel, and each channel of shared concurrency.
 	Shared set.Set[channel.Key]
-	// Units holds the key of the unit that the program takes each channel in.
+	// Units holds the key of the unit that the program takes each channel in. A channel
+	// with no unit has no entry: nobody knows the unit of its samples, so the Core
+	// refuses a first one while a writer has the channel open.
 	Units map[channel.Key]uint16
 	// LaterUnits holds the entries of Units that are not the first unit of the channel.
 	LaterUnits map[channel.Key]uint16
@@ -117,8 +119,10 @@ func NewDependencies(
 	unitKeys := make(map[channel.Key]uint16, len(channels))
 	laterUnits := make(map[channel.Key]uint16)
 	for _, ch := range channels {
-		unit, _ := channel.UnitOf(ch, units)
-		unitKeys[ch.Key()] = uint16(unit)
+		unit, text := channel.UnitOf(ch, units)
+		if unit != channel.UnlabeledUnit || text != "" {
+			unitKeys[ch.Key()] = uint16(unit)
+		}
 		if !channel.IsFirstUnit(ch, unit) {
 			laterUnits[ch.Key()] = uint16(unit)
 		}
