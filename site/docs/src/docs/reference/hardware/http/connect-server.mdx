@@ -224,7 +224,8 @@ password = client.secrets.create(name="Power supply password", value="<password>
 auth = http.auth.DigestAuth(username="admin", password=password.key)
 ```
 
-The device chooses the hash, MD5 or SHA-256. Each request takes two round trips.
+The device chooses the hash: MD5, SHA-256, or SHA-512/256, each also in its `-sess`
+form. Each request takes two round trips.
 
 <Divider.Divider x />
 

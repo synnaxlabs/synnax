@@ -1409,7 +1409,11 @@ INSTANTIATE_TEST_SUITE_P(
     LoginTest,
     ::testing::Values(
         LoginCase{Method::GET, DigestAlgorithm::MD5},
+        LoginCase{Method::GET, DigestAlgorithm::MD5_SESS},
         LoginCase{Method::GET, DigestAlgorithm::SHA256},
+        LoginCase{Method::GET, DigestAlgorithm::SHA256_SESS},
+        LoginCase{Method::GET, DigestAlgorithm::SHA512_256},
+        LoginCase{Method::GET, DigestAlgorithm::SHA512_256_SESS},
         LoginCase{Method::POST, DigestAlgorithm::MD5},
         LoginCase{Method::POST, DigestAlgorithm::SHA256},
         LoginCase{Method::PUT, DigestAlgorithm::SHA256},
