@@ -10,6 +10,7 @@
 package conn_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -364,6 +365,72 @@ var _ = Describe("Conn", func() {
 		Expect(io.ReadFull(dialed, got)).To(Equal(2))
 		Expect(string(got)).To(Equal("ne"))
 		Expect(dialed.Read(got)).Error().To(beHungUp())
+	})
+
+	// Two Cores of different releases speak these bytes, so never change them.
+	It("Should speak the recorded bytes", func(ctx SpecContext) {
+		listener := MustOpen(new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0"))
+		type frame struct {
+			kind    byte
+			content string
+		}
+		frames, carriers := make(chan frame, 100), make(chan net.Conn, 1)
+		go func() {
+			defer GinkgoRecover()
+			carrier := MustSucceed(listener.Accept())
+			DeferCleanup(func() {
+				Expect(errors.Skip(carrier.Close(), net.ErrClosed)).To(Succeed())
+			})
+			r := bufio.NewReader(carrier)
+			req := MustSucceed(http.ReadRequest(r))
+			Expect(req.Method + " " + req.URL.Path).To(Equal("GET /connect"))
+			Expect(req.Header).To(And(
+				HaveKeyWithValue("Connection", []string{"Upgrade"}),
+				HaveKeyWithValue("Upgrade", []string{"synnax-link"}),
+			))
+			MustSucceed(io.WriteString(carrier, "HTTP/1.1 101 Switching Protocols\r\n"+
+				"Connection: Upgrade\r\nUpgrade: synnax-link\r\n\r\n"))
+			carriers <- carrier
+			for head := make([]byte, 5); ; {
+				if _, err := io.ReadFull(r, head); err != nil {
+					return
+				}
+				content := make([]byte, binary.BigEndian.Uint32(head[1:]))
+				MustSucceed(io.ReadFull(r, content))
+				if head[0] != 1 {
+					frames <- frame{kind: head[0], content: string(content)}
+					continue
+				}
+				// A beat goes back as it came, in a frame of kind 2.
+				Expect(content).To(HaveLen(16))
+				if _, err := carrier.Write(
+					append([]byte{2, 0, 0, 0, 16}, content...),
+				); err != nil {
+					return
+				}
+			}
+		}()
+		c := MustOpen(conn.Dial(ctx, dialConfig(listener.Addr().String())))
+		var carrier net.Conn
+		Eventually(carriers).Should(Receive(&carrier))
+
+		By("Returning a beat before its own data")
+		MustSucceed(io.WriteString(carrier, "\x01\x00\x00\x00\x100123456789abcdef"))
+		MustSucceed(io.WriteString(c, "hello"))
+		Eventually(frames).Should(Receive(Equal(
+			frame{kind: 2, content: "0123456789abcdef"},
+		)))
+		Eventually(frames).Should(Receive(Equal(frame{kind: 0, content: "hello"})))
+
+		By("Taking data")
+		MustSucceed(io.WriteString(carrier, "\x00\x00\x00\x00\x05world"))
+		got := make([]byte, 5)
+		MustSucceed(io.ReadFull(c, got))
+		Expect(string(got)).To(Equal("world"))
+
+		By("Taking the goodbye")
+		MustSucceed(io.WriteString(carrier, "\x03\x00\x00\x00\x00"))
+		Expect(c.Read(got)).Error().To(MatchError(conn.ErrShutDown))
 	})
 
 	DescribeTable("Should end on a frame that no Conn sends",

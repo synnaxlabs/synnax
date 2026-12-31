@@ -265,7 +265,8 @@ const awaitConnected = async (
     const known = before?.details.cluster;
     if (known != null && details.cluster != null && details.cluster !== known)
       throw new Error("This is another Core. Link it as a new one.");
-    if (details.state === "connected") return;
+    // A link to a Core of another minor release is up for an update of that Core.
+    if (details.state === "connected" || details.state === "other_release") return;
     throw new Error(description === "" ? message : description);
   } finally {
     stop?.();

@@ -76,6 +76,19 @@ func (s *Service) enterAsGuest(
 	if err != nil {
 		return nil, err
 	}
+	if p.refusal.Load() != nil {
+		// An update needs no other right.
+		scope.Permissions = lo.FilterMap(
+			scope.Permissions,
+			func(granted auth.Permission, _ int) (auth.Permission, bool) {
+				return auth.Permission{
+					Types:   granted.Types,
+					Actions: []access.Action{access.ActionUpdate},
+				}, granted.Types[0] == resource.TypeBuiltin &&
+					slices.Contains(granted.Actions, access.ActionUpdate)
+			},
+		)
+	}
 	for {
 		g, isNew, replaced := p.guests.join(session.Key, scope)
 		if replaced != nil {
