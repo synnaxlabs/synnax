@@ -78,6 +78,14 @@ describe("Controls.Controls redeploy", () => {
       "Configuration changed since deploy. Redeploy to apply.",
     );
   });
+
+  it("should say that a running task configures while it redeploys", async () => {
+    await renderInTaskFormWithClient(
+      <Task.Controls.Controls configuring onDeploy={vi.fn()} onStop={vi.fn()} />,
+      { client, values: DRIFTED },
+    );
+    await expectRedeployTooltip("Configuring task");
+  });
 });
 
 describe("Controls disabled reason", () => {
@@ -113,6 +121,30 @@ describe("Controls disabled reason", () => {
       />,
     );
     await expectRedeployTooltip(reason);
+  });
+
+  it("should show the loading status in the tooltip of Redeploy", async () => {
+    await renderWithConsole(
+      <Task.Controls.Bar
+        status={createTaskStatus({ variant: "loading", message: "Starting task" })}
+        running
+        drifted
+        startStopVariant="loading"
+      />,
+    );
+    await expectRedeployTooltip("Starting task");
+  });
+
+  it("should say that the task loads when no loading status shows", async () => {
+    await renderWithConsole(
+      <Task.Controls.Bar
+        status={createTaskStatus()}
+        running
+        drifted
+        startStopVariant="loading"
+      />,
+    );
+    await expectRedeployTooltip("Task is loading");
   });
 
   it("should join the message and description of a block on every rack", async () => {
