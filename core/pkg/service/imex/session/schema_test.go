@@ -202,6 +202,10 @@ var _ = Describe("Schema", Ordered, func() {
 		Entry("a field of an Arc that no file holds", "arc-automation",
 			`"name":"a","source":{"mode":"text"},"reads":[]`,
 			"additional properties 'reads' not allowed"),
+		Entry("the text of a unit of an Arc", "arc-automation",
+			`"name":"a","source":{"mode":"text"},`+
+				`"units":[{"channel":"supply","unit":"psi"}]`,
+			"at '/units/0/unit'"),
 		Entry("the key of a unit of an Arc", "arc-automation",
 			`"name":"a","source":{"mode":"text"},`+
 				`"units":[{"channel":"supply","unit":65535}]`,
