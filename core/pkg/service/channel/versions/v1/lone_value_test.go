@@ -10,11 +10,14 @@
 package v1_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/gorp"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -163,6 +166,80 @@ var _ = Describe("LoneValues", func() {
 		res := rewrite(ctx, v1.FormProgram, text)
 		Expect(res.Text).To(Equal(text))
 		Expect(res.Rejected).To(HaveValue(HaveField("Range.Start.Line", uint32(1))))
+	})
+
+	Describe("The call of a module", func() {
+		// modules holds the text of each module by its import path.
+		rewriteWith := func(
+			ctx SpecContext, modules map[string]string, text string,
+		) v1.Result {
+			GinkgoHelper()
+			l := v1.LoneValues{
+				Renames: v1.PathRename(nil, nil),
+				Ambient: stl.NewSymbols(),
+				Modules: func(_ context.Context, path string) (string, error) {
+					if raw, ok := modules[path]; ok {
+						return raw, nil
+					}
+					return "", errors.Newf("no module %s", path)
+				},
+			}
+			return MustSucceed(l.RewriteAll(ctx, []v1.Source{{
+				Text: text, Form: v1.FormProgram,
+			}}))[0]
+		}
+		const (
+			text = "import lib\nstage s {\n    lib.count() + 1.0\n}"
+			want = "import lib\nstage s {\n    lib.count() + 1.0 -> unused_value()\n}\n" +
+				"\nfunc unused_value() {v f64} {}\n"
+		)
+
+		DescribeTable("Should flow in a stage to a function that does nothing",
+			func(ctx SpecContext, modules map[string]string) {
+				res := rewriteWith(ctx, modules, text)
+				Expect(res.Text).To(Equal(want))
+				Expect(res.Rejected).To(BeNil())
+				Expect(res.Unused).To(Equal([]v1.UnusedLine{
+					{Unused: v1.UnusedKept, Line: 3, Column: 4},
+				}))
+			},
+			Entry("of a module", map[string]string{
+				"lib": "export func count() f64 {\n    return 1.0\n}",
+			}),
+			Entry("of a module with a lone value of its own", map[string]string{
+				"lib": "export func count() f64 {\n    1 + 2\n    return 1.0\n}",
+			}),
+			Entry("of a module that imports another with a lone value",
+				map[string]string{
+					"lib": "import base\nexport func count() f64 {\n" +
+						"    return base.one()\n}",
+					"base": "export func one() f64 {\n    1 + 2\n    return 1.0\n}",
+				}),
+		)
+
+		It("Should go to a variable in a function", func(ctx SpecContext) {
+			res := rewriteWith(ctx, nil,
+				"import lib\nfunc f() {\n    lib.count() + 1.0\n}")
+			Expect(res.Text).To(Equal(
+				"import lib\nfunc f() {\n    unused := lib.count() + 1.0\n}",
+			))
+		})
+
+		DescribeTable("Should stay in a stage and be reported",
+			func(ctx SpecContext, modules map[string]string) {
+				res := rewriteWith(ctx, modules, text)
+				Expect(res.Text).To(Equal(text))
+				Expect(res.Rejected).To(HaveValue(
+					HaveField("Range.Start.Line", uint32(2)),
+				))
+			},
+			Entry("when no module has the path", nil),
+			Entry("when the modules import each other", map[string]string{
+				"lib": "import base\nexport func count() f64 {\n    return 1.0\n}",
+				"base": "import lib\nexport func one() f64 {\n" +
+					"    return lib.count()\n}",
+			}),
+		)
 	})
 
 	const bump = "func bump() f64 {\n    return 1.0\n}\n"

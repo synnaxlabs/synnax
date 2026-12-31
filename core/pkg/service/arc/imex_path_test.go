@@ -119,6 +119,19 @@ var _ = Describe("ImEx paths", func() {
 		))
 	})
 
+	It("Should rewrite a value of a stage that calls a stored module when it imports "+
+		"an older file", func(ctx SpecContext) {
+		module := "mod_" + rand.Text()
+		importText(ctx, 4, "arc-module", module, "export func f() f64 { return 1.0 }")
+		b := importText(ctx, 4, "arc", "lone_"+rand.Text(),
+			"import "+module+"\ns := stage {\n    "+module+".f() + 1.0\n}\n")
+		Expect(rawOf(b)).To(Equal(
+			"import " + module + "\ns := stage {\n    " + module +
+				".f() + 1.0 -> unused_value()\n}\n" +
+				"\nfunc unused_value() {v f64} {}\n",
+		))
+	})
+
 	It("Should read a bare name past a channel of a project, since an import is "+
 		"global", func(ctx SpecContext) {
 		folder, name := "plant_"+rand.Text(), channeltestutil.UniqueChannelName()

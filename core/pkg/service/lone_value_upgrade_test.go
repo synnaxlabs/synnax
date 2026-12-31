@@ -88,4 +88,26 @@ var _ = Describe("Lone value upgrade", func() {
 			To(Equal(one + "s := stage {\n    one()\n    /* -raw */\n}\n"))
 		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})
+
+	It(
+		"Should rewrite a value of a stage that calls a stored module, and compile",
+		func(
+			ctx SpecContext,
+		) {
+			n := testutil.NewNode(ctx)
+			module := storeModule(ctx, n,
+				"export func count() f64 {\n    1 + 2\n    return 1.0\n}")
+			arcs := storeArcs(ctx, n, []string{
+				"import m\ns := stage {\n    m.count() + 1.0\n}\n",
+			}, nil)
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, module)).
+				To(Equal("export func count() f64 {\n    /* 1 + 2 */\n    return 1.0\n}"))
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(
+				"import m\ns := stage {\n    m.count() + 1.0 -> unused_value()\n}\n" +
+					"\nfunc unused_value() {v f64} {}\n",
+			))
+			MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+		},
+	)
 })

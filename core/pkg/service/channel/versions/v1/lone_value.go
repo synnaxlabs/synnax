@@ -52,6 +52,8 @@ type LoneValues struct {
 	Renames *Renames
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
+	// Modules returns the text of the module at an import path. May be nil.
+	Modules ModuleSource
 }
 
 var _ TextRewriter = LoneValues{}
@@ -59,29 +61,40 @@ var _ TextRewriter = LoneValues{}
 // RewriteAll implements TextRewriter. The result of a text with a line that Arc still
 // rejects has it in Rejected. A text that a v0.62 Core could not parse stays as it is.
 func (l LoneValues) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) {
-	results := make([]Result, len(srcs))
+	results, modules := make([]Result, len(srcs)), make(map[string]string)
 	for i, src := range srcs {
-		a, ok, err := Rewriter{Ambient: l.Ambient}.
-			Analyze(ctx, src, names{renames: l.Renames})
-		if err != nil {
+		var err error
+		if results[i], err = l.rewrite(ctx, src, modules); err != nil {
 			return nil, err
-		}
-		results[i] = Result{Text: src.Text, Parsed: ok}
-		if !ok {
-			continue
-		}
-		w := loneValueRewrite{Analysis: a, source: src.Text, runes: []rune(src.Text)}
-		for _, value := range parser.LoneValues(a.AST) {
-			if err := w.rewrite(ctx, value); err != nil {
-				return nil, err
-			}
-		}
-		results[i].Text, results[i].Unused = w.text(), w.unused
-		if diag := parseErrors(src.Form, results[i].Text); diag != nil {
-			results[i].Rejected = &(*diag)[0]
 		}
 	}
 	return results, nil
+}
+
+func (l LoneValues) rewrite(
+	ctx context.Context,
+	src Source,
+	modules map[string]string,
+) (Result, error) {
+	r := Rewriter{Ambient: l.Ambient}
+	if l.Modules != nil {
+		r.Modules = newModuleLoader(l.Modules, modules, l.Renames, l.Ambient, l.rewrite)
+	}
+	a, ok, err := r.Analyze(ctx, src, names{renames: l.Renames})
+	if err != nil || !ok {
+		return Result{Text: src.Text}, err
+	}
+	w := loneValueRewrite{Analysis: a, source: src.Text, runes: []rune(src.Text)}
+	for _, value := range parser.LoneValues(a.AST) {
+		if err = w.rewrite(ctx, value); err != nil {
+			return Result{}, err
+		}
+	}
+	res := Result{Text: w.text(), Parsed: true, Unused: w.unused}
+	if diag := parseErrors(src.Form, res.Text); diag != nil {
+		res.Rejected = &(*diag)[0]
+	}
+	return res, nil
 }
 
 // parseErrors returns the errors that Arc now gives for the syntax of raw, or nil.

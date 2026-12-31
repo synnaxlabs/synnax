@@ -149,29 +149,37 @@ var dashedArcMigration = migrate.New(
 	},
 )
 
-// loneValueMigration rewrites each line of a function or a stage of an Arc that is only
-// a value (channelv1.LoneValues), and stages for the report each one that can have an
-// effect and a line that Arc still rejects. It runs after dashedArcMigration, so each
-// name is whole, and before every pass that needs the text of an Arc to compile.
-var loneValueMigration = migrate.New(
-	"v63_lone_values",
-	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-		channels, err := storedChannels(ctx, tx)
-		if err != nil {
-			return err
-		}
-		renames, err := channelv1.DashRename(tx, channels)
-		if err != nil {
-			return err
-		}
-		arcs, err := storedArcs(ctx, tx)
-		if err != nil {
-			return err
-		}
-		w := channelv1.LoneValues{Renames: renames, Ambient: storedArcSymbols()}
-		return rewriteArcs(ctx, tx, w, arcs)
-	},
-)
+// newLoneValueMigration returns the migration that rewrites each line of a function or
+// a
+// stage of an Arc that is only a value (channelv1.LoneValues). It stages for the report
+// each one that can have an effect and a line that Arc still rejects. It runs after
+// dashedArcMigration, so each name is whole, and before every pass that needs the text
+// of an Arc to compile.
+func newLoneValueMigration(service *arc.Service) gorp.Migration {
+	return migrate.New(
+		"v63_lone_values",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			channels, err := storedChannels(ctx, tx)
+			if err != nil {
+				return err
+			}
+			renames, err := channelv1.DashRename(tx, channels)
+			if err != nil {
+				return err
+			}
+			arcs, err := storedArcs(ctx, tx)
+			if err != nil {
+				return err
+			}
+			return rewriteArcs(ctx, tx, channelv1.LoneValues{
+				Renames: renames,
+				Ambient: storedArcSymbols(),
+				// A v0.62 Core held no Arc in a project.
+				Modules: service.StoredModules(tx, nil),
+			}, arcs)
+		},
+	)
+}
 
 // arcTextMigration writes the new name of each renamed channel into the text of each
 // Arc and into the function bodies of each graph (channelv1.TextRename). It runs before
