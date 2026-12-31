@@ -169,12 +169,12 @@ export const useSurface = ({
   };
 };
 
-export interface UseShownProps extends Pick<State, "hidden" | "frozen"> {
+export interface UseSyncShownProps extends Pick<State, "hidden" | "frozen"> {
   send: UseSurfaceReturn["send"];
 }
 
 /** Tells the worker which cells of a table hide, and which ones stay in view. */
-export const useShown = ({ send, hidden, frozen }: UseShownProps): void => {
+export const useSyncShown = ({ send, hidden, frozen }: UseSyncShownProps): void => {
   useEffect(() => send((s) => ({ ...s, hidden })), [send, hidden]);
   const { x, y } = frozen;
   useLayoutEffect(() => send((s) => ({ ...s, frozen: { x, y } })), [send, x, y]);

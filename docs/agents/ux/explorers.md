@@ -90,7 +90,7 @@
 - A section of a record page, such as Child ranges or Metadata, is an outlined box like
   the channel box of a task form: an l6 outline, the large radius, an l1 body, and an l2
   header bar 37 px tall with a line under it.
-- The header holds one text button with the section's icon, title, and caret. It
+- The header holds one text button with the section's caret, icon, and title. It
   collapses the box to its bar. An action in the header opens the box again.
 - An empty section shows no box, only one muted "+ Noun" line that adds its first item.
 - A section that lists other records, such as Source on a channel page, SHOULD show each

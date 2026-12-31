@@ -1001,6 +1001,9 @@ importers:
       babel-plugin-react-compiler:
         specifier: 'catalog:'
         version: 1.0.0
+      postcss-selector-parser:
+        specifier: 'catalog:'
+        version: 7.2.1
     devDependencies:
       '@synnaxlabs/tsconfig':
         specifier: 'catalog:'
@@ -1099,6 +1102,9 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@synnaxlabs/bench':
+        specifier: 'catalog:'
+        version: link:../configs/bench
       '@synnaxlabs/eslint-config':
         specifier: 'catalog:'
         version: link:../configs/eslint

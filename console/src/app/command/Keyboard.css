@@ -11,6 +11,9 @@
 
 /* The inset and the item size of the lists on the other Settings pages. */
 .console-keyboard__list {
+    /* Where the title of a heading starts, after its caret. */
+    --title: calc(3rem + round(2.666rem, 1px));
+
     padding: 1rem;
 }
 
@@ -24,7 +27,7 @@
    it. */
 .console-keyboard__row {
     min-height: 5.5rem;
-    padding: 0 0.75rem 0 2rem;
+    padding: 0 0.75rem 0 var(--title);
     border-radius: var(--pluto-border-radius-small);
 
     &:hover {
@@ -44,7 +47,7 @@
 /* Ends where the keys end, 1.5rem inside their button. */
 .console-keyboard__note,
 .console-keyboard__conflict {
-    padding: 0.25rem 2.25rem 1rem 2rem;
+    padding: 0.25rem 2.25rem 1rem var(--title);
 }
 
 .console-keyboard__empty {

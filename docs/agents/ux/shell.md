@@ -84,9 +84,9 @@
 - The toolbar is one list in three groups: Running, Favorites, and Recent. Never call
   the middle group "Pinned". Each heading has an icon: the in-progress stage icon in
   amber, a filled star in goldenrod, and the completed stage icon in blue.
-- The heading icon sits over the item carets, and the title over the color marks.
-  Collapsed headings are 3 px apart, and the first is 6 px below the header. A collapsed
-  group stays collapsed across sessions.
+- The heading caret sits over the item carets, the icon over the color marks, and the
+  title over the names. Collapsed headings are 3 px apart, and the first is 6 px below
+  the header. A collapsed group stays collapsed across sessions.
 - A line is the caret, the color mark, the name, the muted parent, the time, then Stop
   or the star. The time is the elapsed time in Running, the start in Favorites, and
   "ago" in Recent. The caret's hover box never touches the color mark.
