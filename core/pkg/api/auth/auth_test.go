@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -94,6 +95,23 @@ var _ = Describe("HeldTables", func() {
 		MustSucceed2(authSvc.NewWriter(tx).Open(ctx, root.ResourceID(), k.Key, nil))
 		Expect(avatarSvc.NewWriter(tx).Remove(ctx, root.ResourceID())).To(Succeed())
 		Expect(changedTables(tx)).To(ConsistOf(apiauth.HeldTables()))
+	})
+})
+
+var _ = Describe("MirrorTables", func() {
+	It("Should name the tables that a revocation writes besides the session", func(
+		ctx SpecContext,
+	) {
+		session, _ := MustSucceed2(authSvc.LogIn(ctx, auth.Proof{
+			Variant: auth.PasswordProof{Credentials: creds},
+		}))
+		tx := DeferClose(db.OpenTx())
+		Expect(authSvc.NewWriter(tx).
+			Revoke(ctx, auth.EndReasonRevoked, session.Key)).To(Succeed())
+		Expect(changedTables(tx)).To(ConsistOf(append(
+			apiauth.MirrorTables(),
+			types.Name[auth.Session](),
+		)))
 	})
 })
 

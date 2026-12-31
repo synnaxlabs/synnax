@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/driver"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/profiler"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/server"
@@ -90,9 +91,11 @@ type CoreConfig struct {
 	DriverReleases driver.ReleasesConfig
 	insecure       *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
-	fips                 *bool
-	weakPasswordHashes   *bool
-	debug                *bool
+	fips               *bool
+	weakPasswordHashes *bool
+	debug              *bool
+	// profilerPort is the port of the profiler, or zero for no profiler.
+	profilerPort         uint16
 	autoCert             *bool
 	memBacked            *bool
 	noDriver             *bool
@@ -259,6 +262,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
 		debug:           override.Nil(c.debug, other.debug),
+		profilerPort:    override.Numeric(c.profilerPort, other.profilerPort),
 		autoCert:        override.Nil(c.autoCert, other.autoCert),
 		licenseKey:      override.String(c.licenseKey, other.licenseKey),
 		memBacked:       override.Nil(c.memBacked, other.memBacked),
@@ -458,6 +462,10 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	defer func() { err = b.undo(runCtx, b.close(ctx, err)) }()
 
 	if err = b.prepare(); err != nil || runCtx.Err() != nil {
+		return err
+	}
+	// It comes before the layers, so it can profile their open and their stop.
+	if err = b.openProfiler(ctx); err != nil {
 		return err
 	}
 	if err = b.openStorage(runCtx); err != nil {
@@ -672,6 +680,23 @@ func (b *boot) openWorkDir() error {
 	b.workDir = workDir
 	b.closer = append(b.closer, closeWorkDir)
 	b.cfg.L.Info("using working directory", zap.String("dir", workDir))
+	return nil
+}
+
+// openProfiler opens the profiler with a lifetime in ctx, when the Core has a port for
+// it.
+func (b *boot) openProfiler(ctx context.Context) error {
+	if b.cfg.profilerPort == 0 {
+		return nil
+	}
+	p, err := profiler.Open(ctx, profiler.Config{
+		Instrumentation: b.cfg.Child("profiler"),
+		Port:            &b.cfg.profilerPort,
+	})
+	if err != nil {
+		return err
+	}
+	b.lifetimes.Go(ctx, "profiler", p.Run, p.Close)
 	return nil
 }
 
@@ -1005,7 +1030,6 @@ func (b *boot) listen(ctx context.Context) error {
 	connections := b.service.Link.Listener()
 	rootServer, err := server.Open(ctx, server.Config{
 		Branches:        b.branches,
-		Debug:           b.cfg.debug,
 		Listeners:       b.listeners,
 		Connections:     connections,
 		Instrumentation: b.cfg.Child("server"),

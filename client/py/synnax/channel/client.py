@@ -385,6 +385,7 @@ class Client:
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         projects: project_.Key | list[project_.Key] = ...,
+        global_: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -417,6 +418,7 @@ class Client:
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         projects: project_.Key | list[project_.Key] = ...,
+        global_: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -446,6 +448,7 @@ class Client:
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         projects: project_.Key | list[project_.Key] = ...,
+        global_: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -480,6 +483,7 @@ class Client:
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         projects: project_.Key | list[project_.Key] = ...,
+        global_: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -517,6 +521,7 @@ class Client:
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         projects: project_.Key | list[project_.Key] = ...,
+        global_: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -587,6 +592,8 @@ class Client:
         :param grouped: Keeps only channels in a group when True, and only channels in
             no group when False.
         :param projects: Keeps channels in any of these projects.
+        :param global_: Keeps only channels in no project when True, and only channels
+            in a project when False.
         :param and_: Keeps channels that match every filter in the list.
         :param or_: Keeps channels that match any filter in the list.
         :param not_: Keeps channels that do not match the filter.
