@@ -126,6 +126,14 @@ func BenchmarkConvertNotWhole(b *testing.B) {
 	benchConversion(b, "scale_i64", testutil.F64(6894.757293168))
 }
 
+func BenchmarkConvertBoundedWhole(b *testing.B) {
+	benchConversion(b, "convert_i64", testutil.F64(1000))
+}
+
+func BenchmarkConvertBoundedNotWhole(b *testing.B) {
+	benchConversion(b, "convert_i64", testutil.F64(6894.757293168))
+}
+
 func BenchmarkAnd(b *testing.B)       { benchLogical(b, "and", binaryArgs) }
 func BenchmarkOr(b *testing.B)        { benchLogical(b, "or", binaryArgs) }
 func BenchmarkAndScalar(b *testing.B) { benchLogical(b, "and_scalar", scalarArgs) }

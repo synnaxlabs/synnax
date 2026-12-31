@@ -39,6 +39,9 @@ type ProgramState struct {
 	views   set.Set[uint32]
 	counter uint32
 	bytes   int64
+	// overflowed is set when a unit conversion stopped at the bounds of its type, and
+	// reported after TakeUnitOverflow returned true.
+	overflowed, reported bool
 }
 
 // NewProgramState creates a new ProgramState.
@@ -63,6 +66,19 @@ func (s *ProgramState) StoreView(series telem.Series) uint32 {
 	handle := s.store(series, HandleBytes)
 	s.views.Add(handle)
 	return handle
+}
+
+// SetUnitOverflow records that a unit conversion stopped at the bounds of its type.
+func (s *ProgramState) SetUnitOverflow() { s.overflowed = true }
+
+// TakeUnitOverflow returns true one time after a unit conversion stopped at the bounds
+// of its type, however many conversions do.
+func (s *ProgramState) TakeUnitOverflow() bool {
+	if s.reported || !s.overflowed {
+		return false
+	}
+	s.reported = true
+	return true
 }
 
 func (s *ProgramState) store(series telem.Series, cost int64) uint32 {

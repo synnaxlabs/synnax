@@ -181,7 +181,7 @@ func compileWithAnalyzerAndHint(
 	}
 	resolver := resolve.NewResolver()
 	orders := resolve.Orders()
-	helpers := make([]string, 0, 4+len(orders))
+	helpers := make([]string, 0, 7+len(orders))
 	helpers = append(
 		helpers,
 		resolve.IndexFromName(types.I64()),
@@ -191,6 +191,9 @@ func compileWithAnalyzerAndHint(
 	)
 	for _, o := range orders {
 		helpers = append(helpers, o.Name())
+	}
+	for _, t := range []types.Type{types.I64(), types.U64(), types.F64()} {
+		helpers = append(helpers, resolve.BoundName(t))
 	}
 	for i, name := range helpers {
 		resolver.RegisterLocal(name, uint32(i))

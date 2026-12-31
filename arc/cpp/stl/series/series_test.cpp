@@ -986,6 +986,55 @@ TEST(SeriesModule, ScaleNullHandle) {
     EXPECT_EQ(result[0].i32(), 0);
 }
 
+/// @brief it should stop each sample at the bounds of its type and record the overflow.
+template<typename T>
+void expect_converted(
+    const std::string &suffix,
+    const std::vector<T> &samples,
+    const double factor,
+    const std::vector<T> &expected,
+    const bool overflows = true
+) {
+    Wat w;
+    w.forward("convert_" + suffix, "convert", {"i32", "f64"}, "i32");
+    Fixture f(w.str());
+    const auto h = static_cast<int32_t>(f.state->store(x::telem::Series(samples)));
+    const auto result = f.call("convert", {wasmtime::Val(h), wasmtime::Val(factor)});
+    EXPECT_EQ(f.state->get(result[0].i32())->values<T>(), expected) << suffix;
+    EXPECT_EQ(f.state->take_unit_overflow(), overflows) << suffix;
+}
+
+/// @brief it should stop a sample past a bound of its type for each integer type.
+TEST(SeriesModule, ConvertStopsAtTheBounds) {
+    expect_converted<int8_t>("i8", {2, 3, -3}, 60, {120, 127, -128});
+    expect_converted<int16_t>("i16", {5, -5}, 6894.8, {INT16_MAX, INT16_MIN});
+    expect_converted<int32_t>("i32", {3, -3}, 1e9, {INT32_MAX, INT32_MIN});
+    expect_converted<int64_t>("i64", {INT64_MAX, -2}, 1000, {INT64_MAX, -2000});
+    expect_converted<int64_t>("i64", {1, 0, -1}, 1e21, {INT64_MAX, 0, INT64_MIN});
+    expect_converted<uint8_t>("u8", {4, 5}, 60, {240, 255});
+    expect_converted<uint16_t>("u16", {10}, 6894.8, {UINT16_MAX});
+    expect_converted<uint32_t>("u32", {5}, 1e9, {UINT32_MAX});
+    expect_converted<uint64_t>("u64", {UINT64_MAX}, 1.5, {UINT64_MAX});
+}
+
+/// @brief it should record no overflow when each sample fits.
+TEST(SeriesModule, ConvertSamplesThatFit) {
+    expect_converted<int64_t>("i64", {3, -3}, 1.5, {4, -4}, false);
+    expect_converted<int64_t>("i64", {}, 60, {}, false);
+}
+
+/// @brief it should return handle 0 for a missing series.
+TEST(SeriesModule, ConvertNullHandle) {
+    Wat w;
+    w.forward("convert_i64", "convert", {"i32", "f64"}, "i32");
+    Fixture f(w.str());
+    const auto result = f.call(
+        "convert",
+        {wasmtime::Val(int32_t{999}), wasmtime::Val(1.5)}
+    );
+    EXPECT_EQ(result[0].i32(), 0);
+}
+
 /// @brief orders left against the series right, and returns the i8 result.
 template<typename T>
 std::vector<int8_t> order(

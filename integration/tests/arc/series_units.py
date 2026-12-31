@@ -199,25 +199,28 @@ def element(
 
 
 # The conversion of each number type: by a whole factor, by a whole divisor, and by a
-# factor that is not whole. An element that does not fit wraps, but a 64-bit element
-# stops at the bounds of its type for a factor that is not whole.
+# factor that is not whole. An element that does not fit stops at the bounds of its type.
 TYPE_CASES = [
-    element("i8_wraps", "i8", "3", "min s", -76),
-    element("i8_scaled", "i8", "100", "psi kPa", -79),
-    element("i8_scaled_neg", "i8", "-100", "psi kPa", 79),
+    Case("number_i8_stops", "b i8 min := 3\ns i8 s := b", "s", 127),
+    Case("number_i8_stops_neg", "b i8 min := -3\ns i8 s := b", "s", -128),
+    Case("number_u32_stops", "b u32 min := 3\ns u32 ns := b", "s", 4_294_967_295),
+    Case("number_i8_psi", "b i8 psi := 100\ns i8 kPa := b", "s", 127),
+    element("i8_stops", "i8", "3", "min s", 127),
+    element("i8_scaled", "i8", "100", "psi kPa", 127),
+    element("i8_scaled_neg", "i8", "-100", "psi kPa", -128),
     element("i8_divisor", "i8", "-128", "ms s", 0),
-    element("i16_wraps", "i16", "3", "min ns", 2048),
-    element("i16_scaled", "i16", "5", "psi Pa", -31_063),
-    element("i32_wraps", "i32", "3000000", "s ms", -1_294_967_296),
+    element("i16_stops", "i16", "3", "min ns", 32_767),
+    element("i16_scaled", "i16", "5", "psi Pa", 32_767),
+    element("i32_stops", "i32", "3000000", "s ms", 2_147_483_647),
     element("i32_scaled", "i32", "-5", "psi Pa", -34_473),
     element("i32_divisor", "i32", "2147483647", "ns s", 2),
-    element("i64_wraps", "i64", "9223372036854775807", "s ms", -1000),
+    element("i64_stops", "i64", "-9223372036854775807", "s ms", -(2**63)),
     element("i64_scaled", "i64", "-5", "psi Pa", -34_473),
-    element("u8_wraps", "u8", "5", "min s", 44),
-    element("u8_scaled", "u8", "100", "psi kPa", 177),
+    element("u8_stops", "u8", "5", "min s", 255),
+    element("u8_scaled", "u8", "100", "psi kPa", 255),
     element("u16_factor", "u16", "2", "s ms", 2000),
-    element("u16_scaled", "u16", "10", "psi Pa", 3411),
-    element("u32_wraps", "u32", "3", "min ns", 3_906_340_864),
+    element("u16_scaled", "u16", "10", "psi Pa", 65_535),
+    element("u32_stops", "u32", "3", "min ns", 4_294_967_295),
     element("u32_scaled", "u32", "5", "psi Pa", 34_473),
     element("u32_divisor", "u32", "4000000000", "um km", 4),
     element("u64_scaled", "u64", "5", "psi Pa", 34_473),

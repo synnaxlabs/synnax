@@ -266,6 +266,10 @@ void State::clear_transients() {
     this->strings->clear();
 }
 
+bool State::take_unit_overflow() {
+    return this->series->take_unit_overflow();
+}
+
 void State::reset() {
     this->clear_transients();
     (*this->vars).reset();

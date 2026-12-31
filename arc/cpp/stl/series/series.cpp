@@ -279,6 +279,25 @@ public:
         }
         return static_cast<int8_t>((larger > smaller) - (larger < smaller));
     }
+
+    /// @returns v in the smaller unit, or the bound of T that it is past, and whether
+    /// it fits.
+    [[nodiscard]] std::pair<T, bool> convert(const T v) const {
+        if (this->whole) {
+            if (v > this->upper) return {Limits::max(), false};
+            if (v < this->lower) return {Limits::min(), false};
+            return {
+                static_cast<T>(
+                    static_cast<uint64_t>(v) * static_cast<uint64_t>(this->multiplier)
+                ),
+                true
+            };
+        }
+        const auto scaled = std::trunc(static_cast<double>(v) * this->factor);
+        if (scaled >= PAST) return {Limits::max(), false};
+        if (scaled < static_cast<double>(Limits::min())) return {Limits::min(), false};
+        return {static_cast<T>(scaled), true};
+    }
 };
 
 /// @brief returns an i8 series of size samples that holds the order of each left value
@@ -313,6 +332,37 @@ x::telem::Series order_samples(
 template<typename T>
 const T *samples_of(const x::telem::Series &s) {
     return reinterpret_cast<const T *>(s.data());
+}
+
+/// @brief registers the conversion of an integer series to a smaller unit. A sample
+/// that does not fit stops at the bounds of T. A missing series gives handle 0.
+template<typename T>
+void bind_bounded(
+    wasmtime::Linker &linker,
+    const std::shared_ptr<State> &ss,
+    const std::string &suffix
+) {
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "convert_" + suffix,
+            [ss](uint32_t handle, double factor) -> uint32_t {
+                const auto *s = ss->get(handle);
+                if (s == nullptr) return 0;
+                const UnitOrder<T> order(factor);
+                const T *samples = samples_of<T>(*s);
+                std::vector<T> out(s->size());
+                bool all_fit = true;
+                for (size_t i = 0; i < out.size(); i++) {
+                    const auto [converted, fits] = order.convert(samples[i]);
+                    out[i] = converted;
+                    all_fit = all_fit && fits;
+                }
+                if (!all_fit) ss->set_unit_overflow();
+                return ss->store(x::telem::Series(out));
+            }
+        )
+        .unwrap();
 }
 
 /// @brief registers the order of an integer series against a series or a scalar in
@@ -706,6 +756,17 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
     bind_scale<int16_t>(linker, ss, "i16");
     bind_scale<int32_t>(linker, ss, "i32");
     bind_scale<int64_t>(linker, ss, "i64");
+
+    bind_bounded<uint8_t>(linker, ss, "u8");
+    bind_bounded<uint16_t>(linker, ss, "u16");
+    bind_bounded<uint32_t>(linker, ss, "u32");
+    bind_bounded<uint64_t>(linker, ss, "u64");
+    bind_bounded<int8_t>(linker, ss, "i8");
+    bind_bounded<int16_t>(linker, ss, "i16");
+    bind_bounded<int32_t>(linker, ss, "i32");
+    bind_bounded<int64_t>(linker, ss, "i64");
+    linker.func_wrap(MODULE_NAME, "unit_overflow", [ss] { ss->set_unit_overflow(); })
+        .unwrap();
 
     bind_order<uint8_t>(linker, ss, "u8");
     bind_order<uint16_t>(linker, ss, "u16");

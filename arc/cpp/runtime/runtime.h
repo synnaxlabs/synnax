@@ -193,6 +193,16 @@ class Runtime {
             this->report(SKIPPED_SAMPLES, skipped_samples("The automation", skip));
     }
 
+    /// @brief warns one time that a unit conversion stopped at the bounds of its type.
+    void report_unit_overflow() {
+        if (!this->state->take_unit_overflow()) return;
+        this->report(
+            "A value does not fit in its unit",
+            "A unit conversion gave a value past the limit of its type, so the "
+            "automation used the limit. Use a wider type, such as i64, or a larger unit."
+        );
+    }
+
 public:
     std::vector<types::ChannelKey> read_channels;
     std::vector<types::ChannelKey> write_channels;
@@ -299,6 +309,7 @@ public:
                 this->channels->clear_reads(cycle.now);
                 this->clock.advance(this->flush(out.frame, cycle.now));
                 this->report_skips();
+                this->report_unit_overflow();
                 if ((!out.frame.empty() || !out.authority_changes.empty()) &&
                     (!this->outputs.push(std::move(out)))) {
                     if (this->outputs.closed()) break;

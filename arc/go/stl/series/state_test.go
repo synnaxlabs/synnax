@@ -340,4 +340,16 @@ var _ = Describe("ProgramState", func() {
 			Expect(h).To(Equal(uint32(1)))
 		})
 	})
+
+	Describe("TakeUnitOverflow", func() {
+		It("Should return true one time", func() {
+			s := series.NewProgramState()
+			Expect(s.TakeUnitOverflow()).To(BeFalse())
+			s.SetUnitOverflow()
+			Expect(s.TakeUnitOverflow()).To(BeTrue())
+			s.Clear()
+			s.SetUnitOverflow()
+			Expect(s.TakeUnitOverflow()).To(BeFalse())
+		})
+	})
 })

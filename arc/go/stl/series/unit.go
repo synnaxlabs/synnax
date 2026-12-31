@@ -39,10 +39,13 @@ type unitOrder[T integer] struct {
 	// first and past are the range of T as [first, past), for a factor that is not
 	// whole.
 	first, past float64
+	// least and most are the bounds of T.
+	least, most T
 }
 
 func newUnitOrder[T integer](factor float64) unitOrder[T] {
 	o := unitOrder[T]{factor: factor, whole: factor == math.Trunc(factor)}
+	o.least, o.most = types.ScaleBounds[T](1)
 	if o.whole {
 		o.lower, o.upper = types.ScaleBounds[T](factor)
 		if factor < 0x1p64 {
@@ -80,6 +83,58 @@ func (o *unitOrder[T]) compare(larger, smaller T) int8 {
 		return -1
 	}
 	return int8(cmp.Compare(T(scaled), smaller))
+}
+
+// convert returns v in the smaller unit, or the bound of T that it is past. fits is
+// false for a value that is past a bound.
+func (o *unitOrder[T]) convert(v T) (converted T, fits bool) {
+	if o.whole {
+		if v > o.upper {
+			return o.most, false
+		}
+		if v < o.lower {
+			return o.least, false
+		}
+		return v * o.multiplier, true
+	}
+	scaled := math.Trunc(float64(v) * o.factor)
+	if scaled >= o.past {
+		return o.most, false
+	}
+	if scaled < o.first {
+		return o.least, false
+	}
+	return T(scaled), true
+}
+
+// bindBounded registers the conversion of an integer series to a smaller unit. An
+// element that does not fit stops at the bounds of its type.
+func bindBounded[T integer](
+	builder wazero.HostModuleBuilder,
+	s *ProgramState,
+	suffix string,
+) wazero.HostModuleBuilder {
+	return builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, handle uint32, factor float64) uint32 {
+			ser, ok := s.Get(handle)
+			if !ok {
+				return 0
+			}
+			var (
+				order  = newUnitOrder[T](factor)
+				data   = make([]byte, len(ser.Data))
+				out    = xunsafe.CastSlice[byte, T](data)
+				allFit = true
+			)
+			for i, v := range xunsafe.CastSlice[byte, T](ser.Data) {
+				converted, fits := order.convert(v)
+				out[i], allFit = converted, allFit && fits
+			}
+			if !allFit {
+				s.SetUnitOverflow()
+			}
+			return s.Store(telem.Series{DataType: ser.DataType, Data: data})
+		}).Export("convert_" + suffix)
 }
 
 // orderSamples returns an i8 series of n samples that holds the order of each left

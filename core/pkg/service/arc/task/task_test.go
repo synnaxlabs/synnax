@@ -6790,6 +6790,62 @@ var _ = Describe("Task", func() {
 			}).WithTimeout(100 * time.Millisecond).Should(Equal(warned.Time))
 		})
 
+		It("Should warn once when a unit conversion stops at its bounds", func(
+			ctx SpecContext,
+		) {
+			input := createVirtualCh(ctx, "overflow_input", telem.Int64T)
+			output := createVirtualCh(ctx, "overflow_output", telem.Int64T)
+			svcTask := startText(ctx, arc.Text{
+				Raw: strings.NewReplacer("IN", input.Name, "OUT", output.Name).
+					Replace(`
+					func convert() i64 {
+						m := i8 min(IN)
+						s i8 s := m
+						return i64(s)
+					}
+					IN -> convert() -> OUT
+				`),
+			}, "test-overflow")
+			responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+			defer stop()
+			// convert writes one count of minutes and returns the seconds.
+			convert := func(minutes int64) int64 {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{input.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				defer func() { Expect(w.Close()).To(Succeed()) }()
+				Expect(w.Write(
+					frame.NewUnary(input.Key(), telem.NewSeriesV(minutes)),
+				)).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(responses, 5*time.Second).Should(Receive(&res))
+				return res.Frame.Get(output.Key()).Series[0].ValueAt[int64](0)
+			}
+			current := func(g Gomega) task.Status {
+				var stat task.Status
+				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				return stat
+			}
+			Expect(convert(2)).To(BeEquivalentTo(120))
+			Expect(convert(3)).To(BeEquivalentTo(127))
+			var warned task.Status
+			Eventually(func(g Gomega) {
+				warned = current(g)
+				g.Expect(warned.Variant).To(Equal(status.VariantWarning))
+				g.Expect(warned.Message).To(Equal("A value does not fit in its unit"))
+				g.Expect(warned.Details.Running).To(BeTrue())
+			}).Should(Succeed())
+			Expect(convert(-3)).To(BeEquivalentTo(-128))
+			Consistently(func(g Gomega) telem.TimeStamp {
+				return current(g).Time
+			}).WithTimeout(100 * time.Millisecond).Should(Equal(warned.Time))
+		})
+
 		Describe("Units", func() {
 			var (
 				input, output *channel.Channel

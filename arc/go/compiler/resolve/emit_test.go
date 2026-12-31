@@ -407,6 +407,39 @@ var _ = Describe("Emit", func() {
 		)
 	})
 
+	Describe("EmitBound", func() {
+		DescribeTable("should call the module function for the type",
+			func(t types.Type, name string, inputs int) {
+				Expect(resolve.BoundName(t)).To(Equal(name))
+				Expect(resolve.BoundInputs(t)).To(HaveLen(inputs))
+				resolver.EmitBound(writer, writerID, t)
+				Expect(resolver.References(name)).To(BeTrue())
+				resolver.RegisterLocal(name, 0)
+				Expect(resolver.Finalize(wasmModule)).To(HaveLen(1))
+				Expect(wasmModule.ImportCount()).To(BeZero())
+			},
+			Entry("i64", types.I64(), "$bound_i64", 6),
+			Entry("u64", types.U64(), "$bound_u64", 6),
+			Entry("f64", types.F64(), "$bound_f64", 3),
+		)
+	})
+
+	Describe("EmitSeriesConvert", func() {
+		It("Should emit the import for the element type", func(ctx SpecContext) {
+			resolver.EmitSeriesConvert(writer, writerID, types.I8())
+			resolver.Finalize(wasmModule)
+			Expect(ImportNames(ctx, wasmModule)).To(ConsistOf("convert_i8"))
+		})
+	})
+
+	Describe("EmitUnitOverflow", func() {
+		It("Should emit the import", func(ctx SpecContext) {
+			resolver.EmitUnitOverflow(writer, writerID)
+			resolver.Finalize(wasmModule)
+			Expect(ImportNames(ctx, wasmModule)).To(ConsistOf("unit_overflow"))
+		})
+	})
+
 	Describe("EmitOrder", func() {
 		DescribeTable("should call the module function for the order",
 			func(o resolve.Order, name string, inputs ...types.Type) {

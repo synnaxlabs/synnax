@@ -336,11 +336,12 @@ func (t *impl) newDataRuntime(
 		errorLogs: &errorLogs{
 			nodes: make(map[string]*errorLog, len(t.prog.Program.Nodes)),
 		},
-		warnTruncated: t.warnTruncated,
-		warnSkipped:   t.warnSkipped,
-		warnMixed:     t.warnMixed,
-		mixed:         make(set.Set[framer.MixedUnitsError]),
-		writeKeys:     deps.Writes.Slice(),
+		warnTruncated:    t.warnTruncated,
+		warnSkipped:      t.warnSkipped,
+		warnUnitOverflow: t.warnUnitOverflow,
+		warnMixed:        t.warnMixed,
+		mixed:            make(set.Set[framer.MixedUnitsError]),
+		writeKeys:        deps.Writes.Slice(),
 	}
 	var err error
 	if drt.units, err = t.factoryCfg.Framer.NewUnitReader(
@@ -1125,6 +1126,12 @@ func (t *impl) warnSkipped(ctx context.Context, skip channels.Skip) {
 	))
 }
 
+func (t *impl) warnUnitOverflow(ctx context.Context) {
+	t.warn(ctx, "A value does not fit in its unit",
+		"A unit conversion gave a value past the limit of its type, so the automation "+
+			"used the limit. Use a wider type, such as i64, or a larger unit.")
+}
+
 func (t *impl) warnMixed(ctx context.Context, mixed framer.MixedUnitsError) {
 	t.warn(ctx, "Left out samples of a channel", fmt.Sprintf(
 		"The channel %s (%d) has samples in %s, which do not convert to %s, the unit "+
@@ -1170,6 +1177,8 @@ type dataRuntime struct {
 	warnTruncated func(context.Context, channels.Truncation)
 	// warnSkipped warns that the program did not use samples of a channel.
 	warnSkipped func(context.Context, channels.Skip)
+	// warnUnitOverflow warns that a unit conversion stopped at the bounds of its type.
+	warnUnitOverflow func(context.Context)
 	// units converts the samples of each read channel into the unit that the channel
 	// had at the start.
 	units *framer.UnitReader
@@ -1225,6 +1234,9 @@ func (d *dataRuntime) next(
 	d.state.channel.ClearReads()
 	for _, skip := range d.state.channel.TakeSkips() {
 		d.warnSkipped(ctx, skip)
+	}
+	if d.state.series.TakeUnitOverflow() {
+		d.warnUnitOverflow(ctx)
 	}
 	if d.Out != nil {
 		if err := d.flushAuthorityChanges(ctx); err != nil {

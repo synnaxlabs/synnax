@@ -235,6 +235,27 @@ func (r *Resolver) EmitSeriesScale(w *wasm.Writer, wID int, elemType types.Type)
 	r.emitImportCallWithSuffix(w, wID, "series", "scale", ct, suffixForType(elemType))
 }
 
+// EmitSeriesConvert emits a call to series.convert, which multiplies each element of an
+// integer series by an f64 factor above 1. An element that does not fit stops at the
+// bounds of its type.
+func (r *Resolver) EmitSeriesConvert(w *wasm.Writer, wID int, elemType types.Type) {
+	ct := types.Function(types.FunctionProperties{
+		Inputs:  types.Params{{Type: types.I32()}, {Type: types.F64()}},
+		Outputs: types.Params{{Type: types.I32()}},
+	})
+	r.emitImportCallWithSuffix(
+		w, wID, "series", "convert", ct, suffixForType(elemType),
+	)
+}
+
+// EmitUnitOverflow emits a call to series.unit_overflow, which reports a unit
+// conversion that stopped at the bounds of its type.
+func (r *Resolver) EmitUnitOverflow(w *wasm.Writer, wID int) {
+	r.EmitImportCall(
+		w, wID, "series", "unit_overflow", types.Function(types.FunctionProperties{}),
+	)
+}
+
 // EmitSeriesOrder emits a call that orders each element of an integer series against
 // the right operand, a series or a scalar of elemType. It gives an i8 series of -1, 0,
 // or 1. Each side has an f64 factor that converts it to a common unit.
@@ -469,6 +490,31 @@ func AbsName(t types.Type) string {
 func (r *Resolver) EmitAbs(w *wasm.Writer, wID int, t types.Type) {
 	r.EmitLocalCall(w, wID, AbsName(t), types.Function(types.FunctionProperties{
 		Inputs:  types.Params{{Type: t}},
+		Outputs: types.Params{{Type: t}},
+	}))
+}
+
+// BoundName returns the name of the module function that stops a unit conversion at the
+// bounds of its type. t is i64 or u64 for a whole factor, and f64 for another one.
+func BoundName(t types.Type) string { return "$bound_" + t.String() }
+
+// BoundInputs returns the inputs of the module function BoundName(t). For an integer
+// they are the value, the factor, the smallest and the largest value that the factor
+// can multiply, and the bounds of the result. For a float they are the value after the
+// factor, and the range that it can have as [first, past).
+func BoundInputs(t types.Type) types.Params {
+	if t.IsFloat() {
+		return types.Params{{Type: t}, {Type: t}, {Type: t}}
+	}
+	return types.Params{
+		{Type: t}, {Type: t}, {Type: t}, {Type: t}, {Type: t}, {Type: t},
+	}
+}
+
+// EmitBound emits a call to the module function BoundName(t).
+func (r *Resolver) EmitBound(w *wasm.Writer, wID int, t types.Type) {
+	r.EmitLocalCall(w, wID, BoundName(t), types.Function(types.FunctionProperties{
+		Inputs:  BoundInputs(t),
 		Outputs: types.Params{{Type: t}},
 	}))
 }

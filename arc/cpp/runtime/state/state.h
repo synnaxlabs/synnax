@@ -413,6 +413,10 @@ public:
     /// Call it after the writes of the cycle are flushed.
     void clear_transients();
 
+    /// @brief returns true one time after a unit conversion of the program stopped at
+    /// the bounds of its type.
+    [[nodiscard]] bool take_unit_overflow();
+
     /// @brief Buffers an authority change request for later flushing.
     /// If channel_key is nullopt, the change applies to all write channels.
     void set_authority(std::optional<types::ChannelKey> channel_key, uint8_t authority);
