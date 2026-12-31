@@ -19,6 +19,7 @@ const readZ = z.object({
   channel: z.number(),
   precision: z.number().optional(),
   notation: notation.notationZ,
+  units: z.string().default(""),
 });
 
 /** One value that a copy takes. Every cell that shows it the same way shares it. */
@@ -70,10 +71,10 @@ export class Reads
     const { internal: i, state } = this;
     const prev = i.sources ?? new Map<string, Source>();
     i.sources = new Map(
-      state.reads.map(({ key, channel }) => {
+      state.reads.map(({ key, channel, units }) => {
         const last = prev.get(key);
         prev.delete(key);
-        const spec = telem.streamChannelSample({ channel });
+        const spec = telem.streamChannelSample({ channel, units });
         const source = telem.useSource<number | string>(ctx, spec, last?.source);
         // The first read starts the stream.
         source.value();

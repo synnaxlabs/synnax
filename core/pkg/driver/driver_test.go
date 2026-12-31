@@ -174,6 +174,17 @@ func (r racingFS) Rename(oldPath, newPath string) error {
 	return fstestutil.ErrFault
 }
 
+// hookedFS calls onRead before each read of the Driver binary.
+type hookedFS struct {
+	fs.FS
+	onRead func()
+}
+
+func (h hookedFS) ReadFile(name string) ([]byte, error) {
+	h.onRead()
+	return fs.ReadFile(h.FS, name)
+}
+
 var _ = Describe("Integrations", func() {
 	It("Should hold each integration that the Driver runs on some platform", func() {
 		Expect(driver.Integrations()).To(Equal([]string{
@@ -232,6 +243,44 @@ var _ = Describe("Open", func() {
 				// margin. With a 30s mock delay, exceeding 5s here would indicate
 				// the kill escalation is broken.
 				Expect(elapsed).To(BeNumerically("<", 5*time.Second))
+			},
+		)
+
+		It(
+			"Should not count the extraction of the binary as part of the start",
+			func(ctx SpecContext) {
+				const startTimeout = 3 * time.Second
+				logger, _ := newTestLogger()
+				d := openMockDriver(ctx, logger, driver.Config{
+					FS: hookedFS{FS: mockFS, onRead: func() {
+						time.Sleep(startTimeout + 200*time.Millisecond)
+					}},
+					StartTimeout: startTimeout,
+				})
+				Expect(d.Close()).To(Succeed())
+			},
+		)
+
+		It(
+			"Should stop the start when the context is canceled during the extraction",
+			func(ctx SpecContext) {
+				openCtx, cancel := context.WithCancel(ctx)
+				defer cancel()
+				logger, buffer := newTestLogger()
+				Expect(driver.Open(openCtx, mockConfig(logger), driver.Config{
+					// The extraction ends only after Open sees the cancel.
+					FS: hookedFS{FS: mockFS, onRead: func() {
+						defer GinkgoRecover()
+						cancel()
+						Eventually(buffer.String, 5*time.Second).Should(
+							ContainSubstring("stopping embedded Driver"),
+						)
+					}},
+					StartTimeout: time.Minute,
+				})).Error().To(SatisfyAll(
+					MatchError(context.Canceled),
+					MatchError(ContainSubstring("failed to start embedded Driver")),
+				))
 			},
 		)
 

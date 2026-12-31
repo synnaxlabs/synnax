@@ -500,6 +500,8 @@ describe("Table editing", () => {
   });
 
   describe("in a view smaller than the table", () => {
+    afterEach(() => void vi.restoreAllMocks());
+
     const view = { width: 180, height: 100 };
     const scroller = (): Element => get(".pluto-table-surface__scroll");
     // The space inside the scrollbars, which cover what is past it.
@@ -559,6 +561,29 @@ describe("Table editing", () => {
       fireEvent.pointerMove(window, { ...pointer, clientY: bottom - 22 });
       await expect.poll(() => scroller().scrollTop).toBeGreaterThan(5);
       fireEvent.pointerUp(window, { ...pointer, clientY: bottom - 22 });
+    });
+
+    it("should not scroll the wrong way when the first frame began before it", async () => {
+      await setup({ view });
+      scroller().scrollTop = 10;
+      const tops: number[] = [];
+      const request = window.requestAnimationFrame.bind(window);
+      // A busy page draws a frame late, with the time when the frame began.
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) =>
+        request((now) => {
+          callback(now - 100);
+          tops.push(scroller().scrollTop);
+        }),
+      );
+      const el = cellOf("a1");
+      const { x, y } = box.center(box.construct(el));
+      const { bottom } = scroller().getBoundingClientRect();
+      const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: x };
+      fireEvent.pointerDown(el, { ...pointer, clientY: y });
+      fireEvent.pointerMove(window, { ...pointer, clientY: bottom - 4 });
+      await expect.poll(() => scroller().scrollTop).toBeGreaterThan(15);
+      expect(Math.min(...tops)).toBeGreaterThanOrEqual(10);
+      fireEvent.pointerUp(window, { ...pointer, clientY: bottom - 4 });
     });
 
     it("should scroll every way, and stop on Escape", async () => {

@@ -74,13 +74,19 @@ var (
 )
 
 func apiKeyForward(k apikey.APIKey) *grpcauth.APIKey {
-	return &grpcauth.APIKey{
-		Key:     k.Key.String(),
-		Subject: grpcauth.SubjectForward(k.Subject),
-		Name:    k.Name,
-		Created: int64(k.Created),
-		Expires: int64(k.Expires),
+	pb := &grpcauth.APIKey{
+		Key:      k.Key.String(),
+		Subject:  grpcauth.SubjectForward(k.Subject),
+		Name:     k.Name,
+		Created:  int64(k.Created),
+		Expires:  int64(k.Expires),
+		Rotated:  int64(k.Rotated),
+		LastUsed: (*int64)(k.LastUsed),
 	}
+	if k.CreatedBy != nil {
+		pb.CreatedBy = grpcauth.SubjectForward(*k.CreatedBy)
+	}
+	return pb
 }
 
 func (createRequestTranslator) Backward(

@@ -8,7 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { EOF } from "@synnaxlabs/freighter";
-import { type breaker, caseconv, DataType, errors, zod } from "@synnaxlabs/x";
+import {
+  type breaker,
+  caseconv,
+  DataType,
+  errors,
+  json,
+  scheduler,
+  zod,
+} from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { InternalError, NotFoundError } from "@/errors";
@@ -39,6 +47,15 @@ export interface Listener<Z extends z.ZodType = z.ZodType> {
    * change raw, which every listener of the channel reads.
    */
   skim?(this: void, raw: unknown): z.output<Z> | undefined;
+  /**
+   * Converts and parses a large JSON sample in place of the schema, and pauses between
+   * its parts so that the thread can draw. Must not change raw.
+   */
+  parseSliced?(
+    this: void,
+    raw: unknown,
+    slicer: scheduler.Slicer,
+  ): Promise<z.output<Z>>;
   /** Receives the frame's parsed values for the channel as one batch. */
   onChange(this: void, changed: z.output<Z>[]): Promise<unknown> | unknown;
   /**
@@ -121,6 +138,13 @@ export interface Streamer {
   applied: () => Promise<void>;
 }
 
+// The size in bytes from which a sample is decoded in slices. A smaller one takes about
+// a millisecond.
+const LARGE_SAMPLE = 256 * 1024;
+
+const decodeText = (sample: Uint8Array): unknown =>
+  JSON.parse(new TextDecoder().decode(sample));
+
 /**
  * Creates a lazy streamer that, once demanded, listens to configured channels and
  * invokes the appropriate listeners when data changes.
@@ -188,26 +212,36 @@ export const createStreamer = ({
     const handleChange = (frame: framer.Frame) => {
       const namesInFrame = frame.uniqueNames.sort(channelNameSort);
       applied = applied.then(async () => {
+        const slicer = new scheduler.Slicer();
         for (const name of namesInFrame) {
           const series = frame.get(name);
           const listeners = listenersForChannels.get(name);
           if (listeners == null) continue;
-          const json = series.dataType?.equals(DataType.JSON) === true;
-          const samples: unknown[] = json ? series.toStrings() : Array.from(series);
+          const isJSON = series.dataType?.equals(DataType.JSON) === true;
+          const samples: unknown[] = isJSON ? series.toBytes() : Array.from(series);
           const parseOpts = { label: `${name} sample` };
           // Each listener of the channel reads the same decoded samples.
           const decoded: unknown[] = [];
-          for (const { onChange, onInvalid, records, schema, skim } of listeners) {
+          for (const listener of listeners) {
+            const { onChange, onInvalid, records, schema, skim, parseSliced } =
+              listener;
             const parsed: z.output<typeof schema>[] = [];
             let reported = false;
             for (const [i, sample] of samples.entries()) {
               let raw = sample;
               try {
-                if (json) {
-                  raw = decoded[i] ??= JSON.parse(sample as string);
+                if (isJSON && sample instanceof Uint8Array) {
+                  const large = sample.length >= LARGE_SAMPLE;
+                  raw = decoded[i] ??= large
+                    ? await json.parseSliced(sample, slicer)
+                    : decodeText(sample);
                   const skimmed = skim?.(raw);
                   if (skimmed !== undefined) {
                     parsed.push(skimmed);
+                    continue;
+                  }
+                  if (large && parseSliced != null) {
+                    parsed.push(await parseSliced(raw, slicer));
                     continue;
                   }
                   // Decoded here so onInvalid gets the value that the schema rejected.
