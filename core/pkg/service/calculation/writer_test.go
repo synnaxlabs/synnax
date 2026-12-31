@@ -774,6 +774,79 @@ var _ = Describe("Writer", func() {
 			})
 		}
 
+		Describe("KeepUnits", func() {
+			// move gives ch the unit text, and tells svc as the Core does.
+			move := func(ctx SpecContext, ch channel.Key, old, text string) error {
+				return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					if _, err := channels.NewWriter(tx).Apply(ctx, ch,
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text}),
+					); err != nil {
+						return err
+					}
+					return svc.KeepUnits(ctx, tx, ch, channel.UnitMove{
+						Old: old, New: text,
+					})
+				})
+			}
+
+			// outputInPSI creates a calculation that gives in to a new channel in psi.
+			outputInPSI := func(ctx SpecContext, name string) calculation.Calculation {
+				GinkgoHelper()
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, name, "return in"))
+				Expect(move(ctx, c.Output, "", "psi")).To(Succeed())
+				return stored(ctx, c.Key)
+			}
+
+			It("Should keep the unit of a channel that a calculation reads", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, "kept", "return in + 50psi"))
+				Expect(move(ctx, in.Key(), "psi", "V")).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(ConsistOf(
+					channel.UnitUse{Channel: in.Key(), Unit: 0},
+				))
+				By("Editing another number of the expression")
+				Expect(edit(ctx, c.Key, "return in + 60psi")).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(ConsistOf(
+					channel.UnitUse{Channel: in.Key(), Unit: 0},
+				))
+			})
+
+			It("Should keep the unit that a calculation gives its results in", func(
+				ctx SpecContext,
+			) {
+				c := outputInPSI(ctx, "gives")
+				Expect(move(ctx, c.Output, "psi", "bar")).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(ConsistOf(
+					channel.UnitUse{Channel: c.Output, Unit: 0},
+				))
+			})
+
+			It("Should refuse a unit that the results do not convert to", func(
+				ctx SpecContext,
+			) {
+				c := outputInPSI(ctx, "refuses")
+				refusal := SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						`the calculation of channel "refuses" gives its results in `+
+							"psi, which does not convert to V",
+					)),
+					WithTransform(func(err error) []string {
+						return MustBeOK(errors.AsType[validate.PathError](err)).Path
+					}, Equal([]string{"unit"})),
+				)
+				Expect(move(ctx, c.Output, "psi", "V")).To(refusal)
+				By("Moving a calculation that already names its unit")
+				Expect(move(ctx, c.Output, "psi", "bar")).To(Succeed())
+				Expect(move(ctx, c.Output, "bar", "V")).To(refusal)
+				By("Taking the unit away")
+				Expect(move(ctx, c.Output, "bar", "")).To(Succeed())
+			})
+		})
+
 		Describe("LabelChanges", func() {
 			// changes returns what changes once the unit of ch has the label text.
 			changes := func(

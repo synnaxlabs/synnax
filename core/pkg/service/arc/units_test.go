@@ -85,6 +85,15 @@ var _ = Describe("Units", func() {
 			return svc.AdoptUnits(ctx, tx, labels, keep)
 		})).To(Succeed())
 	}
+	retrieveChannel := func(ctx context.Context, name string) channel.Channel {
+		GinkgoHelper()
+		var ch channel.Channel
+		Expect(channelSvc.NewRetrieve().
+			Where(channel.MatchNames(name)).
+			Entry(&ch).
+			Exec(ctx, db)).To(Succeed())
+		return ch
+	}
 	first := func(chs ...channel.Channel) map[channel.Key]channel.UnitLabel {
 		labels := make(map[channel.Key]channel.UnitLabel, len(chs))
 		for _, ch := range chs {
@@ -379,6 +388,80 @@ var _ = Describe("Units", func() {
 			Expect(wasm("au_importer_psi", imported+"50psi -> au_out")).
 				To(Equal(wasm("au_own_psi", "au_named > 50psi -> au_out")))
 		})
+
+	Describe("KeepUnits", func() {
+		keep := func(ctx context.Context, ch channel.Channel, key channel.UnitKey) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.KeepUnits(ctx, tx, ch.Key(), channel.UnitMove{
+					Key: key, Old: ch.Units[key], New: ch.Units[key],
+				})
+			})).To(Succeed())
+		}
+		move := func(ctx context.Context, ch channel.Channel, unit string) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channelSvc.NewWriter(tx).Apply(ctx, ch.Key(),
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: unit}))
+				return err
+			})).To(Succeed())
+		}
+
+		It("Should keep the program of an automation when a channel gets another unit",
+			func(ctx SpecContext) {
+				key := create(
+					ctx, arc.TypeAutomation, "au_kept", "au_bar > 50psi -> au_out",
+				)
+				used(ctx, key, bar.Key())
+				before := MustSucceed(svc.CompileProgram(ctx, key))
+				move(ctx, bar, "kPa")
+				keep(ctx, bar, 0)
+				Expect(units(ctx, key)).To(ConsistOf(
+					channel.UnitUse{Channel: bar.Key(), Unit: 0},
+				))
+				after := MustSucceed(svc.CompileProgram(ctx, key))
+				Expect(after.Program.WASM).To(Equal(before.Program.WASM))
+			})
+
+		It("Should keep the unit of a channel that an automation writes", func(
+			ctx SpecContext,
+		) {
+			key := create(
+				ctx, arc.TypeAutomation, "au_writes", "au_plain -> au_kelvin",
+			)
+			used(ctx, key, plain.Key())
+			kelvin := retrieveChannel(ctx, "au_kelvin")
+			keep(ctx, kelvin, 0)
+			Expect(units(ctx, key)).To(ConsistOf(
+				channel.UnitUse{Channel: kelvin.Key(), Unit: 0},
+			))
+		})
+
+		It("Should keep the unit that an automation already names", func(
+			ctx SpecContext,
+		) {
+			ch := late(ctx, "au_named")
+			key := create(
+				ctx, arc.TypeAutomation, "au_names", "au_named > 50 -> au_out",
+			)
+			used(ctx, key, ch.Key())
+			label(ctx, &ch, "psi")
+			adopt(ctx, first(ch), nil)
+			keep(ctx, ch, 0)
+			Expect(units(ctx, key)).To(ConsistOf(
+				channel.UnitUse{Channel: ch.Key(), Unit: ignored},
+			))
+		})
+
+		It("Should change nothing for an Arc that does not use the channel", func(
+			ctx SpecContext,
+		) {
+			key := create(ctx, arc.TypeAutomation, "au_other", "au_bar > 50 -> au_out")
+			used(ctx, key, bar.Key())
+			keep(ctx, plain, 0)
+			Expect(units(ctx, key)).To(BeEmpty())
+		})
+	})
 
 	Describe("AdoptUnits", func() {
 		var (

@@ -20,6 +20,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/unit"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // AdoptUnits makes each calculation that uses a channel of labels which gets its first
@@ -93,6 +95,15 @@ func (s *Service) KeepUnits(
 	w := s.NewWriter(tx)
 	for _, c := range calcs {
 		units := channel.PinUnit(c.Units, key, move.Key)
+		if c.Output == key {
+			output, err := s.output(ctx, tx, c)
+			if err != nil {
+				return err
+			}
+			if err = checkUnit(output, units); err != nil {
+				return err
+			}
+		}
 		if len(units) == len(c.Units) {
 			continue
 		}
@@ -101,6 +112,32 @@ func (s *Service) KeepUnits(
 		}
 	}
 	return nil
+}
+
+// checkUnit returns an error wrapping validate.ErrValidation when the results of a
+// calculation that uses units do not convert to the unit of output, its channel. A
+// calculation gives no other results until someone changes it.
+func checkUnit(output channel.Channel, units []channel.UnitUse) error {
+	key, _ := channel.UnitOf(output, units)
+	gives, has := output.Units[key], output.UnitText()
+	if gives == "" || has == "" || !unit.Differ(gives, has) {
+		return nil
+	}
+	from, known := unit.Find(gives)
+	to, ok := unit.Find(has)
+	if known && ok {
+		if _, ok = unit.NewConversion(from, to); ok {
+			return nil
+		}
+	}
+	return validate.PathedError(
+		validate.Errorf(
+			"the calculation of channel %q gives its results in %s, which does not "+
+				"convert to %s. Change the calculation, or correct the unit",
+			output.Name, gives, has,
+		),
+		"unit",
+	)
 }
 
 // channelsOf returns the channels that c reads and the one that it writes.
