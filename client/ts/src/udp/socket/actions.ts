@@ -24,6 +24,7 @@ import type { Socket } from "@/udp/socket/types.gen";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   local: net.bindAddressZ,
   remote: zod.nullToUndefined(net.endpointZ),
   group: zod.nullToUndefined(z.string()),
