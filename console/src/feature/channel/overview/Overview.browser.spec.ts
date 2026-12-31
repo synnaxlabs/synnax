@@ -941,6 +941,24 @@ describe("Channel.Overview", () => {
       await waitFor(async () => expect((await read(ch.key)).unit).toEqual("bar"));
     });
 
+    it("should list the output that skips commands in a first unit", async () => {
+      const ch = await createWithUnit();
+      const rack = await client.racks.create({ name: uniqueName("rack") });
+      const { key: device } = await createLabJack(rack.key);
+      const output = await rack.createTask({
+        name: uniqueName("write"),
+        type: "labjack_write",
+        config: {
+          device,
+          channels: [{ key: "a", type: "analog", port: "DAC0", cmdChannel: ch.key }],
+        },
+      });
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "psi");
+      await findInDetails(output.name);
+      await findInDetails("skips each command, since psi does not convert to V");
+    });
+
     it("should leave samples in another unit out of a first unit", async () => {
       const ch = await createWithUnit({ virtual: false });
       await client.channels.dispatch(ch.key, [

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type task } from "@synnaxlabs/client";
+import type { channel, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -15,6 +15,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
+import { createScale } from "@/platform/scale/testutil";
 import { Task } from "@/platform/task";
 
 describe("useConfirmDeploy", () => {
@@ -39,14 +40,16 @@ describe("useConfirmDeploy", () => {
   );
 
   describe("another unit", () => {
-    /** Creates a stored task on a channel in psi whose port gives it volts. */
-    const createRead = async (): Promise<[channel.Channel, task.Task]> => {
-      const ch = await client.channels.create({
+    const createChannel = async (unit: string): Promise<channel.Channel> =>
+      await client.channels.create({
         name: uniqueName("inlet"),
         dataType: "float64",
         virtual: true,
+        unit,
       });
-      await client.channels.dispatch(ch.key, channel.setUnit({ unit: "psi" }));
+
+    /** Creates a stored task of type with entry, on a LabJack of its own. */
+    const createTask = async (type: string, entry: object): Promise<task.Task> => {
       const { key: rack } = await client.racks.create({ name: uniqueName("rack") });
       const { key: device } = await client.labjack.devices.create({
         rack,
@@ -55,24 +58,23 @@ describe("useConfirmDeploy", () => {
         connection: "LJM_ctUSB",
         model: "t7",
       });
-      const tsk = await client.tasks.create({
-        name: uniqueName("read"),
-        type: "labjack_read",
-        config: {
-          device,
-          channels: [
-            { key: "a", type: "analog", port: "AIN0", range: 10, channel: ch.key },
-          ],
-        },
+      return await client.tasks.create({
+        name: uniqueName("task"),
+        type,
+        config: { device, channels: [{ key: "a", type: "analog", ...entry }] },
       });
-      return [ch, tsk];
     };
+
+    /** Creates a stored task whose port gives the channel volts. */
+    const createRead = async (ch: channel.Channel): Promise<task.Task> =>
+      await createTask("labjack_read", { port: "AIN0", range: 10, channel: ch.key });
 
     it.each([
       { pick: "New samples are in V", correctUnits: false },
       { pick: "It was always V", correctUnits: true },
     ])("should ask which samples have it, and take $pick", async (entry) => {
-      const [ch, tsk] = await createRead();
+      const ch = await createChannel("psi");
+      const tsk = await createRead(ch);
       const { result } = await renderModalOpener(
         Task.useConfirmDeploy,
         [client, [tsk.key]],
@@ -85,9 +87,29 @@ describe("useConfirmDeploy", () => {
       await expect(result()).resolves.toEqual({ correctUnits: entry.correctUnits });
     });
 
+    it("should name the output that skips commands in a first unit", async () => {
+      const ch = await createChannel("");
+      const { key: scale } = await createScale(client);
+      const output = await createTask("labjack_write", {
+        port: "DAC0",
+        cmdChannel: ch.key,
+        scale,
+      });
+      const tsk = await createRead(ch);
+      const { result } = await renderModalOpener(
+        Task.useConfirmDeploy,
+        [client, [tsk.key]],
+        { client },
+      );
+      expect(await screen.findByText("Set the units of channels?")).toBeTruthy();
+      expect(screen.getByText(output.name)).toBeTruthy();
+      screen.getByText("skips each command, since V does not convert to psi");
+      fireEvent.click(findButton("Deploy"));
+      await expect(result()).resolves.toEqual({});
+    });
+
     it("should not ask when nothing changes", async () => {
-      const [ch, tsk] = await createRead();
-      await client.channels.dispatch(ch.key, channel.setUnit({ unit: "V" }));
+      const tsk = await createRead(await createChannel("V"));
       const { result } = await renderModalOpener(
         Task.useConfirmDeploy,
         [client, [tsk.key]],

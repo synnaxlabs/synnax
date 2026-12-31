@@ -680,7 +680,15 @@ class TestArcTask:
         ):
             assert [p.record.key for p in programs.programs] == [str(arc.key)]
             assert [c.refused for c in programs.programs[0].changes] == [True]
+            assert programs.unit_moves == []
         assert client.channels.retrieve(level.key).data_type == sy.DataType.INT16
+        client.channels.dispatch(
+            level.key, [sy.channel.set_unit(sy.channel.SetUnitPayload(unit="psi"))]
+        )
+        programs = client.arcs.retrieve_affected_programs(tasks=[task.key])
+        assert [(m.channel, m.old, m.new) for m in programs.unit_moves] == [
+            (level.key, "psi", "V")
+        ]
 
     def test_retrieve_affected_programs_of_missing_arc(self, client: sy.Synnax) -> None:
         """Should raise when the Arc does not exist."""

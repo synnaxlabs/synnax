@@ -148,7 +148,7 @@ describe("Scale.Section", () => {
   });
 
   describe("unit of the channel", () => {
-    /** Renders an input with a scale in psi and a channel in psi, and drops the scale. */
+    /** Renders an input with a scale and a channel in psi, and drops the scale. */
     const dropScale = async (options?: RenderOptions): Promise<channel.Channel> => {
       const s = await createScale(client);
       const ch = await client.channels.create({
