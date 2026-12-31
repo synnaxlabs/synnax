@@ -78,7 +78,7 @@ var _ = Describe("Project groups", func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
+			DB: db,
 		}))
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *project]{
 			DB:   db,

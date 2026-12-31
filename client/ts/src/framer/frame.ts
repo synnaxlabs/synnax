@@ -34,7 +34,7 @@ export interface Digest extends Record<channel.Key | channel.Path, SeriesDigest[
 const columnType = (columns: channel.PrimitiveParams): ColumnType => {
   const arrKeys = array.toArray(columns);
   if (arrKeys.length === 0) return null;
-  return typeof arrKeys[0] === "number" ? "key" : "name";
+  return typeof arrKeys[0] === "number" ? "key" : "path";
 };
 
 const validateMatchedColsAndSeries = (

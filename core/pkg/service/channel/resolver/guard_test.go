@@ -53,7 +53,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 	create := func(ctx context.Context, name string, g *group.Key) channel.Key {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     name,
+			Handle:   name,
 			DataType: telem.Float64T,
 			Virtual:  true,
 			Group:    g,
@@ -159,7 +159,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 			Expect(root.Resolve(ctx, name)).To(HaveField("ID", int(top)))
 		},
 			Entry("in a folder whose path needs no quotes", "plant"),
-			Entry("in a folder whose path needs quotes", "Stand A"),
+			Entry("in a folder whose path needs quotes", "if"),
 		)
 
 		It("Should leave out a key that no channel holds", func(ctx SpecContext) {
@@ -225,10 +225,10 @@ var _ = Describe("BareGuard", Ordered, func() {
 			Entry("a read", "plant", func(name string) string {
 				return "func f() f64 { return " + name + " }"
 			}, func(name string) string { return "plant." + name }),
-			Entry("a read of a folder whose path needs quotes", "Stand A",
+			Entry("a read of a folder whose path needs quotes", "if",
 				func(name string) string {
 					return "func f() f64 { return " + name + " }"
-				}, func(name string) string { return "'Stand A." + name + "'" }),
+				}, func(name string) string { return "'if." + name + "'" }),
 			Entry("a write", "plant", func(name string) string {
 				return "func f() { " + name + " = 1.0 }"
 			}, func(name string) string { return "plant." + name }),
@@ -277,7 +277,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 		It("Should name the path of a kept channel that the reader may see", func(
 			ctx SpecContext,
 		) {
-			name, _, kept := namesakes(ctx, "Stand A")
+			name, _, kept := namesakes(ctx, "stand_a")
 			Expect(compileLocated(
 				ctx,
 				func(resource.ID) bool { return true },
@@ -286,7 +286,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 				nil,
 				kept,
 			)).To(MatchError(ContainSubstring(
-				`it read channel "Stand A.` + name + `" before`,
+				`it read channel "stand_a.` + name + `" before`,
 			)))
 		})
 
@@ -335,12 +335,12 @@ var _ = Describe("BareGuard", Ordered, func() {
 					return "func f() f64 {\n\tplant := 2.0\n\treturn plant." + name +
 						" + plant\n}"
 				}),
-			Entry("where a variable takes the bare name", "Stand A", false,
+			Entry("where a variable takes the bare name", "stand_a", false,
 				func(name string) string {
 					return "func f() f64 {\n\t" + name + " := 2.0\n\treturn " + name +
 						"\n}"
 				}),
-			Entry("where a variable takes the bare name of both", "Stand A", true,
+			Entry("where a variable takes the bare name of both", "stand_a", true,
 				func(name string) string {
 					return "func f() f64 {\n\t" + name + " := 2.0\n\treturn " + name +
 						"\n}"
@@ -409,7 +409,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 
 	DescribeTable("Refuses", func(ctx SpecContext, keepTop, readKept, refused bool) {
 		name := UniqueChannelName()
-		kept, top := create(ctx, name, folder(ctx, "Stand R")), create(ctx, name, nil)
+		kept, top := create(ctx, name, folder(ctx, "stand_r")), create(ctx, name, nil)
 		keys := []channel.Key{kept}
 		if keepTop {
 			keys = append(keys, top)
@@ -433,7 +433,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 		It("Should record the paths of the kept channels as lookups", func(
 			ctx SpecContext,
 		) {
-			g := folder(ctx, "Stand B")
+			g := folder(ctx, "stand_b")
 			kept := create(ctx, UniqueChannelName(), g)
 			lookups := &resolver.Lookups{}
 			MustSucceed(resolver.NewBareGuard(

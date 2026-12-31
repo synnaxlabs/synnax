@@ -172,7 +172,7 @@ describe("Uses", () => {
     expect(retrieved.uses).toEqual([
       { id: { type: "schematic", key: sch.key }, direction: "read", points: [] },
     ]);
-    expect(retrieved.path).toEqual(`${folder.name}.${ch.name}`);
+    expect(retrieved.path).toEqual(`${folder.handle}.${ch.handle}`);
   });
 
   it("should leave uses out when the request does not ask for them", async () => {
@@ -399,10 +399,10 @@ describe("Uses", () => {
         route: "/channel/retrieve",
         watchMatched: (c) =>
           c.channels.watch({
-            where: { name: { startsWith: prefix } },
+            where: { handle: { startsWith: prefix } },
             includeUses: true,
           }),
-        watchForeign: (c) => c.channels.watch({ where: { name: { eq: otherName } } }),
+        watchForeign: (c) => c.channels.watch({ where: { handle: { eq: otherName } } }),
         createMatched: async () => await create(`${prefix}_0`),
         createForeign: async () => await create(otherName),
       });

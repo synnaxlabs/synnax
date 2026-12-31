@@ -73,7 +73,7 @@ var _ = Describe("Text holder", func() {
 	createData := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		return createChannel(ctx, channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		})
@@ -171,7 +171,7 @@ var _ = Describe("Text holder", func() {
 				})).To(Succeed())
 				since := stamp(ctx)
 				live := createChannel(ctx, channel.Channel{
-					Handle:     data.Handle,
+					Handle:   data.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				})
@@ -365,7 +365,7 @@ var _ = Describe("Text holder", func() {
 			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).
-					Rename(ctx, data.Key(), UniqueChannelName(), false)
+					ChangeHandle(ctx, data.Key(), UniqueChannelName(), false)
 			})).To(Succeed())
 			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 		})
@@ -377,7 +377,7 @@ var _ = Describe("Text holder", func() {
 				c := create(ctx, "return "+data.Handle)
 				Expect(c.Reads).To(Equal([]channel.Key{data.Key()}))
 				folder := group.Group{
-					Name:  "rig " + UniqueChannelName(),
+					Name:  UniqueChannelName(),
 					Scope: resource.TypeChannel,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -402,7 +402,7 @@ var _ = Describe("Text holder", func() {
 				c := create(ctx, "return "+data.Handle)
 				Expect(c.Reads).To(Equal([]channel.Key{data.Key()}))
 				folder := group.Group{
-					Name:  "rig " + UniqueChannelName(),
+					Name:  UniqueChannelName(),
 					Scope: resource.TypeChannel,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -422,7 +422,7 @@ var _ = Describe("Text holder", func() {
 				Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return groups.NewWriter(tx).
-						Rename(ctx, folder.Key, "rig "+UniqueChannelName())
+						ChangeHandle(ctx, folder.Key, UniqueChannelName())
 				})).To(Succeed())
 				Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 			})
@@ -462,7 +462,7 @@ var _ = Describe("Text holder", func() {
 		) {
 			data := createData(ctx)
 			other := createChannel(ctx, channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float64T,
 				Virtual:  true,
 			})

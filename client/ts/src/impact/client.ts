@@ -18,6 +18,8 @@ import {
   type Change,
   type DeleteChange,
   type DeleteGroupsChange,
+  type EditChannelChange,
+  type EditGroupChange,
   type Effect,
   importApplyParamsZ,
   importPlanParamsZ,
@@ -27,8 +29,6 @@ import {
   type Plan,
   planRequestZ,
   planZ,
-  type EditChannelChange,
-  type EditGroupChange,
   responseZ,
   type UngroupGroupsChange,
 } from "@/impact/types.gen";

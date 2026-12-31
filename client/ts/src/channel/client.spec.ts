@@ -49,7 +49,12 @@ const RENAMED: channel.Payload = {
   unitKey: channel.UNLABELED_UNIT,
 };
 const OTHER: channel.Payload = { ...RENAMED, key: 2, handle: "pt_02", name: "other" };
-const SENTINEL: channel.Payload = { ...RENAMED, key: 3, handle: "pt_03", name: "sentinel" };
+const SENTINEL: channel.Payload = {
+  ...RENAMED,
+  key: 3,
+  handle: "pt_03",
+  name: "sentinel",
+};
 
 const G1 = "5c2b3a4e-0f7d-4f5e-9a51-1d2a3b4c5d6e";
 const G2 = "7e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b";
@@ -1408,7 +1413,9 @@ describe("channel.Client", () => {
     it("should keep the leaseholder of a cached channel", async () => {
       const { stream, channels } = await createStreamedClient({ host: 2 });
       stream.push(createdFrame(1, { ...CREATED, key: RENAMED.key }));
-      await expect.poll(() => channels.store.get(RENAMED.key)?.handle).toEqual("created");
+      await expect
+        .poll(() => channels.store.get(RENAMED.key)?.handle)
+        .toEqual("created");
       expect(channels.store.get(RENAMED.key)?.leaseholder).toEqual(RENAMED.leaseholder);
     });
 
@@ -1418,7 +1425,9 @@ describe("channel.Client", () => {
     ])("should %s between writers", async (_, virtual, concurrency) => {
       const { stream, channels } = await createStreamedClient();
       stream.push(createdFrame(1, { ...CREATED, virtual }));
-      await expect.poll(() => channels.store.get(CREATED_KEY)?.handle).toEqual("created");
+      await expect
+        .poll(() => channels.store.get(CREATED_KEY)?.handle)
+        .toEqual("created");
       expect(channels.store.get(CREATED_KEY)?.concurrency).toEqual(concurrency);
     });
 
@@ -1441,7 +1450,9 @@ describe("channel.Client", () => {
           ]),
         }),
       );
-      await expect.poll(() => channels.store.get(CREATED_KEY)?.handle).toEqual("created");
+      await expect
+        .poll(() => channels.store.get(CREATED_KEY)?.handle)
+        .toEqual("created");
     });
 
     it("should keep the cached channel when its create echoes again during a refused dispatch", async () => {

@@ -140,7 +140,7 @@ describe("Streamer", () => {
         virtual: true,
         group: folder.key,
       });
-      return { ch, path: `${folder.name}.${ch.name}` };
+      return { ch, path: `${folder.handle}.${ch.handle}` };
     };
 
     test("should key each column by key when the first lookup is a key", async () => {
@@ -631,7 +631,10 @@ describe("Streamer", () => {
         async (rate) => {
           const data = await newStoredChannel(client);
           const calc = await newCalculatedChannel(client, `return ${data.handle} * 2`);
-          const nested = await newCalculatedChannel(client, `return ${calc.handle} + 1`);
+          const nested = await newCalculatedChannel(
+            client,
+            `return ${calc.handle} + 1`,
+          );
           const streamer = await client.openStreamer({
             channels: [data.key, calc.key, nested.key],
             throttleRate: rate,

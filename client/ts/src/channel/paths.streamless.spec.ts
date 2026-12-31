@@ -27,9 +27,12 @@ describe("channel paths on a client with no change stream", () => {
     const bare = createTestClient({ cache: false });
     const request = { where: { key: { in: [ch.key] } }, includePath: true };
     const [before] = await bare.channels.retrieve(request);
-    expect(before.path).toEqual(`${folder.name}.${ch.handle}`);
-    const renamed = id.create();
-    await remote.groups.rename(folder.key, renamed);
+    expect(before.path).toEqual(`${folder.handle}.${ch.handle}`);
+    const renamed = id.create().toLowerCase();
+    await remote.groups.dispatch(
+      folder.key,
+      group.set({ path: ["handle"], value: renamed }),
+    );
     const [after] = await bare.channels.retrieve(request);
     expect(after.path).toEqual(`${renamed}.${ch.handle}`);
   });
@@ -50,7 +53,7 @@ describe("channel paths on a client with no change stream", () => {
   it("should return the path that the Core gives after another client moves a folder", async () => {
     const { to, inner, ch, bare, request } = await moveFolder();
     const [after] = await bare.channels.retrieve(request);
-    expect(after.path).toEqual(`${to.name}.${inner.name}.${ch.handle}`);
+    expect(after.path).toEqual(`${to.handle}.${inner.handle}.${ch.handle}`);
   });
 
   it("should read the folders above a moved folder once", async () => {

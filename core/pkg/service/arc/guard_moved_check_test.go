@@ -10,7 +10,6 @@
 package arc_test
 
 import (
-	"crypto/rand"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -46,7 +45,7 @@ var _ = Describe(
 			name := channeltestutil.UniqueChannelName()
 			plant := MustSucceed(groupSvc.CreateOrRetrieve(
 				ctx,
-				"plant_"+rand.Text(),
+				uniqueFolder(),
 				resource.TypeChannel,
 			))
 			top, nested := createNested(ctx, name, name, plant.Key)

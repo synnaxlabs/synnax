@@ -10,11 +10,7 @@
 import { array, math, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import {
-  type Key,
-  type Payload,
-  payloadZ,
-} from "@/channel/types.gen";
+import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
 import { project } from "@/project";
 import { util } from "@/util";
 

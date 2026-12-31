@@ -147,9 +147,7 @@ export class ReadUnits {
   ): Promise<ReadUnits> {
     return new ReadUnits(
       retrieveChannels,
-      params == null
-        ? undefined
-        : await keyUnits(params, payloads, retrieveChannels),
+      params == null ? undefined : await keyUnits(params, payloads, retrieveChannels),
     );
   }
 

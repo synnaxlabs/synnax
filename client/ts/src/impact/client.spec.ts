@@ -258,9 +258,7 @@ describe("impact", () => {
 
     it("should refuse the token of a change to another channel handle", async () => {
       const ch = await newStoredChannel(client);
-      const planned = await client.impact.plan(
-        impact.editChannel(ch.key, id.create()),
-      );
+      const planned = await client.impact.plan(impact.editChannel(ch.key, id.create()));
       await expect(
         client.impact.apply(impact.editChannel(ch.key, id.create()), {
           token: planned.token,
@@ -370,7 +368,9 @@ describe("impact", () => {
 
     it("should refuse the token of a change to another folder handle", async () => {
       const g = await createFolder();
-      const planned = await client.impact.plan(impact.editGroup(g.key, id.create().toLowerCase()));
+      const planned = await client.impact.plan(
+        impact.editGroup(g.key, id.create().toLowerCase()),
+      );
       await expect(
         client.impact.apply(impact.editGroup(g.key, id.create().toLowerCase()), {
           token: planned.token,

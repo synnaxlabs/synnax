@@ -274,7 +274,7 @@ var _ = Describe("Text holder", func() {
 		It("Should bind channels at the root, and record each lookup, for text "+
 			"that does not parse", func(ctx SpecContext) {
 			ch := channel.Channel{
-				Handle:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -301,14 +301,14 @@ var _ = Describe("Text holder", func() {
 				ctx SpecContext,
 			) {
 				ch := channel.Channel{
-					Handle:     channeltestutil.UniqueChannelName(),
+					Handle:   channeltestutil.UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
 				channeltestutil.Create(ctx, db, channelSvc, &ch)
 				t := createText(ctx, "func f() f32 {\n    return "+ch.Handle+"\n}")
 				folder := group.Group{
-					Name:  "rig " + channeltestutil.UniqueChannelName(),
+					Name:  channeltestutil.UniqueChannelName(),
 					Scope: resource.TypeChannel,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

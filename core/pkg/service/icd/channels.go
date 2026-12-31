@@ -59,7 +59,7 @@ func readChannels(
 		found := make(map[channel.Key]v0.Channel, len(facts))
 		for key, fact := range facts {
 			found[key] = v0.Channel{
-				Name:     fact.Name,
+				Name:     fact.Handle,
 				DataType: telem.TimestampT,
 				Index:    fact.IsIndex,
 				IndexKey: fact.Index,

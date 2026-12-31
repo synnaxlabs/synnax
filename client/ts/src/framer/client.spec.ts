@@ -87,7 +87,7 @@ describe("Client", () => {
         dataType: "float32",
         group: folder.key,
       });
-      return { top, data, path: `${folder.name}.${data.name}` };
+      return { top, data, path: `${folder.handle}.${data.handle}` };
     };
 
     it("should key each column of a read by key when the first lookup is a key", async () => {
@@ -210,11 +210,11 @@ describe("Client", () => {
         dataType: "float64",
         virtual: true,
       });
-      const calc = await newCalculatedChannel(client, `return ${source.name} * 2`);
+      const calc = await newCalculatedChannel(client, `return ${source.handle} * 2`);
       const read = client.read(TimeRange.MAX, calc.key);
       await expect(read).rejects.toThrow(UnsupportedError);
       await expect(read).rejects.toThrow(
-        `channel "${source.name}": cannot open iterator on virtual channel`,
+        `channel "${source.handle}": cannot open iterator on virtual channel`,
       );
     });
   });

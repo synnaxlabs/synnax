@@ -140,7 +140,9 @@ describe("units", () => {
     it("should find a channel of a record by its name", async () => {
       const ch = await create("bar");
       await write(ch, 1, 1);
-      const frame = await client.read(ALL, [ch.handle], { unit: { [ch.handle]: "psi" } });
+      const frame = await client.read(ALL, [ch.handle], {
+        unit: { [ch.handle]: "psi" },
+      });
       expect(about(frame.get(ch.handle))).toEqual([[[PSI], "psi"]]);
     });
 

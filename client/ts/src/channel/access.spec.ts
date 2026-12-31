@@ -61,7 +61,7 @@ describe("channel", () => {
       const randomChannel = await createVirtual();
       const retrieved = await userClient.channels.retrieve(randomChannel.key);
       expect(retrieved.key).toBe(randomChannel.key);
-      expect(retrieved.name).toBe(randomChannel.name);
+      expect(retrieved.name).toBe(randomChannel.handle);
       expect(retrieved.dataType.equals(randomChannel.dataType)).toBe(true);
     });
 
@@ -147,7 +147,7 @@ describe("channel", () => {
       const deleted = userClient.channels.delete(ch.key);
       await expect(deleted).rejects.toThrow(
         new ValidationError(
-          `cannot delete channel ${ch.name} because the task that uses it is not ` +
+          `cannot delete channel ${ch.handle} because the task that uses it is not ` +
             "visible to you; ask someone who can see it to remove the use",
         ),
       );
@@ -205,7 +205,7 @@ describe("channel", () => {
       const restricted = createTestClientAs(username, password);
       onTestFinished(async () => await restricted.close());
       await restricted.connect();
-      expect((await restricted.channels.retrieve(ch.key)).name).toEqual(ch.name);
+      expect((await restricted.channels.retrieve(ch.key)).name).toEqual(ch.handle);
       await client.access.policies.delete(granted.key);
       const renamed = `ch_${id.create()}`;
       await client.channels.rename(ch.key, renamed);
@@ -216,7 +216,7 @@ describe("channel", () => {
         })
         .toEqual(renamed);
       expect(restricted.channels.store.get(ch.key)?.name).toEqual(renamed);
-      await expect(restricted.channels.retrieve(ch.name)).rejects.toSatisfy(
+      await expect(restricted.channels.retrieve(ch.handle)).rejects.toSatisfy(
         NotFoundError.matches,
       );
     });

@@ -90,7 +90,7 @@ describe("calculated line", () => {
     });
     const name = { startsWith: prefix };
     const keys = async (calculated: boolean) =>
-      (await admin.channels.retrieve({ where: { calculated, name } })).map(
+      (await admin.channels.retrieve({ where: { calculated, handle: name } })).map(
         ({ key }) => key,
       );
     expect(await keys(false)).toEqual([plain.key]);

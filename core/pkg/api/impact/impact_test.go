@@ -67,7 +67,7 @@ var _ = Describe("Routes", Ordered, func() {
 	createChannel := func(ctx SpecContext) channel.Key {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -113,11 +113,11 @@ var _ = Describe("Routes", Ordered, func() {
 	It("Should plan a bare_rebind note on a delete and apply the delete with the "+
 		"plan's token", func(ctx SpecContext) {
 		g := group.Group{
-			Name:  `rig "` + UniqueChannelName() + `"`,
+			Name:  UniqueChannelName(),
 			Scope: resource.TypeChannel,
 		}
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -279,7 +279,7 @@ var _ = Describe("Routes", Ordered, func() {
 			create := func(dt telem.DataType) channel.Channel {
 				GinkgoHelper()
 				ch := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: dt,
 					Virtual:  true,
 				}

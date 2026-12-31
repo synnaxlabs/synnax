@@ -1201,7 +1201,7 @@
     "records": {
       "a": {
         "key": 1048577,
-        "name": "pressure_1",
+        "handle": "pressure_1",
         "leaseholder": 1,
         "data_type": "float32",
         "virtual": false,
@@ -1209,7 +1209,7 @@
       },
       "b": {
         "key": 1048578,
-        "name": "time_1",
+        "handle": "time_1",
         "leaseholder": 1,
         "data_type": "timestamp",
         "virtual": false,
@@ -1217,7 +1217,7 @@
       },
       "c": {
         "key": 4293918721,
-        "name": "pressure_x2",
+        "handle": "pressure_x2",
         "leaseholder": 4095,
         "data_type": "float32",
         "virtual": true,
@@ -1226,7 +1226,7 @@
       },
       "d": {
         "key": 1048580,
-        "name": "valve_cmd",
+        "handle": "valve_cmd",
         "leaseholder": 1,
         "data_type": "uint8",
         "virtual": true,
@@ -1234,7 +1234,7 @@
       },
       "e": {
         "key": 2097153,
-        "name": "sy_node_2_metrics",
+        "handle": "sy_node_2_metrics",
         "leaseholder": 1,
         "data_type": "float64",
         "virtual": false,
@@ -1275,36 +1275,36 @@
         "expected": []
       },
       {
-        "name": "name eq",
+        "name": "handle eq",
         "where": {
-          "name": {
+          "handle": {
             "eq": "time_1"
           }
         },
         "expected": ["b"]
       },
       {
-        "name": "name eq matches a pattern literally",
+        "name": "handle eq matches a pattern literally",
         "where": {
-          "name": {
+          "handle": {
             "eq": "pressure_.*"
           }
         },
         "expected": []
       },
       {
-        "name": "name in",
+        "name": "handle in",
         "where": {
-          "name": {
+          "handle": {
             "in": ["pressure_1", "valve_cmd"]
           }
         },
         "expected": ["a", "d"]
       },
       {
-        "name": "name regex",
+        "name": "handle regex",
         "where": {
-          "name": {
+          "handle": {
             "regex": "^pressure"
           }
         },
@@ -1433,11 +1433,11 @@
         "expected": ["a"]
       },
       {
-        "name": "or of name and builtin",
+        "name": "or of handle and builtin",
         "where": {
           "or": [
             {
-              "name": {
+              "handle": {
                 "eq": "time_1"
               }
             },

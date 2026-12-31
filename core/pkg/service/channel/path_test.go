@@ -91,10 +91,10 @@ var _ = Describe("Paths", Ordered, func() {
 			name := UniqueChannelName()
 			at, ok := MustSucceed2(x.svc.VacantPlace(ctx, x.db, stand+"."+name))
 			Expect(ok).To(BeTrue())
-			Expect(at).To(Equal(channel.Place{Group: standKey, Name: name}))
+			Expect(at).To(Equal(channel.Place{Group: standKey, Handle: name}))
 			at, ok = MustSucceed2(x.svc.VacantPlace(ctx, x.db, name))
 			Expect(ok).To(BeTrue())
-			Expect(at).To(Equal(channel.Place{Name: name}))
+			Expect(at).To(Equal(channel.Place{Handle: name}))
 		})
 
 		It("Should number a name that a channel or a folder holds", func(
@@ -105,10 +105,10 @@ var _ = Describe("Paths", Ordered, func() {
 			create(ctx, tx, held, standKey)
 			at, ok := MustSucceed2(x.svc.VacantPlace(ctx, tx, stand+"."+held))
 			Expect(ok).To(BeTrue())
-			Expect(at).To(Equal(channel.Place{Group: standKey, Name: held + "_2"}))
+			Expect(at).To(Equal(channel.Place{Group: standKey, Handle: held + "_2"}))
 			at, ok = MustSucceed2(x.svc.VacantPlace(ctx, tx, stand))
 			Expect(ok).To(BeTrue())
-			Expect(at).To(Equal(channel.Place{Name: stand + "_2"}))
+			Expect(at).To(Equal(channel.Place{Handle: stand + "_2"}))
 		})
 
 		It("Should number a Core-wide name past each project that holds it", func(
@@ -133,7 +133,7 @@ var _ = Describe("Paths", Ordered, func() {
 			}
 			at, ok := MustSucceed2(x.svc.VacantPlace(ctx, tx, held))
 			Expect(ok).To(BeTrue())
-			Expect(at).To(Equal(channel.Place{Name: held + "_3"}))
+			Expect(at).To(Equal(channel.Place{Handle: held + "_3"}))
 		})
 
 		It("Should return false when a folder on the path does not exist", func(
@@ -150,7 +150,7 @@ var _ = Describe("Paths", Ordered, func() {
 			name := UniqueChannelName()
 			for _, g := range []*group.Key{nil, standKey} {
 				Expect(x.svc.FreeHandle(
-					ctx, x.db, nil, channel.Place{Group: g, Name: name}, nil,
+					ctx, x.db, nil, channel.Place{Group: g, Handle: name}, nil,
 				)).To(Equal(name))
 			}
 		})
@@ -159,10 +159,10 @@ var _ = Describe("Paths", Ordered, func() {
 			ctx SpecContext,
 		) {
 			Expect(x.svc.FreeHandle(
-				ctx, x.db, nil, channel.Place{Group: standKey, Name: top.Handle}, nil,
+				ctx, x.db, nil, channel.Place{Group: standKey, Handle: top.Handle}, nil,
 			)).To(Equal(top.Handle + "_2"))
 			Expect(x.svc.FreeHandle(
-				ctx, x.db, nil, channel.Place{Name: stand}, nil,
+				ctx, x.db, nil, channel.Place{Handle: stand}, nil,
 			)).To(Equal(stand + "_2"))
 		})
 
@@ -174,7 +174,7 @@ var _ = Describe("Paths", Ordered, func() {
 				ctx,
 				x.db,
 				nil,
-				channel.Place{Name: decomposed},
+				channel.Place{Handle: decomposed},
 				set.New(composed),
 			)).To(Equal(composed + "_2"))
 		})
@@ -183,13 +183,13 @@ var _ = Describe("Paths", Ordered, func() {
 			name := UniqueChannelName()
 			promised := set.New(name, name+"_2", top.Handle+"_2")
 			Expect(x.svc.FreeHandle(
-				ctx, x.db, nil, channel.Place{Name: name}, promised,
+				ctx, x.db, nil, channel.Place{Handle: name}, promised,
 			)).To(Equal(name + "_3"))
 			Expect(x.svc.FreeHandle(
 				ctx,
 				x.db,
 				nil,
-				channel.Place{Group: standKey, Name: top.Handle},
+				channel.Place{Group: standKey, Handle: top.Handle},
 				promised,
 			)).To(Equal(top.Handle + "_3"))
 		})

@@ -39,15 +39,15 @@ describe("channel paths under a folder the client has not read", () => {
     const ch = await createChannel(folder);
     const later = await connectLater();
     const path = await watchPath(ch.key, later);
-    expect(path()).toEqual(`${folder.name}.${ch.handle}`);
+    expect(path()).toEqual(`${folder.handle}.${ch.handle}`);
     await remote.groups.setParent(folder.key, group.resourceID(outer.key));
     const core = await connectLater();
     const [fresh] = await core.channels.retrieve({
       where: { key: { in: [ch.key] } },
       includePath: true,
     });
-    expect(fresh.path).toEqual(`${outer.name}.${folder.name}.${ch.handle}`);
-    await expect.poll(path).toEqual(`${outer.name}.${folder.name}.${ch.handle}`);
+    expect(fresh.path).toEqual(`${outer.handle}.${folder.handle}.${ch.handle}`);
+    await expect.poll(path).toEqual(`${outer.handle}.${folder.handle}.${ch.handle}`);
   });
 
   it("should show the path after this client moves the channel's folder under it", async () => {
@@ -56,7 +56,7 @@ describe("channel paths under a folder the client has not read", () => {
     const later = await connectLater();
     const path = await watchPath(ch.key, later);
     await later.groups.setParent(folder.key, group.resourceID(outer.key));
-    await expect.poll(path).toEqual(`${outer.name}.${folder.name}.${ch.handle}`);
+    await expect.poll(path).toEqual(`${outer.handle}.${folder.handle}.${ch.handle}`);
   });
 
   it("should show the path when this client's move commits during a read of the folders above it", async () => {
@@ -77,7 +77,7 @@ describe("channel paths under a folder the client has not read", () => {
     );
     const path = await watchPath(ch.key, later);
     await later.groups.setParent(folder.key, group.resourceID(outer.key));
-    await expect.poll(path).toEqual(`${outer.name}.${folder.name}.${ch.handle}`);
+    await expect.poll(path).toEqual(`${outer.handle}.${folder.handle}.${ch.handle}`);
   });
 
   it("should show the path when a fetch of the folder holds this client's move before its echo", async () => {
@@ -123,6 +123,6 @@ describe("channel paths under a folder the client has not read", () => {
     held = false;
     release();
     await moved;
-    await expect.poll(path).toEqual(`${outer.name}.${folder.name}.${ch.handle}`);
+    await expect.poll(path).toEqual(`${outer.handle}.${folder.handle}.${ch.handle}`);
   });
 });

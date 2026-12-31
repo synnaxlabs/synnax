@@ -237,9 +237,7 @@ describe("impact cache", () => {
     expect(edited.name).toEqual("Inlet pressure");
     expect(edited.dataType.equals(DataType.FLOAT32)).toBe(true);
     // An empty name removes it, and an absent edit leaves its field.
-    await client.impact.apply(
-      impact.editChannel(ch.key, id.create(), { name: "" }),
-    );
+    await client.impact.apply(impact.editChannel(ch.key, id.create(), { name: "" }));
     const cleared = await client.channels.retrieve(ch.key);
     expect(cleared.name).toEqual("");
     expect(cleared.dataType.equals(DataType.FLOAT32)).toBe(true);
@@ -336,14 +334,14 @@ describe("impact cache", () => {
     const applied = client.impact.apply(impact.editChannel(ch.key, name));
     await createTestClient().impact.apply(impact.editChannel(ch.key, earlier));
     await expect
-      .poll(async () => (await placeOf(client, ch.key)).name)
+      .poll(async () => (await placeOf(client, ch.key)).handle)
       .toEqual(earlier);
     hold();
     request.release();
     await applied;
-    expect((await placeOf(createTestClient(), ch.key)).name).toEqual(name);
+    expect((await placeOf(createTestClient(), ch.key)).handle).toEqual(name);
     release();
-    await expect.poll(async () => (await placeOf(client, ch.key)).name).toEqual(name);
+    await expect.poll(async () => (await placeOf(client, ch.key)).handle).toEqual(name);
   });
 
   it("should move a channel out of nested folders when the outer one is not cached", async () => {

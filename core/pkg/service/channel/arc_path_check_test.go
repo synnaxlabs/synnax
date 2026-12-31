@@ -45,7 +45,7 @@ var _ = Describe(
 		create := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Handle:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    g,
@@ -64,13 +64,13 @@ var _ = Describe(
 				)
 			return err
 		}
-		inNamedFolder := func(ctx SpecContext, folderName string) (
+		inNamedFolder := func(ctx SpecContext, folderName, prefix string) (
 			channel.Channel,
 			string,
 		) {
 			GinkgoHelper()
 			g := CreateFolder(ctx, db, groups, folderName)
-			ch := create(ctx, UniqueChannelName(), &g.Key)
+			ch := create(ctx, prefix+UniqueChannelName(), &g.Key)
 			path := folderName + "." + ch.Handle
 			Eventually(func(g Gomega) {
 				g.Expect(resolver.New(svc, db, nil).Search(ctx, ch.Handle)).
@@ -82,7 +82,7 @@ var _ = Describe(
 		DescribeTable(
 			"Should name no path that the expression does not spell for a missing name",
 			func(ctx SpecContext, folderName string) {
-				near, path := inNamedFolder(ctx, folderName)
+				near, path := inNamedFolder(ctx, folderName, "")
 				Expect(analyze(ctx, "return "+near.Handle+"x * 2")).
 					To(MatchError(SatisfyAll(
 						ContainSubstring("undefined symbol: "+near.Handle+"x"),
@@ -90,90 +90,43 @@ var _ = Describe(
 						Not(ContainSubstring("quote")),
 					)))
 			},
-			Entry("a folder with a space", "Stand A"),
-			Entry("a folder with a leading digit", "1st_stand"),
+			Entry("a folder whose path needs no quotes", "stand_a"),
 			Entry("a folder named a keyword", "if"),
 			Entry("a folder named authority", "authority"),
-			Entry("a folder with a letter outside ASCII", "café"),
-			Entry("a folder with a dash while dashed names are off", "stand-b"),
 		)
 
 		DescribeTable(
 			"Should offer the quoted form of a path that needs quotes",
-			func(ctx SpecContext, folderName string) {
-				_, path := inNamedFolder(ctx, folderName)
+			func(ctx SpecContext, folderName, prefix string) {
+				_, path := inNamedFolder(ctx, folderName, prefix)
 				Expect(analyze(ctx, "return "+path+" * 2")).To(MatchError(SatisfyAll(
 					ContainSubstring("to name a channel, write '%s'", path),
 					Not(ContainSubstring("did you mean: '")),
 				)))
 				Expect(analyze(ctx, "return '"+path+"' * 2")).To(Succeed())
 			},
-			Entry("a folder with a space", "Stand B"),
-			Entry("a folder with a leading digit", "2nd_stand"),
-			Entry("a folder named a keyword", "return"),
-			Entry("a folder with a dash while dashed names are off", "stand-c"),
-		)
-
-		It("Should give the general hint, with no quoted form, for a path that "+
-			"differs only in case from a path that needs quotes",
-			func(ctx SpecContext) {
-				ch, _ := inNamedFolder(ctx, "Stand Q")
-				Expect(analyze(ctx, "return stand q."+ch.Handle+" * 2")).
-					To(MatchError(SatisfyAll(
-						ContainSubstring(
-							`no channel has the name "q.%s". open it in the editor `+
-								"to see similar names",
-							ch.Handle,
-						),
-						Not(ContainSubstring("to name a channel, write")),
-						Not(ContainSubstring("Stand Q")),
-					)))
-			},
-		)
-
-		It("Should quote no folder that the expression does not spell when a path "+
-			"opens the expression", func(ctx SpecContext) {
-			ch, _ := inNamedFolder(ctx, "{stand_d")
-			Expect(analyze(ctx, "stand_d."+ch.Handle+" * 2")).To(MatchError(SatisfyAll(
-				ContainSubstring("stand_d."+ch.Handle),
-				Not(ContainSubstring("{stand_d")),
-			)))
-		})
-
-		DescribeTable(
-			"Should offer the quoted form of a path that opens a later line through a "+
-				"folder that starts with a digit",
-			func(ctx SpecContext, folderName, separator string) {
-				_, path := inNamedFolder(ctx, folderName)
-				Expect(analyze(ctx, "x := 1.0"+separator+path+" * x")).
-					To(MatchError(ContainSubstring(
-						"to name a channel, write '%s'",
-						path,
-					)))
-			},
-			Entry("a line feed", "3rd_g", "\n"),
-			Entry("a carriage return and a line feed", "3rd_h", "\r\n"),
-			Entry("a carriage return alone", "3rd_i", "\r"),
+			Entry("a folder named a keyword", "return", ""),
+			Entry("a channel with a dash while dashed names are off", "stand_c", "pt-"),
 		)
 
 		DescribeTable(
 			"Should offer the quoted form of a path in a placeholder of a format string",
 			func(ctx SpecContext, folderName, before string) {
-				_, path := inNamedFolder(ctx, folderName)
+				_, path := inNamedFolder(ctx, folderName, "pt-")
 				Expect(analyze(ctx, before+`return f"{`+path+`}"`)).
 					To(MatchError(ContainSubstring(
 						"to name a channel, write '%s'",
 						path,
 					)))
 			},
-			Entry("on the first line", "stand-p", ""),
-			Entry("on a later line", "stand-s", "x := 1.0\n"),
-			Entry("after a carriage return alone", "stand-t", "x := 1.0\r"),
+			Entry("on the first line", "stand_p", ""),
+			Entry("on a later line", "stand_s", "x := 1.0\n"),
+			Entry("after a carriage return alone", "stand_t", "x := 1.0\r"),
 		)
 
 		It("Should name no channel for a misspelled name in a child scope",
 			func(ctx SpecContext) {
-				near, path := inNamedFolder(ctx, "stand_e")
+				near, path := inNamedFolder(ctx, "stand_e", "")
 				Expect(analyze(
 					ctx,
 					"if 1 > 0 {\n\treturn "+near.Handle+"x * 2\n}\nreturn 0.0",

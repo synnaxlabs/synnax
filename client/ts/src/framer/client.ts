@@ -478,12 +478,12 @@ export class Client {
     project?: project.Lookup,
   ): Promise<Channels> {
     const lookups = channel.lookups(params);
-    const names = lookups.filter((l): l is channel.Path => typeof l === "string");
+    const paths = lookups.filter((l): l is channel.Path => typeof l === "string");
     return {
       keys: lookups.filter((l): l is channel.Key => typeof l === "number"),
-      names,
+      names: paths,
       project:
-        project == null || names.length === 0
+        project == null || paths.length === 0
           ? undefined
           : await this.cfg.lookUpProject(project),
     };

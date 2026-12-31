@@ -124,11 +124,11 @@ describe("a channel lookup in a project", () => {
         });
         const { key: project } = await local.projects.create({ name: id.create() });
         const count = await countRequests(local);
-        const [found] = await local.channels.lookUp([ch.name], { project });
+        const [found] = await local.channels.lookUp([ch.handle], { project });
         expect(found.key).toEqual(ch.key);
         const named = count
           .to("/channel/retrieve")
-          .filter((req) => JSON.stringify(req).includes(ch.name));
+          .filter((req) => JSON.stringify(req).includes(ch.handle));
         expect(named).toHaveLength(0);
       },
     );
@@ -239,7 +239,7 @@ describe("a channel lookup in a project", () => {
       await waitForStreamLive(client.connection);
       const ch = await client.channels.create(virtual(`ch_${id.create()}`));
       const lists = [true, false].map((global) =>
-        client.channels.watch({ where: { name: { in: [ch.handle] }, global } }),
+        client.channels.watch({ where: { handle: { in: [ch.handle] }, global } }),
       );
       const offs = lists.map((list) => list.onChange(() => {}));
       const keys = () =>

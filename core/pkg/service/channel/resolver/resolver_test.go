@@ -34,7 +34,7 @@ import (
 var _ = Describe("New", func() {
 	It("Should resolve a channel by name", func(ctx SpecContext) {
 		ch := &channel.Channel{
-			Handle:     "resolver_test_ch",
+			Handle:   "resolver_test_ch",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -54,7 +54,7 @@ var _ = Describe("New", func() {
 
 	It("Should mark built-in channels as not Renameable", func(ctx SpecContext) {
 		ch := &channel.Channel{
-			Handle:     "resolver_builtin_ch",
+			Handle:   "resolver_builtin_ch",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -71,12 +71,12 @@ var _ = Describe("New", func() {
 	It("Should keep the partial matches of a search when a built-in channel matches "+
 		"every word", func(ctx SpecContext) {
 		builtin := channel.Channel{
-			Handle:     "persimmon_mangosteen",
+			Handle:   "persimmon_mangosteen",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
 		partial := channel.Channel{
-			Handle:     "persimmon",
+			Handle:   "persimmon",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -102,7 +102,7 @@ var _ = Describe("New", func() {
 
 	It("Should resolve a channel by key", func(ctx SpecContext) {
 		ch := &channel.Channel{
-			Handle:     "resolver_key_test_ch",
+			Handle:   "resolver_key_test_ch",
 			Virtual:  true,
 			DataType: telem.Int64T,
 		}
@@ -120,7 +120,7 @@ var _ = Describe("New", func() {
 
 	It("Should not resolve digits as a key", func(ctx SpecContext) {
 		keyed := &channel.Channel{
-			Handle:     "resolver_digits_keyed",
+			Handle:   "resolver_digits_keyed",
 			Virtual:  true,
 			DataType: telem.Int64T,
 		}
@@ -146,12 +146,12 @@ var _ = Describe("New", func() {
 		}
 		BeforeEach(func(ctx SpecContext) {
 			visible = channel.Channel{
-				Handle:     "resolver_filter_visible",
+				Handle:   "resolver_filter_visible",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
 			hidden = channel.Channel{
-				Handle:     "resolver_filter_hidden",
+				Handle:   "resolver_filter_hidden",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -210,7 +210,7 @@ var _ = Describe("New", func() {
 		It("Should keep the visible partial matches of a search when a hidden channel "+
 			"matches every word", func(ctx SpecContext) {
 			full := channel.Channel{
-				Handle:     "resolver_filter_hidden_persimmon",
+				Handle:   "resolver_filter_hidden_persimmon",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -256,13 +256,13 @@ var _ = Describe("New", func() {
 			db = node.DB
 			svc, groups = openService(ctx, node)
 			folder = MustSucceed(
-				groups.CreateOrRetrieve(ctx, "Stand A", resource.TypeChannel),
+				groups.CreateOrRetrieve(ctx, "stand_a", resource.TypeChannel),
 			)
 		})
 		create := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Handle:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    g,
@@ -314,7 +314,7 @@ var _ = Describe("New", func() {
 		ctx SpecContext,
 	) {
 		ch := channel.Channel{
-			Handle:     "arc_resolver_by_name",
+			Handle:   "arc_resolver_by_name",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -326,7 +326,7 @@ var _ = Describe("New", func() {
 
 	It("Should fuzzy-search channels by name", func(ctx SpecContext) {
 		ch := channel.Channel{
-			Handle:     "catalina",
+			Handle:   "catalina",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -340,7 +340,7 @@ var _ = Describe("NewConsistent", func() {
 	var ch *channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		ch = &channel.Channel{
-			Handle:     "consistent_resolver_ch",
+			Handle:   "consistent_resolver_ch",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -377,7 +377,7 @@ var _ = Describe("NewConsistent", func() {
 			Expect(r.Resolve(ctx, "consistent_resolver_later")).Error().
 				To(MatchError(query.ErrNotFound))
 			later := &channel.Channel{
-				Handle:     "consistent_resolver_later",
+				Handle:   "consistent_resolver_later",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}

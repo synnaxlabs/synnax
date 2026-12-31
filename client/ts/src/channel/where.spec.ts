@@ -25,8 +25,8 @@ import {
 import { vectors } from "@/testutil/vectors";
 
 describe("Where", () => {
-  // The Core assigns channel keys and requires unique names, so the store creates the
-  // channels under temporary names before the lists open and gives each its vector name
+  // The Core assigns channel keys and requires unique handles, so the store creates the
+  // channels under temporary handles before the lists open and gives each its vector handle
   // with a suffix after. A client cannot create a built-in channel, and the Core leases
   // a calculated channel to no node, so those vector channels have no part.
   vectors.itFiltersLive(
@@ -35,7 +35,7 @@ describe("Where", () => {
       const client = createTestClient();
       const run = id.create();
       const keys = new Map<number, number>();
-      const nameOf = (name: string): string => `${name}_${run}`;
+      const handleOf = (handle: string): string => `${handle}_${run}`;
       const creatable = (ch: channel.Payload): boolean =>
         ch.leaseholder === 1 && !ch.builtin && !ch.calculated;
       return {
@@ -45,7 +45,7 @@ describe("Where", () => {
           const kept = records.filter(([, ch]) => creatable(ch));
           const created = await client.channels.create(
             kept.map(([, ch]) => ({
-              name: `where_${id.create()}`,
+              handle: `where_${id.create()}`,
               dataType: ch.dataType,
               virtual: ch.virtual,
             })),
@@ -60,15 +60,22 @@ describe("Where", () => {
             ),
             values: new Map<unknown, unknown>([
               ...keys,
-              ...records.map(([, ch]): [string, string] => [ch.name, nameOf(ch.name)]),
+              ...records.map(([, ch]): [string, string] => [
+                ch.handle,
+                handleOf(ch.handle),
+              ]),
             ]),
           };
         },
         write: async (records) => {
           const kept = records.filter(([, ch]) => keys.has(ch.key));
-          await client.channels.rename(
-            kept.map(([, ch]) => keys.get(ch.key) ?? 0),
-            kept.map(([, ch]) => nameOf(ch.name)),
+          await Promise.all(
+            kept.map(([, ch]) =>
+              client.channels.dispatch(
+                keys.get(ch.key) ?? 0,
+                channel.set({ path: ["handle"], value: handleOf(ch.handle) }),
+              ),
+            ),
           );
         },
         watch: (where) => client.channels.watch({ where }),
@@ -86,14 +93,14 @@ describe("Where", () => {
       virtual: true,
     });
     const name = { startsWith: `where_virtual_${source.key}` };
-    const all = client.channels.watch({ where: { name } });
-    const virtual = client.channels.watch({ where: { virtual: true, name } });
+    const all = client.channels.watch({ where: { handle: name } });
+    const virtual = client.channels.watch({ where: { virtual: true, handle: name } });
     const closers = [all.onChange(() => {}), virtual.onChange(() => {})];
     try {
       await Promise.all([all.retrieve(), virtual.retrieve()]);
       const calculated = await newCalculatedChannel(
         client,
-        `return ${source.name} * 2`,
+        `return ${source.handle} * 2`,
         `${name.startsWith}_calculated`,
       );
       const plain = await client.channels.create({
@@ -187,7 +194,7 @@ describe("Where with a Core", () => {
       // The output comes first, so the plain channel reaches the list after it.
       const output = await newCalculatedChannel(
         admin,
-        `return ${input.name} * 2`,
+        `return ${input.handle} * 2`,
         `where_hidden_${input.key}_output`,
       );
       const plain = await admin.channels.create({

@@ -165,7 +165,7 @@ export class Channel {
 
   constructor({
     dataType,
-    handle,
+    handle = "",
     name = "",
     leaseholder = 0,
     key = 0,
@@ -378,9 +378,7 @@ const sharedPath = (lookups: Lookup[], payloads: Payload[]): Path | undefined =>
     if (seen.has(path)) shared.add(path);
     seen.add(path);
   });
-  return lookups.find(
-    (l): l is Path => typeof l === "string" && shared.has(l),
-  );
+  return lookups.find((l): l is Path => typeof l === "string" && shared.has(l));
 };
 
 /** The dependencies of the channel {@link Client}. */

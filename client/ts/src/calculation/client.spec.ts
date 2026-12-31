@@ -137,7 +137,7 @@ describe("calculation", () => {
         key: c.output,
         includePath: true,
       });
-      expect(output.path).toEqual(`${folder.name}.${name}`);
+      expect(output.path).toEqual(`${folder.handle}.${name}`);
     });
 
     it("should give the output it makes a handle and a name", async () => {

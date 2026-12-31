@@ -54,7 +54,7 @@ var _ = Describe("Siblings of two tiers", func() {
 		return group.Group{
 			Key:    uuid.New(),
 			Name:   name,
-			Scope:  resource.TypeChannel,
+			Scope:  resource.TypeSchematicSymbol,
 			Parent: &resource.ID{Type: resource.TypeProject, Key: project.String()},
 		}
 	}
@@ -68,7 +68,7 @@ var _ = Describe("Siblings of two tiers", func() {
 		return g.Key
 	}
 	create := func(ctx context.Context, name string, parent *group.Key) error {
-		g := group.Group{Name: name, Scope: resource.TypeChannel}
+		g := group.Group{Name: name, Scope: resource.TypeSchematicSymbol}
 		if parent != nil {
 			g.Parent = new(group.ResourceID(*parent))
 		}
@@ -108,7 +108,7 @@ var _ = Describe("Siblings of two tiers", func() {
 		Expect(
 			MustBeOK(errors.AsType[gorp.UniqueError](err)),
 		).To(Equal(gorp.UniqueError{
-			Space:  "namespace.channel",
+			Space:  "namespace.schematic_symbol",
 			Holder: gorp.NewTarget("group", holder),
 			Value:  group.Sibling{Name: "pressure"},
 			Held:   group.Sibling{Project: stand3, Name: "pressure"},
@@ -121,7 +121,7 @@ var _ = Describe("Siblings of two tiers", func() {
 		store(ctx, stand3, "pressure")
 		var fridge group.Group
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			fridge = group.Group{Name: "fridge", Scope: resource.TypeChannel}
+			fridge = group.Group{Name: "fridge", Scope: resource.TypeSchematicSymbol}
 			return svc.NewWriter(tx).Create(ctx, &fridge)
 		})).To(Succeed())
 		Expect(create(ctx, "pressure", &fridge.Key)).To(Succeed())
@@ -187,7 +187,7 @@ var _ = Describe("Siblings of two tiers", func() {
 			))
 		}
 		top := group.Group{
-			Key: uuid.New(), Name: "pressure", Scope: resource.TypeChannel,
+			Key: uuid.New(), Name: "pressure", Scope: resource.TypeSchematicSymbol,
 		}
 
 		It("Should let two projects take one name", func(ctx SpecContext) {

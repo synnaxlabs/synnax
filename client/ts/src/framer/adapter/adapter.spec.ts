@@ -49,7 +49,7 @@ const createInFolder = async (
     virtual: true,
   });
   await client.batch.send(client.channels.setGroupRequest(ch.key, folder.key));
-  return { ch, path: `${folder.name}.${ch.name}` };
+  return { ch, path: `${folder.handle}.${ch.handle}` };
 };
 
 interface UpdateContext {
@@ -129,7 +129,10 @@ describe("WriteFrameAdapter", () => {
       "a frame keyed by name",
       async (ts) =>
         await adapter.adapt(
-          new Frame({ [timeCh.handle]: new Series(ts), [dataCh.handle]: new Series(1) }),
+          new Frame({
+            [timeCh.handle]: new Series(ts),
+            [dataCh.handle]: new Series(1),
+          }),
         ),
     ],
     [
@@ -223,7 +226,7 @@ describe("WriteFrameAdapter", () => {
       virtual: true,
     });
     const adapter = await WriteAdapter.open(retrieveChannels, [ch.key]);
-    const res = await adapter.adapt(ch.name, data);
+    const res = await adapter.adapt(ch.handle, data);
     expect(res.columns).toEqual([ch.key]);
     expect(res.series.map((s) => [...s])).toEqual([[{ dog: "blue" }]]);
   });

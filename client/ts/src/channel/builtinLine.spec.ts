@@ -55,7 +55,7 @@ describe("Built-in line across a reconnect", () => {
     later = true;
     const prefix = `builtin_${id.create()}`;
     const list = client.channels.watch({
-      where: { builtin: { eq: false }, name: { startsWith: prefix } },
+      where: { builtin: { eq: false }, handle: { startsWith: prefix } },
     });
     const off = list.onChange(() => {});
     await list.retrieve();

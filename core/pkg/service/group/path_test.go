@@ -253,7 +253,7 @@ var _ = Describe("Within over a stored folder cycle", func() {
 		StartRun(db.Run)
 		// The open runs the migrations, which would place the cycle.
 		Expect(MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
+			DB: db,
 		})).Close()).To(Succeed())
 		first, second, below := uuid.New(), uuid.New(), uuid.New()
 		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(

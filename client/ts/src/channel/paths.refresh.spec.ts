@@ -35,7 +35,7 @@ describe("channel path folder reads on a client with a change stream", () => {
         where: { key: { in: [ch.key] } },
         includePath: true,
       });
-      expect(res.path).toEqual(`${outer.name}.${inner.name}.${ch.handle}`);
+      expect(res.path).toEqual(`${outer.handle}.${inner.handle}.${ch.handle}`);
       const reads = count
         .to("/group/retrieve")
         .filter((req) => JSON.stringify(req).includes(inner.key));

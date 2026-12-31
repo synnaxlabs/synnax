@@ -67,7 +67,7 @@ const createCase = async ({ folders, channel: name, path }: Case) => {
     virtual: true,
     group: parent?.key,
   });
-  const prefix = top == null ? "" : `${top.name}.`;
+  const prefix = top == null ? "" : `${top.handle}.`;
   return { ch, path: `${prefix}${path}${suffix}`, parent };
 };
 

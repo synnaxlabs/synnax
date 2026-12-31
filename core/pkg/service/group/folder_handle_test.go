@@ -22,8 +22,10 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // openFolders opens a group service, and returns it with a transaction on its store.
@@ -32,7 +34,7 @@ func openFolders(ctx context.Context) (*group.Service, gorp.Tx) {
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	svc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        db,
+		DB: db,
 	}))
 	return svc, DeferClose(db.OpenTx())
 }
@@ -97,12 +99,79 @@ var _ = Describe("Folder handles", func() {
 		))
 	})
 
-	It("Should leave the handle of a channel folder empty", func(ctx SpecContext) {
-		svc, tx := openFolders(ctx)
-		g := group.Group{Name: "Stand 3", Scope: resource.TypeChannel}
-		Expect(svc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
-		Expect(svc.FillHandles(ctx, tx)).To(Succeed())
-		reader := gorp.WrapReader[group.Key, *group.Group](tx)
-		Expect(MustSucceed(reader.Get(ctx, g.Key)).Handle).To(BeEmpty())
+	Describe("Folders of channels", func() {
+		var (
+			svc *group.Service
+			tx  gorp.Tx
+		)
+		BeforeEach(func(ctx SpecContext) { svc, tx = openFolders(ctx) })
+		create := func(ctx context.Context, name string) group.Group {
+			GinkgoHelper()
+			g := group.Group{Name: name, Scope: resource.TypeChannel}
+			Expect(svc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
+			return g
+		}
+
+		It("Should let two folders share a name, and number the second handle", func(
+			ctx SpecContext,
+		) {
+			Expect(create(ctx, "Stand 3").Handle).To(Equal("stand_3"))
+			Expect(create(ctx, "Stand 3").Handle).To(Equal("stand_3_2"))
+		})
+
+		It("Should keep the handle when the name changes", func(ctx SpecContext) {
+			g := create(ctx, "Stand 3")
+			Expect(svc.NewWriter(tx).Rename(ctx, g.Key, "Fridge")).To(Succeed())
+			var stored group.Group
+			Expect(svc.NewRetrieve().Where(group.MatchKeys(g.Key)).Entry(&stored).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(stored.Handle).To(Equal("stand_3"))
+			Expect(stored.Name).To(Equal("Fridge"))
+		})
+
+		DescribeTable("Should refuse a change of a handle, as CheckHandle tells",
+			func(ctx SpecContext, next string, refused OmegaMatcher) {
+				create(ctx, "held")
+				g := create(ctx, "live")
+				Expect(svc.CheckHandle(ctx, tx, g.Key, next, nil)).To(refused)
+				Expect(svc.NewWriter(tx).ChangeHandle(ctx, g.Key, next)).To(refused)
+			},
+			Entry("that a folder beside it holds", "held", MatchError(
+				"handle: a group with the handle held already exists",
+			)),
+			Entry("that breaks the format", "Stand 3", MatchError(
+				validate.ErrValidation,
+			)),
+			Entry("that is empty", "", MatchError(validate.ErrValidation)),
+		)
+
+		It("Should accept a free handle, and the one that the folder holds", func(
+			ctx SpecContext,
+		) {
+			g := create(ctx, "live")
+			for _, next := range []string{"live", "free"} {
+				Expect(svc.CheckHandle(ctx, tx, g.Key, next, nil)).To(Succeed())
+				Expect(svc.NewWriter(tx).ChangeHandle(ctx, g.Key, next)).To(Succeed())
+			}
+		})
+
+		It("Should pass over a handle whose holder allowed refuses", func(
+			ctx SpecContext,
+		) {
+			held, g := create(ctx, "held"), create(ctx, "live")
+			var asked []resource.ID
+			Expect(svc.CheckHandle(ctx, tx, g.Key, "held", func(
+				id resource.ID,
+			) (bool, error) {
+				asked = append(asked, id)
+				return false, nil
+			})).To(Succeed())
+			Expect(asked).To(Equal([]resource.ID{held.ResourceID()}))
+		})
+
+		It("Should fail to check a folder that does not exist", func(ctx SpecContext) {
+			Expect(svc.CheckHandle(ctx, tx, uuid.New(), "free", nil)).
+				To(MatchError(query.ErrNotFound))
+		})
 	})
 })

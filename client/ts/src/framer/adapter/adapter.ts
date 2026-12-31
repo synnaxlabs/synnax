@@ -334,11 +334,7 @@ export class WriteAdapter {
    * if a unit is empty.
    */
   async adaptUnits(params: UnitParams): Promise<Record<channel.Key, string>> {
-    return await unitsOfWrite(
-      params,
-      [...this.byKey.values()],
-      this.retrieveChannels,
-    );
+    return await unitsOfWrite(params, [...this.byKey.values()], this.retrieveChannels);
   }
 
   async update(channels: channel.Params): Promise<boolean> {
