@@ -40,7 +40,7 @@ const STORED: secret.Where = { source: { eq: "stored" } };
 export const whereOnRack = (rack: rack.Key): secret.Where =>
   primitive.isZero(rack) ? STORED : { or: [STORED, { racks: [rack] }] };
 
-export interface SelectProps extends Input.Control<secret.Key> {
+interface SelectProps extends Input.Control<secret.Key> {
   /** The name a created secret starts with. */
   defaultName: string;
   /** The rack of the device. The select lists only the file items of this rack. */
@@ -54,7 +54,7 @@ export interface SelectProps extends Input.Control<secret.Key> {
  * Selects a secret, or creates one that starts with the default name and selects it.
  * With allowNone, a cleared selection is the zero key.
  */
-export const Select = ({
+const Select = ({
   value,
   onChange,
   defaultName,

@@ -10,7 +10,6 @@
 import { type rack, secret, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Input } from "@synnaxlabs/lyra/input";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -67,6 +66,8 @@ interface FixtureProps {
   onChange: (key?: string) => void;
   mode?: Form.Mode;
   allowNone?: boolean;
+  /** Props of the item around the secret, such as its status. */
+  item?: Partial<Secret.FieldProps>;
 }
 
 const Fixture = ({
@@ -76,6 +77,7 @@ const Fixture = ({
   onChange,
   mode,
   allowNone,
+  item,
 }: FixtureProps): ReactElement => {
   const form = Form.use({
     schema,
@@ -86,6 +88,7 @@ const Fixture = ({
   return (
     <Form.Form<typeof schema> {...form}>
       <Secret.Field
+        {...item}
         path={path.secret}
         defaultName={defaultName}
         rack={rack}
@@ -164,15 +167,13 @@ describe("Secret.Field", () => {
       const { wrapper } = await createConsoleWrapper({ client });
       const colorsWith = async (shown?: "error" | "warning"): Promise<string[]> => {
         render(
-          <Input.Item showLabel={false} showHelpText={showHelpText} status={shown}>
-            <Secret.Select
-              value={s.key}
-              onChange={() => {}}
-              defaultName=""
-              rack={0}
-              allowNone={false}
-            />
-          </Input.Item>,
+          <Fixture
+            value={s.key}
+            onChange={() => {}}
+            defaultName=""
+            rack={0}
+            item={{ showLabel: false, showHelpText, status: shown }}
+          />,
           { wrapper },
         );
         const trigger = await findDialogTriggerByText(s.name);
@@ -199,16 +200,14 @@ describe("Secret.Field", () => {
     const s = await createSecret(client, created);
     const { wrapper } = await createConsoleWrapper({ client });
     render(
-      <Input.Item status="error" helpText="Bad">
-        <Secret.Select
-          value={s.key}
-          onChange={() => {}}
-          defaultName=""
-          rack={0}
-          allowNone={false}
-          preview
-        />
-      </Input.Item>,
+      <Fixture
+        value={s.key}
+        onChange={() => {}}
+        defaultName=""
+        rack={0}
+        mode="preview"
+        item={{ status: "error", helpText: "Bad" }}
+      />,
       { wrapper },
     );
     const name = await screen.findByText(s.name);
