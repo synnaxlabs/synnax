@@ -55,6 +55,11 @@ func (provider) List(
 	return nil, nil
 }
 
+// Placed implements resource.Provider.
+func (provider) Placed(context.Context, gorp.Snapshot) ([]resource.Placed, error) {
+	return nil, nil
+}
+
 // Retrieve implements resource.Provider.
 func (p provider) Retrieve(
 	ctx context.Context,

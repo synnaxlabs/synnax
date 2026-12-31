@@ -236,7 +236,7 @@ Rule struct {
         @doc value "is the value-space position of the rule along its anchored axis."
     }
 
-    @doc value  "is a horizontal or vertical annotation line drawn over the plot."
+    @doc value  "is a horizontal or vertical line drawn over the plot."
     @go marshal
 }
 
@@ -277,7 +277,7 @@ LinePlot struct {
         """
     }
     rules    Rule[]       {
-        @doc value "holds annotation rules drawn over the plot."
+        @doc value "holds the rules drawn over the plot."
     }
     group    group.Key?   {
         @doc value     "is the group the line plot sits in, if any."
@@ -457,6 +457,16 @@ LinePlot struct {
         @doc value """
             sets the color of the axis label to a named or a fixed color. Null gives the
             label the color of its text style, or else the text color of the theme.
+        """
+    }
+
+    action SetAxisUnits {
+        key   AxisKey
+        units string
+
+        @doc value """
+            sets the unit that the axis identified by key draws in. It changes no bound
+            and no rule, so send their values in the new unit in the same write.
         """
     }
 
@@ -749,6 +759,13 @@ XAxis struct {
     tick_spacing    float64 = 75 {
         @doc value "is the target pixel distance between adjacent tick marks."
     }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
+    }
     kind            XAxisKind = time {
         @doc value "is what the axis plots against."
     }
@@ -791,6 +808,13 @@ YAxis struct {
     }
     tick_spacing    float64 = 75 {
         @doc value "is the target pixel distance between adjacent tick marks."
+    }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
     }
 
     @doc value  "is the configuration of one y-axis."

@@ -202,13 +202,15 @@ export interface CodeProps extends ComponentPropsWithoutRef<"code"> {}
 
 /**
  * A code token inside a sentence, such as a flag, a path, or a variable. It takes the
- * size and weight of the text around it and moves to the next line whole. Only a token
- * longer than the line breaks. Put it in a {@link Text} with `flow`, so it wraps with
- * the words.
+ * size, weight, and baseline of the text around it and moves to the next line whole.
+ * Only a token longer than the line breaks. Put it in a {@link Text} with `flow`, so it
+ * wraps with the words.
  *
  * @example
  * <Text.Text flow>Start the Core with <Text.Code>--insecure</Text.Code>.</Text.Text>
  */
-export const Code = ({ className, ...rest }: CodeProps): ReactElement => (
-  <code className={CSS.cls(CSS.BE("text", "code"), className)} {...rest} />
+export const Code = ({ className, children, ...rest }: CodeProps): ReactElement => (
+  <code className={CSS.cls(CSS.BE("text", "code"), className)} {...rest}>
+    <span className={CSS.BE("text", "code-text")}>{children}</span>
+  </code>
 );

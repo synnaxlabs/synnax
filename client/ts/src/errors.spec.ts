@@ -486,7 +486,7 @@ describe("AccessDeniedError", () => {
     expect(stat.variant).toBe("error");
     expect(stat.message).toBe("Failed to delete range");
     expect(stat.description).toBe(
-      "You do not have permission to do that. access denied: auth error",
+      "You do not have permission to do that. Access denied: auth error",
     );
   });
 
@@ -494,7 +494,7 @@ describe("AccessDeniedError", () => {
     const decoded = errors.decode(errors.encode(new AccessDeniedError("nope")));
     expect(AccessDeniedError.matches(decoded)).toBe(true);
     expect(status.fromException(decoded, "Failed to delete range").description).toBe(
-      "You do not have permission to do that. nope",
+      "You do not have permission to do that. Nope",
     );
   });
 });

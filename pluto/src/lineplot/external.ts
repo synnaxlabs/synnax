@@ -23,6 +23,7 @@ export { Scope } from "@/lineplot/scope";
 export * from "@/lineplot/Suspended";
 export * from "@/lineplot/Title";
 export * from "@/lineplot/tooltip";
+export * from "@/lineplot/units";
 export * from "@/lineplot/Viewport";
 
 export const shownSpans = lineplot.shownSpans;

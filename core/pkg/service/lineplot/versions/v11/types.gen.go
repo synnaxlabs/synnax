@@ -386,6 +386,10 @@ type XAxis struct {
 	ManualBounds ManualBounds `json:"manual_bounds" msgpack:"manual_bounds"`
 	// TickSpacing is the target pixel distance between adjacent tick marks.
 	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
+	// Units is the unit that the axis draws in, such as psi. The bounds of the axis and
+	// the positions of its rules are in it. Empty follows the first channel of the
+	// axis.
+	Units string `json:"units" msgpack:"units"`
 	// Kind is what the axis plots against.
 	Kind XAxisKind `json:"kind" msgpack:"kind"`
 }
@@ -464,6 +468,10 @@ type YAxis struct {
 	ManualBounds ManualBounds `json:"manual_bounds" msgpack:"manual_bounds"`
 	// TickSpacing is the target pixel distance between adjacent tick marks.
 	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
+	// Units is the unit that the axis draws in, such as psi. The bounds of the axis and
+	// the positions of its rules are in it. Empty follows the first channel of the
+	// axis.
+	Units string `json:"units" msgpack:"units"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -637,7 +645,7 @@ func (l Line) Validate() error {
 	return v.Error()
 }
 
-// Rule is a horizontal or vertical annotation line drawn over the plot.
+// Rule is a horizontal or vertical line drawn over the plot.
 type Rule struct {
 	// Key is the unique rule identifier within the line plot.
 	Key string `json:"key" msgpack:"key"`
@@ -716,7 +724,7 @@ type LinePlot struct {
 	// Lines holds per-line styling and reduction configuration. Each entry styles one
 	// y-channel across every range the plot shows.
 	Lines []Line `json:"lines" msgpack:"lines"`
-	// Rules holds annotation rules drawn over the plot.
+	// Rules holds the rules drawn over the plot.
 	Rules []Rule `json:"rules" msgpack:"rules"`
 	// Group is the group the line plot sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`

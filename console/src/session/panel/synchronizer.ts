@@ -28,6 +28,7 @@ import {
   type StoreState,
 } from "@/session/panel/slice";
 import type { Project } from "@/session/project";
+import { Runtime } from "@/session/runtime";
 import { Synchronizer } from "@/session/synchronizer";
 
 interface RequiredStoreState extends StoreState, Project.StoreState {}
@@ -223,8 +224,8 @@ const useMembership = (): Synchronizer.Callbacks<
 };
 
 // The OS window list identifies a window by a stable identity plus what it
-// shows: "Main - Ops", "2 - Ops". With nothing selected the identity stands
-// alone as "Synnax" for the main window and "Window N" elsewhere.
+// shows: "Main - Ops", "2 - Ops". With nothing selected, the main window has the name
+// of the program, and each other window is "Window N".
 const syncTitle = ({ client, store }: Params): void => {
   const state = store.getState();
   const win = Drift.selectWindow(state);
@@ -239,7 +240,7 @@ const syncTitle = ({ client, store }: Params): void => {
   }
   let title: string;
   if (name != null) title = `${isMain ? "Main" : win.ordinal} - ${name}`;
-  else title = isMain ? "Synnax" : `Window ${win.ordinal}`;
+  else title = isMain ? Runtime.PROGRAM_NAME : `Window ${win.ordinal}`;
   store.dispatch(Drift.setWindowTitle({ title }));
 };
 

@@ -1167,13 +1167,14 @@ describe("auth", () => {
     it("should keep the lifetime of the old key", async () => {
       const owner = createTestClient().auth;
       const lifetime = TimeSpan.days(30);
-      const { token } = await owner.apiKeys.create({
+      const { token, key: old } = await owner.apiKeys.create({
         name: "lifetime",
         expiry: { type: "lifetime", value: lifetime },
       });
       const keyed = createTestAuthClient({ apiKey: token });
       const { key } = await keyed.rotateAPIKey();
-      expect(key.expires.equals(key.created.add(lifetime))).toBe(true);
+      expect(key.created.equals(old.created)).toBe(true);
+      expect(key.expires.equals(key.rotated.add(lifetime))).toBe(true);
       await owner.apiKeys.delete(key.key);
     });
 
@@ -1219,7 +1220,14 @@ describe("auth", () => {
           await answered;
           return resSchema.parse({
             token: "syk_new",
-            key: { key: uuid.create(), subject, name: "r", created: 0, expires: 1 },
+            key: {
+              key: uuid.create(),
+              subject,
+              name: "r",
+              created: 0,
+              expires: 1,
+              rotated: 0,
+            },
           });
         },
       };
