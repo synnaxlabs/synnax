@@ -282,18 +282,19 @@ class TestEnvironment:
         assert set((tmp_path / "envs").iterdir()) == {uv.synced[0], *uv.synced[2:]}
 
     def test_should_not_mark_an_environment_that_a_cleanup_removes(
-        self, tmp_path: Path
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         marker = tmp_path / "old" / COMPLETE
         marker.parent.mkdir()
+        marker.touch()
+        utime = os.utime
 
-        class Envs(type(tmp_path)):  # type: ignore[misc]
-            """Lists the marker just before the cleanup removes it."""
+        def remove_first(path: Path, times: None = None) -> None:
+            marker.unlink()
+            utime(path, times)
 
-            def glob(self, pattern: str) -> list[Path]:
-                return [marker]
-
-        assert launch.find(Envs(tmp_path), "old") is None
+        monkeypatch.setattr(launch.os, "utime", remove_first)
+        assert launch.find(tmp_path, "old") is None
         assert not marker.exists()
 
     def test_should_leave_no_folder_when_uv_fails(self, uv: Uv, tmp_path: Path) -> None:
