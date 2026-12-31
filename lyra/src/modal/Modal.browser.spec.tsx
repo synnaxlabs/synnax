@@ -21,7 +21,7 @@ import { Modal } from "@/modal";
 import { Nav } from "@/nav";
 import { Shortcut } from "@/shortcut";
 import { Status } from "@/status";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, renderThemed, resolve, sideGaps, withScrollbars } from "@/styletest";
 import { Tooltip } from "@/tooltip";
 
 const renderModal = async (
@@ -51,6 +51,15 @@ const renderModal = async (
     .querySelector(`.${CSS.B("modal")}`);
   assert(surface != null);
   return surface;
+};
+
+const Growing = () => {
+  const [height, setHeight] = useState(100);
+  return (
+    <div data-testid="growing" style={{ height, flexShrink: 0 }}>
+      <button onClick={() => setHeight(3000)}>Grow</button>
+    </div>
+  );
 };
 
 const px = (el: Element, property: string): number =>
@@ -91,18 +100,28 @@ describe("Modal", () => {
     expect(computed(body, "overflow-y")).toBe("auto");
   });
 
-  it("should draw an error in the gap under a field and move nothing", async () => {
+  it("should keep the place of its content when the body starts to scroll", async () => {
+    await withScrollbars(async () => {
+      const modal = await renderModal(<Growing />);
+      const body = part(modal, "modal", "body");
+      const content = page.getByTestId("growing").element();
+      const short = sideGaps(content, body);
+      expect(body.scrollHeight).toBe(body.clientHeight);
+      await page.getByRole("button", { name: "Grow" }).click();
+      expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+      expect(sideGaps(content, body)).toEqual(short);
+      expect(body.scrollWidth).toBe(body.clientWidth);
+    });
+  });
+
+  it("should keep a section gap under a title in a field when an error shows", async () => {
     const message = "A channel named tank_time already exists";
     const Fields = () => {
       const [error, setError] = useState<string>();
       return (
         <>
-          <Input.Item
-            label="Name"
-            helpText={error}
-            status={error != null ? "error" : "success"}
-          >
-            <Input.Text value="tank" onChange={vi.fn()} />
+          <Input.Item helpText={error} status={error != null ? "error" : "success"}>
+            <Input.Text level="h2" variant="text" value="tank" onChange={vi.fn()} />
           </Input.Item>
           <Input.Item label="Description">
             <Input.Text value="" onChange={vi.fn()} />
@@ -113,23 +132,23 @@ describe("Modal", () => {
     };
     const surface = await renderModal(<Fields />);
     await document.fonts.ready;
-    const input = surface.querySelector(".lyra-input");
+    const title = surface.querySelector(".lyra-input");
     const next = screen.getByText("Description").closest(".lyra-input__item");
-    assert(input != null && next != null);
+    assert(title != null && next != null);
     const edges = () => ({
-      input: input.getBoundingClientRect().bottom,
+      title: title.getBoundingClientRect().bottom,
       next: next.getBoundingClientRect().top,
     });
     const before = edges();
-    const gap = parseFloat(resolve("var(--pluto-field-gap)", "width"));
-    expect(before.next - before.input).toBeCloseTo(gap, 0);
+    const gap = parseFloat(resolve("var(--pluto-section-gap)", "width"));
+    expect(before.next - before.title).toBeCloseTo(gap, 0);
     fireEvent.click(screen.getByText("Refuse"));
     const text = document.createRange();
     text.selectNodeContents(await screen.findByText(message));
     expect(edges()).toEqual(before);
     const { top, bottom } = text.getBoundingClientRect();
-    expect(top).toBeGreaterThanOrEqual(before.input);
-    expect(bottom).toBeLessThanOrEqual(before.next);
+    expect(top).toBeGreaterThanOrEqual(before.title);
+    expect(before.next - bottom).toBeGreaterThan(top - before.title);
   });
 
   it("should start a status that leads the footer on the content edge of the body", async () => {

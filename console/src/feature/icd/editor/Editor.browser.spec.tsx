@@ -56,6 +56,7 @@ import {
   fakePickedFile,
   getBySelector,
   interceptFilePicker,
+  pickOption,
   renderSuspended,
   resolveFocusedTab,
 } from "@/testutil";
@@ -1737,12 +1738,7 @@ describe("ICD editor", () => {
 
     const pickEnumeration = async (name: string): Promise<void> => {
       await openPicker();
-      fireEvent.change(await screen.findByPlaceholderText("Search enumerations..."), {
-        target: { value: name },
-      });
-      fireEvent.click(
-        await screen.findByRole("option", { name: new RegExp(`^${name}`) }),
-      );
+      await pickOption(name, "Search enumerations...");
     };
 
     it("should link a field to an enumeration and list its entries", async () => {
