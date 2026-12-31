@@ -27,6 +27,7 @@ type Writer struct {
 	allowInternal bool
 	table         *gorp.Table[Key, *Policy]
 	named         group.NamedTable[Key, *Policy]
+	handled       group.HandledTable[Key, *Policy]
 	roles         *role.Service
 	dispatcher    actions.Dispatcher[Key, Action]
 }
@@ -56,6 +57,9 @@ func (w Writer) Create(ctx context.Context, p *Policy) error {
 	}
 	if p.Internal && !w.allowInternal {
 		return errors.Wrap(validate.ErrValidation, "cannot create internal policy")
+	}
+	if err := w.handled.Take(ctx, w.tx, p, w.named.RenameIfTaken); err != nil {
+		return err
 	}
 	if err := p.Validate(); err != nil {
 		return err
@@ -89,6 +93,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			}
 			next, err := Reduce(*p, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(p, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {

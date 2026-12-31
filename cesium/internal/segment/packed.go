@@ -33,20 +33,16 @@ const (
 	windowSlots = 512
 )
 
-// packedDensity returns the number of bytes of a sample of c, or false when version 5
-// cannot hold the samples of c.
-func packedDensity(c Config) (int, bool) {
-	if c.Variable {
-		return 0, false
-	}
-	d := int(telem.DataTypeCode(c.DataType).DataType().Density())
+// packedDensity returns the number of bytes of a sample of the data type code dataType,
+// or false when version 5 cannot hold its samples.
+func packedDensity(dataType uint8) (int, bool) {
+	d := int(telem.DataTypeCode(dataType).DataType().Density())
 	return d, d == 1 || d == 2 || d == 4 || d == 8
 }
 
 // Packable reports whether version 5 can hold samples of the data type code dataType.
 func Packable(dataType uint8) bool {
-	variable := telem.DataTypeCode(dataType).DataType().IsVariable()
-	_, ok := packedDensity(Config{DataType: dataType, Variable: variable})
+	_, ok := packedDensity(dataType)
 	return ok
 }
 
@@ -72,6 +68,10 @@ type Packer struct {
 	limit   int64
 	density int
 	enc     pack.Encoder
+	// clock is true for the stamps of a clock. refused is then true once a stamp does
+	// not rise past last, the one before it.
+	clock, refused bool
+	last           int64
 	// blocks is the length of the packed blocks that the packer wrote, and raw the
 	// number of their sample bytes.
 	blocks, raw int64
@@ -85,7 +85,7 @@ type Packer struct {
 // error that wraps validate.ErrValidation when a sample of w does not take 1, 2, 4, or
 // 8 bytes.
 func NewPacker(w *Writer, limit int64) (*Packer, error) {
-	d, ok := packedDensity(w.cfg)
+	d, ok := packedDensity(w.cfg.DataType)
 	v := validate.New()
 	v.Ternaryf("data_type", !ok, "a packed segment cannot hold data type %d",
 		w.cfg.DataType)
@@ -100,8 +100,22 @@ func NewPacker(w *Writer, limit int64) (*Packer, error) {
 	}, nil
 }
 
+// NewClockPacker returns a packer as NewPacker does, for the stamps of a clock. It also
+// stops fitting at a stamp that does not rise past the one before it, as the search in
+// a packed clock needs stamps that rise.
+func NewClockPacker(w *Writer, limit int64) (*Packer, error) {
+	p, err := NewPacker(w, limit)
+	if err != nil {
+		return nil, err
+	}
+	p.clock = true
+	return p, nil
+}
+
 // Fits reports whether the result still fits.
-func (p *Packer) Fits() bool { return packedSize(p.blocks, p.raw) <= p.limit }
+func (p *Packer) Fits() bool {
+	return !p.refused && packedSize(p.blocks, p.raw) <= p.limit
+}
 
 // Add adds the sample bytes in b. Once the packer does not fit, later calls do nothing.
 func (p *Packer) Add(b []byte) error {
@@ -123,6 +137,10 @@ func (p *Packer) flush() error {
 		return errors.Newf("%d bytes hold no whole number of samples of %d bytes",
 			len(p.in), p.density)
 	}
+	if p.clock && !p.rises() {
+		p.refused = true
+		return nil
+	}
 	var h pack.Header
 	p.out, h = p.enc.Encode(p.out[:0], p.in, p.density)
 	p.appendSlot(h)
@@ -130,6 +148,18 @@ func (p *Packer) flush() error {
 	p.raw += int64(len(p.in))
 	p.in = p.in[:0]
 	return p.w.Write(p.out)
+}
+
+// rises reports whether each stamp in p.in rises past the one before it, and sets last.
+func (p *Packer) rises() bool {
+	for i := 0; i < len(p.in); i += StampSize {
+		x := int64(binary.LittleEndian.Uint64(p.in[i:]))
+		if (p.raw > 0 || i > 0) && x <= p.last {
+			return false
+		}
+		p.last = x
+	}
+	return true
 }
 
 // appendSlot appends an entry at the end of the stream.
@@ -216,7 +246,7 @@ func (rd *Reader) loadPacked(r io.ReaderAt, s Committed) error {
 	}
 	t.id, t.held, t.from = 0, -1, -1
 	var ok bool
-	if t.density, ok = packedDensity(s.Config); !ok {
+	if t.density, ok = packedDensity(s.DataType); !ok {
 		return rd.corrupt(s, "it cannot hold data type %d", s.DataType)
 	}
 	if s.Length < BlockSize || s.Length%BlockSize != 0 {

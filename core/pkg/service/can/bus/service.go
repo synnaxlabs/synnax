@@ -11,10 +11,12 @@ package bus
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/service"
@@ -43,17 +45,10 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Bus]{
-		DB:         cfg.DB,
-		Name:       tableName,
-		Indexes:    s.indexes.all(),
-		References: s.indexes.references(),
-		// A channel delete rewrites the bus outside any bus write, so the service sends
-		// it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, b *Bus) error {
-			s.state.Dispatcher().
-				Attach(tx, b.Key, NewCreateAction(CreatePayload{Bus: *b}))
-			return nil
-		},
+		DB:              cfg.DB,
+		Name:            tableName,
+		Indexes:         s.indexes.all(),
+		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
@@ -74,12 +69,6 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
-// DropDangling removes from b each channel of its reads and writes that does not exist
-// in tx. It reports whether it removed one.
-func (s *Service) DropDangling(ctx context.Context, tx gorp.Tx, b *Bus) (bool, error) {
-	return s.table.DropDangling(ctx, tx, b)
-}
-
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
@@ -88,8 +77,24 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		statuses:   s.cfg.Status,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.handled(),
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// handled returns the table of the records with the rule that gives them handles.
+// An upgrade fills them in the order of what each one connects to.
+func (s *Service) handled() group.HandledTable[Key, *Bus] {
+	t := s.indexes.handled(s.table)
+	t.OrderOf = func(b *Bus) string {
+		return hardware.HandleOrder(b.Rack, fmt.Sprint(b.Adapter.Variant))
+	}
+	return t
+}
+
+// FillHandles gives each stored bus with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.handled().Fill(ctx, tx, nil)
 }
 
 // NewRetrieve opens a query over the stored buses.

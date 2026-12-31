@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/unsafe"
 )
 
@@ -109,17 +110,64 @@ func (k Keys) Unique() Keys { return lo.Uniq(k) }
 
 // Channel is the minimal, distribution-layer representation of a channel. It carries
 // only the storage and routing metadata the distribution layer needs to route frames.
+// The small fields sit beside the key, so that a record takes 48 bytes. An open copies
+// the record of each of its channels several times.
 type Channel struct {
 	// RawKey is the key of the channel. In a create, 0 asks for a key and FreeKey asks
 	// for the key of a free channel.
 	RawKey Key
+	// Unit is the key of the unit of new samples. Storage keeps it with the samples and
+	// never reads its meaning.
+	Unit uint16
+	// Virtual is true if this channel does not persist data and is used only for
+	// streaming.
+	Virtual bool
 	// Name is the human-readable channel name.
 	Name string
 	// DataType is the data type of samples stored in this channel.
 	DataType telem.DataType
-	// Virtual is true if this channel does not persist data and is used only for
-	// streaming.
-	Virtual bool
+	// Units holds the text of each unit that the samples of the channel have, by its
+	// key. It is nil for a channel that never had a unit, and no caller may change it.
+	Units map[uint16]string
+}
+
+// FirstUnit returns the lowest key with text in units, the text of each unit of a
+// channel by its key, or 0 for none. The first unit that a channel gets says what its
+// numbers already were.
+func FirstUnit[K ~uint16](units map[K]string) K {
+	var (
+		first K
+		ok    bool
+	)
+	for key, text := range units {
+		if text != "" && (!ok || key < first) {
+			first, ok = key, true
+		}
+	}
+	return first
+}
+
+// FindUnit returns the key of the unit that text names: the unit of new samples when
+// that has the text, and otherwise the highest key that does. It returns false when the
+// channel never had the unit.
+func (c Channel) FindUnit(text string) (uint16, bool) {
+	text = unit.Normalize(text)
+	if text == "" {
+		return 0, false
+	}
+	if c.Units[c.Unit] == text {
+		return c.Unit, true
+	}
+	var (
+		found uint16
+		ok    bool
+	)
+	for key, other := range c.Units {
+		if other == text && key >= found {
+			found, ok = key, true
+		}
+	}
+	return found, ok
 }
 
 // Key returns the key for the Channel.

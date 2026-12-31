@@ -20,7 +20,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -377,6 +376,17 @@ var _ = Describe("Meta backup", func() {
 			},
 		)
 
+		It("Should move no channel when a file has the name of the orphans", func() {
+			writeOldChannels(fs, metaIndexCh)
+			backUpMeta(fs, backup)
+			writeOldChannels(fs, metaAddedCh)
+			Expect(xfs.WriteFile(fs, "orphans", nil)).To(Succeed())
+
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).
+				To(MatchError(syscall.ENOTDIR))
+			Expect(fs.Exists(channelKeyToPath(metaAddedCh.Key))).To(BeTrue())
+		})
+
 		It(
 			"Should keep the data of a deleted index that a kept data channel names",
 			func(ctx SpecContext) {
@@ -663,14 +673,11 @@ var _ = Describe("Meta backup", func() {
 				})
 				Expect(kept).ToNot(BeEmpty())
 				errs := make(chan error, 10)
+				disk := fstestutil.Intercept(fs)
+				refuseSync(disk, dir, seg)
 				db := openDBOnFS(
 					ctx,
-					syncRefuseFS{
-						FS:      fs,
-						target:  seg,
-						synced:  dir,
-						removed: &atomic.Bool{},
-					},
+					disk,
 					cesium.WithErrorHandler(func(err error) { errs <- err }),
 				)
 				stop := StartRun(db.Run)

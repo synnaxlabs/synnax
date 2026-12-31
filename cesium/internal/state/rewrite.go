@@ -103,6 +103,7 @@ func (r *replaceRequest) run(s *State) {
 		Clock:    old.vis.Clock,
 		Version:  r.version,
 		DataType: old.vis.DataType,
+		Unit:     old.vis.Unit,
 	})
 	e.Add(r.r)
 	s.cfg.Append(&e)

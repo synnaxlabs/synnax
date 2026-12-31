@@ -17,8 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server/versions/v0"
@@ -29,22 +28,6 @@ import (
 )
 
 var _ = Describe("Codec", func() {
-	Describe("ReadChannels", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.ReadChannels) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.ReadChannels
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", v0.ReadChannels{Channels: map[string]channel.Key{"test_1": channel.Key(2)}}),
-			Entry("zero values", v0.ReadChannels{Channels: map[string]channel.Key{}}),
-			Entry("empty collections", v0.ReadChannels{Channels: map[string]channel.Key{}}),
-		)
-	})
 	Describe("Server", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.Server) {
@@ -58,33 +41,21 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Server{
 				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:    rack.Key(3),
-				Name:    "test_3",
-				Address: net.Endpoint{Host: "test_5", Port: 7},
-				Reads:   map[string]v0.ReadChannels{"test_7": {Channels: map[string]channel.Key{"test_8": channel.Key(9)}}},
-				Writes:  map[string]v0.WriteChannel{"test_9": {Channel: channel.Key(11)}},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+				Handle:  "test_2",
+				Rack:    rack.Key(4),
+				Name:    "test_4",
+				Address: net.Endpoint{Host: "test_6", Port: 8},
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			}),
 			Entry("zero values", v0.Server{
 				Key:     uuid.Nil(),
+				Handle:  "",
 				Rack:    rack.Key(0),
 				Name:    "",
 				Address: net.Endpoint{Host: "", Port: 0},
-				Reads:   map[string]v0.ReadChannels{},
-				Writes:  map[string]v0.WriteChannel{},
 				Group:   nil,
 				Project: nil,
-			}),
-			Entry("empty collections", v0.Server{
-				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:    rack.Key(3),
-				Name:    "test_3",
-				Address: net.Endpoint{Host: "test_5", Port: 7},
-				Reads:   map[string]v0.ReadChannels{},
-				Writes:  map[string]v0.WriteChannel{},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -92,50 +63,17 @@ var _ = Describe("Codec", func() {
 			Expect(types.Name[*v0.Server]()).To(Equal("tcp_server"))
 		})
 	})
-	Describe("WriteChannel", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.WriteChannel) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.WriteChannel
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", v0.WriteChannel{Channel: channel.Key(2)}),
-			Entry("zero values", v0.WriteChannel{Channel: channel.Key(0)}),
-		)
-	})
 })
-
-func BenchmarkEncodeDecodeReadChannels(b *testing.B) {
-	seed := v0.ReadChannels{Channels: map[string]channel.Key{"test_1": channel.Key(2)}}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.ReadChannels
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
 
 func BenchmarkEncodeDecodeServer(b *testing.B) {
 	seed := v0.Server{
 		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack:    rack.Key(3),
-		Name:    "test_3",
-		Address: net.Endpoint{Host: "test_5", Port: 7},
-		Reads:   map[string]v0.ReadChannels{"test_7": {Channels: map[string]channel.Key{"test_8": channel.Key(9)}}},
-		Writes:  map[string]v0.WriteChannel{"test_9": {Channel: channel.Key(11)}},
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+		Handle:  "test_2",
+		Rack:    rack.Key(4),
+		Name:    "test_4",
+		Address: net.Endpoint{Host: "test_6", Port: 8},
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -152,81 +90,16 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 	}
 }
 
-func BenchmarkEncodeDecodeWriteChannel(b *testing.B) {
-	seed := v0.WriteChannel{Channel: channel.Key(2)}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.WriteChannel
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func FuzzDecodeReadChannels(f *testing.F) {
-	{
-		seed := v0.ReadChannels{Channels: map[string]channel.Key{"test_1": channel.Key(2)}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.ReadChannels{Channels: map[string]channel.Key{}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.ReadChannels{Channels: map[string]channel.Key{}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.ReadChannels
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.ReadChannels
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
 func FuzzDecodeServer(f *testing.F) {
 	{
 		seed := v0.Server{
 			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:    rack.Key(3),
-			Name:    "test_3",
-			Address: net.Endpoint{Host: "test_5", Port: 7},
-			Reads:   map[string]v0.ReadChannels{"test_7": {Channels: map[string]channel.Key{"test_8": channel.Key(9)}}},
-			Writes:  map[string]v0.WriteChannel{"test_9": {Channel: channel.Key(11)}},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+			Handle:  "test_2",
+			Rack:    rack.Key(4),
+			Name:    "test_4",
+			Address: net.Endpoint{Host: "test_6", Port: 8},
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -237,30 +110,12 @@ func FuzzDecodeServer(f *testing.F) {
 	{
 		seed := v0.Server{
 			Key:     uuid.Nil(),
+			Handle:  "",
 			Rack:    rack.Key(0),
 			Name:    "",
 			Address: net.Endpoint{Host: "", Port: 0},
-			Reads:   map[string]v0.ReadChannels{},
-			Writes:  map[string]v0.WriteChannel{},
 			Group:   nil,
 			Project: nil,
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Server{
-			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:    rack.Key(3),
-			Name:    "test_3",
-			Address: net.Endpoint{Host: "test_5", Port: 7},
-			Reads:   map[string]v0.ReadChannels{},
-			Writes:  map[string]v0.WriteChannel{},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -280,45 +135,6 @@ func FuzzDecodeServer(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.Server
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeWriteChannel(f *testing.F) {
-	{
-		seed := v0.WriteChannel{Channel: channel.Key(2)}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.WriteChannel{Channel: channel.Key(0)}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.WriteChannel
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.WriteChannel
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

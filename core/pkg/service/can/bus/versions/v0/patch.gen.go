@@ -16,6 +16,8 @@ import "github.com/synnaxlabs/x/patch"
 // Patch applies the path action at c, which is not done, to the value.
 func (b *Bus) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&b.Handle, c.Next())
 	case "rack":
 		return patch.Value(&b.Rack, c.Next())
 	case "name":
@@ -41,20 +43,6 @@ func (b *Bus) Patch(c patch.Cursor) error {
 		return nil
 	case "listen_only":
 		return patch.Value(&b.ListenOnly, c.Next())
-	case "reads":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&b.Reads, c, func(def *Bus) {
-				b.Reads = def.Reads
-			})
-		}
-		return patch.Map(&b.Reads, c)
-	case "writes":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&b.Writes, c, func(def *Bus) {
-				b.Writes = def.Writes
-			})
-		}
-		return patch.Map(&b.Writes, c)
 	case "project":
 		return patch.OptionalValue(&b.Project, c.Next())
 	default:

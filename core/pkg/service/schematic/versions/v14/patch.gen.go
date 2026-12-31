@@ -65,10 +65,23 @@ func (el *EdgeLabel) Patch(c patch.Cursor) error {
 		return patch.Value(&el.Text, c.Next())
 	case "hidden":
 		return patch.Value(&el.Hidden, c.Next())
-	case "level":
-		return patch.Defaulted(&el.Level, c.Next(), func(def *EdgeLabel) {
-			el.Level = def.Level
-		})
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&el.TextStyle, c, func(def *EdgeLabel) {
+				el.TextStyle = def.TextStyle
+			})
+		}
+		return el.TextStyle.Patch(c)
+	case "text_color":
+		if c = c.Next(); c.Done() || el.TextColor == nil {
+			return patch.OptionalValue(&el.TextColor, c)
+		}
+		next := *el.TextColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		el.TextColor = &next
+		return nil
 	case "positions":
 		return patch.Value(&el.Positions, c.Next())
 	default:
@@ -79,10 +92,6 @@ func (el *EdgeLabel) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (lc *LabelConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
-	case "level":
-		return patch.Defaulted(&lc.Level, c.Next(), func(def *LabelConfig) {
-			lc.Level = def.Level
-		})
 	case "direction":
 		return patch.Defaulted(&lc.Direction, c.Next(), func(def *LabelConfig) {
 			lc.Direction = def.Direction
@@ -97,6 +106,23 @@ func (lc *LabelConfig) Patch(c patch.Cursor) error {
 		})
 	case "text":
 		return patch.Value(&lc.Text, c.Next())
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&lc.TextStyle, c, func(def *LabelConfig) {
+				lc.TextStyle = def.TextStyle
+			})
+		}
+		return lc.TextStyle.Patch(c)
+	case "text_color":
+		if c = c.Next(); c.Done() || lc.TextColor == nil {
+			return patch.OptionalValue(&lc.TextColor, c)
+		}
+		next := *lc.TextColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		lc.TextColor = &next
+		return nil
 	case "hidden":
 		return patch.Value(&lc.Hidden, c.Next())
 	default:
@@ -153,8 +179,12 @@ func (rc *ReadoutConfig) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (s *Schematic) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&s.Handle, c.Next())
 	case "name":
 		return patch.Value(&s.Name, c.Next())
+	case "ends":
+		return patch.OptionalValue(&s.Ends, c.Next())
 	case "nodes":
 		return patch.EntryFields(&s.Nodes, c.Next())
 	case "edges":
@@ -163,8 +193,6 @@ func (s *Schematic) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&s.Group, c.Next())
 	case "project":
 		return patch.OptionalValue(&s.Project, c.Next())
-	case "ends":
-		return patch.OptionalValue(&s.Ends, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1651,10 +1679,13 @@ func (snc *ScaleNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&snc.ScaleIndicatorConfig.CaretSide, c.Next(), func(def *ScaleNodeConfig) {
 			snc.ScaleIndicatorConfig.CaretSide = def.ScaleIndicatorConfig.CaretSide
 		})
-	case "level":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.Level, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.Level = def.ScaleIndicatorConfig.Level
-		})
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.ScaleIndicatorConfig.TextStyle, c, func(def *ScaleNodeConfig) {
+				snc.ScaleIndicatorConfig.TextStyle = def.ScaleIndicatorConfig.TextStyle
+			})
+		}
+		return snc.ScaleIndicatorConfig.TextStyle.Patch(c)
 	case "dimensions":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&snc.Dimensions, c, func(def *ScaleNodeConfig) {
@@ -1780,12 +1811,15 @@ func (tbnc *TextBoxNodeConfig) Patch(c patch.Cursor) error {
 		})
 	case "auto_fit_disabled":
 		return patch.Value(&tbnc.AutoFitDisabled, c.Next())
-	case "level":
-		return patch.Defaulted(&tbnc.Level, c.Next(), func(def *TextBoxNodeConfig) {
-			tbnc.Level = def.Level
-		})
 	case "value":
 		return patch.Value(&tbnc.Value, c.Next())
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tbnc.TextStyle, c, func(def *TextBoxNodeConfig) {
+				tbnc.TextStyle = def.TextStyle
+			})
+		}
+		return tbnc.TextStyle.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -1871,10 +1905,13 @@ func (rnc *ReadoutNodeConfig) Patch(c patch.Cursor) error {
 		return nil
 	case "inline_size":
 		return patch.OptionalValue(&rnc.InlineSize, c.Next())
-	case "level":
-		return patch.Defaulted(&rnc.Level, c.Next(), func(def *ReadoutNodeConfig) {
-			rnc.Level = def.Level
-		})
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&rnc.TextStyle, c, func(def *ReadoutNodeConfig) {
+				rnc.TextStyle = def.TextStyle
+			})
+		}
+		return rnc.TextStyle.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -2029,10 +2066,13 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tnc.CaretSide, c.Next(), func(def *TankNodeConfig) {
 			tnc.CaretSide = def.CaretSide
 		})
-	case "level":
-		return patch.Defaulted(&tnc.Level, c.Next(), func(def *TankNodeConfig) {
-			tnc.Level = def.Level
-		})
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tnc.TextStyle, c, func(def *TankNodeConfig) {
+				tnc.TextStyle = def.TextStyle
+			})
+		}
+		return tnc.TextStyle.Patch(c)
 	case "stroke_color":
 		if c = c.Next(); c.Done() || tnc.StrokeColor == nil {
 			return patch.OptionalValue(&tnc.StrokeColor, c)

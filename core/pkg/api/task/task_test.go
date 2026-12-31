@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"time"
@@ -259,6 +260,155 @@ var _ = Describe("Tare", func() {
 			Expect(uses).To(HaveExactElements(BeEmpty()))
 			return err
 		})).To(Succeed())
+	})
+})
+
+var _ = Describe("Provision", func() {
+	var (
+		u   user.User
+		dev ljdevice.Device
+	)
+	BeforeEach(func(ctx SpecContext) {
+		u = createUser(ctx)
+		dev = ljdevice.Device{
+			Rack:       svc.Rack.EmbeddedKey,
+			Name:       "T7 " + uuid.New().String(),
+			Serial:     rand.Uint32(),
+			Connection: ljdevice.ConnectionUSB,
+			Model:      ljdevice.ModelT7,
+			Identifier: "p" + uuid.New().String()[:8],
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
+		})).To(Succeed())
+	})
+	newTask := func() *task.Task {
+		return &task.Task{
+			Name: uuid.New().String(),
+			Type: "labjack_read",
+			Config: msgpack.EncodedJSON{
+				"device": dev.Key.String(),
+				"channels": []any{map[string]any{
+					"key": "a", "type": "analog", "port": "AIN0",
+				}},
+			},
+		}
+	}
+	named := func(ctx SpecContext, name string) int {
+		GinkgoHelper()
+		return MustSucceed(svc.Channel.NewRetrieve().
+			Where(channel.MatchNames(name)).
+			Count(ctx, node.DB))
+	}
+	allow := func(ctx SpecContext, types ...resource.Type) {
+		GinkgoHelper()
+		for _, t := range types {
+			id := resource.ID{Type: t}
+			grant(ctx, access.ActionCreate, u.ResourceID(), id)
+			grant(ctx, access.ActionUpdate, u.ResourceID(), id)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), id)
+		}
+	}
+
+	It("Should create a task with its channels, then edit it", func(
+		ctx SpecContext,
+	) {
+		allow(
+			ctx,
+			resource.TypeTask, resource.TypeChannel, resource.TypeStatus,
+			resource.TypeRack, resource.TypeLabjackDevice,
+		)
+		res := MustSucceed(provision(AuthedCtx(ctx, u), apitask.ProvisionRequest{
+			Task: newTask(),
+		}))
+		Expect(named(ctx, dev.Identifier+"_AIN0")).To(Equal(1))
+		edited := MustSucceed(provision(AuthedCtx(ctx, u), apitask.ProvisionRequest{
+			Key: res.Task.Key,
+			Actions: []task.Action{task.NewSetAction(task.SetPayload{
+				Path: []string{"config", "channels", "a", "port"}, Value: "AIN2",
+			})},
+		}))
+		Expect(edited.Task.Key).To(Equal(res.Task.Key))
+		Expect(edited.Task.ConfigHash).ToNot(Equal(res.Task.ConfigHash))
+		Expect(named(ctx, dev.Identifier+"_AIN2")).To(BeZero())
+	})
+
+	It("Should return no unchanged task to a subject that cannot read it", func(
+		ctx SpecContext,
+	) {
+		t := newTask()
+		t.Config["channels"] = []any{}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Task.NewWriter(tx).Create(ctx, t)
+		})).To(Succeed())
+		deploy := apitask.ProvisionRequest{Key: t.Key}
+		Expect(provision(AuthedCtx(ctx, u), deploy)).
+			Error().To(denied(u, access.ActionRetrieve, t.ResourceID()))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), t.ResourceID())
+		res := MustSucceed(provision(AuthedCtx(ctx, u), deploy))
+		Expect(res.Task.Key).To(Equal(t.Key))
+	})
+
+	It("Should store nothing for a subject that cannot create channels", func(
+		ctx SpecContext,
+	) {
+		allow(
+			ctx,
+			resource.TypeTask, resource.TypeStatus, resource.TypeRack,
+			resource.TypeLabjackDevice,
+		)
+		Expect(provision(AuthedCtx(ctx, u), apitask.ProvisionRequest{
+			Task: newTask(),
+		})).Error().To(MatchError(access.ErrDenied))
+		Expect(named(ctx, dev.Identifier+"_AIN0")).To(BeZero())
+	})
+
+	DescribeTable(
+		"Should refuse a request with",
+		func(
+			ctx SpecContext, req apitask.ProvisionRequest, msg string,
+		) {
+			Expect(provision(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation), MatchError(ContainSubstring(msg)),
+			))
+		},
+		Entry(
+			"no task and no key",
+			apitask.ProvisionRequest{},
+			"either a task or a key",
+		),
+		Entry("both a task and a key", apitask.ProvisionRequest{
+			Task: &task.Task{}, Key: uuid.New(),
+		}, "either a task or a key"),
+		Entry("actions for a new task", apitask.ProvisionRequest{
+			Task: &task.Task{}, Actions: []task.Action{{}},
+		}, "actions"),
+	)
+
+	It("Should give the slots of a task to a retrieve that asks for them", func(
+		ctx SpecContext,
+	) {
+		allow(ctx, resource.TypeTask)
+		ready, draft := newTask(), newTask()
+		delete(draft.Config, "device")
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Task.NewWriter(tx).
+				CreateMany(ctx, &[]task.Task{*ready, *draft})
+		})).To(Succeed())
+		slotsOf := func(name string, include bool) []task.ChannelSlot {
+			GinkgoHelper()
+			res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitask.RetrieveRequest{
+				Where:               &task.Where{Name: &filter.String{Eq: &name}},
+				IncludeChannelSlots: include,
+			}))
+			Expect(res.Tasks).To(HaveLen(1))
+			return res.Tasks[0].ChannelSlots
+		}
+		Expect(slotsOf(ready.Name, true)).To(HaveExactElements(
+			HaveField("Name", dev.Identifier+"_AIN0"),
+		))
+		Expect(slotsOf(ready.Name, false)).To(BeEmpty())
+		Expect(slotsOf(draft.Name, true)).To(BeEmpty())
 	})
 })
 
@@ -627,6 +777,35 @@ var _ = Describe("Create", func() {
 		},
 	)
 
+	It("Should store a config that names a channel only for a subject that can "+
+		"retrieve the channel", func(ctx SpecContext) {
+		u := createUser(ctx)
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		t := task.Task{
+			Key:  uuid.New(),
+			Type: "opc_read",
+			Rack: new(svc.Rack.EmbeddedKey),
+			Name: "Read " + uuid.New().String(),
+			Config: msgpack.EncodedJSON{"channels": []any{
+				map[string]any{"key": "a", "channel": ch.Key()},
+			}},
+		}
+		grantAll(ctx, u, createNeeds(t)...)
+		req := apitask.CreateRequest{Tasks: []task.Task{t}}
+		id := channel.ResourceID(ch.Key())
+		Expect(create(AuthedCtx(ctx, u), req)).Error().
+			To(denied(u, access.ActionRetrieve, id))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), id)
+		MustSucceed(create(AuthedCtx(ctx, u), req))
+	})
+
 	It(
 		"Should create a task whose config names a secret the subject can retrieve",
 		func(ctx SpecContext) {
@@ -789,7 +968,6 @@ var _ = Describe("Retrieve", func() {
 				Serial:     serial,
 				Connection: ljdevice.ConnectionUSB,
 				Model:      ljdevice.ModelT7,
-				Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
@@ -975,10 +1153,12 @@ var _ = Describe("Delete", func() {
 	) freighter.UnaryHandler[apitask.DeleteRequest, struct{}] {
 		GinkgoHelper()
 		s := MustSucceed(apitask.NewService(apitask.ServiceConfig{
-			DB:     node.DB,
-			Task:   svc.Task,
-			Status: svc.Status,
-			RBAC:   svc.RBAC,
+			DB:        node.DB,
+			Task:      svc.Task,
+			Status:    svc.Status,
+			RBAC:      svc.RBAC,
+			Provision: svc.TaskProvision,
+			Move:      svc.TaskMove,
 			Stopper: MustSucceed(task.NewStopper(task.StopperConfig{
 				DB:      node.DB,
 				Task:    svc.Task,

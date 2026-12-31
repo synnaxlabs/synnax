@@ -14,13 +14,12 @@ package v11
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
-	text "github.com/synnaxlabs/x/text/versions/v0"
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
@@ -307,6 +306,7 @@ func (lv *Line) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (lp LinePlot) EncodeOrc(w *orc.Writer) error {
 	w.Write(lp.Key[:])
+	w.String(lp.Handle)
 	w.String(lp.Name)
 	if err := lp.Title.EncodeOrc(w); err != nil {
 		return err
@@ -366,6 +366,9 @@ func (lp LinePlot) EncodeOrc(w *orc.Writer) error {
 func (lp *LinePlot) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(lp.Key[:]); err != nil {
+		return err
+	}
+	if lp.Handle, err = r.String(); err != nil {
 		return err
 	}
 	if lp.Name, err = r.String(); err != nil {
@@ -531,11 +534,63 @@ func (rv *Rule) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (t Title) EncodeOrc(w *orc.Writer) error {
+	if err := t.TextStyle.EncodeOrc(w); err != nil {
+		return err
+	}
+	if t.TextColor != nil {
+		w.Bool(true)
+		if err := t.TextColor.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(t.Visible)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (t *Title) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if err = t.TextStyle.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv color.Ref
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			t.TextColor = &hv
+		}
+	}
+	if t.Visible, err = r.Bool(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (xa XAxis) EncodeOrc(w *orc.Writer) error {
 	w.String(string(xa.Key))
 	w.String(xa.Label)
 	w.String(string(xa.LabelDirection))
-	w.String(string(xa.LabelLevel))
+	if err := xa.LabelStyle.EncodeOrc(w); err != nil {
+		return err
+	}
+	if xa.LabelColor != nil {
+		w.Bool(true)
+		if err := xa.LabelColor.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	if xa.Bounds != nil {
 		w.Bool(true)
 		w.Float64(float64((*xa.Bounds).Lower))
@@ -547,6 +602,7 @@ func (xa XAxis) EncodeOrc(w *orc.Writer) error {
 		return err
 	}
 	w.Float64(float64(xa.TickSpacing))
+	w.String(xa.Units)
 	if err := xa.Kind.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -573,12 +629,21 @@ func (xa *XAxis) DecodeOrc(r *orc.Reader) error {
 		}
 		xa.LabelDirection = spatial.Direction(rawV)
 	}
+	if err = xa.LabelStyle.DecodeOrc(r); err != nil {
+		return err
+	}
 	{
-		rawV, err := r.String()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		xa.LabelLevel = text.Level(rawV)
+		if present {
+			var hv color.Ref
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			xa.LabelColor = &hv
+		}
 	}
 	{
 		present, err := r.Bool()
@@ -600,6 +665,9 @@ func (xa *XAxis) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if xa.TickSpacing, err = r.Float64(); err != nil {
+		return err
+	}
+	if xa.Units, err = r.String(); err != nil {
 		return err
 	}
 	if err = xa.Kind.DecodeOrc(r); err != nil {
@@ -653,7 +721,17 @@ func (ya YAxis) EncodeOrc(w *orc.Writer) error {
 	w.String(string(ya.Key))
 	w.String(ya.Label)
 	w.String(string(ya.LabelDirection))
-	w.String(string(ya.LabelLevel))
+	if err := ya.LabelStyle.EncodeOrc(w); err != nil {
+		return err
+	}
+	if ya.LabelColor != nil {
+		w.Bool(true)
+		if err := ya.LabelColor.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	if ya.Bounds != nil {
 		w.Bool(true)
 		w.Float64(float64((*ya.Bounds).Lower))
@@ -665,6 +743,7 @@ func (ya YAxis) EncodeOrc(w *orc.Writer) error {
 		return err
 	}
 	w.Float64(float64(ya.TickSpacing))
+	w.String(ya.Units)
 	return nil
 }
 
@@ -688,12 +767,21 @@ func (ya *YAxis) DecodeOrc(r *orc.Reader) error {
 		}
 		ya.LabelDirection = spatial.Direction(rawV)
 	}
+	if err = ya.LabelStyle.DecodeOrc(r); err != nil {
+		return err
+	}
 	{
-		rawV, err := r.String()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		ya.LabelLevel = text.Level(rawV)
+		if present {
+			var hv color.Ref
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			ya.LabelColor = &hv
+		}
 	}
 	{
 		present, err := r.Bool()
@@ -715,6 +803,9 @@ func (ya *YAxis) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if ya.TickSpacing, err = r.Float64(); err != nil {
+		return err
+	}
+	if ya.Units, err = r.String(); err != nil {
 		return err
 	}
 	return nil

@@ -293,6 +293,31 @@ describe("EtherCAT slave", async () => {
     });
   });
 
+  describe("replace", () => {
+    it("should move the hardware of the replacement and delete it", async () => {
+      const [old, next] = [await create(11), await create(12)];
+      await client.ethercat.slaves.replace(old.key, next.key);
+      const replaced = await client.ethercat.slaves.retrieve({ key: old.key });
+      expect(replaced.name).toBe(old.name);
+      expect(replaced.serial).toBe(next.serial);
+      await expect(client.ethercat.slaves.retrieve({ key: next.key })).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    it("should reach another client", async () => {
+      await waitForStreamLive(other.connection);
+      const [old, next] = [await create(11), await create(12)];
+      await other.ethercat.slaves.retrieve({ key: old.key });
+      await client.ethercat.slaves.replace(old.key, next.key);
+      await expect
+        .poll(
+          async () => (await other.ethercat.slaves.retrieve({ key: old.key })).serial,
+        )
+        .toBe(next.serial);
+    });
+  });
+
   describe("delete", () => {
     it("should delete the slave and keep its master", async () => {
       const s = await create();

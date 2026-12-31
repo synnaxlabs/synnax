@@ -372,6 +372,35 @@ describe("Store", () => {
     });
   });
 
+  describe("late samples", () => {
+    const { start, end } = BLOCK;
+
+    it("should keep the newest end of the tiles read, up to now", () => {
+      const store = new cacheStore.Store({ now: () => end });
+      expect(store.tiledTo(1)).toEqual(TimeStamp.MIN);
+      store.setTiled(1, end);
+      store.setTiled(1, start);
+      store.setTiled(1, end.add(TimeSpan.seconds(1)));
+      expect(store.tiledTo(1)).toEqual(end);
+      expect(store.tiledTo(2)).toEqual(TimeStamp.MIN);
+    });
+
+    it("should drop only the open tiles of the channel in the span", () => {
+      const store = new cacheStore.Store();
+      const next = new TimeRange(end, end.add(TimeSpan.minutes(1)));
+      store.set("late", createBlock({ range: BLOCK }));
+      store.set("sealed", createBlock({ range: BLOCK, sealed: true }));
+      store.set("after", createBlock({ range: next }));
+      store.set("other", createBlock({ range: BLOCK, channel: 2 }));
+      const raw = store.raw(1, 100);
+      store.outdate(1, new TimeRange(start, start.add(TimeSpan.seconds(1))));
+      expect(store.get("late")).toBeUndefined();
+      for (const key of ["sealed", "after", "other"])
+        expect(store.get(key)).toBeDefined();
+      expect(store.findRaw(1, 100)).toBe(raw);
+    });
+  });
+
   describe("data types", () => {
     const createFilled = (store: cacheStore.Store) => {
       const block = store.raw(1, 100);

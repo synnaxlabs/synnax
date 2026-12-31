@@ -194,6 +194,85 @@ func (x *Tare) GetTime() int64 {
 	return 0
 }
 
+// ChannelSlot is a place in the config of a task that holds the key of a channel.
+type ChannelSlot struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// path is the path of the slot in the task, in the form of the path of a set action:
+	// a segment into a list names the key of the entry, or its position when the entry
+	// has no key, such as a message of an ICD. The path of a validation error always
+	// names the position.
+	Path []string `protobuf:"bytes,1,rep,name=path,proto3" json:"path,omitempty"`
+	// name is the name of the channel that a deploy creates for the slot. A slot that the
+	// task skips has the name that it gets once it is enabled. Empty when the slot holds
+	// a channel, or when the name is not known yet.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// data_type is the data type of the channel of the slot after the next deploy. Absent
+	// when the slot then has no channel.
+	DataType *string `protobuf:"bytes,3,opt,name=data_type,json=dataType,proto3,oneof" json:"data_type,omitempty"`
+	// accepts holds the data types that a channel of the slot may have.
+	Accepts       []string `protobuf:"bytes,4,rep,name=accepts,proto3" json:"accepts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChannelSlot) Reset() {
+	*x = ChannelSlot{}
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChannelSlot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChannelSlot) ProtoMessage() {}
+
+func (x *ChannelSlot) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChannelSlot.ProtoReflect.Descriptor instead.
+func (*ChannelSlot) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ChannelSlot) GetPath() []string {
+	if x != nil {
+		return x.Path
+	}
+	return nil
+}
+
+func (x *ChannelSlot) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ChannelSlot) GetDataType() string {
+	if x != nil && x.DataType != nil {
+		return *x.DataType
+	}
+	return ""
+}
+
+func (x *ChannelSlot) GetAccepts() []string {
+	if x != nil {
+		return x.Accepts
+	}
+	return nil
+}
+
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
@@ -201,36 +280,38 @@ type Task struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the unique identifier for this task.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the task in files, links, and scripts. It is unique in its project.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// rack is the key of the rack this task deploys to. Absent for a draft that has not
 	// been assigned a rack; required to start.
-	Rack *uint32 `protobuf:"varint,2,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *uint32 `protobuf:"varint,3,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	// name is a human-readable name for the task.
-	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// type is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
 	// Determines which hardware integration handles the task.
-	Type string `protobuf:"bytes,4,opt,name=type,proto3" json:"type,omitempty"`
+	Type string `protobuf:"bytes,5,opt,name=type,proto3" json:"type,omitempty"`
 	// config is task-specific configuration stored as JSON. Structure varies by task
 	// type.
-	Config *structpb.Struct `protobuf:"bytes,5,opt,name=config,proto3" json:"config,omitempty"`
+	Config *structpb.Struct `protobuf:"bytes,6,opt,name=config,proto3" json:"config,omitempty"`
 	// config_hash is the Core-assigned hash of config, rewritten on every write and
 	// ignored on writes from clients. Compare against a status's config_hash to detect
 	// drift.
-	ConfigHash string `protobuf:"bytes,6,opt,name=config_hash,json=configHash,proto3" json:"config_hash,omitempty"`
+	ConfigHash string `protobuf:"bytes,7,opt,name=config_hash,json=configHash,proto3" json:"config_hash,omitempty"`
 	// tares are the tares of the channels that the task writes, at most one for each.
 	// Only the tare commands of the task change them: a create stores none, and the Core
 	// refuses an action that sets them.
-	Tares []*Tare `protobuf:"bytes,7,rep,name=tares,proto3" json:"tares,omitempty"`
+	Tares []*Tare `protobuf:"bytes,8,rep,name=tares,proto3" json:"tares,omitempty"`
 	// internal is true if this is an internal system task.
-	Internal bool `protobuf:"varint,8,opt,name=internal,proto3" json:"internal,omitempty"`
+	Internal bool `protobuf:"varint,9,opt,name=internal,proto3" json:"internal,omitempty"`
 	// status is the current execution status of the task.
-	Status        *pb.Status `protobuf:"bytes,9,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status        *pb.Status `protobuf:"bytes,10,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Task) Reset() {
 	*x = Task{}
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[2]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -242,7 +323,7 @@ func (x *Task) String() string {
 func (*Task) ProtoMessage() {}
 
 func (x *Task) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[2]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -255,12 +336,19 @@ func (x *Task) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Task.ProtoReflect.Descriptor instead.
 func (*Task) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{2}
+	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Task) GetKey() string {
 	if x != nil {
 		return x.Key
+	}
+	return ""
+}
+
+func (x *Task) GetHandle() string {
+	if x != nil {
+		return x.Handle
 	}
 	return ""
 }
@@ -330,7 +418,7 @@ type WhereList struct {
 
 func (x *WhereList) Reset() {
 	*x = WhereList{}
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[3]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -342,7 +430,7 @@ func (x *WhereList) String() string {
 func (*WhereList) ProtoMessage() {}
 
 func (x *WhereList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[3]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -355,7 +443,7 @@ func (x *WhereList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WhereList.ProtoReflect.Descriptor instead.
 func (*WhereList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{3}
+	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *WhereList) GetValues() []*Where {
@@ -374,7 +462,7 @@ type UuidList struct {
 
 func (x *UuidList) Reset() {
 	*x = UuidList{}
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[4]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -386,7 +474,7 @@ func (x *UuidList) String() string {
 func (*UuidList) ProtoMessage() {}
 
 func (x *UuidList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[4]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -399,7 +487,7 @@ func (x *UuidList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UuidList.ProtoReflect.Descriptor instead.
 func (*UuidList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{4}
+	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *UuidList) GetValues() []string {
@@ -423,7 +511,7 @@ type UuidSet struct {
 
 func (x *UuidSet) Reset() {
 	*x = UuidSet{}
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[5]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -435,7 +523,7 @@ func (x *UuidSet) String() string {
 func (*UuidSet) ProtoMessage() {}
 
 func (x *UuidSet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[5]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -448,7 +536,7 @@ func (x *UuidSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UuidSet.ProtoReflect.Descriptor instead.
 func (*UuidSet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{5}
+	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *UuidSet) GetEq() string {
@@ -474,7 +562,7 @@ type RackKeyList struct {
 
 func (x *RackKeyList) Reset() {
 	*x = RackKeyList{}
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[6]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -486,7 +574,7 @@ func (x *RackKeyList) String() string {
 func (*RackKeyList) ProtoMessage() {}
 
 func (x *RackKeyList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[6]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -499,7 +587,7 @@ func (x *RackKeyList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RackKeyList.ProtoReflect.Descriptor instead.
 func (*RackKeyList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{6}
+	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RackKeyList) GetValues() []uint32 {
@@ -523,7 +611,7 @@ type RackKeySet struct {
 
 func (x *RackKeySet) Reset() {
 	*x = RackKeySet{}
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[7]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -535,7 +623,7 @@ func (x *RackKeySet) String() string {
 func (*RackKeySet) ProtoMessage() {}
 
 func (x *RackKeySet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[7]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -548,7 +636,7 @@ func (x *RackKeySet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RackKeySet.ProtoReflect.Descriptor instead.
 func (*RackKeySet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{7}
+	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RackKeySet) GetEq() uint32 {
@@ -574,7 +662,7 @@ type ResourceIdList struct {
 
 func (x *ResourceIdList) Reset() {
 	*x = ResourceIdList{}
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[8]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -586,7 +674,7 @@ func (x *ResourceIdList) String() string {
 func (*ResourceIdList) ProtoMessage() {}
 
 func (x *ResourceIdList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[8]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -599,7 +687,7 @@ func (x *ResourceIdList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceIdList.ProtoReflect.Descriptor instead.
 func (*ResourceIdList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{8}
+	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ResourceIdList) GetValues() []*pb1.ID {
@@ -620,29 +708,31 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb2.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb2.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb2.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// type selects by type.
-	Type *pb2.String `protobuf:"bytes,6,opt,name=type,proto3,oneof" json:"type,omitempty"`
+	Type *pb2.String `protobuf:"bytes,7,opt,name=type,proto3,oneof" json:"type,omitempty"`
 	// rack selects by rack.
-	Rack *RackKeySet `protobuf:"bytes,7,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,8,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	// on_rack matches the tasks on a rack, or the drafts on no rack when false.
-	OnRack *bool `protobuf:"varint,8,opt,name=on_rack,json=onRack,proto3,oneof" json:"on_rack,omitempty"`
+	OnRack *bool `protobuf:"varint,9,opt,name=on_rack,json=onRack,proto3,oneof" json:"on_rack,omitempty"`
 	// internal selects by internal.
-	Internal *pb2.Bool `protobuf:"bytes,9,opt,name=internal,proto3,oneof" json:"internal,omitempty"`
+	Internal *pb2.Bool `protobuf:"bytes,10,opt,name=internal,proto3,oneof" json:"internal,omitempty"`
 	// arcs matches the tasks that run any of the Arcs with the given keys.
-	Arcs *UuidList `protobuf:"bytes,10,opt,name=arcs,proto3" json:"arcs,omitempty"`
+	Arcs *UuidList `protobuf:"bytes,11,opt,name=arcs,proto3" json:"arcs,omitempty"`
 	// icds matches the tasks that use any of the ICDs with the given keys.
-	Icds *UuidList `protobuf:"bytes,11,opt,name=icds,proto3" json:"icds,omitempty"`
+	Icds *UuidList `protobuf:"bytes,12,opt,name=icds,proto3" json:"icds,omitempty"`
 	// devices matches the tasks that use any of the given devices.
-	Devices       *ResourceIdList `protobuf:"bytes,12,opt,name=devices,proto3" json:"devices,omitempty"`
+	Devices       *ResourceIdList `protobuf:"bytes,13,opt,name=devices,proto3" json:"devices,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Where) Reset() {
 	*x = Where{}
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[9]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -654,7 +744,7 @@ func (x *Where) String() string {
 func (*Where) ProtoMessage() {}
 
 func (x *Where) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[9]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -667,7 +757,7 @@ func (x *Where) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Where.ProtoReflect.Descriptor instead.
 func (*Where) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{9}
+	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Where) GetAnd() *WhereList {
@@ -694,6 +784,13 @@ func (x *Where) GetNot() *Where {
 func (x *Where) GetKey() *UuidSet {
 	if x != nil {
 		return x.Key
+	}
+	return nil
+}
+
+func (x *Where) GetHandle() *pb2.String {
+	if x != nil {
+		return x.Handle
 	}
 	return nil
 }
@@ -778,7 +875,7 @@ type Command struct {
 
 func (x *Command) Reset() {
 	*x = Command{}
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[10]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -790,7 +887,7 @@ func (x *Command) String() string {
 func (*Command) ProtoMessage() {}
 
 func (x *Command) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[10]
+	mi := &file_core_pkg_service_task_pb_task_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -803,7 +900,7 @@ func (x *Command) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Command.ProtoReflect.Descriptor instead.
 func (*Command) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{10}
+	return file_core_pkg_service_task_pb_task_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Command) GetTask() string {
@@ -866,21 +963,29 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\achannel\x18\x01 \x01(\rR\achannel\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x01R\x06offset\x12\x14\n" +
 	"\x05input\x18\x03 \x01(\tR\x05input\x12\x12\n" +
-	"\x04time\x18\x04 \x01(\x03R\x04time\"\xc6\x02\n" +
+	"\x04time\x18\x04 \x01(\x03R\x04time\"\x7f\n" +
+	"\vChannelSlot\x12\x12\n" +
+	"\x04path\x18\x01 \x03(\tR\x04path\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\tdata_type\x18\x03 \x01(\tH\x00R\bdataType\x88\x01\x01\x12\x18\n" +
+	"\aaccepts\x18\x04 \x03(\tR\aacceptsB\f\n" +
+	"\n" +
+	"_data_type\"\xea\x02\n" +
 	"\x04Task\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
-	"\x04rack\x18\x02 \x01(\rH\x00R\x04rack\x88\x01\x01\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
-	"\x04type\x18\x04 \x01(\tR\x04type\x12/\n" +
-	"\x06config\x18\x05 \x01(\v2\x17.google.protobuf.StructR\x06config\x12\x1f\n" +
-	"\vconfig_hash\x18\x06 \x01(\tR\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x17\n" +
+	"\x04rack\x18\x03 \x01(\rH\x00R\x04rack\x88\x01\x01\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12\x12\n" +
+	"\x04type\x18\x05 \x01(\tR\x04type\x12/\n" +
+	"\x06config\x18\x06 \x01(\v2\x17.google.protobuf.StructR\x06config\x12\x1f\n" +
+	"\vconfig_hash\x18\a \x01(\tR\n" +
 	"configHash\x12+\n" +
-	"\x05tares\x18\a \x03(\v2\x15.service.task.pb.TareR\x05tares\x12\x1a\n" +
-	"\binternal\x18\b \x01(\bR\binternal\x126\n" +
-	"\x06status\x18\t \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\a\n" +
+	"\x05tares\x18\b \x03(\v2\x15.service.task.pb.TareR\x05tares\x12\x1a\n" +
+	"\binternal\x18\t \x01(\bR\binternal\x126\n" +
+	"\x06status\x18\n" +
+	" \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\a\n" +
 	"\x05_rackB\t\n" +
-	"\a_statusJ\x04\b\n" +
-	"\x10\v\";\n" +
+	"\a_statusJ\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\r\x10\x0e\";\n" +
 	"\tWhereList\x12.\n" +
 	"\x06values\x18\x01 \x03(\v2\x16.service.task.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -897,29 +1002,31 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2\x1c.service.task.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"A\n" +
 	"\x0eResourceIdList\x12/\n" +
-	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\x88\x05\n" +
+	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\xc5\x05\n" +
 	"\x05Where\x12,\n" +
 	"\x03and\x18\x01 \x01(\v2\x1a.service.task.pb.WhereListR\x03and\x12*\n" +
 	"\x02or\x18\x02 \x01(\v2\x1a.service.task.pb.WhereListR\x02or\x12-\n" +
 	"\x03not\x18\x03 \x01(\v2\x16.service.task.pb.WhereH\x00R\x03not\x88\x01\x01\x12/\n" +
-	"\x03key\x18\x04 \x01(\v2\x18.service.task.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12,\n" +
-	"\x04type\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04type\x88\x01\x01\x124\n" +
-	"\x04rack\x18\a \x01(\v2\x1b.service.task.pb.RackKeySetH\x04R\x04rack\x88\x01\x01\x12\x1c\n" +
-	"\aon_rack\x18\b \x01(\bH\x05R\x06onRack\x88\x01\x01\x122\n" +
-	"\binternal\x18\t \x01(\v2\x11.x.filter.pb.BoolH\x06R\binternal\x88\x01\x01\x12-\n" +
-	"\x04arcs\x18\n" +
-	" \x01(\v2\x19.service.task.pb.UuidListR\x04arcs\x12-\n" +
-	"\x04icds\x18\v \x01(\v2\x19.service.task.pb.UuidListR\x04icds\x129\n" +
-	"\adevices\x18\f \x01(\v2\x1f.service.task.pb.ResourceIdListR\adevicesB\x06\n" +
+	"\x03key\x18\x04 \x01(\v2\x18.service.task.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x12,\n" +
+	"\x04type\x18\a \x01(\v2\x13.x.filter.pb.StringH\x04R\x04type\x88\x01\x01\x124\n" +
+	"\x04rack\x18\b \x01(\v2\x1b.service.task.pb.RackKeySetH\x05R\x04rack\x88\x01\x01\x12\x1c\n" +
+	"\aon_rack\x18\t \x01(\bH\x06R\x06onRack\x88\x01\x01\x122\n" +
+	"\binternal\x18\n" +
+	" \x01(\v2\x11.x.filter.pb.BoolH\aR\binternal\x88\x01\x01\x12-\n" +
+	"\x04arcs\x18\v \x01(\v2\x19.service.task.pb.UuidListR\x04arcs\x12-\n" +
+	"\x04icds\x18\f \x01(\v2\x19.service.task.pb.UuidListR\x04icds\x129\n" +
+	"\adevices\x18\r \x01(\v2\x1f.service.task.pb.ResourceIdListR\adevicesB\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_nameB\a\n" +
 	"\x05_typeB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
 	"\b_on_rackB\v\n" +
-	"\t_internalJ\x04\b\r\x10\x0e\"\xa9\x01\n" +
+	"\t_internalJ\x04\b\x0e\x10\x0f\"\xa9\x01\n" +
 	"\aCommand\x12\x12\n" +
 	"\x04task\x18\x01 \x01(\tR\x04task\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x10\n" +
@@ -942,51 +1049,53 @@ func file_core_pkg_service_task_pb_task_proto_rawDescGZIP() []byte {
 	return file_core_pkg_service_task_pb_task_proto_rawDescData
 }
 
-var file_core_pkg_service_task_pb_task_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_core_pkg_service_task_pb_task_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_core_pkg_service_task_pb_task_proto_goTypes = []any{
 	(*StatusDetails)(nil),   // 0: service.task.pb.StatusDetails
 	(*Tare)(nil),            // 1: service.task.pb.Tare
-	(*Task)(nil),            // 2: service.task.pb.Task
-	(*WhereList)(nil),       // 3: service.task.pb.WhereList
-	(*UuidList)(nil),        // 4: service.task.pb.UuidList
-	(*UuidSet)(nil),         // 5: service.task.pb.UuidSet
-	(*RackKeyList)(nil),     // 6: service.task.pb.RackKeyList
-	(*RackKeySet)(nil),      // 7: service.task.pb.RackKeySet
-	(*ResourceIdList)(nil),  // 8: service.task.pb.ResourceIdList
-	(*Where)(nil),           // 9: service.task.pb.Where
-	(*Command)(nil),         // 10: service.task.pb.Command
-	(*structpb.Struct)(nil), // 11: google.protobuf.Struct
-	(*pb.Status)(nil),       // 12: service.status.pb.Status
-	(*pb1.ID)(nil),          // 13: service.resource.pb.ID
-	(*pb2.String)(nil),      // 14: x.filter.pb.String
-	(*pb2.Bool)(nil),        // 15: x.filter.pb.Bool
+	(*ChannelSlot)(nil),     // 2: service.task.pb.ChannelSlot
+	(*Task)(nil),            // 3: service.task.pb.Task
+	(*WhereList)(nil),       // 4: service.task.pb.WhereList
+	(*UuidList)(nil),        // 5: service.task.pb.UuidList
+	(*UuidSet)(nil),         // 6: service.task.pb.UuidSet
+	(*RackKeyList)(nil),     // 7: service.task.pb.RackKeyList
+	(*RackKeySet)(nil),      // 8: service.task.pb.RackKeySet
+	(*ResourceIdList)(nil),  // 9: service.task.pb.ResourceIdList
+	(*Where)(nil),           // 10: service.task.pb.Where
+	(*Command)(nil),         // 11: service.task.pb.Command
+	(*structpb.Struct)(nil), // 12: google.protobuf.Struct
+	(*pb.Status)(nil),       // 13: service.status.pb.Status
+	(*pb1.ID)(nil),          // 14: service.resource.pb.ID
+	(*pb2.String)(nil),      // 15: x.filter.pb.String
+	(*pb2.Bool)(nil),        // 16: x.filter.pb.Bool
 }
 var file_core_pkg_service_task_pb_task_proto_depIdxs = []int32{
-	11, // 0: service.task.pb.StatusDetails.data:type_name -> google.protobuf.Struct
-	11, // 1: service.task.pb.Task.config:type_name -> google.protobuf.Struct
+	12, // 0: service.task.pb.StatusDetails.data:type_name -> google.protobuf.Struct
+	12, // 1: service.task.pb.Task.config:type_name -> google.protobuf.Struct
 	1,  // 2: service.task.pb.Task.tares:type_name -> service.task.pb.Tare
-	12, // 3: service.task.pb.Task.status:type_name -> service.status.pb.Status
-	9,  // 4: service.task.pb.WhereList.values:type_name -> service.task.pb.Where
-	4,  // 5: service.task.pb.UuidSet.in:type_name -> service.task.pb.UuidList
-	6,  // 6: service.task.pb.RackKeySet.in:type_name -> service.task.pb.RackKeyList
-	13, // 7: service.task.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
-	3,  // 8: service.task.pb.Where.and:type_name -> service.task.pb.WhereList
-	3,  // 9: service.task.pb.Where.or:type_name -> service.task.pb.WhereList
-	9,  // 10: service.task.pb.Where.not:type_name -> service.task.pb.Where
-	5,  // 11: service.task.pb.Where.key:type_name -> service.task.pb.UuidSet
-	14, // 12: service.task.pb.Where.name:type_name -> x.filter.pb.String
-	14, // 13: service.task.pb.Where.type:type_name -> x.filter.pb.String
-	7,  // 14: service.task.pb.Where.rack:type_name -> service.task.pb.RackKeySet
-	15, // 15: service.task.pb.Where.internal:type_name -> x.filter.pb.Bool
-	4,  // 16: service.task.pb.Where.arcs:type_name -> service.task.pb.UuidList
-	4,  // 17: service.task.pb.Where.icds:type_name -> service.task.pb.UuidList
-	8,  // 18: service.task.pb.Where.devices:type_name -> service.task.pb.ResourceIdList
-	11, // 19: service.task.pb.Command.args:type_name -> google.protobuf.Struct
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	13, // 3: service.task.pb.Task.status:type_name -> service.status.pb.Status
+	10, // 4: service.task.pb.WhereList.values:type_name -> service.task.pb.Where
+	5,  // 5: service.task.pb.UuidSet.in:type_name -> service.task.pb.UuidList
+	7,  // 6: service.task.pb.RackKeySet.in:type_name -> service.task.pb.RackKeyList
+	14, // 7: service.task.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
+	4,  // 8: service.task.pb.Where.and:type_name -> service.task.pb.WhereList
+	4,  // 9: service.task.pb.Where.or:type_name -> service.task.pb.WhereList
+	10, // 10: service.task.pb.Where.not:type_name -> service.task.pb.Where
+	6,  // 11: service.task.pb.Where.key:type_name -> service.task.pb.UuidSet
+	15, // 12: service.task.pb.Where.handle:type_name -> x.filter.pb.String
+	15, // 13: service.task.pb.Where.name:type_name -> x.filter.pb.String
+	15, // 14: service.task.pb.Where.type:type_name -> x.filter.pb.String
+	8,  // 15: service.task.pb.Where.rack:type_name -> service.task.pb.RackKeySet
+	16, // 16: service.task.pb.Where.internal:type_name -> x.filter.pb.Bool
+	5,  // 17: service.task.pb.Where.arcs:type_name -> service.task.pb.UuidList
+	5,  // 18: service.task.pb.Where.icds:type_name -> service.task.pb.UuidList
+	9,  // 19: service.task.pb.Where.devices:type_name -> service.task.pb.ResourceIdList
+	12, // 20: service.task.pb.Command.args:type_name -> google.protobuf.Struct
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_task_pb_task_proto_init() }
@@ -996,16 +1105,17 @@ func file_core_pkg_service_task_pb_task_proto_init() {
 	}
 	file_core_pkg_service_task_pb_task_proto_msgTypes[0].OneofWrappers = []any{}
 	file_core_pkg_service_task_pb_task_proto_msgTypes[2].OneofWrappers = []any{}
-	file_core_pkg_service_task_pb_task_proto_msgTypes[5].OneofWrappers = []any{}
-	file_core_pkg_service_task_pb_task_proto_msgTypes[7].OneofWrappers = []any{}
-	file_core_pkg_service_task_pb_task_proto_msgTypes[9].OneofWrappers = []any{}
+	file_core_pkg_service_task_pb_task_proto_msgTypes[3].OneofWrappers = []any{}
+	file_core_pkg_service_task_pb_task_proto_msgTypes[6].OneofWrappers = []any{}
+	file_core_pkg_service_task_pb_task_proto_msgTypes[8].OneofWrappers = []any{}
+	file_core_pkg_service_task_pb_task_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_task_pb_task_proto_rawDesc), len(file_core_pkg_service_task_pb_task_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

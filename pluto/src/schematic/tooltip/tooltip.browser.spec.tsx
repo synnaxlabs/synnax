@@ -116,7 +116,7 @@ const dividersOf = (tooltip: HTMLElement): NodeListOf<Element> =>
 const Panel = ({
   config,
   ...rest
-}: Pick<Tooltip.PanelProps, "anchor" | "config" | "header">): ReactElement => (
+}: Omit<Tooltip.PanelProps, "stateChannels" | "commandChannels">): ReactElement => (
   <Tooltip.Panel
     {...rest}
     config={config}
@@ -320,14 +320,14 @@ describe("Tooltip.Panel", () => {
       expect(within(tooltip).getByText("On click delay")).not.toBeNull();
       expect(within(tooltip).getByText("250ms")).not.toBeNull();
       expect(within(tooltip).getByText("Stale timeout")).not.toBeNull();
-      expect(within(tooltip).getByText("5s")).not.toBeNull();
+      expect(within(tooltip).getByText("30s")).not.toBeNull();
     });
 
     it("should draw channels, data types, and settings in the text font", async () => {
       const ch = await createChannel();
       renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
-      for (const text of [ch.name, "f32", "5s"])
+      for (const text of [ch.name, "f32", "30s"])
         expect(treatment(within(tooltip).getByText(text)), text).toBe("prose");
     });
 
@@ -382,27 +382,34 @@ describe("Tooltip.Panel", () => {
 
     it("should label the row under the time icon", async () => {
       const ch = await createChannel();
+      stamps.stamp(ch.key, TimeStamp.now());
       renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
+      await findRowValue(tooltip);
       const label = labelOf(tooltip, LABEL);
       expect(label.querySelector(".lyra-icon--time-outline")).not.toBeNull();
     });
 
     it("should close the tooltip in its own section", async () => {
       const ch = await createChannel();
+      stamps.stamp(ch.key, TimeStamp.now());
       renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
+      await findRowValue(tooltip);
       const last = tooltip.lastElementChild as HTMLElement;
       expect(last.contains(labelOf(tooltip, LABEL))).toBe(true);
       expect(last.previousElementSibling).toEqual(dividersOf(tooltip)[1]);
     });
 
-    it("should leave the value blank until a sample is known", async () => {
+    it("should hide the row and its divider until a sample is known", async () => {
       const ch = await createChannel();
       renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
-      await sleep.sleep(TimeSpan.milliseconds(250));
-      expect(valueOf(labelOf(tooltip, LABEL)).textContent).toEqual("");
+      expect(within(tooltip).queryByText(LABEL)).toBeNull();
+      expect(dividersOf(tooltip)).toHaveLength(1);
+      stamps.stamp(ch.key, TimeStamp.now().sub(TimeSpan.hours(2).add(TimeSpan.SECOND)));
+      expect(await findRowValue(tooltip)).toEqual("2h");
+      expect(dividersOf(tooltip)).toHaveLength(2);
     });
 
     it("should show the time since the newest sample", async () => {
@@ -466,6 +473,8 @@ describe("Tooltip.Panel", () => {
 
     it("should show one row for a valve with two channels", async () => {
       const [command, state] = await Promise.all([createChannel(), createChannel()]);
+      stamps.stamp(command.key, TimeStamp.now());
+      stamps.stamp(state.key, TimeStamp.now());
       renderTooltip(
         schematic.nodeConfigZ.parse({
           variant: "setpoint",
@@ -474,6 +483,7 @@ describe("Tooltip.Panel", () => {
         }),
       );
       const tooltip = await findTooltip();
+      await findRowValue(tooltip);
       expect(within(tooltip).getAllByText(LABEL)).toHaveLength(1);
     });
 
@@ -494,6 +504,10 @@ describe("Tooltip.Panel", () => {
 
     it("should fall back to the command channel", async () => {
       const command = await createChannel();
+      stamps.stamp(
+        command.key,
+        TimeStamp.now().sub(TimeSpan.hours(1).add(TimeSpan.SECOND)),
+      );
       renderTooltip(
         schematic.nodeConfigZ.parse({
           variant: "setpoint",
@@ -501,7 +515,7 @@ describe("Tooltip.Panel", () => {
         }),
       );
       const tooltip = await findTooltip();
-      expect(within(tooltip).queryByText(LABEL)).not.toBeNull();
+      expect(await findRowValue(tooltip)).toEqual("1h");
     });
 
     it.each<[string, () => Promise<channel.Channel>]>([
@@ -510,9 +524,10 @@ describe("Tooltip.Panel", () => {
       ["a calculated", createCalculated],
     ])("should show the row for %s channel", async (_, create) => {
       const ch = await create();
+      stamps.stamp(ch.key, TimeStamp.now().sub(TimeSpan.hours(1).add(TimeSpan.SECOND)));
       renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
-      expect(within(tooltip).queryByText(LABEL)).not.toBeNull();
+      expect(await findRowValue(tooltip)).toEqual("1h");
     });
 
     it("should omit the row when no channel is set", async () => {
@@ -556,9 +571,12 @@ describe("Tooltip.Panel", () => {
           Node.createConfig({ variant: "readout", channel: a.key }),
         );
         swap(Node.createConfig({ variant: "readout", channel: b.key }));
-        expect(labelOf(tooltip, LABEL)).not.toBe(label);
-        await sleep.sleep(TimeSpan.milliseconds(250));
-        expect(valueOf(labelOf(tooltip, LABEL)).textContent).toEqual("");
+        expect(label.isConnected).toBe(false);
+        stamps.stamp(
+          b.key,
+          TimeStamp.now().sub(TimeSpan.hours(2).add(TimeSpan.SECOND)),
+        );
+        expect(await findRowValue(tooltip)).toEqual("2h");
       });
 
       it("should follow a state channel added to a command-only valve", async () => {
@@ -576,9 +594,12 @@ describe("Tooltip.Panel", () => {
             stateChannel: state.key,
           }),
         );
-        expect(labelOf(tooltip, LABEL)).not.toBe(label);
-        await sleep.sleep(TimeSpan.milliseconds(250));
-        expect(valueOf(labelOf(tooltip, LABEL)).textContent).toEqual("");
+        expect(label.isConnected).toBe(false);
+        stamps.stamp(
+          state.key,
+          TimeStamp.now().sub(TimeSpan.hours(2).add(TimeSpan.SECOND)),
+        );
+        expect(await findRowValue(tooltip)).toEqual("2h");
       });
 
       it("should keep the row when only another field changes", async () => {
@@ -609,12 +630,13 @@ describe("Tooltip.Panel", () => {
   });
 
   describe("header", () => {
-    const renderHeader = (config: Node.Config) =>
+    const renderHeader = (config: Node.Config, deletedExplained = false) =>
       render(
         <Panel
           anchor={createAnchor()}
           config={config}
-          header={<p>Lost connection</p>}
+          header={<p>The reason</p>}
+          deletedExplained={deletedExplained}
         />,
         { wrapper: Wrapper },
       );
@@ -622,7 +644,7 @@ describe("Tooltip.Panel", () => {
     it("should show above the rows with a divider between", async () => {
       renderHeader(Node.createConfig({ variant: "readout" }));
       const tooltip = await findTooltip();
-      expect(tooltip.firstElementChild?.textContent).toEqual("Lost connection");
+      expect(tooltip.firstElementChild?.textContent).toEqual("The reason");
       expect(dividersOf(tooltip)).toHaveLength(1);
     });
 
@@ -630,17 +652,43 @@ describe("Tooltip.Panel", () => {
       const ch = await createChannel();
       renderHeader(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
-      expect(tooltip.textContent).toContain("Lost connection");
+      expect(tooltip.textContent).toContain("The reason");
       await waitFor(() => expect(tooltip.textContent).toContain(ch.name));
+    });
+
+    it("should show alone when it says that the symbol's one channel is deleted", async () => {
+      const ch = await createChannel();
+      await client.channels.delete(ch.key);
+      renderHeader(Node.createConfig({ variant: "readout", channel: ch.key }), true);
+      const tooltip = await findTooltip();
+      await waitFor(() => expect(tooltip.textContent).toBe("The reason"));
+    });
+
+    it("should still say which of two channels is deleted", async () => {
+      const [command, state] = await Promise.all([createChannel(), createChannel()]);
+      await client.channels.delete(state.key);
+      renderHeader(
+        schematic.nodeConfigZ.parse({
+          variant: "setpoint",
+          commandChannel: command.key,
+          stateChannel: state.key,
+        }),
+        true,
+      );
+      const tooltip = await findTooltip();
+      await within(tooltip).findByText(command.name);
+      const deleted = labelOf(tooltip, "Deleted channel");
+      expect(deleted.querySelector(".lyra-icon--channel")).not.toBeNull();
     });
   });
 
   describe("dividers", () => {
     it("should divide channel rows, field rows, and the sample age row", async () => {
       const ch = await createChannel();
+      stamps.stamp(ch.key, TimeStamp.now());
       renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
-      expect(dividersOf(tooltip)).toHaveLength(2);
+      await waitFor(() => expect(dividersOf(tooltip)).toHaveLength(2));
     });
 
     it("should omit the divider when there are no channel rows", async () => {

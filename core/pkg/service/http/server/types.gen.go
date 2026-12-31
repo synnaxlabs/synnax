@@ -60,18 +60,6 @@ type NullResponse = versions.NullResponse
 // HealthCheck is the request that the Driver sends to check that a server answers.
 type HealthCheck = versions.HealthCheck
 
-// Request identifies the request that a write task sends.
-type Request = versions.Request
-
-// ReadRequest identifies the request that a read task polls.
-type ReadRequest = versions.ReadRequest
-
-// Read binds a value in the responses of a request to a channel.
-type Read = versions.Read
-
-// Write binds a request to the channel whose commands send it.
-type Write = versions.Write
-
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 
@@ -91,6 +79,8 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Rack selects by rack.

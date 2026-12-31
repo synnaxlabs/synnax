@@ -23,6 +23,7 @@
 #include "absl/log/log.h"
 
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/strings/strings.h"
 
 #include "driver/common/scan_task.h"
 #include "driver/errors/errors.h"
@@ -110,6 +111,7 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
     if (dev.model.starts_with(MODEL_PREFIX))
         dev.model = dev.model.substr(MODEL_PREFIX.size());
     dev.name = MAKE + " " + dev.model;
+    dev.name = std::string(x::strings::trim_unicode(dev.name));
 
     if (const auto err = this->syscfg->GetResourceIndexedProperty(
             resource,
@@ -154,8 +156,8 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
             &is_chassis_val
         ))
         dev.is_chassis = is_chassis_val;
-    // Tasks address a device by its stored alias, which an empty one would replace. A
-    // chassis stores no alias.
+    // Tasks address a device by its stored alias, which an empty one would replace. No
+    // task addresses a chassis, so its alias can be empty.
     if (!dev.is_chassis && dev.alias.empty()) {
         const auto msg = SCAN_LOG_PREFIX +
                          "device has an empty user alias, skipping: " + dev.model +

@@ -32,6 +32,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Certificate]
 	named      group.NamedTable[Key, *Certificate]
+	handled    group.HandledTable[Key, *Certificate]
 	now        func() telem.TimeStamp
 	secrets    secret.Writer
 	statuses   status.Writer
@@ -70,6 +71,9 @@ func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) e
 	if base.Key == uuid.Nil() {
 		base.Key = uuid.New()
 		c.SetBase(base)
+	}
+	if err := w.handled.Take(ctx, w.tx, c, w.named.RenameIfTaken); err != nil {
+		return err
 	}
 	if err := c.Validate(); err != nil {
 		return err
@@ -236,6 +240,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					)
 					added = append(added, broadcast[i])
 				}
+			}
+			if err := w.handled.CheckChange(&prev, &next); err != nil {
+				return nil, err
 			}
 			if err := next.Validate(); err != nil {
 				return nil, err

@@ -22,6 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // DefaultUsername is the username of the root user when no setting gives another.
@@ -41,10 +43,11 @@ const (
 	FlagSessionIdleTimeout  = "session-idle-timeout"
 	FlagIdempotencyTTL      = "idempotency-ttl"
 	FlagKeyMaxLifetime      = "api-key-max-lifetime"
+	FlagHSTSMaxAge          = "hsts-max-age"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
 	// providers, each with a name, issuer, client-id, optional client-secret, optional
-	// user-creation-disabled, and optional pictures-disabled.
+	// user-creation-enabled, and optional pictures-disabled.
 	FlagOIDCProviders = "oidc-providers"
 	// FlagConfigVersion is read from the config file only. It is the format of a
 	// service config file. A file with no version comes from an install that wrote
@@ -65,6 +68,9 @@ const (
 	FlagNoUpdateBackup               = "no-update-backup"
 	FlagCheckReads                   = "check-reads"
 	FlagDiskReserve                  = "disk-reserve"
+	FlagNoCompression                = "no-compression"
+	FlagBackgroundDiskRate           = "background-disk-rate"
+	FlagProfilerPort                 = "profiler-port"
 )
 
 const (
@@ -101,7 +107,7 @@ func AddFlags(cmd *cobra.Command) {
 		FlagInsecure,
 		"i",
 		false,
-		"Disable encryption, authentication, and authorization",
+		"Turn off TLS. Users still log in. Do not use it in production",
 	)
 	cmd.Flags().Bool(
 		FlagFIPS,
@@ -151,6 +157,26 @@ func AddFlags(cmd *cobra.Command) {
 			"5 % of the disk",
 	)
 	cmd.Flags().Bool(
+		FlagNoCompression,
+		false,
+		"Leave new telemetry uncompressed on the disk. Compressed telemetry still "+
+			"reads. A later start without the flag compresses what this one left. When "+
+			"very much telemetry waits, some of it stays uncompressed for good",
+	)
+	cmd.Flags().Int64(
+		FlagBackgroundDiskRate,
+		int64(storage.DefaultBackgroundDiskRate/telem.Megabyte),
+		"Most megabytes a second that the background work on stored telemetry reads: "+
+			"the compression, and the copies that free the space of deleted "+
+			"telemetry. It writes no more than it reads",
+	)
+	cmd.Flags().Uint16(
+		FlagProfilerPort,
+		0,
+		"Port on 127.0.0.1 that serves Go profiles to programs on this computer, "+
+			"with no login. Zero serves none",
+	)
+	cmd.Flags().Bool(
 		FlagStopOnStdinClose,
 		false,
 		"Stop the Core when its standard input closes. For a parent process that manages the Core through a pipe",
@@ -173,6 +199,14 @@ func AddFlags(cmd *cobra.Command) {
 		FlagKeyMaxLifetime,
 		0,
 		"Longest lifetime of a new API key. Zero means no limit",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
+		FlagHSTSMaxAge,
+		0,
+		"Tell browsers to refuse a connection to the host of the Core without TLS, or "+
+			"with a certificate they do not trust, for this long. Zero tells them "+
+			"nothing. A lost or replaced certificate can then lock users out",
 	)
 	cmd.Flags().StringSlice(
 		FlagAuthMethods,

@@ -7,44 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, NotFoundError } from "@synnaxlabs/client";
-import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
-import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Task } from "@/platform/task";
 
-const client = createTestClient();
-
-const createChannel = async (ch: Partial<channel.New> = {}): Promise<channel.Channel> =>
-  await client.channels.create({
-    name: uniqueName("tank"),
-    dataType: "float32",
-    ...ch,
-  });
-
-const retrieve = async (key?: channel.Key): Promise<channel.Channel> => {
-  if (key == null) throw new Error("the input has no raw channel");
-  return await client.channels.retrieve(key);
-};
-
-/** Deploys inputs that had no channels before, in the order of their bindings. */
-const deployNew = async (bindings: Task.ReadBinding[]): Promise<void> =>
-  await Task.bindRawChannels(
-    client,
-    [],
-    bindings.map((binding, i) => ({ key: `${i}`, binding })),
-  );
-
 describe("rawReadings", () => {
-  describe("rawChannelName", () => {
-    it("should name the raw readings of scaled values without the suffix", () => {
-      expect(Task.rawChannelName("tank")).toBe("tank_raw");
-      expect(Task.rawChannelName("tank_scaled")).toBe("tank_raw");
-      expect(Task.rawChannelName("tank_scaled_2")).toBe("tank_scaled_2_raw");
-    });
-  });
-
   describe("unbindRead", () => {
     it("should ask for new channels, and keep whether the input saves readings", () => {
       expect(Task.unbindRead({ channel: 7, raw: { channel: 8 } })).toEqual({
@@ -52,125 +19,6 @@ describe("rawReadings", () => {
         raw: { channel: 0 },
       });
       expect(Task.unbindRead({ channel: 7 })).toEqual({ channel: 0 });
-    });
-  });
-
-  describe("readInputs", () => {
-    it("should leave out the disabled channels", () => {
-      const on = { key: "a", channel: 1, disabled: false };
-      const off = { key: "b", channel: 2, disabled: true };
-      expect(Task.readInputs([on, off])).toEqual([{ key: "a", binding: on }]);
-    });
-  });
-
-  describe("bindRawChannels", () => {
-    it("should create a raw channel beside the channel of the values", async () => {
-      const project = await client.projects.create({ name: uniqueName("project") });
-      const ch = await createChannel({ project: project.key });
-      const binding: Task.ReadBinding = { channel: ch.key, raw: { channel: 0 } };
-      await deployNew([binding]);
-      const raw = await retrieve(binding.raw?.channel);
-      expect(raw.name).toBe(`${ch.name}_raw`);
-      expect(raw.dataType.toString()).toBe("float32");
-      expect(raw.virtual).toBe(false);
-      expect(raw.project).toBe(project.key);
-    });
-
-    it("should save the readings of a virtual channel to a virtual channel", async () => {
-      const ch = await createChannel({ virtual: true });
-      const binding: Task.ReadBinding = { channel: ch.key, raw: { channel: 0 } };
-      await deployNew([binding]);
-      expect((await retrieve(binding.raw?.channel)).virtual).toBe(true);
-    });
-
-    it("should save the readings of an integer channel with their fraction", async () => {
-      const ch = await createChannel({ dataType: "int16" });
-      const binding: Task.ReadBinding = { channel: ch.key, raw: { channel: 0 } };
-      await deployNew([binding]);
-      const raw = await retrieve(binding.raw?.channel);
-      expect(raw.dataType.toString()).toBe("float64");
-    });
-
-    it("should create no channel for an input that holds no numbers", async () => {
-      const ch = await createChannel({ dataType: "string", virtual: true });
-      const binding: Task.ReadBinding = { channel: ch.key, raw: { channel: 0 } };
-      await deployNew([binding]);
-      expect(binding.raw).toEqual({ channel: 0 });
-      expect(await client.channels.retrieve([`${ch.name}_raw`])).toHaveLength(0);
-    });
-
-    it("should fail and create nothing when the channel of an input is gone", async () => {
-      const [ch, gone] = [await createChannel(), await createChannel()];
-      await client.channels.delete(gone.key);
-      const bindings = [ch, gone].map(({ key }) => ({
-        channel: key,
-        raw: { channel: 0 },
-      }));
-      await expect(deployNew(bindings)).rejects.toThrow(
-        new NotFoundError(`Found no channel with key ${gone.key}`),
-      );
-      expect(await client.channels.retrieve([`${ch.name}_raw`])).toHaveLength(0);
-    });
-
-    it("should send nothing when no input asks for a raw channel", async () => {
-      const own = createTestClient();
-      const ch = await createChannel();
-      const send = spyOnSend(own);
-      const inputs = [
-        { key: "a", binding: { channel: ch.key } },
-        { key: "b", binding: { channel: ch.key, raw: { channel: 5 } } },
-      ];
-      await Task.bindRawChannels(own, inputs, inputs);
-      expect(requestsTo(send, "/channel/retrieve")).toHaveLength(0);
-      expect(requestsTo(send, "/channel/create")).toHaveLength(0);
-      expect(inputs[1].binding.raw).toEqual({ channel: 5 });
-    });
-
-    it("should create the raw channels of all inputs in one request", async () => {
-      const own = createTestClient();
-      const bindings: Task.ReadBinding[] = [];
-      for (let i = 0; i < 3; i++)
-        bindings.push({ channel: (await createChannel()).key, raw: { channel: 0 } });
-      const send = spyOnSend(own);
-      await Task.bindRawChannels(
-        own,
-        [],
-        bindings.map((binding, i) => ({ key: `${i}`, binding })),
-      );
-      expect(requestsTo(send, "/channel/create")).toHaveLength(1);
-      expect(new Set(bindings.map(({ raw }) => raw?.channel)).size).toBe(3);
-    });
-
-    it("should give an input whose channel changed another raw channel", async () => {
-      const [first, second] = [await createChannel(), await createChannel()];
-      const raw = await createChannel({ name: `${first.name}_raw` });
-      const binding: Task.ReadBinding = {
-        channel: second.key,
-        raw: { channel: raw.key },
-      };
-      await Task.bindRawChannels(
-        client,
-        [{ key: "a", binding: { channel: first.key, raw: { channel: raw.key } } }],
-        [{ key: "a", binding }],
-      );
-      expect((await retrieve(binding.raw?.channel)).name).toBe(`${second.name}_raw`);
-    });
-
-    it("should number the name when another channel has it", async () => {
-      const [ch, other] = [await createChannel(), await createChannel()];
-      await createChannel({ name: `${ch.name}_raw` });
-      const bindings: Task.ReadBinding[] = [
-        { channel: ch.key, raw: { channel: 0 } },
-        { channel: ch.key, raw: { channel: 0 } },
-        { channel: other.key, raw: { channel: 0 } },
-      ];
-      await deployNew(bindings);
-      const raws = await Promise.all(bindings.map(({ raw }) => retrieve(raw?.channel)));
-      expect(raws.map(({ name }) => name)).toEqual([
-        `${ch.name}_raw_2`,
-        `${ch.name}_raw_3`,
-        `${other.name}_raw`,
-      ]);
     });
   });
 });

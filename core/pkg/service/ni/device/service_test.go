@@ -47,18 +47,12 @@ var _ = Describe("Service", func() {
 		stat       *status.Service
 		rackSvc    *rack.Service
 		chassisSvc *chassis.Service
-		channelSvc *channel.Service
 		svc        *device.Service
 		tx         gorp.Tx
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := MustOpen(
-			group.OpenService(
-				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-			),
-		)
+		channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -69,7 +63,6 @@ var _ = Describe("Service", func() {
 			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
 		}))
 		rackKey = rackSvc.EmbeddedKey
-		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		chassisSvc = MustOpen(chassis.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
@@ -95,19 +88,6 @@ var _ = Describe("Service", func() {
 		d := newDevice()
 		Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
 		return d
-	}
-	createChannels := func(ctx context.Context, count int) channel.Keys {
-		GinkgoHelper()
-		channels := make([]channel.Channel, count)
-		for i := range channels {
-			channels[i] = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
-				Virtual:  true,
-			}
-		}
-		Expect(channelSvc.NewWriter(tx).CreateMany(ctx, &channels)).To(Succeed())
-		return channel.KeysFromChannels(channels)
 	}
 	createChassis := func(ctx context.Context) chassis.Key {
 		GinkgoHelper()
@@ -536,166 +516,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Channels", func() {
-		bind := func(ctx context.Context, key device.Key, ch channel.Key) error {
-			return svc.NewWriter(tx).Update(
-				ctx,
-				key,
-				func(d device.Device) (device.Device, error) {
-					d.AnalogInput.Channels = map[uint16]channel.Key{0: ch}
-					d.DigitalOutput = map[uint16]device.DigitalOutputChannels{
-						1: {Lines: map[uint8]channel.CommandStatePair{
-							2: {Command: ch},
-						}},
-					}
-					return d, nil
-				},
-			)
-		}
-
-		It("Should reject a binding to a missing channel", func(ctx SpecContext) {
-			d := create(ctx)
-			Expect(bind(ctx, d.Key, 99999)).
-				To(MatchError(ContainSubstring("channel 99999 does not exist")))
-		})
-
-		It("Should make the device a use of each channel it binds, by direction", func(
-			ctx SpecContext,
-		) {
-			d := create(ctx)
-			chs := createChannels(ctx, 2)
-			Expect(svc.NewWriter(tx).Update(
-				ctx,
-				d.Key,
-				func(d device.Device) (device.Device, error) {
-					d.AnalogInput.Channels = map[uint16]channel.Key{0: chs[0]}
-					d.DigitalOutput = map[uint16]device.DigitalOutputChannels{
-						1: {Lines: map[uint8]channel.CommandStatePair{
-							2: {Command: chs[1]},
-						}},
-					}
-					return d, nil
-				},
-			)).To(Succeed())
-			holder := gorp.Target{Table: "ni_device", Key: gorp.FormatKey(d.Key)}
-			Expect(channelSvc.Uses(ctx, tx, chs)).To(Equal([][]channel.Use{
-				{{Holder: holder, Direction: channel.DirectionWrite}},
-				{{Holder: holder, Direction: channel.DirectionRead}},
-			}))
-		})
-
-		It("Should take a deleted channel out of the port maps", func(ctx SpecContext) {
-			d := create(ctx)
-			ch := createChannels(ctx, 1)[0]
-			Expect(bind(ctx, d.Key, ch)).To(Succeed())
-			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).To(Succeed())
-			got := retrieve(ctx, d.Key)
-			Expect(got.AnalogInput.Channels).To(BeEmpty())
-			Expect(got.DigitalOutput[1].Lines).To(BeEmpty())
-		})
-	})
-
-	Describe("Repeated channels", func() {
-		DescribeTable(
-			"Should refuse a channel that two ports write into, naming both",
-			func(ctx SpecContext, message string, set func(*device.Device, channel.Key)) {
-				d := newDevice()
-				set(&d, createChannels(ctx, 1)[0])
-				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
-				))
-			},
-			Entry("two analog inputs",
-				"analog_input.channels: ai10 holds the channel of ai2",
-				func(d *device.Device, ch channel.Key) {
-					d.AnalogInput.Channels = map[uint16]channel.Key{2: ch, 10: ch}
-				},
-			),
-			Entry("an analog input and the temperature channel",
-				"analog_input.temperature: temperature holds the channel of ai0",
-				func(d *device.Device, ch channel.Key) {
-					d.AnalogInput.Channels = map[uint16]channel.Key{0: ch}
-					d.AnalogInput.Temperature = &ch
-				},
-			),
-			Entry("two counters",
-				"counter_input: ctr1 holds the channel of ctr0",
-				func(d *device.Device, ch channel.Key) {
-					d.CounterInput = map[uint16]device.CounterInputChannels{
-						0: {Channel: &ch},
-						1: {Channel: &ch},
-					}
-				},
-			),
-			Entry("two digital input lines",
-				"digital_input: port1/line0 holds the channel of port0/line3",
-				func(d *device.Device, ch channel.Key) {
-					d.DigitalInput = map[uint16]device.DigitalInputChannels{
-						0: {Lines: map[uint8]channel.Key{3: ch}},
-						1: {Lines: map[uint8]channel.Key{0: ch}},
-					}
-				},
-			),
-			Entry("a read channel that is also a state channel",
-				"analog_output: ao1 holds the channel of ai0",
-				func(d *device.Device, ch channel.Key) {
-					d.AnalogInput.Channels = map[uint16]channel.Key{0: ch}
-					d.AnalogOutput = map[uint16]device.AnalogOutputChannels{
-						1: {State: &ch},
-					}
-				},
-			),
-			Entry("two digital output states",
-				"digital_output: port0/line2 holds the channel of ao0",
-				func(d *device.Device, ch channel.Key) {
-					d.AnalogOutput = map[uint16]device.AnalogOutputChannels{
-						0: {State: &ch},
-					}
-					d.DigitalOutput = map[uint16]device.DigitalOutputChannels{
-						0: {Lines: map[uint8]channel.CommandStatePair{
-							2: {Command: ch + 1, State: &ch},
-						}},
-					}
-				},
-			),
-		)
-
-		It("Should refuse an update that repeats a channel", func(ctx SpecContext) {
-			d := create(ctx)
-			ch := createChannels(ctx, 1)[0]
-			Expect(svc.NewWriter(tx).Update(
-				ctx,
-				d.Key,
-				func(d device.Device) (device.Device, error) {
-					d.DigitalInput = map[uint16]device.DigitalInputChannels{
-						0: {Lines: map[uint8]channel.Key{0: ch, 1: ch}},
-					}
-					return d, nil
-				},
-			)).To(MatchError(ContainSubstring(
-				"digital_input: port0/line1 holds the channel of port0/line0",
-			)))
-		})
-
-		It("Should accept a command channel that serves several outputs", func(
-			ctx SpecContext,
-		) {
-			chs := createChannels(ctx, 3)
-			d := newDevice()
-			d.AnalogOutput = map[uint16]device.AnalogOutputChannels{
-				0: {Command: &chs[0], State: &chs[1]},
-			}
-			d.DigitalOutput = map[uint16]device.DigitalOutputChannels{
-				0: {Lines: map[uint8]channel.CommandStatePair{
-					0: {Command: chs[0], State: &chs[2]},
-					1: {Command: chs[0]},
-				}},
-			}
-			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-		})
-	})
-
 	Describe("Migration", func() {
 		It("Should turn a stored unknown status into a pending status", func(
 			ctx SpecContext,
@@ -967,31 +787,7 @@ var _ = Describe("Service", func() {
 				Where(device.MatchKeys(old.Key)).
 				Entry(&got).
 				Exec(ctx, mDB)).To(Succeed())
-			Expect(got.AnalogInput.Channels).
-				To(Equal(map[uint16]channel.Key{0: kept}))
-			Expect(got.DigitalOutput[2].Lines).To(Equal(
-				map[uint8]channel.CommandStatePair{4: {Command: kept}},
-			))
 			Expect(got.Validate()).To(Succeed())
-		})
-	})
-
-	Describe("DropDangling", func() {
-		It("Should drop channels that do not exist and keep the rest", func(
-			ctx SpecContext,
-		) {
-			kept := createChannels(ctx, 1)[0]
-			d := newDevice()
-			d.AnalogInput.Channels = map[uint16]channel.Key{0: kept, 1: 999999}
-			Expect(svc.DropDangling(ctx, tx, &d)).To(BeTrue())
-			Expect(d.AnalogInput.Channels).To(Equal(map[uint16]channel.Key{0: kept}))
-		})
-
-		It("Should report false when every channel exists", func(ctx SpecContext) {
-			kept := createChannels(ctx, 1)[0]
-			d := newDevice()
-			d.AnalogInput.Channels = map[uint16]channel.Key{0: kept}
-			Expect(svc.DropDangling(ctx, tx, &d)).To(BeFalse())
 		})
 	})
 
@@ -1141,6 +937,43 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("The handle of a module", func() {
+		createIn := func(
+			ctx context.Context,
+			key rack.Key,
+			slot string,
+		) (chassis.Chassis, device.Device) {
+			GinkgoHelper()
+			c := chassis.Chassis{
+				Rack:         key,
+				Name:         "NI PXIe-1071",
+				Alias:        "PXI1",
+				ResourceName: uuid.New().String(),
+				Model:        "PXIe-1071",
+			}
+			Expect(chassisSvc.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &c)).
+				To(Succeed())
+			d := newDevice()
+			d.Rack, d.Chassis = key, &c.Key
+			d.Name, d.Alias = "NI "+d.Model, "PXI1"+slot
+			Expect(svc.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &d)).
+				To(Succeed())
+			return c, d
+		}
+		It("Should have the name of the rack when its chassis has it", func(
+			ctx SpecContext,
+		) {
+			other := rack.Rack{Name: "Stand 2"}
+			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			c, d := createIn(ctx, rackKey, "Slot2")
+			Expect(c.Handle).To(BeEquivalentTo("pxi1"))
+			Expect(d.Handle).To(BeEquivalentTo("pxi1slot2"))
+			// No other record has pxi1slot3, but the chassis of this one was second.
+			c, d = createIn(ctx, other.Key, "Slot3")
+			Expect(c.Handle).To(BeEquivalentTo("pxi1_stand_2"))
+			Expect(d.Handle).To(BeEquivalentTo("pxi1slot3_stand_2"))
+		})
+	})
 	racktestutil.DescribeGroups(
 		"device",
 		func() racktestutil.Groups[device.Key, device.Action] {

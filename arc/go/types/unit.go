@@ -9,7 +9,12 @@
 
 package types
 
-import "math"
+import (
+	"math"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/x/telem"
+)
 
 // wholeFactorTolerance is the relative error under which a factor is a whole number.
 // It is 4 times the float64 epsilon.
@@ -58,6 +63,49 @@ func InputPeriod(t Type) float64 {
 	return PeriodFactor(t.Elem.Unit, t.Unit)
 }
 
+// withRuntimeUnits returns t with only the units that a runtime reads. The rest guide
+// the compiler, which writes each conversion into the code.
+func withRuntimeUnits(t Type) Type {
+	up, _ := InputScale(t)
+	converts := up != 1 || InputPeriod(t) != 0
+	if t.Elem != nil && !converts {
+		elem := withRuntimeUnits(*t.Elem)
+		t.Elem = &elem
+	}
+	if t.Constraint != nil {
+		constraint := withRuntimeUnits(*t.Constraint)
+		t.Constraint = &constraint
+	}
+	if !converts && !IsTimestamp(t) {
+		t.Unit = nil
+	}
+	t.Inputs = ParamsWithRuntimeUnits(t.Inputs)
+	t.Outputs = ParamsWithRuntimeUnits(t.Outputs)
+	return t
+}
+
+// ParamsWithRuntimeUnits returns a copy of p in which each type has only the units that
+// a runtime reads: the ns of a timestamp, and both units of a variable that converts to
+// the unit of the input that reads it. It gives each time span as its number.
+func ParamsWithRuntimeUnits(p Params) Params {
+	if len(p) == 0 {
+		return p
+	}
+	return lo.Map(p, func(p Param, _ int) Param {
+		p.Type = withRuntimeUnits(p.Type)
+		if span, ok := p.Value.(telem.TimeSpan); ok {
+			p.Value = int64(span)
+		}
+		return p
+	})
+}
+
+// IsTimestamp reports whether t is a timestamp, which is an i64 in ns.
+func IsTimestamp(t Type) bool {
+	dt, ok := t.ToTelem()
+	return ok && dt == telem.TimestampT
+}
+
 // PeriodFactor returns what to divide by a rate in from to get its period in to.
 func PeriodFactor(from, to *Unit) float64 {
 	return nanosecondsPerSecond / (from.Scale * to.Scale)
@@ -66,6 +114,9 @@ func PeriodFactor(from, to *Unit) float64 {
 // UnitFactor returns what to multiply a value in from by to get its value in to. A
 // factor that floating point puts next to a whole number is that whole number.
 func UnitFactor(from, to *Unit) float64 {
+	if from.Scale == to.Scale {
+		return 1
+	}
 	factor := from.Scale / to.Scale
 	if whole := math.Round(factor); whole != 0 &&
 		math.Abs(factor-whole) <= wholeFactorTolerance*math.Abs(whole) {
@@ -120,14 +171,22 @@ func QuotientUnit(a, b *Unit) *Unit {
 	return nil
 }
 
-// UnitsIncompatible reports whether a and b are units of different dimensions.
+// UnitsIncompatible reports whether a and b are different units that do not convert:
+// their dimensions differ, or one of them has no scale.
 func UnitsIncompatible(a, b *Unit) bool {
-	return a != nil && b != nil && !a.Dimensions.Equal(b.Dimensions)
+	return unitsDiffer(a, b) && !unitsConvert(a, b)
 }
 
-// UnitsConvertible reports whether a and b are different units of the same dimensions.
+// UnitsConvertible reports whether a and b are different units of the same dimensions
+// that both have a scale.
 func UnitsConvertible(a, b *Unit) bool {
-	return a != nil && b != nil && !a.Equal(*b) && a.Dimensions.Equal(b.Dimensions)
+	return unitsDiffer(a, b) && unitsConvert(a, b)
+}
+
+func unitsDiffer(a, b *Unit) bool { return a != nil && b != nil && !a.Equal(*b) }
+
+func unitsConvert(a, b *Unit) bool {
+	return a.Dimensions.Equal(b.Dimensions) && a.Scale != 0 && b.Scale != 0
 }
 
 // UnitsReciprocal reports whether from is a rate that converts to the time span to.

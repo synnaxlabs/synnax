@@ -15,20 +15,25 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
+	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
-	text "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key is a unique identifier for a line plot, represented as a UUID.
 type Key = v10.Key
@@ -116,7 +121,54 @@ func (a AxisKey) IsValid() bool {
 }
 
 // Title is the plot title configuration.
-type Title = v10.Title
+type Title struct {
+	// TextStyle is the size and weight of the title text.
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
+	// TextColor is the color of the title text, a named color or a fixed color. Absent
+	// uses the color of the text style, or else the text color of the theme.
+	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	// Visible is whether the title is shown above the plot.
+	Visible bool `json:"visible" msgpack:"visible"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (t *Title) SetDefaults() {
+	{
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("d0db7361-03b0-458d-9949-a09db6eee12a"))
+		t.TextStyle.Variant = v0
+	}
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (t *Title) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Title
+	if reflect.ValueOf(*t).IsZero() {
+		t.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(t))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (t *Title) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain Title
+	if reflect.ValueOf(*t).IsZero() {
+		t.SetDefaults()
+	}
+	return dec.Decode((*plain)(t))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t Title) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(t.TextStyle.Validate(), "text_style") })
+	if t.TextColor != nil {
+		v.Exec(func() error { return validate.PathedError(t.TextColor.Validate(), "text_color") })
+	}
+	return v.Error()
+}
 
 // Legend is the plot legend configuration.
 type Legend = v10.Legend
@@ -325,8 +377,11 @@ type XAxis struct {
 	Label string `json:"label" msgpack:"label"`
 	// LabelDirection is the orientation in which the label text is laid out.
 	LabelDirection spatial.Direction `json:"label_direction" msgpack:"label_direction"`
-	// LabelLevel is the typography level of the label.
-	LabelLevel text.Level `json:"label_level" msgpack:"label_level"`
+	// LabelStyle is the size and weight of the label.
+	LabelStyle text.Ref `json:"label_style" msgpack:"label_style"`
+	// LabelColor is the color of the label, a named color or a fixed color. Absent uses
+	// the color of the text style, or else the text color of the theme.
+	LabelColor *color.Ref `json:"label_color,omitzero" msgpack:"label_color,omitempty"`
 	// Bounds is the value-space window of the axis. Absent while both edges are auto.
 	// An edge whose matching entry in manual_bounds is false is overwritten locally on
 	// every render; a manual edge is the user-set bound.
@@ -335,6 +390,10 @@ type XAxis struct {
 	ManualBounds ManualBounds `json:"manual_bounds" msgpack:"manual_bounds"`
 	// TickSpacing is the target pixel distance between adjacent tick marks.
 	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
+	// Units is the unit that the axis draws in, such as psi. The bounds of the axis and
+	// the positions of its rules are in it. Empty follows the first channel of the
+	// axis.
+	Units string `json:"units" msgpack:"units"`
 	// Kind is what the axis plots against.
 	Kind XAxisKind `json:"kind" msgpack:"kind"`
 }
@@ -342,7 +401,11 @@ type XAxis struct {
 // SetDefaults sets every field that has a schema default to that default.
 func (x *XAxis) SetDefaults() {
 	x.LabelDirection = spatial.DirectionX
-	x.LabelLevel = text.LevelSmall
+	{
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
+		x.LabelStyle.Variant = v0
+	}
 	x.TickSpacing = 75
 	{
 		v0 := TimeXAxisKind{}
@@ -376,7 +439,11 @@ func (x XAxis) Validate() error {
 	v := validate.New()
 	v.Ternaryf("key", !x.Key.IsValid(), "invalid key: %v", x.Key)
 	v.Ternaryf("label_direction", !x.LabelDirection.IsValid(), "invalid label_direction: %v", x.LabelDirection)
-	v.Ternaryf("label_level", !x.LabelLevel.IsValid(), "invalid label_level: %v", x.LabelLevel)
+	v.GreaterThanEq("tick_spacing", x.TickSpacing, 50)
+	v.Exec(func() error { return validate.PathedError(x.LabelStyle.Validate(), "label_style") })
+	if x.LabelColor != nil {
+		v.Exec(func() error { return validate.PathedError(x.LabelColor.Validate(), "label_color") })
+	}
 	if x.Bounds != nil {
 		v.Exec(func() error { return validate.PathedError(x.Bounds.Validate(), "bounds") })
 	}
@@ -392,8 +459,11 @@ type YAxis struct {
 	Label string `json:"label" msgpack:"label"`
 	// LabelDirection is the orientation in which the label text is laid out.
 	LabelDirection spatial.Direction `json:"label_direction" msgpack:"label_direction"`
-	// LabelLevel is the typography level of the label.
-	LabelLevel text.Level `json:"label_level" msgpack:"label_level"`
+	// LabelStyle is the size and weight of the label.
+	LabelStyle text.Ref `json:"label_style" msgpack:"label_style"`
+	// LabelColor is the color of the label, a named color or a fixed color. Absent uses
+	// the color of the text style, or else the text color of the theme.
+	LabelColor *color.Ref `json:"label_color,omitzero" msgpack:"label_color,omitempty"`
 	// Bounds is the value-space window of the axis. Absent while both edges are auto.
 	// An edge whose matching entry in manual_bounds is false is overwritten locally on
 	// every render; a manual edge is the user-set bound.
@@ -402,12 +472,20 @@ type YAxis struct {
 	ManualBounds ManualBounds `json:"manual_bounds" msgpack:"manual_bounds"`
 	// TickSpacing is the target pixel distance between adjacent tick marks.
 	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
+	// Units is the unit that the axis draws in, such as psi. The bounds of the axis and
+	// the positions of its rules are in it. Empty follows the first channel of the
+	// axis.
+	Units string `json:"units" msgpack:"units"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (y *YAxis) SetDefaults() {
 	y.LabelDirection = spatial.DirectionY
-	y.LabelLevel = text.LevelSmall
+	{
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
+		y.LabelStyle.Variant = v0
+	}
 	y.TickSpacing = 75
 }
 
@@ -436,7 +514,11 @@ func (y YAxis) Validate() error {
 	v := validate.New()
 	v.Ternaryf("key", !y.Key.IsValid(), "invalid key: %v", y.Key)
 	v.Ternaryf("label_direction", !y.LabelDirection.IsValid(), "invalid label_direction: %v", y.LabelDirection)
-	v.Ternaryf("label_level", !y.LabelLevel.IsValid(), "invalid label_level: %v", y.LabelLevel)
+	v.GreaterThanEq("tick_spacing", y.TickSpacing, 15)
+	v.Exec(func() error { return validate.PathedError(y.LabelStyle.Validate(), "label_style") })
+	if y.LabelColor != nil {
+		v.Exec(func() error { return validate.PathedError(y.LabelColor.Validate(), "label_color") })
+	}
 	if y.Bounds != nil {
 		v.Exec(func() error { return validate.PathedError(y.Bounds.Validate(), "bounds") })
 	}
@@ -567,7 +649,7 @@ func (l Line) Validate() error {
 	return v.Error()
 }
 
-// Rule is a horizontal or vertical annotation line drawn over the plot.
+// Rule is a horizontal or vertical line drawn over the plot.
 type Rule struct {
 	// Key is the unique rule identifier within the line plot.
 	Key string `json:"key" msgpack:"key"`
@@ -630,6 +712,9 @@ func (r Rule) Validate() error {
 type LinePlot struct {
 	// Key is the unique identifier for this line plot.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the line plot in files, links, and scripts. It is unique in its
+	// folder.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the line plot.
 	Name string `json:"name" msgpack:"name"`
 	// Title is the plot title configuration.
@@ -646,7 +731,7 @@ type LinePlot struct {
 	// Lines holds per-line styling and reduction configuration. Each entry styles one
 	// y-channel across every range the plot shows.
 	Lines []Line `json:"lines" msgpack:"lines"`
-	// Rules holds annotation rules drawn over the plot.
+	// Rules holds the rules drawn over the plot.
 	Rules []Rule `json:"rules" msgpack:"rules"`
 	// Group is the group the line plot sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
@@ -684,6 +769,8 @@ func (l *LinePlot) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (l LinePlot) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", l.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(l.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", l.Name)
 	v.Exec(func() error { return validate.PathedError(l.Title.Validate(), "title") })
 	v.Exec(func() error { return validate.PathedError(l.Legend.Validate(), "legend") })

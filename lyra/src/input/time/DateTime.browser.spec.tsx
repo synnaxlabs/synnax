@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { renderThemed, treatment } from "@/styletest";
+import { Tooltip } from "@/tooltip";
 
 const at = (ts: TimeStamp): string => String(ts.valueOf());
 
@@ -49,6 +50,46 @@ describe("Input.DateTime", () => {
     const trigger = container.querySelector(".lyra-time-editor__trigger");
     expect(trigger?.getAttribute("aria-label")).toBe("Start");
     expect(trigger?.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  describe("tooltip", () => {
+    const hover = async (item: Omit<Input.ItemProps, "children">) => {
+      const { container } = await renderThemed(
+        <div style={{ padding: 200 }}>
+          <Input.Item label="Expiry" {...item}>
+            <Input.DateTime value={VALUE} onChange={vi.fn()} />
+          </Input.Item>
+        </div>,
+      );
+      const trigger = container.querySelector(".lyra-time-editor__trigger");
+      if (trigger == null) throw new Error("no time editor trigger");
+      fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+      const tooltip = await screen.findByRole("tooltip");
+      return {
+        tooltip: tooltip.getBoundingClientRect(),
+        trigger: trigger.getBoundingClientRect(),
+      };
+    };
+
+    it("should open above a field with help text under it", async () => {
+      const { tooltip, trigger } = await hover({
+        status: "error",
+        helpText: "Must be in the future",
+      });
+      expect(tooltip.bottom).toBeLessThanOrEqual(trigger.top);
+    });
+
+    it.each<[string, Omit<Input.ItemProps, "children">]>([
+      ["no help text", {}],
+      ["empty help text", { helpText: "", padHelpText: true }],
+      [
+        "its error in the tooltip",
+        { status: "error", helpText: "Must be in the future", showHelpText: false },
+      ],
+    ])("should open below a field with %s", async (_, item) => {
+      const { tooltip, trigger } = await hover(item);
+      expect(tooltip.top).toBeGreaterThanOrEqual(trigger.bottom);
+    });
   });
 
   it("should commit a typed instant on Enter", () => {
@@ -205,6 +246,31 @@ describe("Input.DateTime", () => {
     open(container);
     fireEvent.mouseEnter(screen.getByRole("menuitem", { name: "Parent end" }));
     expect(screen.getByTestId("effect").textContent).toBe(parent.end);
+  });
+
+  it("should give the effect the value of a focused action until it loses focus", () => {
+    const parent = { start: local(2026, 7, 20, 9, 0), end: local(2026, 7, 21, 9, 0) };
+    const { container } = render(
+      <Input.DateTime
+        value={VALUE}
+        onChange={vi.fn()}
+        anchors={{ parent }}
+        effect={({ candidate }) => <span data-testid="effect">{candidate}</span>}
+      />,
+    );
+    open(container);
+    const effect = (): string | null | undefined =>
+      screen.queryByTestId("effect")?.textContent;
+    const initial = effect();
+    const action = screen.getByRole("menuitem", { name: "Parent end" });
+    fireEvent.focus(action);
+    expect(effect()).toBe(parent.end);
+    fireEvent.blur(action);
+    expect(effect()).toBe(initial);
+    fireEvent.mouseEnter(action);
+    expect(effect()).toBe(parent.end);
+    fireEvent.mouseLeave(action);
+    expect(effect()).toBe(initial);
   });
 
   it("should highlight a reading the pointer enters", () => {
@@ -438,6 +504,22 @@ describe("Input.DateTime", () => {
       expect(committed).toBe(at(new TimeStamp(TimeSpan.DAY)));
     });
 
+    it("should read nothing in an epoch that no timestamp holds", () => {
+      expect(edit("9223372036854775808").readings).toEqual([]);
+      expect(edit("9999999999999999999").readings).toEqual([]);
+    });
+
+    it("should read nothing in a time that no timestamp holds", () => {
+      for (const text of [
+        "9999-01-01",
+        "9999-01-01 14:00",
+        "dec 1 9999",
+        "99999999 days",
+        "+99999999 days",
+      ])
+        expect(edit(text).readings, text).toEqual([]);
+    });
+
     it("should commit a typed epoch to the nanosecond", () => {
       expect(edit("86400000001600").committed).toBe("86400000001600");
     });
@@ -584,6 +666,105 @@ describe("Input.DateTime", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     expect(screen.getByRole("textbox")).toBe(field);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  describe("check", () => {
+    const parent = { start: local(2026, 7, 20, 9, 0), end: local(2026, 7, 21, 9, 0) };
+    const check = (to: TimeStamp): string | null =>
+      to.before(new TimeStamp(parent.end)) ? "Too early" : null;
+
+    it("should show why a time fails and not commit it", () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Input.DateTime value={VALUE} onChange={onChange} check={check} />,
+      );
+      const field = open(container);
+      type(field, "2026-08-20 09:00");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(screen.getByText("Too early")).toBeTruthy();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should drop the readings of a phrase that fail", () => {
+      const onChange = vi.fn();
+      const start = TimeStamp.now();
+      const { container } = render(
+        <Input.DateTime
+          value={VALUE}
+          onChange={onChange}
+          bound="end"
+          check={(to) => (to.before(start) ? "Too early" : null)}
+        />,
+      );
+      const field = open(container);
+      type(field, "yesterday");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(screen.getByText("Too early")).toBeTruthy();
+      expect(onChange).not.toHaveBeenCalled();
+      type(field, "tomorrow");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it("should disable only the actions that fail, and say why", async () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
+          <Input.DateTime
+            value={VALUE}
+            onChange={onChange}
+            anchors={{ parent }}
+            check={check}
+          />
+        </Tooltip.Config>,
+      );
+      open(container);
+      const start = screen.getByRole("menuitem", { name: /^Parent start/ });
+      const end = screen.getByRole("menuitem", { name: /^Parent end/ });
+      expect(start.getAttribute("aria-disabled")).toBe("true");
+      expect(end.getAttribute("aria-disabled")).not.toBe("true");
+      fireEvent.pointerOver(start, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe("Too early");
+      fireEvent.click(start);
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.click(end);
+      expect(onChange).toHaveBeenCalledWith(parent.end);
+    });
+
+    it("should not give the effect the value of an action that fails", () => {
+      const { container } = render(
+        <Input.DateTime
+          value={VALUE}
+          onChange={vi.fn()}
+          anchors={{ parent }}
+          check={check}
+          effect={({ candidate }) => <span data-testid="effect">{candidate}</span>}
+        />,
+      );
+      open(container);
+      const effect = (): string | null | undefined =>
+        screen.queryByTestId("effect")?.textContent;
+      const initial = effect();
+      const start = screen.getByRole("menuitem", { name: /^Parent start/ });
+      fireEvent.mouseEnter(start);
+      expect(effect()).toBe(initial);
+      fireEvent.focus(start);
+      expect(effect()).toBe(initial);
+      fireEvent.mouseEnter(screen.getByRole("menuitem", { name: /^Parent end/ }));
+      expect(effect()).toBe(parent.end);
+    });
+
+    it("should check an action again when it is clicked", () => {
+      const onChange = vi.fn();
+      let refusal: string | null = null;
+      const { container } = render(
+        <Input.DateTime value={VALUE} onChange={onChange} check={() => refusal} />,
+      );
+      open(container);
+      refusal = "Too late";
+      fireEvent.click(screen.getByText("Now"));
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 
   it("should commit the empty value when the field is cleared", () => {

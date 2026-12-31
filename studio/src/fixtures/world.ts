@@ -318,9 +318,6 @@ const hardware = async (
     resourceName: "PXI1Slot2",
     model: "PXIe-6363",
     identifier: "daq",
-    analogInput: {
-      channels: Object.fromEntries(SENSORS.map((s, port) => [port, key(s)])),
-    },
   });
   const level = await client.scales.create({
     name: "Level probe",

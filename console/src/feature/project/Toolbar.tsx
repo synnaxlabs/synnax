@@ -87,7 +87,7 @@ export const TOOLBAR: Nav.Toolbar = {
   content: <Content />,
   tooltip: "Visualizations",
   name: "visualizations",
-  keys: ["W"],
+  keys: ["Alt+W"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },
 };

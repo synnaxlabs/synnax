@@ -23,8 +23,6 @@ import { telem } from "@/telem/aether";
 import {
   type End,
   extent,
-  isOffNominal,
-  isOpenBelow,
   nominalZones,
   pastEnd,
   position,
@@ -156,17 +154,15 @@ export class BandStrip
 
   private match(): color.ScaleMatch | null {
     const { live, scale } = this.internal;
-    const { bands } = scale;
-    const value = live.source.value().data;
-    const match = color.matchScale(scale, value);
-    if (match != null || Number.isNaN(value) || !isOpenBelow(bands)) return match;
-    return { band: bands[0], color: bands[0].color };
+    const { data, mismatched } = live.source.value();
+    // The bands are in the unit that the source was asked for.
+    return mismatched === true ? null : color.matchScale(scale, data);
   }
 
   // Only a change crosses to the page, so a new sample costs it nothing.
   private syncOffNominal(): void {
     const band = this.match()?.band;
-    const offNominal = band != null && isOffNominal(band);
+    const offNominal = band != null && color.isOffNominal(band);
     if (offNominal !== this.state.offNominal)
       this.setState((s) => ({ ...s, offNominal }));
   }
@@ -187,7 +183,7 @@ export class BandStrip
   }
 
   private fills(match: color.ScaleMatch | null): Fill[] {
-    if (match == null || !isOffNominal(match.band)) return [];
+    if (match == null || !color.isOffNominal(match.band)) return [];
     const { live, nominal } = this.internal;
     const { gray } = live.theme.colors;
     // A smooth scale blends toward the next band, so the band's own color is clearer.
@@ -203,8 +199,9 @@ export class BandStrip
     const { live, extent } = this.internal;
     live.fade.step();
     const { box: track, borderRadius: radius } = this.state;
-    const value = live.source.value().data;
-    if (box.areaIsZero(track) || Number.isNaN(value)) return null;
+    const { data: value, mismatched } = live.source.value();
+    if (box.areaIsZero(track) || Number.isNaN(value) || mismatched === true)
+      return null;
     const height = box.height(track);
     const isSlim = height < SLIM;
     // The arrow is taller than the pointer, so it sets the room of a slim track.

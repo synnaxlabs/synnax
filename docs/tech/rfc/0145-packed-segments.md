@@ -106,10 +106,18 @@ back, zeros, and a table that ends the last block:
 
 Each sealed segment with 2 live blocks or more whose samples take 1, 2, 4, or 8 bytes. A
 clock is first tried as progressions, and packed when that does not halve it. Both are
-one try, so a clock gets its Kept record only when both fail. UUIDs, strings, bytes, and
-JSON stay raw, since no method takes them, and so does video, which is compressed
-already. A segment with more pointers than one log entry takes stays raw too, as no
-Replace can name it. The limit is about 100,000 pointers, and a segment seals at 4,096.
+one try, so a clock gets its Kept record only when both fail. A converted clock that
+repeats a stamp stays raw (RFC 0121 §5.1), because the search in a packed clock needs
+stamps that rise. UUIDs, strings, bytes, and JSON stay raw, since no method takes them,
+and so does video, which is compressed already.
+
+Progressions stay because they beat packing for a clock whose stamps are even inside
+each write. A 1 kHz clock with 40 stamps a write takes 1.7 MB as progressions and 7 to
+11 MB packed, from 33.6 MB raw. Without them, that clock and one noisy `float32` sensor
+of §4 would take about 1.7 to 2.2 times the space.
+
+A segment with more pointers than one log entry takes stays raw too, as no Replace can
+name it. The limit is about 100,000 pointers, and a segment seals at 4,096.
 
 ### 3.3 The background job
 
@@ -131,6 +139,12 @@ Replace can name it. The limit is about 100,000 pointers, and a segment seals at
   of §4, a live write beside a pack at 16 or 64 MiB/s is as fast as on `main`. The p99
   of 1 channel is 7 to 8 ms, and 6 to 10 ms alone. That of 32 channels is 11 to 13 ms,
   and 10 to 13 ms alone.
+- **Two settings**: `--background-disk-rate` sets the most that the limit grows to, in
+  megabytes a second, for a spinning disk or a Core that always takes in more. Its
+  default of 64 is 5 % under the 64 MiB/s above, and one under 16 MiB/s also lowers the
+  start. `--no-compression` is a way out if the format has a fault in the field. New
+  segments then stay raw, and wait under the bound below until a start without the flag
+  packs them. What a delete leaves of a packed segment is still packed again.
 - **Room**: The job packs a segment only when four fifths of its raw size fit in the
   free space above twice the disk reserve. Today only the copy of an old file that frees
   too little space waits for room, by its whole size, and it ends the pass. So the room
@@ -250,26 +264,50 @@ longer with 1 reader, the worst case. At the client, reads took -1 % to +6 % lon
 except 1 M samples with 8 readers: +18 % in the first test, and -0.1 % at the median of
 27 more rounds.
 
-Phase 2 at the Python client on the same Mac, sensor and times: a Core that packed its
-own files against one with raw files, at the median. The clock is steady or has jitter,
-and a clock with jitter is packed too:
+Phase 2 at the Python client, on the same Mac and on a 2017 Intel Xeon: a Core that
+packed its own files against one with raw files, at the median. The clock is steady or
+has jitter, and a clock with jitter is packed too. These reads take the sensor and its
+times. A dash is a read that was not measured.
 
-| Read                  | Steady, 1 reader | Steady, 8 | Jitter, 1 | Jitter, 8 |
-| --------------------- | ---------------- | --------- | --------- | --------- |
-| 1 M samples           | +5 %             | -2 %      | -2 %      | -5 %      |
-| 4 M samples           | +8 %             | -1 %      | +8 %      | -10 %     |
-| 4 M samples, streamed | +2 %             | -2 %      | +1 %      | -2 %      |
-| 10 k samples          | -3 %             | -10 %     | +2 %      | +1 %      |
-| One sample            | 0 %              | -1 %      | -2 %      | -4 %      |
-| Time lookup           | -5 %             | 0 %       | -3 %      | -25 %     |
+| Read                  | Clock  | Mac, 1 reader | Mac, 8 | Intel, 1 | Intel, 8 |
+| --------------------- | ------ | ------------- | ------ | -------- | -------- |
+| 1 M samples           | Steady | +2 %          | -1 %   | +4 %     | +4 %     |
+| 1 M samples           | Jitter | -5 %          | -2 %   | +2 %     | -1 %     |
+| 4 M samples           | Steady | +4 %          | 0 %    | +6 %     | +3 %     |
+| 4 M samples           | Jitter | +1 %          | -      | +5 %     | -1 %     |
+| 4 M samples, streamed | Steady | +2 %          | -2 %   | +5 %     | -1 %     |
+| 4 M samples, streamed | Jitter | +1 %          | -2 %   | +8 %     | -1 %     |
+| 10 k samples          | Steady | +3 %          | -1 %   | -        | -        |
+| 10 k samples          | Jitter | -             | -      | -1 %     | +1 %     |
+| One sample            | Steady | +2 %          | +1 %   | -        | -        |
+| One sample            | Jitter | -             | -      | 0 %      | -        |
+| Time lookup           | Steady | -5 %          | 0 %    | 0 %      | +2 %     |
+| Time lookup           | Jitter | -3 %          | -25 %  | -2 %     | -        |
 
-The noise channel, whose samples stay raw, moved by -8 % to +2 % in the same test, and
-by -26 % in the time lookup by 8 readers with jitter. So the -25 % is no gain.
+These take the samples only:
 
-A 2017 Intel Xeon unpacks slower. Inside Cesium, a read of 1 M samples and their times
-took 38 % longer there with 1 reader and 7 % with 8, about 1 ms. Not measured yet is a
-read at a client on Intel. Phase 2 does not merge before it is, or while a read passes
-its limit.
+| Read         | Clock  | Mac, 1 reader | Mac, 8 | Intel, 1 | Intel, 8 |
+| ------------ | ------ | ------------- | ------ | -------- | -------- |
+| 1 M samples  | Steady | +5 %          | -2 %   | +1 %     | +1 %     |
+| 1 M samples  | Jitter | -2 %          | -5 %   | +8 %     | +3 %     |
+| 4 M samples  | Steady | +8 %          | -1 %   | 0 %      | +4 %     |
+| 4 M samples  | Jitter | +8 %          | -10 %  | +1 %     | -2 %     |
+| 10 k samples | Steady | -3 %          | -10 %  | +2 %     | +6 %     |
+| 10 k samples | Jitter | +2 %          | +1 %   | +2 %     | 0 %      |
+| One sample   | Steady | 0 %           | -1 %   | +1 %     | +3 %     |
+| One sample   | Jitter | -2 %          | -4 %   | +5 %     | 0 %      |
+
+No read passes its limit. The noise channel, whose samples stay raw, moved by -8 % to +2
+% on the Mac and by -1 % to +1 % on the Xeon. In the time lookup by 8 readers with
+jitter, it moved by -26 % on the Mac, so the -25 % there is no gain.
+
+Inside Cesium, a read of 1 M samples and their times on the Xeon took 38 % longer with 1
+reader and 7 % with 8, about 1 ms.
+
+The speed of packing comes from another `float32` sensor, which packs to about two
+thirds of its size and not to one third. One core of the Mac packs 288 MiB of it a
+second, and one of the Xeon 182 MiB. A clock with jitter goes at 518 and 301 MiB. So at
+the usual 16 MiB/s, packing takes about 6 % of a core on the Mac and 9 % on the Xeon.
 
 Inside Cesium, with 1 reader and with 8, a packed read takes at most 5 % more bytes of
 memory than a raw one, and no more allocations. A time lookup takes less than 100 bytes

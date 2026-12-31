@@ -77,20 +77,26 @@ var _ = Describe("WriteConfig", func() {
 		Expect(install("--fips")).To(HaveKeyWithValue(cmdstart.FlagFIPS, true))
 	})
 
-	It("Should leave out the disk reserve when the operator does not give the flag",
-		func() {
-			Expect(install()).ToNot(HaveKey(cmdstart.FlagDiskReserve))
-		})
+	DescribeTable(
+		"Should write a number that the Core can pick only when the operator "+
+			"gives the flag",
+		func(flag string) {
+			Expect(install()).ToNot(HaveKey(flag))
+			Expect(os.Remove(path)).To(Succeed())
+			Expect(install("--" + flag + "=20")).To(HaveKeyWithValue(flag, 20))
+		},
+		Entry("the disk reserve", cmdstart.FlagDiskReserve),
+		Entry("the background disk rate", cmdstart.FlagBackgroundDiskRate),
+	)
 
-	It("Should write a disk reserve that the operator gives", func() {
-		Expect(install("--disk-reserve=1000")).
-			To(HaveKeyWithValue(cmdstart.FlagDiskReserve, 1000))
-	})
-
-	It("Should leave out the service-only settings", func() {
-		viper.Set("auto-start", true)
-		Expect(install()).ToNot(HaveKey("auto-start"))
-	})
+	DescribeTable("Should leave out the settings of the install", func(key string) {
+		viper.Set(key, "value")
+		Expect(install()).ToNot(HaveKey(key))
+	},
+		Entry("the start with the computer", "auto-start"),
+		Entry("the config file that the install read", "config"),
+		Entry("the copy of the data", "copy-data"),
+	)
 
 	It("Should keep a config file that exists", func() {
 		Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())

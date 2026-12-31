@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/label/Settings.css";
+
 import { type color, label, UnexpectedError } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -16,7 +18,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Color, Flux, Label } from "@synnaxlabs/pluto";
+import { Access, Color, Flux, Label, Project } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -98,14 +100,16 @@ const CreateLabel = (): ReactElement => {
     <Collection.CreateFrame>
       <List.Cell>
         <Form.Form<typeof Label.createFormSchema> {...form}>
-          <Flex.Box x align="center" gap="medium">
-            <Form.Field path={path.color} showLabel={false} padHelpText={false}>
-              {(p) => <Color.Swatch aria-label="Label color" size="small" {...p} />}
-            </Form.Field>
+          <Flex.Box x align="start" gap="medium">
+            <Flex.Box x align="center" className={CSS.BE("label-settings", "color")}>
+              <Form.Field path={path.color} showLabel={false} showHelpText={false}>
+                {(p) => <Color.Swatch aria-label="Label color" size="small" {...p} />}
+              </Form.Field>
+            </Flex.Box>
             <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
               {(p) => (
                 <Input.Text
-                  placeholder="Label name"
+                  placeholder="Name"
                   aria-label="Label name"
                   autoFocus
                   full="x"
@@ -164,15 +168,18 @@ export const Settings = (): ReactElement => {
   });
   const canCreate = Access.useCreateGranted(label.TYPE_RESOURCE_ID);
   return (
-    <Collection.Table<label.Key, label.Label>
-      list={list}
-      columns={COLUMNS}
-      noun="labels"
-      menu={menu}
-      createLabel={canCreate ? "Create label" : undefined}
-      create={<CreateLabel />}
-    >
-      {({ key, ...p }) => <Item key={key} {...p} />}
-    </Collection.Table>
+    // Every label is global.
+    <Project.DocumentProvider value={undefined}>
+      <Collection.Table<label.Key, label.Label>
+        list={list}
+        columns={COLUMNS}
+        noun="labels"
+        menu={menu}
+        createLabel={canCreate ? "Create label" : undefined}
+        create={<CreateLabel />}
+      >
+        {({ key, ...p }) => <Item key={key} {...p} />}
+      </Collection.Table>
+    </Project.DocumentProvider>
   );
 };

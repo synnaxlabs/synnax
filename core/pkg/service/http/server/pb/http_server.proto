@@ -45,50 +45,6 @@ message HealthCheck {
   optional Response response = 6;
 }
 
-// Request identifies the request that a write task sends.
-message Request {
-  // method is the method of the request.
-  .x.http.pb.Method method = 1;
-  // path is the path appended to the base URL. Empty requests the base URL.
-  string path = 2;
-  // query are the query parameters of the request, in sorted order.
-  repeated .x.http.pb.QueryParam query = 3;
-}
-
-// ReadRequest identifies the request that a read task polls.
-message ReadRequest {
-  // method is the method of the request.
-  .x.http.pb.Method method = 1;
-  // path is the path appended to the base URL. Empty requests the base URL.
-  string path = 2;
-  // query are the query parameters of the request, in sorted order.
-  repeated .x.http.pb.QueryParam query = 3;
-}
-
-// Read binds a value in the responses of a request to a channel.
-message Read {
-  // key uniquely identifies the binding within the server.
-  string key = 1;
-  // request is the request whose responses hold the value.
-  ReadRequest request = 2;
-  // pointer is the JSON Pointer to the value in the response body.
-  string pointer = 3;
-  // channel is the channel that holds the samples of the value.
-  uint32 channel = 4;
-}
-
-// Write binds a request to the channel whose commands send it.
-message Write {
-  // key uniquely identifies the binding within the server.
-  string key = 1;
-  // request is the request that commands send.
-  Request request = 2;
-  // channel is the channel whose commands send the request.
-  uint32 channel = 3;
-  // field is the ICD field whose values the commands of the channel set, if any.
-  optional string field = 4;
-}
-
 // StatusDetails identifies the server and rack that a status pertains to.
 message StatusDetails {
   // rack is the key of the rack the server belongs to.
@@ -101,36 +57,35 @@ message StatusDetails {
 
 // Server is an HTTP server that a rack's Driver connects to.
 message Server {
-  reserved 15;
+  reserved 14;
   // key uniquely identifies the server.
   string key = 1;
+  // handle names the server in files, links, and scripts. It is unique among the
+  // devices of its project.
+  string handle = 2;
   // rack is the key of the rack whose Driver connects to the server.
-  uint32 rack = 2;
+  uint32 rack = 3;
   // name is a human-readable name for the server.
-  string name = 3;
+  string name = 4;
   // transport is how the Driver connects to the server: in plain text or over TLS.
-  .service.tls.pb.Transport transport = 4;
+  .service.tls.pb.Transport transport = 5;
   // address is the address of the server. An absent port takes 443 over TLS and 80 in
   // plain text.
-  .x.net.pb.Address address = 5;
+  .x.net.pb.Address address = 6;
   // base_path is the path that prefixes the path of every request.
-  string base_path = 6;
+  string base_path = 7;
   // timeout is the timeout of each request.
-  int64 timeout = 7;
+  int64 timeout = 8;
   // max_concurrent_requests is the largest number of requests in flight to the server.
-  uint32 max_concurrent_requests = 8;
+  uint32 max_concurrent_requests = 9;
   // auth holds the credentials that the Driver sends with each request.
-  .service.http_auth.pb.Auth auth = 9;
+  .service.http_auth.pb.Auth auth = 10;
   // health_check is the request that the Driver checks the server with.
-  HealthCheck health_check = 10;
-  // reads bind the values that read tasks poll to channels.
-  repeated Read reads = 11;
-  // writes bind the requests that write tasks send to channels.
-  repeated Write writes = 12;
+  HealthCheck health_check = 11;
   // status is the current connection status of the server.
-  optional .service.status.pb.Status status = 13;
+  optional .service.status.pb.Status status = 12;
   // group is the group the server sits in, if any.
-  optional string group = 14;
+  optional string group = 13;
 }
 message WhereList {
   repeated Where values = 1;
@@ -165,7 +120,7 @@ message GroupKeyList {
 
 // Where is a filter that selects HTTP servers.
 message Where {
-  reserved 9;
+  reserved 10;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -174,14 +129,16 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // rack selects by rack.
-  optional RackKeySet rack = 6;
+  optional RackKeySet rack = 7;
   // groups matches the servers in any of the given groups.
-  GroupKeyList groups = 7;
+  GroupKeyList groups = 8;
   // grouped matches the servers in a group, or in no group when false.
-  optional bool grouped = 8;
+  optional bool grouped = 9;
 }
 message ResponseStringPayload {
   // expected_value is the string that the value must equal.

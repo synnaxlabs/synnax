@@ -15,25 +15,31 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
+	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	servicetext "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
-	text "github.com/synnaxlabs/x/text/versions/v0"
+	xtext "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key is a unique identifier for a schematic, represented as a UUID.
 type Key = v13.Key
@@ -157,8 +163,11 @@ type EdgeLabel struct {
 	Text string `json:"text" msgpack:"text"`
 	// Hidden hides the label.
 	Hidden bool `json:"hidden" msgpack:"hidden"`
-	// Level is the typography level, and so the size, of the label text.
-	Level text.Level `json:"level" msgpack:"level"`
+	// TextStyle is the size and weight of the label text.
+	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	// TextColor is the color of the label text, a named color or a fixed color. Absent
+	// uses the color of the text style, or else the color of the line.
+	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
 	// Positions are the copies of the label that a person placed. Empty places one copy
 	// automatically.
 	Positions []EdgeLabelPosition `json:"positions" msgpack:"positions"`
@@ -166,7 +175,11 @@ type EdgeLabel struct {
 
 // SetDefaults sets every field that has a schema default to that default.
 func (e *EdgeLabel) SetDefaults() {
-	e.Level = text.LevelSmall
+	{
+		v0 := servicetext.NamedRef{}
+		v0.Key = servicetext.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
+		e.TextStyle.Variant = v0
+	}
 }
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
@@ -192,7 +205,10 @@ func (e *EdgeLabel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (e EdgeLabel) Validate() error {
 	v := validate.New()
-	v.Ternaryf("level", !e.Level.IsValid(), "invalid level: %v", e.Level)
+	v.Exec(func() error { return validate.PathedError(e.TextStyle.Validate(), "text_style") })
+	if e.TextColor != nil {
+		v.Exec(func() error { return validate.PathedError(e.TextColor.Validate(), "text_color") })
+	}
 	for i := range e.Positions {
 		v.Exec(func() error { return validate.PathedError(e.Positions[i].Validate(), "positions", strconv.Itoa(i)) })
 	}
@@ -751,8 +767,6 @@ const (
 
 // LabelConfig is the text label configuration shared by schematic symbols.
 type LabelConfig struct {
-	// Level is the typography level of the label text.
-	Level text.Level `json:"level" msgpack:"level"`
 	// Direction is the axis along which the label text flows.
 	Direction spatial.Direction `json:"direction" msgpack:"direction"`
 	// MaxInlineSize is the maximum inline size of the label in pixels before wrapping.
@@ -762,16 +776,25 @@ type LabelConfig struct {
 	// Text is the text that the label draws in place of the node's name. Empty draws
 	// the name.
 	Text string `json:"text" msgpack:"text"`
+	// TextStyle is the size and weight of the label text.
+	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	// TextColor is the color of the label text, a named color or a fixed color. Absent
+	// uses the color of the text style, or else the text color of the theme.
+	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
 	// Hidden hides the label.
 	Hidden bool `json:"hidden" msgpack:"hidden"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (l *LabelConfig) SetDefaults() {
-	l.Level = text.LevelH5
 	l.Direction = spatial.DirectionX
 	l.MaxInlineSize = 150
 	l.Align = FlexAlignmentCenter
+	{
+		v0 := servicetext.NamedRef{}
+		v0.Key = servicetext.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))
+		l.TextStyle.Variant = v0
+	}
 }
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
@@ -797,10 +820,13 @@ func (l *LabelConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (l LabelConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("level", !l.Level.IsValid(), "invalid level: %v", l.Level)
 	v.Ternaryf("direction", !l.Direction.IsValid(), "invalid direction: %v", l.Direction)
 	v.Ternaryf("align", !l.Align.IsValid(), "invalid align: %v", l.Align)
 	v.GreaterThanEq("max_inline_size", l.MaxInlineSize, 1)
+	v.Exec(func() error { return validate.PathedError(l.TextStyle.Validate(), "text_style") })
+	if l.TextColor != nil {
+		v.Exec(func() error { return validate.PathedError(l.TextColor.Validate(), "text_color") })
+	}
 	return v.Error()
 }
 
@@ -1010,8 +1036,8 @@ type ScaleIndicatorConfig struct {
 	Side spatial.OuterLocation `json:"side" msgpack:"side"`
 	// CaretSide is the edge the value readout sits on.
 	CaretSide spatial.OuterLocation `json:"caret_side" msgpack:"caret_side"`
-	// Level is the typography level of the tick labels.
-	Level text.Level `json:"level" msgpack:"level"`
+	// TextStyle is the size and weight of the tick labels.
+	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -1021,7 +1047,11 @@ func (s *ScaleIndicatorConfig) SetDefaults() {
 	s.Bounds.Upper = 100
 	s.Side = spatial.OuterLocationRight
 	s.CaretSide = spatial.OuterLocationRight
-	s.Level = text.LevelSmall
+	{
+		v0 := servicetext.NamedRef{}
+		v0.Key = servicetext.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
+		s.TextStyle.Variant = v0
+	}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1030,7 +1060,6 @@ func (s ScaleIndicatorConfig) Validate() error {
 	v := validate.New()
 	v.Ternaryf("side", !s.Side.IsValid(), "invalid side: %v", s.Side)
 	v.Ternaryf("caret_side", !s.CaretSide.IsValid(), "invalid caret_side: %v", s.CaretSide)
-	v.Ternaryf("level", !s.Level.IsValid(), "invalid level: %v", s.Level)
 	v.Exec(s.NumericTelemConfig.Validate)
 	v.Exec(s.StalenessConfig.Validate)
 	v.Exec(func() error { return validate.PathedError(s.Bounds.Validate(), "bounds") })
@@ -1043,6 +1072,7 @@ func (s ScaleIndicatorConfig) Validate() error {
 	if s.TextColor != nil {
 		v.Exec(func() error { return validate.PathedError(s.TextColor.Validate(), "text_color") })
 	}
+	v.Exec(func() error { return validate.PathedError(s.TextStyle.Validate(), "text_style") })
 	return v.Error()
 }
 
@@ -1400,7 +1430,7 @@ type GaugeSymbolConfig struct {
 	// Units is the unit suffix displayed after the value.
 	Units string `json:"units" msgpack:"units"`
 	// Level is the typography level of the displayed value.
-	Level text.Level `json:"level" msgpack:"level"`
+	Level xtext.Level `json:"level" msgpack:"level"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -1410,7 +1440,7 @@ func (g *GaugeSymbolConfig) SetDefaults() {
 	g.StalenessConfig.SetDefaults()
 	g.Bounds.Upper = 100
 	g.BarWidth = 10
-	g.Level = text.LevelH5
+	g.Level = xtext.LevelH5
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1804,7 +1834,8 @@ func (s SetpointNodeConfig) Validate() error {
 // TextBoxNodeConfig is the configuration for text box annotation symbols.
 type TextBoxNodeConfig struct {
 	LabeledConfig
-	// TextColor is the text color, a named color or a fixed color.
+	// TextColor is the text color, a named color or a fixed color. Absent uses the
+	// color of the text style, or else the text color of the theme.
 	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
 	// InlineSize is the rendered inline size of the text box in pixels.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
@@ -1812,10 +1843,10 @@ type TextBoxNodeConfig struct {
 	Align FlexAlignment `json:"align" msgpack:"align"`
 	// AutoFitDisabled stops the box from resizing to fit its content.
 	AutoFitDisabled bool `json:"auto_fit_disabled" msgpack:"auto_fit_disabled"`
-	// Level is the typography level of the text.
-	Level text.Level `json:"level" msgpack:"level"`
 	// Value is the text content of the box.
 	Value string `json:"value" msgpack:"value"`
+	// TextStyle is the size and weight of the text.
+	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
 }
 
 func (TextBoxNodeConfig) isNodeConfigVariant() {}
@@ -1825,7 +1856,11 @@ func (t *TextBoxNodeConfig) SetDefaults() {
 	t.LabeledConfig.SetDefaults()
 	t.InlineSize = 75
 	t.Align = FlexAlignmentCenter
-	t.Level = text.LevelP
+	{
+		v0 := servicetext.NamedRef{}
+		v0.Key = servicetext.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))
+		t.TextStyle.Variant = v0
+	}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1833,12 +1868,12 @@ func (t *TextBoxNodeConfig) SetDefaults() {
 func (t TextBoxNodeConfig) Validate() error {
 	v := validate.New()
 	v.Ternaryf("align", !t.Align.IsValid(), "invalid align: %v", t.Align)
-	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
 	v.GreaterThanEq("inline_size", t.InlineSize, 1)
 	v.Exec(t.LabeledConfig.Validate)
 	if t.TextColor != nil {
 		v.Exec(func() error { return validate.PathedError(t.TextColor.Validate(), "text_color") })
 	}
+	v.Exec(func() error { return validate.PathedError(t.TextStyle.Validate(), "text_style") })
 	return v.Error()
 }
 
@@ -1856,8 +1891,8 @@ type ReadoutNodeConfig struct {
 	// InlineSize is the width inside the border in pixels, units included. Absent takes
 	// the width from the content and its format.
 	InlineSize *uint16 `json:"inline_size,omitzero" msgpack:"inline_size,omitempty"`
-	// Level is the typography level of the displayed content.
-	Level text.Level `json:"level" msgpack:"level"`
+	// TextStyle is the size and weight of the displayed content.
+	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
 }
 
 func (ReadoutNodeConfig) isNodeConfigVariant() {}
@@ -1866,14 +1901,17 @@ func (ReadoutNodeConfig) isNodeConfigVariant() {}
 func (r *ReadoutNodeConfig) SetDefaults() {
 	r.LabeledConfig.SetDefaults()
 	r.ReadoutConfig.SetDefaults()
-	r.Level = text.LevelH4
+	{
+		v0 := servicetext.NamedRef{}
+		v0.Key = servicetext.Key(uuid.MustParse("6872c917-96da-4ec1-9353-f997de10c101"))
+		r.TextStyle.Variant = v0
+	}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadoutNodeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("level", !r.Level.IsValid(), "invalid level: %v", r.Level)
 	if r.InlineSize != nil {
 		v.GreaterThanEq("inline_size", *r.InlineSize, 1)
 	}
@@ -1885,6 +1923,7 @@ func (r ReadoutNodeConfig) Validate() error {
 	if r.StrokeColor != nil {
 		v.Exec(func() error { return validate.PathedError(r.StrokeColor.Validate(), "stroke_color") })
 	}
+	v.Exec(func() error { return validate.PathedError(r.TextStyle.Validate(), "text_style") })
 	return v.Error()
 }
 
@@ -1957,8 +1996,8 @@ type TankNodeConfig struct {
 	LevelHidden bool `json:"level_hidden" msgpack:"level_hidden"`
 	// CaretSide is the edge the value readout sits on.
 	CaretSide spatial.OuterLocation `json:"caret_side" msgpack:"caret_side"`
-	// Level is the typography level of the tick labels.
-	Level text.Level `json:"level" msgpack:"level"`
+	// TextStyle is the size and weight of the tick labels.
+	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
 	// StrokeColor is the color of the tank's wall, a named color or a fixed color.
 	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// FillColor is the fill color of the tank body, a named color or a fixed color.
@@ -1997,10 +2036,14 @@ func (t *TankNodeConfig) SetDefaults() {
 	t.LabeledConfig.SetDefaults()
 	t.RollingAverage = 1
 	t.Notation = notation.NotationStandard
-	t.StalenessTimeout = 5000000000
+	t.StalenessTimeout = 30000000000
 	t.Bounds.Upper = 100
 	t.CaretSide = spatial.OuterLocationRight
-	t.Level = text.LevelSmall
+	{
+		v0 := servicetext.NamedRef{}
+		v0.Key = servicetext.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
+		t.TextStyle.Variant = v0
+	}
 	t.Dimensions.Width = 125
 	t.Dimensions.Height = 200
 	t.Side = spatial.OuterLocationLeft
@@ -2012,7 +2055,6 @@ func (t TankNodeConfig) Validate() error {
 	v := validate.New()
 	v.Ternaryf("notation", !t.Notation.IsValid(), "invalid notation: %v", t.Notation)
 	v.Ternaryf("caret_side", !t.CaretSide.IsValid(), "invalid caret_side: %v", t.CaretSide)
-	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
 	if t.Shape != nil {
 		v.Ternaryf("shape", !t.Shape.IsValid(), "invalid shape: %v", *t.Shape)
 	}
@@ -2047,6 +2089,7 @@ func (t TankNodeConfig) Validate() error {
 	if t.TextColor != nil {
 		v.Exec(func() error { return validate.PathedError(t.TextColor.Validate(), "text_color") })
 	}
+	v.Exec(func() error { return validate.PathedError(t.TextStyle.Validate(), "text_style") })
 	if t.StrokeColor != nil {
 		v.Exec(func() error { return validate.PathedError(t.StrokeColor.Validate(), "stroke_color") })
 	}
@@ -2749,8 +2792,14 @@ func (v VesselSupports) IsValid() bool {
 type Schematic struct {
 	// Key is the unique identifier for this schematic.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the schematic in files, links, and scripts. It is unique in its
+	// folder.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the schematic.
 	Name string `json:"name" msgpack:"name"`
+	// Ends is how pipes join a symbol or tank that sets no ends of its own. Absent
+	// draws plain ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 	// Nodes contains all diagram nodes in the schematic.
 	Nodes []Node `json:"nodes" msgpack:"nodes"`
 	// Edges contains all connections between nodes.
@@ -2759,9 +2808,6 @@ type Schematic struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the schematic.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
-	// Ends is how pipes join a symbol or tank that sets no ends of its own. Absent
-	// draws plain ends.
-	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2771,6 +2817,8 @@ func (s Schematic) Validate() error {
 	if s.Ends != nil {
 		v.Ternaryf("ends", !s.Ends.IsValid(), "invalid ends: %v", *s.Ends)
 	}
+	v.MaxLength("handle", s.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
 	for i := range s.Nodes {
 		v.Exec(func() error { return validate.PathedError(s.Nodes[i].Validate(), "nodes", strconv.Itoa(i)) })

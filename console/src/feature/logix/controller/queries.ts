@@ -94,12 +94,11 @@ const EDITABLE_FIELDS: Array<keyof FormValues & string> = [
 
 export const ZERO_FORM_VALUES: FormValues = {
   key: "",
+  handle: "",
   rack: 0,
   name: "",
   address: { host: "" },
-  path: "1,0",
-  reads: [],
-  writes: [],
+  path: logix.controller.controllerZ.shape.path.parse(undefined),
 };
 
 type Stored = Omit<logix.controller.Controller, "key" | "status">;

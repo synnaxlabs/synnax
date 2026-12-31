@@ -19,6 +19,12 @@
               "field": "fixture_http_mode"
             }
           ],
+          "disabled_bindings": [
+            {
+              "channel": 10030,
+              "field": "fixture_http_pressure"
+            }
+          ],
           "message": "GET /api/v1/fixtureTelemetry response"
         }
       ],
@@ -49,6 +55,7 @@
             }
           }
         ],
+        "disabled_bindings": [],
         "http": {
           "idempotent": true,
           "method": "GET",
@@ -92,6 +99,7 @@
               "field": "fixture_http_temperature"
             }
           ],
+          "disabled_bindings": [],
           "message": "POST /api/v1/fixtureQuery response"
         }
       ],
@@ -114,6 +122,7 @@
             }
           }
         ],
+        "disabled_bindings": [],
         "http": {
           "idempotent": true,
           "method": "POST",

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { lineplot } from "@synnaxlabs/client";
+import { lineplot } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
@@ -39,7 +39,10 @@ export const useAddToNewPlot = (): ((
           name: relative ? `Compare ${names}` : `Plot for ${names}`,
           ranges: ranges.map(({ key }) => ({ variant: "key", key })),
           axes: {
-            x1: { key: "x1", kind: { type: "time", mode: timeMode ?? "absolute" } },
+            x1: {
+              key: "x1",
+              kind: lineplot.timeXAxisKindZ.parse({ type: "time", mode: timeMode }),
+            },
           },
         });
       },

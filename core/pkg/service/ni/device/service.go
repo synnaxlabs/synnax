@@ -93,16 +93,6 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
-// DropDangling removes from d each channel that does not exist in tx. It reports
-// whether it removed one.
-func (s *Service) DropDangling(
-	ctx context.Context,
-	tx gorp.Tx,
-	d *Device,
-) (bool, error) {
-	return s.table.DropDangling(ctx, tx, d)
-}
-
 // FollowChassis moves each device in the chassis with key into the project proj in tx.
 // Give it to the OnProjectSet of the chassis service. It returns a validation error
 // when the chassis is in another project.
@@ -138,6 +128,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		statuses:   s.cfg.Status,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.handled(),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
@@ -152,6 +143,22 @@ func (s *Service) NumberDuplicateNames(
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// handled returns the table of the records with the rule that gives them handles.
+// On a clash, the name of the rack goes into the handle.
+func (s *Service) handled() group.HandledTable[Key, *Device] {
+	t := s.indexes.handled(s.table)
+	t.SourceOf = handleSource
+	t.OrderOf = func(d *Device) string {
+		return hardware.HandleOrder(d.Rack, d.Alias)
+	}
+	return t
+}
+
+// FillHandles gives each stored device with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.handled().Fill(ctx, tx, nil)
 }
 
 // NewRetrieve opens a query over the stored devices.

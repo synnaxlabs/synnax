@@ -27,11 +27,11 @@ export interface UseReturn {
   received: boolean;
 }
 
-export const use = ({ aetherKey, level = "small", ...rest }: UseProps): UseReturn =>
+export const use = ({ aetherKey, ...rest }: UseProps): UseReturn =>
   Aether.useControlled({
     aetherKey,
     type: gauge.Gauge.TYPE,
     schema: gauge.Gauge.z,
-    props: { level, ...rest },
+    props: rest,
     select: ({ stale, received }) => ({ stale, received }),
   }).reported;

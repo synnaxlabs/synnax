@@ -184,7 +184,7 @@ protected:
                 .vendor_id = 0x1,
                 .product_code = 0x2,
                 .serial = 12345,
-                .name = "Test Module",
+                .name = " Test Module ",
                 .input_pdos = {
                     {.pdo_index = 0x1A00,
                      .index = 0x6000,
@@ -711,11 +711,11 @@ TEST_F(EtherCATScanTest, ScanTaskFailsToConfigureWithoutAPacketCaptureLibrary) {
 /// user knows.
 TEST_F(EtherCATScanStatusTest, NamesTheMasterAfterItsNetwork) {
     const auto network = make_unique_name("Ethernet");
-    this->master->set_name(network);
+    this->master->set_name(network + " ");
     ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto m = this->master_on();
     EXPECT_EQ(m.name, network);
-    EXPECT_EQ(m.network_name, network);
+    EXPECT_EQ(m.network_name, network + " ");
     EXPECT_EQ(this->slave_at(1).master, m.key);
 }
 
@@ -1309,6 +1309,20 @@ TEST_F(EtherCATScanStatusTest, FailedSettingsReadShowsAWarning) {
         status.description,
         "Failed to read the settings: failed to read 0x8050:03: Object does not exist "
         "in the object dictionary. The Driver tries again while no task uses the port."
+    );
+}
+
+/// @brief it should not add a second period to a failed settings read whose error ends
+/// with one.
+TEST_F(EtherCATScanStatusTest, FailedSettingsReadKeepsOnePeriod) {
+    this->master->fail_settings_read(
+        1,
+        "0x8050:00 counts 0 options. The count must be from 1 to 255."
+    );
+    EXPECT_EQ(
+        this->scan_status().description,
+        "Failed to read the settings: 0x8050:00 counts 0 options. The count must be "
+        "from 1 to 255. The Driver tries again while no task uses the port."
     );
 }
 
@@ -2494,7 +2508,8 @@ TEST_F(EtherCATScanModeTest, SetStandaloneRefusesADeviceOffTheNetwork) {
     EXPECT_EQ(status.message, "Failed to switch the device");
     EXPECT_EQ(
         status.description,
-        this->stored().name + " is not on Ethernet 2. Check its power and cabling."
+        "Module " + this->stored().name +
+            " is not on Ethernet 2. Check its power and cabling."
     );
     EXPECT_TRUE(this->master->written().empty());
 }

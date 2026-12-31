@@ -24,7 +24,15 @@ from synnax import (
     scale as scale_,
 )
 from synnax.resource import ID
-from x import filter, http as http_, json, payload as payload_, telem, validate
+from x import (
+    filter,
+    handle as handle_,
+    http as http_,
+    json,
+    payload as payload_,
+    telem,
+    validate,
+)
 from x.codec import Bytes
 from x.filter import shorthand
 
@@ -335,6 +343,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         projects: Matches the ICDs in any of the given projects.
     """
 
@@ -344,6 +353,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     projects: list[project_.Key] | None = None
 
     @field_validator("projects", mode="before")
@@ -361,6 +371,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "projects": project_.Key | list[project_.Key],
     },
     total=False,
@@ -712,11 +723,15 @@ class ReadMessage(BaseModel):
             the task stamps samples on arrival, or with the timestamp of the Kafka
             record.
         bindings: Are the fields the task reads. A field with no binding is not read.
+        disabled_bindings: Are the fields that a person switched off. The task does not
+            read them. Each keeps its channel and its other settings for when it is
+            switched on.
     """
 
     message: MessageKey
     time: FieldKey | None = None
     bindings: list[ReadBinding] = Field(default_factory=list)
+    disabled_bindings: list[ReadBinding] = Field(default_factory=list)
 
 
 class ChannelWriteBinding(WriteBaseBinding):
@@ -891,10 +906,13 @@ class WriteMessage(BaseModel):
         message: Is the key of the ICD message to send.
         bindings: Are the fields that command channels or fixed values fill. Each other
             field sends its default.
+        disabled_bindings: Are the fields that a person switched off. Each sends its
+            default, and keeps its channel or fixed value for when it is switched on.
     """
 
     message: MessageKey
     bindings: list[WriteBinding] = Field(default_factory=list)
+    disabled_bindings: list[WriteBinding] = Field(default_factory=list)
 
 
 class BinaryPayload(BaseModel):
@@ -966,21 +984,25 @@ class ICD(BaseModel):
 
     Attributes:
         key: Is the unique identifier for the ICD.
+        handle: Names the ICD in files, links, and scripts. It is unique in its project.
         name: Is a human-readable name for the ICD.
-        messages: Are the messages the ICD holds.
         framing: Is how a byte stream splits into the ICD's messages, or absent when
             each message arrives whole.
         uses: Are the tasks that use the ICD and that the caller can read, filled only
             when a retrieve request asks for them.
         project: Is the project that holds the ICD. Absent when global.
+        messages: Are the messages the ICD holds.
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     name: str = Field(min_length=1)
-    messages: list[Message] = Field(default_factory=list)
     framing: Framing | None = None
     uses: list[resource.ID] | None = None
     project: project_.Key | None = None
+    messages: list[Message] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, type group, type query } from "@synnaxlabs/client";
+import { color, group, type query } from "@synnaxlabs/client";
 import { array, color as xcolor, deep, fractional, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -115,6 +115,7 @@ export const createFormSchema = color.namedZ
 export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
 
 const ZERO_CREATE_FORM_VALUES: z.infer<typeof createFormSchema> = {
+  handle: "",
   name: "",
   light: xcolor.construct("#000000"),
 };
@@ -231,18 +232,28 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
   },
 });
 
-export interface CreatePaletteParams {
-  key: group.Key;
-  name: string;
-}
+export const createPaletteFormSchema = z.object({
+  key: group.keyZ.optional(),
+  name: z.string().trim().min(1, "Name is required"),
+});
 
-/** Creates a palette with no colors. */
-export const { useUpdate: useCreatePalette } = Flux.createUpdate<CreatePaletteParams>({
+export const createPaletteFormPath =
+  deep.path<z.infer<typeof createPaletteFormSchema>>();
+
+/** A form that creates a palette with no colors when the caller saves it. */
+export const useCreatePaletteForm = Flux.createForm<
+  null,
+  typeof createPaletteFormSchema
+>({
   name: "palette",
-  verbs: verbs.CREATE,
-  update: async ({ client, data }) => {
-    await client.groups.create({ ...data, scope: color.TYPE_RESOURCE_ID.type });
-    return data;
+  initialValues: { name: "" },
+  schema: createPaletteFormSchema,
+  update: async ({ client, value, set }) => {
+    const { key } = await client.groups.create({
+      name: value().name.trim(),
+      scope: color.TYPE_RESOURCE_ID.type,
+    });
+    set(createPaletteFormPath.key, key);
   },
 });
 

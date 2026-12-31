@@ -75,14 +75,12 @@ const usePlacement: Tree.UsePlacement = (query) => {
       return { variant: "error", description: result.status.description };
   if (rackResult.variant !== "success" || groupResult.variant !== "success")
     return { variant: "loading" };
-  const racks = rackResult.data;
-  const groups = groupResult.data;
   const folders: Folder[] = [
-    ...racks.map((r) => ({
+    ...rackResult.data.map((r) => ({
       resource: Tree.toResource("rack")(r.payload),
       parent: rackParent(r, root),
     })),
-    ...groups.map((g) => ({
+    ...groupResult.data.map((g) => ({
       resource: Tree.toResource("group")(g),
       parent: groupParent(g),
     })),

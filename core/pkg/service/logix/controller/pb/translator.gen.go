@@ -15,7 +15,6 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -26,102 +25,6 @@ import (
 	netpb "github.com/synnaxlabs/x/net/pb"
 	xpb "github.com/synnaxlabs/x/pb"
 )
-
-// ReadToPB converts Read to Read.
-func ReadToPB(r controller.Read) (*Read, error) {
-	pb := &Read{
-		Key:     r.Key,
-		Tag:     r.Tag,
-		Channel: uint32(r.Channel),
-	}
-	return pb, nil
-}
-
-// ReadFromPB converts Read to Read.
-func ReadFromPB(pb *Read) (controller.Read, error) {
-	var r controller.Read
-	if pb == nil {
-		return r, nil
-	}
-	r.Key = pb.Key
-	r.Tag = pb.Tag
-	r.Channel = channel.Key(pb.Channel)
-	return r, nil
-}
-
-// ReadsToPB converts a slice of Read to Read.
-func ReadsToPB(rs []controller.Read) ([]*Read, error) {
-	result := make([]*Read, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = ReadToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadsFromPB converts a slice of Read to Read.
-func ReadsFromPB(pbs []*Read) ([]controller.Read, error) {
-	result := make([]controller.Read, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = ReadFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// WriteToPB converts Write to Write.
-func WriteToPB(r controller.Write) (*Write, error) {
-	pb := &Write{
-		Key:     r.Key,
-		Tag:     r.Tag,
-		Channel: uint32(r.Channel),
-	}
-	return pb, nil
-}
-
-// WriteFromPB converts Write to Write.
-func WriteFromPB(pb *Write) (controller.Write, error) {
-	var r controller.Write
-	if pb == nil {
-		return r, nil
-	}
-	r.Key = pb.Key
-	r.Tag = pb.Tag
-	r.Channel = channel.Key(pb.Channel)
-	return r, nil
-}
-
-// WritesToPB converts a slice of Write to Write.
-func WritesToPB(rs []controller.Write) ([]*Write, error) {
-	result := make([]*Write, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = WriteToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// WritesFromPB converts a slice of Write to Write.
-func WritesFromPB(pbs []*Write) ([]controller.Write, error) {
-	result := make([]controller.Write, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = WriteFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
 
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
 func StatusDetailsToPB(r controller.StatusDetails) (*StatusDetails, error) {
@@ -186,22 +89,13 @@ func ControllerToPB(r controller.Controller) (*Controller, error) {
 	if err != nil {
 		return nil, err
 	}
-	readsVal, err := ReadsToPB(r.Reads)
-	if err != nil {
-		return nil, err
-	}
-	writesVal, err := WritesToPB(r.Writes)
-	if err != nil {
-		return nil, err
-	}
 	pb := &Controller{
+		Handle:  r.Handle,
 		Rack:    uint32(r.Rack),
 		Name:    r.Name,
 		Path:    r.Path,
 		Key:     r.Key.String(),
 		Address: addressVal,
-		Reads:   readsVal,
-		Writes:  writesVal,
 	}
 	if r.Status != nil {
 		var err error
@@ -238,14 +132,7 @@ func ControllerFromPB(pb *Controller) (controller.Controller, error) {
 			return controller.Controller{}, err
 		}
 	}
-	r.Reads, err = ReadsFromPB(pb.Reads)
-	if err != nil {
-		return controller.Controller{}, err
-	}
-	r.Writes, err = WritesFromPB(pb.Writes)
-	if err != nil {
-		return controller.Controller{}, err
-	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	r.Path = pb.Path
@@ -451,6 +338,13 @@ func WhereToPB(r controller.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -507,6 +401,13 @@ func WhereFromPB(pb *Where) (controller.Where, error) {
 			return controller.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return controller.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)

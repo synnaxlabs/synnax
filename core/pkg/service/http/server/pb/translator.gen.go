@@ -15,7 +15,6 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	http_authpb "github.com/synnaxlabs/synnax/pkg/service/http/auth/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
@@ -170,281 +169,6 @@ func HealthChecksFromPB(pbs []*HealthCheck) ([]server.HealthCheck, error) {
 	return result, nil
 }
 
-// RequestToPB converts Request to Request.
-func RequestToPB(r server.Request) (*Request, error) {
-	methodVal, err := httppb.MethodToPB(r.Method)
-	if err != nil {
-		return nil, err
-	}
-	queryVal, err := httppb.QueryParamsToPB(r.Query)
-	if err != nil {
-		return nil, err
-	}
-	pb := &Request{
-		Path:   r.Path,
-		Method: methodVal,
-		Query:  queryVal,
-	}
-	return pb, nil
-}
-
-// RequestFromPB converts Request to Request.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func RequestFromPB(pb *Request) (server.Request, error) {
-	var r server.Request
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	var err error
-	r.Method, err = httppb.MethodFromPB(pb.Method)
-	if err != nil {
-		return server.Request{}, err
-	}
-	r.Query, err = httppb.QueryParamsFromPB(pb.Query)
-	if err != nil {
-		return server.Request{}, err
-	}
-	r.Path = pb.Path
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// RequestsToPB converts a slice of Request to Request.
-func RequestsToPB(rs []server.Request) ([]*Request, error) {
-	result := make([]*Request, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = RequestToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// RequestsFromPB converts a slice of Request to Request.
-func RequestsFromPB(pbs []*Request) ([]server.Request, error) {
-	result := make([]server.Request, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = RequestFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadRequestToPB converts ReadRequest to ReadRequest.
-func ReadRequestToPB(r server.ReadRequest) (*ReadRequest, error) {
-	methodVal, err := httppb.MethodToPB(r.Method)
-	if err != nil {
-		return nil, err
-	}
-	queryVal, err := httppb.QueryParamsToPB(r.Query)
-	if err != nil {
-		return nil, err
-	}
-	pb := &ReadRequest{
-		Path:   r.Path,
-		Method: methodVal,
-		Query:  queryVal,
-	}
-	return pb, nil
-}
-
-// ReadRequestFromPB converts ReadRequest to ReadRequest.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func ReadRequestFromPB(pb *ReadRequest) (server.ReadRequest, error) {
-	var r server.ReadRequest
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	var err error
-	r.Method, err = httppb.MethodFromPB(pb.Method)
-	if err != nil {
-		return server.ReadRequest{}, err
-	}
-	r.Query, err = httppb.QueryParamsFromPB(pb.Query)
-	if err != nil {
-		return server.ReadRequest{}, err
-	}
-	r.Path = pb.Path
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// ReadRequestsToPB converts a slice of ReadRequest to ReadRequest.
-func ReadRequestsToPB(rs []server.ReadRequest) ([]*ReadRequest, error) {
-	result := make([]*ReadRequest, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = ReadRequestToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadRequestsFromPB converts a slice of ReadRequest to ReadRequest.
-func ReadRequestsFromPB(pbs []*ReadRequest) ([]server.ReadRequest, error) {
-	result := make([]server.ReadRequest, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = ReadRequestFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadToPB converts Read to Read.
-func ReadToPB(r server.Read) (*Read, error) {
-	requestVal, err := ReadRequestToPB(r.Request)
-	if err != nil {
-		return nil, err
-	}
-	pb := &Read{
-		Key:     r.Key,
-		Pointer: r.Pointer,
-		Channel: uint32(r.Channel),
-		Request: requestVal,
-	}
-	return pb, nil
-}
-
-// ReadFromPB converts Read to Read.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func ReadFromPB(pb *Read) (server.Read, error) {
-	var r server.Read
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	var err error
-	if pb.Request != nil {
-		r.Request, err = ReadRequestFromPB(pb.Request)
-		if err != nil {
-			return server.Read{}, err
-		}
-	}
-	r.Key = pb.Key
-	r.Pointer = pb.Pointer
-	r.Channel = channel.Key(pb.Channel)
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// ReadsToPB converts a slice of Read to Read.
-func ReadsToPB(rs []server.Read) ([]*Read, error) {
-	result := make([]*Read, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = ReadToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadsFromPB converts a slice of Read to Read.
-func ReadsFromPB(pbs []*Read) ([]server.Read, error) {
-	result := make([]server.Read, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = ReadFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// WriteToPB converts Write to Write.
-func WriteToPB(r server.Write) (*Write, error) {
-	requestVal, err := RequestToPB(r.Request)
-	if err != nil {
-		return nil, err
-	}
-	pb := &Write{
-		Key:     r.Key,
-		Channel: uint32(r.Channel),
-		Request: requestVal,
-	}
-	if r.Field != nil {
-		v := r.Field.String()
-		pb.Field = &v
-	}
-	return pb, nil
-}
-
-// WriteFromPB converts Write to Write.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func WriteFromPB(pb *Write) (server.Write, error) {
-	var r server.Write
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	var err error
-	if pb.Request != nil {
-		r.Request, err = RequestFromPB(pb.Request)
-		if err != nil {
-			return server.Write{}, err
-		}
-	}
-	r.Key = pb.Key
-	r.Channel = channel.Key(pb.Channel)
-	if pb.Field != nil {
-		v, err := uuid.Parse(*pb.Field)
-		if err != nil {
-			return server.Write{}, err
-		}
-		r.Field = &v
-	}
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// WritesToPB converts a slice of Write to Write.
-func WritesToPB(rs []server.Write) ([]*Write, error) {
-	result := make([]*Write, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = WriteToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// WritesFromPB converts a slice of Write to Write.
-func WritesFromPB(pbs []*Write) ([]server.Write, error) {
-	result := make([]server.Write, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = WriteFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
 func StatusDetailsToPB(r server.StatusDetails) (*StatusDetails, error) {
 	pb := &StatusDetails{
@@ -520,15 +244,8 @@ func ServerToPB(r server.Server) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	readsVal, err := ReadsToPB(r.Reads)
-	if err != nil {
-		return nil, err
-	}
-	writesVal, err := WritesToPB(r.Writes)
-	if err != nil {
-		return nil, err
-	}
 	pb := &Server{
+		Handle:                r.Handle,
 		Rack:                  uint32(r.Rack),
 		Name:                  r.Name,
 		BasePath:              r.BasePath,
@@ -539,8 +256,6 @@ func ServerToPB(r server.Server) (*Server, error) {
 		Address:               addressVal,
 		Auth:                  authVal,
 		HealthCheck:           healthCheckVal,
-		Reads:                 readsVal,
-		Writes:                writesVal,
 	}
 	if r.Status != nil {
 		var err error
@@ -595,14 +310,7 @@ func ServerFromPB(pb *Server) (server.Server, error) {
 			return server.Server{}, err
 		}
 	}
-	r.Reads, err = ReadsFromPB(pb.Reads)
-	if err != nil {
-		return server.Server{}, err
-	}
-	r.Writes, err = WritesFromPB(pb.Writes)
-	if err != nil {
-		return server.Server{}, err
-	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	r.BasePath = pb.BasePath
@@ -810,6 +518,13 @@ func WhereToPB(r server.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -866,6 +581,13 @@ func WhereFromPB(pb *Where) (server.Where, error) {
 			return server.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return server.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)

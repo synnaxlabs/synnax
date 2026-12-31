@@ -11,13 +11,10 @@ package controller
 
 import (
 	"context"
-	"strconv"
-	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -25,37 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/validate"
 )
-
-// validateController checks c against its schema. It also checks that each binding is
-// keyed by its channel, and that one channel at most commands each tag. The controller
-// ignores the case of a tag name, so two tags that differ only in case are one tag.
-func validateController(c Controller) error {
-	if err := c.Validate(); err != nil {
-		return err
-	}
-	v := validate.New()
-	for i, r := range c.Reads {
-		checkKey(v, "reads."+strconv.Itoa(i), r.Key, r.Channel)
-	}
-	tags := set.New[string]()
-	for i, w := range c.Writes {
-		path := "writes." + strconv.Itoa(i)
-		checkKey(v, path, w.Key, w.Channel)
-		tag := strings.ToLower(w.Tag)
-		v.Ternaryf(path+".tag", tags.Contains(tag), "duplicates the write to %s", w.Tag)
-		tags.Add(tag)
-	}
-	return v.Error()
-}
-
-// checkKey refuses a binding whose key is not its channel key, so that patch actions
-// address each binding by its channel.
-func checkKey(v *validate.Validator, path, key string, ch channel.Key) {
-	v.Ternary(path+".key", key != ch.String(), "must be the channel key")
-}
 
 // Writer creates, updates, and deletes Logix controllers in the transaction given to
 // Service.NewWriter.
@@ -66,6 +33,7 @@ type Writer struct {
 	racks      *rack.Service
 	table      *gorp.Table[Key, *Controller]
 	named      group.NamedTable[Key, *Controller]
+	handled    group.HandledTable[Key, *Controller]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -85,7 +53,7 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 
 // prepare validates c and refuses a rack that does not run Logix.
 func (w Writer) prepare(ctx context.Context, c Controller) error {
-	if err := validateController(c); err != nil {
+	if err := c.Validate(); err != nil {
 		return err
 	}
 	return hardware.CheckRack(ctx, w.tx, w.racks, c.Rack, rack.IntegrationLogix)
@@ -120,6 +88,9 @@ func (w Writer) Create(ctx context.Context, c *Controller) error {
 		return err
 	}
 	if err := w.checkGroup(ctx, *c); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, c, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, c); err != nil {
@@ -167,6 +138,9 @@ func (w Writer) update(
 			prev = *c
 			updated, err := change(*c)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(c, &updated); err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(

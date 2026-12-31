@@ -16,9 +16,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -26,29 +25,28 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
 	var (
-		stat       *status.Service
-		rackSvc    *rack.Service
-		svc        *device.Service
-		channelSvc *channel.Service
-		tx         gorp.Tx
-		rackKey    rack.Key
+		stat    *status.Service
+		rackSvc *rack.Service
+		svc     *device.Service
+		tx      gorp.Tx
+		rackKey rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
-		groups := env.Group
 		stat = env.Status
 		rackSvc = env.Rack
 		rackKey = rackSvc.EmbeddedKey
-		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		svc = MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
@@ -61,28 +59,14 @@ var _ = Describe("Service", func() {
 		serial++
 		return serial
 	}
-	newModel := func(model device.Model, ports device.PortsVariant) device.Device {
+	newDevice := func() device.Device {
 		return device.Device{
 			Rack:       rackKey,
 			Name:       "LJ",
 			Serial:     nextSerial(),
 			Connection: device.ConnectionUSB,
-			Model:      model,
-			Ports:      device.Ports{Variant: ports},
+			Model:      device.ModelT7,
 		}
-	}
-	createChannels := func(ctx context.Context, count int) []channel.Key {
-		GinkgoHelper()
-		channels := make([]channel.Channel, count)
-		for i := range channels {
-			channels[i] = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
-				Virtual:  true,
-			}
-		}
-		Expect(channelSvc.NewWriter(tx).CreateMany(ctx, &channels)).To(Succeed())
-		return channel.KeysFromChannels(channels)
 	}
 	create := func(ctx context.Context) device.Device {
 		GinkgoHelper()
@@ -92,7 +76,6 @@ var _ = Describe("Service", func() {
 			Serial:     nextSerial(),
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
 		Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
 		return d
@@ -116,67 +99,47 @@ var _ = Describe("Service", func() {
 		return s
 	}
 
-	Describe("Channels", func() {
-		empty := func(channel.Key) OmegaMatcher { return BeEmpty() }
-		DescribeTable(
-			"Should take a deleted channel out of the port maps",
-			func(
-				ctx SpecContext,
-				ports func(ch, other channel.Key) device.T7Ports,
-				field string,
-				left func(other channel.Key) OmegaMatcher,
-			) {
-				channels := createChannels(ctx, 2)
-				ch := channels[0]
-				d := device.Device{
-					Key:        uuid.New(),
-					Rack:       rackKey,
-					Name:       "T7-0003",
-					Serial:     nextSerial(),
-					Connection: device.ConnectionUSB,
-					Model:      device.ModelT7,
-					Ports:      device.Ports{Variant: ports(ch, channels[1])},
-				}
-				Expect(gorp.NewCreate[device.Key, *device.Device]().
-					Entry(&d).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).To(Succeed())
-				Expect(retrieve(ctx, d.Key).Ports.Variant).
-					To(HaveField(field, left(channels[1])))
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[device.Key, *device.Device] {
+		return svctestutil.Handles[device.Key, *device.Device]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *device.Device {
+				r := newDevice()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
 			},
-			Entry("an analog input", func(ch, _ channel.Key) device.T7Ports {
-				return device.T7Ports{
-					AnalogInput: map[device.T7AnalogInputPort]channel.Key{
-						device.T7AnalogInputPortAin0: ch,
-					},
+			Handle: func(r *device.Device) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *device.Device, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			CreateLater: func(ctx context.Context, r *device.Device) error {
+				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key device.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, device.NewSetAction(
+					device.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*device.Device, error) {
+				match, err := device.MatchWhere(device.Where{Handle: &where})
+				if err != nil {
+					return nil, err
 				}
-			}, "AnalogInput", empty),
-			Entry("a digital input", func(ch, _ channel.Key) device.T7Ports {
-				return device.T7Ports{
-					DigitalInput: map[device.T7DigitalPort]channel.Key{
-						device.T7DigitalPortDio0: ch,
-					},
-				}
-			}, "DigitalInput", empty),
-			Entry("an output command", func(ch, _ channel.Key) device.T7Ports {
-				return device.T7Ports{
-					AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
-						device.AnalogOutputPortDac0: {Command: ch},
-					},
-				}
-			}, "AnalogOutput", empty),
-			Entry("an output state", func(ch, other channel.Key) device.T7Ports {
-				return device.T7Ports{
-					DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
-						device.T7DigitalPortDio0: {Command: other, State: new(ch)},
-					},
-				}
-			}, "DigitalOutput", func(other channel.Key) OmegaMatcher {
-				return Equal(map[device.T7DigitalPort]channel.CommandStatePair{
-					device.T7DigitalPortDio0: {Command: other},
-				})
-			}),
-		)
+				var es []device.Device
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+			Rack:        rackSvc.EmbeddedKey,
+		}
 	})
 
 	Describe("OpenService", func() {
@@ -219,80 +182,6 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, d.Key).Serial).To(Equal(d.Serial))
 		})
 
-		It("Should store the port maps of a device", func(ctx SpecContext) {
-			ch := createChannels(ctx, 7)
-			d := newModel(device.ModelT7, device.T7Ports{
-				Mux80Attached: true,
-				AnalogInput: map[device.T7AnalogInputPort]channel.Key{
-					device.T7AnalogInputPortAin0:  ch[0],
-					device.T7AnalogInputPortAin48: ch[1],
-				},
-				AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
-					device.AnalogOutputPortDac1: {Command: ch[2], State: new(ch[3])},
-				},
-				DigitalInput: map[device.T7DigitalPort]channel.Key{
-					device.T7DigitalPortDio0: ch[4],
-				},
-				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
-					device.T7DigitalPortDio19: {Command: ch[5], State: new(ch[6])},
-				},
-			})
-			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-			Expect(retrieve(ctx, d.Key).Ports).To(Equal(d.Ports))
-		})
-
-		It("Should reject a port the model does not have", func(ctx SpecContext) {
-			d := newModel(device.ModelT4, device.T4Ports{
-				DigitalInput: map[device.T4DigitalPort]channel.Key{"DIO0": 5},
-			})
-			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("invalid digital_input key: DIO0")),
-			))
-		})
-
-		DescribeTable("Should allow a Mux80 port only with a Mux80 attached",
-			func(ctx SpecContext, attached bool, matcher OmegaMatcher) {
-				ch := createChannels(ctx, 2)
-				d := newModel(device.ModelT7, device.T7Ports{
-					Mux80Attached: attached,
-					AnalogInput: map[device.T7AnalogInputPort]channel.Key{
-						device.T7AnalogInputPortAin13: ch[0],
-						device.T7AnalogInputPortAin48: ch[1],
-					},
-				})
-				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(matcher)
-			},
-			Entry("attached", true, Succeed()),
-			Entry("not attached", false, SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"ports.analog_input: AIN48 needs mux80_attached",
-				)),
-			)),
-		)
-
-		DescribeTable("Should refuse a Mux80 address line with a Mux80 attached",
-			func(ctx SpecContext, ports device.T7Ports, msg string) {
-				ports.Mux80Attached = true
-				d := newModel(device.ModelT7, ports)
-				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(msg)),
-				))
-			},
-			Entry("digital input", device.T7Ports{
-				DigitalInput: map[device.T7DigitalPort]channel.Key{
-					device.T7DigitalPortDio20: 1,
-				},
-			}, "ports.digital_input: DIO20 addresses the attached Mux80"),
-			Entry("digital output", device.T7Ports{
-				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
-					device.T7DigitalPortDio22: {Command: 1},
-				},
-			}, "ports.digital_output: DIO22 addresses the attached Mux80"),
-		)
-
 		It("Should refuse a device whose key exists", func(ctx SpecContext) {
 			d := create(ctx)
 			d.Name = "Replaced"
@@ -312,7 +201,6 @@ var _ = Describe("Service", func() {
 				Serial:     470010001,
 				Connection: device.ConnectionUSB,
 				Model:      device.ModelT7,
-				Ports:      device.Ports{Variant: device.T7Ports{}},
 			}
 			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
 			Expect(d.Key).To(Equal(key))
@@ -327,7 +215,6 @@ var _ = Describe("Service", func() {
 					Serial:     470010001,
 					Connection: device.ConnectionUSB,
 					Model:      device.ModelT7,
-					Ports:      device.Ports{Variant: device.T7Ports{}},
 				}
 				change(&d)
 				Expect(svc.NewWriter(tx).Create(ctx, &d)).
@@ -347,16 +234,6 @@ var _ = Describe("Service", func() {
 				"no model",
 				func(d *device.Device) { d.Model = "" },
 				"model",
-			),
-			Entry(
-				"no ports",
-				func(d *device.Device) { d.Ports = device.Ports{} },
-				"ports.model: required",
-			),
-			Entry(
-				"ports for another model",
-				func(d *device.Device) { d.Ports = device.Ports{Variant: device.T4Ports{}} },
-				"ports: are for t4, not t7",
 			),
 			Entry(
 				"unknown connection",
@@ -386,7 +263,6 @@ var _ = Describe("Service", func() {
 				Serial:     470010001,
 				Connection: device.ConnectionUSB,
 				Model:      device.ModelT7,
-				Ports:      device.Ports{Variant: device.T7Ports{}},
 			}
 			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(MatchError(fmt.Sprintf(
 				"rack: rack %d does not exist: validation error",
@@ -402,12 +278,9 @@ var _ = Describe("Service", func() {
 				Value: value,
 			})
 		}
-		configuration := func(ports device.PortsVariant) []device.Action {
-			return []device.Action{
-				set("name", "Renamed"),
-				set("identifier", "dev1"),
-				set("ports", device.Ports{Variant: ports}),
-			}
+		configuration := []device.Action{
+			set("name", "Renamed"),
+			set("identifier", "dev1"),
 		}
 		identity := func(
 			d device.Device,
@@ -429,180 +302,14 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Apply(
 				ctx,
 				d.Key,
-				configuration(device.T7Ports{Mux80Attached: true})...,
+				configuration...,
 			)).To(Succeed())
 			got := retrieve(ctx, d.Key)
 			Expect(got.Name).To(Equal("Renamed"))
 			Expect(got.Identifier).To(Equal("dev1"))
-			Expect(got.Ports.Variant).To(HaveField("Mux80Attached", BeTrue()))
 			Expect(got.Rack).To(Equal(d.Rack))
 			Expect(got.Serial).To(Equal(d.Serial))
 			Expect(got.Connection).To(Equal(d.Connection))
-		})
-
-		DescribeTable("Should write the port maps of each model",
-			func(
-				ctx SpecContext,
-				model device.Model,
-				bindPorts func(ch []channel.Key) device.PortsVariant,
-			) {
-				ports := bindPorts(createChannels(ctx, 2))
-				d := newModel(model, nil)
-				d.Ports = device.Ports{Variant: ports}
-				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-				Expect(svc.NewWriter(tx).Apply(ctx, d.Key, configuration(ports)...)).
-					To(Succeed())
-				Expect(retrieve(ctx, d.Key).Ports).
-					To(Equal(device.Ports{Variant: ports}))
-			},
-			Entry("T4", device.ModelT4, func(ch []channel.Key) device.PortsVariant {
-				return device.T4Ports{
-					AnalogInput:  map[device.T4AnalogInputPort]channel.Key{},
-					AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{},
-					DigitalInput: map[device.T4DigitalPort]channel.Key{},
-					DigitalOutput: map[device.T4DigitalPort]channel.CommandStatePair{
-						device.T4DigitalPortDio4: {Command: ch[0], State: new(ch[1])},
-					},
-				}
-			}),
-			Entry("T7", device.ModelT7, func(ch []channel.Key) device.PortsVariant {
-				return device.T7Ports{
-					AnalogInput: map[device.T7AnalogInputPort]channel.Key{
-						device.T7AnalogInputPortAin0: ch[0],
-					},
-					AnalogOutput:  map[device.AnalogOutputPort]channel.CommandStatePair{},
-					DigitalInput:  map[device.T7DigitalPort]channel.Key{},
-					DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{},
-				}
-			}),
-			Entry("T8", device.ModelT8, func(ch []channel.Key) device.PortsVariant {
-				return device.T8Ports{
-					AnalogInput: map[device.T8AnalogInputPort]channel.Key{
-						device.T8AnalogInputPortAin7: ch[0],
-					},
-					AnalogOutput:  map[device.AnalogOutputPort]channel.CommandStatePair{},
-					DigitalInput:  map[device.T8DigitalPort]channel.Key{},
-					DigitalOutput: map[device.T8DigitalPort]channel.CommandStatePair{},
-				}
-			}),
-		)
-
-		DescribeTable(
-			"Should refuse a pin with two roles",
-			func(
-				ctx SpecContext,
-				ports device.PortsVariant,
-				model device.Model,
-				message string,
-			) {
-				d := newModel(model, ports)
-				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
-				))
-			},
-			Entry("a T4 analog input on a mapped digital pin", device.T4Ports{
-				AnalogInput: map[device.T4AnalogInputPort]channel.Key{
-					device.T4AnalogInputPortAin4: 1,
-				},
-				DigitalInput: map[device.T4DigitalPort]channel.Key{
-					device.T4DigitalPortDio4: 2,
-				},
-			}, device.ModelT4, "ports.analog_input: AIN4 shares its pin with DIO4"),
-			Entry("a T7 digital port that is an input and an output", device.T7Ports{
-				DigitalInput: map[device.T7DigitalPort]channel.Key{
-					device.T7DigitalPortDio0: 1,
-				},
-				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
-					device.T7DigitalPortDio0: {Command: 2},
-				},
-			}, device.ModelT7, "ports.digital_output: DIO0 is also a digital input"),
-			Entry("a T8 digital port that is an input and an output", device.T8Ports{
-				DigitalInput: map[device.T8DigitalPort]channel.Key{
-					device.T8DigitalPortDio0: 1,
-				},
-				DigitalOutput: map[device.T8DigitalPort]channel.CommandStatePair{
-					device.T8DigitalPortDio0: {Command: 2},
-				},
-			}, device.ModelT8, "ports.digital_output: DIO0 is also a digital input"),
-			Entry("a read channel on two ports", device.T7Ports{
-				AnalogInput: map[device.T7AnalogInputPort]channel.Key{
-					device.T7AnalogInputPortAin2:  1,
-					device.T7AnalogInputPortAin10: 1,
-				},
-			}, device.ModelT7, "ports.analog_input: AIN10 holds the channel of AIN2"),
-			Entry("a state channel on two outputs", device.T7Ports{
-				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
-					device.T7DigitalPortDio0: {Command: 1, State: new(channel.Key(3))},
-					device.T7DigitalPortDio1: {Command: 2, State: new(channel.Key(3))},
-				},
-			}, device.ModelT7, "ports.digital_output: DIO1 holds the channel of DIO0"),
-			Entry("a channel that is a read and a state channel", device.T4Ports{
-				AnalogInput: map[device.T4AnalogInputPort]channel.Key{
-					device.T4AnalogInputPortAin0: 3,
-				},
-				AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
-					device.AnalogOutputPortDac0: {
-						Command: 1,
-						State:   new(channel.Key(3)),
-					},
-				},
-			}, device.ModelT4, "ports.analog_output: DAC0 holds the channel of AIN0"),
-		)
-
-		It("Should accept one command channel for several outputs", func(
-			ctx SpecContext,
-		) {
-			ch := createChannels(ctx, 3)
-			d := newModel(device.ModelT7, device.T7Ports{
-				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
-					device.T7DigitalPortDio0: {Command: ch[0], State: &ch[1]},
-					device.T7DigitalPortDio1: {Command: ch[0], State: &ch[2]},
-				},
-			})
-			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-		})
-
-		It("Should accept a T4 analog input on a pin with no digital role", func(
-			ctx SpecContext,
-		) {
-			ch := createChannels(ctx, 2)
-			d := newModel(device.ModelT4, device.T4Ports{
-				AnalogInput: map[device.T4AnalogInputPort]channel.Key{
-					device.T4AnalogInputPortAin4: ch[0],
-				},
-				DigitalInput: map[device.T4DigitalPort]channel.Key{
-					device.T4DigitalPortDio5: ch[1],
-				},
-			})
-			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-		})
-
-		It("Should reject a port the model does not have in a configuration", func(
-			ctx SpecContext,
-		) {
-			d := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, configuration(
-				device.T7Ports{
-					DigitalInput: map[device.T7DigitalPort]channel.Key{"DIO23": 3},
-				},
-			)...)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("invalid digital_input key: DIO23")),
-			))
-		})
-
-		It("Should refuse a Mux80 port in a configuration without a Mux80", func(
-			ctx SpecContext,
-		) {
-			d := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, configuration(
-				device.T7Ports{
-					AnalogInput: map[device.T7AnalogInputPort]channel.Key{
-						device.T7AnalogInputPortAin127: 3,
-					},
-				},
-			)...)).To(MatchError(ContainSubstring("AIN127 needs mux80_attached")))
 		})
 
 		It("Should write the identity and keep the configuration", func(
@@ -647,7 +354,7 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Apply(
 				ctx,
 				d.Key,
-				configuration(device.T7Ports{})...,
+				configuration...,
 			)).To(Succeed())
 			Expect(retrieveStatus(ctx, d.Key).Name).To(Equal("Renamed"))
 		})
@@ -663,7 +370,7 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Apply(
 				ctx,
 				d.Key,
-				configuration(device.T7Ports{})...,
+				configuration...,
 			)).To(Succeed())
 			s := retrieveStatus(ctx, d.Key)
 			Expect(s.Name).To(Equal("Renamed"))
@@ -680,31 +387,15 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("name: required")))
 		})
 
-		DescribeTable(
-			"Should refuse a different model",
-			func(
-				ctx SpecContext,
-				acts func(device.Device) []device.Action,
-				message string,
-			) {
-				d := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, d.Key, acts(d)...)).
-					To(SatisfyAll(
-						MatchError(validate.ErrValidation),
-						MatchError(ContainSubstring(message)),
-					))
-				Expect(retrieve(ctx, d.Key).Model).To(Equal(device.ModelT7))
-			},
-			Entry("in the ports", func(device.Device) []device.Action {
-				return configuration(device.T4Ports{})
-			}, "ports: are for t4, not t7"),
-			Entry("in the model", func(d device.Device) []device.Action {
-				return identity(
-					d,
-					func(i *device.Device) { i.Model = device.ModelT4 },
-				)
-			}, "model: cannot change from t7 to t4"),
-		)
+		It("Should refuse a different model", func(ctx SpecContext) {
+			d := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, set("model", device.ModelT4))).
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("model: cannot change from t7 to t4")),
+				))
+			Expect(retrieve(ctx, d.Key).Model).To(Equal(device.ModelT7))
+		})
 
 		It("Should clear an optional field with a remove", func(ctx SpecContext) {
 			d := create(ctx)
@@ -760,62 +451,12 @@ var _ = Describe("Service", func() {
 				To(MatchError(validate.ErrValidation))
 		})
 
-		It("Should set a channel map of the ports", func(ctx SpecContext) {
-			d := create(ctx)
-			ch := createChannels(ctx, 1)
-			inputs := map[device.T7DigitalPort]channel.Key{
-				device.T7DigitalPortDio2: ch[0],
-			}
-			Expect(svc.NewWriter(tx).Apply(
-				ctx,
-				d.Key,
-				device.NewSetAction(device.SetPayload{
-					Path:  []string{"ports", "digital_input"},
-					Value: inputs,
-				}),
-			)).To(Succeed())
-			Expect(retrieve(ctx, d.Key).Ports.Variant).
-				To(HaveField("DigitalInput", Equal(inputs)))
-		})
-
 		It("Should return not found for a missing device", func(ctx SpecContext) {
 			Expect(svc.NewWriter(tx).Apply(
 				ctx,
 				uuid.New(),
-				configuration(device.T7Ports{})...,
+				configuration...,
 			)).To(MatchError(query.ErrNotFound))
-		})
-	})
-
-	Describe("DropDangling", func() {
-		It("Should drop channels that do not exist and keep the rest", func(
-			ctx SpecContext,
-		) {
-			kept := createChannels(ctx, 1)[0]
-			d := device.Device{
-				Rack:   rackKey,
-				Name:   "T7-0003",
-				Serial: nextSerial(),
-				Ports: device.Ports{Variant: device.T7Ports{
-					AnalogInput: map[device.T7AnalogInputPort]channel.Key{
-						device.T7AnalogInputPortAin0: kept,
-						device.T7AnalogInputPortAin1: 999999,
-					},
-				}},
-			}
-			Expect(svc.DropDangling(ctx, tx, &d)).To(BeTrue())
-			ports, ok := d.Ports.Variant.(device.T7Ports)
-			Expect(ok).To(BeTrue())
-			Expect(ports.AnalogInput).To(Equal(
-				map[device.T7AnalogInputPort]channel.Key{
-					device.T7AnalogInputPortAin0: kept,
-				},
-			))
-		})
-
-		It("Should report false when every channel exists", func(ctx SpecContext) {
-			d := create(ctx)
-			Expect(svc.DropDangling(ctx, tx, &d)).To(BeFalse())
 		})
 	})
 
@@ -844,7 +485,6 @@ var _ = Describe("Service", func() {
 				Serial:     nextSerial(),
 				Connection: device.ConnectionUSB,
 				Model:      device.ModelT7,
-				Ports:      device.Ports{Variant: device.T7Ports{}},
 			}
 			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
 			Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, other.Key)).
@@ -920,7 +560,7 @@ var _ = Describe("Service", func() {
 					ctx context.Context,
 					g *group.Key,
 				) (device.Key, rack.Key, error) {
-					e := newModel(device.ModelT7, device.T7Ports{})
+					e := newDevice()
 					e.Group = g
 					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
 						return device.Key{}, 0, err

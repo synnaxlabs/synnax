@@ -120,7 +120,7 @@ export const INITIAL_VALUES: FormValues = {
   rack: 0,
   name: "",
   adapter: EMPTY_ADAPTERS.socketcan,
-  bitrate: 500000,
+  bitrate: can.bus.busZ.shape.bitrate.parse(undefined),
   listenOnly: false,
 };
 

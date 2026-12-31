@@ -14,9 +14,12 @@ import { Access, Table } from "@synnaxlabs/pluto";
 import { Command } from "@/platform/command";
 import { Table as PlatformTable } from "@/platform/table";
 
+const CELL = "Edit a table and click a cell";
+
 const CreateCommand = Command.create({
   key: "table_create",
   name: "Create table",
+  aliases: ["new", "grid"],
   icon: <Table.CreateIcon />,
   useOnSelect: PlatformTable.useCreate,
   useVisible: () => Access.useCreateGranted(table.TYPE_RESOURCE_ID),
@@ -26,8 +29,11 @@ const CreateCommand = Command.create({
 const EraseCommand = Command.create({
   key: Table.ERASE_COMMAND,
   name: "Erase selected cells",
+  aliases: ["clear", "delete", "empty"],
   icon: <Icon.Eraser />,
   keys: ["Delete", "Backspace"],
+  job: "Edit",
+  requires: CELL,
 });
 
 const EditTextCommand = Command.create({
@@ -36,13 +42,18 @@ const EditTextCommand = Command.create({
   icon: <Icon.Rename />,
   useVisible: Command.useHidden,
   keys: ["Enter", "F2"],
+  job: "Edit",
+  requires: "Edit a table and click a text cell",
 });
 
 const ClearSelectionCommand = Command.create({
   key: Table.CLEAR_SELECTION_COMMAND,
   name: "Clear selection",
-  icon: <Icon.Close />,
+  aliases: ["deselect", "unselect"],
+  icon: <Icon.ClearSelection />,
   keys: ["Escape"],
+  job: "Selection",
+  requires: CELL,
 });
 
 const SelectAllCommand = Command.create({
@@ -50,20 +61,28 @@ const SelectAllCommand = Command.create({
   name: "Select all cells",
   icon: <Icon.Selection />,
   keys: ["Mod+A"],
+  job: "Selection",
+  requires: CELL,
 });
 
 const SelectVariantCommand = Command.create({
   key: Table.SELECT_VARIANT_COMMAND,
   name: "Select cells of the same type",
+  aliases: ["similar", "kind"],
   icon: <Icon.Selection />,
   keys: ["Mod+Alt+A"],
+  job: "Selection",
+  requires: CELL,
 });
 
 const BoldCommand = Command.create({
   key: Table.BOLD_COMMAND,
   name: "Make text bold",
+  aliases: ["format"],
   icon: <Icon.Text />,
   keys: ["Mod+B"],
+  job: "Edit",
+  requires: CELL,
 });
 
 /**
@@ -75,14 +94,20 @@ export const PROPERTIES_COMMANDS = {
   copy: Command.create({
     key: "table_copy_properties",
     name: "Copy cell properties",
+    aliases: ["style", "format"],
     icon: <Icon.Copy />,
     keys: ["Mod+Alt+C"],
+    job: "Edit",
+    requires: CELL,
   }),
   paste: Command.create({
     key: "table_paste_properties",
     name: "Paste cell properties",
+    aliases: ["style", "format"],
     icon: <Icon.Paste />,
     keys: ["Mod+Alt+V"],
+    job: "Edit",
+    requires: CELL,
   }),
 };
 

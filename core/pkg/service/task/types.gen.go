@@ -36,6 +36,9 @@ type Status = versions.Status
 // value at one time reads zero.
 type Tare = versions.Tare
 
+// ChannelSlot is a place in the config of a task that holds the key of a channel.
+type ChannelSlot = versions.ChannelSlot
+
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
@@ -69,6 +72,8 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Type selects by type.

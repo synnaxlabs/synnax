@@ -14,7 +14,7 @@ package v6
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
@@ -101,6 +101,7 @@ func (ce *ChannelEntry) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (lv Log) EncodeOrc(w *orc.Writer) error {
 	w.Write(lv.Key[:])
+	w.String(lv.Handle)
 	w.String(lv.Name)
 	w.Bool(lv.Channels != nil)
 	if lv.Channels != nil {
@@ -112,6 +113,17 @@ func (lv Log) EncodeOrc(w *orc.Writer) error {
 		}
 	}
 	w.Uint8(uint8(lv.TimestampPrecision))
+	if err := lv.TextStyle.EncodeOrc(w); err != nil {
+		return err
+	}
+	if lv.TextColor != nil {
+		w.Bool(true)
+		if err := lv.TextColor.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(lv.ChannelNamesHidden)
 	w.Bool(lv.TimestampsHidden)
 	w.String(string(lv.TimeZone))
@@ -134,6 +146,9 @@ func (lv Log) EncodeOrc(w *orc.Writer) error {
 func (lv *Log) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(lv.Key[:]); err != nil {
+		return err
+	}
+	if lv.Handle, err = r.String(); err != nil {
 		return err
 	}
 	if lv.Name, err = r.String(); err != nil {
@@ -159,6 +174,22 @@ func (lv *Log) DecodeOrc(r *orc.Reader) error {
 	}
 	if lv.TimestampPrecision, err = r.Uint8(); err != nil {
 		return err
+	}
+	if err = lv.TextStyle.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv color.Ref
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			lv.TextColor = &hv
+		}
 	}
 	if lv.ChannelNamesHidden, err = r.Bool(); err != nil {
 		return err

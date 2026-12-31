@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, mqtt, query as clientQuery, secret } from "@synnaxlabs/client";
+import { actions, mqtt, query as clientQuery } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
@@ -72,21 +72,9 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
   },
 });
 
-// The password field holds an empty string for no password, which a broker leaves out.
-const formAuthZ = z.discriminatedUnion("type", [
-  mqtt.broker.noneAuthZ,
-  mqtt.broker.usernameAuthZ.extend({
-    password: z.union([secret.keyZ, z.literal("")]),
-  }),
-]);
-
-/**
- * The form values of a broker. A new broker has an empty key, and a username auth with
- * no password has an empty password.
- */
+/** The form values of a broker. A new broker has an empty key. */
 export const formSchema = mqtt.broker.brokerZ.extend({
   key: z.union([mqtt.broker.keyZ, z.literal("")]),
-  auth: formAuthZ,
 });
 
 export type FormValues = z.infer<typeof formSchema>;
@@ -106,29 +94,14 @@ const EDITABLE_FIELDS: Array<keyof FormValues & string> = [
 
 export const ZERO_FORM_VALUES: FormValues = {
   key: "",
+  handle: "",
   rack: 0,
   name: "",
   address: { host: "" },
-  transport: { type: "plaintext" },
+  transport: mqtt.broker.brokerZ.shape.transport.parse(undefined),
   auth: { type: "none" },
   keepAlive: mqtt.broker.brokerZ.shape.keepAlive.parse(undefined),
-  sparkplug: { mode: { type: "passive" }, groups: [] },
-  reads: [],
-  writes: [],
-  edgeCommands: [],
-};
-
-type Stored = Omit<mqtt.broker.Broker, "key" | "status">;
-
-const toForm = (broker: mqtt.broker.Broker): FormValues =>
-  broker.auth.type === "username"
-    ? { ...broker, auth: { ...broker.auth, password: broker.auth.password ?? "" } }
-    : { ...broker, auth: broker.auth };
-
-const fromForm = ({ key: _, status: __, auth, ...rest }: FormValues): Stored => {
-  if (auth.type === "none") return { ...rest, auth };
-  const { password, ...username } = auth;
-  return { ...rest, auth: password === "" ? username : { ...username, password } };
+  sparkplug: mqtt.broker.brokerZ.shape.sparkplug.parse(undefined),
 };
 
 /**
@@ -139,16 +112,13 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   schema: formSchema,
   initialValues: ZERO_FORM_VALUES,
-  retrieve: async ({ client, query }) =>
-    toForm(await client.mqtt.brokers.retrieve(query)),
+  retrieve: async ({ client, query }) => await client.mqtt.brokers.retrieve(query),
   getCached: ({ client, query }) => {
     const cached = client.mqtt.brokers.watch(query).getCached();
-    return clientQuery.isLive(cached) ? toForm(cached) : undefined;
+    return clientQuery.isLive(cached) ? cached : undefined;
   },
   update: async ({ value, client, set, stored }) => {
-    const values = value();
-    const { key } = values;
-    const data = fromForm(values);
+    const { key, status: _, ...data } = value();
     if (primitive.isZero(key)) {
       // The key is set before the create, so a retry sends the same key.
       const created = uuid.create();
@@ -159,7 +129,7 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
     // A create whose response was lost leaves a stored broker that the form never saw.
     const [base] =
       stored != null
-        ? [fromForm(stored)]
+        ? [stored]
         : await client.mqtt.brokers.retrieve({ where: { key: { eq: key } } });
     if (base == null) {
       await client.mqtt.brokers.create({ ...data, key });
@@ -170,6 +140,6 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   },
   mountListeners: ({ client, query: { key }, reset }) =>
     client.mqtt.brokers.onSet((changed) => {
-      if (changed.key === key) reset(toForm(changed));
+      if (changed.key === key) reset(changed);
     }),
 });

@@ -30,10 +30,10 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/bus/device.h"
-#include "driver/bus/holders.h"
 #include "driver/bus/receiver.h"
 #include "driver/bus/sender.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
@@ -53,7 +53,7 @@ using Acquire = std::function<
 class Source final : public common::Source {
     Acquire acquire;
     /// @brief claim holds the device for the task until it is destroyed.
-    std::unique_ptr<Holders::Claim> claim;
+    std::unique_ptr<common::Holders::Claim> claim;
     Receiver receiver;
     /// @brief bound holds the input of each binding.
     std::vector<common::Input> bound;
@@ -72,7 +72,7 @@ public:
     /// it.
     Source(
         Acquire acquire,
-        std::unique_ptr<Holders::Claim> claim,
+        std::unique_ptr<common::Holders::Claim> claim,
         Receiver receiver,
         std::vector<common::Input> bound,
         bool data_saving_disabled
@@ -163,7 +163,7 @@ public:
 /// @param datagram true when each read on the connection gives one datagram.
 /// @param claims holds the device for the task.
 /// @returns the error of the retrieve of the ICDs of entries or their channels, the
-/// error of Receiver::create, and the error of ReadClaims::claim.
+/// error of Receiver::create, and the error of common::ReadClaims::claim.
 std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
@@ -172,7 +172,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::string &device,
     Acquire acquire,
     bool datagram,
-    ReadClaims &claims
+    common::ReadClaims &claims
 );
 
 /// @brief configures a write task that sends targets to a device. Its sink shares the

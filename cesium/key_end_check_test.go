@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -101,15 +102,8 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 					MustSucceed2(w.Commit(ctx, nil))
 					Expect(w.Close(ctx)).To(Succeed())
 				}
-				dir := MustSucceed(fs.Sub(strconv.Itoa(int(data))))
-				var names []string
-				for _, info := range MustSucceed(dir.List("")) {
-					if strings.HasSuffix(info.Name(), ".seg") {
-						names = append(names, info.Name())
-					}
-				}
-				Expect(names).To(HaveLen(1))
-				f := MustSucceed(dir.Open(names[0], os.O_RDWR))
+				name := segmentFile(fs, data)
+				f := MustSucceed(fs.Open(name, os.O_RDWR))
 				last := MustSucceed(f.Stat()).Size() - 1
 				Expect(f.Truncate(last)).To(Succeed())
 				Expect(f.Close()).To(Succeed())
@@ -119,7 +113,11 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 				Expect(reports[0]).To(MatchError(place.ErrCorrupt))
 				msg := reports[0].Error()
 				id := MustSucceed(
-					strconv.ParseUint(strings.TrimSuffix(names[0], ".seg"), 16, 64),
+					strconv.ParseUint(
+						strings.TrimSuffix(path.Base(name), ".seg"),
+						16,
+						64,
+					),
 				)
 				Expect(msg).To(ContainSubstring(
 					"sealed segment %d of channel %d, whose tail fails its check",

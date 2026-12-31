@@ -901,9 +901,9 @@ var _ = Describe("Writer stretches", func() {
 				})).Error().To(SatisfyAll(
 					MatchError(state.ErrWriteConflict),
 					MatchError(ContainSubstring(
-						"writer of key %d starts at %d, inside its stored data",
+						"channel <%d>: writer starts at 1970-01-01T00:00:27Z, "+
+							"inside its stored data",
 						wide,
-						second(27),
 					)),
 				))
 				expectStretches(ctx, seconds(10, 20, 34, 44))
@@ -973,9 +973,21 @@ var _ = Describe("Writer stretches", func() {
 			)
 			tr := (second(120) + 1).Range(next[1] + 1)
 			Expect(changes).To(ConsistOf(
-				cesium.HistoryChange{Key: idx, TimeRange: tr},
-				cesium.HistoryChange{Key: data, TimeRange: tr},
-				cesium.HistoryChange{Key: text, TimeRange: tr},
+				cesium.HistoryChange{
+					Key:       idx,
+					TimeRange: tr,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       data,
+					TimeRange: tr,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       text,
+					TimeRange: tr,
+					Kind:      cesium.HistoryAdded,
+				},
 			))
 		},
 		Entry("one step after", 130),

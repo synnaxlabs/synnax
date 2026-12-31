@@ -43,7 +43,7 @@ const labeled = (
     label: {
       text,
       hidden: false,
-      level: "small",
+      textStyle: { type: "fixed", size: 12, weight: 400 },
       positions: positions.map((along) => ({ along, below })),
     },
   },
@@ -454,6 +454,7 @@ describe("tee", () => {
     };
     const current = (edges: schematic.Edge[]): schematic.Schematic => ({
       key: "s",
+      handle: "s",
       name: "s",
       nodes: [node("a"), node("b"), node("c"), J],
       edges,
@@ -674,6 +675,7 @@ describe("tee", () => {
     describe("a removed symbol", () => {
       const doc = (edges: schematic.Edge[]): schematic.Schematic => ({
         key: "s",
+        handle: "s",
         name: "s",
         nodes: [node("a"), node("b"), node("c"), node("v"), node("w"), J],
         edges,

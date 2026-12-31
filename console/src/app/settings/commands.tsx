@@ -23,6 +23,7 @@ import { Command } from "@/platform/command";
 const OpenCommand = Command.create({
   key: "settings_open",
   name: "Open settings",
+  aliases: ["preferences", "options", "configure"],
   icon: <Icon.Settings />,
   useOnSelect: useOpen,
 });
@@ -44,6 +45,7 @@ const useOpenDiskSpace = (): (() => void) => useOpen(DISK_SPACE_SECTION);
 const ShowDiskSpaceCommand = Command.create({
   key: "disk_space_show",
   name: "Show disk space",
+  aliases: ["storage", "usage"],
   icon: <Icon.Database />,
   useVisible: useDiskSpaceVisible,
   useOnSelect: useOpenDiskSpace,
@@ -56,7 +58,8 @@ export const OPEN_KEYBOARD_COMMAND = "keyboard_settings_open";
 
 const OpenKeyboardCommand = Command.create({
   key: OPEN_KEYBOARD_COMMAND,
-  name: "Change keyboard shortcuts",
+  name: "Edit keyboard shortcuts",
+  aliases: ["hotkeys", "keybindings", "change"],
   icon: <Icon.Keyboard.Command />,
   useOnSelect: useOpenKeyboard,
 });

@@ -13,6 +13,7 @@ import (
 	"context"
 	crand "crypto/rand"
 	"encoding/binary"
+	"math"
 	"math/rand/v2"
 	"time"
 
@@ -97,14 +98,20 @@ func mergeAndValidateOptions(o *options) error {
 		return err
 	}
 	gcCfg := rewrite.GCConfig{
-		TryInterval: 30 * time.Second,
-		Threshold:   0.2,
-		Rate:        16 << 20,
-		Waiting:     16 << 20,
+		TryInterval:      30 * time.Second,
+		Threshold:        0.2,
+		Rate:             16 << 20,
+		Waiting:          16 << 20,
+		EncodingDisabled: new(false),
 	}.Override(o.gcCfg)
+	gcCfg.MaxRate = override.Numeric(
+		min(gcCfg.Rate, math.MaxInt64/4)*4,
+		gcCfg.MaxRate,
+	)
 	if err := gcCfg.Validate(); err != nil {
 		return err
 	}
+	gcCfg.Rate = min(gcCfg.Rate, gcCfg.MaxRate)
 	o.gcCfg, o.Threshold = gcCfg, gcCfg.Threshold
 	o.FileSize = override.Numeric(1*telem.Gigabyte, o.FileSize)
 	if o.FileSize > maxSegmentSize {
@@ -243,12 +250,27 @@ func WithRewriteRoom(room func() telem.Size) Option {
 	return func(o *options) { o.room = room }
 }
 
-// WithGCConfig sets the garbage collection configuration for the DB. See
-// rewrite.GCConfig for more details.
+// WithGCConfig sets each field of the garbage collection configuration that gcCfg sets.
+// See rewrite.GCConfig for more details.
 func WithGCConfig(
 	gcCfg rewrite.GCConfig,
 ) Option {
-	return func(o *options) { o.gcCfg = gcCfg }
+	return func(o *options) { o.gcCfg = o.gcCfg.Override(gcCfg) }
+}
+
+// WithEncodingDisabled leaves the samples of new data as they are, instead of encoding
+// them in less space once their segment file is full. Encoded data still reads. A later
+// open without the option encodes what this one left. What waits past the limit of
+// rewrite.GCConfig.Waiting stays as it is for good.
+func WithEncodingDisabled() Option {
+	return WithGCConfig(rewrite.GCConfig{EncodingDisabled: new(true)})
+}
+
+// WithMaxRewriteRate sets the most bytes a second that the garbage collection reads. It
+// writes no more than it reads. Without the option, it is 4 times the Rate of
+// rewrite.GCConfig.
+func WithMaxRewriteRate(rate telem.Size) Option {
+	return WithGCConfig(rewrite.GCConfig{MaxRate: rate})
 }
 
 // WithInstrumentation sets the instrumentation the DB will use for logging, tracing,

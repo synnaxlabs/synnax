@@ -17,8 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -36,13 +35,6 @@ var (
 		Timeout:      telem.TimeSpan(4),
 		Retries:      5,
 	}
-	fullyPopulatedBaseLocation = v0.BaseLocation{Address: 2}
-	fullyPopulatedNumber       = v0.Number{
-		DataType:     telem.NumericDataType("float64"),
-		BytesSwapped: new(bool(false)),
-		WordsSwapped: new(bool(true)),
-	}
-	fullyPopulatedRegisterBit = v0.RegisterBit{Bit: 2}
 )
 
 var _ = Describe("Codec", func() {
@@ -64,21 +56,6 @@ var _ = Describe("Codec", func() {
 				Timeout:      telem.TimeSpan(0),
 				Retries:      0,
 			}),
-		)
-	})
-	Describe("BaseLocation", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.BaseLocation) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.BaseLocation
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", fullyPopulatedBaseLocation),
-			Entry("zero values", v0.BaseLocation{Address: 0}),
 		)
 	})
 	Describe("Connection", func() {
@@ -105,86 +82,6 @@ var _ = Describe("Codec", func() {
 				StopBits:       v0.StopBits(1),
 				UnitID:         6,
 			}}),
-		)
-	})
-	Describe("Location", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Location) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Location
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("coil variant", v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}}),
-			Entry("discrete_input variant", v0.Location{Variant: v0.DiscreteInputLocation{BaseLocation: fullyPopulatedBaseLocation}}),
-			Entry("holding_register variant", v0.Location{Variant: v0.HoldingRegisterLocation{
-				BaseLocation: fullyPopulatedBaseLocation,
-				Value:        v0.Value{Variant: v0.WholeValue{Number: fullyPopulatedNumber}},
-			}}),
-			Entry("input_register variant", v0.Location{Variant: v0.InputRegisterLocation{
-				BaseLocation: fullyPopulatedBaseLocation,
-				Value:        v0.Value{Variant: v0.WholeValue{Number: fullyPopulatedNumber}},
-			}}),
-		)
-	})
-	Describe("Number", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Number) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Number
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", fullyPopulatedNumber),
-			Entry("zero values", v0.Number{
-				DataType:     telem.NumericDataType(""),
-				BytesSwapped: nil,
-				WordsSwapped: nil,
-			}),
-		)
-	})
-	Describe("Read", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Read) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Read
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", v0.Read{
-				Key:      "test_1",
-				Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Channel:  channel.Key(4),
-			}),
-			Entry("zero values", v0.Read{
-				Key:      "",
-				Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: v0.BaseLocation{Address: 0}}},
-				Channel:  channel.Key(0),
-			}),
-		)
-	})
-	Describe("RegisterBit", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.RegisterBit) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.RegisterBit
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", fullyPopulatedRegisterBit),
-			Entry("zero values", v0.RegisterBit{Bit: 0}),
 		)
 	})
 	Describe("RequestPolicy", func() {
@@ -232,45 +129,33 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Server{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack: rack.Key(3),
-				Name: "test_3",
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle: "test_2",
+				Rack:   rack.Key(4),
+				Name:   "test_4",
 				Connection: v0.Connection{Variant: v0.TCPConnection{
 					BaseConnection: fullyPopulatedBaseConnection,
-					Address:        net.Address{Host: "test_6", Port: new(uint16(8))},
-					UnitID:         9,
+					Address:        net.Address{Host: "test_7", Port: new(uint16(9))},
+					UnitID:         10,
 				}},
 				RequestPolicy: v0.RequestPolicy{
-					MaxReadRegisters:   11,
-					MaxWriteRegisters:  12,
-					MaxReadBits:        13,
-					MaxWriteBits:       14,
-					MaxGap:             15,
+					MaxReadRegisters:   12,
+					MaxWriteRegisters:  13,
+					MaxReadBits:        14,
+					MaxWriteBits:       15,
+					MaxGap:             16,
 					WriteFunction:      v0.WriteFunction("multiple"),
-					MaskWriteSupported: false,
-					Delay:              telem.TimeSpan(18),
+					MaskWriteSupported: true,
+					Delay:              telem.TimeSpan(19),
 				},
-				Reads: []v0.Read{
-					{
-						Key:      "test_19",
-						Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-						Channel:  channel.Key(22),
-					},
-				},
-				Writes: []v0.Write{
-					{
-						Key:      "test_23",
-						Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-						Channel:  channel.Key(26),
-					},
-				},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
 			}),
 			Entry("zero values", v0.Server{
-				Key:  uuid.Nil(),
-				Rack: rack.Key(0),
-				Name: "",
+				Key:    uuid.Nil(),
+				Handle: "",
+				Rack:   rack.Key(0),
+				Name:   "",
 				Connection: v0.Connection{Variant: v0.TCPConnection{
 					BaseConnection: v0.BaseConnection{
 						BytesSwapped: false,
@@ -291,117 +176,14 @@ var _ = Describe("Codec", func() {
 					MaskWriteSupported: false,
 					Delay:              telem.TimeSpan(0),
 				},
-				Reads:   []v0.Read{},
-				Writes:  []v0.Write{},
 				Group:   nil,
 				Project: nil,
-			}),
-			Entry("empty collections", v0.Server{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack: rack.Key(3),
-				Name: "test_3",
-				Connection: v0.Connection{Variant: v0.TCPConnection{
-					BaseConnection: v0.BaseConnection{
-						BytesSwapped: true,
-						WordsSwapped: false,
-						Timeout:      telem.TimeSpan(8),
-						Retries:      9,
-					},
-					Address: net.Address{Host: "test_10", Port: new(uint16(12))},
-					UnitID:  13,
-				}},
-				RequestPolicy: v0.RequestPolicy{
-					MaxReadRegisters:   15,
-					MaxWriteRegisters:  16,
-					MaxReadBits:        17,
-					MaxWriteBits:       18,
-					MaxGap:             19,
-					WriteFunction:      v0.WriteFunction("multiple"),
-					MaskWriteSupported: false,
-					Delay:              telem.TimeSpan(22),
-				},
-				Reads:   []v0.Read{},
-				Writes:  []v0.Write{},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
 			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.Server]()).To(Equal("modbus_server"))
 			Expect(types.Name[*v0.Server]()).To(Equal("modbus_server"))
 		})
-	})
-	Describe("Value", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Value) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Value
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("whole variant", v0.Value{Variant: v0.WholeValue{Number: fullyPopulatedNumber}}),
-			Entry("bit variant", v0.Value{Variant: v0.BitValue{RegisterBit: fullyPopulatedRegisterBit}}),
-			Entry("string variant", v0.Value{Variant: v0.StringValue{Length: 2, BytesSwapped: new(bool(false))}}),
-		)
-	})
-	Describe("Write", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Write) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Write
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", v0.Write{
-				Key:      "test_1",
-				Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Channel:  channel.Key(4),
-			}),
-			Entry("zero values", v0.Write{
-				Key:      "",
-				Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: v0.BaseLocation{Address: 0}}},
-				Channel:  channel.Key(0),
-			}),
-		)
-	})
-	Describe("WriteLocation", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.WriteLocation) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.WriteLocation
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("coil variant", v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}}),
-			Entry("holding_register variant", v0.WriteLocation{Variant: v0.HoldingRegisterWriteLocation{
-				BaseLocation: fullyPopulatedBaseLocation,
-				Value:        v0.WriteValue{Variant: v0.WholeWriteValue{Number: fullyPopulatedNumber}},
-			}}),
-		)
-	})
-	Describe("WriteValue", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.WriteValue) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.WriteValue
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("whole variant", v0.WriteValue{Variant: v0.WholeWriteValue{Number: fullyPopulatedNumber}}),
-			Entry("bit variant", v0.WriteValue{Variant: v0.BitWriteValue{RegisterBit: fullyPopulatedRegisterBit}}),
-		)
 	})
 })
 
@@ -415,23 +197,6 @@ func BenchmarkEncodeDecodeBaseConnection(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.BaseConnection
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeBaseLocation(b *testing.B) {
-	seed := fullyPopulatedBaseLocation
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.BaseLocation
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -453,78 +218,6 @@ func BenchmarkEncodeDecodeConnection(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.Connection
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeLocation(b *testing.B) {
-	seed := v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Location
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeNumber(b *testing.B) {
-	seed := fullyPopulatedNumber
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Number
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeRead(b *testing.B) {
-	seed := v0.Read{
-		Key:      "test_1",
-		Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-		Channel:  channel.Key(4),
-	}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Read
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeRegisterBit(b *testing.B) {
-	seed := fullyPopulatedRegisterBit
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.RegisterBit
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -560,40 +253,27 @@ func BenchmarkEncodeDecodeRequestPolicy(b *testing.B) {
 
 func BenchmarkEncodeDecodeServer(b *testing.B) {
 	seed := v0.Server{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack: rack.Key(3),
-		Name: "test_3",
+		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Handle: "test_2",
+		Rack:   rack.Key(4),
+		Name:   "test_4",
 		Connection: v0.Connection{Variant: v0.TCPConnection{
 			BaseConnection: fullyPopulatedBaseConnection,
-			Address:        net.Address{Host: "test_6", Port: new(uint16(8))},
-			UnitID:         9,
+			Address:        net.Address{Host: "test_7", Port: new(uint16(9))},
+			UnitID:         10,
 		}},
 		RequestPolicy: v0.RequestPolicy{
-			MaxReadRegisters:   11,
-			MaxWriteRegisters:  12,
-			MaxReadBits:        13,
-			MaxWriteBits:       14,
-			MaxGap:             15,
+			MaxReadRegisters:   12,
+			MaxWriteRegisters:  13,
+			MaxReadBits:        14,
+			MaxWriteBits:       15,
+			MaxGap:             16,
 			WriteFunction:      v0.WriteFunction("multiple"),
-			MaskWriteSupported: false,
-			Delay:              telem.TimeSpan(18),
+			MaskWriteSupported: true,
+			Delay:              telem.TimeSpan(19),
 		},
-		Reads: []v0.Read{
-			{
-				Key:      "test_19",
-				Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Channel:  channel.Key(22),
-			},
-		},
-		Writes: []v0.Write{
-			{
-				Key:      "test_23",
-				Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Channel:  channel.Key(26),
-			},
-		},
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -603,78 +283,6 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.Server
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeValue(b *testing.B) {
-	seed := v0.Value{Variant: v0.WholeValue{Number: fullyPopulatedNumber}}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Value
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeWrite(b *testing.B) {
-	seed := v0.Write{
-		Key:      "test_1",
-		Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-		Channel:  channel.Key(4),
-	}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Write
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeWriteLocation(b *testing.B) {
-	seed := v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.WriteLocation
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeWriteValue(b *testing.B) {
-	seed := v0.WriteValue{Variant: v0.WholeWriteValue{Number: fullyPopulatedNumber}}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.WriteValue
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -726,45 +334,6 @@ func FuzzDecodeBaseConnection(f *testing.F) {
 	})
 }
 
-func FuzzDecodeBaseLocation(f *testing.F) {
-	{
-		seed := fullyPopulatedBaseLocation
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.BaseLocation{Address: 0}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.BaseLocation
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.BaseLocation
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
 func FuzzDecodeConnection(f *testing.F) {
 	{
 		seed := v0.Connection{Variant: v0.TCPConnection{
@@ -805,196 +374,6 @@ func FuzzDecodeConnection(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.Connection
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeLocation(f *testing.F) {
-	{
-		seed := v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Location{Variant: v0.DiscreteInputLocation{BaseLocation: fullyPopulatedBaseLocation}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Location{Variant: v0.HoldingRegisterLocation{
-			BaseLocation: fullyPopulatedBaseLocation,
-			Value:        v0.Value{Variant: v0.WholeValue{Number: fullyPopulatedNumber}},
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Location{Variant: v0.InputRegisterLocation{
-			BaseLocation: fullyPopulatedBaseLocation,
-			Value:        v0.Value{Variant: v0.WholeValue{Number: fullyPopulatedNumber}},
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Location
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Location
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeNumber(f *testing.F) {
-	{
-		seed := fullyPopulatedNumber
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Number{
-			DataType:     telem.NumericDataType(""),
-			BytesSwapped: nil,
-			WordsSwapped: nil,
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Number
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Number
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeRead(f *testing.F) {
-	{
-		seed := v0.Read{
-			Key:      "test_1",
-			Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-			Channel:  channel.Key(4),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Read{
-			Key:      "",
-			Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: v0.BaseLocation{Address: 0}}},
-			Channel:  channel.Key(0),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Read
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Read
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeRegisterBit(f *testing.F) {
-	{
-		seed := fullyPopulatedRegisterBit
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.RegisterBit{Bit: 0}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.RegisterBit
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.RegisterBit
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
@@ -1065,40 +444,27 @@ func FuzzDecodeRequestPolicy(f *testing.F) {
 func FuzzDecodeServer(f *testing.F) {
 	{
 		seed := v0.Server{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack: rack.Key(3),
-			Name: "test_3",
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle: "test_2",
+			Rack:   rack.Key(4),
+			Name:   "test_4",
 			Connection: v0.Connection{Variant: v0.TCPConnection{
 				BaseConnection: fullyPopulatedBaseConnection,
-				Address:        net.Address{Host: "test_6", Port: new(uint16(8))},
-				UnitID:         9,
+				Address:        net.Address{Host: "test_7", Port: new(uint16(9))},
+				UnitID:         10,
 			}},
 			RequestPolicy: v0.RequestPolicy{
-				MaxReadRegisters:   11,
-				MaxWriteRegisters:  12,
-				MaxReadBits:        13,
-				MaxWriteBits:       14,
-				MaxGap:             15,
+				MaxReadRegisters:   12,
+				MaxWriteRegisters:  13,
+				MaxReadBits:        14,
+				MaxWriteBits:       15,
+				MaxGap:             16,
 				WriteFunction:      v0.WriteFunction("multiple"),
-				MaskWriteSupported: false,
-				Delay:              telem.TimeSpan(18),
+				MaskWriteSupported: true,
+				Delay:              telem.TimeSpan(19),
 			},
-			Reads: []v0.Read{
-				{
-					Key:      "test_19",
-					Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-					Channel:  channel.Key(22),
-				},
-			},
-			Writes: []v0.Write{
-				{
-					Key:      "test_23",
-					Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-					Channel:  channel.Key(26),
-				},
-			},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1108,9 +474,10 @@ func FuzzDecodeServer(f *testing.F) {
 	}
 	{
 		seed := v0.Server{
-			Key:  uuid.Nil(),
-			Rack: rack.Key(0),
-			Name: "",
+			Key:    uuid.Nil(),
+			Handle: "",
+			Rack:   rack.Key(0),
+			Name:   "",
 			Connection: v0.Connection{Variant: v0.TCPConnection{
 				BaseConnection: v0.BaseConnection{
 					BytesSwapped: false,
@@ -1131,46 +498,8 @@ func FuzzDecodeServer(f *testing.F) {
 				MaskWriteSupported: false,
 				Delay:              telem.TimeSpan(0),
 			},
-			Reads:   []v0.Read{},
-			Writes:  []v0.Write{},
 			Group:   nil,
 			Project: nil,
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Server{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack: rack.Key(3),
-			Name: "test_3",
-			Connection: v0.Connection{Variant: v0.TCPConnection{
-				BaseConnection: v0.BaseConnection{
-					BytesSwapped: true,
-					WordsSwapped: false,
-					Timeout:      telem.TimeSpan(8),
-					Retries:      9,
-				},
-				Address: net.Address{Host: "test_10", Port: new(uint16(12))},
-				UnitID:  13,
-			}},
-			RequestPolicy: v0.RequestPolicy{
-				MaxReadRegisters:   15,
-				MaxWriteRegisters:  16,
-				MaxReadBits:        17,
-				MaxWriteBits:       18,
-				MaxGap:             19,
-				WriteFunction:      v0.WriteFunction("multiple"),
-				MaskWriteSupported: false,
-				Delay:              telem.TimeSpan(22),
-			},
-			Reads:   []v0.Read{},
-			Writes:  []v0.Write{},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1190,181 +519,6 @@ func FuzzDecodeServer(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.Server
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeValue(f *testing.F) {
-	{
-		seed := v0.Value{Variant: v0.WholeValue{Number: fullyPopulatedNumber}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Value{Variant: v0.BitValue{RegisterBit: fullyPopulatedRegisterBit}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Value{Variant: v0.StringValue{Length: 2, BytesSwapped: new(bool(false))}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Value
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Value
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeWrite(f *testing.F) {
-	{
-		seed := v0.Write{
-			Key:      "test_1",
-			Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-			Channel:  channel.Key(4),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Write{
-			Key:      "",
-			Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: v0.BaseLocation{Address: 0}}},
-			Channel:  channel.Key(0),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Write
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Write
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeWriteLocation(f *testing.F) {
-	{
-		seed := v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.WriteLocation{Variant: v0.HoldingRegisterWriteLocation{
-			BaseLocation: fullyPopulatedBaseLocation,
-			Value:        v0.WriteValue{Variant: v0.WholeWriteValue{Number: fullyPopulatedNumber}},
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.WriteLocation
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.WriteLocation
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeWriteValue(f *testing.F) {
-	{
-		seed := v0.WriteValue{Variant: v0.WholeWriteValue{Number: fullyPopulatedNumber}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.WriteValue{Variant: v0.BitWriteValue{RegisterBit: fullyPopulatedRegisterBit}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.WriteValue
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.WriteValue
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

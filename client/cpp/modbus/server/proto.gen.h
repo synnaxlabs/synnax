@@ -28,8 +28,6 @@
 #include "x/cpp/net/json.gen.h"
 #include "x/cpp/net/proto.gen.h"
 #include "x/cpp/pb/pb.h"
-#include "x/cpp/telem/proto.gen.h"
-#include "x/cpp/telem/types.gen.h"
 
 #include "core/pkg/api/modbus/server/pb/modbus_server.pb.h"
 #include "core/pkg/service/modbus/server/pb/modbus_server.pb.h"
@@ -378,122 +376,6 @@ RequestPolicy::from_proto(const ::service::modbus_server::pb::RequestPolicy &pb)
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::modbus_server::pb::Number, x::errors::Error>
-Number::to_proto() const {
-    ::service::modbus_server::pb::Number pb;
-    {
-        auto [v, err] = ::x::telem::numeric_data_type_to_pb(this->data_type);
-        if (err) return {{}, err};
-        pb.set_data_type(v);
-    }
-    if (this->bytes_swapped.has_value()) pb.set_bytes_swapped(*this->bytes_swapped);
-    if (this->words_swapped.has_value()) pb.set_words_swapped(*this->words_swapped);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Number, x::errors::Error>
-Number::from_proto(const ::service::modbus_server::pb::Number &pb) {
-    Number cpp;
-    {
-        auto [v, err] = ::x::telem::numeric_data_type_from_pb(pb.data_type());
-        if (err) return {{}, err};
-        cpp.data_type = v;
-    }
-    if (pb.has_bytes_swapped()) cpp.bytes_swapped = pb.bytes_swapped();
-    if (pb.has_words_swapped()) cpp.words_swapped = pb.words_swapped();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::modbus_server::pb::RegisterBit, x::errors::Error>
-RegisterBit::to_proto() const {
-    ::service::modbus_server::pb::RegisterBit pb;
-    pb.set_bit(this->bit);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<RegisterBit, x::errors::Error>
-RegisterBit::from_proto(const ::service::modbus_server::pb::RegisterBit &pb) {
-    RegisterBit cpp;
-    {
-        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bit());
-        if (err) return {{}, err};
-        cpp.bit = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::modbus_server::pb::BaseLocation, x::errors::Error>
-BaseLocation::to_proto() const {
-    ::service::modbus_server::pb::BaseLocation pb;
-    pb.set_address(this->address);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<BaseLocation, x::errors::Error>
-BaseLocation::from_proto(const ::service::modbus_server::pb::BaseLocation &pb) {
-    BaseLocation cpp;
-    {
-        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.address());
-        if (err) return {{}, err};
-        cpp.address = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::modbus_server::pb::Read, x::errors::Error>
-Read::to_proto() const {
-    ::service::modbus_server::pb::Read pb;
-    pb.set_key(this->key);
-    {
-        auto [v, err] = ::synnax::modbus::server::to_proto(this->location);
-        if (err) return {{}, err};
-        *pb.mutable_location() = v;
-    }
-    pb.set_channel(this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Read, x::errors::Error>
-Read::from_proto(const ::service::modbus_server::pb::Read &pb) {
-    Read cpp;
-    cpp.key = pb.key();
-    {
-        auto [v, err] = ::synnax::modbus::server::location_from_proto(pb.location());
-        if (err) return {{}, err};
-        cpp.location = v;
-    }
-    cpp.channel = pb.channel();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::modbus_server::pb::Write, x::errors::Error>
-Write::to_proto() const {
-    ::service::modbus_server::pb::Write pb;
-    pb.set_key(this->key);
-    {
-        auto [v, err] = ::synnax::modbus::server::to_proto(this->location);
-        if (err) return {{}, err};
-        *pb.mutable_location() = v;
-    }
-    pb.set_channel(this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Write, x::errors::Error>
-Write::from_proto(const ::service::modbus_server::pb::Write &pb) {
-    Write cpp;
-    cpp.key = pb.key();
-    {
-        auto [v, err] = ::synnax::modbus::server::write_location_from_proto(
-            pb.location()
-        );
-        if (err) return {{}, err};
-        cpp.location = v;
-    }
-    cpp.channel = pb.channel();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::modbus_server::pb::Stats, x::errors::Error>
 Stats::to_proto() const {
     ::service::modbus_server::pb::Stats pb;
@@ -554,6 +436,7 @@ inline std::pair<::service::modbus_server::pb::Server, x::errors::Error>
 Server::to_proto() const {
     ::service::modbus_server::pb::Server pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     pb.set_rack(this->rack);
     pb.set_name(this->name);
     {
@@ -565,16 +448,6 @@ Server::to_proto() const {
         auto [v, err] = this->request_policy.to_proto();
         if (err) return {{}, err};
         *pb.mutable_request_policy() = v;
-    }
-    for (const auto &item: this->reads) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_reads() = v;
-    }
-    for (const auto &item: this->writes) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_writes() = v;
     }
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
@@ -592,6 +465,7 @@ Server::from_proto(const ::service::modbus_server::pb::Server &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     cpp.rack = pb.rack();
     cpp.name = pb.name();
     {
@@ -606,10 +480,6 @@ Server::from_proto(const ::service::modbus_server::pb::Server &pb) {
         if (err) return {{}, err};
         cpp.request_policy = v;
     }
-    if (auto err = x::pb::from_proto_repeated<Read>(cpp.reads, pb.reads()))
-        return {{}, err};
-    if (auto err = x::pb::from_proto_repeated<Write>(cpp.writes, pb.writes()))
-        return {{}, err};
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());
         if (err) return {{}, err};
@@ -647,6 +517,11 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_key() = v;
     }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
+    }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
         if (err) return {{}, err};
@@ -682,6 +557,11 @@ Where::from_proto(const ::service::modbus_server::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());
@@ -889,233 +769,6 @@ inline std::pair<RtuConnection, x::errors::Error> RtuConnection::from_proto(
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::modbus_server::pb::ValueWholePayload, x::errors::Error>
-WholeValue::to_proto() const {
-    ::service::modbus_server::pb::ValueWholePayload pb;
-    {
-        auto [v, err] = ::x::telem::numeric_data_type_to_pb(this->data_type);
-        if (err) return {{}, err};
-        pb.set_data_type(v);
-    }
-    if (this->bytes_swapped.has_value()) pb.set_bytes_swapped(*this->bytes_swapped);
-    if (this->words_swapped.has_value()) pb.set_words_swapped(*this->words_swapped);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<WholeValue, x::errors::Error>
-WholeValue::from_proto(const ::service::modbus_server::pb::ValueWholePayload &pb) {
-    WholeValue cpp;
-    {
-        auto [v, err] = ::x::telem::numeric_data_type_from_pb(pb.data_type());
-        if (err) return {{}, err};
-        cpp.data_type = v;
-    }
-    if (pb.has_bytes_swapped()) cpp.bytes_swapped = pb.bytes_swapped();
-    if (pb.has_words_swapped()) cpp.words_swapped = pb.words_swapped();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::modbus_server::pb::ValueBitPayload, x::errors::Error>
-BitValue::to_proto() const {
-    ::service::modbus_server::pb::ValueBitPayload pb;
-    pb.set_bit(this->bit);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<BitValue, x::errors::Error>
-BitValue::from_proto(const ::service::modbus_server::pb::ValueBitPayload &pb) {
-    BitValue cpp;
-    {
-        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bit());
-        if (err) return {{}, err};
-        cpp.bit = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::modbus_server::pb::ValueStringPayload, x::errors::Error>
-StringValue::to_proto() const {
-    ::service::modbus_server::pb::ValueStringPayload pb;
-    pb.set_length(this->length);
-    if (this->bytes_swapped.has_value()) pb.set_bytes_swapped(*this->bytes_swapped);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<StringValue, x::errors::Error>
-StringValue::from_proto(const ::service::modbus_server::pb::ValueStringPayload &pb) {
-    StringValue cpp;
-    {
-        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.length());
-        if (err) return {{}, err};
-        cpp.length = v;
-    }
-    if (pb.has_bytes_swapped()) cpp.bytes_swapped = pb.bytes_swapped();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::modbus_server::pb::LocationCoilPayload, x::errors::Error>
-CoilLocation::to_proto() const {
-    ::service::modbus_server::pb::LocationCoilPayload pb;
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<CoilLocation, x::errors::Error>
-CoilLocation::from_proto(const ::service::modbus_server::pb::LocationCoilPayload &pb) {
-    CoilLocation cpp;
-    return {cpp, x::errors::NIL};
-}
-
-inline std::
-    pair<::service::modbus_server::pb::LocationDiscreteInputPayload, x::errors::Error>
-    DiscreteInputLocation::to_proto() const {
-    ::service::modbus_server::pb::LocationDiscreteInputPayload pb;
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<DiscreteInputLocation, x::errors::Error>
-DiscreteInputLocation::from_proto(
-    const ::service::modbus_server::pb::LocationDiscreteInputPayload &pb
-) {
-    DiscreteInputLocation cpp;
-    return {cpp, x::errors::NIL};
-}
-
-inline std::
-    pair<::service::modbus_server::pb::LocationHoldingRegisterPayload, x::errors::Error>
-    HoldingRegisterLocation::to_proto() const {
-    ::service::modbus_server::pb::LocationHoldingRegisterPayload pb;
-    {
-        auto [v, err] = ::synnax::modbus::server::to_proto(this->value);
-        if (err) return {{}, err};
-        *pb.mutable_value() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<HoldingRegisterLocation, x::errors::Error>
-HoldingRegisterLocation::from_proto(
-    const ::service::modbus_server::pb::LocationHoldingRegisterPayload &pb
-) {
-    HoldingRegisterLocation cpp;
-    {
-        auto [v, err] = ::synnax::modbus::server::value_from_proto(pb.value());
-        if (err) return {{}, err};
-        cpp.value = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::
-    pair<::service::modbus_server::pb::LocationInputRegisterPayload, x::errors::Error>
-    InputRegisterLocation::to_proto() const {
-    ::service::modbus_server::pb::LocationInputRegisterPayload pb;
-    {
-        auto [v, err] = ::synnax::modbus::server::to_proto(this->value);
-        if (err) return {{}, err};
-        *pb.mutable_value() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<InputRegisterLocation, x::errors::Error>
-InputRegisterLocation::from_proto(
-    const ::service::modbus_server::pb::LocationInputRegisterPayload &pb
-) {
-    InputRegisterLocation cpp;
-    {
-        auto [v, err] = ::synnax::modbus::server::value_from_proto(pb.value());
-        if (err) return {{}, err};
-        cpp.value = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::modbus_server::pb::WriteValueWholePayload, x::errors::Error>
-WholeWriteValue::to_proto() const {
-    ::service::modbus_server::pb::WriteValueWholePayload pb;
-    {
-        auto [v, err] = ::x::telem::numeric_data_type_to_pb(this->data_type);
-        if (err) return {{}, err};
-        pb.set_data_type(v);
-    }
-    if (this->bytes_swapped.has_value()) pb.set_bytes_swapped(*this->bytes_swapped);
-    if (this->words_swapped.has_value()) pb.set_words_swapped(*this->words_swapped);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<WholeWriteValue, x::errors::Error> WholeWriteValue::from_proto(
-    const ::service::modbus_server::pb::WriteValueWholePayload &pb
-) {
-    WholeWriteValue cpp;
-    {
-        auto [v, err] = ::x::telem::numeric_data_type_from_pb(pb.data_type());
-        if (err) return {{}, err};
-        cpp.data_type = v;
-    }
-    if (pb.has_bytes_swapped()) cpp.bytes_swapped = pb.bytes_swapped();
-    if (pb.has_words_swapped()) cpp.words_swapped = pb.words_swapped();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::modbus_server::pb::WriteValueBitPayload, x::errors::Error>
-BitWriteValue::to_proto() const {
-    ::service::modbus_server::pb::WriteValueBitPayload pb;
-    pb.set_bit(this->bit);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<BitWriteValue, x::errors::Error> BitWriteValue::from_proto(
-    const ::service::modbus_server::pb::WriteValueBitPayload &pb
-) {
-    BitWriteValue cpp;
-    {
-        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bit());
-        if (err) return {{}, err};
-        cpp.bit = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::
-    pair<::service::modbus_server::pb::WriteLocationCoilPayload, x::errors::Error>
-    CoilWriteLocation::to_proto() const {
-    ::service::modbus_server::pb::WriteLocationCoilPayload pb;
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<CoilWriteLocation, x::errors::Error> CoilWriteLocation::from_proto(
-    const ::service::modbus_server::pb::WriteLocationCoilPayload &pb
-) {
-    CoilWriteLocation cpp;
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<
-    ::service::modbus_server::pb::WriteLocationHoldingRegisterPayload,
-    x::errors::Error>
-HoldingRegisterWriteLocation::to_proto() const {
-    ::service::modbus_server::pb::WriteLocationHoldingRegisterPayload pb;
-    {
-        auto [v, err] = ::synnax::modbus::server::to_proto(this->value);
-        if (err) return {{}, err};
-        *pb.mutable_value() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<HoldingRegisterWriteLocation, x::errors::Error>
-HoldingRegisterWriteLocation::from_proto(
-    const ::service::modbus_server::pb::WriteLocationHoldingRegisterPayload &pb
-) {
-    HoldingRegisterWriteLocation cpp;
-    {
-        auto [v, err] = ::synnax::modbus::server::write_value_from_proto(pb.value());
-        if (err) return {{}, err};
-        cpp.value = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::modbus_server::pb::Connection, x::errors::Error>
 to_proto(const Connection &value) {
     ::service::modbus_server::pb::Connection pb;
@@ -1172,226 +825,6 @@ connection_from_proto(const ::service::modbus_server::pb::Connection &pb) {
             return {
                 {},
                 x::errors::Error(x::errors::DECODE, "Connection: no variant set")
-            };
-    }
-}
-
-inline std::pair<::service::modbus_server::pb::Value, x::errors::Error>
-to_proto(const Value &value) {
-    ::service::modbus_server::pb::Value pb;
-    const auto visit_err = std::visit(
-        [&pb](const auto &v) -> x::errors::Error {
-            using V = std::decay_t<decltype(v)>;
-            auto [inner, err] = v.to_proto();
-            if (err) return err;
-            if constexpr (std::is_same_v<V, WholeValue>)
-                *pb.mutable_whole() = inner;
-            else if constexpr (std::is_same_v<V, BitValue>)
-                *pb.mutable_bit() = inner;
-            else if constexpr (std::is_same_v<V, StringValue>)
-                *pb.mutable_string() = inner;
-            return x::errors::NIL;
-        },
-        value
-    );
-    return {pb, visit_err};
-}
-
-inline std::pair<Value, x::errors::Error>
-value_from_proto(const ::service::modbus_server::pb::Value &pb) {
-    switch (pb.variant_case()) {
-        case ::service::modbus_server::pb::Value::kWhole: {
-            auto [v, err] = WholeValue::from_proto(pb.whole());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::modbus_server::pb::Value::kBit: {
-            auto [v, err] = BitValue::from_proto(pb.bit());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::modbus_server::pb::Value::kString: {
-            auto [v, err] = StringValue::from_proto(pb.string());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        default:
-            return {{}, x::errors::Error(x::errors::DECODE, "Value: no variant set")};
-    }
-}
-
-inline std::pair<::service::modbus_server::pb::Location, x::errors::Error>
-to_proto(const Location &value) {
-    ::service::modbus_server::pb::Location pb;
-    const auto visit_err = std::visit(
-        [&pb](const auto &v) -> x::errors::Error {
-            using V = std::decay_t<decltype(v)>;
-            auto [inner, err] = v.to_proto();
-            if (err) return err;
-            {
-                auto [base, base_err] = static_cast<const BaseLocation &>(v).to_proto();
-                if (base_err) return base_err;
-                *pb.mutable_base_location() = base;
-            }
-            if constexpr (std::is_same_v<V, CoilLocation>)
-                *pb.mutable_coil() = inner;
-            else if constexpr (std::is_same_v<V, DiscreteInputLocation>)
-                *pb.mutable_discrete_input() = inner;
-            else if constexpr (std::is_same_v<V, HoldingRegisterLocation>)
-                *pb.mutable_holding_register() = inner;
-            else if constexpr (std::is_same_v<V, InputRegisterLocation>)
-                *pb.mutable_input_register() = inner;
-            return x::errors::NIL;
-        },
-        value
-    );
-    return {pb, visit_err};
-}
-
-inline std::pair<Location, x::errors::Error>
-location_from_proto(const ::service::modbus_server::pb::Location &pb) {
-    switch (pb.variant_case()) {
-        case ::service::modbus_server::pb::Location::kCoil: {
-            auto [v, err] = CoilLocation::from_proto(pb.coil());
-            if (err) return {{}, err};
-            {
-                auto [base, base_err] = BaseLocation::from_proto(pb.base_location());
-                if (base_err) return {{}, base_err};
-                static_cast<BaseLocation &>(v) = base;
-            }
-            return {v, x::errors::NIL};
-        }
-        case ::service::modbus_server::pb::Location::kDiscreteInput: {
-            auto [v, err] = DiscreteInputLocation::from_proto(pb.discrete_input());
-            if (err) return {{}, err};
-            {
-                auto [base, base_err] = BaseLocation::from_proto(pb.base_location());
-                if (base_err) return {{}, base_err};
-                static_cast<BaseLocation &>(v) = base;
-            }
-            return {v, x::errors::NIL};
-        }
-        case ::service::modbus_server::pb::Location::kHoldingRegister: {
-            auto [v, err] = HoldingRegisterLocation::from_proto(pb.holding_register());
-            if (err) return {{}, err};
-            {
-                auto [base, base_err] = BaseLocation::from_proto(pb.base_location());
-                if (base_err) return {{}, base_err};
-                static_cast<BaseLocation &>(v) = base;
-            }
-            return {v, x::errors::NIL};
-        }
-        case ::service::modbus_server::pb::Location::kInputRegister: {
-            auto [v, err] = InputRegisterLocation::from_proto(pb.input_register());
-            if (err) return {{}, err};
-            {
-                auto [base, base_err] = BaseLocation::from_proto(pb.base_location());
-                if (base_err) return {{}, base_err};
-                static_cast<BaseLocation &>(v) = base;
-            }
-            return {v, x::errors::NIL};
-        }
-        default:
-            return {
-                {},
-                x::errors::Error(x::errors::DECODE, "Location: no variant set")
-            };
-    }
-}
-
-inline std::pair<::service::modbus_server::pb::WriteValue, x::errors::Error>
-to_proto(const WriteValue &value) {
-    ::service::modbus_server::pb::WriteValue pb;
-    const auto visit_err = std::visit(
-        [&pb](const auto &v) -> x::errors::Error {
-            using V = std::decay_t<decltype(v)>;
-            auto [inner, err] = v.to_proto();
-            if (err) return err;
-            if constexpr (std::is_same_v<V, WholeWriteValue>)
-                *pb.mutable_whole() = inner;
-            else if constexpr (std::is_same_v<V, BitWriteValue>)
-                *pb.mutable_bit() = inner;
-            return x::errors::NIL;
-        },
-        value
-    );
-    return {pb, visit_err};
-}
-
-inline std::pair<WriteValue, x::errors::Error>
-write_value_from_proto(const ::service::modbus_server::pb::WriteValue &pb) {
-    switch (pb.variant_case()) {
-        case ::service::modbus_server::pb::WriteValue::kWhole: {
-            auto [v, err] = WholeWriteValue::from_proto(pb.whole());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::modbus_server::pb::WriteValue::kBit: {
-            auto [v, err] = BitWriteValue::from_proto(pb.bit());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        default:
-            return {
-                {},
-                x::errors::Error(x::errors::DECODE, "WriteValue: no variant set")
-            };
-    }
-}
-
-inline std::pair<::service::modbus_server::pb::WriteLocation, x::errors::Error>
-to_proto(const WriteLocation &value) {
-    ::service::modbus_server::pb::WriteLocation pb;
-    const auto visit_err = std::visit(
-        [&pb](const auto &v) -> x::errors::Error {
-            using V = std::decay_t<decltype(v)>;
-            auto [inner, err] = v.to_proto();
-            if (err) return err;
-            {
-                auto [base, base_err] = static_cast<const BaseLocation &>(v).to_proto();
-                if (base_err) return base_err;
-                *pb.mutable_base_location() = base;
-            }
-            if constexpr (std::is_same_v<V, CoilWriteLocation>)
-                *pb.mutable_coil() = inner;
-            else if constexpr (std::is_same_v<V, HoldingRegisterWriteLocation>)
-                *pb.mutable_holding_register() = inner;
-            return x::errors::NIL;
-        },
-        value
-    );
-    return {pb, visit_err};
-}
-
-inline std::pair<WriteLocation, x::errors::Error>
-write_location_from_proto(const ::service::modbus_server::pb::WriteLocation &pb) {
-    switch (pb.variant_case()) {
-        case ::service::modbus_server::pb::WriteLocation::kCoil: {
-            auto [v, err] = CoilWriteLocation::from_proto(pb.coil());
-            if (err) return {{}, err};
-            {
-                auto [base, base_err] = BaseLocation::from_proto(pb.base_location());
-                if (base_err) return {{}, base_err};
-                static_cast<BaseLocation &>(v) = base;
-            }
-            return {v, x::errors::NIL};
-        }
-        case ::service::modbus_server::pb::WriteLocation::kHoldingRegister: {
-            auto [v, err] = HoldingRegisterWriteLocation::from_proto(
-                pb.holding_register()
-            );
-            if (err) return {{}, err};
-            {
-                auto [base, base_err] = BaseLocation::from_proto(pb.base_location());
-                if (base_err) return {{}, base_err};
-                static_cast<BaseLocation &>(v) = base;
-            }
-            return {v, x::errors::NIL};
-        }
-        default:
-            return {
-                {},
-                x::errors::Error(x::errors::DECODE, "WriteLocation: no variant set")
             };
     }
 }

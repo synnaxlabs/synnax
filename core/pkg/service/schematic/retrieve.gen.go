@@ -23,7 +23,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
+	"github.com/synnaxlabs/x/set"
 )
 
 // tableName names the Schematic table for references. Pass it as
@@ -45,6 +48,8 @@ type indexes struct {
 	name                           *gorp.SortedIndex[Key, *Schematic, string]
 	group                          *gorp.KeyReference[Key, *Schematic, group.Key]
 	project                        *gorp.KeyReference[Key, *Schematic, project.Key]
+	nodesConfigLabelTextStyleKey   *gorp.KeyReference[Key, *Schematic, text.Key]
+	nodesConfigLabelTextColorKey   *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigStrokeColorKey      *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigFillColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigCommandChannel      *gorp.KeyReference[Key, *Schematic, channel.Key]
@@ -54,6 +59,7 @@ type indexes struct {
 	nodesConfigLevelColorKey       *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigAxisColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigTextColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigTextStyleKey        *gorp.KeyReference[Key, *Schematic, text.Key]
 	nodesConfigWallOutlineKey      *gorp.KeyReference[Key, *Schematic, symbol.Key]
 	nodesConfigSpecKey             *gorp.KeyReference[Key, *Schematic, symbol.Key]
 	nodesConfigColorKey            *gorp.KeyReference[Key, *Schematic, color.Key]
@@ -62,11 +68,14 @@ type indexes struct {
 	nodesConfigStatesEnumeration   *gorp.KeyReference[Key, *Schematic, enumeration.Key]
 	nodesConfigCommandsChannel     *gorp.KeyReference[Key, *Schematic, channel.Key]
 	edgesConfigStrokeColorKey      *gorp.KeyReference[Key, *Schematic, color.Key]
+	edgesConfigLabelTextStyleKey   *gorp.KeyReference[Key, *Schematic, text.Key]
+	edgesConfigLabelTextColorKey   *gorp.KeyReference[Key, *Schematic, color.Key]
 	edgesConfigStatesSourceKey     *gorp.KeyReference[Key, *Schematic, channel.Key]
 	edgesConfigStatesSourceCommand *gorp.KeyReference[Key, *Schematic, channel.Key]
 	edgesConfigStatesEnumeration   *gorp.KeyReference[Key, *Schematic, enumeration.Key]
 	search                         *gorp.SearchIndex[Key, *Schematic]
 	sibling                        *gorp.UniqueIndex[Key, *Schematic, group.Sibling]
+	handleSibling                  *gorp.UniqueIndex[Key, *Schematic, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -125,6 +134,1380 @@ func newIndexes() indexes {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
+		nodesConfigLabelTextStyleKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, text.Key]{
+			Name:     "nodes.config.label.text_style.key",
+			Table:    "text_style",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Schematic) []text.Key {
+				var targets []text.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case BoxNodeConfig:
+						switch v3 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v3.Key)
+						}
+					case ButtonNodeConfig:
+						switch v4 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v4.Key)
+						}
+					case CircleNodeConfig:
+						switch v5 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v5.Key)
+						}
+					case GaugeNodeConfig:
+						switch v6 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v6.Key)
+						}
+					case InputNodeConfig:
+						switch v7 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v7.Key)
+						}
+					case OffPageReferenceNodeConfig:
+						switch v8 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v8.Key)
+						}
+					case PolygonNodeConfig:
+						switch v9 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v9.Key)
+						}
+					case SelectNodeConfig:
+						switch v10 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v10.Key)
+						}
+					case ScaleNodeConfig:
+						switch v11 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v11.Key)
+						}
+					case SetpointNodeConfig:
+						switch v12 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v12.Key)
+						}
+					case TextBoxNodeConfig:
+						switch v13 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v13.Key)
+						}
+					case ReadoutNodeConfig:
+						switch v14 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v14.Key)
+						}
+					case CylinderNodeConfig:
+						switch v15 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v15.Key)
+						}
+					case TankNodeConfig:
+						switch v16 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v16.Key)
+						}
+					case SymbolNodeConfig:
+						switch v17 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v17.Key)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t text.Key) []string {
+				for i112, v113 := range e.Nodes {
+					switch v114 := v113.Config.Variant.(type) {
+					case BoxNodeConfig:
+						switch v115 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v115.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case ButtonNodeConfig:
+						switch v116 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v116.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case CircleNodeConfig:
+						switch v117 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v117.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case GaugeNodeConfig:
+						switch v118 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v118.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case InputNodeConfig:
+						switch v119 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v119.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case OffPageReferenceNodeConfig:
+						switch v120 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v120.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case PolygonNodeConfig:
+						switch v121 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v121.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case SelectNodeConfig:
+						switch v122 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v122.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case ScaleNodeConfig:
+						switch v123 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v123.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case SetpointNodeConfig:
+						switch v124 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v124.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case TextBoxNodeConfig:
+						switch v125 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v125.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case ReadoutNodeConfig:
+						switch v126 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v126.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case CylinderNodeConfig:
+						switch v127 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v127.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case TankNodeConfig:
+						switch v128 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v128.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					case SymbolNodeConfig:
+						switch v129 := v114.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v129.Key == t {
+								return []string{"nodes", strconv.Itoa(i112), "config", "label", "text_style", "key"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t text.Key) {
+				for i35 := range e.Nodes {
+					switch v36 := e.Nodes[i35].Config.Variant.(type) {
+					case BoxNodeConfig:
+						if v37, ok := v36.Label.TextStyle.Variant.(text.NamedRef); ok && v37.Key == t {
+							var d38 BoxNodeConfig
+							d38.SetDefaults()
+							v36.Label.TextStyle = d38.Label.TextStyle
+						}
+						e.Nodes[i35].Config.Variant = v36
+					}
+				}
+				for i39 := range e.Nodes {
+					switch v40 := e.Nodes[i39].Config.Variant.(type) {
+					case ButtonNodeConfig:
+						if v41, ok := v40.Label.TextStyle.Variant.(text.NamedRef); ok && v41.Key == t {
+							var d42 ButtonNodeConfig
+							d42.SetDefaults()
+							v40.Label.TextStyle = d42.Label.TextStyle
+						}
+						e.Nodes[i39].Config.Variant = v40
+					}
+				}
+				for i43 := range e.Nodes {
+					switch v44 := e.Nodes[i43].Config.Variant.(type) {
+					case CircleNodeConfig:
+						if v45, ok := v44.Label.TextStyle.Variant.(text.NamedRef); ok && v45.Key == t {
+							var d46 CircleNodeConfig
+							d46.SetDefaults()
+							v44.Label.TextStyle = d46.Label.TextStyle
+						}
+						e.Nodes[i43].Config.Variant = v44
+					}
+				}
+				for i47 := range e.Nodes {
+					switch v48 := e.Nodes[i47].Config.Variant.(type) {
+					case GaugeNodeConfig:
+						if v49, ok := v48.Label.TextStyle.Variant.(text.NamedRef); ok && v49.Key == t {
+							var d50 GaugeNodeConfig
+							d50.SetDefaults()
+							v48.Label.TextStyle = d50.Label.TextStyle
+						}
+						e.Nodes[i47].Config.Variant = v48
+					}
+				}
+				for i51 := range e.Nodes {
+					switch v52 := e.Nodes[i51].Config.Variant.(type) {
+					case InputNodeConfig:
+						if v53, ok := v52.Label.TextStyle.Variant.(text.NamedRef); ok && v53.Key == t {
+							var d54 InputNodeConfig
+							d54.SetDefaults()
+							v52.Label.TextStyle = d54.Label.TextStyle
+						}
+						e.Nodes[i51].Config.Variant = v52
+					}
+				}
+				for i55 := range e.Nodes {
+					switch v56 := e.Nodes[i55].Config.Variant.(type) {
+					case OffPageReferenceNodeConfig:
+						if v57, ok := v56.Label.TextStyle.Variant.(text.NamedRef); ok && v57.Key == t {
+							var d58 OffPageReferenceNodeConfig
+							d58.SetDefaults()
+							v56.Label.TextStyle = d58.Label.TextStyle
+						}
+						e.Nodes[i55].Config.Variant = v56
+					}
+				}
+				for i59 := range e.Nodes {
+					switch v60 := e.Nodes[i59].Config.Variant.(type) {
+					case PolygonNodeConfig:
+						if v61, ok := v60.Label.TextStyle.Variant.(text.NamedRef); ok && v61.Key == t {
+							var d62 PolygonNodeConfig
+							d62.SetDefaults()
+							v60.Label.TextStyle = d62.Label.TextStyle
+						}
+						e.Nodes[i59].Config.Variant = v60
+					}
+				}
+				for i63 := range e.Nodes {
+					switch v64 := e.Nodes[i63].Config.Variant.(type) {
+					case SelectNodeConfig:
+						if v65, ok := v64.Label.TextStyle.Variant.(text.NamedRef); ok && v65.Key == t {
+							var d66 SelectNodeConfig
+							d66.SetDefaults()
+							v64.Label.TextStyle = d66.Label.TextStyle
+						}
+						e.Nodes[i63].Config.Variant = v64
+					}
+				}
+				for i67 := range e.Nodes {
+					switch v68 := e.Nodes[i67].Config.Variant.(type) {
+					case ScaleNodeConfig:
+						if v69, ok := v68.Label.TextStyle.Variant.(text.NamedRef); ok && v69.Key == t {
+							var d70 ScaleNodeConfig
+							d70.SetDefaults()
+							v68.Label.TextStyle = d70.Label.TextStyle
+						}
+						e.Nodes[i67].Config.Variant = v68
+					}
+				}
+				for i71 := range e.Nodes {
+					switch v72 := e.Nodes[i71].Config.Variant.(type) {
+					case SetpointNodeConfig:
+						if v73, ok := v72.Label.TextStyle.Variant.(text.NamedRef); ok && v73.Key == t {
+							var d74 SetpointNodeConfig
+							d74.SetDefaults()
+							v72.Label.TextStyle = d74.Label.TextStyle
+						}
+						e.Nodes[i71].Config.Variant = v72
+					}
+				}
+				for i75 := range e.Nodes {
+					switch v76 := e.Nodes[i75].Config.Variant.(type) {
+					case TextBoxNodeConfig:
+						if v77, ok := v76.Label.TextStyle.Variant.(text.NamedRef); ok && v77.Key == t {
+							var d78 TextBoxNodeConfig
+							d78.SetDefaults()
+							v76.Label.TextStyle = d78.Label.TextStyle
+						}
+						e.Nodes[i75].Config.Variant = v76
+					}
+				}
+				for i79 := range e.Nodes {
+					switch v80 := e.Nodes[i79].Config.Variant.(type) {
+					case ReadoutNodeConfig:
+						if v81, ok := v80.Label.TextStyle.Variant.(text.NamedRef); ok && v81.Key == t {
+							var d82 ReadoutNodeConfig
+							d82.SetDefaults()
+							v80.Label.TextStyle = d82.Label.TextStyle
+						}
+						e.Nodes[i79].Config.Variant = v80
+					}
+				}
+				for i83 := range e.Nodes {
+					switch v84 := e.Nodes[i83].Config.Variant.(type) {
+					case CylinderNodeConfig:
+						if v85, ok := v84.Label.TextStyle.Variant.(text.NamedRef); ok && v85.Key == t {
+							var d86 CylinderNodeConfig
+							d86.SetDefaults()
+							v84.Label.TextStyle = d86.Label.TextStyle
+						}
+						e.Nodes[i83].Config.Variant = v84
+					}
+				}
+				for i87 := range e.Nodes {
+					switch v88 := e.Nodes[i87].Config.Variant.(type) {
+					case TankNodeConfig:
+						if v89, ok := v88.Label.TextStyle.Variant.(text.NamedRef); ok && v89.Key == t {
+							var d90 TankNodeConfig
+							d90.SetDefaults()
+							v88.Label.TextStyle = d90.Label.TextStyle
+						}
+						e.Nodes[i87].Config.Variant = v88
+					}
+				}
+				for i91 := range e.Nodes {
+					switch v92 := e.Nodes[i91].Config.Variant.(type) {
+					case SymbolNodeConfig:
+						if v93, ok := v92.Label.TextStyle.Variant.(text.NamedRef); ok && v93.Key == t {
+							var d94 SymbolNodeConfig
+							d94.SetDefaults()
+							v92.Label.TextStyle = d94.Label.TextStyle
+						}
+						e.Nodes[i91].Config.Variant = v92
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[text.Key]text.Key,
+			) error {
+				for i95 := range e.Nodes {
+					switch v96 := e.Nodes[i95].Config.Variant.(type) {
+					case BoxNodeConfig:
+						switch v97 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v97.Key]; ok {
+								v97.Key = t
+							}
+							v96.Label.TextStyle.Variant = v97
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case ButtonNodeConfig:
+						switch v98 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v98.Key]; ok {
+								v98.Key = t
+							}
+							v96.Label.TextStyle.Variant = v98
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case CircleNodeConfig:
+						switch v99 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v99.Key]; ok {
+								v99.Key = t
+							}
+							v96.Label.TextStyle.Variant = v99
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case GaugeNodeConfig:
+						switch v100 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v100.Key]; ok {
+								v100.Key = t
+							}
+							v96.Label.TextStyle.Variant = v100
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case InputNodeConfig:
+						switch v101 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v101.Key]; ok {
+								v101.Key = t
+							}
+							v96.Label.TextStyle.Variant = v101
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case OffPageReferenceNodeConfig:
+						switch v102 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v102.Key]; ok {
+								v102.Key = t
+							}
+							v96.Label.TextStyle.Variant = v102
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case PolygonNodeConfig:
+						switch v103 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v103.Key]; ok {
+								v103.Key = t
+							}
+							v96.Label.TextStyle.Variant = v103
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case SelectNodeConfig:
+						switch v104 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v104.Key]; ok {
+								v104.Key = t
+							}
+							v96.Label.TextStyle.Variant = v104
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case ScaleNodeConfig:
+						switch v105 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v105.Key]; ok {
+								v105.Key = t
+							}
+							v96.Label.TextStyle.Variant = v105
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case SetpointNodeConfig:
+						switch v106 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v106.Key]; ok {
+								v106.Key = t
+							}
+							v96.Label.TextStyle.Variant = v106
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case TextBoxNodeConfig:
+						switch v107 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v107.Key]; ok {
+								v107.Key = t
+							}
+							v96.Label.TextStyle.Variant = v107
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case ReadoutNodeConfig:
+						switch v108 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v108.Key]; ok {
+								v108.Key = t
+							}
+							v96.Label.TextStyle.Variant = v108
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case CylinderNodeConfig:
+						switch v109 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v109.Key]; ok {
+								v109.Key = t
+							}
+							v96.Label.TextStyle.Variant = v109
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case TankNodeConfig:
+						switch v110 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v110.Key]; ok {
+								v110.Key = t
+							}
+							v96.Label.TextStyle.Variant = v110
+						}
+						e.Nodes[i95].Config.Variant = v96
+					case SymbolNodeConfig:
+						switch v111 := v96.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v111.Key]; ok {
+								v111.Key = t
+							}
+							v96.Label.TextStyle.Variant = v111
+						}
+						e.Nodes[i95].Config.Variant = v96
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Schematic,
+				t text.Key,
+			) error {
+				var target text.Style
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[text.Key, *text.Style]().
+						Where(gorp.MatchKeys[text.Key, *text.Style](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i18 := range e.Nodes {
+					switch v19 := e.Nodes[i18].Config.Variant.(type) {
+					case BoxNodeConfig:
+						if v20, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v20.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case ButtonNodeConfig:
+						if v21, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v21.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case CircleNodeConfig:
+						if v22, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v22.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case GaugeNodeConfig:
+						if v23, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v23.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case InputNodeConfig:
+						if v24, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v24.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case OffPageReferenceNodeConfig:
+						if v25, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v25.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case PolygonNodeConfig:
+						if v26, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v26.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case SelectNodeConfig:
+						if v27, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v27.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case ScaleNodeConfig:
+						if v28, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v28.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case SetpointNodeConfig:
+						if v29, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v29.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case TextBoxNodeConfig:
+						if v30, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v30.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case ReadoutNodeConfig:
+						if v31, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v31.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case CylinderNodeConfig:
+						if v32, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v32.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case TankNodeConfig:
+						if v33, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v33.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case SymbolNodeConfig:
+						if v34, ok := v19.Label.TextStyle.Variant.(text.NamedRef); ok && v34.Key == t {
+							v19.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i18].Config.Variant = v19
+					}
+				}
+				return nil
+			},
+		}),
+		nodesConfigLabelTextColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
+			Name:     "nodes.config.label.text_color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Schematic) []color.Key {
+				var targets []color.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case BoxNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v3 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v3.Key)
+							}
+						}
+					case ButtonNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v4 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v4.Key)
+							}
+						}
+					case CircleNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v5 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v5.Key)
+							}
+						}
+					case GaugeNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v6 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v6.Key)
+							}
+						}
+					case InputNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v7 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v7.Key)
+							}
+						}
+					case OffPageReferenceNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v8 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v8.Key)
+							}
+						}
+					case PolygonNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v9 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v9.Key)
+							}
+						}
+					case SelectNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v10 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v10.Key)
+							}
+						}
+					case ScaleNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v11 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v11.Key)
+							}
+						}
+					case SetpointNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v12 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v12.Key)
+							}
+						}
+					case TextBoxNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v13 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v13.Key)
+							}
+						}
+					case ReadoutNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v14 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v14.Key)
+							}
+						}
+					case CylinderNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v15 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v15.Key)
+							}
+						}
+					case TankNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v16 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v16.Key)
+							}
+						}
+					case SymbolNodeConfig:
+						if v2.Label.TextColor != nil {
+							switch v17 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v17.Key)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t color.Key) []string {
+				for i69, v70 := range e.Nodes {
+					switch v71 := v70.Config.Variant.(type) {
+					case BoxNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v72 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v72.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case ButtonNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v73 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v73.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case CircleNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v74 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v74.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case GaugeNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v75 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v75.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case InputNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v76 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v76.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case OffPageReferenceNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v77 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v77.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case PolygonNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v78 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v78.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case SelectNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v79 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v79.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case ScaleNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v80 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v80.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case SetpointNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v81 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v81.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case TextBoxNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v82 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v82.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case ReadoutNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v83 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v83.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case CylinderNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v84 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v84.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case TankNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v85 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v85.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case SymbolNodeConfig:
+						if v71.Label.TextColor != nil {
+							switch v86 := v71.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v86.Key == t {
+									return []string{"nodes", strconv.Itoa(i69), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t color.Key) {
+				for i35 := range e.Nodes {
+					switch v36 := e.Nodes[i35].Config.Variant.(type) {
+					case BoxNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v37, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v37.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case ButtonNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v38, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v38.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case CircleNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v39, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v39.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case GaugeNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v40, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v40.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case InputNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v41, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v41.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case OffPageReferenceNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v42, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v42.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case PolygonNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v43, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v43.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case SelectNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v44, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v44.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case ScaleNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v45, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v45.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case SetpointNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v46, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v46.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case TextBoxNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v47, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v47.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case ReadoutNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v48, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v48.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case CylinderNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v49, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v49.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case TankNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v50, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v50.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					case SymbolNodeConfig:
+						if v36.Label.TextColor != nil {
+							if v51, ok := v36.Label.TextColor.Variant.(color.NamedRef); ok && v51.Key == t {
+								v36.Label.TextColor = nil
+							}
+						}
+						e.Nodes[i35].Config.Variant = v36
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
+				for i52 := range e.Nodes {
+					switch v53 := e.Nodes[i52].Config.Variant.(type) {
+					case BoxNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v54 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v54.Key]; ok {
+									v54.Key = t
+								}
+								v53.Label.TextColor.Variant = v54
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case ButtonNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v55 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v55.Key]; ok {
+									v55.Key = t
+								}
+								v53.Label.TextColor.Variant = v55
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case CircleNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v56 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v56.Key]; ok {
+									v56.Key = t
+								}
+								v53.Label.TextColor.Variant = v56
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case GaugeNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v57 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v57.Key]; ok {
+									v57.Key = t
+								}
+								v53.Label.TextColor.Variant = v57
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case InputNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v58 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v58.Key]; ok {
+									v58.Key = t
+								}
+								v53.Label.TextColor.Variant = v58
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case OffPageReferenceNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v59 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v59.Key]; ok {
+									v59.Key = t
+								}
+								v53.Label.TextColor.Variant = v59
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case PolygonNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v60 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v60.Key]; ok {
+									v60.Key = t
+								}
+								v53.Label.TextColor.Variant = v60
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case SelectNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v61 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v61.Key]; ok {
+									v61.Key = t
+								}
+								v53.Label.TextColor.Variant = v61
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case ScaleNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v62 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v62.Key]; ok {
+									v62.Key = t
+								}
+								v53.Label.TextColor.Variant = v62
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case SetpointNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v63 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v63.Key]; ok {
+									v63.Key = t
+								}
+								v53.Label.TextColor.Variant = v63
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case TextBoxNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v64 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v64.Key]; ok {
+									v64.Key = t
+								}
+								v53.Label.TextColor.Variant = v64
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case ReadoutNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v65 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v65.Key]; ok {
+									v65.Key = t
+								}
+								v53.Label.TextColor.Variant = v65
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case CylinderNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v66 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v66.Key]; ok {
+									v66.Key = t
+								}
+								v53.Label.TextColor.Variant = v66
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case TankNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v67 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v67.Key]; ok {
+									v67.Key = t
+								}
+								v53.Label.TextColor.Variant = v67
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					case SymbolNodeConfig:
+						if v53.Label.TextColor != nil {
+							switch v68 := v53.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v68.Key]; ok {
+									v68.Key = t
+								}
+								v53.Label.TextColor.Variant = v68
+							}
+						}
+						e.Nodes[i52].Config.Variant = v53
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Schematic,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i18 := range e.Nodes {
+					switch v19 := e.Nodes[i18].Config.Variant.(type) {
+					case BoxNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v20, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v20.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case ButtonNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v21, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v21.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case CircleNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v22, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v22.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case GaugeNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v23, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v23.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case InputNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v24, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v24.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case OffPageReferenceNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v25, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v25.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case PolygonNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v26, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v26.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case SelectNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v27, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v27.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case ScaleNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v28, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v28.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case SetpointNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v29, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v29.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case TextBoxNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v30, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v30.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case ReadoutNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v31, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v31.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case CylinderNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v32, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v32.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case TankNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v33, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v33.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
+					case SymbolNodeConfig:
+						if v19.Label.TextColor != nil {
+							if v34, ok := v19.Label.TextColor.Variant.(color.NamedRef); ok && v34.Key == t {
+								v19.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Nodes[i18].Config.Variant = v19
 					}
 				}
 				return nil
@@ -2064,6 +3447,221 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		nodesConfigTextStyleKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, text.Key]{
+			Name:     "nodes.config.text_style.key",
+			Table:    "text_style",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Schematic) []text.Key {
+				var targets []text.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case ScaleNodeConfig:
+						switch v3 := v2.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v3.Key)
+						}
+					case TextBoxNodeConfig:
+						switch v4 := v2.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v4.Key)
+						}
+					case ReadoutNodeConfig:
+						switch v5 := v2.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v5.Key)
+						}
+					case TankNodeConfig:
+						switch v6 := v2.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Nodes))
+							}
+							targets = append(targets, v6.Key)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t text.Key) []string {
+				for i35, v36 := range e.Nodes {
+					switch v37 := v36.Config.Variant.(type) {
+					case ScaleNodeConfig:
+						switch v38 := v37.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v38.Key == t {
+								return []string{"nodes", strconv.Itoa(i35), "config", "text_style", "key"}
+							}
+						}
+					case TextBoxNodeConfig:
+						switch v39 := v37.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v39.Key == t {
+								return []string{"nodes", strconv.Itoa(i35), "config", "text_style", "key"}
+							}
+						}
+					case ReadoutNodeConfig:
+						switch v40 := v37.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v40.Key == t {
+								return []string{"nodes", strconv.Itoa(i35), "config", "text_style", "key"}
+							}
+						}
+					case TankNodeConfig:
+						switch v41 := v37.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v41.Key == t {
+								return []string{"nodes", strconv.Itoa(i35), "config", "text_style", "key"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t text.Key) {
+				for i13 := range e.Nodes {
+					switch v14 := e.Nodes[i13].Config.Variant.(type) {
+					case ScaleNodeConfig:
+						if v15, ok := v14.TextStyle.Variant.(text.NamedRef); ok && v15.Key == t {
+							var d16 ScaleNodeConfig
+							d16.SetDefaults()
+							v14.TextStyle = d16.TextStyle
+						}
+						e.Nodes[i13].Config.Variant = v14
+					}
+				}
+				for i17 := range e.Nodes {
+					switch v18 := e.Nodes[i17].Config.Variant.(type) {
+					case TextBoxNodeConfig:
+						if v19, ok := v18.TextStyle.Variant.(text.NamedRef); ok && v19.Key == t {
+							var d20 TextBoxNodeConfig
+							d20.SetDefaults()
+							v18.TextStyle = d20.TextStyle
+						}
+						e.Nodes[i17].Config.Variant = v18
+					}
+				}
+				for i21 := range e.Nodes {
+					switch v22 := e.Nodes[i21].Config.Variant.(type) {
+					case ReadoutNodeConfig:
+						if v23, ok := v22.TextStyle.Variant.(text.NamedRef); ok && v23.Key == t {
+							var d24 ReadoutNodeConfig
+							d24.SetDefaults()
+							v22.TextStyle = d24.TextStyle
+						}
+						e.Nodes[i21].Config.Variant = v22
+					}
+				}
+				for i25 := range e.Nodes {
+					switch v26 := e.Nodes[i25].Config.Variant.(type) {
+					case TankNodeConfig:
+						if v27, ok := v26.TextStyle.Variant.(text.NamedRef); ok && v27.Key == t {
+							var d28 TankNodeConfig
+							d28.SetDefaults()
+							v26.TextStyle = d28.TextStyle
+						}
+						e.Nodes[i25].Config.Variant = v26
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[text.Key]text.Key,
+			) error {
+				for i29 := range e.Nodes {
+					switch v30 := e.Nodes[i29].Config.Variant.(type) {
+					case ScaleNodeConfig:
+						switch v31 := v30.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v31.Key]; ok {
+								v31.Key = t
+							}
+							v30.TextStyle.Variant = v31
+						}
+						e.Nodes[i29].Config.Variant = v30
+					case TextBoxNodeConfig:
+						switch v32 := v30.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v32.Key]; ok {
+								v32.Key = t
+							}
+							v30.TextStyle.Variant = v32
+						}
+						e.Nodes[i29].Config.Variant = v30
+					case ReadoutNodeConfig:
+						switch v33 := v30.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v33.Key]; ok {
+								v33.Key = t
+							}
+							v30.TextStyle.Variant = v33
+						}
+						e.Nodes[i29].Config.Variant = v30
+					case TankNodeConfig:
+						switch v34 := v30.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v34.Key]; ok {
+								v34.Key = t
+							}
+							v30.TextStyle.Variant = v34
+						}
+						e.Nodes[i29].Config.Variant = v30
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Schematic,
+				t text.Key,
+			) error {
+				var target text.Style
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[text.Key, *text.Style]().
+						Where(gorp.MatchKeys[text.Key, *text.Style](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i7 := range e.Nodes {
+					switch v8 := e.Nodes[i7].Config.Variant.(type) {
+					case ScaleNodeConfig:
+						if v9, ok := v8.TextStyle.Variant.(text.NamedRef); ok && v9.Key == t {
+							v8.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i7].Config.Variant = v8
+					case TextBoxNodeConfig:
+						if v10, ok := v8.TextStyle.Variant.(text.NamedRef); ok && v10.Key == t {
+							v8.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i7].Config.Variant = v8
+					case ReadoutNodeConfig:
+						if v11, ok := v8.TextStyle.Variant.(text.NamedRef); ok && v11.Key == t {
+							v8.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i7].Config.Variant = v8
+					case TankNodeConfig:
+						if v12, ok := v8.TextStyle.Variant.(text.NamedRef); ok && v12.Key == t {
+							v8.TextStyle.Variant = target.Inline()
+						}
+						e.Nodes[i7].Config.Variant = v8
+					}
+				}
+				return nil
+			},
+		}),
 		nodesConfigWallOutlineKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, symbol.Key]{
 			Name:     "nodes.config.wall.outline.key",
 			Table:    "schematic_symbol",
@@ -3220,6 +4818,1044 @@ func newIndexes() indexes {
 						if v15.StrokeColor != nil {
 							if v26, ok := v15.StrokeColor.Variant.(color.NamedRef); ok && v26.Key == t {
 								v15.StrokeColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					}
+				}
+				return nil
+			},
+		}),
+		edgesConfigLabelTextStyleKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, text.Key]{
+			Name:     "edges.config.label.text_style.key",
+			Table:    "text_style",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Schematic) []text.Key {
+				var targets []text.Key
+				for _, v1 := range e.Edges {
+					switch v2 := v1.Config.Variant.(type) {
+					case PipeEdgeConfig:
+						switch v3 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Edges))
+							}
+							targets = append(targets, v3.Key)
+						}
+					case ElectricEdgeConfig:
+						switch v4 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Edges))
+							}
+							targets = append(targets, v4.Key)
+						}
+					case JacketedEdgeConfig:
+						switch v5 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Edges))
+							}
+							targets = append(targets, v5.Key)
+						}
+					case HydraulicEdgeConfig:
+						switch v6 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Edges))
+							}
+							targets = append(targets, v6.Key)
+						}
+					case PneumaticEdgeConfig:
+						switch v7 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Edges))
+							}
+							targets = append(targets, v7.Key)
+						}
+					case DataEdgeConfig:
+						switch v8 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Edges))
+							}
+							targets = append(targets, v8.Key)
+						}
+					case ConnectionEdgeConfig:
+						switch v9 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Edges))
+							}
+							targets = append(targets, v9.Key)
+						}
+					case HoseEdgeConfig:
+						switch v10 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Edges))
+							}
+							targets = append(targets, v10.Key)
+						}
+					case CapillaryEdgeConfig:
+						switch v11 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Edges))
+							}
+							targets = append(targets, v11.Key)
+						}
+					case VacuumEdgeConfig:
+						switch v12 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Edges))
+							}
+							targets = append(targets, v12.Key)
+						}
+					case PowerEdgeConfig:
+						switch v13 := v2.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if targets == nil {
+								targets = make([]text.Key, 0, len(e.Edges))
+							}
+							targets = append(targets, v13.Key)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t text.Key) []string {
+				for i84, v85 := range e.Edges {
+					switch v86 := v85.Config.Variant.(type) {
+					case PipeEdgeConfig:
+						switch v87 := v86.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v87.Key == t {
+								return []string{"edges", strconv.Itoa(i84), "config", "label", "text_style", "key"}
+							}
+						}
+					case ElectricEdgeConfig:
+						switch v88 := v86.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v88.Key == t {
+								return []string{"edges", strconv.Itoa(i84), "config", "label", "text_style", "key"}
+							}
+						}
+					case JacketedEdgeConfig:
+						switch v89 := v86.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v89.Key == t {
+								return []string{"edges", strconv.Itoa(i84), "config", "label", "text_style", "key"}
+							}
+						}
+					case HydraulicEdgeConfig:
+						switch v90 := v86.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v90.Key == t {
+								return []string{"edges", strconv.Itoa(i84), "config", "label", "text_style", "key"}
+							}
+						}
+					case PneumaticEdgeConfig:
+						switch v91 := v86.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v91.Key == t {
+								return []string{"edges", strconv.Itoa(i84), "config", "label", "text_style", "key"}
+							}
+						}
+					case DataEdgeConfig:
+						switch v92 := v86.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v92.Key == t {
+								return []string{"edges", strconv.Itoa(i84), "config", "label", "text_style", "key"}
+							}
+						}
+					case ConnectionEdgeConfig:
+						switch v93 := v86.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v93.Key == t {
+								return []string{"edges", strconv.Itoa(i84), "config", "label", "text_style", "key"}
+							}
+						}
+					case HoseEdgeConfig:
+						switch v94 := v86.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v94.Key == t {
+								return []string{"edges", strconv.Itoa(i84), "config", "label", "text_style", "key"}
+							}
+						}
+					case CapillaryEdgeConfig:
+						switch v95 := v86.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v95.Key == t {
+								return []string{"edges", strconv.Itoa(i84), "config", "label", "text_style", "key"}
+							}
+						}
+					case VacuumEdgeConfig:
+						switch v96 := v86.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v96.Key == t {
+								return []string{"edges", strconv.Itoa(i84), "config", "label", "text_style", "key"}
+							}
+						}
+					case PowerEdgeConfig:
+						switch v97 := v86.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if v97.Key == t {
+								return []string{"edges", strconv.Itoa(i84), "config", "label", "text_style", "key"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t text.Key) {
+				for i27 := range e.Edges {
+					switch v28 := e.Edges[i27].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						if v29, ok := v28.Label.TextStyle.Variant.(text.NamedRef); ok && v29.Key == t {
+							var d30 PipeEdgeConfig
+							d30.SetDefaults()
+							v28.Label.TextStyle = d30.Label.TextStyle
+						}
+						e.Edges[i27].Config.Variant = v28
+					}
+				}
+				for i31 := range e.Edges {
+					switch v32 := e.Edges[i31].Config.Variant.(type) {
+					case ElectricEdgeConfig:
+						if v33, ok := v32.Label.TextStyle.Variant.(text.NamedRef); ok && v33.Key == t {
+							var d34 ElectricEdgeConfig
+							d34.SetDefaults()
+							v32.Label.TextStyle = d34.Label.TextStyle
+						}
+						e.Edges[i31].Config.Variant = v32
+					}
+				}
+				for i35 := range e.Edges {
+					switch v36 := e.Edges[i35].Config.Variant.(type) {
+					case JacketedEdgeConfig:
+						if v37, ok := v36.Label.TextStyle.Variant.(text.NamedRef); ok && v37.Key == t {
+							var d38 JacketedEdgeConfig
+							d38.SetDefaults()
+							v36.Label.TextStyle = d38.Label.TextStyle
+						}
+						e.Edges[i35].Config.Variant = v36
+					}
+				}
+				for i39 := range e.Edges {
+					switch v40 := e.Edges[i39].Config.Variant.(type) {
+					case HydraulicEdgeConfig:
+						if v41, ok := v40.Label.TextStyle.Variant.(text.NamedRef); ok && v41.Key == t {
+							var d42 HydraulicEdgeConfig
+							d42.SetDefaults()
+							v40.Label.TextStyle = d42.Label.TextStyle
+						}
+						e.Edges[i39].Config.Variant = v40
+					}
+				}
+				for i43 := range e.Edges {
+					switch v44 := e.Edges[i43].Config.Variant.(type) {
+					case PneumaticEdgeConfig:
+						if v45, ok := v44.Label.TextStyle.Variant.(text.NamedRef); ok && v45.Key == t {
+							var d46 PneumaticEdgeConfig
+							d46.SetDefaults()
+							v44.Label.TextStyle = d46.Label.TextStyle
+						}
+						e.Edges[i43].Config.Variant = v44
+					}
+				}
+				for i47 := range e.Edges {
+					switch v48 := e.Edges[i47].Config.Variant.(type) {
+					case DataEdgeConfig:
+						if v49, ok := v48.Label.TextStyle.Variant.(text.NamedRef); ok && v49.Key == t {
+							var d50 DataEdgeConfig
+							d50.SetDefaults()
+							v48.Label.TextStyle = d50.Label.TextStyle
+						}
+						e.Edges[i47].Config.Variant = v48
+					}
+				}
+				for i51 := range e.Edges {
+					switch v52 := e.Edges[i51].Config.Variant.(type) {
+					case ConnectionEdgeConfig:
+						if v53, ok := v52.Label.TextStyle.Variant.(text.NamedRef); ok && v53.Key == t {
+							var d54 ConnectionEdgeConfig
+							d54.SetDefaults()
+							v52.Label.TextStyle = d54.Label.TextStyle
+						}
+						e.Edges[i51].Config.Variant = v52
+					}
+				}
+				for i55 := range e.Edges {
+					switch v56 := e.Edges[i55].Config.Variant.(type) {
+					case HoseEdgeConfig:
+						if v57, ok := v56.Label.TextStyle.Variant.(text.NamedRef); ok && v57.Key == t {
+							var d58 HoseEdgeConfig
+							d58.SetDefaults()
+							v56.Label.TextStyle = d58.Label.TextStyle
+						}
+						e.Edges[i55].Config.Variant = v56
+					}
+				}
+				for i59 := range e.Edges {
+					switch v60 := e.Edges[i59].Config.Variant.(type) {
+					case CapillaryEdgeConfig:
+						if v61, ok := v60.Label.TextStyle.Variant.(text.NamedRef); ok && v61.Key == t {
+							var d62 CapillaryEdgeConfig
+							d62.SetDefaults()
+							v60.Label.TextStyle = d62.Label.TextStyle
+						}
+						e.Edges[i59].Config.Variant = v60
+					}
+				}
+				for i63 := range e.Edges {
+					switch v64 := e.Edges[i63].Config.Variant.(type) {
+					case VacuumEdgeConfig:
+						if v65, ok := v64.Label.TextStyle.Variant.(text.NamedRef); ok && v65.Key == t {
+							var d66 VacuumEdgeConfig
+							d66.SetDefaults()
+							v64.Label.TextStyle = d66.Label.TextStyle
+						}
+						e.Edges[i63].Config.Variant = v64
+					}
+				}
+				for i67 := range e.Edges {
+					switch v68 := e.Edges[i67].Config.Variant.(type) {
+					case PowerEdgeConfig:
+						if v69, ok := v68.Label.TextStyle.Variant.(text.NamedRef); ok && v69.Key == t {
+							var d70 PowerEdgeConfig
+							d70.SetDefaults()
+							v68.Label.TextStyle = d70.Label.TextStyle
+						}
+						e.Edges[i67].Config.Variant = v68
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[text.Key]text.Key,
+			) error {
+				for i71 := range e.Edges {
+					switch v72 := e.Edges[i71].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						switch v73 := v72.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v73.Key]; ok {
+								v73.Key = t
+							}
+							v72.Label.TextStyle.Variant = v73
+						}
+						e.Edges[i71].Config.Variant = v72
+					case ElectricEdgeConfig:
+						switch v74 := v72.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v74.Key]; ok {
+								v74.Key = t
+							}
+							v72.Label.TextStyle.Variant = v74
+						}
+						e.Edges[i71].Config.Variant = v72
+					case JacketedEdgeConfig:
+						switch v75 := v72.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v75.Key]; ok {
+								v75.Key = t
+							}
+							v72.Label.TextStyle.Variant = v75
+						}
+						e.Edges[i71].Config.Variant = v72
+					case HydraulicEdgeConfig:
+						switch v76 := v72.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v76.Key]; ok {
+								v76.Key = t
+							}
+							v72.Label.TextStyle.Variant = v76
+						}
+						e.Edges[i71].Config.Variant = v72
+					case PneumaticEdgeConfig:
+						switch v77 := v72.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v77.Key]; ok {
+								v77.Key = t
+							}
+							v72.Label.TextStyle.Variant = v77
+						}
+						e.Edges[i71].Config.Variant = v72
+					case DataEdgeConfig:
+						switch v78 := v72.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v78.Key]; ok {
+								v78.Key = t
+							}
+							v72.Label.TextStyle.Variant = v78
+						}
+						e.Edges[i71].Config.Variant = v72
+					case ConnectionEdgeConfig:
+						switch v79 := v72.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v79.Key]; ok {
+								v79.Key = t
+							}
+							v72.Label.TextStyle.Variant = v79
+						}
+						e.Edges[i71].Config.Variant = v72
+					case HoseEdgeConfig:
+						switch v80 := v72.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v80.Key]; ok {
+								v80.Key = t
+							}
+							v72.Label.TextStyle.Variant = v80
+						}
+						e.Edges[i71].Config.Variant = v72
+					case CapillaryEdgeConfig:
+						switch v81 := v72.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v81.Key]; ok {
+								v81.Key = t
+							}
+							v72.Label.TextStyle.Variant = v81
+						}
+						e.Edges[i71].Config.Variant = v72
+					case VacuumEdgeConfig:
+						switch v82 := v72.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v82.Key]; ok {
+								v82.Key = t
+							}
+							v72.Label.TextStyle.Variant = v82
+						}
+						e.Edges[i71].Config.Variant = v72
+					case PowerEdgeConfig:
+						switch v83 := v72.Label.TextStyle.Variant.(type) {
+						case text.NamedRef:
+							if t, ok := to[v83.Key]; ok {
+								v83.Key = t
+							}
+							v72.Label.TextStyle.Variant = v83
+						}
+						e.Edges[i71].Config.Variant = v72
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Schematic,
+				t text.Key,
+			) error {
+				var target text.Style
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[text.Key, *text.Style]().
+						Where(gorp.MatchKeys[text.Key, *text.Style](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i14 := range e.Edges {
+					switch v15 := e.Edges[i14].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						if v16, ok := v15.Label.TextStyle.Variant.(text.NamedRef); ok && v16.Key == t {
+							v15.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Edges[i14].Config.Variant = v15
+					case ElectricEdgeConfig:
+						if v17, ok := v15.Label.TextStyle.Variant.(text.NamedRef); ok && v17.Key == t {
+							v15.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Edges[i14].Config.Variant = v15
+					case JacketedEdgeConfig:
+						if v18, ok := v15.Label.TextStyle.Variant.(text.NamedRef); ok && v18.Key == t {
+							v15.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Edges[i14].Config.Variant = v15
+					case HydraulicEdgeConfig:
+						if v19, ok := v15.Label.TextStyle.Variant.(text.NamedRef); ok && v19.Key == t {
+							v15.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Edges[i14].Config.Variant = v15
+					case PneumaticEdgeConfig:
+						if v20, ok := v15.Label.TextStyle.Variant.(text.NamedRef); ok && v20.Key == t {
+							v15.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Edges[i14].Config.Variant = v15
+					case DataEdgeConfig:
+						if v21, ok := v15.Label.TextStyle.Variant.(text.NamedRef); ok && v21.Key == t {
+							v15.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Edges[i14].Config.Variant = v15
+					case ConnectionEdgeConfig:
+						if v22, ok := v15.Label.TextStyle.Variant.(text.NamedRef); ok && v22.Key == t {
+							v15.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Edges[i14].Config.Variant = v15
+					case HoseEdgeConfig:
+						if v23, ok := v15.Label.TextStyle.Variant.(text.NamedRef); ok && v23.Key == t {
+							v15.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Edges[i14].Config.Variant = v15
+					case CapillaryEdgeConfig:
+						if v24, ok := v15.Label.TextStyle.Variant.(text.NamedRef); ok && v24.Key == t {
+							v15.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Edges[i14].Config.Variant = v15
+					case VacuumEdgeConfig:
+						if v25, ok := v15.Label.TextStyle.Variant.(text.NamedRef); ok && v25.Key == t {
+							v15.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Edges[i14].Config.Variant = v15
+					case PowerEdgeConfig:
+						if v26, ok := v15.Label.TextStyle.Variant.(text.NamedRef); ok && v26.Key == t {
+							v15.Label.TextStyle.Variant = target.Inline()
+						}
+						e.Edges[i14].Config.Variant = v15
+					}
+				}
+				return nil
+			},
+		}),
+		edgesConfigLabelTextColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, color.Key]{
+			Name:     "edges.config.label.text_color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Schematic) []color.Key {
+				var targets []color.Key
+				for _, v1 := range e.Edges {
+					switch v2 := v1.Config.Variant.(type) {
+					case PipeEdgeConfig:
+						if v2.Label.TextColor != nil {
+							switch v3 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v3.Key)
+							}
+						}
+					case ElectricEdgeConfig:
+						if v2.Label.TextColor != nil {
+							switch v4 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v4.Key)
+							}
+						}
+					case JacketedEdgeConfig:
+						if v2.Label.TextColor != nil {
+							switch v5 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v5.Key)
+							}
+						}
+					case HydraulicEdgeConfig:
+						if v2.Label.TextColor != nil {
+							switch v6 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v6.Key)
+							}
+						}
+					case PneumaticEdgeConfig:
+						if v2.Label.TextColor != nil {
+							switch v7 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v7.Key)
+							}
+						}
+					case DataEdgeConfig:
+						if v2.Label.TextColor != nil {
+							switch v8 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v8.Key)
+							}
+						}
+					case ConnectionEdgeConfig:
+						if v2.Label.TextColor != nil {
+							switch v9 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v9.Key)
+							}
+						}
+					case HoseEdgeConfig:
+						if v2.Label.TextColor != nil {
+							switch v10 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v10.Key)
+							}
+						}
+					case CapillaryEdgeConfig:
+						if v2.Label.TextColor != nil {
+							switch v11 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v11.Key)
+							}
+						}
+					case VacuumEdgeConfig:
+						if v2.Label.TextColor != nil {
+							switch v12 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v12.Key)
+							}
+						}
+					case PowerEdgeConfig:
+						if v2.Label.TextColor != nil {
+							switch v13 := v2.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
+								targets = append(targets, v13.Key)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t color.Key) []string {
+				for i53, v54 := range e.Edges {
+					switch v55 := v54.Config.Variant.(type) {
+					case PipeEdgeConfig:
+						if v55.Label.TextColor != nil {
+							switch v56 := v55.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v56.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case ElectricEdgeConfig:
+						if v55.Label.TextColor != nil {
+							switch v57 := v55.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v57.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case JacketedEdgeConfig:
+						if v55.Label.TextColor != nil {
+							switch v58 := v55.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v58.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case HydraulicEdgeConfig:
+						if v55.Label.TextColor != nil {
+							switch v59 := v55.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v59.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case PneumaticEdgeConfig:
+						if v55.Label.TextColor != nil {
+							switch v60 := v55.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v60.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case DataEdgeConfig:
+						if v55.Label.TextColor != nil {
+							switch v61 := v55.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v61.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case ConnectionEdgeConfig:
+						if v55.Label.TextColor != nil {
+							switch v62 := v55.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v62.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case HoseEdgeConfig:
+						if v55.Label.TextColor != nil {
+							switch v63 := v55.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v63.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case CapillaryEdgeConfig:
+						if v55.Label.TextColor != nil {
+							switch v64 := v55.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v64.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case VacuumEdgeConfig:
+						if v55.Label.TextColor != nil {
+							switch v65 := v55.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v65.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					case PowerEdgeConfig:
+						if v55.Label.TextColor != nil {
+							switch v66 := v55.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if v66.Key == t {
+									return []string{"edges", strconv.Itoa(i53), "config", "label", "text_color", "key"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t color.Key) {
+				for i27 := range e.Edges {
+					switch v28 := e.Edges[i27].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						if v28.Label.TextColor != nil {
+							if v29, ok := v28.Label.TextColor.Variant.(color.NamedRef); ok && v29.Key == t {
+								v28.Label.TextColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case ElectricEdgeConfig:
+						if v28.Label.TextColor != nil {
+							if v30, ok := v28.Label.TextColor.Variant.(color.NamedRef); ok && v30.Key == t {
+								v28.Label.TextColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case JacketedEdgeConfig:
+						if v28.Label.TextColor != nil {
+							if v31, ok := v28.Label.TextColor.Variant.(color.NamedRef); ok && v31.Key == t {
+								v28.Label.TextColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case HydraulicEdgeConfig:
+						if v28.Label.TextColor != nil {
+							if v32, ok := v28.Label.TextColor.Variant.(color.NamedRef); ok && v32.Key == t {
+								v28.Label.TextColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case PneumaticEdgeConfig:
+						if v28.Label.TextColor != nil {
+							if v33, ok := v28.Label.TextColor.Variant.(color.NamedRef); ok && v33.Key == t {
+								v28.Label.TextColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case DataEdgeConfig:
+						if v28.Label.TextColor != nil {
+							if v34, ok := v28.Label.TextColor.Variant.(color.NamedRef); ok && v34.Key == t {
+								v28.Label.TextColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case ConnectionEdgeConfig:
+						if v28.Label.TextColor != nil {
+							if v35, ok := v28.Label.TextColor.Variant.(color.NamedRef); ok && v35.Key == t {
+								v28.Label.TextColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case HoseEdgeConfig:
+						if v28.Label.TextColor != nil {
+							if v36, ok := v28.Label.TextColor.Variant.(color.NamedRef); ok && v36.Key == t {
+								v28.Label.TextColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case CapillaryEdgeConfig:
+						if v28.Label.TextColor != nil {
+							if v37, ok := v28.Label.TextColor.Variant.(color.NamedRef); ok && v37.Key == t {
+								v28.Label.TextColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case VacuumEdgeConfig:
+						if v28.Label.TextColor != nil {
+							if v38, ok := v28.Label.TextColor.Variant.(color.NamedRef); ok && v38.Key == t {
+								v28.Label.TextColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					case PowerEdgeConfig:
+						if v28.Label.TextColor != nil {
+							if v39, ok := v28.Label.TextColor.Variant.(color.NamedRef); ok && v39.Key == t {
+								v28.Label.TextColor = nil
+							}
+						}
+						e.Edges[i27].Config.Variant = v28
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
+				for i40 := range e.Edges {
+					switch v41 := e.Edges[i40].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						if v41.Label.TextColor != nil {
+							switch v42 := v41.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v42.Key]; ok {
+									v42.Key = t
+								}
+								v41.Label.TextColor.Variant = v42
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case ElectricEdgeConfig:
+						if v41.Label.TextColor != nil {
+							switch v43 := v41.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v43.Key]; ok {
+									v43.Key = t
+								}
+								v41.Label.TextColor.Variant = v43
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case JacketedEdgeConfig:
+						if v41.Label.TextColor != nil {
+							switch v44 := v41.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v44.Key]; ok {
+									v44.Key = t
+								}
+								v41.Label.TextColor.Variant = v44
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case HydraulicEdgeConfig:
+						if v41.Label.TextColor != nil {
+							switch v45 := v41.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v45.Key]; ok {
+									v45.Key = t
+								}
+								v41.Label.TextColor.Variant = v45
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case PneumaticEdgeConfig:
+						if v41.Label.TextColor != nil {
+							switch v46 := v41.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v46.Key]; ok {
+									v46.Key = t
+								}
+								v41.Label.TextColor.Variant = v46
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case DataEdgeConfig:
+						if v41.Label.TextColor != nil {
+							switch v47 := v41.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v47.Key]; ok {
+									v47.Key = t
+								}
+								v41.Label.TextColor.Variant = v47
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case ConnectionEdgeConfig:
+						if v41.Label.TextColor != nil {
+							switch v48 := v41.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v48.Key]; ok {
+									v48.Key = t
+								}
+								v41.Label.TextColor.Variant = v48
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case HoseEdgeConfig:
+						if v41.Label.TextColor != nil {
+							switch v49 := v41.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v49.Key]; ok {
+									v49.Key = t
+								}
+								v41.Label.TextColor.Variant = v49
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case CapillaryEdgeConfig:
+						if v41.Label.TextColor != nil {
+							switch v50 := v41.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v50.Key]; ok {
+									v50.Key = t
+								}
+								v41.Label.TextColor.Variant = v50
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case VacuumEdgeConfig:
+						if v41.Label.TextColor != nil {
+							switch v51 := v41.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v51.Key]; ok {
+									v51.Key = t
+								}
+								v41.Label.TextColor.Variant = v51
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					case PowerEdgeConfig:
+						if v41.Label.TextColor != nil {
+							switch v52 := v41.Label.TextColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v52.Key]; ok {
+									v52.Key = t
+								}
+								v41.Label.TextColor.Variant = v52
+							}
+						}
+						e.Edges[i40].Config.Variant = v41
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Schematic,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i14 := range e.Edges {
+					switch v15 := e.Edges[i14].Config.Variant.(type) {
+					case PipeEdgeConfig:
+						if v15.Label.TextColor != nil {
+							if v16, ok := v15.Label.TextColor.Variant.(color.NamedRef); ok && v16.Key == t {
+								v15.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case ElectricEdgeConfig:
+						if v15.Label.TextColor != nil {
+							if v17, ok := v15.Label.TextColor.Variant.(color.NamedRef); ok && v17.Key == t {
+								v15.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case JacketedEdgeConfig:
+						if v15.Label.TextColor != nil {
+							if v18, ok := v15.Label.TextColor.Variant.(color.NamedRef); ok && v18.Key == t {
+								v15.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case HydraulicEdgeConfig:
+						if v15.Label.TextColor != nil {
+							if v19, ok := v15.Label.TextColor.Variant.(color.NamedRef); ok && v19.Key == t {
+								v15.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case PneumaticEdgeConfig:
+						if v15.Label.TextColor != nil {
+							if v20, ok := v15.Label.TextColor.Variant.(color.NamedRef); ok && v20.Key == t {
+								v15.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case DataEdgeConfig:
+						if v15.Label.TextColor != nil {
+							if v21, ok := v15.Label.TextColor.Variant.(color.NamedRef); ok && v21.Key == t {
+								v15.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case ConnectionEdgeConfig:
+						if v15.Label.TextColor != nil {
+							if v22, ok := v15.Label.TextColor.Variant.(color.NamedRef); ok && v22.Key == t {
+								v15.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case HoseEdgeConfig:
+						if v15.Label.TextColor != nil {
+							if v23, ok := v15.Label.TextColor.Variant.(color.NamedRef); ok && v23.Key == t {
+								v15.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case CapillaryEdgeConfig:
+						if v15.Label.TextColor != nil {
+							if v24, ok := v15.Label.TextColor.Variant.(color.NamedRef); ok && v24.Key == t {
+								v15.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case VacuumEdgeConfig:
+						if v15.Label.TextColor != nil {
+							if v25, ok := v15.Label.TextColor.Variant.(color.NamedRef); ok && v25.Key == t {
+								v15.Label.TextColor.Variant = target.Inline()
+							}
+						}
+						e.Edges[i14].Config.Variant = v15
+					case PowerEdgeConfig:
+						if v15.Label.TextColor != nil {
+							if v26, ok := v15.Label.TextColor.Variant.(color.NamedRef); ok && v26.Key == t {
+								v15.Label.TextColor.Variant = target.Inline()
 							}
 						}
 						e.Edges[i14].Config.Variant = v15
@@ -4991,10 +7627,11 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Schematic](
 			"search",
 			func(e *Schematic) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), e.Name}
 			},
 		),
-		sibling: group.NewNameIndex(tableName, siblingOf),
+		sibling:       group.NewNameIndex(tableName, siblingOf),
+		handleSibling: group.NewHandleIndex(tableName, handleSiblingOf),
 	}
 }
 
@@ -5023,6 +7660,33 @@ func (i indexes) named(
 	}
 }
 
+// handleSiblingOf returns the place of the handle of e among the Schematic
+// records.
+func handleSiblingOf(e *Schematic) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	if e.Group != nil {
+		s.Parent = *e.Group
+	}
+	if e.Group == nil && e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Schematic],
+) group.HandledTable[Key, *Schematic] {
+	return group.HandledTable[Key, *Schematic]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Schematic) string { return e.Name },
+		SetHandle: func(e *Schematic, handle handle.Handle) { e.Handle = handle },
+	}
+}
+
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, *Schematic] {
@@ -5030,6 +7694,7 @@ func (i indexes) all() []gorp.Index[Key, *Schematic] {
 		i.name,
 		i.search,
 		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -5039,6 +7704,8 @@ func (i indexes) references() []gorp.Reference[Key, *Schematic] {
 	return []gorp.Reference[Key, *Schematic]{
 		i.group,
 		i.project,
+		i.nodesConfigLabelTextStyleKey,
+		i.nodesConfigLabelTextColorKey,
 		i.nodesConfigStrokeColorKey,
 		i.nodesConfigFillColorKey,
 		i.nodesConfigCommandChannel,
@@ -5048,6 +7715,7 @@ func (i indexes) references() []gorp.Reference[Key, *Schematic] {
 		i.nodesConfigLevelColorKey,
 		i.nodesConfigAxisColorKey,
 		i.nodesConfigTextColorKey,
+		i.nodesConfigTextStyleKey,
 		i.nodesConfigWallOutlineKey,
 		i.nodesConfigSpecKey,
 		i.nodesConfigColorKey,
@@ -5056,6 +7724,8 @@ func (i indexes) references() []gorp.Reference[Key, *Schematic] {
 		i.nodesConfigStatesEnumeration,
 		i.nodesConfigCommandsChannel,
 		i.edgesConfigStrokeColorKey,
+		i.edgesConfigLabelTextStyleKey,
+		i.edgesConfigLabelTextColorKey,
 		i.edgesConfigStatesSourceKey,
 		i.edgesConfigStatesSourceCommand,
 		i.edgesConfigStatesEnumeration,
@@ -5150,6 +7820,18 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Schematic] {
 		return gorp.MatchKeys[Key, *Schematic](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// schematics whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Schematic] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Schematic) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
 	}
 }
 

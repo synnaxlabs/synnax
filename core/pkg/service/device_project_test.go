@@ -293,12 +293,11 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			apply: func(
 				ctx context.Context, w httpserver.Writer, key httpserver.Key, s patch.Set,
 			) error {
-				_, err := w.Apply(
+				return w.Apply(
 					ctx,
 					key,
 					httpserver.NewSetAction(httpserver.SetPayload(s)),
 				)
-				return err
 			},
 			query: func(p project.Key) httpserver.Retrieve {
 				return layer.HTTP.Servers.NewRetrieve().
@@ -342,7 +341,6 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Serial:     rand.Uint32(),
 					Connection: labjack.ConnectionUSB,
 					Model:      labjack.ModelT7,
-					Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
 				})
 			},
 			writer: func(tx gorp.Tx) labjack.Writer {
@@ -494,8 +492,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			apply: func(
 				ctx context.Context, w opcua.Writer, key opcua.Key, s patch.Set,
 			) error {
-				_, err := w.Apply(ctx, key, opcua.NewSetAction(opcua.SetPayload(s)))
-				return err
+				return w.Apply(ctx, key, opcua.NewSetAction(opcua.SetPayload(s)))
 			},
 			query: func(p project.Key) opcua.Retrieve {
 				return layer.OPCUA.Servers.NewRetrieve().Where(opcua.MatchProjects(p))
@@ -837,6 +834,13 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 				MustSucceed(d.create(ctx, tx, newDevice{name: name, project: &stand4}))
 				Expect(d.set(ctx, tx, "project", stand3)).To(taken(name, ""))
 				Expect(d.set(ctx, tx, "name", name+" B")).To(Succeed())
+				Expect(d.set(ctx, tx, "project", stand3)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(MatchRegexp(
+						`handle: an? .+ with the handle \S+ already exists$`,
+					)),
+				))
+				Expect(d.set(ctx, tx, "handle", "fridge_b")).To(Succeed())
 				Expect(d.set(ctx, tx, "project", stand3)).To(Succeed())
 				Expect(d.set(ctx, tx, "name", name)).To(taken(name, ""))
 			},

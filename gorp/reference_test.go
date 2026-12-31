@@ -59,6 +59,14 @@ type refDeviceName struct{ Key string }
 func (d refDeviceName) GorpKey() string      { return d.Key }
 func (refDeviceName) CustomTypeName() string { return types.Name[*refDevice]() }
 
+// refDeviceNote is an entry of another table that shares its keys with refDevice.
+type refDeviceNote struct {
+	Key  string
+	Note string
+}
+
+func (d refDeviceNote) GorpKey() string { return d.Key }
+
 type refOwner struct {
 	Table string
 	Key   string
@@ -1107,6 +1115,59 @@ var _ = Describe("Reference", func() {
 			},
 		)
 
+		It(
+			"Should match no entry that a concurrent write moved off the target",
+			func(ctx SpecContext) {
+				done := make(chan struct{})
+				go func() {
+					defer GinkgoRecover()
+					defer close(done)
+					for i := range 2000 {
+						Expect(createDevice(
+							ctx,
+							&refDevice{Key: "a", Rack: uint32(1 + i%2)},
+						)).To(Succeed())
+					}
+				}()
+				matched := set.New[uint32]()
+				for writing := true; writing; {
+					select {
+					case <-done:
+						writing = false
+					default:
+					}
+					var res []*refDeviceRack
+					Expect(gorp.NewRetrieve[string, *refDeviceRack]().
+						Where(deviceRef.rack.FilterAs[*refDeviceRack](2)).
+						Entries(&res).
+						Exec(ctx, db)).To(Succeed())
+					for _, d := range res {
+						matched.Add(d.Rack)
+					}
+				}
+				Expect(matched).To(Equal(set.New[uint32](2)))
+			},
+		)
+
+		It(
+			"Should find the entries of another table whose key holds a target",
+			func(ctx SpecContext) {
+				Expect(gorp.NewCreate[string, *refDeviceNote]().
+					Entries(&[]*refDeviceNote{
+						{Key: "a", Note: "x"},
+						{Key: "b", Note: "y"},
+						{Key: "c", Note: "z"},
+					}).
+					Exec(ctx, db)).To(Succeed())
+				var res []*refDeviceNote
+				Expect(gorp.NewRetrieve[string, *refDeviceNote]().
+					Where(deviceRef.rack.FilterAs[*refDeviceNote](2)).
+					Entries(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(res).To(Equal([]*refDeviceNote{{Key: "b", Note: "y"}}))
+			},
+		)
+
 		It("Should see writes staged in the same transaction", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			Expect(devices.NewCreate().
@@ -1450,6 +1511,28 @@ var _ = Describe("Reference", func() {
 		) {
 			Expect(gorp.LinksOf(ctx, db, gorp.Target{Table: "pump", Key: "a"})).
 				Error().To(MatchError(`[gorp] - no open table is named "pump"`))
+		})
+	})
+
+	Describe("LinksIn", func() {
+		BeforeEach(func(ctx SpecContext) { open(ctx) })
+
+		It("Should return the links of an entry that is not stored", func() {
+			Expect(devices.LinksIn(&refDevice{
+				Key:    "a",
+				Rack:   1,
+				Labels: []string{"l1", "l2"},
+			})).To(ConsistOf(
+				gorp.Link{
+					Target: gorp.Target{Table: "rack", Key: "1"}, Kind: gorp.Place,
+				},
+				gorp.Link{
+					Target: gorp.Target{Table: "label", Key: "l1"}, Kind: gorp.Use,
+				},
+				gorp.Link{
+					Target: gorp.Target{Table: "label", Key: "l2"}, Kind: gorp.Use,
+				},
+			))
 		})
 	})
 

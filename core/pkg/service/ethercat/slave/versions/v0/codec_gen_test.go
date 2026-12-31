@@ -17,7 +17,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -492,31 +491,6 @@ var _ = Describe("Codec", func() {
 			Entry("empty collections", v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}}),
 		)
 	})
-	Describe("ReadBinding", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.ReadBinding) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.ReadBinding
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", v0.ReadBinding{
-				Index:    2,
-				SubIndex: 3,
-				Samples:  v0.Samples("raw"),
-				Channel:  channel.Key(5),
-			}),
-			Entry("zero values", v0.ReadBinding{
-				Index:    0,
-				SubIndex: 0,
-				Samples:  v0.Samples(""),
-				Channel:  channel.Key(0),
-			}),
-		)
-	})
 	Describe("Requirement", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.Requirement) {
@@ -786,68 +760,69 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Slave{
 				Key:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:        rack.Key(3),
-				Name:        "test_3",
-				Serial:      5,
-				VendorID:    6,
-				ProductCode: 7,
-				Revision:    8,
-				Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+				Handle:      "test_2",
+				Rack:        rack.Key(4),
+				Name:        "test_4",
+				Serial:      6,
+				VendorID:    7,
+				ProductCode: 8,
+				Revision:    9,
+				Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 				PDOs: v0.PDOs{
 					Inputs: []v0.InputEntry{
 						{
-							Name:      "test_11",
-							PDOName:   new(string("test_12")),
-							Index:     14,
-							SubIndex:  15,
-							BitLength: 16,
-							DataType:  telem.DataType("test_16"),
-							PDOIndex:  18,
+							Name:      "test_12",
+							PDOName:   new(string("test_13")),
+							Index:     15,
+							SubIndex:  16,
+							BitLength: 17,
+							DataType:  telem.DataType("test_17"),
+							PDOIndex:  19,
 						},
 					},
 					Outputs: []v0.OutputEntry{
 						{
-							Name:      "test_19",
-							PDOName:   new(string("test_20")),
-							Index:     22,
-							SubIndex:  23,
-							BitLength: 24,
-							DataType:  telem.DataType("test_24"),
-							PDOIndex:  26,
+							Name:      "test_20",
+							PDOName:   new(string("test_21")),
+							Index:     23,
+							SubIndex:  24,
+							BitLength: 25,
+							DataType:  telem.DataType("test_25"),
+							PDOIndex:  27,
 						},
 					},
 				},
 				OpModes: []v0.OpMode{
 					{
-						Name:           new(string("test_27")),
-						AssignActivate: 29,
-						Sync0Cycle:     new(telem.TimeSpan(30)),
-						Sync0Factor:    31,
-						Sync0Shift:     telem.TimeSpan(32),
-						Sync1Factor:    33,
-						Sync1Shift:     telem.TimeSpan(34),
+						Name:           new(string("test_28")),
+						AssignActivate: 30,
+						Sync0Cycle:     new(telem.TimeSpan(31)),
+						Sync0Factor:    32,
+						Sync0Shift:     telem.TimeSpan(33),
+						Sync1Factor:    34,
+						Sync1Shift:     telem.TimeSpan(35),
 					},
 				},
-				SwitchedAt: new(telem.TimeStamp(35)),
+				SwitchedAt: new(telem.TimeStamp(36)),
 				Settings: new(v0.Settings{
 					Device: []v0.Setting{
 						{
-							Index:    38,
-							SubIndex: 39,
-							Name:     "test_39",
-							DataType: telem.DataType("test_40"),
-							Default:  41.5,
-							Value:    new(float64(42.5)),
-							Unit:     "test_43",
-							Options:  []v0.Option{{Value: 45.5, Name: "test_46"}},
-							Min:      new(float64(47.5)),
-							Max:      new(float64(48.5)),
+							Index:    39,
+							SubIndex: 40,
+							Name:     "test_40",
+							DataType: telem.DataType("test_41"),
+							Default:  42.5,
+							Value:    new(float64(43.5)),
+							Unit:     "test_44",
+							Options:  []v0.Option{{Value: 46.5, Name: "test_47"}},
+							Min:      new(float64(48.5)),
+							Max:      new(float64(49.5)),
 							VisibleWhen: []v0.Condition{
 								{
-									Index:    51,
-									SubIndex: 52,
-									Values:   []float64{52.5},
-									Above:    new(float64(53.5)),
+									Index:    52,
+									SubIndex: 53,
+									Values:   []float64{53.5},
+									Above:    new(float64(54.5)),
 								},
 							},
 						},
@@ -856,24 +831,24 @@ var _ = Describe("Codec", func() {
 						{
 							Entries: []v0.CatalogEntry{
 								{
-									Index:       57,
-									SubIndex:    58,
-									OnlyReadBy:  new(string("test_58")),
+									Index:       58,
+									SubIndex:    59,
+									OnlyReadBy:  new(string("test_59")),
 									Calibration: new(v0.Calibration{}),
 								},
 							},
 							Settings: []v0.Setting{
 								{
-									Index:       62,
-									SubIndex:    63,
-									Name:        "test_63",
-									DataType:    telem.DataType("test_64"),
-									Default:     65.5,
-									Value:       new(float64(66.5)),
-									Unit:        "test_67",
+									Index:       63,
+									SubIndex:    64,
+									Name:        "test_64",
+									DataType:    telem.DataType("test_65"),
+									Default:     66.5,
+									Value:       new(float64(67.5)),
+									Unit:        "test_68",
 									Options:     []v0.Option{{}},
-									Min:         new(float64(69.5)),
-									Max:         new(float64(70.5)),
+									Min:         new(float64(70.5)),
+									Max:         new(float64(71.5)),
 									VisibleWhen: []v0.Condition{{}},
 								},
 							},
@@ -881,69 +856,54 @@ var _ = Describe("Codec", func() {
 								{
 									When:    []v0.Condition{{}},
 									Then:    v0.Condition{},
-									Message: "test_75",
+									Message: "test_76",
 								},
 							},
 						},
 					},
 					Mode: new(v0.CatalogMode{
-						Index:      78,
-						SubIndex:   79,
-						Value:      79.5,
-						Unlisted:   false,
-						Shared:     true,
-						SharedWith: new(string("test_82")),
-						OnlyReadBy: new(string("test_83")),
-						Bus:        new(uint8(85)),
+						Index:      79,
+						SubIndex:   80,
+						Value:      80.5,
+						Unlisted:   true,
+						Shared:     false,
+						SharedWith: new(string("test_83")),
+						OnlyReadBy: new(string("test_84")),
+						Bus:        new(uint8(86)),
 						OpMode: new(v0.OpModeChoice{
-							Index:          87,
-							AssignActivate: 88,
-							Sync0Cycle:     new(telem.TimeSpan(89)),
-							Sync1Cycle:     new(telem.TimeSpan(90)),
+							Index:          88,
+							AssignActivate: 89,
+							Sync0Cycle:     new(telem.TimeSpan(90)),
+							Sync1Cycle:     new(telem.TimeSpan(91)),
 						}),
-						UnlistedAssignActivate: new(uint16(91)),
+						UnlistedAssignActivate: new(uint16(92)),
 						Switch: []v0.StartupParameter{
 							{Variant: v0.Int8StartupParameter{
 								StartupParameterBase: fullyPopulatedStartupParameterBase,
-								Value:                93,
+								Value:                94,
 							}},
 						},
 					}),
 				}),
-				Identifier: "test_93",
-				Disabled:   false,
+				Identifier: "test_94",
+				Disabled:   true,
 				OpMode: new(v0.OpModeChoice{
-					Index:          97,
-					AssignActivate: 98,
-					Sync0Cycle:     new(telem.TimeSpan(99)),
-					Sync1Cycle:     new(telem.TimeSpan(100)),
+					Index:          98,
+					AssignActivate: 99,
+					Sync0Cycle:     new(telem.TimeSpan(100)),
+					Sync1Cycle:     new(telem.TimeSpan(101)),
 				}),
 				StartupParameters: []v0.StartupParameter{
 					{Variant: v0.Int8StartupParameter{
 						StartupParameterBase: fullyPopulatedStartupParameterBase,
-						Value:                102,
+						Value:                103,
 					}},
 				},
-				ReadBindings: []v0.ReadBinding{
-					{
-						Index:    104,
-						SubIndex: 105,
-						Samples:  v0.Samples("raw"),
-						Channel:  channel.Key(107),
-					},
-				},
-				WriteBindings: []v0.WriteBinding{
-					{
-						Index:    109,
-						SubIndex: 110,
-						Command:  channel.Key(111),
-						State:    new(channel.Key(112)),
-					},
-				},
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567870"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567867"))),
 			}),
 			Entry("zero values", v0.Slave{
 				Key:               uuid.Nil(),
+				Handle:            "",
 				Rack:              rack.Key(0),
 				Name:              "",
 				Serial:            0,
@@ -959,56 +919,53 @@ var _ = Describe("Codec", func() {
 				Disabled:          false,
 				OpMode:            nil,
 				StartupParameters: []v0.StartupParameter{},
-				ReadBindings:      []v0.ReadBinding{},
-				WriteBindings:     []v0.WriteBinding{},
 				Project:           nil,
 			}),
 			Entry("empty collections", v0.Slave{
 				Key:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:        rack.Key(3),
-				Name:        "test_3",
-				Serial:      5,
-				VendorID:    6,
-				ProductCode: 7,
-				Revision:    8,
-				Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+				Handle:      "test_2",
+				Rack:        rack.Key(4),
+				Name:        "test_4",
+				Serial:      6,
+				VendorID:    7,
+				ProductCode: 8,
+				Revision:    9,
+				Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 				PDOs:        v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
 				OpModes:     []v0.OpMode{},
-				SwitchedAt:  new(telem.TimeStamp(14)),
+				SwitchedAt:  new(telem.TimeStamp(15)),
 				Settings: new(v0.Settings{
 					Device:   []v0.Setting{},
 					Channels: []v0.CatalogInput{},
 					Mode: new(v0.CatalogMode{
-						Index:      19,
-						SubIndex:   20,
-						Value:      20.5,
-						Unlisted:   true,
-						Shared:     false,
-						SharedWith: new(string("test_23")),
-						OnlyReadBy: new(string("test_24")),
-						Bus:        new(uint8(26)),
+						Index:      20,
+						SubIndex:   21,
+						Value:      21.5,
+						Unlisted:   false,
+						Shared:     true,
+						SharedWith: new(string("test_24")),
+						OnlyReadBy: new(string("test_25")),
+						Bus:        new(uint8(27)),
 						OpMode: new(v0.OpModeChoice{
-							Index:          28,
-							AssignActivate: 29,
-							Sync0Cycle:     new(telem.TimeSpan(30)),
-							Sync1Cycle:     new(telem.TimeSpan(31)),
+							Index:          29,
+							AssignActivate: 30,
+							Sync0Cycle:     new(telem.TimeSpan(31)),
+							Sync1Cycle:     new(telem.TimeSpan(32)),
 						}),
-						UnlistedAssignActivate: new(uint16(32)),
+						UnlistedAssignActivate: new(uint16(33)),
 						Switch:                 []v0.StartupParameter{},
 					}),
 				}),
-				Identifier: "test_33",
-				Disabled:   false,
+				Identifier: "test_34",
+				Disabled:   true,
 				OpMode: new(v0.OpModeChoice{
-					Index:          37,
-					AssignActivate: 38,
-					Sync0Cycle:     new(telem.TimeSpan(39)),
-					Sync1Cycle:     new(telem.TimeSpan(40)),
+					Index:          38,
+					AssignActivate: 39,
+					Sync0Cycle:     new(telem.TimeSpan(40)),
+					Sync1Cycle:     new(telem.TimeSpan(41)),
 				}),
 				StartupParameters: []v0.StartupParameter{},
-				ReadBindings:      []v0.ReadBinding{},
-				WriteBindings:     []v0.WriteBinding{},
-				Project:           new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782b"))),
+				Project:           new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782a"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -1085,31 +1042,6 @@ var _ = Describe("Codec", func() {
 				Index:    0,
 				SubIndex: 0,
 				Name:     "",
-			}),
-		)
-	})
-	Describe("WriteBinding", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.WriteBinding) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.WriteBinding
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", v0.WriteBinding{
-				Index:    2,
-				SubIndex: 3,
-				Command:  channel.Key(4),
-				State:    new(channel.Key(5)),
-			}),
-			Entry("zero values", v0.WriteBinding{
-				Index:    0,
-				SubIndex: 0,
-				Command:  channel.Key(0),
-				State:    nil,
 			}),
 		)
 	})
@@ -1498,28 +1430,6 @@ func BenchmarkEncodeDecodePDOs(b *testing.B) {
 	}
 }
 
-func BenchmarkEncodeDecodeReadBinding(b *testing.B) {
-	seed := v0.ReadBinding{
-		Index:    2,
-		SubIndex: 3,
-		Samples:  v0.Samples("raw"),
-		Channel:  channel.Key(5),
-	}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.ReadBinding
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 func BenchmarkEncodeDecodeRequirement(b *testing.B) {
 	seed := v0.Requirement{
 		When: []v0.Condition{
@@ -1715,68 +1625,69 @@ func BenchmarkEncodeDecodeSettings(b *testing.B) {
 func BenchmarkEncodeDecodeSlave(b *testing.B) {
 	seed := v0.Slave{
 		Key:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack:        rack.Key(3),
-		Name:        "test_3",
-		Serial:      5,
-		VendorID:    6,
-		ProductCode: 7,
-		Revision:    8,
-		Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+		Handle:      "test_2",
+		Rack:        rack.Key(4),
+		Name:        "test_4",
+		Serial:      6,
+		VendorID:    7,
+		ProductCode: 8,
+		Revision:    9,
+		Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 		PDOs: v0.PDOs{
 			Inputs: []v0.InputEntry{
 				{
-					Name:      "test_11",
-					PDOName:   new(string("test_12")),
-					Index:     14,
-					SubIndex:  15,
-					BitLength: 16,
-					DataType:  telem.DataType("test_16"),
-					PDOIndex:  18,
+					Name:      "test_12",
+					PDOName:   new(string("test_13")),
+					Index:     15,
+					SubIndex:  16,
+					BitLength: 17,
+					DataType:  telem.DataType("test_17"),
+					PDOIndex:  19,
 				},
 			},
 			Outputs: []v0.OutputEntry{
 				{
-					Name:      "test_19",
-					PDOName:   new(string("test_20")),
-					Index:     22,
-					SubIndex:  23,
-					BitLength: 24,
-					DataType:  telem.DataType("test_24"),
-					PDOIndex:  26,
+					Name:      "test_20",
+					PDOName:   new(string("test_21")),
+					Index:     23,
+					SubIndex:  24,
+					BitLength: 25,
+					DataType:  telem.DataType("test_25"),
+					PDOIndex:  27,
 				},
 			},
 		},
 		OpModes: []v0.OpMode{
 			{
-				Name:           new(string("test_27")),
-				AssignActivate: 29,
-				Sync0Cycle:     new(telem.TimeSpan(30)),
-				Sync0Factor:    31,
-				Sync0Shift:     telem.TimeSpan(32),
-				Sync1Factor:    33,
-				Sync1Shift:     telem.TimeSpan(34),
+				Name:           new(string("test_28")),
+				AssignActivate: 30,
+				Sync0Cycle:     new(telem.TimeSpan(31)),
+				Sync0Factor:    32,
+				Sync0Shift:     telem.TimeSpan(33),
+				Sync1Factor:    34,
+				Sync1Shift:     telem.TimeSpan(35),
 			},
 		},
-		SwitchedAt: new(telem.TimeStamp(35)),
+		SwitchedAt: new(telem.TimeStamp(36)),
 		Settings: new(v0.Settings{
 			Device: []v0.Setting{
 				{
-					Index:    38,
-					SubIndex: 39,
-					Name:     "test_39",
-					DataType: telem.DataType("test_40"),
-					Default:  41.5,
-					Value:    new(float64(42.5)),
-					Unit:     "test_43",
-					Options:  []v0.Option{{Value: 45.5, Name: "test_46"}},
-					Min:      new(float64(47.5)),
-					Max:      new(float64(48.5)),
+					Index:    39,
+					SubIndex: 40,
+					Name:     "test_40",
+					DataType: telem.DataType("test_41"),
+					Default:  42.5,
+					Value:    new(float64(43.5)),
+					Unit:     "test_44",
+					Options:  []v0.Option{{Value: 46.5, Name: "test_47"}},
+					Min:      new(float64(48.5)),
+					Max:      new(float64(49.5)),
 					VisibleWhen: []v0.Condition{
 						{
-							Index:    51,
-							SubIndex: 52,
-							Values:   []float64{52.5},
-							Above:    new(float64(53.5)),
+							Index:    52,
+							SubIndex: 53,
+							Values:   []float64{53.5},
+							Above:    new(float64(54.5)),
 						},
 					},
 				},
@@ -1785,24 +1696,24 @@ func BenchmarkEncodeDecodeSlave(b *testing.B) {
 				{
 					Entries: []v0.CatalogEntry{
 						{
-							Index:       57,
-							SubIndex:    58,
-							OnlyReadBy:  new(string("test_58")),
+							Index:       58,
+							SubIndex:    59,
+							OnlyReadBy:  new(string("test_59")),
 							Calibration: new(v0.Calibration{}),
 						},
 					},
 					Settings: []v0.Setting{
 						{
-							Index:       62,
-							SubIndex:    63,
-							Name:        "test_63",
-							DataType:    telem.DataType("test_64"),
-							Default:     65.5,
-							Value:       new(float64(66.5)),
-							Unit:        "test_67",
+							Index:       63,
+							SubIndex:    64,
+							Name:        "test_64",
+							DataType:    telem.DataType("test_65"),
+							Default:     66.5,
+							Value:       new(float64(67.5)),
+							Unit:        "test_68",
 							Options:     []v0.Option{{}},
-							Min:         new(float64(69.5)),
-							Max:         new(float64(70.5)),
+							Min:         new(float64(70.5)),
+							Max:         new(float64(71.5)),
 							VisibleWhen: []v0.Condition{{}},
 						},
 					},
@@ -1810,66 +1721,50 @@ func BenchmarkEncodeDecodeSlave(b *testing.B) {
 						{
 							When:    []v0.Condition{{}},
 							Then:    v0.Condition{},
-							Message: "test_75",
+							Message: "test_76",
 						},
 					},
 				},
 			},
 			Mode: new(v0.CatalogMode{
-				Index:      78,
-				SubIndex:   79,
-				Value:      79.5,
-				Unlisted:   false,
-				Shared:     true,
-				SharedWith: new(string("test_82")),
-				OnlyReadBy: new(string("test_83")),
-				Bus:        new(uint8(85)),
+				Index:      79,
+				SubIndex:   80,
+				Value:      80.5,
+				Unlisted:   true,
+				Shared:     false,
+				SharedWith: new(string("test_83")),
+				OnlyReadBy: new(string("test_84")),
+				Bus:        new(uint8(86)),
 				OpMode: new(v0.OpModeChoice{
-					Index:          87,
-					AssignActivate: 88,
-					Sync0Cycle:     new(telem.TimeSpan(89)),
-					Sync1Cycle:     new(telem.TimeSpan(90)),
+					Index:          88,
+					AssignActivate: 89,
+					Sync0Cycle:     new(telem.TimeSpan(90)),
+					Sync1Cycle:     new(telem.TimeSpan(91)),
 				}),
-				UnlistedAssignActivate: new(uint16(91)),
+				UnlistedAssignActivate: new(uint16(92)),
 				Switch: []v0.StartupParameter{
 					{Variant: v0.Int8StartupParameter{
 						StartupParameterBase: fullyPopulatedStartupParameterBase,
-						Value:                93,
+						Value:                94,
 					}},
 				},
 			}),
 		}),
-		Identifier: "test_93",
-		Disabled:   false,
+		Identifier: "test_94",
+		Disabled:   true,
 		OpMode: new(v0.OpModeChoice{
-			Index:          97,
-			AssignActivate: 98,
-			Sync0Cycle:     new(telem.TimeSpan(99)),
-			Sync1Cycle:     new(telem.TimeSpan(100)),
+			Index:          98,
+			AssignActivate: 99,
+			Sync0Cycle:     new(telem.TimeSpan(100)),
+			Sync1Cycle:     new(telem.TimeSpan(101)),
 		}),
 		StartupParameters: []v0.StartupParameter{
 			{Variant: v0.Int8StartupParameter{
 				StartupParameterBase: fullyPopulatedStartupParameterBase,
-				Value:                102,
+				Value:                103,
 			}},
 		},
-		ReadBindings: []v0.ReadBinding{
-			{
-				Index:    104,
-				SubIndex: 105,
-				Samples:  v0.Samples("raw"),
-				Channel:  channel.Key(107),
-			},
-		},
-		WriteBindings: []v0.WriteBinding{
-			{
-				Index:    109,
-				SubIndex: 110,
-				Command:  channel.Key(111),
-				State:    new(channel.Key(112)),
-			},
-		},
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567870"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567867"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1916,28 +1811,6 @@ func BenchmarkEncodeDecodeStartupParameterBase(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.StartupParameterBase
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeWriteBinding(b *testing.B) {
-	seed := v0.WriteBinding{
-		Index:    2,
-		SubIndex: 3,
-		Command:  channel.Key(4),
-		State:    new(channel.Key(5)),
-	}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.WriteBinding
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -2741,55 +2614,6 @@ func FuzzDecodePDOs(f *testing.F) {
 	})
 }
 
-func FuzzDecodeReadBinding(f *testing.F) {
-	{
-		seed := v0.ReadBinding{
-			Index:    2,
-			SubIndex: 3,
-			Samples:  v0.Samples("raw"),
-			Channel:  channel.Key(5),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.ReadBinding{
-			Index:    0,
-			SubIndex: 0,
-			Samples:  v0.Samples(""),
-			Channel:  channel.Key(0),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.ReadBinding
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.ReadBinding
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
 func FuzzDecodeRequirement(f *testing.F) {
 	{
 		seed := v0.Requirement{
@@ -3143,68 +2967,69 @@ func FuzzDecodeSlave(f *testing.F) {
 	{
 		seed := v0.Slave{
 			Key:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:        rack.Key(3),
-			Name:        "test_3",
-			Serial:      5,
-			VendorID:    6,
-			ProductCode: 7,
-			Revision:    8,
-			Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+			Handle:      "test_2",
+			Rack:        rack.Key(4),
+			Name:        "test_4",
+			Serial:      6,
+			VendorID:    7,
+			ProductCode: 8,
+			Revision:    9,
+			Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 			PDOs: v0.PDOs{
 				Inputs: []v0.InputEntry{
 					{
-						Name:      "test_11",
-						PDOName:   new(string("test_12")),
-						Index:     14,
-						SubIndex:  15,
-						BitLength: 16,
-						DataType:  telem.DataType("test_16"),
-						PDOIndex:  18,
+						Name:      "test_12",
+						PDOName:   new(string("test_13")),
+						Index:     15,
+						SubIndex:  16,
+						BitLength: 17,
+						DataType:  telem.DataType("test_17"),
+						PDOIndex:  19,
 					},
 				},
 				Outputs: []v0.OutputEntry{
 					{
-						Name:      "test_19",
-						PDOName:   new(string("test_20")),
-						Index:     22,
-						SubIndex:  23,
-						BitLength: 24,
-						DataType:  telem.DataType("test_24"),
-						PDOIndex:  26,
+						Name:      "test_20",
+						PDOName:   new(string("test_21")),
+						Index:     23,
+						SubIndex:  24,
+						BitLength: 25,
+						DataType:  telem.DataType("test_25"),
+						PDOIndex:  27,
 					},
 				},
 			},
 			OpModes: []v0.OpMode{
 				{
-					Name:           new(string("test_27")),
-					AssignActivate: 29,
-					Sync0Cycle:     new(telem.TimeSpan(30)),
-					Sync0Factor:    31,
-					Sync0Shift:     telem.TimeSpan(32),
-					Sync1Factor:    33,
-					Sync1Shift:     telem.TimeSpan(34),
+					Name:           new(string("test_28")),
+					AssignActivate: 30,
+					Sync0Cycle:     new(telem.TimeSpan(31)),
+					Sync0Factor:    32,
+					Sync0Shift:     telem.TimeSpan(33),
+					Sync1Factor:    34,
+					Sync1Shift:     telem.TimeSpan(35),
 				},
 			},
-			SwitchedAt: new(telem.TimeStamp(35)),
+			SwitchedAt: new(telem.TimeStamp(36)),
 			Settings: new(v0.Settings{
 				Device: []v0.Setting{
 					{
-						Index:    38,
-						SubIndex: 39,
-						Name:     "test_39",
-						DataType: telem.DataType("test_40"),
-						Default:  41.5,
-						Value:    new(float64(42.5)),
-						Unit:     "test_43",
-						Options:  []v0.Option{{Value: 45.5, Name: "test_46"}},
-						Min:      new(float64(47.5)),
-						Max:      new(float64(48.5)),
+						Index:    39,
+						SubIndex: 40,
+						Name:     "test_40",
+						DataType: telem.DataType("test_41"),
+						Default:  42.5,
+						Value:    new(float64(43.5)),
+						Unit:     "test_44",
+						Options:  []v0.Option{{Value: 46.5, Name: "test_47"}},
+						Min:      new(float64(48.5)),
+						Max:      new(float64(49.5)),
 						VisibleWhen: []v0.Condition{
 							{
-								Index:    51,
-								SubIndex: 52,
-								Values:   []float64{52.5},
-								Above:    new(float64(53.5)),
+								Index:    52,
+								SubIndex: 53,
+								Values:   []float64{53.5},
+								Above:    new(float64(54.5)),
 							},
 						},
 					},
@@ -3213,24 +3038,24 @@ func FuzzDecodeSlave(f *testing.F) {
 					{
 						Entries: []v0.CatalogEntry{
 							{
-								Index:       57,
-								SubIndex:    58,
-								OnlyReadBy:  new(string("test_58")),
+								Index:       58,
+								SubIndex:    59,
+								OnlyReadBy:  new(string("test_59")),
 								Calibration: new(v0.Calibration{}),
 							},
 						},
 						Settings: []v0.Setting{
 							{
-								Index:       62,
-								SubIndex:    63,
-								Name:        "test_63",
-								DataType:    telem.DataType("test_64"),
-								Default:     65.5,
-								Value:       new(float64(66.5)),
-								Unit:        "test_67",
+								Index:       63,
+								SubIndex:    64,
+								Name:        "test_64",
+								DataType:    telem.DataType("test_65"),
+								Default:     66.5,
+								Value:       new(float64(67.5)),
+								Unit:        "test_68",
 								Options:     []v0.Option{{}},
-								Min:         new(float64(69.5)),
-								Max:         new(float64(70.5)),
+								Min:         new(float64(70.5)),
+								Max:         new(float64(71.5)),
 								VisibleWhen: []v0.Condition{{}},
 							},
 						},
@@ -3238,66 +3063,50 @@ func FuzzDecodeSlave(f *testing.F) {
 							{
 								When:    []v0.Condition{{}},
 								Then:    v0.Condition{},
-								Message: "test_75",
+								Message: "test_76",
 							},
 						},
 					},
 				},
 				Mode: new(v0.CatalogMode{
-					Index:      78,
-					SubIndex:   79,
-					Value:      79.5,
-					Unlisted:   false,
-					Shared:     true,
-					SharedWith: new(string("test_82")),
-					OnlyReadBy: new(string("test_83")),
-					Bus:        new(uint8(85)),
+					Index:      79,
+					SubIndex:   80,
+					Value:      80.5,
+					Unlisted:   true,
+					Shared:     false,
+					SharedWith: new(string("test_83")),
+					OnlyReadBy: new(string("test_84")),
+					Bus:        new(uint8(86)),
 					OpMode: new(v0.OpModeChoice{
-						Index:          87,
-						AssignActivate: 88,
-						Sync0Cycle:     new(telem.TimeSpan(89)),
-						Sync1Cycle:     new(telem.TimeSpan(90)),
+						Index:          88,
+						AssignActivate: 89,
+						Sync0Cycle:     new(telem.TimeSpan(90)),
+						Sync1Cycle:     new(telem.TimeSpan(91)),
 					}),
-					UnlistedAssignActivate: new(uint16(91)),
+					UnlistedAssignActivate: new(uint16(92)),
 					Switch: []v0.StartupParameter{
 						{Variant: v0.Int8StartupParameter{
 							StartupParameterBase: fullyPopulatedStartupParameterBase,
-							Value:                93,
+							Value:                94,
 						}},
 					},
 				}),
 			}),
-			Identifier: "test_93",
-			Disabled:   false,
+			Identifier: "test_94",
+			Disabled:   true,
 			OpMode: new(v0.OpModeChoice{
-				Index:          97,
-				AssignActivate: 98,
-				Sync0Cycle:     new(telem.TimeSpan(99)),
-				Sync1Cycle:     new(telem.TimeSpan(100)),
+				Index:          98,
+				AssignActivate: 99,
+				Sync0Cycle:     new(telem.TimeSpan(100)),
+				Sync1Cycle:     new(telem.TimeSpan(101)),
 			}),
 			StartupParameters: []v0.StartupParameter{
 				{Variant: v0.Int8StartupParameter{
 					StartupParameterBase: fullyPopulatedStartupParameterBase,
-					Value:                102,
+					Value:                103,
 				}},
 			},
-			ReadBindings: []v0.ReadBinding{
-				{
-					Index:    104,
-					SubIndex: 105,
-					Samples:  v0.Samples("raw"),
-					Channel:  channel.Key(107),
-				},
-			},
-			WriteBindings: []v0.WriteBinding{
-				{
-					Index:    109,
-					SubIndex: 110,
-					Command:  channel.Key(111),
-					State:    new(channel.Key(112)),
-				},
-			},
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567870"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567867"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3308,6 +3117,7 @@ func FuzzDecodeSlave(f *testing.F) {
 	{
 		seed := v0.Slave{
 			Key:               uuid.Nil(),
+			Handle:            "",
 			Rack:              rack.Key(0),
 			Name:              "",
 			Serial:            0,
@@ -3323,8 +3133,6 @@ func FuzzDecodeSlave(f *testing.F) {
 			Disabled:          false,
 			OpMode:            nil,
 			StartupParameters: []v0.StartupParameter{},
-			ReadBindings:      []v0.ReadBinding{},
-			WriteBindings:     []v0.WriteBinding{},
 			Project:           nil,
 		}
 		w := orc.NewWriter(0)
@@ -3336,50 +3144,49 @@ func FuzzDecodeSlave(f *testing.F) {
 	{
 		seed := v0.Slave{
 			Key:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:        rack.Key(3),
-			Name:        "test_3",
-			Serial:      5,
-			VendorID:    6,
-			ProductCode: 7,
-			Revision:    8,
-			Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+			Handle:      "test_2",
+			Rack:        rack.Key(4),
+			Name:        "test_4",
+			Serial:      6,
+			VendorID:    7,
+			ProductCode: 8,
+			Revision:    9,
+			Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 			PDOs:        v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
 			OpModes:     []v0.OpMode{},
-			SwitchedAt:  new(telem.TimeStamp(14)),
+			SwitchedAt:  new(telem.TimeStamp(15)),
 			Settings: new(v0.Settings{
 				Device:   []v0.Setting{},
 				Channels: []v0.CatalogInput{},
 				Mode: new(v0.CatalogMode{
-					Index:      19,
-					SubIndex:   20,
-					Value:      20.5,
-					Unlisted:   true,
-					Shared:     false,
-					SharedWith: new(string("test_23")),
-					OnlyReadBy: new(string("test_24")),
-					Bus:        new(uint8(26)),
+					Index:      20,
+					SubIndex:   21,
+					Value:      21.5,
+					Unlisted:   false,
+					Shared:     true,
+					SharedWith: new(string("test_24")),
+					OnlyReadBy: new(string("test_25")),
+					Bus:        new(uint8(27)),
 					OpMode: new(v0.OpModeChoice{
-						Index:          28,
-						AssignActivate: 29,
-						Sync0Cycle:     new(telem.TimeSpan(30)),
-						Sync1Cycle:     new(telem.TimeSpan(31)),
+						Index:          29,
+						AssignActivate: 30,
+						Sync0Cycle:     new(telem.TimeSpan(31)),
+						Sync1Cycle:     new(telem.TimeSpan(32)),
 					}),
-					UnlistedAssignActivate: new(uint16(32)),
+					UnlistedAssignActivate: new(uint16(33)),
 					Switch:                 []v0.StartupParameter{},
 				}),
 			}),
-			Identifier: "test_33",
-			Disabled:   false,
+			Identifier: "test_34",
+			Disabled:   true,
 			OpMode: new(v0.OpModeChoice{
-				Index:          37,
-				AssignActivate: 38,
-				Sync0Cycle:     new(telem.TimeSpan(39)),
-				Sync1Cycle:     new(telem.TimeSpan(40)),
+				Index:          38,
+				AssignActivate: 39,
+				Sync0Cycle:     new(telem.TimeSpan(40)),
+				Sync1Cycle:     new(telem.TimeSpan(41)),
 			}),
 			StartupParameters: []v0.StartupParameter{},
-			ReadBindings:      []v0.ReadBinding{},
-			WriteBindings:     []v0.WriteBinding{},
-			Project:           new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782b"))),
+			Project:           new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782a"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3575,55 +3382,6 @@ func FuzzDecodeStartupParameterBase(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.StartupParameterBase
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeWriteBinding(f *testing.F) {
-	{
-		seed := v0.WriteBinding{
-			Index:    2,
-			SubIndex: 3,
-			Command:  channel.Key(4),
-			State:    new(channel.Key(5)),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.WriteBinding{
-			Index:    0,
-			SubIndex: 0,
-			Command:  channel.Key(0),
-			State:    nil,
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.WriteBinding
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.WriteBinding
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

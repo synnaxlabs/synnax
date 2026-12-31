@@ -106,7 +106,7 @@
       "patterns": [
         {
           "name": "meta.for-statement.arc",
-          "begin": "\\bfor\\b",
+          "begin": "(?<!\\.)\\bfor\\b",
           "beginCaptures": {
             "0": {
               "name": "keyword.control.arc"
@@ -149,7 +149,7 @@
       "patterns": [
         {
           "name": "keyword.control.arc",
-          "match": "\\b(if|else|return|for|break|continue)\\b"
+          "match": "(?<!\\.)\\b(if|else|return|for|break|continue)\\b"
         },
         {
           "name": "keyword.operator.word.arc",

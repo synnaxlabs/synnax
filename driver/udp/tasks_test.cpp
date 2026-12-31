@@ -31,11 +31,11 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "driver/bus/holders.h"
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -90,7 +90,7 @@ protected:
     Peer peer;
     std::uint16_t port = free_port();
     std::shared_ptr<Devices> devices = std::make_shared<Devices>(open);
-    bus::ReadClaims claims{"UDP"};
+    common::ReadClaims claims{"UDP"};
     std::shared_ptr<pipeline::testutil::WriterFactory>
         writes = std::make_shared<pipeline::testutil::WriterFactory>();
     std::unique_ptr<common::ReadTask> reader;

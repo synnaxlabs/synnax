@@ -38,19 +38,12 @@ var _ = Describe("C++ PB Plugin", func() {
 		})
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(pbPlugin.Name()).To(Equal("cpp/pb"))
-		})
-
-		It("Should filter on cpp and pb domains", func() {
-			Expect(pbPlugin.Domains()).To(Equal([]string{"cpp", "pb"}))
-		})
-
-		It("Should require cpp/types and pb/types", func() {
-			Expect(pbPlugin.Requires()).To(Equal([]string{"cpp/types", "pb/types"}))
-		})
-	})
+	DescribePlugin(
+		pb.New(pb.DefaultOptions()),
+		"cpp/pb",
+		[]string{"cpp", "pb"},
+		[]string{"cpp/types", "pb/types"},
+	)
 
 	Describe("DefaultOptions", func() {
 		It("Should return options with default file pattern", func() {
@@ -983,7 +976,7 @@ var _ = Describe("C++ PB Plugin", func() {
 		Context("Map type handling", func() {
 			DescribeTable(
 				"Should range-check a narrow map key on decode",
-				func(field, keyType, assign string) {
+				func(field, keyType, assign, forward string) {
 					source := `
 					@cpp output "client/cpp/types"
 					@pb output "core/pkg/service/types/pb"
@@ -1001,15 +994,29 @@ var _ = Describe("C++ PB Plugin", func() {
 						"auto [key, key_err] = x::pb::narrow<"+keyType+">(k);",
 						"if (key_err) return {{}, key_err};",
 						assign,
-						"(*pb.mutable_items())[k] =",
+						forward,
 					)
 				},
-				Entry("a primitive value", "items map<uint8, uint32>",
-					"std::uint8_t", "cpp.items[key] = v;"),
+				Entry(
+					"a primitive value",
+					"items map<uint8, uint32>",
+					"std::uint8_t",
+					"cpp.items[key] = v;",
+					"(*pb.mutable_items())[k] =",
+				),
 				Entry("a struct value", "items map<uint16, Pair>",
-					"std::uint16_t", "cpp.items[key] = cpp_v;"),
-				Entry("a signed key", "items map<int16, string>",
-					"std::int16_t", "cpp.items[key] = v;"),
+					"std::uint16_t", "cpp.items[key] = cpp_v;",
+					"(*pb.mutable_items())[k] ="),
+				Entry(
+					"a signed key",
+					"items map<int16, string>",
+					"std::int16_t",
+					"cpp.items[key] = v;",
+					"(*pb.mutable_items())[k] =",
+				),
+				Entry("a bytes value", "items map<uint16, bytes>",
+					"std::uint16_t", "cpp.items[key].assign(v.begin(), v.end());",
+					"(*pb.mutable_items())[k].assign(v.begin(), v.end())"),
 			)
 
 			DescribeTable(
@@ -1042,6 +1049,11 @@ var _ = Describe("C++ PB Plugin", func() {
 					"(*pb.mutable_items())[k.to_string()] = pb_v;",
 					"auto [key, key_err] = x::uuid::UUID::parse(k);",
 					"cpp.items[key] = cpp_v;",
+				),
+				Entry("a UUID key with a bytes value", "items map<uuid, bytes>",
+					"(*pb.mutable_items())[k.to_string()].assign(v.begin(), v.end())",
+					"auto [key, key_err] = x::uuid::UUID::parse(k);",
+					"cpp.items[key].assign(v.begin(), v.end());",
 				),
 				Entry("a UUID value", "items map<string, uuid>",
 					"(*pb.mutable_items())[k] = v.to_string()",

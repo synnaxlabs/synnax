@@ -12,8 +12,7 @@
 package v0
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -80,6 +79,7 @@ func (a *Auth) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (bv Broker) EncodeOrc(w *orc.Writer) error {
 	w.Write(bv.Key[:])
+	w.String(bv.Handle)
 	w.Uint32(uint32(bv.Rack))
 	w.String(bv.Name)
 	if err := bv.Address.EncodeOrc(w); err != nil {
@@ -101,33 +101,6 @@ func (bv Broker) EncodeOrc(w *orc.Writer) error {
 	if err := bv.Sparkplug.EncodeOrc(w); err != nil {
 		return err
 	}
-	w.Bool(bv.Reads != nil)
-	if bv.Reads != nil {
-		w.Uint32(uint32(len(bv.Reads)))
-		for i := range bv.Reads {
-			if err := bv.Reads[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
-	w.Bool(bv.Writes != nil)
-	if bv.Writes != nil {
-		w.Uint32(uint32(len(bv.Writes)))
-		for i := range bv.Writes {
-			if err := bv.Writes[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
-	w.Bool(bv.EdgeCommands != nil)
-	if bv.EdgeCommands != nil {
-		w.Uint32(uint32(len(bv.EdgeCommands)))
-		for i := range bv.EdgeCommands {
-			if err := bv.EdgeCommands[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
 	if bv.Group != nil {
 		w.Bool(true)
 		w.Write((*bv.Group)[:])
@@ -147,6 +120,9 @@ func (bv Broker) EncodeOrc(w *orc.Writer) error {
 func (bv *Broker) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(bv.Key[:]); err != nil {
+		return err
+	}
+	if bv.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{
@@ -197,60 +173,6 @@ func (bv *Broker) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			bv.Reads = make([]Read, n)
-			for i := range bv.Reads {
-				if err = bv.Reads[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			bv.Writes = make([]Write, n)
-			for i := range bv.Writes {
-				if err = bv.Writes[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			bv.EdgeCommands = make([]EdgeCommand, n)
-			for i := range bv.EdgeCommands {
-				if err = bv.EdgeCommands[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
 			var hv group.Key
 			if _, err := r.Read(hv[:]); err != nil {
 				return err
@@ -270,113 +192,6 @@ func (bv *Broker) DecodeOrc(r *orc.Reader) error {
 			}
 			bv.Project = &hv
 		}
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (ec EdgeCommand) EncodeOrc(w *orc.Writer) error {
-	w.String(ec.Group)
-	w.String(ec.EdgeNode)
-	w.String(ec.Tag)
-	w.Uint32(uint32(ec.Channel))
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (ec *EdgeCommand) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if ec.Group, err = r.String(); err != nil {
-		return err
-	}
-	if ec.EdgeNode, err = r.String(); err != nil {
-		return err
-	}
-	if ec.Tag, err = r.String(); err != nil {
-		return err
-	}
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		ec.Channel = channel.Key(rawV)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (rv Read) EncodeOrc(w *orc.Writer) error {
-	switch v := rv.Variant.(type) {
-	case PlainRead:
-		w.String("plain")
-		w.String(v.Topic)
-		w.Write(v.Message[:])
-		w.String(v.Pointer)
-		w.Uint32(uint32(v.Channel))
-	case SparkplugRead:
-		w.String("sparkplug")
-		w.String(v.Group)
-		w.String(v.EdgeNode)
-		w.String(v.Device)
-		w.String(v.Tag)
-		w.Uint32(uint32(v.Channel))
-	default:
-		return errors.Newf("Read: nil or unknown variant %T", rv.Variant)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (rv *Read) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.StringBytes()
-	if err != nil {
-		return err
-	}
-	switch string(tag) {
-	case "plain":
-		var v PlainRead
-		if v.Topic, err = r.String(); err != nil {
-			return err
-		}
-		if _, err := r.Read(v.Message[:]); err != nil {
-			return err
-		}
-		if v.Pointer, err = r.String(); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Channel = channel.Key(rawV)
-		}
-		rv.Variant = v
-	case "sparkplug":
-		var v SparkplugRead
-		if v.Group, err = r.String(); err != nil {
-			return err
-		}
-		if v.EdgeNode, err = r.String(); err != nil {
-			return err
-		}
-		if v.Device, err = r.String(); err != nil {
-			return err
-		}
-		if v.Tag, err = r.String(); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Channel = channel.Key(rawV)
-		}
-		rv.Variant = v
-	default:
-		return errors.Newf("Read: unknown variant %q", tag)
 	}
 	return nil
 }
@@ -455,95 +270,6 @@ func (sm *SparkplugMode) DecodeOrc(r *orc.Reader) error {
 		sm.Variant = v
 	default:
 		return errors.Newf("SparkplugMode: unknown variant %q", tag)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (wv Write) EncodeOrc(w *orc.Writer) error {
-	switch v := wv.Variant.(type) {
-	case PlainWrite:
-		w.String("plain")
-		w.String(v.Topic)
-		w.Write(v.Field[:])
-		w.Uint32(uint32(v.Channel))
-	case MessageWrite:
-		w.String("message")
-		w.String(v.Topic)
-		w.Uint32(uint32(v.Channel))
-	case SparkplugWrite:
-		w.String("sparkplug")
-		w.String(v.Group)
-		w.String(v.EdgeNode)
-		w.String(v.Device)
-		w.String(v.Tag)
-		w.Uint32(uint32(v.Channel))
-	default:
-		return errors.Newf("Write: nil or unknown variant %T", wv.Variant)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (wv *Write) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.StringBytes()
-	if err != nil {
-		return err
-	}
-	switch string(tag) {
-	case "plain":
-		var v PlainWrite
-		if v.Topic, err = r.String(); err != nil {
-			return err
-		}
-		if _, err := r.Read(v.Field[:]); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Channel = channel.Key(rawV)
-		}
-		wv.Variant = v
-	case "message":
-		var v MessageWrite
-		if v.Topic, err = r.String(); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Channel = channel.Key(rawV)
-		}
-		wv.Variant = v
-	case "sparkplug":
-		var v SparkplugWrite
-		if v.Group, err = r.String(); err != nil {
-			return err
-		}
-		if v.EdgeNode, err = r.String(); err != nil {
-			return err
-		}
-		if v.Device, err = r.String(); err != nil {
-			return err
-		}
-		if v.Tag, err = r.String(); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Channel = channel.Key(rawV)
-		}
-		wv.Variant = v
-	default:
-		return errors.Newf("Write: unknown variant %q", tag)
 	}
 	return nil
 }

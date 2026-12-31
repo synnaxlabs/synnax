@@ -9,17 +9,19 @@
 
 import "@/feature/enumeration/Settings.css";
 
-import { enumeration } from "@synnaxlabs/client";
+import { enumeration, UnexpectedError } from "@synnaxlabs/client";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Enumeration, Flux } from "@synnaxlabs/pluto";
-import { deep } from "@synnaxlabs/x";
+import { Access, Enumeration, Flux, Project } from "@synnaxlabs/pluto";
+import { deep, uuid } from "@synnaxlabs/x";
 import { createContext, type ReactElement, use, useState } from "react";
 
 import { useDeleteModal } from "@/feature/enumeration/Delete";
@@ -28,6 +30,8 @@ import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { UsedBy } from "@/platform/used-by";
+
+const path = Enumeration.createFormPath;
 
 /** @returns whether a stored built-in differs from its shipped name or entries. */
 const edited = (
@@ -81,16 +85,15 @@ const Item = ({
         <>
           {builtin != null && <Badge.Badge>Built-in</Badge.Badge>}
           {builtin != null && edited(e, builtin) && (
-            <Tooltip.Dialog location="bottom">
-              <Text.Text level="small">
-                This built-in enumeration differs from the one that Synnax ships.
-              </Text.Text>
-              <Badge.Badge status="warning">Edited</Badge.Badge>
-            </Tooltip.Dialog>
+            <Collection.EditedBadge kind="enumeration" />
           )}
         </>
       }
-      details={<Enumeration.Entries enumeration={e.key} autoFocus={autoFocus} />}
+      details={
+        <Project.DocumentProvider value={e.project}>
+          <Enumeration.Entries enumeration={e.key} autoFocus={autoFocus} />
+        </Project.DocumentProvider>
+      }
       detailsProps={{
         "aria-label": `${e.name} entries`,
         className: CSS.BE("enumeration-settings", "entries"),
@@ -106,19 +109,61 @@ const Item = ({
   );
 };
 
-type CreateFormProps = Pick<Collection.NameFormProps, "onCreated">;
+interface CreateFormProps {
+  /** Called once the table lists the new enumeration. */
+  onCreated: (key: enumeration.Key) => void;
+}
 
 const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
-  const { updateAsync, variant } = Enumeration.useCreate();
+  const { close, creating, created } = Collection.useCreate();
+  const [initialValues] = useState(() => ({
+    name: "",
+    entries: Enumeration.createEntries(),
+  }));
+  const { form, save, variant } = Enumeration.useCreateForm({
+    query: null,
+    initialValues,
+    beforeSave: async ({ set }) => {
+      const key = uuid.create();
+      set(path.key, key);
+      creating(key);
+      return true;
+    },
+    afterSave: ({ value }) => {
+      const { key } = value();
+      if (key == null) throw new UnexpectedError("Enumeration key is null");
+      // The new enumeration lists at the top, so its entries show to take focus.
+      created(key);
+      close();
+      onCreated(key);
+    },
+  });
+  const handleSave = (): void => {
+    if (variant !== "loading") save();
+  };
+  const onKeyDown = Collection.useCreateKeyDown(handleSave);
   return (
-    <Collection.NameForm
-      kind="enumeration"
-      status={variant}
-      onCreate={async (key, name) =>
-        await updateAsync({ key, name, entries: Enumeration.createEntries() })
-      }
-      onCreated={onCreated}
-    />
+    <Collection.CreateFrame>
+      <Form.Form<typeof Enumeration.createFormSchema> {...form}>
+        <List.Cell>
+          <Flex.Box x align="start" gap="medium">
+            <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
+              {(p) => (
+                <Input.Text
+                  placeholder="Name"
+                  aria-label="Enumeration name"
+                  autoFocus
+                  full="x"
+                  onKeyDown={onKeyDown}
+                  {...p}
+                />
+              )}
+            </Form.Field>
+            <Collection.CreateActions onSave={handleSave} status={variant} />
+          </Flex.Box>
+        </List.Cell>
+      </Form.Form>
+    </Collection.CreateFrame>
   );
 };
 
@@ -169,10 +214,7 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
         />
       )}
       {single != null && builtin != null && edited(single, builtin) && canUpdate && (
-        <Menu.Item itemKey="restore" onClick={() => restore(builtin)}>
-          <Icon.Reset />
-          Restore default
-        </Menu.Item>
+        <ContextMenu.RestoreItem onClick={() => restore(builtin)} />
       )}
       <Menu.Divider />
       {deletable && canDelete && <ContextMenu.DeleteItem onClick={handleDelete} />}

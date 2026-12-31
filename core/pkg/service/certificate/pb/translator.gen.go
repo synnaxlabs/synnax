@@ -86,8 +86,9 @@ func DetailsListFromPB(pbs []*Details) ([]certificate.Details, error) {
 // BaseToPB converts Base to Base.
 func BaseToPB(r certificate.Base) (*Base, error) {
 	pb := &Base{
-		Name: r.Name,
-		Key:  r.Key.String(),
+		Handle: r.Handle,
+		Name:   r.Name,
+		Key:    r.Key.String(),
 	}
 	if r.Uses != nil {
 		vals, err := resourcepb.IDSToPB(r.Uses)
@@ -114,6 +115,7 @@ func BaseFromPB(pb *Base) (certificate.Base, error) {
 	if err != nil {
 		return certificate.Base{}, err
 	}
+	r.Handle = pb.Handle
 	r.Name = pb.Name
 	if pb.Uses != nil {
 		vals, err := resourcepb.IDSFromPB(pb.Uses.Values)
@@ -324,6 +326,13 @@ func WhereToPB(r certificate.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -380,6 +389,13 @@ func WhereFromPB(pb *Where) (certificate.Where, error) {
 			return certificate.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return certificate.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)

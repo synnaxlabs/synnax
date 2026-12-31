@@ -265,7 +265,12 @@ func (r *bodyRef) member(
 	}
 	if r.variable == nil || r.variable.Target.BodyMember(path) == nil {
 		diag.Add(
-			codes.ChannelUndefined.Atf(r.site, "%s.%s does not exist", r.name, tail),
+			codes.ChannelUndefined.Atf(
+				r.site,
+				"channel %s.%s does not exist",
+				r.name,
+				tail,
+			),
 		)
 		return nil, false
 	}
@@ -1158,12 +1163,17 @@ func bindArg[T antlr.ParserRuleContext](
 		return argument{value: types.EncodeFloat(value)}, true
 	}
 	if !parser.IsNegatedLiteral(expr) && !literal.IsConstant(expr) {
+		if types.Zero(sym.Type) == nil {
+			ctx.Diagnostics.Add(codes.NotConstant.Atf(expr,
+				"parameter '%s' of type %s takes only a constant", sym.Name, sym.Type))
+			return argument{}, false
+		}
 		// The expression reads its variables one time and nothing wakes it.
 		res, ok := analyzeExpression(ctx.Child(expr), kg, shell, true)
 		if !ok {
 			return argument{}, false
 		}
-		return hold(ctx, expr, res, sym, kg, shell)
+		return hold(res, sym, kg, shell), true
 	}
 	parsed, err := literal.ParseConst(expr, param.Type)
 	if err != nil {
@@ -1368,14 +1378,14 @@ func bindVariable[T antlr.ParserRuleContext](
 	if register := shell.varNodes[sym].register; !constant && register != nil {
 		if !converts {
 			read := buildVarReadNode(sym, register, kg)
-			return hold(ctx, expr, read, param, kg, shell)
+			return hold(read, param, kg, shell), true
 		}
 		expression.CheckUnits(ctx, write)
 		scale := buildScaleNode(from, param.Type, kg)
 		// Cloned so the stamp stays off the params that the scale function shares.
 		scale.node.Inputs = slices.Clone(scale.node.Inputs)
 		scale.node.Inputs[0].Type = types.VarRef(from, register.Key)
-		return hold(ctx, expr, scale, param, kg, shell)
+		return hold(scale, param, kg, shell), true
 	}
 	value := sym.DefaultValue
 	if constant {
@@ -1398,29 +1408,24 @@ func bindVariable[T antlr.ParserRuleContext](
 }
 
 // hold returns the argument that holds the value res emits for the parameter param.
-func hold[T antlr.ParserRuleContext](
-	ctx acontext.Context[T],
-	expr parser.IExpressionContext,
+func hold(
 	res nodeResult,
 	param *symbol.Symbol,
 	kg *keyGenerator,
 	shell *shellBuilder,
-) (argument, bool) {
-	zero := types.Zero(param.Type)
-	if zero == nil {
-		ctx.Diagnostics.Add(codes.NotConstant.Atf(expr,
-			"parameter '%s' of type %s takes only a constant", param.Name, param.Type))
-		return argument{}, false
-	}
+) argument {
 	// The copy owns res, so res runs one time when the copy starts.
-	arg := argument{variable: buildVariableNode(param, kg, "f0", zero), init: &res.node}
+	arg := argument{
+		variable: buildVariableNode(param, kg, "f0", types.Zero(param.Type)),
+		init:     &res.node,
+	}
 	shell.rootNodes = append(shell.rootNodes, arg.variable)
 	shell.edges = append(shell.edges, ir.Edge{
 		Source: res.output,
 		Target: varFeederRef(arg.variable).input,
 		Kind:   ir.EdgeKindContinuous,
 	})
-	return arg, true
+	return arg
 }
 
 // copyKey returns a key for a copy of body. A declared name has no "$", so the key
@@ -2777,6 +2782,9 @@ func buildChannelReadNode(
 	return newNodeResult(n, "", ir.DefaultOutputParam), true
 }
 
+// channelWriteType is the type of a node that writes a value to a channel.
+const channelWriteType = "write"
+
 func buildChannelWriteNode(
 	name string,
 	sym *symbol.Symbol,
@@ -2787,7 +2795,7 @@ func buildChannelWriteNode(
 	chKey := shell.channelKey(sym)
 	n := ir.Node{
 		Key:      nodeKey,
-		Type:     "write",
+		Type:     channelWriteType,
 		Channels: types.NewChannels(),
 		Inputs: types.Params{
 			{Name: ir.DefaultInputParam, Type: sym.Type.Unwrap()},
@@ -3100,13 +3108,7 @@ func analyzeUnit(
 		return unit{ir: i}, aCtx.Diagnostics
 	}
 
-	// Only an automation has each scope, so only it can label them and bind a module's.
-	link(&i, units)
-	shell.bindUnits(&i.Root, units)
-	if !module {
-		checkActivationsBound(aCtx, shell.activations)
-		labelScopes(slices.Concat(i.Root.Strata...), shell)
-	}
+	linkUnits(aCtx, &i, units, module, shell)
 	if d := resolveAndStratify(aCtx, &i, deps, module); d != nil {
 		return unit{ir: i}, d
 	}
@@ -3128,6 +3130,24 @@ func analyzeUnit(
 		i.TimeGroups = timegroup.Analyze(ctx, i, shell.indirect)
 	}
 	return shell.unit(i), aCtx.Diagnostics
+}
+
+// linkUnits links units into i and binds their activations. Only an automation has each
+// scope, so only it can label them and bind a module's.
+func linkUnits(
+	ctx acontext.Context[parser.IProgramContext],
+	i *ir.IR,
+	units []*unit,
+	module bool,
+	shell *shellBuilder,
+) {
+	link(i, units)
+	shell.bindUnits(&i.Root, units)
+	if module {
+		return
+	}
+	checkActivationsBound(ctx, shell.activations)
+	labelScopes(slices.Concat(i.Root.Strata...), shell)
 }
 
 // lowerRoot lowers the top-level items of the program of ctx into the root scope of i,
@@ -3777,7 +3797,11 @@ func (p *flowChainProcessor) connect(
 		return false
 	}
 	from := p.prevNode.Outputs[0].Type
-	if scale, ok := sinkScale(from, node, isSink, p.kg); ok {
+	if !checkEdge(p.ctx.Child(flowNode), from, p.edgeKind()) {
+		return false
+	}
+	takeSeries(from, node)
+	if scale, ok := sinkScale(p.ctx.Child(flowNode), from, node, isSink, p.kg); ok {
 		p.edges = append(p.edges, ir.Edge{
 			Source: p.prevOutput,
 			Target: scale.input,
@@ -3792,6 +3816,47 @@ func (p *flowChainProcessor) connect(
 		Kind:   p.edgeKind(),
 	})
 	return true
+}
+
+// takeSeries makes node take a whole series when it writes a channel and the edge to it
+// carries values of type from, a series.
+func takeSeries(from types.Type, node nodeResult) {
+	if from.Kind == types.KindSeries && node.node.Type == "write" {
+		node.node.Inputs[0].Type = from
+	}
+}
+
+// checkEdge reports whether an edge of kind can carry a value of type t to the node at
+// ctx.AST. It is not decided when a series is true, so it cannot be a condition.
+func checkEdge[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	t types.Type,
+	kind ir.EdgeKind,
+) bool {
+	if kind != ir.EdgeKindConditional || t.Kind != types.KindSeries {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.FlowConnection.Atf(
+		ctx.AST, "a %s cannot be a condition", t,
+	).WithNote("give a bool, such as len(s) > 0 in a function"))
+	return false
+}
+
+// checkStepEnd reports whether the step at ctx.AST, which ends with last over an edge
+// of kind, can end. A step ends on a true value, which a series cannot be.
+func checkStepEnd[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	last ir.Node,
+	kind ir.EdgeKind,
+) bool {
+	if kind != ir.EdgeKindConditional || len(last.Outputs) == 0 ||
+		last.Outputs[0].Type.Kind != types.KindSeries {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.FlowConnection.Atf(
+		ctx.AST, "a step cannot end with a %s", last.Outputs[0].Type,
+	).WithNote("end the step with a function that takes the series"))
+	return false
 }
 
 // addArgs adds args, the nodes that compute the inputs of a call, to the chain. Each
@@ -3817,17 +3882,29 @@ func (p *flowChainProcessor) addArgs(args []ir.Node) {
 	}
 }
 
-// sinkScale returns the node that converts a value of type from for node when node is
-// a sink in another unit, such as a variable. It returns false when the value needs no
-// conversion.
+// sinkScale returns the node that converts a value of type from for node when node, the
+// node of the flow node of ctx, is a sink in another unit, such as a variable or a
+// channel. It returns false when the value needs no conversion.
 func sinkScale(
+	ctx acontext.Context[parser.IFlowNodeContext],
 	from types.Type,
 	node nodeResult,
 	isSink bool,
 	kg *keyGenerator,
 ) (nodeResult, bool) {
+	if !isSink {
+		return nodeResult{}, false
+	}
+	// The output of a generic node gets its unit only when the edges are checked.
+	if from.Kind == types.KindVariable {
+		from = ctx.TypeMap[ctx.AST.Identifier()]
+	}
 	to := node.node.Outputs
-	if !isSink || len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
+	// The output of a channel write is its trigger, not the value.
+	if node.node.Type == channelWriteType {
+		to = node.node.Inputs
+	}
+	if len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
 		return nodeResult{}, false
 	}
 	return buildScaleNode(from, to[0].Type, kg), true
@@ -3871,6 +3948,9 @@ func (p *flowChainProcessor) consumeTransition(
 			"function '%s' has no output to drive a transition",
 			p.prevNode.Type,
 		))
+		return false
+	}
+	if !checkEdge(p.ctx.Child(ast), p.prevNode.Outputs[0].Type, p.edgeKind()) {
 		return false
 	}
 	// When a multi-channel expression drives a transition there is no IR
@@ -4303,8 +4383,8 @@ func (p *inputParser) parseChannelSymbol(
 	return key, paramType, true
 }
 
-// bindAliasRegister feeds the live key of a rebindable channel alias into the
-// paramName input from the alias's register.
+// bindAliasRegister feeds the live key of a channel alias into the paramName input
+// from the alias's register.
 func (p *inputParser) bindAliasRegister(
 	sym *symbol.Symbol,
 	register *ir.Node,
@@ -4433,6 +4513,9 @@ func analyzeOutputRoutingEntry(
 
 		if result.transition != nil {
 			kind := startEdgeKind(ctx.AST, edgeKinds[i])
+			if !checkEdge(ctx.Child(flowNode), chain.outputType, kind) {
+				return nil, nil, nil, false
+			}
 			shell.applyTransitionIntent(chain.output, kind, *result.transition)
 			continue
 		}
@@ -4440,7 +4523,10 @@ func analyzeOutputRoutingEntry(
 		if isLast && !retargetRoute(ctx, &result.node) {
 			return nil, nil, nil, false
 		}
-		chain.add(result.node, isSink, edgeKinds[i], kg)
+		if !checkEdge(ctx.Child(flowNode), chain.outputType, edgeKinds[i]) {
+			return nil, nil, nil, false
+		}
+		chain.add(ctx.Child(flowNode), result.node, isSink, edgeKinds[i], kg)
 	}
 	return chain.nodes, chain.edges, chain.members, true
 }
@@ -4458,12 +4544,14 @@ type routeChain struct {
 // add wires the output of c to node over an edge of kind, through a node that converts
 // its value when node is a sink in another unit, and makes node the end of c.
 func (c *routeChain) add(
+	ctx acontext.Context[parser.IFlowNodeContext],
 	node nodeResult,
 	isSink bool,
 	kind ir.EdgeKind,
 	kg *keyGenerator,
 ) {
-	if scale, ok := sinkScale(c.outputType, node, isSink, kg); ok {
+	takeSeries(c.outputType, node)
+	if scale, ok := sinkScale(ctx, c.outputType, node, isSink, kg); ok {
 		c.connect(scale.input, kind)
 		c.nodes = append(c.nodes, scale.node)
 		c.output = scale.output
@@ -4719,22 +4807,42 @@ func lowerSequence(
 		scope.Steps = ir.Members{{Scope: new(flowScope(kg.generate("step", ""), nil))}}
 	}
 
-	var allEdges []ir.Edge
+	members, nodes, edges, ok := lowerSteps(ctx, steps, frame, kg, shell)
+	if !ok {
+		return ir.Scope{}, nil, nil, false
+	}
+	scope.Steps = append(scope.Steps, members...)
+	scope.Steps = append(scope.Steps, copies...)
+	scope.Transitions = frame.transitions
+	scope.Activations = shell.frameStarts(frame)
+	return scope, append(allNodes, nodes...), edges, true
+}
+
+// lowerSteps lowers steps in order. Each one is the active step of frame while it
+// lowers.
+func lowerSteps(
+	ctx acontext.Context[parser.ISequenceDeclarationContext],
+	steps []stepInfo,
+	frame *seqFrame,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (ir.Members, []ir.Node, []ir.Edge, bool) {
+	var (
+		allMembers ir.Members
+		allNodes   []ir.Node
+		allEdges   []ir.Edge
+	)
 	for i, si := range steps {
 		frame.activeIdx = i
 		members, nodes, edges, ok := lowerStep(ctx, si, frame.nextMember(), kg, shell)
 		if !ok {
-			return ir.Scope{}, nil, nil, false
+			return nil, nil, nil, false
 		}
-		scope.Steps = append(scope.Steps, members...)
+		allMembers = append(allMembers, members...)
 		allNodes = append(allNodes, nodes...)
 		allEdges = append(allEdges, edges...)
 	}
-
-	scope.Steps = append(scope.Steps, copies...)
-	scope.Transitions = frame.transitions
-	scope.Activations = shell.frameStarts(frame)
-	return scope, allNodes, allEdges, true
+	return allMembers, allNodes, allEdges, true
 }
 
 // keyStepCopies gives a key to the copy that frame makes of each step that a variable
@@ -4826,29 +4934,7 @@ func lowerLeafStep(
 	shell *shellBuilder,
 ) (ir.Members, []ir.Node, []ir.Edge, bool) {
 	if flowStmt := si.item.FlowStatement(); flowStmt != nil {
-		nodes, edges, bodyMembers, transitionEmitted, ok := analyzeFlow(
-			ctx.Child(flowStmt),
-			kg,
-			shell,
-		)
-		if !ok {
-			return nil, nil, nil, false
-		}
-		child := flowScope(si.key, nodes)
-		addBodyMembers(&child, bodyMembers)
-		// An explicit `=> X` can target an outer frame. An auto-wire next to it makes
-		// the inner frame clear the mark of the firing node before the outer frame
-		// sees it, so the jump never fires.
-		if !transitionEmitted && len(nodes) > 0 {
-			kind := ir.EdgeKindConditional
-			flowNodes := flowStmt.AllFlowNode()
-			if flowNodes[len(flowNodes)-1].Identifier() != nil {
-				ops := flowStmt.AllFlowOperator()
-				kind = flowOperatorEdgeKind(ops[len(ops)-1])
-			}
-			autoWireTransition(shell, nodes[len(nodes)-1], nextKey, kind)
-		}
-		return ir.Members{{Scope: &child}}, nodes, edges, true
+		return lowerFlowStep(ctx.Child(flowStmt), si.key, nextKey, kg, shell)
 	}
 	if assign := si.item.Assignment(); assign != nil {
 		aNodes, aEdges, ok := lowerAssignment(ctx.Child(assign), kg, shell)
@@ -4868,11 +4954,47 @@ func lowerLeafStep(
 		if !ok {
 			return nil, nil, nil, false
 		}
+		last := nodes[len(nodes)-1]
+		if !checkStepEnd(ctx.Child(single), last, ir.EdgeKindConditional) {
+			return nil, nil, nil, false
+		}
 		child := flowScope(si.key, nodes)
-		autoWireTransition(shell, nodes[len(nodes)-1], nextKey, ir.EdgeKindConditional)
+		autoWireTransition(shell, last, nextKey, ir.EdgeKindConditional)
 		return ir.Members{{Scope: &child}}, nodes, nil, true
 	}
 	return nil, nil, nil, true
+}
+
+// lowerFlowStep lowers the flow in ctx as the step key and wires its end to the step
+// nextKey, unless the flow has its own transition.
+func lowerFlowStep(
+	ctx acontext.Context[parser.IFlowStatementContext],
+	key, nextKey string,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (ir.Members, []ir.Node, []ir.Edge, bool) {
+	nodes, edges, bodyMembers, transitionEmitted, ok := analyzeFlow(ctx, kg, shell)
+	if !ok {
+		return nil, nil, nil, false
+	}
+	child := flowScope(key, nodes)
+	addBodyMembers(&child, bodyMembers)
+	// An explicit `=> X` can target an outer frame. An auto-wire next to it makes the
+	// inner frame clear the mark of the firing node before the outer frame sees it, so
+	// the jump never fires.
+	if !transitionEmitted && len(nodes) > 0 {
+		kind := ir.EdgeKindConditional
+		flowNodes := ctx.AST.AllFlowNode()
+		if flowNodes[len(flowNodes)-1].Identifier() != nil {
+			ops := ctx.AST.AllFlowOperator()
+			kind = flowOperatorEdgeKind(ops[len(ops)-1])
+		}
+		if !checkStepEnd(ctx, nodes[len(nodes)-1], kind) {
+			return nil, nil, nil, false
+		}
+		autoWireTransition(shell, nodes[len(nodes)-1], nextKey, kind)
+	}
+	return ir.Members{{Scope: &child}}, nodes, edges, true
 }
 
 // lowerStage lowers a stage declaration to a parallel scope. A stage that is not a

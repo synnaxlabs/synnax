@@ -12,8 +12,7 @@
 package v0
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -47,21 +46,6 @@ func (bc *BaseConnection) DecodeOrc(r *orc.Reader) error {
 		bc.Timeout = telem.TimeSpan(rawV)
 	}
 	if bc.Retries, err = r.Uint8(); err != nil {
-		return err
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (bl BaseLocation) EncodeOrc(w *orc.Writer) error {
-	w.Uint16(uint16(bl.Address))
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (bl *BaseLocation) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if bl.Address, err = r.Uint16(); err != nil {
 		return err
 	}
 	return nil
@@ -154,184 +138,6 @@ func (c *Connection) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (lv Location) EncodeOrc(w *orc.Writer) error {
-	switch v := lv.Variant.(type) {
-	case CoilLocation:
-		w.String("coil")
-		if err := v.BaseLocation.EncodeOrc(w); err != nil {
-			return err
-		}
-	case DiscreteInputLocation:
-		w.String("discrete_input")
-		if err := v.BaseLocation.EncodeOrc(w); err != nil {
-			return err
-		}
-	case HoldingRegisterLocation:
-		w.String("holding_register")
-		if err := v.BaseLocation.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Value.EncodeOrc(w); err != nil {
-			return err
-		}
-	case InputRegisterLocation:
-		w.String("input_register")
-		if err := v.BaseLocation.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Value.EncodeOrc(w); err != nil {
-			return err
-		}
-	default:
-		return errors.Newf("Location: nil or unknown variant %T", lv.Variant)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (lv *Location) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.StringBytes()
-	if err != nil {
-		return err
-	}
-	switch string(tag) {
-	case "coil":
-		var v CoilLocation
-		if err := v.BaseLocation.DecodeOrc(r); err != nil {
-			return err
-		}
-		lv.Variant = v
-	case "discrete_input":
-		var v DiscreteInputLocation
-		if err := v.BaseLocation.DecodeOrc(r); err != nil {
-			return err
-		}
-		lv.Variant = v
-	case "holding_register":
-		var v HoldingRegisterLocation
-		if err := v.BaseLocation.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err = v.Value.DecodeOrc(r); err != nil {
-			return err
-		}
-		lv.Variant = v
-	case "input_register":
-		var v InputRegisterLocation
-		if err := v.BaseLocation.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err = v.Value.DecodeOrc(r); err != nil {
-			return err
-		}
-		lv.Variant = v
-	default:
-		return errors.Newf("Location: unknown variant %q", tag)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (nv Number) EncodeOrc(w *orc.Writer) error {
-	w.String(string(nv.DataType))
-	if nv.BytesSwapped != nil {
-		w.Bool(true)
-		w.Bool(*nv.BytesSwapped)
-	} else {
-		w.Bool(false)
-	}
-	if nv.WordsSwapped != nil {
-		w.Bool(true)
-		w.Bool(*nv.WordsSwapped)
-	} else {
-		w.Bool(false)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (nv *Number) DecodeOrc(r *orc.Reader) error {
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		nv.DataType = telem.NumericDataType(rawV)
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv bool
-			if hv, err = r.Bool(); err != nil {
-				return err
-			}
-			nv.BytesSwapped = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv bool
-			if hv, err = r.Bool(); err != nil {
-				return err
-			}
-			nv.WordsSwapped = &hv
-		}
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (rv Read) EncodeOrc(w *orc.Writer) error {
-	w.String(rv.Key)
-	if err := rv.Location.EncodeOrc(w); err != nil {
-		return err
-	}
-	w.Uint32(uint32(rv.Channel))
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (rv *Read) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if rv.Key, err = r.String(); err != nil {
-		return err
-	}
-	if err = rv.Location.DecodeOrc(r); err != nil {
-		return err
-	}
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		rv.Channel = channel.Key(rawV)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (rb RegisterBit) EncodeOrc(w *orc.Writer) error {
-	w.Uint8(uint8(rb.Bit))
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (rb *RegisterBit) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if rb.Bit, err = r.Uint8(); err != nil {
-		return err
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
 func (rp RequestPolicy) EncodeOrc(w *orc.Writer) error {
 	w.Uint16(uint16(rp.MaxReadRegisters))
 	w.Uint16(uint16(rp.MaxWriteRegisters))
@@ -385,6 +191,7 @@ func (rp *RequestPolicy) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (s Server) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
+	w.String(s.Handle)
 	w.Uint32(uint32(s.Rack))
 	w.String(s.Name)
 	if err := s.Connection.EncodeOrc(w); err != nil {
@@ -392,24 +199,6 @@ func (s Server) EncodeOrc(w *orc.Writer) error {
 	}
 	if err := s.RequestPolicy.EncodeOrc(w); err != nil {
 		return err
-	}
-	w.Bool(s.Reads != nil)
-	if s.Reads != nil {
-		w.Uint32(uint32(len(s.Reads)))
-		for i := range s.Reads {
-			if err := s.Reads[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
-	w.Bool(s.Writes != nil)
-	if s.Writes != nil {
-		w.Uint32(uint32(len(s.Writes)))
-		for i := range s.Writes {
-			if err := s.Writes[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
 	}
 	if s.Group != nil {
 		w.Bool(true)
@@ -432,6 +221,9 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 	if _, err := r.Read(s.Key[:]); err != nil {
 		return err
 	}
+	if s.Handle, err = r.String(); err != nil {
+		return err
+	}
 	{
 		rawV, err := r.Uint32()
 		if err != nil {
@@ -447,42 +239,6 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 	}
 	if err = s.RequestPolicy.DecodeOrc(r); err != nil {
 		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			s.Reads = make([]Read, n)
-			for i := range s.Reads {
-				if err = s.Reads[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			s.Writes = make([]Write, n)
-			for i := range s.Writes {
-				if err = s.Writes[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
 	}
 	{
 		present, err := r.Bool()
@@ -509,201 +265,6 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 			}
 			s.Project = &hv
 		}
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (vv Value) EncodeOrc(w *orc.Writer) error {
-	switch v := vv.Variant.(type) {
-	case WholeValue:
-		w.String("whole")
-		if err := v.Number.EncodeOrc(w); err != nil {
-			return err
-		}
-	case BitValue:
-		w.String("bit")
-		if err := v.RegisterBit.EncodeOrc(w); err != nil {
-			return err
-		}
-	case StringValue:
-		w.String("string")
-		w.Uint16(uint16(v.Length))
-		if v.BytesSwapped != nil {
-			w.Bool(true)
-			w.Bool(*v.BytesSwapped)
-		} else {
-			w.Bool(false)
-		}
-	default:
-		return errors.Newf("Value: nil or unknown variant %T", vv.Variant)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (vv *Value) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.StringBytes()
-	if err != nil {
-		return err
-	}
-	switch string(tag) {
-	case "whole":
-		var v WholeValue
-		if err := v.Number.DecodeOrc(r); err != nil {
-			return err
-		}
-		vv.Variant = v
-	case "bit":
-		var v BitValue
-		if err := v.RegisterBit.DecodeOrc(r); err != nil {
-			return err
-		}
-		vv.Variant = v
-	case "string":
-		var v StringValue
-		if v.Length, err = r.Uint16(); err != nil {
-			return err
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				var hv bool
-				if hv, err = r.Bool(); err != nil {
-					return err
-				}
-				v.BytesSwapped = &hv
-			}
-		}
-		vv.Variant = v
-	default:
-		return errors.Newf("Value: unknown variant %q", tag)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (wv Write) EncodeOrc(w *orc.Writer) error {
-	w.String(wv.Key)
-	if err := wv.Location.EncodeOrc(w); err != nil {
-		return err
-	}
-	w.Uint32(uint32(wv.Channel))
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (wv *Write) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if wv.Key, err = r.String(); err != nil {
-		return err
-	}
-	if err = wv.Location.DecodeOrc(r); err != nil {
-		return err
-	}
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		wv.Channel = channel.Key(rawV)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (wl WriteLocation) EncodeOrc(w *orc.Writer) error {
-	switch v := wl.Variant.(type) {
-	case CoilWriteLocation:
-		w.String("coil")
-		if err := v.BaseLocation.EncodeOrc(w); err != nil {
-			return err
-		}
-	case HoldingRegisterWriteLocation:
-		w.String("holding_register")
-		if err := v.BaseLocation.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Value.EncodeOrc(w); err != nil {
-			return err
-		}
-	default:
-		return errors.Newf("WriteLocation: nil or unknown variant %T", wl.Variant)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (wl *WriteLocation) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.StringBytes()
-	if err != nil {
-		return err
-	}
-	switch string(tag) {
-	case "coil":
-		var v CoilWriteLocation
-		if err := v.BaseLocation.DecodeOrc(r); err != nil {
-			return err
-		}
-		wl.Variant = v
-	case "holding_register":
-		var v HoldingRegisterWriteLocation
-		if err := v.BaseLocation.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err = v.Value.DecodeOrc(r); err != nil {
-			return err
-		}
-		wl.Variant = v
-	default:
-		return errors.Newf("WriteLocation: unknown variant %q", tag)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (wv WriteValue) EncodeOrc(w *orc.Writer) error {
-	switch v := wv.Variant.(type) {
-	case WholeWriteValue:
-		w.String("whole")
-		if err := v.Number.EncodeOrc(w); err != nil {
-			return err
-		}
-	case BitWriteValue:
-		w.String("bit")
-		if err := v.RegisterBit.EncodeOrc(w); err != nil {
-			return err
-		}
-	default:
-		return errors.Newf("WriteValue: nil or unknown variant %T", wv.Variant)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (wv *WriteValue) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.StringBytes()
-	if err != nil {
-		return err
-	}
-	switch string(tag) {
-	case "whole":
-		var v WholeWriteValue
-		if err := v.Number.DecodeOrc(r); err != nil {
-			return err
-		}
-		wv.Variant = v
-	case "bit":
-		var v BitWriteValue
-		if err := v.RegisterBit.DecodeOrc(r); err != nil {
-			return err
-		}
-		wv.Variant = v
-	default:
-		return errors.Newf("WriteValue: unknown variant %q", tag)
 	}
 	return nil
 }

@@ -81,7 +81,7 @@ const deploy = async (
 };
 
 describe("Read with typed servers", () => {
-  it("should bind the channels on the server and keep them on reconfigure", async () => {
+  it("should create channels and keep them on reconfigure", async () => {
     const rack = await client.racks.create({ name: uniqueName("opcua_rack") });
     const server = await createServer(rack.key, "opc.tcp://localhost:4840");
     const channels = [createReadChannel(), createReadChannel()];
@@ -90,23 +90,8 @@ describe("Read with typed servers", () => {
     expect(first.rack).toBe(rack.key);
     const keys = first.config.channels.map(({ channel }) => channel);
     keys.forEach((key) => expect(key).not.toBe(0));
-    const { reads } = await client.opcua.servers.retrieve({ key: server.key });
-    expect(reads).toEqual(
-      expect.arrayContaining(
-        channels.map(({ nodeID }, i) => ({
-          key: String(keys[i]),
-          node: nodeID,
-          field: "",
-          channel: keys[i],
-        })),
-      ),
-    );
-    expect(reads).toHaveLength(2);
-
     const second = await deploy(draft.key, channels[0]);
     expect(second.config.channels.map(({ channel }) => channel)).toEqual(keys);
-    const after = await client.opcua.servers.retrieve({ key: server.key });
-    expect(after.reads).toEqual(reads);
   });
 
   it("should search a dropped folder of the stored server by its key", async () => {
@@ -130,7 +115,7 @@ describe("Read with typed servers", () => {
       field: "",
     };
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [folder] },
     });
     await renderTaskFormTab(OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE], {
@@ -140,7 +125,7 @@ describe("Read with typed servers", () => {
     await awaitEditableForm();
     await root.answered;
     const search = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      type: "browse_variables",
       data: { channels: [], truncated: false, skipped: [] },
     });
     await dragNode(folder.name, held);

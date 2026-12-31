@@ -130,6 +130,7 @@ func Analyze(
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
 	validateSamplesPerReadRules(table, diag)
+	validateAtMostRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
@@ -178,6 +179,7 @@ func AnalyzeSeeded(
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
 	validateSamplesPerReadRules(table, diag)
+	validateAtMostRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
@@ -402,6 +404,9 @@ func collectDefinitions(c *analysisCtx) {
 		if f := def.FilterDef(); f != nil {
 			collectFilter(c, f)
 		}
+		if k := def.ConstDef(); k != nil {
+			collectConstant(c, k)
+		}
 	}
 }
 
@@ -500,7 +505,8 @@ func finalizeOwnTypes(c *analysisCtx) {
 	checkUnitDefaults(c)
 	checkBytesDefaults(c)
 	checkUnionDefaultConstructible(c)
-	checkArrayDefaultSize(c)
+	checkLiteralDefaults(c)
+	finalizeConstants(c)
 	checkDefaultGroups(c)
 	synthesizeCreateTypes(c)
 	synthesizeRetrieveTypes(c)

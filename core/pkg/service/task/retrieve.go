@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -164,6 +165,16 @@ func MatchDevices(devices ...resource.ID) Filter {
 	}
 }
 
+// MatchHandles returns a filter for tasks whose Handle matches any of the provided
+// values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
+		return gorp.Match(func(_ gorp.Context, e *Task) (bool, error) {
+			return lo.Contains(vals, e.Handle), nil
+		})
+	}
+}
+
 // MatchNames returns a filter for tasks whose Name matches any of the provided values.
 func MatchNames(vals ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Task] {
@@ -260,10 +271,10 @@ func (r Retrieve) composeConfigs(
 			continue
 		}
 		data, err := store.Read(ctx, snap, t.Key)
+		if errors.Is(err, query.ErrNotFound) {
+			continue
+		}
 		if err != nil {
-			if errors.Is(err, query.ErrNotFound) {
-				continue
-			}
 			return err
 		}
 		t.Config = data

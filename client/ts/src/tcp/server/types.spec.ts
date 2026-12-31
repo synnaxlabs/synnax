@@ -19,21 +19,8 @@ const SERVER = {
 } as const;
 
 describe("serverZ", () => {
-  it("should parse a server with no reads or writes", () => {
-    expect(tcp.server.serverZ.parse(SERVER)).toEqual({
-      ...SERVER,
-      reads: {},
-      writes: {},
-    });
-  });
-
-  it("should keep the keys of the reads and writes as they are", () => {
-    const reads = { "a#m": { channels: { "/y": 4 } } };
-    const writes = { "t#f": { channel: 9 } };
-    expect(tcp.server.serverZ.parse({ ...SERVER, reads, writes })).toMatchObject({
-      reads,
-      writes,
-    });
+  it("should parse a server and apply the defaults", () => {
+    expect(tcp.server.serverZ.parse(SERVER)).toEqual({ ...SERVER, handle: "" });
   });
 
   const INVALID: [string, Record<string, unknown>][] = [

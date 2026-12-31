@@ -17,6 +17,7 @@ import { State, usePart } from "@/schematic/node/common/control/State";
 import { Grid } from "@/schematic/node/common/grid";
 import { Shell } from "@/schematic/node/common/shell";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Diagram } from "@/vis/diagram";
 
 type FieldConfig = Pick<
   schematic.InputNodeConfig,
@@ -40,7 +41,7 @@ export interface Readback {
 
 export interface UseFieldReturn extends Pick<
   FieldProps,
-  "channels" | "deleted" | "stale" | "missing" | "unmatched"
+  "channels" | "deleted" | "unset" | "stale" | "missing" | "unmatched"
 > {
   /** guard returns a send function that takes no command while another has control. */
   guard: ReturnType<typeof usePart>["guard"];
@@ -60,7 +61,10 @@ export const useField = (
   }: Pick<NodeProps<FieldConfig>, "nodeKey" | "name" | "config">,
   { stale, received, unmatched = false, offNominal }: Readback,
 ): UseFieldReturn => {
-  const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
+  const deleted = [...Channel.useDeletedKeys([stateChannel, commandChannel])];
+  const isDeleted = deleted.length > 0;
+  const unset = !disabled && primitive.isZero(commandChannel);
+  const { editable } = Diagram.useContext();
   const channels = disabled ? [] : [commandChannel];
   const { lost, guard } = usePart(nodeKey, name, channels);
   Lens.useReport(nodeKey, {
@@ -70,16 +74,17 @@ export const useField = (
     lost:
       lost ||
       unmatched ||
-      Lens.isLost({ channel: stateChannel, stale, received, deleted }),
+      Lens.isLost({ channel: stateChannel, stale, received, deleted: isDeleted }),
   });
   return {
     channels,
     deleted,
+    unset,
     stale,
-    missing: !received && !deleted,
-    unmatched: unmatched && !deleted,
+    missing: !received,
+    unmatched,
     guard,
-    disabled: disabled || deleted,
+    disabled: disabled || isDeleted || (unset && !editable),
   };
 };
 
@@ -90,7 +95,7 @@ export interface FieldProps
       "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
     >,
     Pick<Shell.ShellProps, "children">,
-    Required<Pick<Shell.ShellProps, "deleted">>,
+    Required<Pick<Shell.ShellProps, "deleted" | "unset">>,
     Pick<Readback, "stale"> {
   /** Whether the state channel has sent nothing yet. */
   missing: boolean;
@@ -132,7 +137,7 @@ export const Field = ({
           nodeKey={nodeKey}
           config={control}
           channels={channels}
-          deleted={deleted}
+          deleted={deleted.length > 0}
         />
       }
     />

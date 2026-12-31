@@ -13,7 +13,6 @@
 package types
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strconv"
@@ -121,15 +120,9 @@ func (p *Plugin) generateStructFiles(
 ) error {
 	return structCollector.ForEach(
 		func(outputPath string, structs []resolution.Type) error {
-			namespace := ""
-			if len(structs) > 0 {
-				namespace = structs[0].Namespace
-			}
+			namespace := structs[0].Namespace
 			enums := collectEnums(structs, namespace, outputPath, req.Resolutions)
-			var unions []resolution.Type
-			if unionCollector.Has(outputPath) {
-				unions = unionCollector.Remove(outputPath)
-			}
+			unions := unionCollector.Remove(outputPath)
 			if !hasEmittableType(structs, enums, unions) {
 				return nil
 			}
@@ -286,11 +279,7 @@ func (p *Plugin) generateFile(
 		return nil, err
 	}
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // addTypes adds to data the enums, structs, and unions that survive @pb omit filtering.

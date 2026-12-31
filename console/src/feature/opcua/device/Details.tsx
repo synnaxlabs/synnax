@@ -327,11 +327,7 @@ export const Details = ({
           draggable={draggable}
           onDragStart={handleDragStart}
         >
-          <Caret.Animated
-            enabled={!collapsed}
-            enabledLoc="bottom"
-            disabledLoc="right"
-          />
+          <Caret.Disclosure open={!collapsed} />
           {name ?? (fresh ? details?.node.name : undefined) ?? nodeID}
         </Header.ButtonTitle>
         {!collapsed && (

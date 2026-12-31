@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, zod } from "@synnaxlabs/x";
+import { array, type destructor, handle, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -51,6 +51,7 @@ export const DELETE_CHANNEL_NAME = "sy_group_delete";
 
 const newZ = z.object({
   key: keyZ.optional(),
+  handle: handle.handleZ.optional(),
   name: z.string(),
   scope: resource.typeZ.optional(),
   parent: resource.idZ.optional(),
@@ -89,7 +90,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
     const store = cache.createTable<Key, Group>({
-      name: "groups",
+      name: "folders",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
@@ -123,19 +124,19 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
 
   /**
    * Builds a request that creates a group. The Core derives a missing scope from the
-   * parent. A group with no parent needs a scope, and so does a group of colors or
-   * symbols directly under a project. A request with a key and a scope writes the group
-   * to the cache.
+   * parent. A group with no parent needs a scope, and so does a group of channels,
+   * colors, or symbols directly under a project. A request with a key and a scope
+   * writes the group to the cache.
    */
   createRequest(params: CreateParams): batch.Request<z.infer<typeof createReqZ>> {
     const created = zod.parse(newZ, params, { label: "group create request" });
     const payload = { groups: [created] };
-    const { key, name, scope, parent } = created;
+    const { key, handle = "", name, scope, parent } = created;
     if (key == null || scope == null) return { endpoint: "/group/create", payload };
     return {
       endpoint: "/group/create",
       payload,
-      apply: () => this.store.set({ key, name, scope, parent }),
+      apply: () => this.store.set({ key, handle, name, scope, parent }),
     };
   }
 

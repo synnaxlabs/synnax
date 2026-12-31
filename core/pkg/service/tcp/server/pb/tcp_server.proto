@@ -31,19 +31,22 @@ message StatusDetails {
 
 // Server is a TCP server that a rack's Driver connects to.
 message Server {
-  reserved 5, 6, 9;
+  reserved 8;
   // key uniquely identifies the server.
   string key = 1;
+  // handle names the server in files, links, and scripts. It is unique among the
+  // devices of its project.
+  string handle = 2;
   // rack is the key of the rack whose Driver connects to the server.
-  uint32 rack = 2;
+  uint32 rack = 3;
   // name is a human-readable name for the server.
-  string name = 3;
+  string name = 4;
   // address is the host and port of the server.
-  .x.net.pb.Endpoint address = 4;
+  .x.net.pb.Endpoint address = 5;
   // status is the current connection status of the server.
-  optional .service.status.pb.Status status = 7;
+  optional .service.status.pb.Status status = 6;
   // group is the group the server sits in, if any.
-  optional string group = 8;
+  optional string group = 7;
 }
 message WhereList {
   repeated Where values = 1;
@@ -78,7 +81,7 @@ message GroupKeyList {
 
 // Where is a filter that selects TCP servers.
 message Where {
-  reserved 9;
+  reserved 10;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -87,12 +90,14 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // rack selects by rack.
-  optional RackKeySet rack = 6;
+  optional RackKeySet rack = 7;
   // groups matches the servers in any of the given groups.
-  GroupKeyList groups = 7;
+  GroupKeyList groups = 8;
   // grouped matches the servers in a group, or in no group when false.
-  optional bool grouped = 8;
+  optional bool grouped = 9;
 }

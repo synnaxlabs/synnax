@@ -135,7 +135,6 @@ export const LABJACK_T7: SimulatedDevice = {
       connection: "LJM_ctUSB",
       identifier: identifier(dev),
       model: "t7",
-      ports: { model: "t7" },
     });
     return { owner: labjack.device.resourceID(d.key), details: { device: d.key } };
   },

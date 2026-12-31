@@ -10,10 +10,12 @@
 import { id, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, test } from "vitest";
 
+import { color } from "@/color";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import { table } from "@/table";
 import { createTestClient, expectDeleted, waitForStreamLive } from "@/testutil";
+import type { text } from "@/text";
 
 const client = createTestClient();
 
@@ -163,6 +165,7 @@ describe("Table", () => {
                   top: { style: "dashed", width: 3 },
                   left: { style: "none" },
                 },
+                align: { x: "right", y: "top" },
               },
             ],
           },
@@ -178,6 +181,7 @@ describe("Table", () => {
         top: { style: "dashed", width: 3 },
         left: { style: "none", width: 1 },
       });
+      expect(cell.align).toEqual({ x: "right", y: "top" });
       const cfg = configOf(retrieved, "a");
       expect(cfg?.variant).toEqual("readout");
       if (cfg?.variant !== "readout") return;
@@ -199,6 +203,37 @@ describe("Table", () => {
       });
       expect(cfg.units).toEqual("psi");
       expect(cfg.stalenessTimeout).toEqual(TimeSpan.seconds(7).nanoseconds);
+    });
+
+    test("keeps the look of a cell when its text style is deleted", async () => {
+      const proj = await client.projects.create({ name: `Styles ${id.create()}` });
+      const style = await client.textStyles.create({
+        name: `Style ${id.create()}`,
+        size: 24,
+        weight: 600,
+      });
+      const named: text.Ref = { type: "named", key: style.key };
+      const fixed: text.Ref = { type: "fixed", size: 31, weight: 650 };
+      const t = await client.tables.create({
+        project: proj.key,
+        name: "Styles",
+        rows: [
+          {
+            cells: [
+              { key: "a", config: { variant: "text", textStyle: named } },
+              { key: "b", config: { variant: "readout", textStyle: fixed } },
+            ],
+          },
+        ],
+        columns: [{}, {}],
+      });
+      const retrieved = await client.tables.retrieve(t.key);
+      expect(configOf(retrieved, "a")).toMatchObject({ textStyle: named });
+      expect(configOf(retrieved, "b")).toMatchObject({ textStyle: fixed });
+      await client.textStyles.delete(style.key);
+      await expect
+        .poll(async () => configOf(await client.tables.retrieve(t.key), "a"))
+        .toMatchObject({ textStyle: { type: "fixed", size: 24, weight: 600 } });
     });
 
     test("rejects a cell config that matches no variant", async () => {
@@ -223,12 +258,12 @@ describe("Table", () => {
   });
 
   describe("dispatch", () => {
-    const createTable = async () => {
+    const createTable = async (a = mkText("A")) => {
       const proj = await client.projects.create({ name: `Dispatch ${id.create()}` });
       return await client.tables.create({
         project: proj.key,
         name: "Dispatch",
-        rows: [row("r0", 30, { a: mkText("A"), b: mkText("B") })],
+        rows: [row("r0", 30, { a, b: mkText("B") })],
         columns: [
           { key: "c0", size: 80 },
           { key: "c1", size: 100 },
@@ -377,6 +412,51 @@ describe("Table", () => {
       expect(res.rows).toHaveLength(2);
       expect(configOf(res, "c")).toEqual(mkValue("psi"));
     });
+
+    describe("text styles", () => {
+      const FIXED: text.Ref = { type: "fixed", size: 20, weight: 500 };
+
+      // change returns the edit of cell "a" that a form makes.
+      const change = (t: table.Table, fields: Partial<table.TextCellConfig>) => {
+        const base = configOf(t, "a");
+        if (base?.variant !== "text") throw new Error("expected a text cell");
+        const next = { ...base, ...fields };
+        return table.setChanged({ row: "r0", key: "a", base, next });
+      };
+
+      test("keeps the edits that two people make to one cell", async () => {
+        const t = await createTable();
+        const other = createTestClient();
+        await other.tables.retrieve(t.key);
+        const textColor = color.toRef("#ff0000");
+        await Promise.all([
+          client.tables.dispatch(t.key, change(t, { textStyle: FIXED })),
+          other.tables.dispatch(t.key, change(t, { textColor })),
+        ]);
+        const stored = await createTestClient().tables.retrieve(t.key);
+        expect(configOf(stored, "a")).toMatchObject({ textStyle: FIXED, textColor });
+      });
+
+      test("undoes to the last size and weight of a deleted style", async () => {
+        const style = await client.textStyles.create({
+          name: `Style ${id.create()}`,
+          size: 20,
+          weight: 500,
+        });
+        const textStyle: text.Ref = { type: "named", key: style.key };
+        const t = await createTable(
+          table.cellConfigZ.parse({ variant: "text", textStyle }),
+        );
+        await client.tables.dispatch(
+          t.key,
+          change(t, { textStyle: { type: "fixed", size: 12, weight: 400 } }),
+        );
+        await client.textStyles.delete(style.key);
+        expect(await client.tables.undo(t.key)).toBe(true);
+        const stored = await createTestClient().tables.retrieve(t.key);
+        expect(configOf(stored, "a")).toMatchObject({ textStyle: FIXED });
+      });
+    });
   });
 
   describe("reduceAll", () => {
@@ -384,6 +464,7 @@ describe("Table", () => {
 
     const emptyState = (name = "t"): table.Table => ({
       key: KEY,
+      handle: "t",
       name,
       rows: [],
       columns: [],
@@ -392,6 +473,7 @@ describe("Table", () => {
 
     const createTable2x2 = (): table.Table => ({
       key: KEY,
+      handle: "t",
       name: "before",
       rows: [
         row("r0", 36, { a: mkText("A"), b: mkText("B") }),
@@ -409,6 +491,7 @@ describe("Table", () => {
         Object.fromEntries(keys.map((k) => [k, mkValue("psi")]));
       return {
         key: KEY,
+        handle: "t",
         name: "t",
         rows: [
           row("r0", 36, values(["a", "b", "c"])),

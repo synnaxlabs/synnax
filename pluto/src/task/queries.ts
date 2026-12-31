@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type query, rack, task } from "@synnaxlabs/client";
+import { group, project, type query, rack, task } from "@synnaxlabs/client";
 import { array, errors, type optional, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -95,6 +95,8 @@ const createFormSchema = <S extends task.Schemas = task.Schemas>(
     type: schemas.type,
     config: schemas.config,
     configHash: z.string(),
+    project: project.keyZ.optional(),
+    channelGroup: group.keyZ.optional(),
     // The Core writes these, so the user cannot fix one that fails a check.
     tares: z.unknown(),
     status: z.unknown(),
@@ -107,28 +109,35 @@ export interface FormSchema<S extends task.Schemas = task.Schemas> extends z.Zod
   type: z.infer<S["type"]>;
   config: z.infer<S["config"]>;
   configHash: string;
+  project?: project.Key;
+  /** The folder of the channels that deploying creates. */
+  channelGroup?: group.Key;
   tares: task.Tare[];
   status?: task.Status<S["statusData"]>;
 }> {}
 
 export interface CreateFormParams<S extends task.Schemas = task.Schemas> {
   schemas: S;
+  /** The fields that a rule joins, as {@link Flux.LinkedFields}. */
+  linked?: Flux.LinkedFields<z.infer<FormSchema<S>>>[];
 }
 
 export interface InitialValues<
   S extends task.Schemas = task.Schemas,
 > extends optional.Optional<
   task.Payload<S>,
-  "key" | "rack" | "internal" | "configHash" | "tares"
+  "key" | "handle" | "rack" | "internal" | "configHash" | "tares"
 > {}
 
 /** Builds the hook for a task's form. */
 export const createForm = <S extends task.Schemas = task.Schemas>({
   schemas,
+  linked,
 }: CreateFormParams<S>) =>
   Flux.createDocumentForm<task.Key, task.Task, FormSchema<S>>({
     name: RESOURCE_NAME,
     schema: createFormSchema(schemas),
+    linked,
     domain: (client) => client.tasks,
     useEnsure,
     // The cache holds every task untyped. Parsing would cost a full parse on each
@@ -140,6 +149,8 @@ export const createForm = <S extends task.Schemas = task.Schemas>({
       type: payload.type as z.infer<S["type"]>,
       config: payload.config as z.infer<S["config"]>,
       configHash: payload.configHash ?? "",
+      project: payload.project,
+      channelGroup: payload.channelGroup,
       tares: payload.tares,
       status: payload.status,
     }),

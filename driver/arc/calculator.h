@@ -44,6 +44,7 @@
 #include "arc/cpp/stl/channels/state.h"
 #include "arc/cpp/stl/join/join.h"
 #include "arc/cpp/stl/join/module.h"
+#include "driver/arc/units.h"
 #include "driver/common/common.h"
 #include "driver/common/last_stored.h"
 
@@ -92,6 +93,8 @@ private:
     std::vector<synnax::arc::Calculation> calculations;
     ::arc::runtime::Config cfg;
     Hooks hooks;
+    /// @brief the unit that the Arc takes each of its channels in.
+    UnitUses arc_units;
     /// @brief reports an error of a node of the named calculation, at most once a
     /// second.
     std::function<void(
@@ -109,6 +112,12 @@ private:
         std::unordered_set<::arc::types::ChannelKey> reads;
         /// @brief the calculated channel.
         ::arc::types::ChannelKey channel = 0;
+        /// @brief the unit of the results, as its key in the units of the calculated
+        /// channel.
+        std::uint16_t unit = 0;
+        /// @brief the calculated channel in the unit that the Arc takes it in, or none
+        /// when the results are in that unit.
+        std::optional<::arc::stl::channels::Digest> read_in;
         /// @brief the primary input of the calculation, whose clock times its results,
         /// or 0 for a calculation that has a clock of its own or none.
         ::arc::types::ChannelKey primary = 0;
@@ -134,6 +143,8 @@ private:
         MissingInputs shown;
         /// @brief the inputs whose samples lost their times.
         std::vector<::arc::stl::channels::Skip> skips;
+        /// @brief the inputs whose samples do not convert to their unit.
+        std::vector<::arc::stl::channels::Mix> mixes;
     };
     /// @brief the number of computes with a missing input and no output between them
     /// after which the warning shows. Before it, the inputs can still be starting. The
@@ -255,7 +266,8 @@ private:
 
     /// @brief reads the stored samples of ch and their stamps with read. Any failure,
     /// thrown ones included, becomes the error of the result. A series that does not
-    /// convert to the data type of ch drops the samples before it, with no error.
+    /// convert to the data type or the unit of ch drops the samples before it, with no
+    /// error.
     static ::arc::stl::join::Stored read_one(
         const ReadStored &read,
         const ::arc::stl::channels::Digest &ch,
@@ -275,8 +287,12 @@ private:
                           kind == synnax::errors::Kind::INTERRUPTED;
                 return s;
             }
-            for (const auto &[key, series]: frame) {
+            for (auto [key, series]: frame) {
                 if (key != ch.key || series.empty()) continue;
+                if (!ch.convert_unit(series)) {
+                    s.parts.clear();
+                    continue;
+                }
                 auto [data, convert_err] = x::telem::convert(series, ch.data_type);
                 if (convert_err) {
                     // An older sample would hide that this one has no value.
@@ -341,6 +357,7 @@ private:
         const size_t calc,
         const std::string &calculated,
         const std::vector<JoinInput> &inputs,
+        const decltype(::arc::runtime::Config::retrieve_channels) &retrieve,
         const std::map<::arc::types::ChannelKey, bool> &loads,
         const std::shared_ptr<std::vector<MissingInputs>> &missing,
         const ::arc::types::ChannelKey clock,
@@ -351,7 +368,7 @@ private:
         std::vector<::arc::types::ChannelKey> keys;
         for (const auto &in: inputs)
             if (in.channel != 0) keys.push_back(in.channel);
-        auto [digests, err] = this->cfg.retrieve_channels(keys);
+        auto [digests, err] = retrieve(keys);
         if (err) return {nullptr, err};
         std::unordered_map<::arc::types::ChannelKey, ::arc::stl::channels::Digest>
             by_key;
@@ -439,7 +456,7 @@ private:
             }
             // The samples and the stamps of one channel are two inputs.
             if (!warn || !warned.insert(names[input]).second) return;
-            auto description = calculated + " holds no stored sample of " +
+            auto description = "Channel " + calculated + " holds no stored sample of " +
                                names[input] + " until its first live sample.";
             if (!err.data().empty()) description += " " + err.data();
             warn({"Failed to load calculation inputs", description});
@@ -468,19 +485,25 @@ private:
         // own, loads as one.
         std::unordered_set<::arc::types::ChannelKey> timed;
         auto runtime_cfg = this->cfg;
-        runtime_cfg.retrieve_channels =
-            [&timed, retrieve = this->cfg.retrieve_channels](
-                const std::vector<::arc::types::ChannelKey> &keys
-            ) {
-                auto digests = retrieve(keys);
-                for (auto &d: digests.first)
-                    if (timed.contains(d.key)) d.is_virtual = false;
-                return digests;
-            };
+        const auto in_arc = with_units(this->cfg.retrieve_channels, this->arc_units);
         for (size_t i = 0; i < this->calculations.size(); i++) {
             const auto &c = this->calculations[i];
-            auto [calculated, calc_err] = this->cfg.retrieve_channels({c.channel});
+            const auto retrieve = with_units(
+                this->cfg.retrieve_channels,
+                c.program_units
+            );
+            auto [calculated, calc_err] = retrieve({c.channel});
             if (calc_err) return calc_err;
+            const auto unit = calculated.empty() ? std::uint16_t{0}
+                                                 : calculated[0].unit;
+            std::optional<::arc::stl::channels::Digest> read_in;
+            if (std::ranges::any_of(this->arc_units, [&c](const auto &use) {
+                    return use.channel == c.channel;
+                })) {
+                auto [read, read_err] = in_arc({c.channel});
+                if (read_err) return read_err;
+                if (!read.empty() && read[0].unit != unit) read_in = std::move(read[0]);
+            }
             auto name = calculated.empty() ? std::to_string(c.channel)
                                            : calculated[0].name;
             std::vector<std::string> joined;
@@ -490,6 +513,7 @@ private:
                 i,
                 name,
                 join_inputs(c.program),
+                retrieve,
                 loads,
                 missing,
                 clock,
@@ -499,6 +523,13 @@ private:
             if (join_err) return join_err;
             if (c.primary != 0 || clock != 0) timed.insert(c.channel);
             runtime_cfg.program = c.program;
+            runtime_cfg.retrieve_channels =
+                [&timed, retrieve](const std::vector<::arc::types::ChannelKey> &keys) {
+                    auto digests = retrieve(keys);
+                    for (auto &d: digests.first)
+                        if (timed.contains(d.key)) d.is_virtual = false;
+                    return digests;
+                };
             runtime_cfg.sample_time = true;
             runtime_cfg.inputs_joined = join != nullptr;
             runtime_cfg.factories.clear();
@@ -522,6 +553,8 @@ private:
                 {.runtime = std::move(rt),
                  .reads = std::move(reads),
                  .channel = c.channel,
+                 .unit = unit,
+                 .read_in = std::move(read_in),
                  .primary = clock == 0 ? c.primary : 0,
                  .clock = clock,
                  .wake = std::move(wake),
@@ -582,8 +615,8 @@ private:
         }
     }
 
-    /// @brief returns the warning of the skips of each module and of the missing inputs
-    /// that it shows.
+    /// @brief returns the warning of the skips and mixes of each module and of the
+    /// missing inputs that it shows.
     [[nodiscard]] common::Warning missing_warning() const {
         std::string description;
         const auto add = [&description](const std::string &sentence) {
@@ -604,6 +637,9 @@ private:
         for (const auto &m: this->modules)
             for (const auto &skip: m.skips)
                 add(::arc::runtime::skipped_samples(m.name, skip));
+        for (const auto &m: this->modules)
+            for (const auto &mix: m.mixes)
+                add(::arc::runtime::mixed_samples(m.name, mix));
         if (description.empty()) return {};
         return {
             missing ? "Input has no value" : ::arc::runtime::SKIPPED_SAMPLES,
@@ -712,6 +748,7 @@ private:
         for (auto [key, series]: out) {
             if (key != m.channel) continue;
             series.clock = m.clock;
+            series.unit_key = m.unit;
             output = output || !series.empty();
             frame.emplace(key, std::move(series));
         }
@@ -739,19 +776,37 @@ private:
         return output;
     }
 
+    /// @brief converts each result in frame to the unit that the Arc takes it in, once
+    /// every calculation has read it. The Arc loaded before a later unit of the
+    /// channel, so it cannot convert from one. A result that does not convert keeps
+    /// its unit, and the Arc then warns.
+    void convert_results(x::telem::Frame &frame) const {
+        for (const auto &m: this->modules) {
+            if (!m.read_in.has_value()) continue;
+            const auto &read_in = m.read_in.value();
+            for (size_t i = 0; i < frame.size(); i++)
+                if (frame.channels->at(i) == m.channel)
+                    (void) read_in.convert_unit(frame.series->at(i));
+        }
+    }
+
 public:
     /// @brief loads a runtime for each calculation.
     /// @param calculations the compiled calculations, dependencies first.
     /// @param cfg the runtime config. Its program and factories are not used. Its
     /// retrieve_channels runs only here, so that reset needs no Core.
     /// @param hooks where the calculator sends what it cannot compute.
+    /// @param arc_units the unit that the Arc takes each of its channels in. The
+    /// results of a channel that it names come in that unit.
     static std::pair<Calculator, x::errors::Error> load(
         const std::vector<synnax::arc::Calculation> &calculations,
         ::arc::runtime::Config cfg,
-        Hooks hooks
+        Hooks hooks,
+        UnitUses arc_units = {}
     ) {
         Calculator calc;
         calc.calculations = calculations;
+        calc.arc_units = std::move(arc_units);
         calc.report_error =
             [on_error = hooks.on_error,
              warn = hooks.warn,
@@ -931,6 +986,10 @@ public:
                 m.skips.push_back(std::move(skip));
                 changed = true;
             }
+            for (auto &mix: m.runtime->take_mixes()) {
+                m.mixes.push_back(std::move(mix));
+                changed = true;
+            }
             if (m.joined.empty()) continue;
             any_output = any_output || output;
             if (output) {
@@ -950,6 +1009,7 @@ public:
             m.shown = missing;
             changed = true;
         }
+        this->convert_results(frame);
         const auto clock_at = [&](const size_t i) {
             return (*frame.times)[this->on_clocks[i]].series.clock;
         };

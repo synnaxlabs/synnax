@@ -35,8 +35,6 @@ const Details = ({ path }: Task.Views.DetailsProps<Task.Channel>) => (
 
 const details = Component.renderProp(Details);
 
-const resolve = () => null;
-
 // Picks channel b, and names the channels it shows as selected.
 const Ports = ({ selected, onSelect }: Task.Views.PortsProps<Task.Channel>) => (
   <button type="button" onClick={() => onSelect(["b"])}>
@@ -57,7 +55,6 @@ const renderListAndDetails = (
       createChannel={createChannel}
       listItem={listItem}
       details={details}
-      resolve={resolve}
       ports={portsView}
     />,
     { values: { config: { channels } } },
@@ -105,7 +102,6 @@ describe("layouts.ListAndDetails", () => {
         createChannel={() => null}
         listItem={listItem}
         details={details}
-        resolve={resolve}
       />,
       { values: { config: { endpoints: [{ key: "a", disabled: false }] } } },
     );

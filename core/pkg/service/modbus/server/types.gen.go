@@ -106,126 +106,6 @@ type RtuConnection = versions.RtuConnection
 // RequestPolicy limits and paces the requests that the Driver sends to a server.
 type RequestPolicy = versions.RequestPolicy
 
-// Number is a number that fills one or more registers.
-type Number = versions.Number
-
-// RegisterBit is one bit of a register.
-type RegisterBit = versions.RegisterBit
-
-// Value is how one or more registers hold a value.
-type Value = versions.Value
-
-// ValueVariant is implemented by every Value variant.
-type ValueVariant = versions.ValueVariant
-
-// ValueType is the "type" value that selects a variant of Value.
-type ValueType = versions.ValueType
-
-const (
-	// WholeValueType is a number that fills one or more registers.
-	WholeValueType ValueType = versions.WholeValueType
-	// BitValueType is one bit of a register.
-	BitValueType ValueType = versions.BitValueType
-	// StringValueType is a fixed-length string that read tasks read.
-	StringValueType ValueType = versions.StringValueType
-)
-
-// WholeValue is a number that fills one or more registers.
-type WholeValue = versions.WholeValue
-
-// BitValue is one bit of a register.
-type BitValue = versions.BitValue
-
-// StringValue is a fixed-length string that read tasks read.
-type StringValue = versions.StringValue
-
-// BaseLocation carries the address that every location has.
-type BaseLocation = versions.BaseLocation
-
-// Location identifies a value by its Modbus table and address.
-type Location = versions.Location
-
-// LocationVariant is implemented by every Location variant.
-type LocationVariant = versions.LocationVariant
-
-// LocationType is the "table" value that selects a variant of Location.
-type LocationType = versions.LocationType
-
-const (
-	// CoilLocationType is a coil, which tasks can read and write.
-	CoilLocationType LocationType = versions.CoilLocationType
-	// DiscreteInputLocationType is a discrete input, which tasks can only read.
-	DiscreteInputLocationType LocationType = versions.DiscreteInputLocationType
-	// HoldingRegisterLocationType is a holding register value, which tasks can read and
-	// write.
-	HoldingRegisterLocationType LocationType = versions.HoldingRegisterLocationType
-	// InputRegisterLocationType is an input register value, which tasks can only read.
-	InputRegisterLocationType LocationType = versions.InputRegisterLocationType
-)
-
-// CoilLocation is a coil, which tasks can read and write.
-type CoilLocation = versions.CoilLocation
-
-// DiscreteInputLocation is a discrete input, which tasks can only read.
-type DiscreteInputLocation = versions.DiscreteInputLocation
-
-// HoldingRegisterLocation is a holding register value, which tasks can read and write.
-type HoldingRegisterLocation = versions.HoldingRegisterLocation
-
-// InputRegisterLocation is an input register value, which tasks can only read.
-type InputRegisterLocation = versions.InputRegisterLocation
-
-// WriteValue is how a holding register holds a value that write tasks write.
-type WriteValue = versions.WriteValue
-
-// WriteValueVariant is implemented by every WriteValue variant.
-type WriteValueVariant = versions.WriteValueVariant
-
-// WriteValueType is the "type" value that selects a variant of WriteValue.
-type WriteValueType = versions.WriteValueType
-
-const (
-	// WholeWriteValueType is a number that fills one or more registers.
-	WholeWriteValueType WriteValueType = versions.WholeWriteValueType
-	// BitWriteValueType is one bit of a register.
-	BitWriteValueType WriteValueType = versions.BitWriteValueType
-)
-
-// WholeWriteValue is a number that fills one or more registers.
-type WholeWriteValue = versions.WholeWriteValue
-
-// BitWriteValue is one bit of a register.
-type BitWriteValue = versions.BitWriteValue
-
-// WriteLocation identifies a value that write tasks write, by its Modbus table and
-// address.
-type WriteLocation = versions.WriteLocation
-
-// WriteLocationVariant is implemented by every WriteLocation variant.
-type WriteLocationVariant = versions.WriteLocationVariant
-
-// WriteLocationType is the "table" value that selects a variant of WriteLocation.
-type WriteLocationType = versions.WriteLocationType
-
-const (
-	// CoilWriteLocationType is a coil.
-	CoilWriteLocationType WriteLocationType = versions.CoilWriteLocationType
-	// HoldingRegisterWriteLocationType is a holding register value.
-	HoldingRegisterWriteLocationType WriteLocationType = versions.HoldingRegisterWriteLocationType
-)
-
-// CoilWriteLocation is a coil.
-type CoilWriteLocation = versions.CoilWriteLocation
-
-// HoldingRegisterWriteLocation is a holding register value.
-type HoldingRegisterWriteLocation = versions.HoldingRegisterWriteLocation
-
-// Read binds a value that read tasks read to its channel.
-type Read = versions.Read
-
-// Write binds a value that write tasks write to its command channel.
-type Write = versions.Write
-
 // Stats holds the request counters of a server.
 type Stats = versions.Stats
 
@@ -248,6 +128,8 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Rack selects by rack.

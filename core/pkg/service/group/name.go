@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -83,7 +84,7 @@ func (t NamedTable[K, E]) FreeName(
 ) (string, error) {
 	free, err := firstFree(s, func(s Sibling) (bool, error) {
 		return withoutClash(t.Index.Taken(ctx, tx, s))
-	})
+	}, numberedName(s.Name))
 	return free.Name, err
 }
 
@@ -92,15 +93,30 @@ func withoutClash(_ gorp.UniqueError, taken bool, err error) (bool, error) {
 	return taken, err
 }
 
-// firstFree returns s, or s with the first number after its name, that is not taken.
-func firstFree(s Sibling, taken func(Sibling) (bool, error)) (Sibling, error) {
-	name := s.Name
-	for i := 1; ; i++ {
+// firstFree returns s with the first text that is not taken: text(0), text(1), and so
+// on.
+func firstFree(
+	s Sibling,
+	taken func(Sibling) (bool, error),
+	text func(i int) string,
+) (Sibling, error) {
+	for i := 0; ; i++ {
+		s.Name = text(i)
 		held, err := taken(s)
 		if err != nil || !held {
 			return s, err
 		}
-		s.Name = name + " (" + strconv.Itoa(i) + ")"
+	}
+}
+
+// numberedName returns the texts that firstFree tries for name: name, "name (1)", and
+// so on.
+func numberedName(name string) func(i int) string {
+	return func(i int) string {
+		if i == 0 {
+			return name
+		}
+		return name + " (" + strconv.Itoa(i) + ")"
 	}
 }
 
@@ -127,7 +143,9 @@ func (t NamedTable[K, E]) NumberDuplicates(
 	tx gorp.Tx,
 	builtins ...K,
 ) ([]Rename, error) {
-	entries, err := t.placed(ctx, tx, builtins)
+	entries, err := placedEntries(ctx, tx, t.SiblingOf, func(e E) bool {
+		return slices.Contains(builtins, e.GorpKey())
+	}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +172,7 @@ func (t NamedTable[K, E]) NumberDuplicates(
 				return true, nil
 			}
 			return withoutClash(t.Index.Taken(ctx, tx, s))
-		})
+		}, numberedName(e.place.Name))
 		if err != nil {
 			return nil, err
 		}
@@ -194,14 +212,19 @@ func (t NamedTable[K, E]) heldElsewhere(
 type placedEntry[K gorp.Key] struct {
 	key   K
 	place Sibling
+	order string
 }
 
-// placed returns the stored entries that have a place, in key order: first the
-// builtins, then the others with no project, then those of a project.
-func (t NamedTable[K, E]) placed(
+// placedEntries returns the stored entries that have a place: first those that
+// isBuiltin reports, then the others with no project, then those of a project, each in
+// the order of the text that orderOf returns, then of their keys. A nil isBuiltin
+// reports none, and a nil orderOf orders by key alone.
+func placedEntries[K gorp.Key, E gorp.Entry[K]](
 	ctx context.Context,
 	tx gorp.Tx,
-	builtins []K,
+	siblingOf func(E) (Sibling, bool),
+	isBuiltin func(E) bool,
+	orderOf func(E) string,
 ) (placed []placedEntry[K], err error) {
 	stored, closer, err := gorp.WrapReader[K, E](tx).OpenNexter(ctx)
 	if err != nil {
@@ -210,18 +233,26 @@ func (t NamedTable[K, E]) placed(
 	defer func() { err = errors.Combine(err, closer.Close()) }()
 	var global, owned []placedEntry[K]
 	for e := range stored {
-		place, ok := t.SiblingOf(e)
+		place, ok := siblingOf(e)
 		if !ok {
 			continue
 		}
 		entry := placedEntry[K]{key: e.GorpKey(), place: place}
-		if slices.Contains(builtins, entry.key) {
+		if orderOf != nil {
+			entry.order = orderOf(e)
+		}
+		if isBuiltin != nil && isBuiltin(e) {
 			placed = append(placed, entry)
 		} else if _, isOwned := place.Unowned(); isOwned {
 			owned = append(owned, entry)
 		} else {
 			global = append(global, entry)
 		}
+	}
+	for _, tier := range [][]placedEntry[K]{placed, global, owned} {
+		slices.SortStableFunc(tier, func(a, b placedEntry[K]) int {
+			return strings.Compare(a.order, b.order)
+		})
 	}
 	return slices.Concat(placed, global, owned), nil
 }

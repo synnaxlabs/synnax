@@ -37,6 +37,7 @@ type Writer struct {
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Task]
 	named      group.NamedTable[Key, *Task]
+	handled    group.HandledTable[Key, *Task]
 	configs    config.Registry
 	dispatcher actions.Dispatcher[Key, Action]
 	racks      rack.Writer
@@ -84,12 +85,13 @@ func resolveStatus(t *Task, provided *Status) *Status {
 // key in its type's config store; the task row itself carries only the config hash.
 // Create puts the task on the rack of the devices that its config uses. It returns an
 // error wrapping validate.ErrValidation when a task with the key exists, when another
-// task holds the name in its project or in Global, or when those devices sit on more
-// than one rack. Internal tasks and the tasks of Arcs can share a name. A provided
-// status is persisted as given. Without one, the task gets a "not deployed"
-// placeholder. A config that cannot start replaces either with an error status. Create
-// clears the tares of t, because only Tare stores them. After the transaction commits,
-// Create broadcasts a create action that carries the stored task.
+// task holds the name in its project or in Global, when its channel folder belongs to
+// another project, or when those devices sit on more than one rack. Internal tasks and
+// the tasks of Arcs can share a name. A provided status is persisted as given. Without
+// one, the task gets a "not deployed" placeholder. A config that cannot start replaces
+// either with an error status. Create clears the tares of t, because only Tare stores
+// them. After the transaction commits, Create broadcasts a create action that carries
+// the stored task.
 func (w Writer) Create(ctx context.Context, t *Task) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()
@@ -98,9 +100,15 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	if err := t.Validate(); err != nil {
 		return err
 	}
+	if _, err := ChannelProject(ctx, w.tx, *t); err != nil {
+		return err
+	}
 	store, ok := w.configs.Store(t.Type)
 	if !ok {
 		return errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
+	}
+	if err := w.handled.Take(ctx, w.tx, t, w.named.RenameIfTaken); err != nil {
+		return err
 	}
 	if err := w.named.TakeFreeName(ctx, w.tx, t); err != nil {
 		return err
@@ -189,10 +197,11 @@ func renameStatus(
 // transaction of w, so its commit broadcasts them with the dispatch key of w, then a
 // set of the stored config when storing changed it, such as by filling a default, then
 // a set of the new config hash, then a set of the rack when the edited config moves the
-// task to the rack of its devices. Apply returns the sets it added. Apply returns an
-// error wrapping validate.ErrValidation when an action is a create, the result fails
-// to decode or validate, or the devices of the config sit on more than one rack, and
-// an error wrapping query.ErrNotFound when no task has the key.
+// task to the rack of its devices, then a remove of the channel folder when the task
+// moves to a project that cannot use it. Apply returns the actions it added. Apply
+// returns an error wrapping validate.ErrValidation when an action is a create, the
+// result fails to decode or validate, or the devices of the config sit on more than one
+// rack, and an error wrapping query.ErrNotFound when no task has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	added, err := w.apply(ctx, key, acts)
 	if err != nil {
@@ -205,7 +214,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 // apply applies the actions to the task with the given key and stores the result. It
 // returns the actions that only the Core computes for an edit of the config: a set of
 // the stored config when storing changed it, such as by filling a default, then a set
-// of the new config hash, then a set of the rack when the task moves.
+// of the new config hash, then a set of the rack when the task moves to another one,
+// then a remove of the channel folder when the new project of the task cannot use it.
 func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, error) {
 	var prev Task
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -221,15 +231,23 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	if err != nil {
 		return nil, err
 	}
+	if err := w.handled.CheckChange(&prev, &next); err != nil {
+		return nil, err
+	}
 	if err := next.Validate(); err != nil {
 		return nil, err
 	}
-	var computed []Action
+	added, err := w.settleChannelGroup(ctx, prev, &next)
+	if err != nil {
+		return nil, err
+	}
 	if len(cursors) > 0 {
 		moved := !sameKey(prev.Project, next.Project)
-		if computed, err = w.applyConfig(ctx, &next, cursors, moved); err != nil {
+		computed, err := w.applyConfig(ctx, &next, cursors, moved)
+		if err != nil {
 			return nil, err
 		}
+		added = slices.Concat(computed, added)
 	}
 	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
@@ -239,7 +257,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 			return nil, err
 		}
 	}
-	return computed, nil
+	return added, nil
 }
 
 // applyConfig applies the cursors to the config of t, and moves t to the rack of the

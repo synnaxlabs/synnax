@@ -12,17 +12,22 @@
 package v5
 
 import (
+	"regexp"
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key is a unique identifier for a task.
 type Key = v4.Key
@@ -79,12 +84,32 @@ func (t Tare) Validate() error {
 	return v.Error()
 }
 
+// ChannelSlot is a place in the config of a task that holds the key of a channel.
+type ChannelSlot struct {
+	// Path is the path of the slot in the task, in the form of the path of a set
+	// action: a segment into a list names the key of the entry, or its position when
+	// the entry has no key, such as a message of an ICD. The path of a validation error
+	// always names the position.
+	Path []string `json:"path" msgpack:"path"`
+	// Name is the name of the channel that a deploy creates for the slot. A slot that
+	// the task skips has the name that it gets once it is enabled. Empty when the slot
+	// holds a channel, or when the name is not known yet.
+	Name string `json:"name" msgpack:"name"`
+	// DataType is the data type of the channel of the slot after the next deploy.
+	// Absent when the slot then has no channel.
+	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	// Accepts holds the data types that a channel of the slot may have.
+	Accepts []telem.DataType `json:"accepts" msgpack:"accepts"`
+}
+
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
 type Task struct {
 	// Key is the unique identifier for this task.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the task in files, links, and scripts. It is unique in its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack this task deploys to. Absent for a draft that has not
 	// been assigned a rack; required to start.
 	Rack *rack.Key `json:"rack,omitzero" msgpack:"rack,omitempty"`
@@ -110,12 +135,22 @@ type Task struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Project is the project that holds the task. Absent when the task is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// ChannelGroup is the group that takes the channels a deploy creates for the task.
+	// Without one, they go to the top of the channel tree. An exported task file does
+	// not carry it, and a task that creates no channels, such as an Arc or a scan task,
+	// does not read it.
+	ChannelGroup *group.Key `json:"channel_group,omitzero" msgpack:"channel_group,omitempty"`
+	// ChannelSlots are the places in the config that hold a channel, in deploy order.
+	// Only a retrieve that asks for them fills them.
+	ChannelSlots []ChannelSlot `json:"channel_slots,omitzero" msgpack:"channel_slots,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Task) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", t.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(t.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	if t.Rack != nil {
 		v.GreaterThanEq("rack", *t.Rack, 1)
 	}
