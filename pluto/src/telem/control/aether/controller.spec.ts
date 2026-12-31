@@ -565,6 +565,92 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     expect(openWriter).toHaveBeenCalledTimes(2);
   });
 
+  describe("when the Core ends the stream of the writer during a command", () => {
+    const ENDS: [string, () => Error][] = [
+      ["no call waits", () => new framer.WriterClosedError()],
+      ["another call waits", () => new EOF()],
+    ];
+
+    it.each(ENDS)("should send the command again when %s", async (_, createError) => {
+      const openWriter: Mock<control.OpenWriter> = vi.fn(async (client, config) => {
+        if (openWriter.mock.calls.length > 1) return await client.openWriter(config);
+        let handleEnd: (err: Error) => void = () => {};
+        return await openWrapped(client, config, (w) => ({
+          onEnd: (handler: typeof handleEnd) => {
+            handleEnd = handler;
+            return () => {};
+          },
+          write: async () => {
+            // Frees the control on the Core, as the end of the stream does.
+            await w.close();
+            const err = createError();
+            handleEnd(err);
+            throw err;
+          },
+        }));
+      });
+      const { command, status, statuses, stored } = await setupHeld(openWriter);
+      command.set(1);
+      await expect.poll(stored).toEqual([1]);
+      expect(openWriter).toHaveBeenCalledTimes(2);
+      expect(status()).toEqual("acquired");
+      expect(statuses()).toEqual([]);
+    });
+
+    it("should open one writer for two commands", async () => {
+      const { openWriter } = countWriters(
+        vi
+          .fn()
+          .mockImplementationOnce(() => {
+            throw new framer.WriterClosedError();
+          })
+          .mockImplementationOnce(() => {
+            throw new framer.WriterClosedError();
+          }),
+      );
+      const { command, stored } = await setupHeld(openWriter);
+      command.set(1);
+      command.set(2);
+      await expect.poll(stored).toHaveLength(2);
+      expect(openWriter).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it.each([
+    ["the writer is closed", () => new framer.WriterClosedError()],
+    ["the connection drops", () => new StreamClosed()],
+  ])(
+    "should not take control back for a command during a release when %s",
+    async (_, createError) => {
+      const closing = Promise.withResolvers<void>();
+      const close = vi.fn();
+      const openWriter = vi.fn<control.OpenWriter>(
+        async (client, config) =>
+          await openWrapped(client, config, (w) => ({
+            write: async () => {
+              throw createError();
+            },
+            close: async () => {
+              close();
+              await closing.promise;
+              await w.close();
+            },
+          })),
+      );
+      const { controller, ch, holder, status } = await setupHeld(openWriter);
+      controller.release();
+      await expect.poll(() => close).toHaveBeenCalledOnce();
+      const command = expect(controller.command(ch.key, [1])).rejects.toThrow();
+      // The command closes the writer too, so both now wait for the Core.
+      await expect.poll(() => close).toHaveBeenCalledTimes(2);
+      closing.resolve();
+      await command;
+      await expect.poll(status).toEqual("released");
+      await expect.poll(holder).toBeNull();
+      expect(openWriter).toHaveBeenCalledOnce();
+    },
+  );
+
   it("should replay the write when the lost writer also fails to close", async () => {
     const openWriter = loseFirst(() => new StreamClosed());
     const { controller, ch, stored } = await setupHeld(openWriter);

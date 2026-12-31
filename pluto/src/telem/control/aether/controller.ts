@@ -140,6 +140,11 @@ export class Controller
   private subjectKey?: string;
   /** Why the last writer ended with no release. Its status is already shown. */
   private lostErr?: Error;
+  /**
+   * Changes with each release, and is undefined while a release closes the writer. A
+   * command sends again only while it is the same, so it never undoes a release.
+   */
+  private tenure?: symbol = Symbol("tenure");
   private acquirePromise?: Promise<void>;
   /** Set while an acquisition the user asked for is in flight. The disabled bar does
    * not apply to it: taking control is what clears the bar. */
@@ -542,13 +547,7 @@ export class Controller
     this.writer = undefined;
     this.setState((p) => ({ ...p, status: "failed" }));
     // The Console already shows a lost connection and an ended session.
-    if (
-      Controller.isConnectionLost(err) ||
-      EOF.matches(err) ||
-      framer.WriterClosedError.matches(err) ||
-      SessionEndedError.matches(err)
-    )
-      return;
+    if (Controller.isWriterEnded(err) || SessionEndedError.matches(err)) return;
     this.lostErr = err;
     this.internal.addStatus(
       cstatus.fromException(err, { message: "Lost control", name: this.state.name }),
@@ -563,6 +562,7 @@ export class Controller
   }
 
   private async closeAndRelease(message: string = RELEASE_FAILED): Promise<void> {
+    this.tenure = undefined;
     try {
       await this.writer?.close();
     } catch (err) {
@@ -575,6 +575,7 @@ export class Controller
       this.wantAll();
       this.setState((p) => ({ ...p, status: "released" }));
       this.writer = undefined;
+      this.tenure = Symbol("tenure");
     }
   }
 
@@ -582,11 +583,20 @@ export class Controller
     return StreamClosed.matches(e) || Unreachable.matches(e);
   }
 
+  /** @returns true when the writer ended, and the Core did not refuse the request. */
+  private static isWriterEnded(e: unknown): boolean {
+    return (
+      Controller.isConnectionLost(e) ||
+      EOF.matches(e) ||
+      framer.WriterClosedError.matches(e)
+    );
+  }
+
   private async closeWriter(): Promise<void> {
     try {
       await this.writer?.close();
     } catch (e) {
-      if (!Controller.isConnectionLost(e)) throw errors.fromUnknown(e);
+      if (!Controller.isWriterEnded(e)) throw errors.fromUnknown(e);
     } finally {
       this.writer = undefined;
     }
@@ -594,15 +604,19 @@ export class Controller
 
   private async withRetry(fn: () => Promise<void>, message?: string): Promise<void> {
     if (this.state.disabled) return;
+    const { tenure } = this;
     if (this.writer == null) await this.doAcquire(message);
+    const { writer } = this;
     try {
       await fn();
     } catch (e) {
       // The end of the writer showed this error, so a second status would repeat it.
       if (e === this.lostErr) return;
-      if (!Controller.isConnectionLost(e)) throw errors.fromUnknown(e);
-      await this.closeWriter();
-      await this.doAcquire(message);
+      if (!Controller.isWriterEnded(e)) throw errors.fromUnknown(e);
+      // Another command can have opened the next writer already.
+      if (this.writer === writer) await this.closeWriter();
+      if (tenure == null || tenure !== this.tenure) throw errors.fromUnknown(e);
+      if (this.writer == null) await this.doAcquire(message);
       await fn();
     }
   }
