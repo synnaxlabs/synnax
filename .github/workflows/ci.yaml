@@ -995,6 +995,20 @@ jobs:
         working-directory: ${{ matrix.package }}/src-tauri
         run: cargo audit
 
+      - name: Refuse ring and AWS-LC in the Console
+        # The Console takes its cryptography from the OpenSSL FIPS module. Tests can use
+        # another library.
+        if: matrix.package == 'console'
+        working-directory: console/src-tauri
+        run: |
+          TREE=$(cargo tree --locked --target all --all-features \
+            --edges normal,build --prefix none)
+          if grep -E '^(ring|aws-lc-[a-z-]+) ' <<< "$TREE"; then
+            echo "::error::The Console build has cryptography outside of its FIPS module." \
+              "Find what adds it with: cargo tree --target all --edges normal,build -i <crate>"
+            exit 1
+          fi
+
   docs:
     name: Docs
     needs: changes
