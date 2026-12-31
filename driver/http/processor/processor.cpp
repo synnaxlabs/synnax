@@ -130,14 +130,15 @@ x::errors::Error parse_curl_error(const CURLcode code, const bool tls) {
     }
 }
 
-/// @returns the algorithm of a Digest challenge, or MD5 when it names none.
+/// @returns the excerpt of the algorithm of a Digest challenge, or MD5 when it names
+/// none.
 std::string digest_algorithm(const std::string &challenge) {
     constexpr std::string_view KEY = "algorithm=";
     const auto pos = absl::AsciiStrToLower(challenge).find(KEY);
     if (pos == std::string::npos) return "MD5";
     const auto value = challenge.substr(pos + KEY.size());
-    if (value.starts_with('"')) return value.substr(1, value.find('"', 1) - 1);
-    return value.substr(0, value.find_first_of(", "));
+    if (value.starts_with('"')) return excerpt(value.substr(1, value.find('"', 1) - 1));
+    return excerpt(value.substr(0, value.find_first_of(", ")));
 }
 
 /// @returns nil when curl can answer the 401 that the transfer of handle got with a
@@ -176,7 +177,7 @@ x::errors::Error check_challenge(CURL *handle) {
         });
         if (!known)
             return refuse(
-                "the device asked for a Digest login with " + excerpt(algorithm) +
+                "the device asked for a Digest login with " + algorithm +
                 ", which the Driver does not support"
             );
         if (!absl::StrContainsIgnoreCase(challenge, "nonce="))

@@ -9,8 +9,7 @@
 
 // Package auth defines the login that the Driver sends to an HTTP or WebSocket server:
 // a bearer token, a user name and password for a Basic or Digest login, or an API key
-// in
-// a header or a query parameter.
+// in a header or a query parameter.
 package auth
 
 import "github.com/synnaxlabs/synnax/pkg/service/secret"
