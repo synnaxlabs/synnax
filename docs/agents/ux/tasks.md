@@ -42,6 +42,12 @@
   The field for the place has the word of the task form: Port (LabJack, NI), Entry
   (EtherCAT), Address (Modbus), Node ID (OPC UA), or Tag (Logix). "Change port" was
   rejected: a register is not a port.
+- **Replace device** lists the same model first, then the other models of the kind, each
+  with its model in gray. When channels do not fit the new model, the dialog lists only
+  those, each with its reason and a port select on "No port". Synnax never picks a port
+  by itself, and a channel left on "No port" stays in its task, switched off. When no
+  port helps, the line says "No port fits". What else changes is one gray line per
+  change, and the only button is Replace.
 - **Folder** (`Task.FolderField`) sits with the task's own settings and holds only the
   channels that a deploy creates. It moves nothing that exists. A folder of another
   project names that project and is disabled. A global folder says "Global".

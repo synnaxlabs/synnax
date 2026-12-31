@@ -29,7 +29,8 @@ export interface ConnectFormProps<Schema extends z.ZodType<query.Data>>
     Pick<Modal.FrameProps, "fullHeight">,
     PropsWithChildren {
   icon: Icon.ReactElement;
-  header: string[];
+  /** The kind of device, such as "MQTT broker". It ends the header of the modal. */
+  title: string;
   namePlaceholder: string;
 }
 
@@ -44,7 +45,7 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
   status,
   variant,
   icon,
-  header,
+  title,
   namePlaceholder,
   reason,
   onCancel,
@@ -53,12 +54,13 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
   children,
 }: ConnectFormProps<Schema>): ReactElement => (
   <ConnectFrame fullHeight={fullHeight}>
-    <Modal.Header icon={icon}>{header}</Modal.Header>
+    <Modal.Header icon={icon}>{["Device", "Connect", title]}</Modal.Header>
     <Modal.Body gap="large" justify="start">
       <Form.Form<Schema> {...form}>
         <Form.TextField
           path={NAME_PATH}
           showLabel={false}
+          padHelpText={false}
           inputProps={{ ...NAME_INPUT_PROPS, placeholder: namePlaceholder }}
         />
         <Form.Sections>{children}</Form.Sections>

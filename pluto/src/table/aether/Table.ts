@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type direction, scale, xy } from "@synnaxlabs/x";
+import { box, dimensions, type direction, scale, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -19,6 +19,9 @@ import { render } from "@/vis/render";
 const sizedZ = z.object({ key: z.string(), size: z.number() });
 
 export const tableStateZ = z.object({
+  /** The size of the container with its scroll bars. Only the page reads it. */
+  container: dimensions.dimensionsZ.default(dimensions.ZERO),
+  /** The part of the container that its scroll bars leave, where the cells show. */
   region: box.box,
   /** The columns and rows in order, with their sizes in px. */
   columns: sizedZ.array().default([]),

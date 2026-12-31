@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { hashTarget } from "@/util/hash";
+import { hashTarget } from "@synnaxlabs/site-common/util/hash";
 
 /**
  * Names the URL query parameter an element syncs with. Tab frames, pickers, and inline

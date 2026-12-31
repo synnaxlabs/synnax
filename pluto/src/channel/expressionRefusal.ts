@@ -27,5 +27,5 @@ export const expressionRefusal = (message: string): string | null => {
     if (!NOTE.test(line)) break;
     sentences.push(line.replace(NOTE, ""));
   }
-  return sentences.map(strings.capitalize).join(". ");
+  return sentences.map(strings.startSentence).join(". ");
 };

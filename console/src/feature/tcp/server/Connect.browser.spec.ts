@@ -11,14 +11,14 @@ import { tcp } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { page } from "vitest/browser";
+import { describe, expect, it } from "vitest";
 
 import { TCP } from "@/feature/tcp";
 import { expectNarrowPort } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
+import { resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -57,7 +57,7 @@ describe("TCP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: " fe80::1\n" },
     });
     commitFieldInput(portInput(), "5030");
@@ -122,7 +122,7 @@ describe("TCP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("tcp") },
     });
-    fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "   " },
     });
     pressSubmit();
@@ -130,10 +130,9 @@ describe("TCP.Server.useConnectModal", () => {
   });
 
   it("should put the host and the port in one row", async () => {
+    await resizePage(1280, 1000);
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
-    const host = (
-      await screen.findByPlaceholderText("192.168.1.20")
-    ).getBoundingClientRect();
+    const host = (await screen.findByLabelText(/^Host/)).getBoundingClientRect();
     const port = portInput().getBoundingClientRect();
     expect(host.top < port.bottom && port.top < host.bottom).toBe(true);
   });
@@ -142,13 +141,13 @@ describe("TCP.Server.useConnectModal", () => {
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
     const mark = (input: HTMLElement) =>
       input.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator");
-    expect(mark(await screen.findByPlaceholderText("192.168.1.20"))).toBeTruthy();
+    expect(mark(await screen.findByLabelText(/^Host/))).toBeTruthy();
     expect(mark(portInput())).toBeTruthy();
   });
 
   it("should show no port on a new server", async () => {
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
-    await screen.findByPlaceholderText("192.168.1.20");
+    await screen.findByLabelText(/^Host/);
     expect(portInput().value).toBe("");
   });
 
@@ -178,7 +177,7 @@ describe("TCP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("tcp") },
     });
-    fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "10.0.0.7" },
     });
     pressSubmit();
@@ -186,9 +185,7 @@ describe("TCP.Server.useConnectModal", () => {
   });
 
   it("should show a port error on one line under its input and move nothing", async () => {
-    const { innerWidth, innerHeight } = window;
-    await page.viewport(1280, 800);
-    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+    await resizePage(1280, 800);
     const rack = await createRunningRack(client, TCP.Server.INTEGRATION_KEY);
     await renderModalOpener(TCP.Server.useConnectModal, [{ rack: rack.key }], {
       client,

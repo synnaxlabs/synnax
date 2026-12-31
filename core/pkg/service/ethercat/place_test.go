@@ -128,7 +128,7 @@ var _ = Describe("Placement", func() {
 			) {
 				key := configure(ctx, store(), from)
 				Expect(store().Place(ctx, env.DB, key, at(one, address))).
-					To(Equal(edits))
+					To(HaveField("Edits", Equal(edits)))
 			},
 			Entry("an input", read, 0x6000, "0x6010:01", set("index", uint16(0x6010))),
 			Entry("an output", write, 0x7000, "0x7010:01",
@@ -148,7 +148,9 @@ var _ = Describe("Placement", func() {
 			) {
 				key := configure(ctx, store(), from)
 				Expect(store().Place(ctx, env.DB, key, at(two, address))).
-					To(Equal([]patch.Set{set("device", two.Key.String())}))
+					To(HaveField("Edits", Equal([]patch.Set{
+						set("device", two.Key.String()),
+					})))
 			},
 			Entry("an input", read, 0x6000, "0x6000:01"),
 			Entry("an output", write, 0x7000, "0x7000:01"),
@@ -158,7 +160,8 @@ var _ = Describe("Placement", func() {
 			func(ctx SpecContext, store func() config.Store, from int) {
 				key := configure(ctx, store(), from)
 				points := MustSucceed(store().Points(ctx, env.DB, key))
-				Expect(store().Place(ctx, env.DB, key, points[0])).To(BeEmpty())
+				Expect(store().Place(ctx, env.DB, key, points[0])).
+					To(HaveField("Edits", BeEmpty()))
 			},
 			Entry("an input", read, 0x6000),
 			Entry("an output", write, 0x7000),

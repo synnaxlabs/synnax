@@ -26,6 +26,7 @@ import {
   MIN_WIDTHS,
   Select,
   Setpoint,
+  SETPOINT_WIDTHS,
   Switch,
 } from "@/table/cells/Controls";
 import { type FormProps, ReadoutForm, TextForm } from "@/table/cells/Forms";
@@ -45,8 +46,8 @@ export interface Spec<V extends Variant = Variant> {
   Icon: Icon.FC;
   Form: FC<FormProps>;
   Content: FC<VariantProps<ConfigOf<V>>>;
-  /** The least width in px of a column that shows every part of the cell. */
-  minWidth?: number;
+  /** @returns the least width in px of a column that shows every part of the cell. */
+  minWidth?: (config: ConfigOf<V>) => number;
   /** Whether the cell can align its content. A control fills its cell instead. */
   alignable?: boolean;
   schema: z.ZodType<ConfigOf<V>>;
@@ -75,7 +76,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Click,
     Form: ButtonForm,
     Content: Button,
-    minWidth: MIN_WIDTHS.button,
+    minWidth: () => MIN_WIDTHS.button,
     schema: table.CELL_CONFIG_SCHEMAS.button,
   },
   switch: {
@@ -83,7 +84,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Boolean,
     Form: SettableForm,
     Content: Switch,
-    minWidth: MIN_WIDTHS.switch,
+    minWidth: () => MIN_WIDTHS.switch,
     schema: table.CELL_CONFIG_SCHEMAS.switch,
   },
   setpoint: {
@@ -91,7 +92,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Sliders,
     Form: SetpointForm,
     Content: Setpoint,
-    minWidth: MIN_WIDTHS.setpoint,
+    minWidth: ({ level }) => SETPOINT_WIDTHS[level].state,
     schema: table.CELL_CONFIG_SCHEMAS.setpoint,
   },
   select: {
@@ -99,7 +100,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Enumeration,
     Form: SelectForm,
     Content: Select,
-    minWidth: MIN_WIDTHS.select,
+    minWidth: () => MIN_WIDTHS.select,
     schema: table.CELL_CONFIG_SCHEMAS.select,
   },
 };
@@ -110,6 +111,13 @@ export const resolveSpec = (variant: string): Spec => {
     throw new NotFoundError(`Table cell with variant ${variant} not found`);
   return spec as Spec;
 };
+
+/**
+ * @returns the least width in px of a column that shows every part of a cell, or 0 for
+ * a type that needs none.
+ */
+export const minWidthOf = (config: Config): number =>
+  resolveSpec(config.variant).minWidth?.(config) ?? 0;
 
 /**
  * defaultConfig returns the default configuration for a cell variant, derived by

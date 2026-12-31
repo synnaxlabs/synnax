@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type destructor, errors, primitive, timer, TimeSpan } from "@synnaxlabs/x";
+import {
+  type destructor,
+  errors,
+  primitive,
+  timer,
+  TimeSpan,
+  unique,
+} from "@synnaxlabs/x";
 
 import { DisconnectedError, SynnaxError } from "@/errors";
 import { rack } from "@/rack";
@@ -215,7 +222,7 @@ export class StartCall {
    * any other rack does not wait, but a newer command still drops it until its write.
    */
   async findStarting(): Promise<rack.Key[]> {
-    const racks = [...new Set(this.starts.flatMap((s) => s.rack ?? []))];
+    const racks = unique.unique(this.starts.flatMap((s) => s.rack ?? []));
     if (racks.length === 0) return [];
     const { retrieveOwned, show } = this.holds.cfg;
     const statuses = await retrieveOwned(racks.map((r) => rack.resourceID(r))).catch(

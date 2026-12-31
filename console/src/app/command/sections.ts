@@ -17,6 +17,8 @@ import { Command } from "@/feature/command";
 export interface Entry {
   key: string;
   name: string;
+  /** Other words that a search finds the command by. */
+  aliases?: string[];
   bindings: Shortcut.Binding[];
 }
 
@@ -31,9 +33,10 @@ export interface Section {
  * gestures follow the jobs of a view, before the jobs that every view has.
  */
 export const collect = (ctx: Shortcut.ContextValue, gestures: Entry[]): Section[] => {
-  const live = COMMANDS.map(({ key, commandName, job }) => ({
+  const live = COMMANDS.map(({ key, commandName, aliases, job }) => ({
     key,
     name: commandName,
+    aliases,
     job,
     bindings: ctx.bindings(key).filter((b) => ctx.commandOf(b) === key),
   })).filter(({ bindings }) => bindings.length > 0);
@@ -53,21 +56,22 @@ export const collect = (ctx: Shortcut.ContextValue, gestures: Entry[]): Section[
  * a person does first to use them.
  */
 export const collectUnavailable = (ctx: Shortcut.ContextValue): Section[] => {
-  const unavailable = COMMANDS.flatMap(({ key, commandName: name, requires }) => {
+  const unavailable = COMMANDS.flatMap((command) => {
+    const { key, commandName: name, aliases, requires } = command;
     const bindings = ctx.bindings(key);
     const running = bindings.map((b) => ctx.commandOf(b));
     if (bindings.length === 0 || running.includes(key)) return [];
     if (requires != null)
-      return { key, name, bindings, heading: `${requires} to use:` };
+      return { key, name, aliases, bindings, heading: `${requires} to use:` };
     const other = COMMANDS.find((c) => running.includes(c.key));
     if (other == null) return [];
     const heading = `${other.commandName} uses these keys here:`;
-    return { key, name, bindings, heading };
+    return { key, name, aliases, bindings, heading };
   });
   const sections = Map.groupBy(unavailable, ({ heading }) => heading);
   return Array.from(sections, ([name, entries]) => ({ name, entries }));
 };
 
-/** @returns whether each word of the term starts a word of the name. */
-export const matches = (name: string, term: string): boolean =>
-  search.matches(name, term, { typos: false });
+/** @returns whether each word of the term starts a word of one of the texts. */
+export const matches = (texts: string[], term: string): boolean =>
+  search.matches(texts.join(" "), term, { typos: false });
