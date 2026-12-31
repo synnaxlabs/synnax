@@ -266,10 +266,10 @@ const applyStrokeScaled = (drawing: Element, strokeScaled: boolean) => {
   const pathElements = drawing.querySelectorAll(
     "path, circle, rect, line, ellipse, polygon, polyline",
   );
-  if (!strokeScaled) {
+  if (!strokeScaled)
     for (const el of pathElements)
       el.setAttribute("vector-effect", "non-scaling-stroke");
-  } else for (const el of pathElements) el.removeAttribute("vector-effect");
+  else for (const el of pathElements) el.removeAttribute("vector-effect");
 };
 
 const runRender = (host: Element, params: UseRenderParams, state: RenderState) => {

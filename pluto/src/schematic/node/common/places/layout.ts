@@ -156,14 +156,13 @@ export const spots = <I extends Placeable>(
       continue;
     }
     const directions = shown.length === 1 ? DIRECTIONS : [side.direction];
-    for (const dir of directions) {
+    for (const dir of directions)
       for (let i = 0; i <= shown.length; i++) {
         const at = i === shown.length ? rest.length : rest.indexOf(shown[i]);
         const items = [...rest.slice(0, at), entry, ...rest.slice(at)];
         const before = i === 0;
         add({ ...side, direction: dir, items }, { direction: dir, before });
       }
-    }
   }
   return found;
 };
