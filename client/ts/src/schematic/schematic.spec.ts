@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { border, id, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, test } from "vitest";
 
 import { color } from "@/color";
@@ -197,7 +198,7 @@ describe("Schematic", () => {
       });
       await client.batch.send(client.schematics.setProjectRequest(v.key, dest.key));
       const res = await client.schematics.retrieve([v.key]);
-      expect(res[0].project).toEqual(dest.key);
+      expect(mustAt(res, 0).project).toEqual(dest.key);
     });
 
     test("delete with its project", async () => {
@@ -272,9 +273,9 @@ describe("Schematic", () => {
     it("should return the config of every node and edge by key", () => {
       const s = doc();
       expect(client.schematics.configsOf(s)).toEqual({
-        n1: s.nodes[0].config,
-        n2: s.nodes[1].config,
-        e1: s.edges[0].config,
+        n1: mustAt(s.nodes, 0).config,
+        n2: mustAt(s.nodes, 1).config,
+        e1: mustAt(s.edges, 0).config,
       });
     });
 
@@ -320,7 +321,7 @@ describe("Schematic", () => {
       ]);
       const res = await client.schematics.retrieve(schem.key);
       expect(res.nodes).toHaveLength(1);
-      expect(res.nodes[0].position).toEqual({ x: 100, y: 200 });
+      expect(mustAt(res.nodes, 0).position).toEqual({ x: 100, y: 200 });
     });
 
     test("setNode inserts a node with its config", async () => {
@@ -352,7 +353,7 @@ describe("Schematic", () => {
           schematic.setNode({ node: node("n1", tank({ nozzles })) }),
         ]);
         const res = await client.schematics.retrieve(schem.key);
-        expect(res.nodes[0].config).toMatchObject({ variant: "tank", nozzles });
+        expect(mustAt(res.nodes, 0).config).toMatchObject({ variant: "tank", nozzles });
       });
 
       test("a tank created with no nozzles reads them as empty", async () => {
@@ -363,7 +364,10 @@ describe("Schematic", () => {
           nodes: [{ key: "t", position: { x: 0, y: 0 }, config: { variant: "tank" } }],
         });
         const res = await client.schematics.retrieve(created.key);
-        expect(res.nodes[0].config).toMatchObject({ variant: "tank", nozzles: {} });
+        expect(mustAt(res.nodes, 0).config).toMatchObject({
+          variant: "tank",
+          nozzles: {},
+        });
       });
 
       test("a set on one nozzle adds it and keeps the others", async () => {
@@ -380,10 +384,10 @@ describe("Schematic", () => {
           schematic.remove({ path: ["nodes", "n1", "config", "nozzles"], key: "4" }),
         ]);
         const res = await client.schematics.retrieve(schem.key);
-        expect(res.nodes[0].config).toMatchObject({
+        expect(mustAt(res.nodes, 0).config).toMatchObject({
           nozzles: { aB3xQ: nozzles.aB3xQ, zY9: added },
         });
-        expect(res.nodes[0].config).not.toHaveProperty(["nozzles", "4"]);
+        expect(mustAt(res.nodes, 0).config).not.toHaveProperty(["nozzles", "4"]);
       });
 
       test("a path into a nozzle is refused", async () => {
@@ -427,9 +431,9 @@ describe("Schematic", () => {
       // A second client reads the Core's copy, not this client's cache.
       const { nodes } = await createTestClient().schematics.retrieve(schem.key);
       expect(nodes).toEqual([node("styled", tank(styled)), node("plain", tank())]);
-      expect(nodes[0].config).toMatchObject(styled);
+      expect(mustAt(nodes, 0).config).toMatchObject(styled);
       for (const field of Object.keys(styled))
-        expect(nodes[1].config).not.toHaveProperty(field);
+        expect(mustAt(nodes, 1).config).not.toHaveProperty(field);
     });
 
     test("a set of an optional field reaches the Core, and a set to nothing clears it", async () => {
@@ -440,12 +444,12 @@ describe("Schematic", () => {
         schematic.set({ path, value: "cone" }),
       ]);
       const set = await createTestClient().schematics.retrieve(schem.key);
-      expect(set.nodes[0].config).toMatchObject({ heads: "cone" });
+      expect(mustAt(set.nodes, 0).config).toMatchObject({ heads: "cone" });
       await client.schematics.dispatch(schem.key, [
         schematic.set({ path, value: undefined }),
       ]);
       const cleared = await createTestClient().schematics.retrieve(schem.key);
-      expect(cleared.nodes[0].config).not.toHaveProperty("heads");
+      expect(mustAt(cleared.nodes, 0).config).not.toHaveProperty("heads");
     });
 
     test.each([{ shape: "kettle" }, { supports: "stilts" }])(
@@ -536,7 +540,7 @@ describe("Schematic", () => {
         schematic.set({ path: ["edges", "e1", "config", "segments"], value: segments }),
       ]);
       const res = await client.schematics.retrieve(schem.key);
-      expect(res.edges[0].config).toEqual(
+      expect(mustAt(res.edges, 0).config).toEqual(
         schematic.edgeConfigZ.parse({ variant: "pipe", segments }),
       );
     });
@@ -558,12 +562,14 @@ describe("Schematic", () => {
         schematic.setNode({ node: node("g1", group()) }),
         setParent("n1", "g1"),
       ]);
-      expect((await client.schematics.retrieve(schem.key)).nodes[0].parent).toBe("g1");
+      expect(
+        mustAt((await client.schematics.retrieve(schem.key)).nodes, 0).parent,
+      ).toBe("g1");
       await client.schematics.dispatch(schem.key, [
         schematic.remove({ path: ["nodes", "n1"], key: "parent" }),
       ]);
       expect(
-        (await client.schematics.retrieve(schem.key)).nodes[0].parent,
+        mustAt((await client.schematics.retrieve(schem.key)).nodes, 0).parent,
       ).toBeUndefined();
     });
 
@@ -584,7 +590,7 @@ describe("Schematic", () => {
           schematic.setChanged({ key: "dpt", base: from, next: to }),
         );
         const doc = await client.schematics.retrieve(schem.key);
-        expect(doc.nodes[0].config).toEqual(to);
+        expect(mustAt(doc.nodes, 0).config).toEqual(to);
       };
       await update(base, next);
       await update(next, base);
@@ -611,7 +617,7 @@ describe("Schematic", () => {
         schematic.setChanged({ key: "n1", base, next: tank(replaced) }),
       );
       const res = await client.schematics.retrieve({ key: schem.key });
-      expect(res.nodes[0].config).toEqual(tank({ ...replaced, ...red }));
+      expect(mustAt(res.nodes, 0).config).toEqual(tank({ ...replaced, ...red }));
     });
 
     test("setChanged removes a field that next does not hold", async () => {
@@ -625,7 +631,7 @@ describe("Schematic", () => {
         schematic.setChanged({ key: "n1", base, next: tank() }),
       );
       const res = await client.schematics.retrieve({ key: schem.key });
-      expect(res.nodes[0].config).toEqual(tank());
+      expect(mustAt(res.nodes, 0).config).toEqual(tank());
     });
 
     test("setChanged moves the bounds of a state", async () => {
@@ -645,7 +651,7 @@ describe("Schematic", () => {
           schematic.setChanged({ key: "n1", base, next }),
         );
         const res = await createTestClient().schematics.retrieve(schem.key);
-        expect(res.nodes[0].config).toEqual(next);
+        expect(mustAt(res.nodes, 0).config).toEqual(next);
       };
       await move(pump(-1, 0), pump(-1, 20));
       await move(pump(-1, 20), pump(30, 40));
@@ -663,7 +669,7 @@ describe("Schematic", () => {
         schematic.setChanged({ key: "n1", base, next }),
       );
       const res = await createTestClient().schematics.retrieve(schem.key);
-      expect(res.nodes[0].config).toEqual(next);
+      expect(mustAt(res.nodes, 0).config).toEqual(next);
     });
 
     test("applies a multi-action sequence atomically", async () => {
@@ -678,7 +684,9 @@ describe("Schematic", () => {
       const res = await client.schematics.retrieve(schem.key);
       expect(res.nodes).toHaveLength(2);
       expect(res.edges).toHaveLength(1);
-      expect(res.nodes[0].config).toEqual(tank({ label: { text: "Main Pump" } }));
+      expect(mustAt(res.nodes, 0).config).toEqual(
+        tank({ label: { text: "Main Pump" } }),
+      );
     });
 
     describe("undo with two clients", () => {
@@ -759,7 +767,9 @@ describe("Schematic", () => {
           ),
         ]);
         const { nodes } = await createTestClient().schematics.retrieve(schem.key);
-        expect(nodes[0].config).toMatchObject({ label: { textStyle, textColor } });
+        expect(mustAt(nodes, 0).config).toMatchObject({
+          label: { textStyle, textColor },
+        });
       });
 
       it("should undo to the last size and weight of a deleted style", async () => {
@@ -781,7 +791,7 @@ describe("Schematic", () => {
         await client.textStyles.delete(style.key);
         expect(await client.schematics.undo(schem.key)).toBe(true);
         const { nodes } = await createTestClient().schematics.retrieve(schem.key);
-        expect(nodes[0].config).toMatchObject({
+        expect(mustAt(nodes, 0).config).toMatchObject({
           label: { textStyle: { type: "fixed", size: 20, weight: 500 } },
         });
       });

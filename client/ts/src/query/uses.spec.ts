@@ -9,6 +9,7 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { Series } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
@@ -56,7 +57,7 @@ describe("Uses", () => {
       retrieve: async () => [{ key: "a", uses: [] }],
     });
     const i = createTable.mock.calls.findLastIndex(([p]) => p.name === "recs");
-    const store = createTable.mock.results[i].value;
+    const store = mustAt(createTable.mock.results, i).value;
     const listener = vi.fn();
     store.subscribe(listener);
     await uses.fetch({ keys: ["a"], includeUses: true });
@@ -197,7 +198,7 @@ describe("Uses", () => {
       retrieve,
     });
     const i = createTable.mock.calls.findLastIndex(([p]) => p.name === "recs");
-    const store = createTable.mock.results[i].value;
+    const store = mustAt(createTable.mock.results, i).value;
     uses.created(["a", "b"]);
     uses.trigger.attach(
       { keys: ["a", "b"], includeUses: true },

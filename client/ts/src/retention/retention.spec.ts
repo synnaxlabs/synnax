@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { channel } from "@/channel";
@@ -118,7 +119,7 @@ describe("retention", () => {
       });
       await client.ranges.create({
         name: `retention-${id.create()}`,
-        timeRange: times[50].range(times[99].add(1)),
+        timeRange: mustAt(times, 50).range(mustAt(times, 99).add(1)),
         labels: [label.key],
       });
       const target = channel.resourceID(ch.key);

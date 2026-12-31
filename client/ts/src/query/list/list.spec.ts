@@ -9,7 +9,7 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { assertDefined } from "@synnaxlabs/x/testutil";
+import { assertDefined, mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ValidationError } from "@/index";
@@ -702,7 +702,7 @@ describe("Lists", () => {
       const { table, list, fetch, core } = await searching([rec("1", "ab")]);
       table.set("2", rec("2", "ac"));
       await expect.poll(() => fetch.mock.calls.length).toBe(2);
-      await fetch.mock.results[1].value;
+      await mustAt(fetch.mock.results, 1).value;
       expect(names(list.getCached())).toEqual(["ab"]);
       core.records.push(rec("2", "ac"));
       table.set("2", rec("2", "ac"));

@@ -9,6 +9,7 @@
 
 import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
 import { id, runtime, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { group } from "@/group";
@@ -93,8 +94,8 @@ describe("Symbol Client", () => {
         ],
       });
       expect(symbols).toHaveLength(2);
-      expect(symbols[0].name).toBe("Symbol 1");
-      expect(symbols[1].name).toBe("Symbol 2");
+      expect(mustAt(symbols, 0).name).toBe("Symbol 1");
+      expect(mustAt(symbols, 1).name).toBe("Symbol 2");
     });
   });
 
@@ -159,12 +160,15 @@ describe("Symbol Client", () => {
 
     it("should retrieve symbols by where", async () => {
       const prefix = `where-symbol-${id.create()}`;
-      const [first] = await client.schematics.symbols.create({
-        symbols: [
-          { name: `${prefix}-1`, data: SYMBOL_DATA, group: symbolGroup.key },
-          { name: `${prefix}-2`, data: SYMBOL_DATA, group: symbolGroup.key },
-        ],
-      });
+      const first = mustAt(
+        await client.schematics.symbols.create({
+          symbols: [
+            { name: `${prefix}-1`, data: SYMBOL_DATA, group: symbolGroup.key },
+            { name: `${prefix}-2`, data: SYMBOL_DATA, group: symbolGroup.key },
+          ],
+        }),
+        0,
+      );
       const results = await client.schematics.symbols.retrieve({
         searchTerm: prefix,
         where: { not: { key: { eq: first.key } } },
@@ -516,7 +520,7 @@ describe("Symbol Client", () => {
         groups: [imported.key],
       });
       expect(symbols).toHaveLength(1);
-      expect(symbols[0].name).toEqual(name);
+      expect(mustAt(symbols, 0).name).toEqual(name);
     });
 
     it("should import the group as a top-level symbol group", async () => {
@@ -551,12 +555,12 @@ describe("Symbol Client", () => {
         ],
       });
       await client.schematics.symbols.deleteGroup(target.key);
-      await expect(client.schematics.symbols.retrieve(symbols[0].key)).rejects.toThrow(
-        NotFoundError,
-      );
-      await expect(client.schematics.symbols.retrieve(symbols[1].key)).rejects.toThrow(
-        NotFoundError,
-      );
+      await expect(
+        client.schematics.symbols.retrieve(mustAt(symbols, 0).key),
+      ).rejects.toThrow(NotFoundError);
+      await expect(
+        client.schematics.symbols.retrieve(mustAt(symbols, 1).key),
+      ).rejects.toThrow(NotFoundError);
     });
 
     it("should drop the deleted group from the group cache", async () => {

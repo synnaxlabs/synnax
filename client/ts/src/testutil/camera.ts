@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, Series, TimeRange, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
@@ -133,7 +134,7 @@ export class SyntheticCamera {
     const frame = new framer.Frame();
     stretches.forEach((stretch) => {
       const shared = {
-        alignment: stretch[0].alignment,
+        alignment: mustAt(stretch, 0).alignment,
         clock: CLOCK,
         timeRange: spanOf(stretch),
       };
@@ -159,4 +160,4 @@ export class SyntheticCamera {
 }
 
 const spanOf = (stretch: Picture[]): TimeRange =>
-  new TimeRange(stretch[0].time, stretch.at(-1)!.time.add(TimeSpan.NANOSECOND));
+  new TimeRange(mustAt(stretch, 0).time, stretch.at(-1)!.time.add(TimeSpan.NANOSECOND));

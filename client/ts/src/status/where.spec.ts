@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { compare, id, TimeStamp } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { status } from "@/status";
@@ -226,11 +227,13 @@ describe("live list in variant order", () => {
     ]);
     await list.more(1);
     await list.more(1);
-    const tied = [created[0].key, created[2].key].sort(compare.codePoints);
+    const tied = [mustAt(created, 0).key, mustAt(created, 2).key].sort(
+      compare.codePoints,
+    );
     expect(records().map(({ key }) => key)).toEqual([
-      created[3].key,
+      mustAt(created, 3).key,
       ...tied,
-      created[1].key,
+      mustAt(created, 1).key,
     ]);
   });
 
@@ -266,9 +269,9 @@ describe("live list in variant order", () => {
     onTestFinished(list.onChange(() => orders.push(names())));
     const time = TimeStamp.seconds(100);
     await set("Driver 2", "success", time);
-    await expect.poll(() => records()[1].time.valueOf()).toBe(time.valueOf());
+    await expect.poll(() => mustAt(records(), 1).time.valueOf()).toBe(time.valueOf());
     await set("Driver 1", "success", time);
-    await expect.poll(() => records()[0].time.valueOf()).toBe(time.valueOf());
+    await expect.poll(() => mustAt(records(), 0).time.valueOf()).toBe(time.valueOf());
     expect(orders.length).toBeGreaterThan(0);
     for (const order of orders) expect(order).toEqual(["Driver 1", "Driver 2"]);
   });
