@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type ReactElement, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { renderThemed, selectedByTripleClick, withBodySelectionOff } from "@/styletest";
@@ -280,6 +280,43 @@ describe("Editable", () => {
       const el = container.querySelector(`#${ID}`) as HTMLElement;
       Text.revert(ID, "Name");
       await expect.poll(() => el.textContent).toBe("Name");
+    });
+  });
+
+  describe("forced layouts", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const VERTICAL = { writingMode: "vertical-rl" } as const;
+
+    // A read of offsetHeight lays out the page at once.
+    const spyOnLayouts = () => vi.spyOn(HTMLElement.prototype, "offsetHeight", "get");
+
+    it.each([
+      ["no layout for horizontal text", undefined, 0],
+      ["a layout for vertical text", VERTICAL, 1],
+    ])("should force %s when its value changes", async (_, style, count) => {
+      const { rerender } = await renderThemed(
+        <Text.Editable value="Name" onChange={() => {}} style={style} />,
+      );
+      const layouts = spyOnLayouts();
+      await rerender(<Text.Editable value="Other" onChange={() => {}} style={style} />);
+      expect(layouts).toHaveBeenCalledTimes(count);
+    });
+
+    it.each([
+      ["no layout for horizontal text", undefined, 0],
+      ["a layout for vertical text", VERTICAL, 3],
+    ])("should force %s on each key", async (_, style, count) => {
+      const { container } = await renderThemed(
+        <Text.Editable id={ID} value="Name" onChange={() => {}} style={style} />,
+      );
+      const el = container.querySelector(`#${ID}`) as HTMLElement;
+      Text.edit(ID);
+      await expect.poll(() => document.activeElement).toBe(el);
+      const layouts = spyOnLayouts();
+      await userEvent.keyboard("abc");
+      expect(el.textContent).toBe("abc");
+      expect(layouts).toHaveBeenCalledTimes(count);
     });
   });
 });

@@ -139,6 +139,12 @@ export const edit = (id: string, within: Element | null = null): void => {
 
 const getInnerText = (el: HTMLElement): string => strings.trimSpace(el.innerText);
 
+// WebKit can keep the old layout of vertical text whose content or size changes.
+// Horizontal text skips the reflow, which lays out the page at once.
+const reflowVertical = (el: HTMLElement): void => {
+  if (window.getComputedStyle(el).writingMode !== "horizontal-tb") triggerReflow(el);
+};
+
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/;
 
 // Input lands before the caret, so the characters past the limit are the ones just
@@ -199,15 +205,13 @@ export const Editable = ({
   // keys.
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
-  // Writing modes like vertical-rl do not lay out again when the value or the inline
-  // size changes, so a change forces a reflow.
   const maxInlineSize = style?.maxInlineSize;
   const reflowedRef = useRef({ value, maxInlineSize });
   useLayoutEffect(() => {
     const prev = reflowedRef.current;
     if (prev.value === value && prev.maxInlineSize === maxInlineSize) return;
     reflowedRef.current = { value, maxInlineSize };
-    if (ref.current != null) triggerReflow(ref.current);
+    if (ref.current != null) reflowVertical(ref.current);
   }, [value, maxInlineSize]);
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLDivElement>): void => {
@@ -285,7 +289,7 @@ export const Editable = ({
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (ref.current == null) return;
-    triggerReflow(ref.current);
+    reflowVertical(ref.current);
     if (!editable || !NOMINAL_EXIT_KEYS.includes(e.key)) return;
     // The key picks or drops a word, and the edit goes on.
     if (isComposing(e.nativeEvent)) return;
