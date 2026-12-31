@@ -451,7 +451,7 @@ describe("useDeleteDataModal", () => {
       expect(labels()).toEqual(before);
     });
 
-    it("should not load the ranges again for new data", async () => {
+    it("should load the ranges near the data once, and not again for new data", async () => {
       const { ch, at } = await createWritten();
       const send = spyOnSend(client);
       onTestFinished(() => send.mockRestore());
@@ -460,11 +460,12 @@ describe("useDeleteDataModal", () => {
       await findSizedDelete();
       await client.write(at(11), { time: [at(11)], [ch.key]: [11] });
       await waitFor(() => findButton("Delete 176 B"));
-      // The client can read a list again for its own reasons, but not for another time.
       const times = requestsTo(send, "/range/retrieve")
-        .map((req) => (req as ranger.RetrieveRequest).where?.overlaps?.toString())
+        .map((req) => (req as ranger.RetrieveRequest).where?.overlaps)
         .filter((time) => time != null);
-      expect(new Set(times).size).toBe(1);
+      // The client can read a list again for its own reasons, but not for another time.
+      expect(new Set(times.map((time) => time.toString())).size).toBe(1);
+      expect(times[0].end.beforeEq(at(11).add(TimeSpan.HOUR))).toBe(true);
     });
 
     it("should keep the size when a later read fails, and say so", async () => {
