@@ -29,21 +29,32 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// ReplaceStoredCalls returns the raw text of t, which a release before v0.63 stored,
+// StoredCalls is the result of ReplaceStoredCalls.
+type StoredCalls struct {
+	// Raw is the new text.
+	Raw string
+	// Compares is true when a comparison became a call of a declared function.
+	Compares bool
+	// Kept holds the name of each function that Raw still calls because the call has
+	// no equal text, once each. A program with one does not compile.
+	Kept []string
+}
+
+// ReplaceStoredCalls returns the text of t, which a release before v0.63 stored,
 // with no call of a function that only the compiler can call now. A read or a write of
 // a channel becomes the name of the channel. A comparison becomes a call of a function
 // that the text declares at its end, which compares each sample as the call did. module
 // says that t is a module. root must hold stl.NewStoredSymbols. ReplaceStoredCalls
 // keeps a call that has no equal text: one whose inputs have no type, since the program
 // does not compile, a read that another node feeds, and a write that feeds another
-// node. compared reports whether it replaced a comparison.
+// node.
 func ReplaceStoredCalls(
 	ctx context.Context,
 	t Text,
 	root *symbol.Symbol,
 	module bool,
 	cfg parser.Config,
-) (raw string, compared bool) {
+) StoredCalls {
 	aCtx := acontext.NewRoot(ctx, t.AST, root).WithConfig(cfg).WithModule(module)
 	analyzer.AnalyzeProgram(aCtx)
 	c := callReplacer{
@@ -58,10 +69,14 @@ func ReplaceStoredCalls(
 	antlr.ParseTreeWalkerDefault.Walk(&c, t.AST)
 	src := Rewrite(t.Raw, c.edits)
 	if len(c.functions) == 0 {
-		return src, false
+		return StoredCalls{Raw: src, Kept: c.kept}
 	}
-	return strings.TrimRight(src, "\n") + "\n\n" +
-		strings.Join(c.functions, "\n\n") + "\n", true
+	return StoredCalls{
+		Raw: strings.TrimRight(src, "\n") + "\n\n" +
+			strings.Join(c.functions, "\n\n") + "\n",
+		Compares: true,
+		Kept:     c.kept,
+	}
 }
 
 // callReplacer collects the edits of ReplaceStoredCalls.
@@ -75,6 +90,8 @@ type callReplacer struct {
 	// names maps each comparison and type to the function that functions declares.
 	names     map[string]string
 	functions []string
+	// kept holds the names of the calls with no equal text.
+	kept []string
 }
 
 // EnterFunction adds the edits for the call fn of a flow.
@@ -100,6 +117,9 @@ func (c *callReplacer) EnterFunction(fn *parser.FunctionContext) {
 	}
 	before, after := neighbors(fn)
 	if sym.Name == "on" && before || sym.Name == "write" && after {
+		if !slices.Contains(c.kept, sym.Name) {
+			c.kept = append(c.kept, sym.Name)
+		}
 		return
 	}
 	for _, arg := range symbol.FunctionArguments(fn) {

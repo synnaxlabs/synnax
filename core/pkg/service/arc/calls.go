@@ -29,51 +29,63 @@ import (
 // reads with no import (stl.NewStoredSymbols).
 func NewStoredSymbols() []*symbol.Symbol { return ambientSymbols(stl.NewStoredSymbols()) }
 
+// Calls is what ConvertCalls found in an Arc.
+type Calls struct {
+	// Changed is true when the Arc has new text.
+	Changed bool
+	// Compares is true when the program compares samples with a function that only the
+	// compiler can call now, in its text or in a module that it imports. The Driver
+	// could not start one before v0.63.
+	Compares bool
+	// Kept holds the name of each function whose call the text keeps, because it has
+	// no equal text. An Arc with one does not compile.
+	Kept []string
+}
+
 // ConvertCalls writes each call in the text of a, which a release before v0.63 stored,
 // of a function that only the compiler can call now as equal text
 // (text.ReplaceStoredCalls), with the channels and modules of tx that a sees. It does
-// not change a graph, or a text that does not parse. changed reports whether it changed
-// a. compared reports whether the program of a compares samples with such a function,
-// in
-// its text or in a module that it imports. The Driver could not start one before v0.63.
+// not change a graph, or a text that does not parse.
 func (s *Service) ConvertCalls(
 	ctx context.Context,
 	tx gorp.Tx,
 	a *Arc,
-) (changed, compared bool, err error) {
+) (calls Calls, err error) {
 	b := a.Base()
 	src, ok := b.Source.Variant.(TextSource)
 	if !ok {
-		return false, false, nil
+		return Calls{}, nil
 	}
 	if automation, ok := a.Variant.(AutomationArc); ok {
 		root, r := s.storedRoot(tx, b)
 		program, err := s.compileWith(ctx, root, automation)
 		if r.err != nil {
-			return false, false, r.err
+			return Calls{}, r.err
 		}
-		compared = err == nil && compares(program.IR)
+		calls.Compares = err == nil && compares(program.IR)
 	}
 	stored := src.Text.Materialize()
 	parsed, diag := text.Parse(stored)
 	if diag != nil && !diag.Ok() {
-		return false, compared, nil
+		return calls, nil
 	}
 	root, r := s.storedRoot(tx, b)
-	raw, declared := text.ReplaceStoredCalls(
+	res := text.ReplaceStoredCalls(
 		ctx, parsed, root, a.Type() == TypeModule, parser.Config{},
 	)
 	if r.err != nil {
-		return false, false, r.err
+		return Calls{}, r.err
 	}
 	// A program that does not compile yet can still start once its channels exist.
-	compared = compared || declared
-	if raw == stored.Raw {
-		return false, compared, nil
+	calls.Compares = calls.Compares || res.Compares
+	calls.Kept = res.Kept
+	if res.Raw == stored.Raw {
+		return calls, nil
 	}
-	b.Source = Source{Variant: TextSource{Text: text.Text{Doc: text.Create(raw)}}}
+	b.Source = Source{Variant: TextSource{Text: text.Text{Doc: text.Create(res.Raw)}}}
 	a.SetBase(b)
-	return true, compared, nil
+	calls.Changed = true
+	return calls, nil
 }
 
 // compares reports whether a node of program compares samples with a function that the

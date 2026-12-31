@@ -12,6 +12,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -88,7 +89,8 @@ func compares(g graph.Graph) bool {
 // newCallMigration returns the migration that writes each call in the text of an Arc of
 // a function that only the compiler can call now as equal text
 // (arc.Service.ConvertCalls). An Arc that the Driver could not start with such a call
-// waits for a person (holdCompared). The migration runs after each pass that renames a
+// waits for a person (holdCompared). A call with no equal text stays, and a warning
+// says so (keptCallStatus). The migration runs after each pass that renames a
 // channel in a text.
 func newCallMigration(
 	arcs *arc.Service,
@@ -105,17 +107,31 @@ func newCallMigration(
 			var converted []arc.Arc
 			w := statuses.NewWriter(tx)
 			for _, a := range all {
-				changed, compared, err := arcs.ConvertCalls(ctx, tx, &a)
+				calls, err := arcs.ConvertCalls(ctx, tx, &a)
 				if err != nil {
 					return err
 				}
-				if changed {
+				if calls.Changed {
 					converted = append(converted, a)
 				}
-				if !compared {
+				if len(calls.Kept) == 0 {
+					if !calls.Compares {
+						continue
+					}
+					if err := holdCompared(ctx, tx, arcs, racks, w, a); err != nil {
+						return err
+					}
 					continue
 				}
-				if err := holdCompared(ctx, tx, arcs, racks, w, a); err != nil {
+				if calls.Compares {
+					if _, err := arcs.DisableAutoStart(
+						ctx, tx, a.Base().Key, racks,
+					); err != nil {
+						return err
+					}
+				}
+				st := keptCallStatus(a.Base().Name, calls.Kept)
+				if err := w.Set(ctx, &st); err != nil {
 					return err
 				}
 			}
@@ -153,6 +169,24 @@ func holdCompared(
 			"starts by itself. Check what the Arc does, then start it.",
 		Time: telem.Now(),
 	})
+}
+
+// keptCallStatus returns the warning for the Arc with name, whose text still calls the
+// functions of calls.
+func keptCallStatus(name string, calls []string) status.Status[any] {
+	return status.Status[any]{
+		Name:    name,
+		Variant: status.VariantWarning,
+		Message: "Change this Arc by hand",
+		Description: fmt.Sprintf(
+			"The Arc no longer compiles, so it does not start. Its text calls `%s` in "+
+				"the middle of a flow, which Arc does not allow now, and no other text "+
+				"does exactly the same. Write the name of the channel at the start or "+
+				"the end of a flow, and check what the Arc does.",
+			strings.Join(calls, "` and `"),
+		),
+		Time: telem.Now(),
+	}
 }
 
 // keptGraphStatus returns the warning for the Arc with name, which stays a graph for

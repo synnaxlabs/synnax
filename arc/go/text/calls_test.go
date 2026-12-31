@@ -32,7 +32,7 @@ var callChannels = StaticResolver{
 var _ = Describe("Stored calls", func() {
 	const gtF64 = "\n\nfunc gt_f64(b f64) {a f64} bool {\n\treturn a > b\n}\n"
 
-	replace := func(ctx SpecContext, raw string, module bool) (string, bool) {
+	replace := func(ctx SpecContext, raw string, module bool) text.StoredCalls {
 		GinkgoHelper()
 		parsed, _ := text.Parse(text.Text{Raw: raw})
 		return text.ReplaceStoredCalls(
@@ -43,12 +43,11 @@ var _ = Describe("Stored calls", func() {
 	DescribeTable(
 		"Should write a call as equal text",
 		func(ctx SpecContext, stored, want string, compared bool) {
-			got, didCompare := replace(ctx, stored, false)
-			Expect(got).To(Equal(want))
-			Expect(didCompare).To(Equal(compared))
+			got := replace(ctx, stored, false)
+			Expect(got).To(Equal(text.StoredCalls{Raw: want, Compares: compared}))
 			_, diag := text.Analyze(
 				ctx,
-				MustSucceed(text.Parse(text.Text{Raw: got})),
+				MustSucceed(text.Parse(text.Text{Raw: got.Raw})),
 				NewRoot(callChannels),
 			)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
@@ -83,24 +82,30 @@ var _ = Describe("Stored calls", func() {
 				"\t\tx -> gt_f64(b=3.0) => next\n\t}\n}\nu => main"+gtF64, true),
 	)
 
-	DescribeTable("Should keep", func(ctx SpecContext, stored string) {
-		got, compared := replace(ctx, stored, false)
-		Expect(got).To(Equal(stored))
-		Expect(compared).To(BeFalse())
-	},
+	DescribeTable(
+		"Should keep",
+		func(ctx SpecContext, stored string, kept ...string) {
+			Expect(replace(ctx, stored, false)).
+				To(Equal(text.StoredCalls{Raw: stored, Kept: kept}))
+		},
 		Entry("a function that the program declares",
 			"func gt(b f64) {a f64} bool {\n\treturn a > b\n}\nx -> gt(b=3.0) -> k\n"),
 		Entry("a channel name", "x -> y\n"),
 		Entry("a comparison whose input has no type", "gone -> gt(b=3.0) -> k\n"),
-		Entry("a read that another node feeds", "z -> on(channel=x) -> y\n"),
-		Entry("a write that feeds another node", "x -> write(channel=y) -> u\n"),
+		Entry("a read that another node feeds", "z -> on(channel=x) -> y\n", "on"),
+		Entry(
+			"a write that feeds another node",
+			"x -> write(channel=y) -> u\n",
+			"write",
+		),
 	)
 
 	It("Should write the calls of a module", func(ctx SpecContext) {
-		got, compared := replace(ctx,
-			"sequence run() {\n\tstage {\n\t\ton(channel=x) -> y\n\t}\n}\n", true)
-		Expect(got).To(Equal("sequence run() {\n\tstage {\n\t\tx -> y\n\t}\n}\n"))
-		Expect(compared).To(BeFalse())
+		Expect(replace(ctx,
+			"sequence run() {\n\tstage {\n\t\ton(channel=x) -> y\n\t}\n}\n", true,
+		)).To(Equal(text.StoredCalls{
+			Raw: "sequence run() {\n\tstage {\n\t\tx -> y\n\t}\n}\n",
+		}))
 	})
 
 	DescribeTable("Should refuse a call in new text and say what to write",

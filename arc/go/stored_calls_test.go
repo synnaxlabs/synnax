@@ -101,13 +101,13 @@ func runCalls(ctx context.Context, prog arc.Program) [][]written {
 var _ = Describe("Stored calls", func() {
 	DescribeTable("Should write what the calls wrote, with the same times",
 		func(ctx SpecContext, stored string) {
-			raw, _ := text.ReplaceStoredCalls(
+			raw := text.ReplaceStoredCalls(
 				ctx,
 				MustSucceed(text.Parse(text.Text{Raw: stored})),
 				NewStoredRoot(callChannels),
 				false,
 				parser.Config{},
-			)
+			).Raw
 			Expect(raw).ToNot(Equal(stored))
 			want := runCalls(ctx, MustSucceed(arc.CompileText(
 				ctx, arc.Text{Raw: stored}, NewStoredRoot(callChannels),

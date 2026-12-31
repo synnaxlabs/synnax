@@ -346,6 +346,34 @@ var _ = Describe("Graph upgrade", func() {
 					"pressure -> gt(b=5) -> limit\n", false, true),
 		)
 
+		DescribeTable("Should keep a call with no equal text, and say so once",
+			func(ctx SpecContext, raw, call string, starts bool) {
+				storeV062(
+					ctx, n, []string{"pressure", "limit"}, func([]channelv1.Channel) {},
+				)
+				key, tks := storeGraphArc(ctx, n, graph.Graph{}, "Pressure task")
+				storeText(ctx, key, raw)
+				place(ctx, tks[0], false)
+				l := MustOpenContext(layer.Open(ctx, n))
+				Expect(sourceOf(ctx, n, key)).To(ContainSubstring(call))
+				Expect(autoStarts(ctx, n, tks[0])).To(Equal(starts))
+				Expect(kept(ctx, l)).To(HaveExactElements(SatisfyAll(
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Message", "Change this Arc by hand"),
+					HaveField(
+						"Description",
+						ContainSubstring("The Arc no longer compiles"),
+					),
+				)))
+			},
+			Entry("on a Driver", "limit -> on(channel=pressure) -> limit\n",
+				"limit -> on(channel=pressure) -> limit", true),
+			Entry("beside a comparison, on a Driver",
+				"import ( status )\n\nlimit -> on(channel=pressure) -> gt(b=5) -> "+
+					"status.set(key_or_name=\"a\", variant=\"error\", message=\"m\")\n",
+				"limit -> on(channel=pressure) -> gt_f32(b=5)", false),
+		)
+
 		It("Should wait for a person on a Driver when it was a graph",
 			func(ctx SpecContext) {
 				cs := storeV062(
