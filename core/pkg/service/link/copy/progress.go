@@ -271,7 +271,7 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 			if p.deletes.Add(c.Key, c.TimeRange, end) {
 				p.unsaved.Store(true)
 			}
-			p.kept.Add(c.Key, c.TimeRange, end)
+			p.sinceAsk.Add(c.Key, c.TimeRange, end)
 		}
 	case framer.HistoryLost, framer.HistoryExpired:
 		end := r.cfg.Channel.End(c.Key)
@@ -357,9 +357,10 @@ type progress struct {
 	memories *gorp.Table[uuid.UUID, *Memory]
 	fills    *late.Fills
 	deletes  *engine.Deletes
-	// kept holds the deletes here since a person asked for a read-back, while the other
-	// Core keeps what is deleted here. It makes none of them, and no save holds them.
-	kept *engine.Deletes
+	// sinceAsk holds the deletes here since a person asked for a read-back, while the
+	// other Core keeps what is deleted here. It makes none of them, and no save holds
+	// them.
+	sinceAsk *engine.Deletes
 	// unsaved is set while a change waits for the next save of the registry.
 	unsaved atomic.Bool
 	// mu is taken before a transaction or a snapshot of the DB, never inside one.
@@ -400,7 +401,7 @@ func newProgress(
 		memory:    Memory{Core: there},
 		fills:     late.NewFills(maxFills),
 		deletes:   engine.NewDeletes(),
-		kept:      engine.NewDeletes(),
+		sinceAsk:  engine.NewDeletes(),
 		positions: make(map[channel.Key]telem.TimeStamp),
 		deleted:   make(set.Set[channel.Key]),
 		lost:      make(set.Set[channel.Key]),
@@ -414,7 +415,10 @@ func (p *progress) load(m Memory) {
 	p.memory = m
 	for _, pos := range m.Positions {
 		for _, key := range pos.Channels {
-			p.positions[key] = pos.Sent
+			// A crash can take samples that crossed. This Core reports no sample from
+			// its new end on as late.
+			sent := min(pos.Sent, p.cfg.Channel.End(key))
+			p.positions[key] = max(sent, m.Start)
 		}
 	}
 	p.deleted = set.New(m.Deleted...)
@@ -445,7 +449,7 @@ func (p *progress) trackLocked() {
 	if !p.keepsDeleted || p.memory.ReadBack == nil {
 		keys = nil
 	}
-	p.kept.Track(keys)
+	p.sinceAsk.Track(keys)
 }
 
 // claim makes t, which copies the samples from from on, the task of the progress. It
@@ -521,7 +525,7 @@ func (p *progress) askBack(tr telem.TimeRange) {
 func (p *progress) askLocked(tr *telem.TimeRange) {
 	p.memory.ReadBack, p.back = tr, ""
 	// A person who asks again also wants what was deleted before.
-	p.kept.Track(nil)
+	p.sinceAsk.Track(nil)
 	p.trackLocked()
 	p.onAsk()
 }
@@ -543,7 +547,7 @@ func (p *progress) backDeletes() *engine.Deletes {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.keepsDeleted {
-		return p.kept
+		return p.sinceAsk
 	}
 	return p.deletes
 }

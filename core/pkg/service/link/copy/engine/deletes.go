@@ -19,7 +19,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// Delete is a delete here that the other Core has not made yet.
+// Delete is samples that left this Core. The other Core deletes them too, unless Kept
+// is true.
 type Delete struct {
 	// Channels are the channels here that lost the samples.
 	Channels []channel.Key
@@ -121,7 +122,9 @@ func (d *Deletes) Add(key channel.Key, tr telem.TimeRange, end telem.TimeStamp) 
 }
 
 // AddKept adds samples of the channel with key in tr that this Core has no more, and
-// that the other Core keeps. It does the rest as Add does.
+// that the other Core keeps. It does the rest as Add does. A copy that gets averages or
+// extremes can still change: the value of a group that lost some of its samples follows
+// what this Core has left of it.
 func (d *Deletes) AddKept(
 	key channel.Key,
 	tr telem.TimeRange,

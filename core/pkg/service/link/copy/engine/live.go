@@ -121,11 +121,18 @@ func (s *liveSender) skipStored() {
 	s.dropped, s.known = dropped, s.stored
 }
 
-// scan reads the end of what this Core stores for each channel.
+// scan reads the end of what this Core stores for each channel. A sample can come after
+// the news that this Core lost it, and take the position past the end again. So scan
+// adds the samples between the two as lost.
 func (s *liveSender) scan(ctx context.Context) error {
 	stored := make(map[channel.Key]telem.TimeStamp, len(s.keys))
 	positions := s.State().Positions
 	for _, key := range s.keys {
+		// The position comes first, since the end is never before a stored sample.
+		end := max(s.cfg.Channel.End(key), s.cfg.Start)
+		if lost := end.Range(positions[key]); lost.Start < lost.End {
+			s.cfg.Deletes.AddKept(key, lost, end)
+		}
 		ranges, err := s.cfg.Channel.TimesWithData(
 			ctx, key, telem.TimeRange{Start: positions[key], End: telem.TimeStampMax},
 		)
