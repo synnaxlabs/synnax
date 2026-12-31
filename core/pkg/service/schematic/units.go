@@ -41,9 +41,8 @@ func (s *Service) AdoptUnits(
 }
 
 // KeepUnits gives each symbol and line that shows the channel with key the unit that
-// move
-// leaves where it names none, so no number, limit, or command changes, as vis.KeepUnits
-// says. Like AdoptUnits, it checks nothing else.
+// move leaves where it names none, so no number, limit, or command changes, as
+// vis.KeepUnits says. Like AdoptUnits, it checks nothing else.
 func (s *Service) KeepUnits(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -63,8 +62,7 @@ func (s *Service) KeepUnits(
 }
 
 // editUnits applies the sets that edit returns for the units of each schematic that
-// uses a
-// channel of keys, except for one that keep accepts.
+// uses a channel of keys, except for one that keep accepts.
 func (s *Service) editUnits(
 	ctx context.Context,
 	tx gorp.Tx,

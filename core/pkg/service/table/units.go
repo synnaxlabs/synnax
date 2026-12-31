@@ -39,9 +39,9 @@ func (s *Service) AdoptUnits(
 	})
 }
 
-// KeepUnits gives each cell that shows the channel with key the unit that move
-// leaves where it names none, so no number, limit, or command changes, as vis.KeepUnits
-// says. Like AdoptUnits, it checks nothing else.
+// KeepUnits gives each cell that shows the channel with key the unit that move leaves
+// where it names none, so no number, limit, or command changes, as vis.KeepUnits says.
+// Like AdoptUnits, it checks nothing else.
 func (s *Service) KeepUnits(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -145,8 +145,8 @@ func setUnits(t *Table, sets []patch.Set) error {
 }
 
 // unitTexts returns the place for the unit of each cell of t that shows a number. The
-// other channels of a
-// sparkline take no part, because the cell shows no number of theirs.
+// other channels of a sparkline take no part, because the cell shows no number of
+// theirs.
 func unitTexts(t Table) []vis.UnitText {
 	var texts []vis.UnitText
 	for _, r := range t.Rows {

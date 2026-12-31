@@ -771,8 +771,7 @@ func sameGroup(a, b *group.Key) bool {
 }
 
 // attachCreates attaches a create action that holds the stored channel for each key,
-// and
-// gives each of channels the units that its stored channel has.
+// and gives each of channels the units that its stored channel has.
 func (w Writer) attachCreates(
 	ctx context.Context,
 	channels []Channel,

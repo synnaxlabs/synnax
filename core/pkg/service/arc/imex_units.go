@@ -134,8 +134,7 @@ func (s *Service) fileUnits(
 }
 
 // sourceChannels returns the channels that the source of a names. The Core need not
-// hold
-// a, and a need not compile.
+// hold a, and a need not compile.
 func (s *Service) sourceChannels(
 	ctx context.Context,
 	snap gorp.Snapshot,
