@@ -94,7 +94,7 @@ const installFullScreen = ({ enabled = true, byBrowser = false } = {}) => {
 };
 
 describe("app/command full screen", () => {
-  const suiteMatchMedia = window.matchMedia.bind(window);
+  const suiteMatchMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
 
   beforeEach(() => {
     mocks.ref.engine = "web";
@@ -104,7 +104,8 @@ describe("app/command full screen", () => {
     for (const name of ["fullscreenEnabled", "fullscreenElement", "exitFullscreen"])
       Reflect.deleteProperty(document, name);
     Reflect.deleteProperty(document.documentElement, "requestFullscreen");
-    window.matchMedia = suiteMatchMedia;
+    if (suiteMatchMedia == null) Reflect.deleteProperty(window, "matchMedia");
+    else Object.defineProperty(window, "matchMedia", suiteMatchMedia);
   });
 
   describe("keys", () => {
