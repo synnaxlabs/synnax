@@ -54,11 +54,12 @@ func BenchmarkCasts(b *testing.B) {
 		for _, lines := range []int{100, 1_000, 10_000} {
 			b.Run(fmt.Sprintf("%s/lines=%d", cast.kind, lines), func(b *testing.B) {
 				w, src := benchRewrite(ctx, b, lines-100, 0)
-				head := "xs series i64 := [1, 2]\n"
+				var head strings.Builder
+				head.WriteString("xs series i64 := [1, 2]\n")
 				for i := range 100 {
-					head += fmt.Sprintf("d%d := %s\n", i, cast.text)
+					fmt.Fprintf(&head, "d%d := %s\n", i, cast.text)
 				}
-				src.Text = head + "xs[0] = 3\n" + src.Text
+				src.Text = head.String() + "xs[0] = 3\n" + src.Text
 				c := v1.Casts{Renames: w.Renames, Ambient: w.Ambient}
 				b.ReportAllocs()
 				b.ResetTimer()

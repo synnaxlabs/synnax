@@ -13,9 +13,11 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/expression"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -124,8 +126,10 @@ func (c Casts) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) 
 			first []int
 		)
 		for _, cast := range a.Casts {
-			var own []text.Edit
-			warning := (*Cast)(nil)
+			var (
+				own     []text.Edit
+				warning *Cast
+			)
 			if index := indexOf(cast); index != nil {
 				own, warning = w.element(cast, index)
 			} else if loop, name, element, ok := loops.write(w, cast); ok {
@@ -229,13 +233,16 @@ func (w castWriter) rewrite(cast expression.Cast) ([]text.Edit, *Cast) {
 		start, end := w.span(cast.AST)
 		return nil, w.at(start, Cast{Text: string(w.runes[start:end])})
 	}
-	if untyped && from.Unit != nil && to.Unit != nil &&
-		types.UnitsConvertible(from.Unit, to.Unit) {
-		return w.literals(to, cast.AST), nil
+	if untyped {
+		edits := w.literals(cast)
+		if types.UnitsConvertible(from.Unit, to.Unit) {
+			return edits, nil
+		}
+		return edits, w.copied(cast, false)
 	}
-	edits := w.scale(cast, untyped)
+	edits := w.scale(cast)
 	copied := drops(from.Unit, to.Unit) || drops(to.Unit, from.Unit)
-	return edits, w.copied(cast, copied && w.sharing.written(cast))
+	return edits, w.copied(cast, copied && w.sharing.writes(cast))
 }
 
 // copied returns the warning about cast, whose new text can make a copy of the series,
@@ -289,7 +296,7 @@ func (w castWriter) replace(
 ) ([]text.Edit, *Cast) {
 	start, end := w.span(cast.AST)
 	edits := []text.Edit{{Start: start, End: end, Text: name}}
-	warning := w.copied(cast, w.sharing.written(cast))
+	warning := w.copied(cast, w.sharing.writes(cast))
 	if warning != nil {
 		warning.NewText = element + " for each element"
 	}
@@ -342,17 +349,20 @@ func (w castWriter) elements(
 	return append(edits, text.Edit{Start: stop, End: end})
 }
 
-// literals returns the edits that take away the cast of a series of literals, and give
-// its number type and its unit to the literals. A v0.62 Core converted each one.
-func (w castWriter) literals(
-	to types.Type,
-	cast parser.ITypeCastContext,
-) []text.Edit {
-	start, end := w.span(cast)
-	operand, stop := w.span(cast.Expression())
+// literals returns the edits that give the type of the cast of a series of literals to
+// the literals. A v0.62 Core made each one in that type. It converted a unit of the
+// same
+// dimension, and kept the number of another one.
+func (w castWriter) literals(cast expression.Cast) []text.Edit {
+	to := cast.Target.Unwrap()
+	start, end := w.span(cast.AST)
+	operand, stop := w.span(cast.AST.Expression())
 	var open, shut string
-	if parser.GetPrimaryExpression(cast.Expression()) == nil {
+	if parser.GetPrimaryExpression(cast.AST.Expression()) == nil {
 		open, shut = "(", ")"
+	}
+	if cast.Source.Unwrap().Unit == nil && to.Unit != nil {
+		open, shut = "("+open, shut+" * "+to.String()+"(1))"
 	}
 	edits := []text.Edit{{Start: start, End: operand, Text: open}}
 	var walk func(antlr.Tree)
@@ -363,24 +373,30 @@ func (w castWriter) literals(
 				return
 			}
 			for _, elem := range n.ExpressionList().AllExpression() {
-				target := unitless(to)
 				if hasUnit(elem) {
-					target = to.String()
+					walk(elem)
+				} else {
+					edits = append(edits, w.wrap(elem, unitless(to))...)
 				}
-				edits = append(edits, w.wrap(elem, target)...)
 			}
 			return
 		case parser.INumericLiteralContext:
-			if hasUnit(n) {
-				edits = append(edits, w.wrap(n, to.String())...)
+			if !hasUnit(n) {
+				return
 			}
+			casts := []string{to.String()}
+			unit, _ := units.Resolve(n.IDENTIFIER().GetText())
+			if types.UnitsIncompatible(unit, to.Unit) {
+				casts = append(casts, unitless(to))
+			}
+			edits = append(edits, w.wrap(n, casts...)...)
 			return
 		}
 		for _, child := range node.GetChildren() {
 			walk(child)
 		}
 	}
-	walk(cast.Expression())
+	walk(cast.AST.Expression())
 	return append(edits, text.Edit{Start: stop, End: end, Text: shut})
 }
 
@@ -394,19 +410,14 @@ func hasUnit(node antlr.Tree) bool {
 
 // scale returns the edits that write the cast of a series as an operation with a 1 in
 // each unit. It takes away the unit of the series and gives the unit of the target to
-// the same numbers. The two have one number type, unless the operand is untyped: a
-// v0.62 Core gave its literals the type of the target.
-func (w castWriter) scale(cast expression.Cast, untyped bool) []text.Edit {
+// the same numbers. The two have one number type.
+func (w castWriter) scale(cast expression.Cast) []text.Edit {
 	from, to := cast.Source.Unwrap(), cast.Target.Unwrap()
 	one := func(u *types.Unit) string {
-		switch {
-		case untyped:
-			return types.WithUnit(to, u).String() + "(1)"
-		case to.IsFloat():
+		if to.IsFloat() {
 			return "1.0" + u.Name
-		default:
-			return "1" + u.Name
 		}
+		return "1" + u.Name
 	}
 	var after string
 	if drops(from.Unit, to.Unit) {
@@ -414,9 +425,6 @@ func (w castWriter) scale(cast expression.Cast, untyped bool) []text.Edit {
 	}
 	if to.Unit != nil && (from.Unit == nil || !from.Unit.Equal(*to.Unit)) {
 		after += " * " + one(to.Unit)
-	}
-	if after == "" && untyped {
-		after = " * " + one(nil)
 	}
 	var open, shut string
 	if parser.GetPrimaryExpression(cast.AST.Expression()) == nil {
@@ -435,11 +443,8 @@ func (w castWriter) scale(cast expression.Cast, untyped bool) []text.Edit {
 
 // wrap returns the edits that cast expr to each of casts, the outermost first.
 func (w castWriter) wrap(expr antlr.ParserRuleContext, casts ...string) []text.Edit {
-	var open, shut string
-	for _, c := range casts {
-		open += c + "("
-		shut += ")"
-	}
+	open := strings.Join(casts, "(") + "("
+	shut := strings.Repeat(")", len(casts))
 	start, end := w.span(expr)
 	return []text.Edit{
 		{Start: start, End: start, Text: open},

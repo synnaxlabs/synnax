@@ -84,7 +84,13 @@ SERIES_CASES = [
     Case("no_unit", "series i64(spans)", "(spans / 1s)", 2),
     Case("new_unit", "series i64 ms(raw)", "(raw * 1ms)", 4),
     Case("same_type", "series i64(raw * 2)", "(raw * 2)", 8),
-    Case("numbers", "series f64([1, 3] / 2)", "(([1, 3] / 2) * f64(1))", 1.5),
+    Case("numbers", "series f64([1, 3] / 2)", "([f64(1), f64(3)] / 2)", 1.5),
+    Case(
+        "numbers_new_unit",
+        "series f64 ms([1, 3] / 2)",
+        "(([f64(1), f64(3)] / 2) * f64 ms(1))",
+        1.5,
+    ),
     Case(
         "unit_numbers",
         "series f64 ms([1s, 3s] / 2)",
@@ -100,7 +106,7 @@ SERIES_CASES = [
     Case(
         "rate_numbers",
         "series f64 ms([1hz, 3hz] / 2)",
-        "(([1hz, 3hz] / 2) / f64 hz(1) * f64 ms(1))",
+        "([f64 ms(f64(1hz)), f64 ms(f64(3hz))] / 2)",
         1.5,
     ),
 ]

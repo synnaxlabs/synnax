@@ -26,7 +26,9 @@ type castSharing struct {
 	// modules holds the names of the modules whose text is not known.
 	modules set.Set[string]
 	uses    map[antlr.Tree]seriesUses
-	params  map[seriesParam]bool
+	// checked holds the inputs that callWrites knows, and written the ones that their
+	// function writes.
+	checked, written set.Set[seriesParam]
 }
 
 func newCastSharing(a Analysis) castSharing {
@@ -34,7 +36,8 @@ func newCastSharing(a Analysis) castSharing {
 		functions: make(map[string]parser.IFunctionDeclarationContext),
 		modules:   set.New[string](),
 		uses:      make(map[antlr.Tree]seriesUses),
-		params:    make(map[seriesParam]bool),
+		checked:   set.New[seriesParam](),
+		written:   set.New[seriesParam](),
 	}
 	for _, child := range a.Scope.Children() {
 		if child.Kind == symbol.KindModuleAlias && child.Target == nil {
@@ -57,9 +60,9 @@ func newCastSharing(a Analysis) castSharing {
 	return s
 }
 
-// written reports whether the text writes an element of the operand or of the result of
+// writes reports whether the text writes an element of the operand or of the result of
 // cast while the two were one series.
-func (s castSharing) written(cast expression.Cast) bool {
+func (s castSharing) writes(cast expression.Cast) bool {
 	source := seriesName(cast.AST.Expression())
 	if source == "" {
 		return false
@@ -86,8 +89,8 @@ func (s castSharing) written(cast expression.Cast) bool {
 		case parser.IForStatementContext:
 			from = p.GetStart().GetTokenIndex()
 		case parser.IArgumentListContext:
-			arg := root.(parser.IExpressionContext)
-			if seriesName(arg) != "" &&
+			arg, ok := root.(parser.IExpressionContext)
+			if ok && seriesName(arg) != "" &&
 				s.callWrites(p, slices.Index(p.AllExpression(), arg)) {
 				return true
 			}
@@ -207,18 +210,21 @@ func (s castSharing) callWrites(args parser.IArgumentListContext, index int) boo
 	if !ok || fn.InputList() == nil || index >= len(fn.InputList().AllInput()) {
 		return false
 	}
-	if writes, ok := s.params[p]; ok {
-		return writes
-	}
 	// A function that calls itself adds no write of its own.
-	s.params[p] = false
+	if s.checked.Contains(p) {
+		return s.written.Contains(p)
+	}
+	s.checked.Add(p)
 	var uses seriesUses
 	s.collect(fn, &uses)
 	names := uses.shared(fn.InputList().Input(index).IDENTIFIER().GetText())
-	s.params[p] = slices.ContainsFunc(uses.writes, func(w elementWrite) bool {
+	if !slices.ContainsFunc(uses.writes, func(w elementWrite) bool {
 		return names.Contains(w.name)
-	})
-	return s.params[p]
+	}) {
+		return false
+	}
+	s.written.Add(p)
+	return true
 }
 
 // seriesName returns the name that expr is, without its parentheses and casts, or an

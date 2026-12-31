@@ -110,7 +110,7 @@ var _ = Describe("Casts", func() {
 		Entry("an expression of the same type", "series i64(raw * 2)[1]",
 			"(raw * 2)[1]"),
 		Entry("an expression of literals", "series f64([1, 2] * 2)",
-			"(([1, 2] * 2) * f64(1))"),
+			"([f64(1), f64(2)] * 2)"),
 		Entry("an expression of literals in the same dimension",
 			"series f64 ms([1s, 2s] / 2)", "([f64 ms(1s), f64 ms(2s)] / 2)"),
 		Entry("an expression of literals with a unit outside the series",
@@ -118,7 +118,15 @@ var _ = Describe("Casts", func() {
 			"([i64(1), i64(2)] * i64 ms(2s) + i64 ms(1s))"),
 		Entry("an expression of literals in another dimension",
 			"series f64 ms([1hz, 2hz] / 2)",
-			"(([1hz, 2hz] / 2) / f64 hz(1) * f64 ms(1))", "hz>ms"),
+			"([f64 ms(f64(1hz)), f64 ms(f64(2hz))] / 2)", "hz>ms"),
+		Entry("an expression of literals whose unit the cast drops",
+			"series f64([1s, 2s] / 2)", "([f64(1s), f64(2s)] / 2)", "s>"),
+		Entry("an expression of literals that gets a unit",
+			"series f64 ms([1, 2] / 2)",
+			"(([f64(1), f64(2)] / 2) * f64 ms(1))"),
+		Entry("an expression of literals in the unit of the target",
+			"series f64 ms([1ms, 2ms + 1ms] / 2)",
+			"([f64 ms(1ms), f64 ms(2ms) + f64 ms(1ms)] / 2)"),
 	)
 
 	DescribeTable("Should write a loop for a cast to the other sign",
@@ -253,7 +261,7 @@ var _ = Describe("Casts", func() {
 					"func get(s series u64) i64 {\n    return i64(s[0])\n}",
 				Form: v1.FormProgram,
 			})
-			var texts []string
+			texts := make([]string, 0, len(res.Casts))
 			for _, c := range res.Casts {
 				Expect(c.Shared).To(BeTrue())
 				Expect(c.From).To(BeEmpty())
