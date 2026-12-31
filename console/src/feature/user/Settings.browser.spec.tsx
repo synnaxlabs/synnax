@@ -362,7 +362,7 @@ describe("User.KeySettings", () => {
     text.selectNodeContents(missing);
     // The hyphen starts where the dates of the column start.
     expect(text.getBoundingClientRect().left).toBeCloseTo(
-      missing.getBoundingClientRect().left,
+      missing.closest(".lyra-list__cell")!.getBoundingClientRect().left,
       0,
     );
     const { lastUsed } = await client.auth.apiKeys
