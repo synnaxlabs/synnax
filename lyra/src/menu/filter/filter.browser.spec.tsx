@@ -208,9 +208,9 @@ describe("menu filter", () => {
     it("should light the first match while the search has the focus", async () => {
       await openContextMenu();
       await userEvent.keyboard("re");
-      const items = page.getByRole("menuitem").elements();
-      const first = mustAt(items, 0);
-      const second = mustAt(items, 1);
+      const rows = page.getByRole("menuitem").elements();
+      const first = mustAt(rows, 0);
+      const second = mustAt(rows, 1);
       await expect
         .poll(() => computed(first, "background-color"))
         .not.toBe(computed(second, "background-color"));
@@ -228,9 +228,9 @@ describe("menu filter", () => {
         </Menu.Menu>,
       );
       await userEvent.keyboard("re");
-      const items = page.getByRole("menuitem").elements();
-      const first = mustAt(items, 0);
-      const third = mustAt(items, 2);
+      const rows = page.getByRole("menuitem").elements();
+      const first = mustAt(rows, 0);
+      const third = mustAt(rows, 2);
       await userEvent.hover(page.getByRole("menuitem", { name: "Remove" }));
       await expect
         .poll(() => computed(first, "background-color"))
@@ -252,9 +252,9 @@ describe("menu filter", () => {
       await expect.element(page.getByRole("textbox")).toHaveValue("re");
       load();
       await expect.poll(() => page.getByRole("menuitem").elements().length).toBe(2);
-      const items = page.getByRole("menuitem").elements();
-      const first = mustAt(items, 0);
-      const second = mustAt(items, 1);
+      const rows = page.getByRole("menuitem").elements();
+      const first = mustAt(rows, 0);
+      const second = mustAt(rows, 1);
       await expect
         .poll(() => computed(first, "background-color"))
         .not.toBe(computed(second, "background-color"));
