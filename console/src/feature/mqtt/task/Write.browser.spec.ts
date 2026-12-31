@@ -375,7 +375,7 @@ describe("MQTT Write form", () => {
     const second = await renderWrite([pump.target], { dev: first.dev });
     const { name } = await client.channels.retrieve(held);
     fireEvent.click(await screen.findByRole("treeitem", { name: /^setpoint/ }));
-    expect(await screen.findByDisplayValue(`${name}_2`)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(`${name}_2`)).toBeTruthy();
     const redeployed = await deployAndAwaitTask(
       client,
       second.container,
@@ -414,7 +414,7 @@ describe("MQTT Write form", () => {
     );
     const [, second] = await screen.findAllByRole("treeitem", { name: /^value/ });
     fireEvent.click(second);
-    await screen.findByDisplayValue(`${ch.name}_2`);
+    await screen.findByPlaceholderText(`${ch.name}_2`);
     await selectFromDropdown("New channel", ch.name, "Search channels...");
     await waitFor(async () =>
       expect(await retrieveTargets(draft.key)).toMatchObject([
@@ -451,9 +451,9 @@ describe("MQTT Write form", () => {
     const prefix = `${channel.escapeInvalidName(dev.name)}_plant_valve_set`;
     const [, second] = await screen.findAllByRole("treeitem", { name: /^speed/ });
     fireEvent.click(second);
-    await screen.findByDisplayValue(`${prefix}_speed_cmd_2`);
+    await screen.findByPlaceholderText(`${prefix}_speed_cmd_2`);
     fireEvent.change(screen.getByDisplayValue("speed"), { target: { value: "rate" } });
-    expect(await screen.findByDisplayValue(`${prefix}_rate_cmd_2`)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(`${prefix}_rate_cmd_2`)).toBeTruthy();
   });
 
   describe("the topic of a plain target", () => {

@@ -16,6 +16,7 @@ import { Channel } from "@synnaxlabs/pluto";
 import { DataType, type deep, payload } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { ChannelField } from "@/platform/icd/ChannelField";
 import { converts, defaultDataType, takesScale } from "@/platform/icd/dataType";
 import { type Field, hiddenDataTypes, type ReadSource } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
@@ -106,8 +107,9 @@ export const ReadChannel = ({
     !converts(field, binding.dataType, through);
   return (
     <>
-      <Task.ChannelField
+      <ChannelField
         path={readPath.bindings[i].channel}
+        namePath={readPath.bindings[i].name}
         rawPath={readPath.bindings[i].raw}
         skipped={skipped}
       />

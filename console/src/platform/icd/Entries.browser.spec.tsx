@@ -31,6 +31,7 @@ import { Task } from "@/platform/task";
 import {
   awaitEditableForm,
   clickListButton,
+  commitFieldInput,
   findDetailsPane,
   planChannelNames,
   renderTaskFormTab,
@@ -645,9 +646,28 @@ describe("ICD.Entries", () => {
     const { key } = await renderEntries({ entries });
     planNames(key, entries, ["port_1_temperature", "port_2_pressure"]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
-    await screen.findByDisplayValue("port_1_temperature");
+    await screen.findByPlaceholderText("port_1_temperature");
     fireEvent.click(await screen.findByRole("treeitem", { name: /^pressure/ }));
-    await screen.findByDisplayValue("port_2_pressure");
+    await screen.findByPlaceholderText("port_2_pressure");
+  });
+
+  it("should store the name that a user types for a deleted channel", async () => {
+    const ch = await client.channels.create({
+      name: uniqueName("temperature"),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    });
+    await client.channels.delete(ch.key);
+    const entry = await createEntry(client, TEMPERATURE);
+    entry.messages[0].bindings[0].channel = ch.key;
+    const { key } = await renderEntries({ entries: [entry] });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+    commitFieldInput(await screen.findByLabelText("Name"), "engine.temperature");
+    await waitFor(async () =>
+      expect((await retrieveEntries(key))[0].messages[0].bindings).toMatchObject([
+        { channel: ch.key, name: "engine.temperature" },
+      ]),
+    );
   });
 
   it("should show the planned channel name of a time field that a message reads alone", async () => {
@@ -665,7 +685,7 @@ describe("ICD.Entries", () => {
     planNames(key, [entry], ["port_1_time"]);
     const { name } = await client.icds.retrieve(entry.icd);
     fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
-    await screen.findByDisplayValue("port_1_time");
+    await screen.findByPlaceholderText("port_1_time");
   });
 
   describe("requests", () => {

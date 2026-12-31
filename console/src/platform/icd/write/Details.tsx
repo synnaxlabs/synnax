@@ -20,6 +20,7 @@ import { DataType, deep, type payload } from "@synnaxlabs/x";
 import { type FC, type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/platform/css";
+import { ChannelField } from "@/platform/icd/ChannelField";
 import { defaultDataType, encodes, valueKind } from "@/platform/icd/dataType";
 import {
   BinaryField,
@@ -318,8 +319,9 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
           )}
           {!unsent && current?.type === "channel" && (
             <>
-              <Task.ChannelField
+              <ChannelField
                 path={deep.variant(bindingPath, "type", "channel").channel}
+                namePath={deep.variant(bindingPath, "type", "channel").name}
                 skipped={skipped}
                 shared
               />

@@ -4733,7 +4733,7 @@ describe("Kafka read form", () => {
         recordKey: "pump",
       });
       await selectField("temperature");
-      await screen.findByDisplayValue(`${dev.name}_oven_pump_temperature`);
+      await screen.findByPlaceholderText(`${dev.name}_oven_pump_temperature`);
       const item = screen.getByRole("treeitem", { name: /^temperature/ });
       expect(within(item).getByRole("img", { name: "New channel" })).toBeTruthy();
     });
@@ -4858,7 +4858,7 @@ describe("Kafka read form", () => {
           bindings: [{ field: temperature.key, channel: 0 }],
         }),
       );
-      expect(screen.queryByDisplayValue(`${dev.name}_oven_time`)).toBeNull();
+      expect(screen.queryByPlaceholderText(`${dev.name}_oven_time`)).toBeNull();
       expect(screen.queryByRole("treeitem", { name: /^time/ })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Kafka timestamp" }));
       await waitFor(async () =>
@@ -5234,7 +5234,7 @@ describe("Kafka read form", () => {
           }),
       });
       await selectField("temperature");
-      await screen.findByDisplayValue(`${dev.name}_oven_temperature_2`);
+      await screen.findByPlaceholderText(`${dev.name}_oven_temperature_2`);
     });
 
     it("should not offer the channel of another field of the message", async () => {
@@ -5272,10 +5272,10 @@ describe("Kafka read form", () => {
       expect(items).toHaveLength(2);
       const name = `${dev.name}_oven_temperature`;
       fireEvent.click(items[1]);
-      await screen.findByDisplayValue(`${name}_2`);
+      await screen.findByPlaceholderText(`${name}_2`);
       fireEvent.click(items[0]);
-      await screen.findByDisplayValue(name);
-      expect(screen.queryByDisplayValue(`${name}_2`)).toBeNull();
+      await screen.findByPlaceholderText(name);
+      expect(screen.queryByPlaceholderText(`${name}_2`)).toBeNull();
     });
 
     it("should preview a numbered name for a new channel of a text field whose name is taken", async () => {
@@ -5308,7 +5308,7 @@ describe("Kafka read form", () => {
           }),
       });
       await selectField("level");
-      await screen.findByDisplayValue(`${dev.name}_oven_level_2`);
+      await screen.findByPlaceholderText(`${dev.name}_oven_level_2`);
     });
   });
 
