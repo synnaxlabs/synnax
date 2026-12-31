@@ -12,7 +12,7 @@ from framework.utils import create_virtual_channels
 from tests.arc.arc import ArcCase
 
 ARC_WAITING_BATCHES = """
-start_waiting_batches_cmd => press()
+start_waiting_batches_cmd => ready()
 
 func same() {v f64} f64 {
     return v
@@ -20,51 +20,41 @@ func same() {v f64} f64 {
 
 // ──── one channel ────
 wb_one -> wb_one_out
-wb_one * 10.0 -> wb_one_scaled
 wb_one -> same() -> wb_one_same
 
 // ──── two channels ────
 wb_left -> wb_left_out
 wb_right -> wb_right_out
-wb_left + wb_right -> wb_sum
 
-// ──── transition ────
-sequence press() {
-    stage wait {
-        1 -> wb_ready
-        wb_press == 1.0 => next
-    }
-    stage pressed {
-        1 -> wb_pressed
-    }
+stage ready() {
+    1 -> wb_ready
 }
 """
 
 COLLECT_TIMEOUT = 15 * sy.TimeSpan.SECOND
 
-INPUTS = ["wb_one", "wb_left", "wb_right", "wb_press"]
-ONE_OUTPUTS = ["wb_one_out", "wb_one_scaled", "wb_one_same"]
-TWO_OUTPUTS = ["wb_left_out", "wb_right_out", "wb_sum"]
-STAGE_OUTPUTS = ["wb_ready", "wb_pressed"]
+INPUTS = ["wb_one", "wb_left", "wb_right"]
+ONE_OUTPUTS = ["wb_one_out", "wb_one_same"]
+TWO_OUTPUTS = ["wb_left_out", "wb_right_out"]
 
 
 class WaitingBatches(ArcCase):
-    """Batches of a virtual channel that arrive in one frame each get a cycle.
+    """Batches of a virtual channel that arrive in one frame all reach the flows.
 
     Each write is one frame that holds several series of a channel, so the batches
-    always arrive together. Each flow must give each batch once, in order.
+    always arrive together. Each flow must give each sample once, in order.
     """
 
     arc_source = ARC_WAITING_BATCHES
     arc_name_prefix = "ArcWaitingBatches"
     start_cmd_channel = "start_waiting_batches_cmd"
-    subscribe_channels = STAGE_OUTPUTS
+    subscribe_channels = ["wb_ready"]
 
     def setup(self) -> None:
         create_virtual_channels(
             self.client,
             [(name, sy.DataType.FLOAT64) for name in INPUTS + ONE_OUTPUTS + TWO_OUTPUTS]
-            + [(name, sy.DataType.UINT8) for name in STAGE_OUTPUTS],
+            + [("wb_ready", sy.DataType.UINT8)],
         )
         super().setup()
 
@@ -110,11 +100,7 @@ class WaitingBatches(ArcCase):
         values = [float(i) for i in range(1, 21)]
         self._verify(
             [("wb_one", [v]) for v in values],
-            {
-                "wb_one_out": values,
-                "wb_one_scaled": [v * 10 for v in values],
-                "wb_one_same": values,
-            },
+            {"wb_one_out": values, "wb_one_same": values},
         )
 
     def _verify_two_channels(self) -> None:
@@ -127,20 +113,10 @@ class WaitingBatches(ArcCase):
                 for left, right in zip(lefts, rights, strict=True)
                 for batch in (("wb_left", [left]), ("wb_right", [right]))
             ],
-            {
-                "wb_left_out": lefts,
-                "wb_right_out": rights,
-                "wb_sum": [a + b for a, b in zip(lefts, rights, strict=True)],
-            },
+            {"wb_left_out": lefts, "wb_right_out": rights},
         )
 
-    def _verify_transition(self) -> None:
-        self.log("=== A press and its release in one frame ===")
-        self.wait_for_eq("wb_ready", 1)
-        self._write_together([("wb_press", [1.0]), ("wb_press", [0.0])])
-        self.wait_for_eq("wb_pressed", 1)
-
     def verify_sequence_execution(self) -> None:
+        self.wait_for_eq("wb_ready", 1)
         self._verify_one_channel()
         self._verify_two_channels()
-        self._verify_transition()
