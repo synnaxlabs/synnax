@@ -97,8 +97,8 @@ describe("Pluto.Context", () => {
       password: "seldon",
     };
 
-    // The vis worker is not built here, and a failed load would replace the page with an
-    // error. The connection runs on the page.
+    // The vis worker is not built here, and a failed load would replace the page with
+    // an error. The connection runs on the page.
     const EMPTY_WORKER_URL = URL.createObjectURL(
       new Blob([], { type: "text/javascript" }),
     );
