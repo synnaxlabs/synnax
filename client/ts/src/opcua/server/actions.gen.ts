@@ -59,23 +59,6 @@ export const resetTrustPayloadZ = z.object({});
 export type ResetTrustPayload = z.infer<typeof resetTrustPayloadZ>;
 
 /**
- * Resolve moves the unresolved binding with the key into the reads or writes, with node
- * as its node ID. It does nothing when no unresolved binding has the key, when the node
- * ID of that binding is no longer from, or when the endpoint of the server is no longer
- * endpoint, so an edit that a user made after the scan task read the server survives.
- * The dispatch fails when the moved binding duplicates a read or write of the same
- * node.
- */
-export const resolvePayloadZ = z.object({
-  key: z.string(),
-  from: z.string(),
-  node: z.string(),
-  endpoint: z.string(),
-});
-
-export type ResolvePayload = z.infer<typeof resolvePayloadZ>;
-
-/**
  * Set replaces the value at a path. It creates the absent objects on the path, and does
  * nothing when the path goes through a missing list entry.
  */
@@ -106,7 +89,6 @@ export type Action =
   | { type: "pin"; pin: PinPayload }
   | { type: "disable_validation"; disableValidation: DisableValidationPayload }
   | { type: "reset_trust"; resetTrust: ResetTrustPayload }
-  | { type: "resolve"; resolve: ResolvePayload }
   | { type: "set"; set: SetPayload }
   | { type: "remove"; remove: RemovePayload }
   | { type: "insert"; insert: InsertPayload }
@@ -120,7 +102,6 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
     disableValidation: disableValidationPayloadZ,
   }),
   z.object({ type: z.literal("reset_trust"), resetTrust: resetTrustPayloadZ }),
-  z.object({ type: z.literal("resolve"), resolve: resolvePayloadZ }),
   z.object({ type: z.literal("set"), set: setPayloadZ }),
   z.object({ type: z.literal("remove"), remove: removePayloadZ }),
   z.object({ type: z.literal("insert"), insert: insertPayloadZ }),
@@ -141,9 +122,6 @@ export const disableValidation: (
 
 export const resetTrust: (payload: z.input<typeof resetTrustPayloadZ>) => Action =
   /* @__PURE__ */ build("reset_trust", "resetTrust");
-
-export const resolve: (payload: z.input<typeof resolvePayloadZ>) => Action =
-  /* @__PURE__ */ build("resolve", "resolve");
 
 export const set: (payload: z.input<typeof setPayloadZ>) => Action =
   /* @__PURE__ */ build("set", "set");
@@ -169,7 +147,6 @@ export interface Handlers {
     payload: DisableValidationPayload,
   ) => HandlerResult;
   resetTrust: (state: Draft<Server>, payload: ResetTrustPayload) => HandlerResult;
-  resolve: (state: Draft<Server>, payload: ResolvePayload) => HandlerResult;
   set: (state: Draft<Server>, payload: SetPayload) => HandlerResult;
   remove: (state: Draft<Server>, payload: RemovePayload) => HandlerResult;
   insert: (state: Draft<Server>, payload: InsertPayload) => HandlerResult;
@@ -187,8 +164,6 @@ export const createReduceAll = (handlers: Handlers) =>
         return handlers.disableValidation(state, action.disableValidation);
       case "reset_trust":
         return handlers.resetTrust(state, action.resetTrust);
-      case "resolve":
-        return handlers.resolve(state, action.resolve);
       case "set":
         return handlers.set(state, action.set);
       case "remove":

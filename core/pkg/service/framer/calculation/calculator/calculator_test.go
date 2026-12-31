@@ -221,12 +221,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expression: "return " + base[0].Name + " * 2",
 			})
 			mod := c.Module()
-			// A series has no density, so the creation of the node panics.
+			// A channel type has no density, so the creation of the node panics.
 			mod.Functions = slices.Clone(mod.Functions)
 			for i, f := range mod.Functions {
 				f.Outputs = slices.Clone(f.Outputs)
 				for j := range f.Outputs {
-					f.Outputs[j].Type = arctypes.Series(arctypes.I64())
+					f.Outputs[j].Type = arctypes.Chan(arctypes.I64())
 				}
 				mod.Functions[i] = f
 			}
@@ -1180,6 +1180,34 @@ var _ = Describe("Calculator", Ordered, func() {
 			)
 			_, waits := groupOf(c).Wait()
 			Expect(waits).To(BeFalse())
+		})
+
+		It("Should report the text of a join error with no validation suffix", func(
+			ctx SpecContext,
+		) {
+			c, _ := openSum(ctx, 1)
+			var fr frame.Frame
+			for key, s := range samples(0, 1, 1, 2, 3).Entries() {
+				s.AlignmentMultiple = 2
+				fr = fr.Append(key, s)
+			}
+			var reported []calculator.Status
+			_, changed := groupOf(c).Next(ctx, clocked(fr), func(
+				_ context.Context,
+				_ channel.Key,
+				_ string,
+				st calculator.Status,
+			) bool {
+				reported = append(reported, st)
+				return true
+			})
+			Expect(changed).To(BeFalse())
+			Expect(reported).To(ConsistOf(And(
+				HaveField("Message", "Failed to run calculation"),
+				HaveField(
+					"Description", "input 0 steps its alignment by 2, not 1",
+				),
+			)))
 		})
 
 		It("Should give the samples that wait for an input once Wait passes with no "+

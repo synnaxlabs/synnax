@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -28,8 +27,8 @@ export interface ProblemsProps extends StaleBadgeProps {
   unmatched?: boolean;
   /** Whether the client could not load the channel. */
   unreadable?: boolean;
-  /** Whether the Core deleted a channel of the cell. */
-  deleted?: boolean;
+  /** The channels of the cell that the Core deleted. */
+  deleted?: channel.Key[];
 }
 
 /**
@@ -43,13 +42,12 @@ export const Problems = ({
   received = true,
   unmatched = false,
   unreadable = false,
-  deleted = false,
+  deleted = NONE,
   side,
 }: ProblemsProps): ReactElement | null => {
-  // A deleted channel explains the rest, so the cell never gives two causes for it.
-  const read = deleted || primitive.isZero(channel) ? NONE : [channel];
+  const read = primitive.isZero(channel) ? NONE : [channel];
   const missing = Problem.useMissing(received || unreadable ? NONE : read);
-  const report = useMemoDeepEqual<Problem.Report>({
+  const report = Problem.useReport(cellKey, {
     name: "",
     stale: stale ? read : NONE,
     missing,
@@ -57,6 +55,5 @@ export const Problems = ({
     unreadable: unreadable ? read : NONE,
     deleted,
   });
-  Problem.useReport(cellKey, Problem.isShown(report) || deleted ? report : null);
-  return stale && !deleted ? <StaleBadge side={side} /> : null;
+  return report.stale.length > 0 ? <StaleBadge side={side} /> : null;
 };

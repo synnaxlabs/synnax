@@ -22,6 +22,7 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -362,24 +363,33 @@ func (m *move) serverICDs(
 	ctx context.Context,
 	key server.Key,
 ) (map[icd.Key]icd.ICD, error) {
-	reads, writes, err := taskConfigs(ctx, m.tx)
-	if err != nil {
+	var (
+		reads  []ReadConfig
+		writes []WriteConfig
+	)
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *ReadConfig](), &reads).
+		Exec(ctx, m.tx); err != nil {
 		return nil, err
 	}
-	return m.svc.taskICDs(
-		ctx,
-		m.tx,
-		lo.Filter(reads, func(c ReadConfig, _ int) bool {
-			return lo.FromPtr(c.Device) == key
-		}),
-		lo.Filter(writes, func(c WriteConfig, _ int) bool {
-			return lo.FromPtr(c.Device) == key
-		}),
-	)
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *WriteConfig](), &writes).
+		Exec(ctx, m.tx); err != nil {
+		return nil, err
+	}
+	var keys []icd.Key
+	for _, cfg := range reads {
+		if lo.FromPtr(cfg.Device) == key {
+			keys = append(keys, endpointICDs(cfg.Endpoints, readICD)...)
+		}
+	}
+	for _, cfg := range writes {
+		if lo.FromPtr(cfg.Device) == key {
+			keys = append(keys, endpointICDs(cfg.Endpoints, writeICD)...)
+		}
+	}
+	return icdsOf(ctx, m.tx, m.svc.cfg.ICD, lo.Uniq(keys), nil)
 }
 
-// moveQuery adds query to each request of icds, and reads the bindings of the servers
-// again. It returns notes on the move.
+// moveQuery adds query to each request of icds. It returns notes on the move.
 func (m *move) moveQuery(
 	ctx context.Context,
 	icds map[icd.Key]icd.ICD,
@@ -415,12 +425,10 @@ func (m *move) moveQuery(
 		))
 	}
 	slices.Sort(notes)
-	var err error
-	m.bindings, err = m.svc.taskBindings(ctx, m.tx)
 	return append([]string{
 		"A host holds no query now, so each request of the tasks of this server and " +
 			"its health check hold the parameters. Add them to each new request. Their " +
 			"values stand in the ICDs of the tasks as plain text, and go out with each " +
 			"export of an ICD.",
-	}, notes...), err
+	}, notes...), nil
 }

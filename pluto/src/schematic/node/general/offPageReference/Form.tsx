@@ -14,10 +14,12 @@ import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, deep, type record } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
+import { Color } from "@/color";
 import { Project } from "@/project";
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
@@ -25,6 +27,7 @@ import { Orientation } from "@/schematic/node/common/orientation";
 import { PAGE_ICONS } from "@/schematic/node/general/offPageReference/config";
 import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
 import { Synnax } from "@/synnax";
+import { Text } from "@/text";
 
 const path = deep.path<schematic.OffPageReferenceNodeConfig>();
 
@@ -58,7 +61,7 @@ const selectKey = (page: schematic.Page): string =>
   page.key.length === 0 ? "" : resource.idToString(page);
 
 const useHandlePageChange = (): ((v: string | null) => void) => {
-  const theme = Theming.use();
+  const t = Theming.use();
   const ctx = Base.useContext();
   return (v: string | null) => {
     const prev = ctx.get(path.page).value;
@@ -73,9 +76,35 @@ const useHandlePageChange = (): ((v: string | null) => void) => {
     if (!hadPage && !cleared)
       ctx.set(path.fillColor, {
         type: "fixed",
-        value: color.construct(theme.colors.primary.z),
+        value: color.construct(t.colors.primary.z),
       });
   };
+};
+
+/**
+ * Returns a function that gives the color a reference paints its label while nothing
+ * sets one. A reference with a page is filled, so its label reads on the fill.
+ */
+export const useLabelFallback = (): ((
+  config: Pick<schematic.OffPageReferenceNodeConfig, "page" | "fillColor">,
+) => color.Color) => {
+  const t = Theming.use();
+  const resolve = Color.useResolve();
+  return ({ page, fillColor }) =>
+    page.key.length > 0
+      ? theme.textOn(
+          t,
+          t.colors.gray.l11,
+          resolve(fillColor) ?? colorFallbacks.fillColor(t),
+        )
+      : t.colors.text;
+};
+
+const LabelTextFields = (): ReactElement => {
+  const page = Base.useFieldValue(path.page);
+  const fillColor = Base.useFieldValue(path.fillColor, { optional: true }) ?? undefined;
+  const fallback = useLabelFallback()({ page, fillColor });
+  return <Text.FormFields path={path.label} fallback={fallback} />;
 };
 
 export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement => {
@@ -111,9 +140,7 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
       <Base.Section title="Label">
         <Label.NameField />
         <Label.TextField path={path.label.text} />
-        <Base.Field path={path.label.level} label="Size" padHelpText={false}>
-          {(p) => <Form.SelectTextLevel {...p} />}
-        </Base.Field>
+        <LabelTextFields />
       </Base.Section>
       <Base.Section title="Navigation">
         <Input.Item label="Page" padHelpText={false}>

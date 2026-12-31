@@ -215,7 +215,7 @@ func Redact(err error, visible Retrievable) error {
 	}
 	return errors.Wrapf(
 		access.ErrDenied,
-		"%s cannot %s a record that it cannot retrieve",
+		"subject %s cannot %s a record that it cannot retrieve",
 		denied.Subject,
 		denied.Action,
 	)
@@ -519,8 +519,8 @@ func (s *Service) recordNeeds(
 }
 
 // linkNeeds adds the access that the links added and removed need to needs. A link to
-// owner, a link to a record that the write creates or deletes, and a place link into a
-// record that subject owns need none.
+// owner, a link to a record that the write creates or deletes, a use of a record of
+// ServiceConfig.Shipped, and a place link into a record that subject owns need none.
 func (s *Service) linkNeeds(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -544,6 +544,8 @@ func (s *Service) linkNeeds(
 			if owned && s.ownedPlace(l) {
 				action = access.ActionRetrieve
 			}
+		} else if id, ok := resourceOf(l.Target); ok && s.shipped(id) {
+			return nil
 		}
 		return needs.add(action, l.Target)
 	}
@@ -561,6 +563,11 @@ func (s *Service) linkNeeds(
 		}
 	}
 	return nil
+}
+
+// shipped reports whether id is a record of ServiceConfig.Shipped.
+func (s *Service) shipped(id resource.ID) bool {
+	return slices.Contains(s.cfg.Shipped, id)
 }
 
 // owned reports whether the change is to a record of an owned table that the subject
@@ -635,7 +642,7 @@ func (s *Service) checkVouched(
 		if added {
 			return errors.Wrapf(
 				access.ErrDenied,
-				"%s cannot make a record use %s",
+				"subject %s cannot make a record use %s",
 				subject,
 				target,
 			)
@@ -686,7 +693,7 @@ func (s *Service) vouchedUse(
 func errMove(subject, target resource.ID) error {
 	return errors.Wrapf(
 		access.ErrDenied,
-		"%s cannot move a record that uses %s onto a rack",
+		"subject %s cannot move a record that uses %s onto a rack",
 		subject,
 		target,
 	)

@@ -31,7 +31,7 @@ interface LineProps {
   label: string;
   group?: string;
   /** What the line lost, by the kind of report. */
-  lost?: "stale" | "missing" | "unreadable";
+  lost?: "stale" | "missing" | "unreadable" | "deleted";
 }
 
 const PlotLine = ({ lineKey, label, group = "Y1", lost }: LineProps): null => {
@@ -47,20 +47,15 @@ const PlotLine = ({ lineKey, label, group = "Y1", lost }: LineProps): null => {
     });
     return () => removeLine(lineKey);
   }, [lineKey, label, group]);
-  Problem.useReport(
-    lineKey,
-    lost == null
-      ? null
-      : {
-          name: label,
-          stale: [],
-          missing: [],
-          unmatched: [],
-          unreadable: [],
-          deleted: false,
-          [lost]: [1],
-        },
-  );
+  Problem.useReport(lineKey, {
+    name: label,
+    stale: [],
+    missing: [],
+    unmatched: [],
+    unreadable: [],
+    deleted: [],
+    ...(lost != null && { [lost]: [1] }),
+  });
   return null;
 };
 
@@ -205,6 +200,12 @@ describe("problems of a line plot", () => {
       expect(computed(clock("a"), "background-color")).toBe(
         resolve("var(--pluto-gray-l0)", "background-color"),
       );
+    });
+
+    it("should show none for a deleted channel, which the label names", async () => {
+      await setup(SIMPLE.map((l, i) => (i === 1 ? { ...l, lost: "deleted" } : l)));
+      await settled();
+      expect(entry("b").querySelector(".pluto-legend-problem")).toBeNull();
     });
 
     it("should say what each badge means", async () => {

@@ -73,6 +73,7 @@ from synnax import (
     table,
     task,
     tcp as tcp_,
+    text,
     udp as udp_,
     user,
     video,
@@ -555,6 +556,10 @@ class Synnax(framer.Client):
     @_Lazy
     def scales(self) -> scale.Client:
         return scale.Client(self._transport.unary)
+
+    @_Lazy
+    def text_styles(self) -> text.Client:
+        return text.Client(self._transport.unary)
 
     @_Lazy
     def calculations(self) -> calculation.Client:

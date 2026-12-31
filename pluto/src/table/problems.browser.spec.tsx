@@ -15,11 +15,7 @@ import {
   type table,
   task,
 } from "@synnaxlabs/client";
-import {
-  countRequests,
-  createTestClient,
-  RECONCILE_RETRY,
-} from "@synnaxlabs/client/testutil";
+import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { computed, renderThemed, withMotion } from "@synnaxlabs/lyra/styletest";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { color, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
@@ -28,7 +24,7 @@ import { act } from "@testing-library/react";
 import { type ReactElement, Suspense } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import type { z } from "zod";
+import * as z from "zod";
 
 import type { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
@@ -61,6 +57,10 @@ const TIMEOUT = { timeout: 5000 };
 // Keeps the one sample of a test source fresh, however slow the machine is.
 const NEVER_STALE = TimeSpan.HOUR.nanoseconds;
 const RED = color.construct("#ff0000");
+/** The question of a table about the channels that it lost. */
+const retrieveCalculationsZ = z.object({
+  where: z.object({ output: z.object({ in: z.number().array() }) }),
+});
 
 type CellInput = z.input<typeof table.cellConfigZ>;
 
@@ -409,7 +409,7 @@ describe("problems of a table", () => {
   });
 
   describe("focus", () => {
-    const createCells = async () => {
+    const createCells = async (options: Pick<Options, "viewer"> = {}) => {
       const [a, b, c, command] = await Promise.all(
         Array.from({ length: 4 }, async () => await createChannel()),
       );
@@ -442,6 +442,7 @@ describe("problems of a table", () => {
           values: { [a.key]: 1, [b.key]: 1, [c.key]: 1 },
           fills: { b: RED },
           size: 160,
+          ...options,
         },
       );
     };
@@ -483,15 +484,29 @@ describe("problems of a table", () => {
       const contents = (["readout", "switch", "text"] as const).map((variant) =>
         vi.spyOn(Cell.REGISTRY[variant], "Content"),
       );
-      const s = await createCells();
+      const draws = () => contents.flatMap((spy) => spy.mock.calls);
+      // Waits until no cell draws from one poll to the next.
+      const settle = async (): Promise<void> => {
+        let last = -1;
+        const isSettled = (): boolean => {
+          const previous = last;
+          last = draws().length;
+          return last === previous;
+        };
+        await expect.poll(isSettled, TIMEOUT).toBe(true);
+      };
+      const viewer = createTestClient();
+      const s = await createCells({ viewer });
       await expect.poll(() => s.fadedValues.size).toBe(2);
-      await rest();
+      // A color that another spec file saves draws each cell that can take its color.
+      // With the client closed, no such change comes from the Core.
+      await viewer.close();
+      await settle();
       const drawnFor = async (...keys: string[]): Promise<string[]> => {
         contents.forEach((spy) => spy.mockClear());
         await s.focus(...keys);
-        await rest(50);
-        const calls = contents.flatMap((spy) => spy.mock.calls);
-        return [...new Set(calls.map(([{ cellKey }]) => cellKey))].sort();
+        await settle();
+        return [...new Set(draws().map(([{ cellKey }]) => cellKey))].sort();
       };
       expect(await drawnFor("a")).toEqual(["b"]);
       expect(await drawnFor("a", "b")).toEqual(["b"]);
@@ -559,29 +574,34 @@ describe("problems of a table", () => {
     await expect.poll(lost, TIMEOUT).toEqual(["silent"]);
   });
 
-  it(
-    "should ask nothing and show nothing while each cell has good data",
-    { retry: RECONCILE_RETRY },
-    async () => {
-      const channels = await Promise.all([createChannel(), createChannel()]);
-      const viewer = createTestClient();
-      await viewer.connect();
-      const requests = await countRequests(viewer);
-      const s = await setup(
-        Object.fromEntries(
-          channels.map(({ key }) => [
-            String(key),
-            { variant: "readout", channel: key, stalenessTimeout: NEVER_STALE },
-          ]),
-        ),
-        { viewer, values: Object.fromEntries(channels.map(({ key }) => [key, 1])) },
-      );
-      await rest(1500);
-      expect(s.causes()).toEqual([]);
-      const asked = ["calculation", "task", "rack"].flatMap((name) =>
-        requests.to(`/${name}/retrieve`),
-      );
-      expect(asked).toEqual([]);
-    },
-  );
+  it("should ask nothing and show nothing while each cell has good data", async () => {
+    const [a, b, silent] = await Promise.all(
+      Array.from({ length: 3 }, async () => await createChannel()),
+    );
+    const viewer = createTestClient();
+    await viewer.connect();
+    const send = spyOnSend(viewer);
+    const good = await setup(
+      Object.fromEntries(
+        [a, b].map(({ key }) => [
+          String(key),
+          { variant: "readout", channel: key, stalenessTimeout: NEVER_STALE },
+        ]),
+      ),
+      { viewer, values: { [a.key]: 1, [b.key]: 1 } },
+    );
+    // The good table mounted first, so its time to ask ended before this one's did.
+    const lost = await setup(
+      { silent: { variant: "readout", channel: silent.key } },
+      { viewer },
+    );
+    await lost.waitForCauses(1);
+    expect(good.causes()).toEqual([]);
+    // A table first asks for the calculations of its lost channels. Task reads do not
+    // count: the client reads each unknown task that another spec file renames.
+    const asked = requestsTo(send, "/calculation/retrieve").flatMap(
+      (req) => retrieveCalculationsZ.safeParse(req).data?.where.output.in ?? [],
+    );
+    expect(new Set(asked)).toEqual(new Set([silent.key]));
+  });
 });

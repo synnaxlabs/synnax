@@ -300,7 +300,7 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
 };
 
 // The create button doubles as a drop target: releasing a tab on it mints a panel to
-// hold the tab, the drag twin of the picker's "New panel" entry.
+// hold the tab, the drag twin of the picker's "Create panel" entry.
 const CreateButton = (): ReactElement | null => {
   const selected = Session.Panel.useSelectSelected();
   const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);

@@ -9,6 +9,7 @@
 
 import {
   type channel,
+  type color as clientColor,
   DataType,
   DisconnectedError,
   lineplot,
@@ -20,7 +21,6 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import {
-  box,
   color,
   deep,
   type location,
@@ -78,7 +78,7 @@ import { useKey } from "@/lineplot/Suspended";
 import { Title as BaseTitle } from "@/lineplot/Title";
 import { Tooltip } from "@/lineplot/tooltip";
 import type { tooltip } from "@/lineplot/tooltip/aether";
-import { Viewport as BaseViewport } from "@/lineplot/Viewport";
+import { Viewport as BaseViewport, type ViewportProps } from "@/lineplot/Viewport";
 import { Ranger } from "@/ranger";
 import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
@@ -209,6 +209,8 @@ export interface RangeSpec {
    * ranges. Otherwise, and with no color, each line keeps its own color.
    */
   color?: color.Crude;
+  /** The stored reference that color comes from, for the legend. */
+  pickedColor?: clientColor.Ref;
   /**
    * The time that a relative x axis draws at zero. A range with no zero does not draw
    * on a relative axis.
@@ -442,18 +444,13 @@ interface TitleProps {
 }
 
 const Title = ({ pKey: key, editable }: TitleProps): ReactElement | null => {
-  const { visible, level } = useTitle({ key });
+  const { visible, ...rest } = useTitle({ key });
   const name = useName({ key });
   const { update: rn } = useRename({});
   const handleChange = (name: string) => rn({ key, name });
   if (!visible) return null;
   return (
-    <BaseTitle
-      value={name}
-      onChange={handleChange}
-      disabled={!editable}
-      level={level}
-    />
+    <BaseTitle value={name} onChange={handleChange} disabled={!editable} {...rest} />
   );
 };
 
@@ -507,19 +504,14 @@ const Legend = ({
   // are the line's.
   const parseLine = (entryKey: string): string | undefined =>
     ranges == null ? entryKey : parseTraceKey(entryKey, ranges)?.line;
-  const handleLineColorChange = (entryKey: string, color: color.Color) => {
+  const handleLineColorChange = (entryKey: string, color?: clientColor.Ref) => {
     const line = parseLine(entryKey);
-    if (!editable || line == null) return;
-    dispatch({
-      key,
-      actions: [
-        lineplot.setLineColor({ key: line, color: { type: "fixed", value: color } }),
-      ],
-    });
+    if (line == null) return;
+    dispatch({ key, actions: [lineplot.setLineColor({ key: line, color })] });
   };
   const handleLineLabelChange = (entryKey: string, label: string) => {
     const line = parseLine(entryKey);
-    if (!editable || line == null) return;
+    if (line == null) return;
     dispatch({ key, actions: [lineplot.setLineLabel({ key: line, label })] });
   };
   const isFaded = (entryKey: string): boolean => {
@@ -531,8 +523,8 @@ const Legend = ({
   return (
     <BaseLegend
       isFaded={isFaded}
-      onLineColorChange={handleLineColorChange}
-      onLineLabelChange={handleLineLabelChange}
+      onLineColorChange={editable ? handleLineColorChange : undefined}
+      onLineLabelChange={editable ? handleLineLabelChange : undefined}
       onLineVisibleChange={onLineVisibleChange}
       position={moved ? legend.position : LEGEND_START}
       style={moved ? undefined : PLOT_AREA_STYLE}
@@ -830,7 +822,8 @@ export interface LinePlotProps extends FrameProps {
   enableMeasure?: boolean;
   measureMode?: measure.Mode;
   onMeasureModeChange?: (mode: measure.Mode) => void;
-  initialViewport?: Viewport.UseProps["initial"];
+  /** The view when the plot mounts. A new one resets the plot to it. */
+  initialView?: ViewportProps["initial"];
   viewportGestures?: Viewport.Gestures;
   rangeProviderProps?: Range.ProviderProps;
   onSelectRule?: (key: string) => void;
@@ -849,7 +842,7 @@ export interface LinePlotProps extends FrameProps {
    */
   onLineVisibleChange?: (key: string, visible: boolean, isolated: boolean) => void;
   onRangeVisibleChange?: (key: string, visible: boolean, isolated: boolean) => void;
-  onRangeColorChange?: (key: string, color: color.Color) => void;
+  onRangeColorChange?: BaseLegendProps["onRangeColorChange"];
   /** Called with the line under the pointer on a relative x axis, or null. */
   onHoveredChange?: (hovered: Hovered | null) => void;
 }
@@ -911,6 +904,7 @@ const legendRanges = (ranges: RangeSpec[]): BaseLegendProps["ranges"] =>
     key: r.key,
     name: r.label ?? r.key,
     color: r.color,
+    pickedColor: r.pickedColor,
     zero: r.zero,
     start:
       r.customZero === true && r.window.variant === "static"
@@ -938,7 +932,7 @@ export const LinePlot = ({
   enableMeasure = false,
   measureMode,
   onMeasureModeChange,
-  initialViewport = box.DECIMAL,
+  initialView,
   onViewportChange,
   viewportGestures,
   rangeProviderProps,
@@ -1020,7 +1014,7 @@ export const LinePlot = ({
       <Title pKey={key} editable={editable} />
       {editable && <UndoRedo pKey={key} />}
       <BaseViewport
-        initial={initialViewport}
+        initial={initialView}
         gestures={viewportGestures}
         ref={viewportRef}
         {...plotDropProps}

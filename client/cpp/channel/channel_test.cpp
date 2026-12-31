@@ -43,6 +43,30 @@ TEST(TestChannel, testCreateStoredByDefault) {
     ASSERT_FALSE(channel.is_virtual);
 }
 
+/// @brief it should create a channel with a unit and get it back as its usual symbol.
+TEST(TestChannel, testCreateWithUnit) {
+    const auto client = new_test_client();
+    auto created = Channel{
+        .name = make_unique_channel_name("with_unit"),
+        .data_type = x::telem::FLOAT64_T,
+        .unit = "degC",
+    };
+    ASSERT_NIL(client.channels.create(created));
+    ASSERT_EQ(created.unit, "°C");
+    const auto channel = ASSERT_NIL_P(client.channels.retrieve(created.key));
+    ASSERT_EQ(channel.unit, "°C");
+}
+
+/// @brief it should read a channel with no unit as empty text.
+TEST(TestChannel, testCreateWithNoUnit) {
+    const auto client = new_test_client();
+    const auto created = ASSERT_NIL_P(
+        client.channels.create(make_unique_channel_name("no_unit"), x::telem::FLOAT64_T)
+    );
+    const auto channel = ASSERT_NIL_P(client.channels.retrieve(created.key));
+    ASSERT_EQ(channel.unit, "");
+}
+
 template<typename C, typename T>
 concept CreatesWith = requires(const C &client, const T third) {
     client.create(std::string{}, x::telem::FLOAT64_T, third);
@@ -138,7 +162,7 @@ TEST(TestChannel, testRetrieveByNameNotFound) {
     const auto name = make_unique_channel_name("not_found");
     const auto [_, err] = client.channels.retrieve(name);
     ASSERT_MATCHES(err, x::errors::NOT_FOUND);
-    ASSERT_EQ(err.data(), name + " does not exist");
+    ASSERT_EQ(err.data(), "channel " + name + " does not exist");
 }
 
 /// @brief it should read a string that holds only digits as a path, not as a key.
@@ -148,7 +172,7 @@ TEST(TestChannel, testRetrieveDigitsAsPath) {
     const auto digits = std::to_string(ch.key);
     const auto [_, err] = client.channels.retrieve(digits);
     ASSERT_MATCHES(err, x::errors::NOT_FOUND);
-    ASSERT_EQ(err.data(), digits + " does not exist");
+    ASSERT_EQ(err.data(), "channel " + digits + " does not exist");
     const auto got = ASSERT_NIL_P(client.channels.retrieve(ch.key));
     ASSERT_EQ(got.key, ch.key);
 }

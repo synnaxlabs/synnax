@@ -88,12 +88,6 @@ func Migrate(ctx context.Context, cfg MigrateConfig) (err error) {
 	return tx.Commit(ctx)
 }
 
-// Applied returns true when s records the migration with key as applied in namespace.
-func Applied(s Snapshot, namespace, key string) (bool, error) {
-	applied, err := readAppliedMigrations(s, namespace)
-	return err == nil && applied.Contains(key), err
-}
-
 // MovedMigration returns m for a namespace other than from, the namespace that ran m
 // before. It skips m on a DB that recorded m as applied in from.
 func MovedMigration(from string, m Migration) Migration {

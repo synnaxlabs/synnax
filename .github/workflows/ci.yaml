@@ -141,6 +141,8 @@ jobs:
       client_ts: ${{ steps.filter.outputs.client_ts }}
       console: ${{ steps.filter.outputs.console }}
       console_build: ${{ steps.filter.outputs.console_build }}
+      console_fips: ${{ steps.filter.outputs.console_fips }}
+      console_installer: ${{ steps.filter.outputs.console_installer }}
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
@@ -659,6 +661,8 @@ jobs:
       directory: console
       package: console
       shards: 5
+      # A slow runner can take 20 minutes for a shard that usually takes 12.
+      test_timeout: 30
       webkit: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -861,7 +865,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         exclude:
-          - os: ${{ !inputs.full && 'windows-latest' }}
+          - os:
+              ${{ !inputs.full && needs.changes.outputs.console_fips != 'true' &&
+              'windows-latest' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -951,7 +957,7 @@ jobs:
         run: cargo llvm-cov --features desktop --lcov --output-path lcov.info
 
       - name: Upload coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         timeout-minutes: 10
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
@@ -1604,7 +1610,7 @@ jobs:
         run: cargo llvm-cov --lcov --output-path lcov.info
 
       - name: Upload coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         timeout-minutes: 10
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
@@ -1951,6 +1957,14 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'macos-installer')
     uses: ./.github/workflows/test.macos-installer.yaml
 
+  console-installer:
+    name: Console installer
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.console_installer == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'console-installer')
+    uses: ./.github/workflows/test.console-installer.yaml
+
   windows-installer:
     name: Windows installer
     needs: changes
@@ -2183,6 +2197,7 @@ jobs:
       - client-py-lowest
       - client-ts
       - console
+      - console-installer
       - copyright
       - core
       - core-cross
@@ -2322,7 +2337,7 @@ jobs:
 
       - name: Send the Codecov statuses
         if: env.CODECOV_TOKEN != ''
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         timeout-minutes: 5
         continue-on-error: true
         env:

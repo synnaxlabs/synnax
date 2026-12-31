@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
@@ -71,6 +72,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:    node.DB,
 		Group: groupSvc,
 	}))
+	MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: node.DB}))
 	sigs := MustSucceed(signals.New(signals.Config{
 		DB:      db,
 		Channel: channelSvc,

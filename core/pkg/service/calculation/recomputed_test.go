@@ -67,9 +67,7 @@ var _ = Describe("Recomputed", func() {
 			DataType: dataType,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, channels, &ch)
 		return ch
 	}
 	// calculate creates the output of a calculation of expression and ops.

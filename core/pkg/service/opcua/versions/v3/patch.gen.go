@@ -30,9 +30,7 @@ func (rc *ReadChannel) Patch(c patch.Cursor) error {
 	case "node_name":
 		return patch.Value(&rc.BaseChannel.NodeName, c.Next())
 	case "data_type":
-		return patch.Defaulted(&rc.BaseChannel.DataType, c.Next(), func(def *ReadChannel) {
-			rc.BaseChannel.DataType = def.BaseChannel.DataType
-		})
+		return patch.OptionalValue(&rc.BaseChannel.DataType, c.Next())
 	case "channel":
 		return patch.Value(&rc.Channel, c.Next())
 	case "field":
@@ -63,7 +61,12 @@ func (rc *ReadChannel) HashContent(h *content.Hash) {
 	h.Bool(rc.BaseChannel.Disabled)
 	h.String(rc.BaseChannel.NodeID)
 	h.String(rc.BaseChannel.NodeName)
-	h.String(string(rc.BaseChannel.DataType))
+	if rc.BaseChannel.DataType == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*rc.BaseChannel.DataType))
+	}
 	h.Uint(uint64(rc.Channel))
 	h.String(rc.Field)
 	if rc.Scale == nil {
@@ -91,11 +94,11 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&rc.ReadConfig.PersistConfig.DataSavingDisabled, c.Next())
 	case "sample_rate":
 		return patch.Defaulted(&rc.ReadConfig.SampleRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.SampleRate = def.ReadConfig.SampleRate
+			rc.ReadConfig.SampleRate = max(def.ReadConfig.SampleRate, rc.ReadConfig.StreamRate)
 		})
 	case "stream_rate":
 		return patch.Defaulted(&rc.ReadConfig.StreamRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
+			rc.ReadConfig.StreamRate = min(def.ReadConfig.StreamRate, rc.ReadConfig.SampleRate)
 		})
 	case "device":
 		return patch.OptionalValue(&rc.Device, c.Next())
@@ -170,6 +173,46 @@ func (tn *TimeNode) HashContent(h *content.Hash) {
 	h.String(tn.NodeID)
 	h.String(tn.NodeName)
 	h.String(tn.Field)
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (wc *WriteChannel) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&wc.BaseChannel.Key, c.Next())
+	case "name":
+		return patch.Value(&wc.BaseChannel.Name, c.Next())
+	case "disabled":
+		return patch.Value(&wc.BaseChannel.Disabled, c.Next())
+	case "node_id":
+		return patch.Value(&wc.BaseChannel.NodeID, c.Next())
+	case "node_name":
+		return patch.Value(&wc.BaseChannel.NodeName, c.Next())
+	case "data_type":
+		return patch.OptionalValue(&wc.BaseChannel.DataType, c.Next())
+	case "cmd_channel":
+		return patch.Value(&wc.CmdChannel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (wc *WriteChannel) PatchKey() string { return wc.BaseChannel.Key }
+
+// HashContent writes the content of the value to h, without its keys.
+func (wc *WriteChannel) HashContent(h *content.Hash) {
+	h.String(wc.BaseChannel.Name)
+	h.Bool(wc.BaseChannel.Disabled)
+	h.String(wc.BaseChannel.NodeID)
+	h.String(wc.BaseChannel.NodeName)
+	if wc.BaseChannel.DataType == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*wc.BaseChannel.DataType))
+	}
+	h.Uint(uint64(wc.CmdChannel))
 }
 
 // Patch applies the path action at c, which is not done, to the value.

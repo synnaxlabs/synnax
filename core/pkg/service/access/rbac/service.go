@@ -250,6 +250,7 @@ func (s *Service) roleOf(
 		resource.TypeRetentionRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeScale,
+		resource.TypeTextStyle,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
@@ -264,7 +265,7 @@ func (s *Service) roleOf(
 	default:
 		return uuid.Nil(), errors.Wrapf(
 			validate.ErrValidation,
-			"%s cannot hold a role",
+			"subject %s cannot hold a role",
 			subject,
 		)
 	}

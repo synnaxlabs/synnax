@@ -265,7 +265,12 @@ func (r *bodyRef) member(
 	}
 	if r.variable == nil || r.variable.Target.BodyMember(path) == nil {
 		diag.Add(
-			codes.ChannelUndefined.Atf(r.site, "%s.%s does not exist", r.name, tail),
+			codes.ChannelUndefined.Atf(
+				r.site,
+				"channel %s.%s does not exist",
+				r.name,
+				tail,
+			),
 		)
 		return nil, false
 	}
@@ -2862,9 +2867,6 @@ func analyzeFunctionNode(
 		Inputs:   slices.Clone(symbol.FlatParams(freshType.Inputs)),
 		Outputs:  slices.Clone(freshType.Outputs),
 	}
-	if !checkFlowOutputs(ctx, n.Outputs) {
-		return nodeResult{}, false
-	}
 	inputs, args, ok := extractInputValues(
 		ctx.Child(ctx.AST.InputValues()), n.Inputs, n, sym, kg, shell,
 	)
@@ -2879,24 +2881,6 @@ func analyzeFunctionNode(
 	res := newNodeResult(n, inputParam, firstOutputParam(n.Outputs))
 	res.args = args
 	return res, true
-}
-
-// checkFlowOutputs reports whether a flow can carry each of outputs, the outputs of the
-// node at ctx.AST. An edge holds one value for each sample, so it cannot hold a series.
-func checkFlowOutputs[T antlr.ParserRuleContext](
-	ctx acontext.Context[T],
-	outputs types.Params,
-) bool {
-	for _, out := range outputs {
-		if out.Type.Kind != types.KindSeries {
-			continue
-		}
-		ctx.Diagnostics.Add(codes.FlowConnection.Atf(
-			ctx.AST, "a flow cannot carry a %s", out.Type,
-		).WithNote("use the series in a function body, and return a single value"))
-		return false
-	}
-	return true
 }
 
 // analyzeExpression lowers an expression into a node. triggered means the node
@@ -2955,9 +2939,6 @@ func lowerSynthNode[T antlr.ParserRuleContext](
 		Channels: sym.Channels.Copy(),
 		Inputs:   freshType.Inputs,
 		Outputs:  types.Params{{Name: ir.DefaultOutputParam, Type: outputType}},
-	}
-	if !checkFlowOutputs(ctx, n.Outputs) {
-		return nodeResult{}, false
 	}
 	wireVarEdges(ctx, shell, kg, &n, triggered)
 	return newNodeResult(n, ir.DefaultInputParam, ir.DefaultOutputParam), true
@@ -3801,6 +3782,9 @@ func (p *flowChainProcessor) connect(
 		return false
 	}
 	from := p.prevNode.Outputs[0].Type
+	if !checkEdge(p.ctx.Child(flowNode), from, p.edgeKind()) {
+		return false
+	}
 	if scale, ok := sinkScale(from, node, isSink, p.kg); ok {
 		p.edges = append(p.edges, ir.Edge{
 			Source: p.prevOutput,
@@ -3816,6 +3800,39 @@ func (p *flowChainProcessor) connect(
 		Kind:   p.edgeKind(),
 	})
 	return true
+}
+
+// checkEdge reports whether an edge of kind can carry a value of type t to the node at
+// ctx.AST. It is not decided when a series is true, so it cannot be a condition.
+func checkEdge[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	t types.Type,
+	kind ir.EdgeKind,
+) bool {
+	if kind != ir.EdgeKindConditional || t.Kind != types.KindSeries {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.FlowConnection.Atf(
+		ctx.AST, "a %s cannot be a condition", t,
+	).WithNote("give a bool, such as len(s) > 0 in a function"))
+	return false
+}
+
+// checkStepEnd reports whether the step at ctx.AST, which ends with last over an edge
+// of kind, can end. A step ends on a true value, which a series cannot be.
+func checkStepEnd[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	last ir.Node,
+	kind ir.EdgeKind,
+) bool {
+	if kind != ir.EdgeKindConditional || len(last.Outputs) == 0 ||
+		last.Outputs[0].Type.Kind != types.KindSeries {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.FlowConnection.Atf(
+		ctx.AST, "a step cannot end with a %s", last.Outputs[0].Type,
+	).WithNote("end the step with a function that takes the series"))
+	return false
 }
 
 // addArgs adds args, the nodes that compute the inputs of a call, to the chain. Each
@@ -3895,6 +3912,9 @@ func (p *flowChainProcessor) consumeTransition(
 			"function '%s' has no output to drive a transition",
 			p.prevNode.Type,
 		))
+		return false
+	}
+	if !checkEdge(p.ctx.Child(ast), p.prevNode.Outputs[0].Type, p.edgeKind()) {
 		return false
 	}
 	// When a multi-channel expression drives a transition there is no IR
@@ -4327,8 +4347,8 @@ func (p *inputParser) parseChannelSymbol(
 	return key, paramType, true
 }
 
-// bindAliasRegister feeds the live key of a rebindable channel alias into the
-// paramName input from the alias's register.
+// bindAliasRegister feeds the live key of a channel alias into the paramName input
+// from the alias's register.
 func (p *inputParser) bindAliasRegister(
 	sym *symbol.Symbol,
 	register *ir.Node,
@@ -4457,11 +4477,17 @@ func analyzeOutputRoutingEntry(
 
 		if result.transition != nil {
 			kind := startEdgeKind(ctx.AST, edgeKinds[i])
+			if !checkEdge(ctx.Child(flowNode), chain.outputType, kind) {
+				return nil, nil, nil, false
+			}
 			shell.applyTransitionIntent(chain.output, kind, *result.transition)
 			continue
 		}
 
 		if isLast && !retargetRoute(ctx, &result.node) {
+			return nil, nil, nil, false
+		}
+		if !checkEdge(ctx.Child(flowNode), chain.outputType, edgeKinds[i]) {
 			return nil, nil, nil, false
 		}
 		chain.add(result.node, isSink, edgeKinds[i], kg)
@@ -4870,6 +4896,9 @@ func lowerLeafStep(
 				ops := flowStmt.AllFlowOperator()
 				kind = flowOperatorEdgeKind(ops[len(ops)-1])
 			}
+			if !checkStepEnd(ctx.Child(flowStmt), nodes[len(nodes)-1], kind) {
+				return nil, nil, nil, false
+			}
 			autoWireTransition(shell, nodes[len(nodes)-1], nextKey, kind)
 		}
 		return ir.Members{{Scope: &child}}, nodes, edges, true
@@ -4892,8 +4921,12 @@ func lowerLeafStep(
 		if !ok {
 			return nil, nil, nil, false
 		}
+		last := nodes[len(nodes)-1]
+		if !checkStepEnd(ctx.Child(single), last, ir.EdgeKindConditional) {
+			return nil, nil, nil, false
+		}
 		child := flowScope(si.key, nodes)
-		autoWireTransition(shell, nodes[len(nodes)-1], nextKey, ir.EdgeKindConditional)
+		autoWireTransition(shell, last, nextKey, ir.EdgeKindConditional)
 		return ir.Members{{Scope: &child}}, nodes, nil, true
 	}
 	return nil, nil, nil, true

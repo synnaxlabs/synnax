@@ -12,10 +12,16 @@ import {
   connection,
   DataType,
   lineplot as lineplotClient,
+  project as projectClient,
   query,
   type ranger,
+  text,
 } from "@synnaxlabs/client";
-import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  newStoredChannel,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import {
   bounds,
@@ -31,6 +37,7 @@ import {
   type Window,
   xy,
 } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
   fireEvent,
@@ -302,6 +309,74 @@ describe("LinePlot", () => {
       act(() => result.current.toggleZoom("range", { lower: 0.2, upper: 0.6 }));
       expect(onViewport.mock.calls.at(-1)?.[0].box).toEqual(zoomed);
       expect(resets(onViewportChange)).toEqual(0);
+    });
+  });
+
+  describe("text styles", () => {
+    // createTextPlot creates a plot that shows its title and the label of its y axis.
+    const createTextPlot = async (textStyle?: text.Ref): Promise<string> => {
+      const project = await client.projects.create({ name: uniqueName("lineplot") });
+      const { key } = await client.linePlots.create({
+        project: project.key,
+        name: "plot",
+        title: { visible: true, textStyle },
+        axes: { y1: { key: "y1", label: "Temperature", labelStyle: textStyle } },
+      });
+      return key;
+    };
+
+    const renderText = async (key: string, as: FC<PropsWithChildren> = wrapper) => {
+      await renderHookSuspended(() => LinePlot.use({ key }), { wrapper: as });
+      render(plot(key, false, undefined), { wrapper: as });
+    };
+
+    const expectLook = async (value: string, fontSize: string, fontWeight: string) =>
+      await waitFor(() =>
+        expect(screen.getByText(value).style).toMatchObject({ fontSize, fontWeight }),
+      );
+
+    it("should draw the text of a new plot in the built-in styles", async () => {
+      await renderText(await createTextPlot());
+      await expectLook("plot", "16px", "600");
+      await expectLook("Temperature", "12px", "400");
+    });
+
+    it("should follow an edit of the style that its text points at", async () => {
+      const style = await client.textStyles.create({
+        name: uniqueName("style"),
+        size: 20,
+        weight: 700,
+      });
+      await renderText(await createTextPlot({ type: "named", key: style.key }));
+      await expectLook("plot", "20px", "700");
+      await act(
+        async () =>
+          await client.textStyles.dispatch(
+            style.key,
+            text.set({ path: ["size"], value: 31 }),
+          ),
+      );
+      await expectLook("plot", "31px", "700");
+      await expectLook("Temperature", "31px", "700");
+    });
+
+    it("should draw the built-in styles for a role with no right on them", async () => {
+      const key = await createTextPlot();
+      const restricted = await createTestClientWithPolicy(client, {
+        name: "plots",
+        objects: [lineplotClient.TYPE_RESOURCE_ID, projectClient.TYPE_RESOURCE_ID],
+        actions: ["retrieve"],
+      });
+      await renderText(
+        key,
+        await createAsyncSynnaxWrapper({
+          client: restricted,
+          additionalRegistry: { ...lineplot.REGISTRY, ...range.REGISTRY },
+          renderContext: canvasTest.record(),
+        }),
+      );
+      await expectLook("plot", "16px", "600");
+      await expectLook("Temperature", "12px", "400");
     });
   });
 
@@ -580,11 +655,17 @@ describe("LinePlot", () => {
         await expectColors(BY_CHANNEL);
       });
 
-      // dropColor drops GREEN on the swatch of a line in the legend.
-      const dropColor = async (label: string): Promise<void> => {
+      // swatchOf returns the swatch of a line in the legend.
+      const swatchOf = async (label: string): Promise<Element> => {
         const entry = (await screen.findByText(label)).closest(".pluto-legend-entry");
         const swatch = entry?.querySelector(".lyra-color-swatch");
         if (swatch == null) throw new Error(`${label} has no swatch`);
+        return swatch;
+      };
+
+      // dropColor drops GREEN on the swatch of a line in the legend.
+      const dropColor = async (label: string): Promise<void> => {
+        const swatch = await swatchOf(label);
         await act(async () => {
           fireEvent.dragStart(screen.getByTestId("source"));
           fireEvent.dragOver(swatch);
@@ -617,6 +698,21 @@ describe("LinePlot", () => {
         update({ editable: true });
         await dropColor("flow");
         await expectColors({ "line/r1": BLUE, "line1/r1": GREEN });
+      });
+
+      it("should offer no edit of a line when the plot is not editable", async () => {
+        const { update } = await renderTraces(
+          { ranges: [RANGE_1], editable: false },
+          LABELS,
+        );
+        const picker = async () =>
+          (await swatchOf("flow")).getAttribute("aria-haspopup");
+        const label = () => screen.getByText("flow").getAttribute("contenteditable");
+        expect(await picker()).toBeNull();
+        expect(label()).toBeNull();
+        update({ editable: true });
+        expect(await picker()).toBe("dialog");
+        expect(label()).toBe("false");
       });
     });
 
@@ -1281,6 +1377,11 @@ describe("LinePlot", () => {
       two: { x: upper, y: 1 },
       root: location.BOTTOM_LEFT,
     });
+    const positions = (lower: number, upper: number): lineplot.PersistedView => ({
+      variant: "position",
+      x: { lower, upper },
+      y: { lower: 0, upper: 1 },
+    });
     const PANNED = decimal(0.1, 0.9);
     const SELECTION = box.construct({ x: 0.1, y: 0.2 }, { x: 0.2, y: 0.4 });
 
@@ -1532,7 +1633,7 @@ describe("LinePlot", () => {
     it("should keep its first open breaks through its first view", async () => {
       const { result, actions, reported } = await renderFrame({
         initialOpenBreaks: [GAP],
-        extra: () => <LinePlot.Viewport initial={box.DECIMAL} />,
+        extra: () => <LinePlot.Viewport initial={positions(0, 1)} />,
       });
       // A toggle of a bound that holds no break changes nothing, and it runs after any
       // change that the first view made.
@@ -1919,12 +2020,12 @@ describe("LinePlot", () => {
     });
 
     it("should close every break when the home view changes", async () => {
-      const home = { initial: box.DECIMAL };
+      const home = { initial: positions(0, 1) };
       const { rerender, reported } = await renderFrame({
         initialOpenBreaks: [GAP],
         extra: () => <LinePlot.Viewport initial={home.initial} />,
       });
-      home.initial = decimal(0.2, 0.8);
+      home.initial = positions(0.2, 0.8);
       rerender();
       await waitFor(() => expect(reported()?.openBreaks).toEqual([]));
     });
@@ -1948,7 +2049,7 @@ describe("LinePlot", () => {
     });
 
     it("should count each reset of the view and each new home view, and no gesture", async () => {
-      const home = { initial: box.DECIMAL };
+      const home = { initial: positions(0, 1) };
       const { result, rerender, plot } = await renderFrame({
         extra: () => <LinePlot.Viewport initial={home.initial} />,
       });
@@ -1958,10 +2059,39 @@ describe("LinePlot", () => {
       expect(plot.state.resets).toBe(first);
       act(() => result.current.setViewport(ZOOM_RESET));
       await waitFor(() => expect(plot.state.resets).toBe(first + 1));
-      home.initial = decimal(0.2, 0.8);
+      home.initial = positions(0.2, 0.8);
       rerender();
       await waitFor(() => expect(plot.state.resets).toBe(first + 2));
-      expect(plot.state.viewport).toEqual(home.initial);
+      expect(plot.state.viewport).toEqual(decimal(0.2, 0.8));
+    });
+
+    it("should open on a held initial view until the zoom resets", async () => {
+      const held: lineplot.HeldView = {
+        variant: "time",
+        timeRange: { start: 100, end: 200 },
+        y: { y1: { lower: -5, upper: 5, lines: ["l1"] } },
+      };
+      const { result, plot } = await renderFrame({
+        extra: () => <LinePlot.Viewport initial={held} />,
+      });
+      expect(plot.state.open).toEqual(held);
+      expect(plot.state.viewport).toEqual(decimal(0, 1));
+      act(() => result.current.setViewport(ZOOM_RESET));
+      await waitFor(() => expect(plot.state.open).toBeNull());
+    });
+
+    it("should give each zoom to a range its own y frame, and return to the old one", async () => {
+      const { result, plot } = await renderFrame();
+      const toggle = async (key: string, yFrame: number) => {
+        act(() => result.current.toggleZoom(key, { lower: 0.2, upper: 0.6 }));
+        await waitFor(() => expect(plot.state.yFrame).toBe(yFrame));
+      };
+      expect(plot.state.yFrame).toBe(0);
+      await toggle("outer", 1);
+      await toggle("inner", 2);
+      await toggle("inner", 1);
+      await toggle("outer", 0);
+      await toggle("outer", 3);
     });
 
     it("should close the breaks that a change in flight opens", async () => {

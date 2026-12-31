@@ -34,7 +34,7 @@ import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential, Synnax } from "@synnaxlabs/pluto";
-import { deep, errors, url } from "@synnaxlabs/x";
+import { deep, errors, strings, url } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type SubmitEvent,
@@ -66,11 +66,20 @@ const credentialsZ = z.object({
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
   autoFocus: true,
   size: "large",
+  name: "username",
+  autoComplete: "username",
 };
 
 const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
   type: "password",
   size: "large",
+  name: "password",
+  autoComplete: "current-password",
+};
+
+const NEW_PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
+  ...PASSWORD_INPUT_PROPS,
+  autoComplete: "new-password",
 };
 
 /** Says why the Core refused a login, or undefined when no login failed. */
@@ -299,7 +308,7 @@ export const Login = (): ReactElement => {
   const [left, setLeft] = useState(false);
   // A page that a Core serves reaches it through the browser, never the proxy.
   const reached = servingCore == null ? selectedCore : undefined;
-  const proxyReason = Session.Core.proxyReasonOf(reached);
+  const proxyReason = Session.Core.useProxyReason(reached);
   const certificateRead = Trust.use(reached);
   // no field shows for a Core that the Console does not trust
   const untrusted = Trust.statusOf(reached, certificateRead.certificate) != null;
@@ -448,7 +457,7 @@ export const Login = (): ReactElement => {
           addStatus({
             variant: "error",
             message: "Failed to save session",
-            description: `Your username and password work now. Log in with them. ${errors.fromUnknown(e).message}`,
+            description: `Your username and password work now. Log in with them. ${strings.completeSentence(errors.fromUnknown(e).message)}`,
           });
           return;
         }
@@ -615,6 +624,12 @@ export const Login = (): ReactElement => {
                     </Text.Text>
                   </Flex.Box>
                 )}
+                {target != null && passwordAccepted && (
+                  <Core.PlainTextWarning
+                    host={target.host}
+                    insecure={target.insecure}
+                  />
+                )}
               </Flex.Box>
               {reached != null && untrusted ? (
                 <Certificate core={reached} {...certificateRead} />
@@ -669,7 +684,11 @@ export const Login = (): ReactElement => {
                           path={path.password}
                           helpText={inviteRevealed ? Password.RULE : undefined}
                           required={false}
-                          inputProps={PASSWORD_INPUT_PROPS}
+                          inputProps={
+                            inviteRevealed
+                              ? NEW_PASSWORD_INPUT_PROPS
+                              : PASSWORD_INPUT_PROPS
+                          }
                         />
                       </Flex.Box>
                       <Button.Button

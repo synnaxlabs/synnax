@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -229,45 +229,6 @@ describe("TCP server", async () => {
       expect(retrieved.name).toBe(name);
       expect(retrieved.address).toEqual({ host: "10.0.0.2", port: 503 });
       expect(retrieved.rack).toBe(rack.key);
-    });
-
-    it("should replace the reads and writes that deploys made", async () => {
-      const [y, cmd] = await client.channels.create([
-        { name: `tcp_y_${id.create()}`, dataType: "float64", virtual: true },
-        { name: `tcp_cmd_${id.create()}`, dataType: "float64", virtual: true },
-      ]);
-      const s = await create();
-      const reads = { "a#m": { channels: { "/y": y.key } } };
-      const writes = { "t#f": { channel: cmd.key } };
-      await client.tcp.servers.retrieve({ key: s.key });
-      await waitForStreamLive(other.connection);
-      const sent = client.tcp.servers.dispatch(s.key, [
-        tcp.server.set({ path: ["reads"], value: reads }),
-        tcp.server.set({ path: ["writes"], value: writes }),
-      ]);
-      expect(expectLive(client.tcp.servers.watch(s.key).getCached())).toMatchObject({
-        reads,
-        writes,
-      });
-      await sent;
-      await expect
-        .poll(async () => await other.tcp.servers.retrieve({ key: s.key }))
-        .toMatchObject({ reads, writes });
-    });
-
-    it("should refuse a read whose channel is not a channel key", async () => {
-      const s = await create();
-      await client.tcp.servers.retrieve({ key: s.key });
-      await expect(
-        client.tcp.servers.dispatch(
-          s.key,
-          tcp.server.set({
-            path: ["reads"],
-            value: { "a#m": { channels: { "/y": "x" } } },
-          }),
-        ),
-      ).rejects.toThrow("at a#m.channels");
-      expect(expectLive(client.tcp.servers.watch(s.key).getCached()).reads).toEqual({});
     });
 
     it("should throw a NotFoundError for a missing server", async () => {

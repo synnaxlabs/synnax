@@ -8,11 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, schematic } from "@synnaxlabs/client";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import type { location } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
-import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
@@ -36,8 +34,6 @@ export interface ShellProps
     Grid.GridProps,
     "nodeKey" | "editable" | "places" | "onPlacesChange" | "children"
   >;
-  /** deleted is true when the Core deleted a channel of the symbol. */
-  deleted?: boolean;
   /** unset is true when the symbol needs a channel and has none. */
   unset?: boolean;
   /** Where the label sits until a person moves it. */
@@ -48,8 +44,8 @@ export interface ShellProps
 }
 
 /**
- * Shell is what every symbol with a label shares: the grid with its label, its badges,
- * and the note of a deleted channel. Its children are the body and any other items.
+ * Shell is what every symbol with a label shares: the grid with its label and its
+ * badges. Its children are the body and any other items.
  */
 export const Shell = ({
   nodeKey,
@@ -63,15 +59,13 @@ export const Shell = ({
   missing = NONE,
   unmatched = NONE,
   unreadable = NONE,
-  deleted = false,
+  deleted = NONE,
   unset = false,
   labelLocation = "top",
   leading,
   children,
 }: ShellProps): ReactElement => {
-  // A symbol draws again on each live value, so its report stays the same until a
-  // problem changes.
-  const report = useMemoDeepEqual<Problem.Report>({
+  const report = Problem.useReport(nodeKey, {
     name: Label.drawnText(label, name),
     stale,
     missing: Problem.useMissing(missing),
@@ -81,7 +75,6 @@ export const Shell = ({
     unset,
   });
   const indicated = unset || Problem.isShown(report);
-  Problem.useReport(nodeKey, indicated || deleted ? report : null);
   const named = report.name !== "";
   const inside = Places.isLabelInside(places, labelLocation, grid?.allowCenter);
   return (
@@ -104,7 +97,6 @@ export const Shell = ({
       </Label.Label>
       {indicated && named && inside && <Indicator.Named {...report} beside="body" />}
       {indicated && !named && <Indicator.Unnamed {...report} />}
-      {deleted && <Deleted.Item />}
       {children}
     </Grid.Grid>
   );

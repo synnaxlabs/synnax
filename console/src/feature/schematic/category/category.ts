@@ -36,8 +36,8 @@ type Config = Schematic.ElementConfig;
 export const FIELDS = MultiEdit.fieldsByVariant(schematic.ELEMENT_CONFIG_SCHEMAS);
 
 // A symbol label pastes all but its text onto another symbol. A line label and a symbol
-// label share only their size and whether they show, so only those paste between them.
-const LINE_LABEL = ["hidden", "level"];
+// label share only their look and whether they show, so only those paste between them.
+const LINE_LABEL = ["hidden", "textStyle", "textColor"];
 const SYMBOL_LABEL = [...LINE_LABEL, "direction", "maxInlineSize", "align"];
 
 const has = (config: Config, field: string): boolean =>

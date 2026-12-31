@@ -170,6 +170,18 @@ func (p SwapChannelPayload) Handle(state Log) (Log, error) {
 	return state, nil
 }
 
+// Handle sets the size and weight of every line.
+func (p SetTextStylePayload) Handle(state Log) (Log, error) {
+	state.TextStyle = p.TextStyle
+	return state, nil
+}
+
+// Handle sets the color of the text, or clears it when the payload carries none.
+func (p SetTextColorPayload) Handle(state Log) (Log, error) {
+	state.TextColor = p.TextColor
+	return state, nil
+}
+
 // Handle sets the log-level timestamp precision.
 func (p SetTimestampPrecisionPayload) Handle(state Log) (Log, error) {
 	state.TimestampPrecision = p.TimestampPrecision

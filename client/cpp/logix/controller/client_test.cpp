@@ -58,27 +58,6 @@ TEST(Client, CreatesController) {
     ASSERT_EQ(controllers[0].path, "1,0");
 }
 
-/// @brief it should keep the write bindings of a controller through a round trip.
-TEST(Client, CreatesControllerWithWrites) {
-    const auto client = new_test_client();
-    auto r = new_rack();
-    ASSERT_NIL(client.racks.create(r));
-    const auto ch = create_virtual_channel(
-        client,
-        x::telem::FLOAT64_T,
-        "logix_controller_valve"
-    );
-    auto c = new_controller(r.key);
-    const auto key = std::to_string(ch.key);
-    c.writes.push_back(Write{.key = key, .tag = "Valve", .channel = ch.key});
-    ASSERT_NIL(client.logix.controllers.create(c));
-    const auto got = ASSERT_NIL_P(client.logix.controllers.retrieve(c.key));
-    ASSERT_EQ(got.writes.size(), 1);
-    ASSERT_EQ(got.writes[0].key, key);
-    ASSERT_EQ(got.writes[0].channel, ch.key);
-    ASSERT_EQ(got.writes[0].tag, "Valve");
-}
-
 /// @brief it should refuse a controller that has no name.
 TEST(Client, RejectsInvalidController) {
     const auto client = new_test_client();
