@@ -167,8 +167,8 @@ export class Client {
    * does not have. It needs no rule. The status of the copies shows how far it is.
    * @param link - The key of the link to the Core that holds the copies.
    * @param timeRange - The time of the samples. Absent for all time.
-   * @throws {ValidationError} if the time range is empty, if the link leads back to this
-   * Core, or if another link copies to the same Core.
+   * @throws {ValidationError} if the time range is empty, if the link leads back to
+   * this Core, or if another link copies to the same Core.
    * @throws {LinkDownError} if the link is down and only the other Core can tell which
    * Core it is.
    * @throws {AccessDeniedError} if the caller may not update what holds for the link.

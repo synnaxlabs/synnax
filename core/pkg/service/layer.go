@@ -1517,6 +1517,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		signals.TableConfig[link.Key, *replication.Destination]{
 			Changes:  l.Replication.DestinationChanges,
 			Resource: replication.DestinationID,
+			SetKey:   signals.UnmarshalEntryKey[link.Key, *replication.Destination],
 		},
 	); !ok(err, nil) {
 		return nil, err
