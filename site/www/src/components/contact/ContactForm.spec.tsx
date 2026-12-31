@@ -74,6 +74,13 @@ describe("ContactForm", () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
+    it("should focus the first field with an error", async () => {
+      setup();
+      fill({ name: FIELDS.name, phone: FIELDS.phone });
+      await send();
+      expect(document.activeElement).toBe(screen.getByLabelText("Email"));
+    });
+
     it("should reject an email without a domain", async () => {
       const { fetch } = setup();
       fill({ ...FIELDS, email: "gaal" });
@@ -142,6 +149,27 @@ describe("ContactForm", () => {
       await send();
       expect(disabled()).toBe(true);
       expect(container().classList).toContain("success");
+    });
+
+    it("should focus the thanks after a success", async () => {
+      setup();
+      fill();
+      await send();
+      expect(document.activeElement?.textContent).toBe("Thanks for reaching out!");
+    });
+
+    it("should let only the half in view take focus", async () => {
+      setup();
+      const form = document.querySelector("form")!;
+      const thanks = document.querySelector(".contact-success-message")!;
+      const inert = () => [form, thanks].map((el) => el.hasAttribute("inert"));
+      expect(inert()).toEqual([false, true]);
+      fill();
+      await send();
+      expect(inert()).toEqual([true, false]);
+      fireEvent.click(screen.getByText("Back"));
+      expect(inert()).toEqual([false, true]);
+      expect(document.activeElement).toBe(submit());
     });
 
     it("should capture the submission in PostHog after a success", async () => {

@@ -16,7 +16,8 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { capture } from "@synnaxlabs/site-common/analytics";
 import { EMAIL, send } from "@synnaxlabs/site-common/contact";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement, type SubmitEvent, useState } from "react";
+import { type ReactElement, type SubmitEvent, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import * as z from "zod";
 
 const path = deep.path<z.infer<typeof formSchema>>();
@@ -32,6 +33,7 @@ const formSchema = z.object({
 });
 
 export const ContactForm = (): ReactElement => {
+  const ref = useRef<HTMLDivElement>(null);
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -41,10 +43,31 @@ export const ContactForm = (): ReactElement => {
     values: { name: "", email: "", phone: "", message: "" },
   });
 
+  // Renders the change, then moves focus to the first element that matches.
+  const focusAfter = (
+    change: () => void,
+    selector: string,
+    options?: FocusOptions,
+  ): void => {
+    flushSync(change);
+    ref.current?.querySelector<HTMLElement>(selector)?.focus(options);
+  };
+
+  // The form and the thanks slide past each other, and a scroll to the one that is
+  // still out of view would shift both.
+  const show = (thanks: boolean): void =>
+    focusAfter(
+      () => setSuccess(thanks),
+      thanks ? ".contact-success-title" : "form button",
+      { preventScroll: true },
+    );
+
   const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
     e.preventDefault();
     const post = async (): Promise<void> => {
-      if (!methods.validate()) return;
+      let valid = true;
+      focusAfter(() => (valid = methods.validate()), '[aria-invalid="true"]');
+      if (!valid) return;
       const value = methods.value();
       const data = new FormData();
       data.append("name", value.name);
@@ -54,7 +77,7 @@ export const ContactForm = (): ReactElement => {
       setFailed(false);
       setLoading(true);
       if (await send(data)) {
-        setSuccess(true);
+        show(true);
         capture("contact_form_submitted");
       } else setFailed(true);
       setLoading(false);
@@ -63,7 +86,7 @@ export const ContactForm = (): ReactElement => {
   };
 
   return (
-    <div className={`contact-form-container${success ? " success" : ""}`}>
+    <div ref={ref} className={`contact-form-container${success ? " success" : ""}`}>
       <Form.Form<typeof formSchema> {...methods}>
         <Flex.Box
           el="form"
@@ -72,6 +95,7 @@ export const ContactForm = (): ReactElement => {
           style={{ width: "100%" }}
           gap="large"
           onSubmit={handleSubmit}
+          inert={success}
         >
           <div className="contact-form-row">
             <Form.Field path={path.name} label="Name" align="stretch">
@@ -148,8 +172,9 @@ export const ContactForm = (): ReactElement => {
           justify="center"
           direction="y"
           gap="large"
+          inert={!success}
         >
-          <Text.Text level="h3" el="p">
+          <Text.Text level="h3" el="p" tabIndex={-1} className="contact-success-title">
             Thanks for reaching out!
           </Text.Text>
           <Text.Text level="h5" el="p" className="contact-success-sub">
@@ -159,7 +184,7 @@ export const ContactForm = (): ReactElement => {
             level="p"
             size="large"
             variant="text"
-            onClick={() => setSuccess(false)}
+            onClick={() => show(false)}
           >
             <Icon.Arrow.Left />
             Back
