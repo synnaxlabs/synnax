@@ -821,7 +821,7 @@ mod tests {
     use std::pin::Pin;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    fn always(ok: bool) -> probe::Probe {
+    pub(super) fn always(ok: bool) -> probe::Probe {
         Arc::new(move |_| Box::pin(async move { ok }))
     }
 
@@ -847,7 +847,7 @@ mod tests {
 
     /// A stand-in Core that appends a line to `runs` on each start and stops on the
     /// stop line, which it records in `stops`, or when its stdin closes.
-    const OBEDIENT: &str = r#"#!/bin/sh
+    pub(super) const OBEDIENT: &str = r#"#!/bin/sh
 echo run >> "$(dirname "$0")/runs"
 while read line; do
   [ "$line" = stop ] && { echo stop >> "$(dirname "$0")/stops"; exit 0; }
@@ -919,13 +919,13 @@ echo run >> "$(dirname "$0")/runs"
 while true; do sleep 1; done
 "#;
 
-    struct Fixture {
-        dir: tempfile::TempDir,
-        cfg: Config,
+    pub(super) struct Fixture {
+        pub(super) dir: tempfile::TempDir,
+        pub(super) cfg: Config,
     }
 
     impl Fixture {
-        fn new(script: &str, probe: probe::Probe) -> Self {
+        pub(super) fn new(script: &str, probe: probe::Probe) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let program = dir.path().join("core");
             // On Linux, a fork on another test thread can inherit a write fd on the

@@ -499,6 +499,67 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn tells_the_page_which_path_a_command_cannot_use() {
+        use crate::supervisor::tests::{Fixture, OBEDIENT, always};
+        use tauri::async_runtime::block_on;
+
+        let f = Fixture::new(OBEDIENT, always(true));
+        // A file in the place of each folder and a folder in the place of each file.
+        let (file, folder) = (f.dir.path().join("file"), f.dir.path().join("folder"));
+        std::fs::write(&file, "").unwrap();
+        std::fs::create_dir_all(folder.join("core.log")).unwrap();
+        let app = tauri::test::mock_app();
+        app.manage(block_on(async { Supervisor::open(f.cfg.clone()) }).unwrap());
+        app.manage(Paths {
+            version: "0.58.0".to_string(),
+            data_dir: file.clone(),
+            log_dir: folder.clone(),
+        });
+        app.manage(Discovery {
+            path: folder.clone(),
+            legacy_path: folder.clone(),
+            api_key_helper: PathBuf::new(),
+            lock: Mutex::new(()),
+        });
+        app.manage(install::Record(Err("no record".to_string())));
+
+        let assert_told = |step: &str, path: &Path, error: String| {
+            let start = format!("Synnax cannot {step} `{}` because", path.display());
+            assert!(error.starts_with(&start), "{error}");
+        };
+        let archive = f.dir.path().join("absent").join("out.zip");
+        block_on(async {
+            let error = supervisor_diagnostics(app.state(), app.state()).await.err();
+            assert_told("read", &file, error.unwrap());
+            let error = supervisor_log_tail(app.state()).await.unwrap_err();
+            assert_told("read", &folder.join("core.log"), error);
+            let export = supervisor_export_diagnostics(
+                archive.clone(),
+                app.state(),
+                app.state(),
+                app.state(),
+            );
+            assert_told("read", &file, export.await.unwrap_err());
+            let error = supervisor_legacy_api_key(app.state()).await.unwrap_err();
+            assert_told("read", &folder, error);
+            let forget = supervisor_forget_legacy_api_key("syk_old".to_string(), app.state());
+            assert_told("read", &folder, forget.await.unwrap_err());
+
+            // The erase works, and then the discovery file stops the reset before it
+            // restarts the app.
+            let reset =
+                || supervisor_reset(app.handle().clone(), app.state(), app.state(), app.state());
+            assert_told("remove", &folder, reset().await.unwrap_err());
+            // The retired folder of an earlier erase is a file, so the erase fails.
+            let retired = f.cfg.data_dir.with_file_name("core.1.erased");
+            std::fs::write(&retired, "").unwrap();
+            assert_told("erase", &retired, reset().await.unwrap_err());
+            app.state::<Supervisor>().stop().await;
+        });
+    }
+
     #[test]
     fn holds_each_exit_until_the_core_stops_and_stops_it_once() {
         let quit = Quit::default();

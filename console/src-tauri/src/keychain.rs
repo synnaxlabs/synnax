@@ -40,6 +40,20 @@ fn entry(account: &str) -> Result<Entry, String> {
     Entry::new(SERVICE, account).map_err(report("open the keychain"))
 }
 
+fn get(entry: &Entry) -> Result<Option<String>, String> {
+    match entry.get_password() {
+        Ok(token) => Ok(Some(token)),
+        Err(Error::NoEntry) => Ok(None),
+        Err(e) => Err(report("read the keychain")(e)),
+    }
+}
+
+fn set(entry: &Entry, secret: &str) -> Result<(), String> {
+    entry
+        .set_password(secret)
+        .map_err(report("write to the keychain"))
+}
+
 fn delete(entry: &Entry, expected: Option<&str>) -> Result<(), String> {
     if let Some(expected) = expected {
         match entry.get_password() {
@@ -57,20 +71,14 @@ fn delete(entry: &Entry, expected: Option<&str>) -> Result<(), String> {
 /// Returns the token stored for the account, or None when there is none.
 #[tauri::command]
 pub fn keychain_get(account: String) -> Result<Option<String>, String> {
-    match entry(&account)?.get_password() {
-        Ok(token) => Ok(Some(token)),
-        Err(Error::NoEntry) => Ok(None),
-        Err(e) => Err(report("read the keychain")(e)),
-    }
+    get(&entry(&account)?)
 }
 
 /// Stores the token for the account, replacing any earlier one.
 #[tauri::command]
 pub fn keychain_set(lock: State<'_, Lock>, account: String, secret: String) -> Result<(), String> {
     let _held = lock.0.lock().map_err(|e| e.to_string())?;
-    entry(&account)?
-        .set_password(&secret)
-        .map_err(report("write to the keychain"))
+    set(&entry(&account)?, &secret)
 }
 
 /// Removes the account's token. Given `expected`, removes it only while the keychain
@@ -124,12 +132,41 @@ mod tests {
     }
 
     #[test]
-    fn explains_why_it_cannot_delete_a_token() {
-        for expected in [Some("sys_old"), None] {
+    fn reads_the_token_it_saved() {
+        let entry = stored("sys_old");
+        set(&entry, "sys_new").unwrap();
+        assert_eq!(get(&entry).unwrap().as_deref(), Some("sys_new"));
+        delete(&entry, None).unwrap();
+        assert_eq!(get(&entry).unwrap(), None);
+    }
+
+    #[test]
+    fn opens_an_entry_only_when_there_is_a_keychain() {
+        // This only names an entry. It reads and writes no secret.
+        let opened = entry("a spec").map(|_| ());
+        match Entry::store_status() {
+            Ok(()) => opened.unwrap(),
+            Err(missing) => assert_eq!(
+                opened.unwrap_err(),
+                failure::explain(&failure::on_missing_keychain(missing))
+            ),
+        }
+    }
+
+    #[test]
+    fn explains_why_it_cannot_use_a_token() {
+        type Use = fn(&Entry) -> Result<(), String>;
+        let uses: [Use; 4] = [
+            |entry| get(entry).map(|_| ()),
+            |entry| set(entry, "sys_new"),
+            |entry| delete(entry, Some("sys_old")),
+            |entry| delete(entry, None),
+        ];
+        for use_token in uses {
             let entry = stored("sys_old");
             let mock: &keyring_core::mock::Cred = entry.inner.as_any().downcast_ref().unwrap();
             mock.set_error(Error::PlatformFailure("no reply (os error 2)".into()));
-            let text = delete(&entry, expected).unwrap_err();
+            let text = use_token(&entry).unwrap_err();
             assert!(
                 text.contains("because of this error: Platform failure: no reply. Try again."),
                 "{text}"
