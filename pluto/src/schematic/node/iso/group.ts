@@ -17,6 +17,7 @@ export const PREFIX = "iso_";
 
 const group = (key: string, name: string, Icon: Icon.FC, symbols: string[]): Group => ({
   key: `${PREFIX}${key}`,
+  handle: `${PREFIX}${key}`,
   scope: "schematic_symbol",
   name,
   Icon,

@@ -118,7 +118,7 @@ func (s *Service) move(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	w := s.Devices.NewWriter(tx).WithRenameIfTaken(true)
+	w := s.Devices.NewWriter(tx).WithRenameIfTaken(true).WithHandlesLater()
 	next.Key = legacy.TypedKey(d.Key)
 	if next.Group, err = legacy.KeepGroup(
 		ctx, tx, ins, d, resource.TypeLabjackDevice, next.Rack.ResourceID(),

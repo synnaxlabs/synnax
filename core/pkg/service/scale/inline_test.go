@@ -117,7 +117,11 @@ var _ = Describe("LiftInline", func() {
 		Expect(in.scale).To(HaveValue(Equal(scales[0].Key)))
 		Expect(in.disabled).To(BeFalse())
 		Expect(scales[0]).To(Equal(scale.Scale{
-			Key: scales[0].Key, Name: name, RawUnit: "V", Curve: line,
+			Key:     scales[0].Key,
+			Handle:  scales[0].Handle,
+			Name:    name,
+			RawUnit: "V",
+			Curve:   line,
 		}))
 	})
 
