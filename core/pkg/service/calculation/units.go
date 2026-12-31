@@ -126,15 +126,9 @@ func (s *Service) KeepUnits(
 func checkUnit(output channel.Channel, units []channel.UnitUse) error {
 	key, _ := channel.UnitOf(output, units)
 	gives, has := output.Units[key], output.UnitText()
-	if gives == "" || has == "" || !unit.Differ(gives, has) {
+	if gives == "" || has == "" || !unit.Differ(gives, has) ||
+		unit.Converts(gives, has) {
 		return nil
-	}
-	from, known := unit.Find(gives)
-	to, ok := unit.Find(has)
-	if known && ok {
-		if _, ok = unit.NewConversion(from, to); ok {
-			return nil
-		}
 	}
 	return validate.PathedError(
 		validate.Errorf(
@@ -183,9 +177,61 @@ func (s *Service) LabelChanges(
 	ch channel.Channel,
 	allowed func(resource.ID) bool,
 ) (effects []channel.UnitEffect, hidden int, err error) {
+	return s.unitEffects(ctx, snap, ch.Key(), allowed, func(
+		c Calculation, output channel.Channel,
+	) ([]channel.UnitChange, error) {
+		same, refused, err := s.compare(ctx, snap, output, c, ch, c.Units)
+		if err != nil || len(refused) > 0 || same {
+			return refused, err
+		}
+		return []channel.UnitChange{{Message: valuesChange}}, nil
+	})
+}
+
+// MoveChanges returns the calculations that cannot take ch as they did once its new
+// samples are in the unit that text names: those that read ch, and the one that writes
+// it. The others convert those samples, or keep the unit that they had. It returns an
+// error wrapping validate.ErrValidation when text is not valid, and is otherwise like
+// LabelChanges.
+func (s *Service) MoveChanges(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	ch channel.Channel,
+	text string,
+	allowed func(resource.ID) bool,
+) (effects []channel.UnitEffect, hidden int, err error) {
+	next, move, err := channel.MoveUnit(ch, text)
+	if err != nil || move.Old == move.New {
+		return nil, 0, err
+	}
+	return s.unitEffects(ctx, snap, ch.Key(), allowed, func(
+		c Calculation, output channel.Channel,
+	) (changes []channel.UnitChange, err error) {
+		uses := move.Uses(c.Units, ch.Key())
+		if slices.Contains(c.Reads, ch.Key()) {
+			changes = channel.SkippedSamples(ch, next, c.Units, uses)
+		}
+		if channel.TypeOf(ch, c.Units) == channel.TypeOf(next, uses) {
+			return changes, nil
+		}
+		_, refused, err := s.compare(ctx, snap, output, c, next, uses)
+		return append(changes, refused...), err
+	})
+}
+
+// unitEffects returns the effect of each calculation that reads or writes the channel
+// with key and that changesOf returns a change for, by the rules of LabelChanges.
+// changesOf gets the calculation and the channel that it writes.
+func (s *Service) unitEffects(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key channel.Key,
+	allowed func(resource.ID) bool,
+	changesOf func(Calculation, channel.Channel) ([]channel.UnitChange, error),
+) (effects []channel.UnitEffect, hidden int, err error) {
 	var calcs []Calculation
 	if err := s.NewRetrieve().
-		Where(Or(MatchReads(ch.Key()), MatchOutputs(ch.Key()))).
+		Where(Or(MatchReads(key), MatchOutputs(key))).
 		Entries(&calcs).
 		Exec(ctx, snap); err != nil {
 		return nil, 0, err
@@ -195,11 +241,11 @@ func (s *Service) LabelChanges(
 		if err != nil {
 			return nil, 0, err
 		}
-		change, err := s.labelChange(ctx, snap, output, c, ch)
+		changes, err := changesOf(c, output)
 		if err != nil {
 			return nil, 0, err
 		}
-		if change == nil {
+		if len(changes) == 0 {
 			continue
 		}
 		if _, refused := s.Denied(c, allowed); refused {
@@ -209,24 +255,26 @@ func (s *Service) LabelChanges(
 		effects = append(effects, channel.UnitEffect{
 			Record:  output.ResourceID(),
 			Name:    output.Name,
-			Changes: []channel.UnitChange{*change},
+			Changes: changes,
 		})
 	}
 	return effects, hidden, nil
 }
 
-// labelChange returns what c, which writes output, does once the units of ch have the
-// texts that ch holds, or nil when it does the same.
-func (s *Service) labelChange(
+// compare returns whether c, which writes output, does the same once it has uses and
+// the units of ch are the ones that ch holds, and why it does not compile then. A
+// calculation that does not compile now gives no numbers, so it does the same.
+func (s *Service) compare(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	output channel.Channel,
 	c Calculation,
 	ch channel.Channel,
-) (*channel.UnitChange, error) {
+	uses []channel.UnitUse,
+) (same bool, refused []channel.UnitChange, err error) {
 	clocks, err := s.Clocks(ctx, snap, c.Reads)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	cfg := compiler.Config{
 		ChannelService: s.channels,
@@ -235,25 +283,27 @@ func (s *Service) labelChange(
 		Clocks:         clocks,
 	}
 	before, err := compiler.CompileIn(ctx, snap, cfg)
+	if refusesCalculation(err) {
+		return true, nil, nil
+	}
 	if err != nil {
-		// A calculation that does not compile gives no numbers.
-		if refusesCalculation(err) {
-			return nil, nil
-		}
-		return nil, err
+		return false, nil, err
 	}
 	cfg.Relabeled = &ch
+	cfg.Calculation.Units = uses
 	if output.Key() == ch.Key() {
 		cfg.Channel = ch
 	}
 	after, err := compiler.CompileIn(ctx, snap, cfg)
 	if refusesCalculation(err) {
-		return &channel.UnitChange{Message: firstMessage(err), Refused: true}, nil
+		return false, []channel.UnitChange{
+			{Message: firstMessage(err), Refused: true},
+		}, nil
 	}
-	if err != nil || after.SameCode(before) {
-		return nil, err
+	if err != nil {
+		return false, nil, err
 	}
-	return &channel.UnitChange{Message: valuesChange}, nil
+	return after.SameCode(before), nil, nil
 }
 
 // firstMessage returns the message of the first error in the diagnostics of err, or the

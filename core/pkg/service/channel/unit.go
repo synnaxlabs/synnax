@@ -116,6 +116,21 @@ func setUnit(c Channel, text string) (Channel, error) {
 	return c, nil
 }
 
+// MoveUnit returns c as a set_unit action with text leaves it, and the move of the
+// numbers beside c. The move is zero when they keep their unit, as with the first unit
+// of c. It returns an error wrapping validate.ErrValidation when the action does.
+func MoveUnit(c Channel, text string) (Channel, UnitMove, error) {
+	next, err := setUnit(c, text)
+	if err != nil {
+		return Channel{}, UnitMove{}, err
+	}
+	move, ok := unitMove(c, next)
+	if !ok {
+		return next, UnitMove{}, nil
+	}
+	return next, move, nil
+}
+
 // addUnit returns c with a new entry of c.Units for text, and the key of the entry. It
 // returns an error wrapping validate.ErrValidation when c has no entry left.
 func addUnit(c Channel, text string) (Channel, UnitKey, error) {

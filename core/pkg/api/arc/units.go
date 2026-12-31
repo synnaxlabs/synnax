@@ -24,14 +24,18 @@ import (
 )
 
 // UnitChangesRequest asks what changes when an Arc reads its channels in their units,
-// or when a channel gets other labels. It names an Arc or a channel, never both.
+// when a channel gets other labels, or when its new samples get another unit. It names
+// an Arc or a channel, never both.
 type UnitChangesRequest struct {
 	// Arc is the Arc that starts to read its channels in their units.
 	Arc arc.Key `json:"arc" msgpack:"arc"`
-	// Channel is the channel that gets Labels.
+	// Channel is the channel that gets Labels or Unit.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Labels are the new texts of units of Channel.
 	Labels []channel.LabelUnitPayload `json:"labels" msgpack:"labels"`
+	// Unit is the text of the unit for the new samples of Channel, empty for none. It
+	// is nil when they keep their unit.
+	Unit *string `json:"unit" msgpack:"unit"`
 }
 
 // UnitChangesResponse holds the records whose programs take other numbers.
@@ -49,6 +53,10 @@ func (r UnitChangesRequest) subject() (resource.ID, error) {
 	v := validate.New()
 	v.Ternary("arc", named == (r.Channel != 0), "must name an Arc or a channel")
 	v.Ternary("labels", named && len(r.Labels) > 0, "must be empty for an Arc")
+	v.Ternary("unit", named && r.Unit != nil, "must be empty for an Arc")
+	v.Ternary(
+		"unit", len(r.Labels) > 0 && r.Unit != nil, "must be empty with labels",
+	)
 	if err := v.Error(); err != nil {
 		return resource.ID{}, err
 	}
@@ -75,7 +83,7 @@ func (s *Service) UnitChanges(
 	}
 	var (
 		allowed func(resource.ID) bool
-		labeled channel.Channel
+		ch      channel.Channel
 	)
 	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		subject := auth.GetSubject(ctx)
@@ -88,7 +96,7 @@ func (s *Service) UnitChanges(
 			return access.Denied(subject, access.ActionRetrieve, named)
 		}
 		if req.Channel != 0 {
-			labeled, err = s.labeledChannel(ctx, snap, req)
+			ch, err = s.labeledChannel(ctx, snap, req)
 		}
 		return err
 	}); err != nil {
@@ -96,7 +104,7 @@ func (s *Service) UnitChanges(
 	}
 	return resolver.RetryChanged(ctx, func() (UnitChangesResponse, error) {
 		if req.Channel != 0 {
-			return s.labelChanges(ctx, labeled, allowed)
+			return s.channelChanges(ctx, ch, req.Unit, allowed)
 		}
 		effects, err := s.internal.UnitChanges(ctx, req.Arc)
 		return visible(effects, allowed), err
@@ -142,17 +150,34 @@ func (s *Service) labeledChannel(
 	return ch, nil
 }
 
-// labelChanges returns the Arcs and the calculations that change with the labels of ch.
-func (s *Service) labelChanges(
+// channelChanges returns the Arcs and the calculations that change when the new samples
+// of ch get the unit that text names, or with the labels of ch when text is nil.
+func (s *Service) channelChanges(
 	ctx context.Context,
 	ch channel.Channel,
+	text *string,
 	allowed func(resource.ID) bool,
 ) (UnitChangesResponse, error) {
-	arcs, err := s.internal.LabelChanges(ctx, ch)
+	var (
+		arcs, calculations []channel.UnitEffect
+		hidden             int
+		err                error
+	)
+	if text == nil {
+		arcs, err = s.internal.LabelChanges(ctx, ch)
+	} else {
+		arcs, err = s.internal.MoveChanges(ctx, ch, *text)
+	}
 	if err != nil {
 		return UnitChangesResponse{}, err
 	}
-	calculations, hidden, err := s.calculation.LabelChanges(ctx, s.db, ch, allowed)
+	if text == nil {
+		calculations, hidden, err = s.calculation.LabelChanges(ctx, s.db, ch, allowed)
+	} else {
+		calculations, hidden, err = s.calculation.MoveChanges(
+			ctx, s.db, ch, *text, allowed,
+		)
+	}
 	if err != nil {
 		return UnitChangesResponse{}, err
 	}

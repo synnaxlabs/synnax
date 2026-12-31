@@ -10,6 +10,7 @@
 package channel
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 
@@ -55,6 +56,38 @@ func DataTypeIn(c Channel, key UnitKey) telem.DataType {
 		return c.DataType
 	}
 	return telem.Float64T
+}
+
+// TypeOf returns the data type that a program with uses reads and writes c in, as
+// DataTypeIn does.
+func TypeOf(c Channel, uses []UnitUse) telem.DataType {
+	key, _ := UnitOf(c, uses)
+	return DataTypeIn(c, key)
+}
+
+// SkippedSamples returns the change of a program that reads a channel when it takes the
+// new samples of prev with before, and skips those of next with after, because their
+// unit does not convert to the one that the program reads. It returns nil for any other
+// program.
+func SkippedSamples(prev, next Channel, before, after []UnitUse) []UnitChange {
+	if _, _, skipped := skipped(prev, before); skipped {
+		return nil
+	}
+	gives, takes, ok := skipped(next, after)
+	if !ok {
+		return nil
+	}
+	return []UnitChange{{Message: fmt.Sprintf(
+		"skips each new sample, since %s does not convert to %s", gives, takes,
+	)}}
+}
+
+// skipped returns the unit of the new samples of c, the unit that a program with uses
+// reads c in, and whether the first does not convert to the second.
+func skipped(c Channel, uses []UnitUse) (gives, takes string, ok bool) {
+	key, _ := UnitOf(c, uses)
+	gives, takes = c.UnitText(), c.Units[key]
+	return gives, takes, gives != "" && takes != "" && !unit.Converts(gives, takes)
 }
 
 // FirstUnits returns the entries of labels that give a channel its first unit.

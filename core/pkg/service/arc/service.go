@@ -280,6 +280,9 @@ func (s *Service) checkedRoot(
 	view unitView,
 ) (checkedScope, error) {
 	channels := func(units []channel.UnitUse) symbol.Resolver {
+		if view.relabeled != nil {
+			units = view.move.Uses(units, view.relabeled.Key())
+		}
 		r := resolver.NewChecked(
 			s.cfg.Channel, snap, base.Project, lookups, units...,
 		)

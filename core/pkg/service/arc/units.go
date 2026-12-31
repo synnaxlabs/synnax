@@ -38,6 +38,9 @@ const (
 	programChange = "the program, or a module that it imports, converts other numbers"
 	// programRefusal is the message of such a refusal.
 	programRefusal = "a module that the program imports does not compile"
+	// decimalsChange is the message of a change that makes a running Arc read a channel
+	// of whole numbers in another unit.
+	decimalsChange = "cuts the fraction of each converted sample until its next deploy"
 	// moduleChange is programChange for a module.
 	moduleChange = "the module converts other numbers, or exports one in another unit"
 )
@@ -159,8 +162,10 @@ func (s *Service) settle(ctx context.Context, snap gorp.Snapshot, b *Build) erro
 
 // unitView is how an analysis reads the units of channels.
 type unitView struct {
-	// relabeled is a channel with other texts of its units than the store has, or nil.
+	// relabeled is a channel with other units than the store has, or nil.
 	relabeled *channel.Channel
+	// move is the move of the numbers beside relabeled. The zero value moves none.
+	move channel.UnitMove
 	// reported is true when the analysis reports each conversion between units.
 	reported bool
 }
@@ -339,6 +344,91 @@ func (s *Service) LabelChanges(
 		effects = append(effects, effect...)
 	}
 	return effects, nil
+}
+
+// MoveChanges returns the Arcs that cannot take ch as they did once its new samples are
+// in the unit that text names. The others convert those samples, or keep the unit that
+// they had. It returns an error wrapping validate.ErrValidation when text is not valid.
+func (s *Service) MoveChanges(
+	ctx context.Context,
+	ch channel.Channel,
+	text string,
+) ([]channel.UnitEffect, error) {
+	next, move, err := channel.MoveUnit(ch, text)
+	if err != nil || move.Old == move.New {
+		return nil, err
+	}
+	arcs, err := s.users(ctx, s.cfg.DB, ch.Key())
+	if err != nil {
+		return nil, err
+	}
+	var effects []channel.UnitEffect
+	for _, a := range arcs {
+		base := a.Base()
+		var changes []channel.UnitChange
+		reads := slices.Contains(base.Reads, ch.Key())
+		uses := move.Uses(base.Units, ch.Key())
+		if reads {
+			changes = channel.SkippedSamples(ch, next, base.Units, uses)
+		}
+		if channel.TypeOf(ch, base.Units) != channel.TypeOf(next, uses) {
+			refused, err := s.refusals(
+				ctx, base.Key, unitView{relabeled: &next, move: move},
+			)
+			if errors.Is(err, query.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			changes = append(changes, refused...)
+			if reads && len(changes) == 0 && a.Type() == TypeAutomation {
+				changes = append(changes, channel.UnitChange{Message: decimalsChange})
+			}
+		}
+		if len(changes) > 0 {
+			effects = append(effects, channel.UnitEffect{
+				Record: ResourceID(base.Key), Name: base.Name, Changes: changes,
+			})
+		}
+	}
+	return effects, nil
+}
+
+// refusals returns each reason why the Arc with key does not compile with view, and
+// none when it does not compile without it.
+func (s *Service) refusals(
+	ctx context.Context,
+	key Key,
+	view unitView,
+) ([]channel.UnitChange, error) {
+	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
+		snap gorp.Snapshot,
+		lookups *resolver.Lookups,
+	) ([]channel.UnitChange, error) {
+		a, hash, err := s.retrieveHashed(ctx, snap, key)
+		if err != nil {
+			return nil, err
+		}
+		base := a.Base()
+		s.recordArc(lookups, key, hash, base)
+		_, compiled, err := s.compileUnits(ctx, snap, lookups, a, base, unitView{})
+		if err != nil || !compiled {
+			return nil, err
+		}
+		if _, compiled, err = s.compileUnits(
+			ctx, snap, lookups, a, base, view,
+		); err != nil || compiled {
+			return nil, err
+		}
+		changes, err := s.compareUnits(ctx, snap, lookups, a, base, view)
+		if err != nil {
+			return nil, err
+		}
+		return lo.Filter(changes, func(c channel.UnitChange, _ int) bool {
+			return c.Refused
+		}), nil
+	})
 }
 
 // users returns the Arcs that read or write a channel of keys.
