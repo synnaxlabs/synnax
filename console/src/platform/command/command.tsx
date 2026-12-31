@@ -102,7 +102,7 @@ const ListItem = ({
 
 /**
  * @returns the texts that a search for the command reads: its name, then its aliases.
- * It leaves out the key, since a match on it would show no reason.
+ * It leaves out the key, whose words a person never sees.
  */
 export const searchTexts = ({
   commandName,
