@@ -9,7 +9,6 @@
 
 import { type calculation, channel, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -69,12 +68,6 @@ const Operation = ({ op }: { op: calculation.Operation }): ReactElement => (
   </RecordPage.Fields>
 );
 
-const Hint = ({ children }: { children: string }): ReactElement => (
-  <Text.Text level="small" color={9}>
-    {children}
-  </Text.Text>
-);
-
 const EditedOperation = (): ReactElement => {
   const type = Form.useFieldValue<Channel.OperationType>(operationPath.type, {
     optional: true,
@@ -94,32 +87,32 @@ const EditedOperation = (): ReactElement => {
       {Channel.resets(type) && (
         <>
           <Part name="Window">
-            <Flex.Box x align="center" className={CSS.BE("channel-overview", "hinted")}>
-              <Form.Field
-                path={operationPath.duration}
-                showLabel={false}
-                padHelpText={false}
-                className={CSS.BE("channel-overview", "window")}
-              >
-                {(p) => <Channel.WindowInput {...p} />}
-              </Form.Field>
-              <Hint>{Channel.WINDOW_HELP}</Hint>
-            </Flex.Box>
+            <Form.Field
+              path={operationPath.duration}
+              showLabel={false}
+              helpText={Channel.WINDOW_HELP}
+              className={VALUE_CLASS}
+            >
+              {(p) => (
+                <div className={CSS.BE("channel-overview", "window")}>
+                  <Channel.WindowInput {...p} />
+                </div>
+              )}
+            </Form.Field>
           </Part>
           <Part name="Reset channel">
-            <Flex.Box x align="center" className={CSS.BE("channel-overview", "hinted")}>
-              <Form.Field
-                path={operationPath.reset}
-                showLabel={false}
-                padHelpText={false}
-                className={CSS.BE("channel-overview", "reset")}
-              >
-                {(p) => (
-                  <Channel.SelectReset {...p} triggerProps={RESET_TRIGGER_PROPS} />
-                )}
-              </Form.Field>
-              <Hint>{Channel.RESET_HELP}</Hint>
-            </Flex.Box>
+            <Form.Field
+              path={operationPath.reset}
+              showLabel={false}
+              helpText={Channel.RESET_HELP}
+              className={VALUE_CLASS}
+            >
+              {(p) => (
+                <div className={CSS.BE("channel-overview", "reset")}>
+                  <Channel.SelectReset {...p} triggerProps={RESET_TRIGGER_PROPS} grow />
+                </div>
+              )}
+            </Form.Field>
           </Part>
         </>
       )}
@@ -183,7 +176,12 @@ const Editor = ({ channelKey, onClose }: EditorProps): ReactElement => {
             )}
           </Form.Field>
         </div>
-        <div className={CSS.BE("channel-overview", "operation")}>
+        <div
+          className={CSS.cls(
+            CSS.BE("channel-overview", "operation"),
+            CSS.BEM("channel-overview", "operation", "edit"),
+          )}
+        >
           <EditedOperation />
         </div>
         {variant === "error" && (
@@ -238,7 +236,11 @@ export const CalculationSection = ({
       <div className={CSS.BE("channel-overview", "code")}>
         <Code.Preview code={calc.expression} language={Arc.NAME} />
       </div>
-      {op != null && <Operation op={op} />}
+      {op != null && (
+        <div className={CSS.BE("channel-overview", "operation")}>
+          <Operation op={op} />
+        </div>
+      )}
     </RecordPage.Section>
   );
 };

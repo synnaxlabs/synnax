@@ -124,25 +124,48 @@
     height: calc(var(--console-lines) * 3.2rem + 2 * 1.333rem + 2px);
 }
 
-/* The fields hold inputs with a border, so they need more room than plain values. */
-.console-channel-overview__operation .console-record-page__field {
-    min-height: 6.5rem;
+/* The lines hold no action that a hover could show. */
+.console-channel-overview__operation .console-record-page__field:hover {
+    background: none;
+}
+
+/* A help text grows the field down from its input, which keeps the line of the name. */
+.console-channel-overview__operation--edit {
+    & .console-record-page__field {
+        align-items: start;
+        min-height: 0;
+        padding-block: 0.75rem;
+    }
+
+    & .console-record-page__field-name {
+        line-height: var(--pluto-height-medium);
+    }
+}
+
+/* The operations need the room in a split panel. */
+@container record-page (72rem <= width < 112rem) {
+    .console-channel-overview__operation--edit .console-record-page__field {
+        grid-template-columns: 24rem minmax(0, 1fr) auto;
+    }
+}
+
+/* Under its name, an input with a border starts where the name does. */
+@container record-page (width < 72rem) {
+    .console-channel-overview__operation--edit
+        .console-record-page__field
+        > .console-record-page__field-value {
+        margin-left: 0;
+    }
 }
 
 .console-channel-overview__failure {
     padding: 0 2.5rem 1.5rem;
 }
 
-.console-channel-overview__hinted {
-    gap: 2rem;
-}
-
 .console-channel-overview__window {
-    flex-shrink: 0;
     width: 24rem;
 }
 
 .console-channel-overview__reset {
-    flex-shrink: 0;
     width: 48rem;
 }
