@@ -260,9 +260,8 @@ func BenchmarkReadLateTimes(b *testing.B) {
 }
 
 // BenchmarkReadSeries measures a read of a channel as a chan series. The channel gets
-// one
-// series of samples per cycle, and the function that reads it runs once every slower
-// cycles.
+// one series of samples per cycle, and the function that reads it runs once every
+// slower cycles.
 func BenchmarkReadSeries(b *testing.B) {
 	for _, samples := range []int{1, 1000} {
 		for _, slower := range []int{1, 100} {

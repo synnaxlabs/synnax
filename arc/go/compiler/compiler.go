@@ -109,8 +109,7 @@ func Compile(ctx context.Context, program ir.IR) (Output, error) {
 }
 
 // markOnce sets once on each of functions that reads a chan series, by itself or
-// through
-// a call, and returns the names of those functions.
+// through a call, and returns the names of those functions.
 func markOnce(
 	resolver *resolve.Resolver,
 	functions []compiledFunction,

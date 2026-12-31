@@ -245,8 +245,7 @@ func checkArgType[T antlr.ParserRuleContext](
 
 // checkChannelDimensions reports whether the units of the channels param and value have
 // the same dimensions, and adds an error when they do not. A channel parameter takes
-// the
-// channel and not a value, so nothing converts.
+// the channel and not a value, so nothing converts.
 func checkChannelDimensions[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	arg symbol.Argument,

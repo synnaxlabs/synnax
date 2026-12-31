@@ -47,10 +47,10 @@ func (r *Resolver) EmitFixedImportCall(
 	return nil
 }
 
-// EmitChannelRead emits a call to channels.read for the given channel type.
-// The host function is polymorphic over the element type; the emitted
-// import name carries a per-type suffix (channels.read_f64, ...). A read of a chan
-// series T calls channels.read_series, whose suffix derives from T.
+// EmitChannelRead emits a call to channels.read for the given channel type. The host
+// function is polymorphic over the element type; the emitted import name carries a
+// per-type suffix (channels.read_f64, ...). A read of a chan series T calls
+// channels.read_series, whose suffix derives from T.
 func (r *Resolver) EmitChannelRead(w *wasm.Writer, wID int, chanType types.Type) {
 	elemType := chanType.UnwrapChan()
 	ct := types.Function(types.FunctionProperties{
@@ -61,10 +61,9 @@ func (r *Resolver) EmitChannelRead(w *wasm.Writer, wID int, chanType types.Type)
 	r.emitImportCallWithSuffix(w, wID, "channels", name, ct, suffix)
 }
 
-// EmitChannelWrite emits a call to channels.write for the given element
-// type. The host function is polymorphic; suffix derives from elemType. A write of a
-// series calls channels.write_series, whose suffix derives from the type of its
-// samples.
+// EmitChannelWrite emits a call to channels.write for the given element type. The host
+// function is polymorphic; suffix derives from elemType. A write of a series calls
+// channels.write_series, whose suffix derives from the type of its samples.
 func (r *Resolver) EmitChannelWrite(w *wasm.Writer, wID int, elemType types.Type) {
 	ct := types.Function(types.FunctionProperties{
 		Inputs: types.Params{{Type: types.I32()}, {Type: elemType}},

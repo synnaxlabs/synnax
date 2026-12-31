@@ -88,8 +88,7 @@ func (r *Resolver) References(name string) bool {
 
 // Callers returns the names of the functions whose code reaches a call of the host
 // function name of module, by itself or through other functions. bodies gives the
-// writer
-// of each local function.
+// writer of each local function.
 func (r *Resolver) Callers(
 	module, name string,
 	bodies map[string]*wasm.Writer,
