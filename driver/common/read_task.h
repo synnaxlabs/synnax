@@ -347,17 +347,19 @@ class ReadTask final : public driver::task::Task {
 
 public:
     /// @brief base constructor that takes in a pipeline writer factory to allow the
-    /// caller to stub cluster communication during tests.
+    /// caller to stub cluster communication during tests. status_window is the shortest
+    /// time between two statuses that answer no command.
     explicit ReadTask(
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
         const x::breaker::Config &breaker_cfg,
         std::unique_ptr<Source> source,
-        const std::shared_ptr<driver::pipeline::WriterFactory> &factory
+        const std::shared_ptr<driver::pipeline::WriterFactory> &factory,
+        const x::telem::TimeSpan status_window = x::telem::SECOND
     ):
         raw(source->inputs()),
         scaler(source->inputs()),
-        state(ctx, task),
+        state(ctx, task, status_window),
         tare(ctx, source->inputs(), state),
         core_warning_delay(ctx->core_warning_delay()),
         source(std::make_shared<InternalSource>(*this, std::move(source))),
