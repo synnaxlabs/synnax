@@ -29,15 +29,15 @@ var channelSchema = zyn.Object(map[string]zyn.Schema{
 	"expression":  zyn.String(),
 })
 
-// Workspace: 2 fields, the most common pattern (UUID + String).
+// Workspace: 2 fields, the most common pattern (two strings, one a UUID).
 var workspaceSchema = zyn.Object(map[string]zyn.Schema{
-	"key":  zyn.UUID(),
+	"key":  zyn.String(),
 	"name": zyn.String(),
 })
 
-// User: 5 fields with UUID + Strings + Bool.
+// User: 5 fields with Strings, one a UUID, and a Bool.
 var userSchema = zyn.Object(map[string]zyn.Schema{
-	"key":        zyn.UUID(),
+	"key":        zyn.String(),
 	"username":   zyn.String(),
 	"first_name": zyn.String(),
 	"last_name":  zyn.String(),
@@ -69,7 +69,7 @@ var timeRangeSchema = zyn.Object(map[string]zyn.Schema{
 })
 
 var rangeSchema = zyn.Object(map[string]zyn.Schema{
-	"key":        zyn.UUID(),
+	"key":        zyn.String(),
 	"name":       zyn.String(),
 	"color":      colorSchema,
 	"time_range": timeRangeSchema,
@@ -157,7 +157,7 @@ func BenchmarkStringDump(b *testing.B) {
 }
 
 func BenchmarkUUIDParse(b *testing.B) {
-	schema := zyn.UUID()
+	schema := zyn.String()
 	id := uuid.New().String()
 	var dest uuid.UUID
 	b.ReportAllocs()
@@ -169,7 +169,7 @@ func BenchmarkUUIDParse(b *testing.B) {
 }
 
 func BenchmarkUUIDDump(b *testing.B) {
-	schema := zyn.UUID()
+	schema := zyn.String()
 	id := uuid.New()
 	b.ReportAllocs()
 	for b.Loop() {

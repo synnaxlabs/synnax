@@ -322,9 +322,9 @@ var _ = Describe("Object", func() {
 				ID string
 			}
 			schema := zyn.Object(map[string]zyn.Schema{
-				"ID": zyn.String().UUID(),
+				"ID": zyn.Number(),
 			})
-			Expect(schema.Dump(TestStruct{ID: "not-a-uuid"})).Error().
+			Expect(schema.Dump(TestStruct{ID: "not-a-number"})).Error().
 				To(MatchError(ContainSubstring("ID")))
 		})
 		Specify("already dumped map[string]any", func() {
@@ -707,7 +707,7 @@ var _ = Describe("Object", func() {
 		Describe("UUID Object", func() {
 			It("Should parse correctly", func() {
 				type MyStruct struct{ Value uuid.UUID }
-				schema := zyn.Object(map[string]zyn.Schema{"value": zyn.UUID()})
+				schema := zyn.Object(map[string]zyn.Schema{"value": zyn.String()})
 				value := uuid.New()
 				data := map[string]any{"value": value.String()}
 				var res MyStruct

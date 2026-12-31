@@ -72,14 +72,12 @@ var _ = Describe("String", func() {
 				zyn.String().Parse(nil, new(string)),
 			).To(MatchError(validate.ErrRequired))
 		})
-		It("Should succeed when an optional UUID string receives nil", func() {
-			Expect(
-				zyn.String().UUID().Optional().Parse(nil, new(uuid.UUID)),
-			).To(Succeed())
+		It("Should succeed when an optional UUID destination receives nil", func() {
+			Expect(zyn.String().Optional().Parse(nil, new(uuid.UUID))).To(Succeed())
 		})
-		It("Should fail when a required UUID string receives nil", func() {
+		It("Should fail when a required UUID destination receives nil", func() {
 			Expect(
-				zyn.String().UUID().Parse(nil, new(uuid.UUID)),
+				zyn.String().Parse(nil, new(uuid.UUID)),
 			).To(MatchError(validate.ErrRequired))
 		})
 	})
@@ -286,6 +284,11 @@ var _ = Describe("String", func() {
 				Expect(result).To(Equal("true"))
 			})
 
+			Specify("UUID value", func() {
+				id := uuid.New()
+				Expect(zyn.String().Dump(id)).To(Equal(id.String()))
+			})
+
 			Specify("text marshaler", func() {
 				result := MustSucceed(zyn.String().Dump(textMarshaler{text: "hi"}))
 				Expect(result).To(Equal("hi"))
@@ -336,161 +339,6 @@ var _ = Describe("String", func() {
 					zyn.String().Dump(Complex{}),
 				).Error().
 					To(MatchError(ContainSubstring("expected string or convertible to string")))
-			})
-		})
-	})
-
-	Describe("UUID", func() {
-		Describe("Parse", func() {
-			Specify("valid string UUID", func() {
-				var dest string
-				Expect(
-					zyn.String().
-						UUID().
-						Parse("123e4567-e89b-12d3-a456-426614174000", &dest),
-				).To(Succeed())
-				Expect(dest).To(Equal("123e4567-e89b-12d3-a456-426614174000"))
-			})
-
-			Specify("valid UUID type", func() {
-				u := uuid.New()
-				var dest string
-				Expect(zyn.String().UUID().Parse(u, &dest)).To(Succeed())
-				Expect(dest).To(Equal(u.String()))
-			})
-
-			Specify("interface destination", func() {
-				var dest any
-				Expect(
-					zyn.String().
-						UUID().
-						Parse("123e4567-e89b-12d3-a456-426614174000", &dest),
-				).To(Succeed())
-				Expect(dest).To(Equal(
-					uuid.MustParse("123e4567-e89b-12d3-a456-426614174000"),
-				))
-			})
-
-			Specify("invalid string UUID", func() {
-				var dest string
-				Expect(
-					zyn.String().UUID().Parse("not-a-uuid", &dest),
-				).To(MatchError(ContainSubstring("must be a valid UUID string")))
-			})
-
-			Specify("invalid type", func() {
-				var dest string
-				Expect(zyn.String().UUID().Parse(42, &dest)).To(MatchError(
-					ContainSubstring("expected UUID or string but received int"),
-				))
-			})
-
-			Specify("nil value", func() {
-				var dest string
-				Expect(
-					zyn.String().UUID().Parse(nil, &dest),
-				).To(MatchError(validate.ErrRequired))
-			})
-
-			Specify("optional nil value", func() {
-				var dest *string
-				Expect(zyn.String().UUID().Optional().Parse(nil, &dest)).To(Succeed())
-				Expect(dest).To(BeNil())
-			})
-
-			Specify("custom UUID type", func() {
-				type MyUUID uuid.UUID
-				u := uuid.New()
-				var dest string
-				Expect(
-					zyn.String().UUID().Parse(MyUUID(u), &dest),
-				).To(MatchError(ContainSubstring("expected UUID or string")))
-			})
-
-			Specify("numeric destination", func() {
-				var dest int
-				Expect(
-					zyn.String().
-						UUID().
-						Parse("123e4567-e89b-12d3-a456-426614174000", &dest),
-				).To(MatchError(zyn.ErrInvalidDestinationType))
-			})
-
-			Specify("bool destination", func() {
-				var dest bool
-				Expect(
-					zyn.String().
-						UUID().
-						Parse("123e4567-e89b-12d3-a456-426614174000", &dest),
-				).To(MatchError(zyn.ErrInvalidDestinationType))
-			})
-
-			Specify("slice destination", func() {
-				var dest []string
-				Expect(
-					zyn.String().
-						UUID().
-						Parse("123e4567-e89b-12d3-a456-426614174000", &dest),
-				).To(MatchError(zyn.ErrInvalidDestinationType))
-			})
-
-			Specify("struct destination", func() {
-				var dest struct{ ID string }
-				Expect(
-					zyn.String().
-						UUID().
-						Parse("123e4567-e89b-12d3-a456-426614174000", &dest),
-				).To(MatchError(zyn.ErrInvalidDestinationType))
-			})
-		})
-
-		Describe("Dump", func() {
-			Specify("valid string UUID", func() {
-				result := MustSucceed(
-					zyn.String().UUID().Dump("123e4567-e89b-12d3-a456-426614174000"),
-				)
-				Expect(result).To(Equal("123e4567-e89b-12d3-a456-426614174000"))
-			})
-
-			Specify("valid UUID type", func() {
-				u := uuid.New()
-				result := MustSucceed(zyn.String().UUID().Dump(u))
-				Expect(result).To(Equal(u.String()))
-			})
-
-			Specify("invalid string UUID", func() {
-				Expect(
-					zyn.String().UUID().Dump("not-a-uuid"),
-				).Error().
-					To(MatchError(ContainSubstring("must be a valid UUID string")))
-			})
-
-			Specify("invalid type", func() {
-				Expect(
-					zyn.String().UUID().Dump(42),
-				).Error().
-					To(MatchError(ContainSubstring("expected UUID or string")))
-			})
-
-			Specify("nil value", func() {
-				Expect(
-					zyn.String().UUID().Dump(nil),
-				).Error().
-					To(MatchError(validate.ErrRequired))
-			})
-
-			Specify("optional nil value", func() {
-				result := MustSucceed(zyn.String().UUID().Optional().Dump(nil))
-				Expect(result).To(BeNil())
-			})
-
-			Specify("custom UUID type", func() {
-				type MyUUID uuid.UUID
-				u := uuid.New()
-				Expect(
-					zyn.String().UUID().Dump(MyUUID(u)),
-				).Error().
-					To(MatchError(ContainSubstring("expected UUID or string")))
 			})
 		})
 	})

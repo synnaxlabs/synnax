@@ -22,7 +22,7 @@ import (
 )
 
 // StringZ represents a string schema. It provides methods for validating and converting
-// string data. StringZ supports validation of regular strings and UUIDs.
+// string data.
 type StringZ struct{ baseZ }
 
 // String creates a new string schema.
@@ -60,19 +60,8 @@ func (s StringZ) validateDestinationValue(dest reflect.Value) error {
 	return NewInvalidDestinationTypeError(string(s.dataType), dest)
 }
 
-// UUID marks the string field as a UUID.
-func (s StringZ) UUID() StringZ {
-	s.expectedType = reflect.TypeFor[uuid.UUID]()
-	s.dataType = UUIDT
-	return s
-}
-
-// UUID creates a new UUID schema.
-func UUID() StringZ { return String().UUID() }
-
 // Dump converts the given data to a string according to the schema. It validates the
-// data and returns an error if the data is invalid. For UUID fields, it ensures the
-// string is a valid UUID format. For regular string fields, it accepts:
+// data and returns an error if the data is invalid. It accepts:
 //   - string values
 //   - numeric values (converted to string)
 //   - boolean values (converted to string)
@@ -94,9 +83,6 @@ func (s StringZ) Dump(data any) (any, error) {
 		}
 		val = val.Elem()
 	}
-	if s.expectedType != nil && s.expectedType == reflect.TypeFor[uuid.UUID]() {
-		return dumpUUID(val)
-	}
 	if str, ok := formatScalar(val); ok {
 		return str, nil
 	}
@@ -111,9 +97,8 @@ func (s StringZ) Dump(data any) (any, error) {
 }
 
 // Parse converts the given data from a string to the destination type. It validates the
-// data and returns an error if the data is invalid. For UUID fields, or for any
-// uuid.UUID destination, it ensures the string is a valid UUID format. For regular
-// string fields, it accepts:
+// data and returns an error if the data is invalid. For a uuid.UUID destination, it
+// ensures the string is a valid UUID format. It accepts:
 //   - string values
 //   - uuid.UUID values (converted to string)
 //   - numeric values (converted to string)
@@ -126,24 +111,10 @@ func (s StringZ) Parse(data, dest any) error {
 	if ok, err := validateNilData(destVal, data, s.baseZ); !ok || err != nil {
 		return err
 	}
-	dataVal := reflect.ValueOf(data)
-	if s.expectedType != nil && s.expectedType == reflect.TypeFor[uuid.UUID]() {
-		switch v := data.(type) {
-		case string:
-			if _, err := uuid.Parse(v); err != nil {
-				return invalidUUIDStringError()
-			}
-			data = v
-		case uuid.UUID:
-			data = v.String()
-		default:
-			return newInvalidUUIDTypeError(dataVal)
-		}
-	}
 	strData, ok := data.(string)
 	if !ok {
 		var err error
-		if strData, err = formatString(dataVal); err != nil {
+		if strData, err = formatString(reflect.ValueOf(data)); err != nil {
 			return err
 		}
 	}
@@ -154,8 +125,13 @@ func (s StringZ) Parse(data, dest any) error {
 		}
 		destVal = destVal.Elem()
 	}
-	if s.dataType == UUIDT || destVal.Type() == reflect.TypeFor[uuid.UUID]() {
-		return s.setUUID(destVal, strData)
+	if destVal.Type() == reflect.TypeFor[uuid.UUID]() {
+		id, err := uuid.Parse(strData)
+		if err != nil {
+			return invalidUUIDStringError()
+		}
+		destVal.Set(reflect.ValueOf(id))
+		return nil
 	}
 	destVal.Set(reflect.ValueOf(strData).Convert(destVal.Type()))
 	return nil
@@ -176,47 +152,6 @@ func formatString(dataVal reflect.Value) (string, error) {
 		return str, nil
 	}
 	return "", invalidStringTypeError(dataVal)
-}
-
-// setUUID parses str as a UUID and stores it in a string destination or a destination
-// that can hold a UUID.
-func (s StringZ) setUUID(destVal reflect.Value, str string) error {
-	parsedUUID, err := uuid.Parse(str)
-	if err != nil {
-		return invalidUUIDStringError()
-	}
-	if destVal.Kind() == reflect.String {
-		destVal.SetString(parsedUUID.String())
-		return nil
-	}
-	if reflect.TypeFor[uuid.UUID]().AssignableTo(destVal.Type()) {
-		destVal.Set(reflect.ValueOf(parsedUUID))
-		return nil
-	}
-	return NewInvalidDestinationTypeError(s.expectedType.String(), destVal)
-}
-
-func dumpUUID(val reflect.Value) (any, error) {
-	switch val.Kind() {
-	case reflect.String:
-		if _, err := uuid.Parse(val.String()); err != nil {
-			return nil, errors.Wrap(
-				validate.ErrValidation,
-				"invalid UUID format: must be a valid UUID string",
-			)
-		}
-		return val.String(), nil
-	case reflect.Array:
-		if id, ok := reflect.TypeAssert[uuid.UUID](val); ok {
-			return id.String(), nil
-		}
-		fallthrough
-	default:
-		return nil, validate.NewInvalidTypeError(
-			"UUID or string",
-			types.ValueName(val),
-		)
-	}
 }
 
 // formatScalar formats a string, number, or boolean value as a string. It returns false
@@ -243,10 +178,6 @@ func invalidUUIDStringError() error {
 		validate.ErrValidation,
 		"invalid UUID format: must be a valid UUID string",
 	)
-}
-
-func newInvalidUUIDTypeError(value reflect.Value) error {
-	return validate.NewInvalidTypeError("UUID or string", types.ValueName(value))
 }
 
 func invalidStringTypeError(val reflect.Value) error {
