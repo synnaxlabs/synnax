@@ -80,7 +80,14 @@ struct ReceivedRequest {
 };
 
 /// @brief the hash of an HTTP Digest login (RFC 7616).
-enum class DigestAlgorithm { MD5, SHA256 };
+enum class DigestAlgorithm {
+    MD5,
+    MD5_SESS,
+    SHA256,
+    SHA256_SESS,
+    SHA512_256,
+    SHA512_256_SESS,
+};
 
 /// @brief the HTTP Digest login that a mock server requires.
 struct DigestLogin {

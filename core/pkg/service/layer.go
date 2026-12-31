@@ -2120,6 +2120,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Arc,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
+			structArcMigration,
 			dashedArcMigration,
 			moduleClashMigration,
 			arcTextMigration,
@@ -2181,11 +2182,44 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			),
 			newHandleMigration(
 				l.Project,
+				l.Group,
+				l.Schematic,
+				l.Schematic.Symbol,
+				l.LinePlot,
+				l.Log,
+				l.Table,
+				l.Video,
+				l.Panel,
+				l.Scale,
+				l.Enumeration,
+				l.ICD,
+				l.Color,
+				l.Task,
 				l.Label,
 				l.RBAC.Role,
 				l.RBAC.Policy,
 				l.Secret,
 				l.Certificate,
+				// The handle of a module takes that of its chassis into account, and
+				// the handle of a slave starts with that of its master.
+				l.NI.Chassis,
+				l.NI.Devices,
+				l.EtherCAT.Masters,
+				l.EtherCAT.Slaves,
+				l.LabJack.Devices,
+				l.OPCUA.Servers,
+				l.Modbus.Servers,
+				l.HTTP.Servers,
+				l.MQTT.Brokers,
+				l.Kafka.Clusters,
+				l.Sift.Environments,
+				l.CAN.Buses,
+				l.Serial.Ports,
+				l.TCP.Servers,
+				l.UDP.Sockets,
+				l.WebSocket.Servers,
+				l.RTSP.Cameras,
+				l.Logix.Controllers,
 			),
 			newArcListMigration(l.Arc),
 		),
@@ -2417,14 +2451,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// Every built-in channel is declared now, so the count holds only the channels
 	// that the limit counts.
-	reportLimit := func(ctx context.Context) {
-		if err := l.Channel.ReportLimit(ctx); err != nil {
-			cfg.L.Error("failed to report the channel limit", zap.Error(err))
-		}
+	if err := l.Channel.ReportLimit(ctx); err != nil {
+		cfg.L.Error("failed to report the channel limit", zap.Error(err))
 	}
-	reportLimit(ctx)
 	ok(nil, xio.NoFailCloserFunc(l.License.OnChange(
-		func(ctx context.Context, _ string) { reportLimit(ctx) },
+		func(context.Context, string) { l.Channel.RecheckLimit() },
 	)))
 	return l, nil
 }

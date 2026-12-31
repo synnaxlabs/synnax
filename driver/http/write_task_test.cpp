@@ -1998,7 +1998,7 @@ TEST(HTTPWriteTask, DigestLogin) {
         send(*t.sink, 1, 2.0);
         EXPECT_EQ(
             t.accepted(),
-            (std::vector<std::string>{R"({"value":1.0})", R"({"value":2.0})"})
+            (std::vector<std::string>{R"({"value":1})", R"({"value":2})"})
         );
         EXPECT_TRUE(t.sink->held_warning().message.empty());
     }

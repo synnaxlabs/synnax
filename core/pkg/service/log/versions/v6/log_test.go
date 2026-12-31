@@ -213,8 +213,8 @@ var _ = Describe("Log", func() {
 			return w.Bytes()
 		}
 
-		It("Should encode the truncation fixture in 118 bytes", func() {
-			Expect(encode()).To(HaveLen(118))
+		It("Should encode the truncation fixture in 122 bytes", func() {
+			Expect(encode()).To(HaveLen(122))
 		})
 
 		DescribeTable("Should reject a log truncated inside a field",
@@ -228,30 +228,31 @@ var _ = Describe("Log", func() {
 				))
 			},
 			Entry("key", 8),
-			Entry("name", 16),
-			Entry("channels presence", 23),
-			Entry("channel count", 24),
-			Entry("channel key", 28),
-			Entry("channel color presence", 32),
-			Entry("channel color variant", 33),
-			Entry("channel color", 42),
-			Entry("channel notation", 46),
-			Entry("channel precision presence", 58),
-			Entry("channel precision", 59),
-			Entry("channel alias", 60),
-			Entry("channel timestamp", 69),
-			Entry("timestamp precision", 83),
-			Entry("text style variant", 84),
-			Entry("text style size", 93),
-			Entry("text style weight", 94),
-			Entry("text color presence", 96),
-			Entry("text color variant", 97),
-			Entry("text color", 106),
-			Entry("channel names hidden", 110),
-			Entry("timestamps hidden", 111),
-			Entry("time zone", 114),
-			Entry("group presence", 116),
-			Entry("project presence", 117),
+			Entry("handle", 16),
+			Entry("name", 20),
+			Entry("channels presence", 27),
+			Entry("channel count", 28),
+			Entry("channel key", 32),
+			Entry("channel color presence", 36),
+			Entry("channel color variant", 37),
+			Entry("channel color", 46),
+			Entry("channel notation", 50),
+			Entry("channel precision presence", 62),
+			Entry("channel precision", 63),
+			Entry("channel alias", 64),
+			Entry("channel timestamp", 73),
+			Entry("timestamp precision", 87),
+			Entry("text style variant", 88),
+			Entry("text style size", 97),
+			Entry("text style weight", 98),
+			Entry("text color presence", 100),
+			Entry("text color variant", 101),
+			Entry("text color", 110),
+			Entry("channel names hidden", 114),
+			Entry("timestamps hidden", 115),
+			Entry("time zone", 118),
+			Entry("group presence", 120),
+			Entry("project presence", 121),
 		)
 	})
 })

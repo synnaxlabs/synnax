@@ -28,6 +28,8 @@
 #include <utility>
 #include <vector>
 
+#include <openssl/evp.h>
+
 #include "driver/http/testutil/server.h"
 // Disable GCC 13 false positive warning in <regex> header (included by httplib.h)
 #if defined(__GNUC__) && !defined(__clang__)
@@ -41,9 +43,30 @@
 
 namespace driver::http::testutil {
 namespace {
-/// @returns the name of algorithm in a challenge.
-const char *to_string(const DigestAlgorithm algorithm) {
-    return algorithm == DigestAlgorithm::MD5 ? "MD5" : "SHA-256";
+struct DigestHash {
+    /// @brief the name in a challenge.
+    std::string_view name;
+    const EVP_MD *(*md)();
+    /// @brief true when the login also hashes the nonces into the secret.
+    bool session;
+};
+
+DigestHash digest_hash(const DigestAlgorithm algorithm) {
+    switch (algorithm) {
+        case DigestAlgorithm::MD5:
+            return {.name = "MD5", .md = EVP_md5, .session = false};
+        case DigestAlgorithm::MD5_SESS:
+            return {.name = "MD5-sess", .md = EVP_md5, .session = true};
+        case DigestAlgorithm::SHA256:
+            return {.name = "SHA-256", .md = EVP_sha256, .session = false};
+        case DigestAlgorithm::SHA256_SESS:
+            return {.name = "SHA-256-sess", .md = EVP_sha256, .session = true};
+        case DigestAlgorithm::SHA512_256:
+            return {.name = "SHA-512-256", .md = EVP_sha512_256, .session = false};
+        case DigestAlgorithm::SHA512_256_SESS:
+            return {.name = "SHA-512-256-sess", .md = EVP_sha512_256, .session = true};
+    }
+    std::unreachable();
 }
 
 /// @returns the parameters of the Digest login in header, with the quotes removed, or
@@ -112,14 +135,19 @@ class DigestGuard {
         return std::ranges::any_of(
             this->login.algorithms,
             [&](const DigestAlgorithm algorithm) {
-                if (name != to_string(algorithm)) return false;
-                const auto hash = algorithm == DigestAlgorithm::MD5
-                                    ? httplib::detail::MD5
-                                    : httplib::detail::SHA_256;
-                const auto secret = hash(
+                const auto kind = digest_hash(algorithm);
+                if (name != kind.name) return false;
+                const auto hash = [&](const std::string &text) {
+                    return httplib::detail::message_digest(text, kind.md());
+                };
+                auto secret = hash(
                     this->login.username + ":" + this->login.realm + ":" +
                     this->login.password
                 );
+                if (kind.session)
+                    secret = hash(
+                        secret + ":" + params["nonce"] + ":" + params["cnonce"]
+                    );
                 return params["response"] ==
                        hash(
                            secret + ":" + params["nonce"] + ":" + params["nc"] + ":" +
@@ -162,8 +190,9 @@ public:
             res.headers.emplace(
                 "WWW-Authenticate",
                 R"(Digest realm=")" + this->login.realm +
-                    R"(", qop="auth", algorithm=)" + to_string(algorithm) +
-                    R"(, nonce=")" + nonce + '"' + (proven ? ", stale=true" : "")
+                    R"(", qop="auth", algorithm=)" +
+                    std::string(digest_hash(algorithm).name) + R"(, nonce=")" + nonce +
+                    '"' + (proven ? ", stale=true" : "")
             );
         res.status = 401;
         return false;
