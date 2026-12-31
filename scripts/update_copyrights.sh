@@ -90,6 +90,8 @@ should_ignore_file() {
     local relative_path="${file#$GIT_ROOT/}"
     local pattern
     for pattern in ${IGNORE_PATTERNS[@]+"${IGNORE_PATTERNS[@]}"}; do
+        # Each pattern is a glob, so it has no quotes.
+        # shellcheck disable=SC2254
         case "$relative_path" in
             $pattern) return 0 ;;
         esac
@@ -107,8 +109,8 @@ has_supported_extension() {
 }
 
 # Resolve per-extension header properties into globals:
-# - HEADER and HEADER_LINES: the canonical new header. The size of an existing header is
-#   detected on its own.
+# - HEADER: the canonical new header. The size of an existing header is detected on its
+#   own.
 # - LEADING_LINE_RE: when non-empty and the first line of a file matches it, the line
 #   stays above the header: a shebang, the cmd `@echo off` that must stay first, the
 #   glsl `#version`, or the astro `---` fence, with the header inside the frontmatter
@@ -130,28 +132,23 @@ resolve_header_for_ext() {
     case "$ext" in
         py | pyi)
             HEADER="$HEADER_HASH_TWO"
-            HEADER_LINES=8
             TRAILING_BLANK=1
             ;;
         sh | zsh)
             HEADER="$HEADER_HASH_ONE"
-            HEADER_LINES=8
             LEADING_LINE_RE='^#!'
             TRAILING_BLANK=1
             ;;
         ps1 | bazel | bzl | yaml | yml | toml)
             HEADER="$HEADER_HASH_ONE"
-            HEADER_LINES=8
             TRAILING_BLANK=1
             ;;
         nsi | def)
             HEADER="$HEADER_SEMI"
-            HEADER_LINES=8
             TRAILING_BLANK=1
             ;;
         astro)
             HEADER="$HEADER_SLASHES"
-            HEADER_LINES=8
             LEADING_LINE_RE='^---$'
             LEADING_BLANK=0
             TRAILING_BLANK=1
@@ -159,13 +156,11 @@ resolve_header_for_ext() {
             ;;
         cmd)
             HEADER="$HEADER_REM"
-            HEADER_LINES=8
             LEADING_LINE_RE='^@[Ee][Cc][Hh][Oo]'
             TRAILING_BLANK=1
             ;;
         glsl)
             HEADER="$HEADER_SLASHES"
-            HEADER_LINES=8
             LEADING_LINE_RE='^#version'
             # GLSL is the one leading-line kind that can legally appear buried below an
             # old header (WebGL requires it first); hoist it to the top instead of
@@ -175,27 +170,22 @@ resolve_header_for_ext() {
             ;;
         css)
             HEADER="$HEADER_C_STYLE"
-            HEADER_LINES=10
             TRAILING_BLANK=1
             ;;
         html)
             HEADER="$HEADER_HTML"
-            HEADER_LINES=10
             TRAILING_BLANK=1
             ;;
         xml)
             HEADER="$HEADER_HTML"
-            HEADER_LINES=10
             TRAILING_BLANK=0
             ;;
         svg)
             HEADER="$HEADER_HTML"
-            HEADER_LINES=10
             TRAILING_BLANK=0
             ;;
         *)
             HEADER="$HEADER_SLASHES"
-            HEADER_LINES=8
             TRAILING_BLANK=1
             ;;
     esac
