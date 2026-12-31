@@ -46,8 +46,8 @@ type branch struct {
 
 // run serves requests until the inlet closes or ctx ends. exec runs a request and
 // returns the end of a commit, whether the request was authorized, and its error. While
-// a commit waits for its sync, run serves the requests after it, up to the next commit.
-// The sync has ended once run returns.
+// a commit waits for its sync, run serves the requests after it, up to the next commit
+// or end of a domain. The sync has ended once run returns.
 func (b *branch) run(
 	ctx context.Context,
 	exec func(context.Context, Request) (telem.TimeStamp, bool, error),
@@ -67,7 +67,10 @@ func (b *branch) run(
 			}
 		case req, ok := <-b.In.Outlet():
 			// Commits get their responses in order, since clients match them by order.
-			if b.synced != nil && (!ok || req.Command == CommandCommit) {
+			// A CommandEndDomain syncs too, so the commit gets the error of its sync
+			// first.
+			if b.synced != nil && (!ok || req.Command == CommandCommit ||
+				req.Command == CommandEndDomain) {
 				if err := b.respondCommit(ctx, <-b.synced); err != nil {
 					return err
 				}

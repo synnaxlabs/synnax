@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -39,23 +40,27 @@ var _ = Describe("Commit that waits for its sync", func() {
 		requests  confluence.Inlet[writer.Request]
 		responses confluence.Outlet[writer.Response]
 		flow      signal.Context
+		cancel    context.CancelFunc
+		cfg       writer.Config
 	)
 	BeforeEach(func(ctx SpecContext) {
 		disk = Intercept(xfs.NewMem())
 		db = openClockedDB(ctx, disk, xtime.Real)
 		key = channel.Key(db.createStored(ctx, telem.Int64T))
-		stream, clocks, err := db.svc.NewTimedStream(ctx, writer.Config{
+		cfg = writer.Config{
 			ControlSubject:   control.Subject{Key: "live", Name: "live"},
 			Keys:             channel.Keys{key},
 			Start:            10 * telem.SecondTS,
 			Mode:             writer.ModePersistStream,
 			Authorities:      []control.Authority{100},
 			EnableAutoCommit: new(false),
-		})
+		}
+	})
+	JustBeforeEach(func(ctx SpecContext) {
+		stream, clocks, err := db.svc.NewTimedStream(ctx, cfg)
 		Expect(err).ToNot(HaveOccurred())
 		clock = clocks[key]
 		requests, responses = confluencetestutil.Attach(stream, 10)
-		var cancel context.CancelFunc
 		flow, cancel = signal.WithCancel(context.WithoutCancel(ctx))
 		DeferCleanup(func() { cancel() })
 		stream.Flow(flow, confluence.CloseOutputInletsOnExit())
@@ -147,6 +152,66 @@ var _ = Describe("Commit that waits for its sync", func() {
 			Expect(flow.Wait()).To(Succeed())
 			Expect(responses.Outlet()).To(BeClosed())
 		})
+
+	It("Should answer the commit before an end of a domain that comes after it",
+		func(ctx SpecContext) {
+			write(ctx, 10)
+			hold := disk.Hold(segmentSync)
+			send(writer.CommandCommit)
+			Eventually(ctx, hold.Held).Should(BeClosed())
+			write(ctx, 11)
+			requests.Inlet() <- writer.Request{
+				Command: writer.CommandEndDomain,
+				Config:  writer.Config{Keys: channel.Keys{clock}},
+			}
+			Consistently(responses.Outlet(), "20ms").ShouldNot(Receive())
+			hold.Release()
+			res := receive(ctx)
+			Expect(res.Command).To(Equal(writer.CommandCommit))
+			Expect(res.End).To(Equal(end(10)))
+			res = receive(ctx)
+			Expect(res.Command).To(Equal(writer.CommandEndDomain))
+			Expect(res.Err).ToNot(HaveOccurred())
+			Expect(res.Authorized).To(BeTrue())
+			requests.Close()
+			Expect(flow.Wait()).To(Succeed())
+		})
+
+	It("Should end after its sync when the flow is canceled", func(ctx SpecContext) {
+		write(ctx, 10)
+		hold := disk.Hold(segmentSync)
+		send(writer.CommandCommit)
+		Eventually(ctx, hold.Held).Should(BeClosed())
+		cancel()
+		ended := make(chan error, 1)
+		go func() { ended <- flow.Wait() }()
+		Consistently(ended, "20ms").ShouldNot(Receive())
+		hold.Release()
+		Eventually(ctx, ended).Should(Receive(MatchError(context.Canceled)))
+	})
+
+	Context("of a writer that syncs each write", func() {
+		BeforeEach(func() {
+			cfg.EnableAutoCommit = new(true)
+			cfg.AutoIndexPersistInterval = writer.AlwaysIndexPersistOnAutoCommit
+		})
+		It("Should answer after the sync of the write, and sync nothing more",
+			func(ctx SpecContext) {
+				var syncs atomic.Int64
+				disk.After(segmentSync, func() { syncs.Add(1) })
+				hold := disk.Hold(segmentSync)
+				write(ctx, 10)
+				Eventually(ctx, hold.Held).Should(BeClosed())
+				send(writer.CommandCommit)
+				Consistently(responses.Outlet(), "20ms").ShouldNot(Receive())
+				hold.Release()
+				Expect(receive(ctx).End).To(Equal(end(10)))
+				// The clock and the data each have a segment.
+				Expect(syncs.Load()).To(BeEquivalentTo(2))
+				requests.Close()
+				Expect(flow.Wait()).To(Succeed())
+			})
+	})
 
 	It("Should fail the commit and the writes after it when its sync fails",
 		func(ctx SpecContext) {

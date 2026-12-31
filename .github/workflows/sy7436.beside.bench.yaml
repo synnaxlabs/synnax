@@ -52,13 +52,52 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           uname -a; hostname
-          orders=("wait core send" "send core wait" "core send wait" "wait send core" "send wait core" "core wait send")
-          for i in 0 1 2 3 4; do
-            round=$((PART * 5 + i))
-            for writers in 1 10 25; do
-              for side in ${orders[$((round % 6))]}; do
+          orders=("send wait core again"
+            "core again wait send"
+            "send again core wait"
+            "wait again core send"
+            "wait again send core"
+            "again send wait core"
+            "send again wait core"
+            "core wait send again"
+            "core again send wait"
+            "again core wait send"
+            "wait again send core"
+            "again core wait send"
+            "wait core again send"
+            "wait core send again"
+            "again send core wait"
+            "send again core wait"
+            "wait core send again"
+            "send core again wait"
+            "wait core send again"
+            "send again core wait"
+            "wait again core send"
+            "core again send wait"
+            "send core wait again"
+            "core send wait again"
+            "wait again core send"
+            "again core send wait"
+            "again wait core send"
+            "wait again send core"
+            "again core send wait"
+            "again wait core send"
+            "wait again core send"
+            "core again wait send"
+            "send core wait again"
+            "send wait again core"
+            "again wait send core"
+            "again wait send core"
+            "again core wait send"
+            "send wait core again"
+            "wait again send core"
+            "send wait core again")
+          for i in $(seq 0 9); do
+            round=$((PART * 10 + i))
+            for writers in 25; do
+              for side in ${orders[$((round))]}; do
                 bin=fix; beside=false
-                [ "$side" = wait ] && bin=main
+                case "$side" in wait | again) bin=main ;; esac
                 [ "$side" = send ] && beside=true
                 load=$(sysctl -n vm.loadavg | awk '{print $2}')
                 FAST_BOUND_KIB=2048 "./$bin.test" -test.run '^$' -test.benchtime 5x \
