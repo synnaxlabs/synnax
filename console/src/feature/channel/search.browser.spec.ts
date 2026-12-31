@@ -26,7 +26,7 @@ import {
   newStoredChannel,
   newVirtualChannel,
 } from "@synnaxlabs/client/testutil";
-import { computed, resolve } from "@synnaxlabs/lyra/styletest";
+import { computed, resolve, treatment } from "@synnaxlabs/lyra/styletest";
 import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -99,7 +99,8 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     const ch = await newStoredChannel(client);
     await renderChannelPane(ch);
     // The type shows once the channel loads, and the labels depend on the channel.
-    expect(await screen.findByText(ch.dataType.toString())).toBeTruthy();
+    const dataType = await screen.findByText(ch.dataType.toString());
+    expect(treatment(dataType)).toBe("prose");
     expect(screen.getByText("Plot")).toBeTruthy();
     expect(screen.getByText("Create plot")).toBeTruthy();
   });
@@ -402,6 +403,13 @@ describe("channel/search layout", () => {
     expect(computed(shown, "color")).toBe(resolve("var(--pluto-gray-l10)"));
     expect(computed(screen.getByText("Virtual"), "color")).toBe(idle);
     expect(computed(screen.getByText(ch.dataType.toString()), "color")).toBe(idle);
+  });
+
+  it("should show the data type in the font of the row", async () => {
+    const folder = await createChannelGroup(client);
+    const ch = await newVirtualChannel(client, folder);
+    await renderRow(ch, folder.name, 600);
+    expect(treatment(screen.getByText(ch.dataType.toString()))).toBe("prose");
   });
 
   it("should show the folder right after the name in a wide list", async () => {
