@@ -147,7 +147,12 @@ func (s *Service) checkedPlan(
 			return nil, st.err
 		}
 	}
-	return steps, errors.Join(checkKeys(steps), checkTypes(steps), checkShared(steps))
+	if err := errors.Join(
+		checkKeys(steps), checkTypes(steps), checkShared(steps),
+	); err != nil {
+		return nil, err
+	}
+	return steps, nil
 }
 
 // plan returns what a deploy of t does to each of its slots. It writes nothing.
