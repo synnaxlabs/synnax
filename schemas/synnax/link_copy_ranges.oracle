@@ -12,7 +12,7 @@ import "schemas/synnax/ranger"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
-@go output "core/pkg/service/link/copy/ranges"
+@go output "core/pkg/service/link/replication/runtime/ranges"
 
 Memory struct {
     core    uuid            {

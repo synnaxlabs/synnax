@@ -14,7 +14,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
-@go output "core/pkg/service/link/copy"
+@go output "core/pkg/service/link/replication/runtime"
 @py output "client/py/synnax/link/copy"
 @ts output "client/ts/src/link/copy"
 

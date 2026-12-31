@@ -111,15 +111,15 @@ linters:
         link-copy:
           files:
             - "$all"
-            - "!**/core/pkg/service/link/copy/**"
+            - "!**/core/pkg/service/link/replication/runtime/**"
           deny:
-            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
+            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/engine"
               desc: only the copy task sends copies
-            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/reduce"
+            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
               desc: only the copy task sends copies
-            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
+            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/remote"
               desc: only the copy task sends copies
-            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
+            - pkg: "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/writer"
               desc: only the copy task sends copies
     errcheck:
       check-blank: true
