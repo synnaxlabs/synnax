@@ -83,7 +83,7 @@ func (s *Service) ChangesTo(
 	}
 	return lo.Map(stored, func(prev Channel, _ int) Change {
 		c := Change{Prev: prev, Next: byKey[prev.Key()]}
-		c.Move, _ = UnitMoveOf(c.Prev, c.Next)
+		c.Move, _ = unitMoveOf(c.Prev, c.Next)
 		return c
 	}), nil
 }

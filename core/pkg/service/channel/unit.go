@@ -197,10 +197,10 @@ func labelChange(prev, next Channel) (UnitLabel, bool) {
 	return label, label.Old != label.New
 }
 
-// UnitMoveOf returns the move of the numbers beside a channel when it changes from prev
+// unitMoveOf returns the move of the numbers beside a channel when it changes from prev
 // to next. It returns the zero move and false when those numbers stay in the same
 // entry, or were in none, as with the first unit of a channel.
-func UnitMoveOf(prev, next Channel) (UnitMove, bool) {
+func unitMoveOf(prev, next Channel) (UnitMove, bool) {
 	from, to := unitEntry(prev), unitEntry(next)
 	if from == to || next.Units[from] == "" {
 		return UnitMove{}, false
@@ -217,7 +217,7 @@ func (w Writer) unitsChanged(ctx context.Context, prev, next Channel) error {
 			return err
 		}
 	}
-	move, ok := UnitMoveOf(prev, next)
+	move, ok := unitMoveOf(prev, next)
 	if !ok || w.svc.cfg.UnitMoved == nil {
 		return nil
 	}

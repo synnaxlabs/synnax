@@ -10,6 +10,8 @@
 package channel_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -31,10 +33,20 @@ var _ = Describe("Change", func() {
 			ch.DataType = dt
 			return ch
 		}
-		changeTo = func(prev, next channel.Channel) channel.Change {
-			c := channel.Change{Prev: prev, Next: next}
-			c.Move, _ = channel.UnitMoveOf(prev, next)
-			return c
+		// changesTo gives the changes to next of a Core that holds stored.
+		changesTo = func(
+			ctx context.Context,
+			stored []channel.Channel,
+			next ...channel.Channel,
+		) channel.Changes {
+			GinkgoHelper()
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			for _, ch := range stored {
+				Expect(gorp.WrapWriter[channel.Key, *channel.Channel](tx).
+					Set(ctx, &ch)).To(Succeed())
+			}
+			return MustSucceed(svc.ChangesTo(ctx, tx, next...))
 		}
 		in = func(ch channel.Channel, text string) channel.Channel {
 			GinkgoHelper()
@@ -47,45 +59,59 @@ var _ = Describe("Change", func() {
 	)
 
 	DescribeTable("Should tell a move, a correction, and a new type apart",
-		func(next func() channel.Channel, moves, corrects, retypes bool) {
-			c := changeTo(pressure, next())
-			Expect(c.Moves()).To(Equal(moves))
+		func(
+			ctx SpecContext,
+			next func() channel.Channel,
+			move channel.UnitMove,
+			corrects, retypes bool,
+		) {
+			changes := changesTo(ctx, []channel.Channel{pressure, flow}, next())
+			Expect(changes).To(HaveLen(1))
+			c := changes[0]
+			Expect(c.Move).To(Equal(move))
+			Expect(c.Moves()).To(Equal(move.Old != ""))
 			Expect(c.Corrects()).To(Equal(corrects))
 			Expect(c.Retypes(nil)).To(Equal(retypes))
 		},
 		Entry("the same channel", func() channel.Channel {
 			return pressure
-		}, false, false, false),
+		}, channel.UnitMove{}, false, false),
+		Entry("the first unit", func() channel.Channel {
+			return in(flow, "psi")
+		}, channel.UnitMove{}, false, false),
 		// A program reads whole numbers as decimals once they convert.
 		Entry("another unit for new samples", func() channel.Channel {
 			return in(pressure, "bar")
-		}, true, false, true),
+		}, channel.UnitMove{Old: "psi", New: "bar"}, false, true),
 		Entry("a corrected unit", func() channel.Channel {
 			return labeled(pressure, "bar")
-		}, false, true, false),
+		}, channel.UnitMove{}, true, false),
 		Entry("another data type", func() channel.Channel {
 			return typed(pressure, telem.Float64T)
-		}, false, false, true),
+		}, channel.UnitMove{}, false, true),
 	)
 
-	It("Should give no new type to a program that converts already", func() {
+	It("Should give no new type to a program that converts already", func(
+		ctx SpecContext,
+	) {
 		bar := in(pressure, "bar")
-		c := changeTo(bar, in(bar, "kPa"))
+		c := changesTo(ctx, []channel.Channel{bar}, in(bar, "kPa"))[0]
 		Expect(c.Retypes([]channel.UnitUse{{Channel: pressure.Key()}})).To(BeFalse())
 		Expect(c.Retypes(nil)).To(BeTrue())
 	})
 
 	Describe("Changes", func() {
-		changes := func() channel.Changes {
-			GinkgoHelper()
-			return channel.Changes{
-				changeTo(pressure, in(pressure, "bar")),
-				changeTo(flow, typed(flow, telem.Float64T)),
-			}
-		}
+		var c channel.Changes
+		BeforeEach(func(ctx SpecContext) {
+			c = changesTo(
+				ctx,
+				[]channel.Channel{pressure, flow},
+				in(pressure, "bar"),
+				typed(flow, telem.Float64T),
+			)
+		})
 
 		It("Should give the change of each channel by key", func() {
-			c := changes()
 			Expect(c.Keys()).To(Equal([]channel.Key{pressure.Key(), flow.Key()}))
 			Expect(MustBeOK(c.Of(flow.Key())).Next.DataType).To(Equal(telem.Float64T))
 			_, ok := c.Of(3)
@@ -93,7 +119,7 @@ var _ = Describe("Change", func() {
 		})
 
 		It("Should keep the unit of a program only for a channel that moves", func() {
-			Expect(changes().Uses(nil)).To(ConsistOf(
+			Expect(c.Uses(nil)).To(ConsistOf(
 				channel.UnitUse{Channel: pressure.Key(), Unit: 0},
 			))
 		})

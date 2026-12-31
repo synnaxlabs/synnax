@@ -1664,7 +1664,7 @@ var _ = Describe("Units", func() {
 				ctx, arc.TypeAutomation, "mc_skipping", "mc_skipped > 50psi -> au_out",
 			)
 			used(ctx, key, ch.Key())
-			unitMove := MustBeOK(channel.UnitMoveOf(ch, to(ch, "V")))
+			unitMove := MustSucceed(channelSvc.ChangesTo(ctx, db, to(ch, "V")))[0].Move
 			move(ctx, ch, "V")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.KeepUnits(ctx, tx, ch.Key(), unitMove, nil)

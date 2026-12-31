@@ -157,23 +157,6 @@ var _ = Describe("Unit", func() {
 				channel.UnitKey(1<<15)),
 		)
 
-		DescribeTable("UnitMoveOf",
-			func(texts units, text string, key channel.UnitKey, move channel.UnitMove) {
-				ch := number
-				ch.Units = texts
-				next := MustSucceed(channel.SetUnitPayload{Unit: text}.Handle(ch))
-				Expect(next.Unit).To(Equal(key))
-				got, moved := channel.UnitMoveOf(ch, next)
-				Expect(got).To(Equal(move))
-				Expect(moved).To(Equal(move.Old != ""))
-			},
-			Entry("to another unit", units{0: "psi"}, "bar", laterBar,
-				channel.UnitMove{Old: "psi", New: "bar"}),
-			Entry("to the unit that the channel has", units{0: "psi"}, "psi",
-				channel.UnlabeledUnit, channel.UnitMove{}),
-			Entry("to the first unit", units(nil), "psi", firstPSI, channel.UnitMove{}),
-		)
-
 		It("Should refuse a unit when each key above the first one is taken", func() {
 			ch := number
 			ch.Units = units{0: "", math.MaxUint16 - 2: "K"}

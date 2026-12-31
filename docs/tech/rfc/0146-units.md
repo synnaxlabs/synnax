@@ -416,7 +416,7 @@ named is no such change: it gives the channel its first unit (§3.4).
   that will not compile, because converted whole numbers become an `f64`, and one that
   cuts the fraction of each converted sample until its next deploy. It also names the
   calculation for which the Core refuses the change. The clients read the same list
-  (`/arc/unit-changes`). It uses the check of §3.7, and no dialog opens. `Open:` a
+  (`/arc/affected-programs`). It uses the check of §3.7, and no dialog opens. `Open:` a
   rename that also changes the unit, and a check that the list is still current, stay
   out. Default: out.
 - **Access**: The person needs update on the channel and on each record that gets a
@@ -437,9 +437,10 @@ named is no such change: it gives the channel its first unit (§3.4).
   own, such as a Modbus register, the form offers to take the unit off the channel. A
   script takes it off itself, and the docs say so. A raw channel takes the raw unit,
   never the one of the slot it copies. PR #14221 brings the slots for LabJack, and the
-  other devices follow it. The form asks for the list of §3.5 before the deploy. The
-  scaled unit joins the hash of the task config (`core/pkg/service/scale/use.go`), so an
-  edit to it alone shows the task as changed.
+  other devices follow it. The form and the task menu ask for the list of §3.5 before
+  the deploy, once for all the tasks of it, and only when a program would not start
+  again. The scaled unit joins the hash of the task config
+  (`core/pkg/service/scale/use.go`), so an edit to it alone shows the task as changed.
 - **A new text on the same scale**: When a deploy changes only the text of the unit, the
   numbers stay as they were, so the old text was wrong or the sensor is another one. The
   plan offers both: new samples are in bar, which is the default, or all of them were,
