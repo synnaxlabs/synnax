@@ -34,6 +34,7 @@ import {
   centerOf,
   createConsoleWrapper,
   createTestClientWithGrants,
+  expectNear,
   getCaret,
   type Grants,
   guideLineOf,
@@ -376,13 +377,11 @@ describe("range/Toolbar", () => {
       const line = await findLine("Recent", parent.name);
       const title = within(groupOf("Recent")).getByText("Recent");
       const caret = centerOf(getCaret(line));
-      const near = (a: number, b: number): void =>
-        expect(Math.abs(a - b)).toBeLessThan(1);
-      near(centerOf(getCaret(title)), caret);
-      near(textLeftOf(title), textLeftOf(within(line).getByText(parent.name)));
+      expectNear(centerOf(getCaret(title)), caret);
+      expectNear(textLeftOf(title), textLeftOf(within(line).getByText(parent.name)));
       fireEvent.click(within(line).getByRole("button", { name: "Expand" }));
       const childLine = await findLine("Recent", child.name);
-      near(guideLineOf(childLine), caret);
+      expectNear(guideLineOf(childLine), caret);
       expect(guideLinesShown(childLine)).toBe(false);
       await userEvent.hover(childLine);
       expect(guideLinesShown(childLine)).toBe(true);
