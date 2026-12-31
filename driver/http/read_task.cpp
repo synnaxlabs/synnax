@@ -228,6 +228,8 @@ std::vector<common::Input> ReadTaskSource::inputs() const {
 x::errors::Error ReadTaskSource::start(const std::string &, x::breaker::Breaker &) {
     auto [built, err] = this->builder();
     if (!err) this->requests = std::move(built);
+    for (auto &reader: this->endpoints.readers)
+        reader.reset_unseen();
     return err;
 }
 

@@ -376,6 +376,7 @@ std::pair<Reader, x::errors::Error> Reader::create(
                     ),
                 };
             Message m;
+            m.name = msg->name;
             auto [bindings, err] = bind(rm, *msg, channels, m);
             if (!err)
                 err = std::visit(
@@ -607,10 +608,22 @@ std::string Reader::stall_warning(const x::telem::TimeSpan delay) const {
 std::string Reader::unseen() const {
     std::vector<std::string> names;
     for (const auto &m: this->messages)
-        for (const auto &s: m.skips)
-            if (s.missed && !s.valid) names.push_back(m.fields[s.binding]);
+        for (const auto &s: m.skips) {
+            if (!s.missed || s.valid) continue;
+            auto name = m.fields[s.binding];
+            if (this->messages.size() > 1) name += " of " + m.name;
+            if (!std::ranges::contains(names, name)) names.push_back(std::move(name));
+        }
     if (names.empty()) return "";
     return "Waiting for the first valid value of " + x::strings::join(names, ", ");
+}
+
+void Reader::reset_unseen() {
+    for (auto &m: this->messages)
+        for (auto &s: m.skips) {
+            s.missed = false;
+            s.valid = false;
+        }
 }
 
 void Reader::reset() {

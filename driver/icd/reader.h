@@ -126,6 +126,8 @@ private:
         /// @brief members holds the position in groups of the group whose channel each
         /// codec binding writes, or nothing for a virtual channel or no channel.
         std::vector<std::optional<std::size_t>> members;
+        /// @brief name is the name of the message.
+        std::string name;
         /// @brief skips holds the codec bindings that skip their invalid values.
         std::vector<Skip> skips;
         /// @brief time is the position in the codec bindings of the field that gives
@@ -281,9 +283,14 @@ public:
     stall_warning(x::telem::TimeSpan delay = STALL_WARNING_DELAY) const;
 
     /// @brief names the fields whose invalid values the reader skips and that had no
-    /// valid value since its creation, as a sentence for a status. Empty when there are
-    /// none. A field that no payload of its message left out is not named.
+    /// valid value since its creation or reset_unseen, as a sentence for a status. It
+    /// also names the message of each when the reader holds more than one. Empty when
+    /// there are none. A field that no payload of its message left out is not named.
     [[nodiscard]] std::string unseen() const;
+
+    /// @brief forgets which fields had a valid value for unseen. A task calls it at
+    /// each start.
+    void reset_unseen();
 
     /// @brief forgets the last time of each group, so the next read of the group
     /// writes its sample whatever its time. The reader keeps these times from its

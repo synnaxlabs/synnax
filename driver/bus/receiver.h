@@ -196,6 +196,10 @@ public:
     /// does.
     [[nodiscard]] std::string unseen() const { return this->reader.unseen(); }
 
+    /// @brief forgets which skipped fields had a valid value, as
+    /// icd::Reader::reset_unseen does.
+    void reset_unseen() { this->reader.reset_unseen(); }
+
     /// @brief tells the receiver that the transport reopened. It drops the bytes that
     /// it holds, including frames that no read has decoded yet, and sends each start
     /// request again at its next read.

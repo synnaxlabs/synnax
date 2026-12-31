@@ -49,6 +49,7 @@ x::errors::Error Source::start(const std::string &, x::breaker::Breaker &) {
     auto [conn, err] = this->acquire();
     this->conn = std::move(conn);
     this->opens = 0;
+    this->receiver.reset_unseen();
     return err;
 }
 
