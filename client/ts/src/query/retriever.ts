@@ -284,8 +284,8 @@ export type RetrieverParams<
   /**
    * Fills the `uses` of the records, which are the resources that use each one, for a
    * query that sets `includeUses`, and keeps them current. The Core must take a `where`
-   * on the key and `includeUses` in the request. It sets the default of `compose` and of
-   * `single`, whose params are then `{ key, includeUses }`. A client that writes new
+   * on the key and `includeUses` in the request. It sets the default of `compose` and
+   * of `single`, whose params are then `{ key, includeUses }`. A client that writes new
    * records to the table before the Core answers calls {@link Retriever.created} first.
    */
   uses?: Pick<UsesConfig<K, V, UsesQuery>, "key" | "type">;
