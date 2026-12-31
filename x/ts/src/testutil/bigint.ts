@@ -9,12 +9,16 @@
 
 import { beforeEach, onTestFailed } from "vitest";
 
-const writeAsText = (value: unknown, seen: Set<unknown>): unknown => {
+/** @returns the value with each bigint in it as text. Changes objects in place. */
+export const writeBigIntsAsText = (
+  value: unknown,
+  seen: Set<unknown> = new Set(),
+): unknown => {
   if (typeof value === "bigint") return `${value}n`;
   if (typeof value !== "object" || value === null || seen.has(value)) return value;
   seen.add(value);
   for (const [key, child] of Object.entries(value))
-    Reflect.set(value, key, writeAsText(child, seen));
+    Reflect.set(value, key, writeBigIntsAsText(child, seen));
   return value;
 };
 
@@ -26,7 +30,7 @@ const writeAsText = (value: unknown, seen: Set<unknown>): unknown => {
 export const reportBigInts = (): void => {
   beforeEach(() => {
     onTestFailed(({ task }) => {
-      writeAsText(task.result?.errors, new Set());
+      writeBigIntsAsText(task.result?.errors);
     });
   });
 };
