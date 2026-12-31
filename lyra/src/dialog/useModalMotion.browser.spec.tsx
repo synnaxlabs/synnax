@@ -160,6 +160,22 @@ const Around = (): ReactElement => {
   );
 };
 
+/** A modal whose content has a height transition of its own, as a list has. */
+const Transitioning = (): ReactElement => {
+  const [open, setOpen] = useState(false);
+  const [marked, setMarked] = useState(false);
+  return (
+    <Modal.Frame>
+      <button onClick={() => setOpen(true)}>Open</button>
+      <button onClick={() => setMarked(true)}>
+        Mark
+        {marked && <span data-testid="mark" />}
+      </button>
+      <div style={{ height: open ? 400 : 100, transition: "height 0.1s" }} />
+    </Modal.Frame>
+  );
+};
+
 /** A line whose text wraps onto more lines, with no new element. */
 const Wrapping = (): ReactElement => {
   const [long, setLong] = useState(false);
@@ -429,6 +445,18 @@ describe("useModalMotion", () => {
         .toBeGreaterThan(before);
       await scheduler.nextFrame();
       await click("Mark");
+      await expect.element(page.getByTestId("mark")).toBeInTheDocument();
+      expect(moves()).toHaveLength(0);
+    });
+  });
+
+  it("should leave the bottom edge to content that has a transition", async () => {
+    await withModal(<Transitioning />, async (moves) => {
+      await click("Open");
+      const [transition] = surfaceOf().getAnimations({ subtree: true });
+      transition.pause();
+      transition.currentTime = 50;
+      clickCovered("Mark");
       await expect.element(page.getByTestId("mark")).toBeInTheDocument();
       expect(moves()).toHaveLength(0);
     });

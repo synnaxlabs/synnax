@@ -72,6 +72,14 @@ const getDuration = (surface: HTMLElement): number =>
     ? 0
     : 1000 * parseFloat(getComputedStyle(surface).animationDuration);
 
+/** Whether the content changes its own height, as a list does. The edge follows it. */
+const isTransitioning = (surface: HTMLElement): boolean =>
+  surface
+    .getAnimations({ subtree: true })
+    .some(
+      (move) => move instanceof CSSTransition && move.transitionProperty === "height",
+    );
+
 const getShift = (el: Element): number => {
   const { transform } = getComputedStyle(el);
   return transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
@@ -161,6 +169,11 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
         return old == null ? [] : [{ y, shift: old - (y - last.scroll) }];
       })
       .sort((a, b) => a.y - b.y);
+    const still =
+      Math.abs(height - last.height) < MIN_MOVE &&
+      kept.every(({ shift }) => Math.abs(shift) < MIN_MOVE);
+    // Last, since a search for transitions is slow and most changes move nothing.
+    if (still || isTransitioning(surface)) return;
     // A second change starts at speed, so the motion does not stop and start again.
     const options = { duration, easing: moving ? "ease-out" : "ease-in-out" };
     moves = moveEdge(height, options);
