@@ -209,8 +209,9 @@ SYNNAX_EXPORT int32_t synnax_writer_write_strings(
 SYNNAX_EXPORT int32_t
 synnax_writer_commit(SynnaxWriter *writer, int64_t *out_end_ts, SynnaxError *err);
 
-/// @brief flushes, closes, and frees the writer in one call, returning any error
-/// accumulated during writing. Safe on NULL. The handle is dead afterward.
+/// @brief closes and frees the writer in one call, returning any error accumulated
+/// during writing. Samples that no commit stored are lost, with no error. Safe on NULL.
+/// The handle is dead afterward.
 SYNNAX_EXPORT int32_t synnax_writer_close(SynnaxWriter *writer, SynnaxError *err);
 
 #ifdef __cplusplus
