@@ -211,12 +211,23 @@ func kept(
 			has = move.Old
 		}
 		// The numbers of the first channel that the text fits depend on it.
-		if fits, plain := show(has, t.Text); has != "" && fits {
-			named := unit.Normalize(t.Text) == move.Old
-			return move.Old, k == key && plain && !named
+		if fits, _ := show(has, t.Text); has != "" && fits {
+			return has, k == key && !names(has, t.Text)
 		}
 	}
 	return "", false
+}
+
+// names reports whether text names has, or a unit that a number in has converts to. A
+// number beside such a text shows in the unit of the text, whatever unit it comes in.
+func names(has, text string) bool {
+	from, ok := unit.Find(has)
+	to, named := unit.Find(text)
+	if !ok || !named {
+		return unit.Normalize(text) == has
+	}
+	_, ok = unit.NewConversion(from, to)
+	return ok
 }
 
 // show returns whether a number in the unit has can show beside text, and whether it

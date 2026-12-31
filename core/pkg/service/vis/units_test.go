@@ -223,6 +223,78 @@ var _ = Describe("Units", func() {
 		))
 	})
 
+	DescribeTable(
+		"KeepUnits",
+		func(ctx SpecContext, typed, old, expected string) {
+			sets := MustSucceed(vis.KeepUnits(
+				ctx, nil, text(typed, state), state, channel.UnitMove{Old: old}, nil,
+			))
+			if expected == "" {
+				Expect(sets).To(BeEmpty())
+				return
+			}
+			Expect(sets).To(HaveExactElements(patch.Set{
+				Path: at.Path, Guards: at.Guards, Value: expected,
+			}))
+		},
+		Entry("sets the old unit in place of no text", "", "psi", "psi"),
+		Entry("sets the old unit in place of free text", "turns", "psi", "psi"),
+		Entry("sets the old unit in place of a looser one", "psig", "psi", "psi"),
+		Entry("sets an old unit in free text", "", "turns", "turns"),
+		Entry("leaves the old unit", "psi", "psi", ""),
+		Entry("leaves another name of the old unit", "lbf/in2", "psi", ""),
+		Entry("leaves an old unit in free text", "turns", "turns", ""),
+		Entry("leaves a unit that converts the number", "kPa", "psi", ""),
+		Entry("leaves a unit of the same size", "hPa", "mbar", ""),
+		Entry("leaves a unit of another quantity", "V", "psi", ""),
+	)
+
+	DescribeTable(
+		"KeepUnits for a control",
+		func(ctx SpecContext, moved channel.Key, typed, other, expected string) {
+			has := units{command: other}
+			if moved == command {
+				has = units{state: other}
+			}
+			sets := MustSucceed(vis.KeepUnits(
+				ctx,
+				nil,
+				text(typed, command, state),
+				moved,
+				channel.UnitMove{Old: "psi"},
+				held(has),
+			))
+			if expected == "" {
+				Expect(sets).To(BeEmpty())
+				return
+			}
+			Expect(sets).To(HaveLen(1))
+			Expect(sets[0].Value).To(Equal(expected))
+		},
+		Entry("sets the unit of the command", command, "", "bar", "psi"),
+		Entry("leaves a text that the command gives a unit", state, "", "bar", ""),
+		Entry("sets the unit of the state of a command with none", state, "", "", "psi"),
+		Entry("sets the unit of a state whose command does not fit",
+			state, "psig", "V", "psi"),
+	)
+
+	It("Should fail to keep units when those of the other channels do not read", func(
+		ctx SpecContext,
+	) {
+		Expect(vis.KeepUnits(
+			ctx,
+			nil,
+			text("", command, state),
+			state,
+			channel.UnitMove{Old: "psi"},
+			func(
+				context.Context, gorp.Snapshot, ...channel.Key,
+			) (map[channel.Key]string, error) {
+				return nil, errors.New("the store is closed")
+			},
+		)).Error().To(MatchError("the store is closed"))
+	})
+
 	It("Should adopt every unit for a document whose units were only text", func(
 		ctx SpecContext,
 	) {

@@ -168,24 +168,37 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
-	return computed, w.unitsEdited(ctx, prev, acts)
+	return computed, w.unitsEdited(ctx, prev, next, acts)
 }
 
-// unitsEdited runs unitsChanged for each of acts, the edits of prev, that changes its
-// units. One at a time, a label that a later edit leaves still reaches the numbers that
-// it names.
-func (w Writer) unitsEdited(ctx context.Context, prev Channel, acts []Action) error {
+// unitsEdited runs unitsChanged for each of acts, the edits that made prev into next,
+// that changes the units. The hooks read the channel in the transaction, so each step
+// of several is stored before its hooks run. A label that a later edit leaves then
+// still reaches the numbers that it names.
+func (w Writer) unitsEdited(
+	ctx context.Context,
+	prev, next Channel,
+	acts []Action,
+) error {
+	acts = lo.Filter(acts, func(a Action, _ int) bool {
+		return a.Type == ActionTypeSetUnit || a.Type == ActionTypeLabelUnit
+	})
 	for _, act := range acts {
-		next, err := Reduce(prev, act)
+		edited, err := Reduce(prev, act)
 		if err != nil {
 			return err
 		}
-		if act.Type == ActionTypeSetUnit || act.Type == ActionTypeLabelUnit {
-			if err = w.unitsChanged(ctx, prev, next); err != nil {
+		step := next
+		step.Unit, step.Units = edited.Unit, edited.Units
+		if len(acts) > 1 {
+			if err = w.svc.table.NewCreate().Entry(&step).Exec(ctx, w.tx); err != nil {
 				return err
 			}
 		}
-		prev = next
+		if err = w.unitsChanged(ctx, prev, step); err != nil {
+			return err
+		}
+		prev = step
 	}
 	return nil
 }

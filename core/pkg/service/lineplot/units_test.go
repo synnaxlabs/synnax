@@ -122,6 +122,80 @@ var _ = Describe("Units", func() {
 			"psi", channel.UnitLabel{New: "bar"}, "psi"),
 	)
 
+	Describe("KeepUnits", func() {
+		keep := func(ctx context.Context, key channel.Key) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
+					Old: "psi", New: "psi",
+				})
+			})).To(Succeed())
+		}
+
+		DescribeTable("Should give an axis with a number the unit that its channel had",
+			func(ctx SpecContext, change func(*lineplot.LinePlot), expected string) {
+				key := createChannel(ctx, "bar")
+				plot := create(ctx, "", key)
+				plot.Key, plot.Name = lineplot.Key{}, uuid.New().String()
+				change(&plot)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &plot)
+				})).To(Succeed())
+				keep(ctx, key)
+				plot.Axes.Y1.Units = expected
+				Expect(stored(ctx, plot.Key)).To(Equal(plot))
+			},
+			Entry("for a limit and a rule", func(*lineplot.LinePlot) {}, "psi"),
+			Entry("for a limit", func(p *lineplot.LinePlot) { p.Rules = nil }, "psi"),
+			Entry("for a lower limit", func(p *lineplot.LinePlot) {
+				p.Rules = nil
+				p.Axes.Y1.ManualBounds = lineplot.ManualBounds{Lower: true}
+			}, "psi"),
+			Entry("for a rule", func(p *lineplot.LinePlot) {
+				p.Axes.Y1.ManualBounds = lineplot.ManualBounds{}
+			}, "psi"),
+			Entry("but not with neither", func(p *lineplot.LinePlot) {
+				p.Rules = nil
+				p.Axes.Y1.ManualBounds = lineplot.ManualBounds{}
+			}, ""),
+			Entry("but not for a rule of another axis", func(p *lineplot.LinePlot) {
+				p.Rules[0].Axis = lineplot.AxisKeyY2
+				p.Axes.Y1.ManualBounds = lineplot.ManualBounds{}
+			}, ""),
+			Entry("but not in place of its own", func(p *lineplot.LinePlot) {
+				p.Axes.Y1.Units = "kPa"
+			}, "kPa"),
+		)
+
+		It("Should give an axis the unit of its first channel with one", func(
+			ctx SpecContext,
+		) {
+			none := createChannel(ctx, "")
+			moved, last := createChannel(ctx, "bar"), createChannel(ctx, "V")
+			plot := create(ctx, "", none, moved, last)
+			keep(ctx, moved)
+			Expect(stored(ctx, plot.Key).Axes.Y1.Units).To(Equal("psi"))
+		})
+
+		It("Should give an axis the old unit of a channel that has none now", func(
+			ctx SpecContext,
+		) {
+			moved, last := createChannel(ctx, ""), createChannel(ctx, "V")
+			plot := create(ctx, "", moved, last)
+			keep(ctx, moved)
+			Expect(stored(ctx, plot.Key).Axes.Y1.Units).To(Equal("psi"))
+		})
+
+		It("Should leave an axis whose unit another channel gives", func(
+			ctx SpecContext,
+		) {
+			first, moved := createChannel(ctx, "V"), createChannel(ctx, "bar")
+			plot := create(ctx, "", first, moved)
+			keep(ctx, moved)
+			Expect(stored(ctx, plot.Key)).To(Equal(plot))
+		})
+	})
+
 	It("Should follow the first channel with a unit", func(ctx SpecContext) {
 		none := createChannel(ctx, "")
 		text := createIn(ctx, "psi", telem.StringT)

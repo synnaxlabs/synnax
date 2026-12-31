@@ -125,6 +125,24 @@ var _ = Describe("Units", func() {
 		Entry("in place of one of another quantity", "V"),
 	)
 
+	DescribeTable("Should keep the numbers of each item when its channel moves to "+
+		"another unit",
+		func(ctx SpecContext, unit, expected string) {
+			key := createChannel(ctx, "bar")
+			s := create(ctx, showing(key, unit))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
+					Old: "psi", New: "psi",
+				})
+			})).To(Succeed())
+			res, after := stored(ctx, s.Key), showing(key, expected)
+			Expect(res.Nodes).To(Equal(after.Nodes))
+			Expect(res.Edges).To(Equal(after.Edges))
+		},
+		Entry("with the old unit in place of no text", "", "psi"),
+		Entry("with the unit that already converted them", "kPa", "kPa"),
+	)
+
 	DescribeTable("Should keep a unit that changes no number", func(
 		ctx SpecContext,
 		unit string,
