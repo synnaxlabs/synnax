@@ -206,6 +206,17 @@ describe("WebSocket.Server.useConnectModal", () => {
     expect(stored.auth).toEqual({ type: "bearer", token: token.key });
   });
 
+  it("should offer no Digest method for a username", async () => {
+    const server = await createServer({ auth: { type: "basic", username: "ops" } });
+    await renderModalOpener(
+      WebSocket.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    expect(await screen.findByDisplayValue("ops")).toBeTruthy();
+    expect(screen.queryByText("Digest")).toBeNull();
+  });
+
   it("should keep the API key when it moves to a query parameter", async () => {
     const key = await createSecret(client, secrets);
     const server = await createServer({

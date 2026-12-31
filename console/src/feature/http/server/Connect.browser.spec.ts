@@ -317,6 +317,45 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(server.auth).toEqual({ type: "basic", username: "ops" });
   });
 
+  it("should keep the username and password when the method changes", async () => {
+    const password = await createSecret(client, secrets);
+    const server = await createServer({
+      auth: { type: "basic", username: "ops", password: password.key },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByText(password.name);
+    fireEvent.click(screen.getByText("Digest"));
+    expect(await screen.findByDisplayValue("ops")).toBeTruthy();
+    expect(await screen.findByText(password.name)).toBeTruthy();
+    pressSubmit();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.auth).toEqual({
+      type: "digest",
+      username: "ops",
+      password: password.key,
+    });
+  });
+
+  it("should show the Digest login of a server and change it to basic", async () => {
+    const server = await createServer({ auth: { type: "digest", username: "ops" } });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    expect(await screen.findByDisplayValue("ops")).toBeTruthy();
+    fireEvent.click(screen.getByText("Basic"));
+    pressSubmit();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.auth).toEqual({ type: "basic", username: "ops" });
+  });
+
   it("should save no password once the user clears it", async () => {
     const password = await createSecret(client, secrets);
     const server = await createServer({
@@ -379,6 +418,23 @@ describe("HTTP.Server.useConnectModal", () => {
         { client },
       );
       await screen.findByText(token.name);
+      const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+      pressSubmit();
+      expect((await answered).args).toEqual({ grant: expect.any(String) });
+      expect(await result()).toBe(server.key);
+    });
+
+    it("should send a Digest password through a grant", async () => {
+      const password = await createSecret(client, secrets);
+      const { server, scan } = await createScannedServer({
+        auth: { type: "digest", username: "ops", password: password.key },
+      });
+      const { result } = await renderModalOpener(
+        HTTP.Server.useConnectModal,
+        [{ deviceKey: server.key }],
+        { client },
+      );
+      await screen.findByText(password.name);
       const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
       pressSubmit();
       expect((await answered).args).toEqual({ grant: expect.any(String) });

@@ -179,11 +179,21 @@ Under **Security**, select how the Driver logs in to the server in **Authenticat
 | None           | No credentials.                                                                                  |
 | Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                     |
 | API key        | The **Key** in a header or a query parameter. Select one in **Send in**, and give it a **Name**. |
-| Username       | The **Username**, and the **Password** if you set one, in the `Authorization` header.            |
+| Username       | The **Username**, and the **Password** if you set one. Select how in **Method**.                 |
+
+**Method** has two options:
+
+- **Basic** -> sends the username and password with each request. Use it over HTTPS.
+- **Digest** -> proves the password without sending it. Many cameras, power supplies,
+  and other devices with a web page use it. The server chooses the hash, MD5 or SHA-256.
+  Each request takes two round trips to the server.
+
+A server with **Digest** must ask for the login. If it runs a write with no login, the
+write task reports an error. Set **Authentication** to **None** for that server.
 
 In code, set `auth` to one of these types. `token`, `key`, and `password` are secret
 keys, not plain text. `username` is plain text. `password` is optional. With no
-password, the Driver sends the username with an empty password.
+password, the Driver uses the username with an empty password.
 
 | Console option     | Python type                      | Fields                 |
 | ------------------ | -------------------------------- | ---------------------- |
@@ -191,7 +201,8 @@ password, the Driver sends the username with an empty password.
 | Bearer token       | `http.auth.BearerAuth`           | `token`                |
 | API key, header    | `http.auth.APIKeyHeaderAuth`     | `key`, `header`        |
 | API key, parameter | `http.auth.APIKeyQueryParamAuth` | `key`, `parameter`     |
-| Username           | `http.auth.BasicAuth`            | `username`, `password` |
+| Username, Basic    | `http.auth.BasicAuth`            | `username`, `password` |
+| Username, Digest   | `http.auth.DigestAuth`           | `username`, `password` |
 
 ```python
 token = client.secrets.create(name="Weather station token", value="<token>")
@@ -199,7 +210,8 @@ auth = http.auth.BearerAuth(token=token.key)
 ```
 
 Then pass `auth=auth` to `http.server.Server`. In TypeScript, `auth` is an object with a
-`type`: `"none"`, `"bearer"`, `"api_key_header"`, `"api_key_query_param"`, or `"basic"`:
+`type`: `"none"`, `"bearer"`, `"api_key_header"`, `"api_key_query_param"`, `"basic"`, or
+`"digest"`:
 
 ```typescript
 const token = await client.secrets.create({

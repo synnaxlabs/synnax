@@ -16,13 +16,27 @@ import type { ReactElement } from "react";
 
 import { Secret } from "@/platform/secret";
 
-/** The logins the field shows. An API key is one login sent in two ways. */
+/**
+ * The logins the field shows. A username and an API key are each one login sent in two
+ * ways.
+ */
 type AuthKind = "none" | "basic" | "bearer" | "api_key";
 
 type SendAs = "header" | "query_param";
 
-const kindOf = (type: http.auth.AuthType): AuthKind =>
-  type === "api_key_header" || type === "api_key_query_param" ? "api_key" : type;
+type Method = "basic" | "digest";
+
+const kindOf = (type: http.auth.AuthType): AuthKind => {
+  switch (type) {
+    case "api_key_header":
+    case "api_key_query_param":
+      return "api_key";
+    case "digest":
+      return "basic";
+    default:
+      return type;
+  }
+};
 
 const ZERO_AUTHS: Record<AuthKind, http.auth.Auth> = {
   none: { type: "none" },
@@ -38,6 +52,8 @@ export interface AuthenticationFieldProps {
   rack: rack.Key;
   /** The name of the device. A created secret's name starts with it. */
   name: string;
+  /** Whether the server can use a Digest login. */
+  allowDigest?: boolean;
 }
 
 /**
@@ -48,11 +64,12 @@ export const AuthenticationField = ({
   path,
   rack,
   name,
+  allowDigest = false,
 }: AuthenticationFieldProps): ReactElement => {
   const { get, set } = Form.useContext();
   const type = Form.useFieldValue(path.type);
   const kind = kindOf(type);
-  const basic = deep.variant(path, "type", "basic");
+  const login = deep.variant(path, "type", type === "digest" ? "digest" : "basic");
   const bearer = deep.variant(path, "type", "bearer");
   const header = deep.variant(path, "type", "api_key_header");
   const query = deep.variant(path, "type", "api_key_query_param");
@@ -68,6 +85,11 @@ export const AuthenticationField = ({
         : { type: "api_key_query_param", key, parameter: "" },
     );
   };
+  // Both username variants have the same fields, so a change of method keeps them.
+  const handleMethod = (method: Method) => {
+    const auth = get(path).value;
+    if ("username" in auth) set(path, { ...auth, type: method });
+  };
   return (
     <>
       <Input.Item label="Authentication" padHelpText={false}>
@@ -82,13 +104,26 @@ export const AuthenticationField = ({
         </Select.Buttons>
       </Input.Item>
       {kind === "basic" && (
-        <Secret.LoginField
-          username={basic.username}
-          password={basic.password}
-          name={name}
-          rack={rack}
-          allowNone
-        />
+        <>
+          <Secret.LoginField
+            username={login.username}
+            password={login.password}
+            name={name}
+            rack={rack}
+            allowNone
+          />
+          {allowDigest && (
+            <Input.Item label="Method" padHelpText={false}>
+              <Select.Buttons<Method>
+                value={type === "digest" ? "digest" : "basic"}
+                onChange={handleMethod}
+              >
+                <Select.Item<Method> itemKey="basic">Basic</Select.Item>
+                <Select.Item<Method> itemKey="digest">Digest</Select.Item>
+              </Select.Buttons>
+            </Input.Item>
+          )}
+        </>
       )}
       {kind === "bearer" && (
         <Secret.Field

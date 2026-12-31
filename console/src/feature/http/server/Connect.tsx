@@ -62,7 +62,12 @@ const SecurityFields = (): ReactElement => {
   const rack = Form.useFieldValue(formPath.rack);
   return (
     <>
-      <HTTP.AuthenticationField path={formPath.auth} rack={rack} name={name} />
+      <HTTP.AuthenticationField
+        path={formPath.auth}
+        rack={rack}
+        name={name}
+        allowDigest
+      />
       <TLS.EncryptionField path={formPath.transport} rack={rack} name={name} />
     </>
   );

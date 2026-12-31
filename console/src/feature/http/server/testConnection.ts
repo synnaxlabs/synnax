@@ -39,6 +39,7 @@ const authSecret = (auth: http.auth.Auth): secret.Key | undefined => {
     case "bearer":
       return auth.token;
     case "basic":
+    case "digest":
       return auth.password;
     case "api_key_header":
     case "api_key_query_param":
