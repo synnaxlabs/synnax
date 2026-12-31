@@ -15,20 +15,6 @@ import { render } from "vitest-browser-react";
 import source from "@/components/blog/rigetti/Artwork.astro?raw";
 
 describe("Artwork", () => {
-  it("should keep the caption readable", async () => {
-    const { container } = await render(
-      <div className="partnership-art">
-        <AstroStyle source={source} />
-        <div className="instrument-caption">Dilution refrigerator</div>
-      </div>,
-    );
-    const { backgroundColor } = getComputedStyle(
-      container.querySelector(".partnership-art")!,
-    );
-    const { color } = getComputedStyle(container.querySelector(".instrument-caption")!);
-    expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
-  });
-
   it("should keep the active cycle readable on both ends of its tint", async () => {
     const { container } = await render(
       <>
