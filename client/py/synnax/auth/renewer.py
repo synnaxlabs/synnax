@@ -124,7 +124,7 @@ class APIKeyRenewer:
 
     def _wait_until_due(self, key: apikey.APIKey) -> bool:
         """Waits until the key is due. Reports whether it had to wait."""
-        lifetime = int(key.expires) - int(key.created)
+        lifetime = int(key.expires) - int(key.rotated)
         due = int(key.expires) - int(lifetime * self._renew_lead)
         waited = False
         while (left := self._until(due)) > 0:

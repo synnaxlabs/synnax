@@ -227,13 +227,17 @@ _ID = uuid4()
 _TOKEN = "syk_" + "A" * 64
 
 
-def _key(expires: sy.Timestamp) -> sy.auth.apikey.APIKey:
+def _key(
+    expires: sy.Timestamp, rotated: sy.Timestamp | None = None
+) -> sy.auth.apikey.APIKey:
+    rotated = sy.Timestamp.now() if rotated is None else rotated
     return sy.auth.apikey.APIKey(
         key=sy.auth.api_key_id(_TOKEN),
         subject=sy.resource.ID(key=str(_ID), type="user"),
         name="mock",
-        created=sy.Timestamp.now(),
+        created=rotated,
         expires=expires,
+        rotated=rotated,
     )
 
 
@@ -273,12 +277,11 @@ class TestAPIKeyRenewerRetry:
 
     @pytest.mark.parametrize("skew", [sy.TimeSpan.HOUR, -sy.TimeSpan.HOUR])
     def test_clock_skew(self, skew: sy.TimeSpan) -> None:
-        """Should renew at the lead by the clock of the Core, also before the first
-        rotation, when the clock of the host is ahead or behind.
+        """Should renew at the lead by the clock of the Core, when the clock of the host
+        is ahead or behind.
         """
-        created = sy.Timestamp.now() - skew
-        key = _key(created + sy.TimeSpan.MILLISECOND * 600)
-        key.created = created
+        rotated = sy.Timestamp.now() - skew
+        key = _key(rotated + sy.TimeSpan.MILLISECOND * 600, rotated)
         saved: list[sy.Timestamp] = []
         self._run(
             [
@@ -291,7 +294,25 @@ class TestAPIKeyRenewerRetry:
             clock_skew=lambda: skew,
         )
         assert len(saved) == 1
-        assert saved[0] >= created + sy.TimeSpan.MILLISECOND * 300
+        assert saved[0] >= rotated + sy.TimeSpan.MILLISECOND * 300
+
+    def test_lifetime_since_rotation(self) -> None:
+        """Should measure the lifetime from the last rotation, not from the creation."""
+        rotated = sy.Timestamp.now()
+        key = _key(rotated + sy.TimeSpan.MILLISECOND * 600, rotated)
+        key.created = rotated - sy.TimeSpan.DAY
+        saved: list[sy.Timestamp] = []
+        self._run(
+            [
+                _RetrieveResponse(keys=[key]),
+                _RetrieveResponse(keys=[key]),
+                _APIKeyRotateResponse(token="new", key=_key(sy.Timestamp.MAX)),
+            ],
+            save=lambda _: saved.append(sy.Timestamp.now()),
+            renew_lead=0.5,
+        )
+        assert len(saved) == 1
+        assert saved[0] >= rotated + sy.TimeSpan.MILLISECOND * 300
 
     def test_renewed_by_another_client(self, caplog: pytest.LogCaptureFixture) -> None:
         """Should not warn when another client renewed the key during the wait."""
