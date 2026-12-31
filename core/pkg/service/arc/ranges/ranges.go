@@ -30,6 +30,7 @@ import (
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
@@ -263,7 +264,9 @@ func dispatchCreate(
 				ctx,
 				status.VariantWarning,
 				createFailed,
-				fmt.Sprintf("The color %q is not valid: %v", colorHex, err),
+				fmt.Sprintf(
+					"The color %q is not valid: %s", colorHex, task.ErrorText(err),
+				),
 			)
 			return ""
 		}
@@ -290,7 +293,7 @@ func dispatchCreate(
 	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rng.NewWriter(tx).Create(ctx, &r)
 	}); err != nil {
-		report(ctx, status.VariantWarning, createFailed, err.Error())
+		report(ctx, status.VariantWarning, createFailed, task.ErrorText(err))
 		return ""
 	}
 	return r.Key.String()
@@ -385,6 +388,6 @@ func checkColorLiteral(diags *diagnostics.Diagnostics, expr parser.IExpressionCo
 		return
 	}
 	if _, err := color.Parse(value); err != nil {
-		diags.Add(codes.FuncArgValue.Atf(expr, "%v", err))
+		diags.Add(codes.FuncArgValue.Atf(expr, "%s", task.ErrorText(err)))
 	}
 }

@@ -17,6 +17,7 @@ from typing import (
     ClassVar,
     Literal,
     Protocol as BaseProtocol,
+    TypedDict,
     TypeIs,
     TypeVar,
     get_args,
@@ -48,6 +49,7 @@ from synnax.task.types_gen import (
     Key,
     Order,
     Payload,
+    ReadConfig,
     RetrieveRequest,
     RetrieveResponse,
     Status,
@@ -56,7 +58,7 @@ from synnax.task.types_gen import (
     WhereInput,
     resource_id,
 )
-from synnax.telem import CrudeTimeSpan, TimeSpan
+from synnax.telem import CrudeRate, CrudeTimeSpan, Rate, TimeSpan
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter, timer as timer_
 from x.lists import normalize
@@ -558,6 +560,27 @@ class TareMixin:
         )
 
 
+class GivenRates(TypedDict, total=False):
+    """The rates of a read task that the caller set."""
+
+    sample_rate: Rate
+    stream_rate: Rate
+
+
+def given_rates(
+    sample_rate: CrudeRate | None, stream_rate: CrudeRate | None
+) -> GivenRates:
+    """Returns the rates that are not None, so that the config of a read task fits the
+    default of the other one to them.
+    """
+    rates = GivenRates()
+    if sample_rate is not None:
+        rates["sample_rate"] = Rate(sample_rate)
+    if stream_rate is not None:
+        rates["stream_rate"] = Rate(stream_rate)
+    return rates
+
+
 class JSONConfigMixin[C: BaseModel](Protocol):
     TYPE: ClassVar[str]
     _internal: Task
@@ -574,6 +597,13 @@ class JSONConfigMixin[C: BaseModel](Protocol):
         self.config = config_t.model_validate(internal.config)
         return True
 
+    def _validate_save(self) -> None:
+        """Checks the rules of the config that a stored task can break, so a load does
+        not check them.
+        """
+        if isinstance(self.config, ReadConfig):
+            self.config.validate_save()
+
     @property
     def name(self) -> str:
         return self._internal.name
@@ -586,7 +616,11 @@ class JSONConfigMixin[C: BaseModel](Protocol):
 
     @override
     def to_payload(self) -> Payload:
-        """Implements the Protocol interface."""
+        """Implements the Protocol interface.
+
+        :raises ValidationError: If the config breaks a rule that a save checks.
+        """
+        self._validate_save()
         pld = self._internal.to_payload()
         pld.config = to_jsonable_python(self.config, by_alias=True, exclude_none=True)
         return pld
@@ -720,7 +754,7 @@ class Client:
             prefix = pld.type.split("_", 1)[0]
             if not _is_integration(prefix):
                 raise NotFoundError(f"No embedded rack runs the {prefix} integration")
-            rack = self._racks.retrieve_embedded_rack(prefix).key
+            rack = self._racks.retrieve_embedded(prefix).key
         pld.rack = rack
         return pld
 

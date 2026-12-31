@@ -242,16 +242,6 @@ func parseFunction(
 	)
 	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 
-	var externallySatisfied []string
-	if prevNode != nil && funcType.Trigger.Target != "" {
-		externallySatisfied = append(externallySatisfied, funcType.Trigger.Target)
-	}
-	if isFedByRoutingTable(ctx) {
-		// Inputs are bound by the routing table; defer to the routing/edge checks.
-		for _, p := range freshType.Inputs {
-			externallySatisfied = append(externallySatisfied, p.Name)
-		}
-	}
 	expression.AnalyzeCall(
 		ctx,
 		"func",
@@ -262,7 +252,7 @@ func parseFunction(
 		ctx.AST,
 		funcType.Trigger.Target,
 		funcType.ReciprocalInput,
-		externallySatisfied...,
+		inputsFromFlow(ctx, prevNode, funcType, freshType)...,
 	)
 
 	if prevNode == nil {
@@ -285,6 +275,27 @@ func parseFunction(
 		upstreamType,
 		suppliedNames(args, freshType, funcType.Trigger.Target),
 	)
+}
+
+// inputsFromFlow returns the names of the inputs of the func node in ctx that the flow
+// supplies, not the arguments of the call.
+func inputsFromFlow(
+	ctx context.Context[parser.IFunctionContext],
+	prevNode parser.IFlowNodeContext,
+	funcType *symbol.Symbol,
+	freshType types.Type,
+) []string {
+	var inputs []string
+	if prevNode != nil && funcType.Trigger.Target != "" {
+		inputs = append(inputs, funcType.Trigger.Target)
+	}
+	if isFedByRoutingTable(ctx) {
+		// Inputs are bound by the routing table; defer to the routing/edge checks.
+		for _, p := range freshType.Inputs {
+			inputs = append(inputs, p.Name)
+		}
+	}
+	return inputs
 }
 
 // resolveUpstreamType returns the value type flowing from prevNode into the func
@@ -450,16 +461,28 @@ func consultTrigger[T antlr.ParserRuleContext](
 			))
 			return
 		}
+		mismatch := codes.TypeMismatch.Atf(
+			ctx.AST,
+			"upstream value type %s does not match func '%s' trigger parameter '%s' type %s",
+			ctx.Constraints.ApplySubstitutions(upstreamType),
+			name,
+			target,
+			targetParam.Type,
+		)
+		// A constraint lets a number take a series, as in `s + 1`, so it cannot reject
+		// a series for a generic parameter.
+		if gives := upstreamType.Kind == types.KindSeries; upstreamType.IsValid() &&
+			gives != (targetParam.Type.Kind == types.KindSeries) {
+			note := "the edge gives one value at a time, not a series"
+			if gives {
+				note = "the function gets the whole series, not one item at a time"
+			}
+			ctx.Diagnostics.Add(mismatch.WithNote(note))
+			return
+		}
 		if err := atypes.Check(ctx.Constraints, targetParam.Type, upstreamType, ctx.AST,
 			"upstream connection to func '"+name+"'"); err != nil {
-			d := codes.TypeMismatch.Atf(
-				ctx.AST,
-				"upstream value type %s does not match func '%s' trigger parameter '%s' type %s",
-				ctx.Constraints.ApplySubstitutions(upstreamType),
-				name,
-				target,
-				targetParam.Type,
-			)
+			d := mismatch
 			var hinted diagnostics.HintProvider
 			if errors.As(err, &hinted) && hinted.GetHint() != "" {
 				d.Notes = append(
@@ -552,14 +575,28 @@ func analyzeIdentifier(
 		return
 	}
 
-	if isLastNode && prevNode != nil &&
-		(sym.Kind == symbol.KindChannel || sym.IsValueVariable() ||
-			sym.IsSequenceInput()) {
-		if !atypes.CheckWritable(ctx, sym) {
-			return
-		}
-		checkFlowSink(ctx, prevNode, prevOutput, sym, name)
+	if isLastNode && prevNode != nil {
+		analyzeFlowEnd(ctx, prevNode, prevOutput, sym, name)
 	}
+}
+
+// analyzeFlowEnd analyzes the write of output prevOutput of prevNode to sym, the last
+// node of a flow. It does nothing when a flow cannot write sym.
+func analyzeFlowEnd(
+	ctx context.Context[parser.IIdentifierContext],
+	prevNode parser.IFlowNodeContext,
+	prevOutput string,
+	sym *symbol.Symbol,
+	name string,
+) {
+	if sym.Kind != symbol.KindChannel && !sym.IsValueVariable() &&
+		!sym.IsSequenceInput() {
+		return
+	}
+	if !atypes.CheckWritable(ctx, sym) {
+		return
+	}
+	checkFlowSink(ctx, prevNode, prevOutput, sym, name)
 }
 
 // bareTemplate returns the diagnostic of a node that prevNode feeds and that names the
@@ -667,13 +704,16 @@ func checkFlowSink(
 	if converts {
 		check = atypes.CheckConverted
 	}
-	if err := check(
+	err := check(
 		ctx.Constraints,
 		expected,
 		actual,
 		ctx.AST,
 		"flow to channel sink",
-	); err != nil {
+	)
+	// The type of an untyped variable is a constraint, and a constraint takes a series.
+	isSeries := srcType.Kind == types.KindSeries
+	if err != nil || isSeries != (chanValueType.Kind == types.KindSeries) {
 		ctx.Diagnostics.Add(
 			codes.TypeMismatch.Atf(
 				ctx.AST,

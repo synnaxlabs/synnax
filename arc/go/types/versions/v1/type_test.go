@@ -310,6 +310,17 @@ var _ = Describe("Type", func() {
 			)
 		})
 
+		DescribeTable(
+			"IsHandle",
+			func(t types.Type, expected bool) { Expect(t.IsHandle()).To(Equal(expected)) },
+			Entry("str", types.String(), true),
+			Entry("series f64", types.Series(types.F64()), true),
+			Entry("series str", types.Series(types.String()), true),
+			Entry("f64", types.F64(), false),
+			Entry("bool", types.Bool(), false),
+			Entry("chan str", types.Chan(types.String()), false),
+		)
+
 		Describe("IsInteger", func() {
 			DescribeTable("Should return true for integer types",
 				func(t types.Type) {

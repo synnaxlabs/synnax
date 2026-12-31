@@ -1154,12 +1154,20 @@ TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
     x::breaker::Breaker cancel;
     const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
     const Input in{
-        .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::FLOAT32_T},
+        .ch =
+            {
+                .key = 1,
+                .name = "PT-1",
+                .data_type = x::telem::FLOAT32_T,
+                .unit = "psi",
+                .unit_key = 3,
+            },
         .curve = x::curve::LinearCurve{.slope = 10, .offset = 1},
         .raw_ch = synnax::channel::Channel{
             .key = 2,
             .name = "PT-1_raw",
             .data_type = x::telem::FLOAT64_T,
+            .unit = "V",
         },
     };
     const TaredTask tared({{.channel = 1, .offset = 6, .input = hash(in)}});
@@ -1186,6 +1194,13 @@ TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
     EXPECT_EQ(factory->config.channels, (Keys{1, 2}));
     EXPECT_EQ(factory->config.time_groups, (std::vector<Keys>{{1, 2}}));
     EXPECT_EQ(factory->config.data_types.at(2), x::telem::FLOAT64_T);
+    EXPECT_EQ(
+        factory->config.units,
+        (synnax::framer::Units{
+            {1, {.key = 3, .text = "psi"}},
+            {2, {.key = 0, .text = "V"}},
+        })
+    );
     const auto &writes = *factory->writes;
     EXPECT_EQ(writes.at(0).at<float>(1, 0), 0);
     EXPECT_EQ(writes.at(0).at<double>(2, 0), 0.5);
@@ -1537,13 +1552,40 @@ TEST(BaseReadTaskConfigTest, testNegativeStreamRate) {
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
 }
 
-/// @brief it should return validation error when sample_rate is less than stream_rate.
+/// @brief it should reject a stream rate above the sample rate on the stream rate.
 TEST(BaseReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     const x::json::json j{{"sample_rate", 25.0}, {"stream_rate", 50.0}};
 
     auto p = x::json::Parser(j);
-    [[maybe_unused]] auto _ = BaseReadTaskConfig(p);
+    const auto cfg = BaseReadTaskConfig(p);
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(p.field_has_err("stream_rate"));
+    EXPECT_FALSE(p.field_has_err("sample_rate"));
+    EXPECT_EQ(cfg.sample_rate, x::telem::Rate(25));
+    EXPECT_EQ(cfg.stream_rate, x::telem::Rate(50));
+}
+
+/// @brief it should move only the default of a rate that is absent.
+TEST(BaseReadTaskConfigTest, testFitsAbsentRate) {
+    struct Case {
+        x::json::json config;
+        double sample_rate, stream_rate;
+    };
+    const std::vector<Case> cases{
+        {x::json::json::object(), 10, 5},
+        {{{"sample_rate", 2.0}}, 2, 2},
+        {{{"sample_rate", 100.0}}, 100, 5},
+        {{{"stream_rate", 50.0}}, 50, 50},
+        {{{"sample_rate", 2.0}, {"stream_rate", 2.0}}, 2, 2},
+    };
+    for (const auto &[config, sample_rate, stream_rate]: cases) {
+        SCOPED_TRACE(config.dump());
+        auto p = x::json::Parser(config);
+        const auto cfg = BaseReadTaskConfig(p);
+        ASSERT_NIL(p.error());
+        EXPECT_EQ(cfg.sample_rate, x::telem::Rate(sample_rate));
+        EXPECT_EQ(cfg.stream_rate, x::telem::Rate(stream_rate));
+    }
 }
 
 /// @brief it should refuse a sample rate too many times the stream rate.

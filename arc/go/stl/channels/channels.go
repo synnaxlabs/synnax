@@ -287,6 +287,7 @@ func tail(s telem.Series, from int) telem.Series {
 		Alignment:         s.Alignment + telem.Alignment(uint32(from)*s.Multiple()),
 		AlignmentMultiple: s.AlignmentMultiple,
 		Clock:             s.Clock,
+		Unit:              s.Unit,
 	}
 }
 
