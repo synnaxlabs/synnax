@@ -217,14 +217,6 @@ jobs:
             echo "specific=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # The Ubuntu image ships toolchains lint never uses, and the restored cache plus a
-      # compile overflows the disk they leave free.
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
-
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -391,6 +383,10 @@ jobs:
             lint --new-from-merge-base= "${packages[@]}"
           fi
 
+      - name: Show the free disk space
+        if: always() && runner.os == 'Linux'
+        run: df -h /
+
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
       # serve this lint. Only Linux saves: the store has no room for the caches of the
@@ -440,12 +436,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -502,6 +492,10 @@ jobs:
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.goos }}
         run: go fix -diff ./...
+
+      - name: Show the free disk space
+        if: always() && runner.os == 'Linux'
+        run: df -h /
 
       # An entry with an mtime from before the build did not serve this run, and go fix
       # uses no golangci-lint entry.
@@ -605,16 +599,6 @@ jobs:
           Add-Content $env:GITHUB_ENV "GOCACHE=$env:RUNNER_TEMP\gocache"
           Add-Content $env:GITHUB_ENV "GOMODCACHE=$env:RUNNER_TEMP\gomod"
           Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
-
-      # The Ubuntu image ships toolchains these tests never use. Ginkgo keeps every
-      # --race --cover test binary of the Core until its last suite ends, which
-      # overflows the disk they leave free.
-      - name: Free disk space
-        if: runner.os == 'Linux'
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -1021,6 +1005,10 @@ jobs:
           name: specs-${{ runner.os }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/specs
           retention-days: 1
+
+      - name: Show the free disk space
+        if: always() && runner.os == 'Linux'
+        run: df -h /
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
