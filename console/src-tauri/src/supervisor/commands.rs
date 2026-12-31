@@ -18,7 +18,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, ExitRequestApi, Manager, RESTART_EXIT_CODE, Runtime, State};
 use tokio::sync::Mutex;
 
-use desktop::{background::Background, discovery};
+use desktop::{background::Background, discovery, failure};
 
 use super::{Config, History, Status, Supervisor, diagnostics, launch};
 use crate::install;
@@ -148,7 +148,7 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::error::Er
         app.path().config_dir()?
     };
     let discovery_path = discovery::path(&discovery_dir);
-    let password = app.state::<Background<()>>().then(|()| launch::password());
+    let password = launch::password(&app.state::<Background<()>>());
     let cfg = Config::new(program, local, data_dir.clone(), log_dir.clone(), password);
     // Supervisor::open spawns onto the current runtime, which setup does not enter.
     let supervisor = tauri::async_runtime::block_on(async { Supervisor::open(cfg) })?;
@@ -231,6 +231,15 @@ pub fn supervisor_status(supervisor: State<'_, Supervisor>) -> Status {
 #[tauri::command]
 pub fn supervisor_history(supervisor: State<'_, Supervisor>) -> History {
     supervisor.history()
+}
+
+/// Returns why the FIPS module did not load, or None when it did. Waits until one of them
+/// is sure.
+#[tauri::command]
+pub async fn supervisor_module_failure(
+    module: State<'_, Background<()>>,
+) -> Result<Option<String>, ()> {
+    Ok(module.get().await.err().map(|err| failure::text(&err)))
 }
 
 #[tauri::command]

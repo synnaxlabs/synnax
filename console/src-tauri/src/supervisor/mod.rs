@@ -566,7 +566,19 @@ impl Task {
                 None,
             );
         }
-        let password = match self.cfg.password.get().await {
+        let password = tokio::select! {
+            password = self.cfg.password.get() => password,
+            req = self.requests.recv() => return match req {
+                Some(Request::Restart) => Outcome::Restart,
+                Some(Request::Stop(stop)) => {
+                    self.status.send_replace(stop.stopping());
+                    Outcome::Stopped(Some(stop))
+                }
+                Some(Request::Reset(ack)) => Outcome::Reset(ack),
+                None => Outcome::Stopped(None),
+            },
+        };
+        let password = match password {
             Ok(password) => password,
             Err(err) => {
                 return exited(
@@ -968,7 +980,7 @@ while true; do sleep 1; done
                     dir.path().join("work"),
                     dir.path().join("data"),
                     dir.path().join("logs"),
-                    Background::run(launch::password),
+                    launch::password(&Background::run(|| Ok(()))),
                 )
             };
             Self { dir, cfg }
@@ -1197,13 +1209,13 @@ while true; do sleep 1; done
     #[tokio::test]
     async fn starts_no_core_before_its_password_is_ready() {
         let mut f = Fixture::new(OBEDIENT, always(true));
-        let (finish, finished) = std::sync::mpsc::channel();
-        f.cfg.password = Background::run(move || finished.recv().map_err(io::Error::other));
+        let (sender, password) = held();
+        f.cfg.password = password;
         let sup = Supervisor::open(f.cfg.clone()).unwrap();
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(sup.status(), Status::Starting);
         assert_eq!(sup.history().starts, 0);
-        finish.send("secret".to_string()).unwrap();
+        sender.send("secret".to_string()).unwrap();
         let status = wait_for(&sup, |s| matches!(s, Status::Running { .. })).await;
         let Status::Running { connection } = status else {
             unreachable!()
@@ -1212,18 +1224,89 @@ while true; do sleep 1; done
         sup.stop().await;
     }
 
+    /// Returns a password that never becomes ready while the sender lives.
+    fn held() -> (std::sync::mpsc::Sender<String>, Background<String>) {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let password = Background::run(move || receiver.recv().map_err(io::Error::other));
+        (sender, password)
+    }
+
     #[tokio::test]
-    async fn gives_up_when_there_is_no_password() {
+    async fn starts_the_core_when_the_module_did_not_load() {
         let mut f = Fixture::new(OBEDIENT, always(true));
-        f.cfg.password = Background::run(|| Err(io::Error::other("no module")));
+        let module = Background::run(|| Err(io::Error::other("no module")));
+        f.cfg.password = launch::password(&module);
         let sup = Supervisor::open(f.cfg.clone()).unwrap();
-        let status = wait_for(&sup, |s| matches!(s, Status::Failed { .. })).await;
-        let expected = Status::Failed {
-            reason: Reason::FailedToStart,
-            message: "failed to make the password of the Core: no module".to_string(),
+        let status = wait_for(&sup, |s| matches!(s, Status::Running { .. })).await;
+        let Status::Running { connection } = status else {
+            unreachable!()
         };
-        assert_eq!(status, expected);
-        assert_eq!(f.runs(), 0);
+        assert_eq!(connection.password.len(), 64);
+        sup.stop().await;
+    }
+
+    #[tokio::test]
+    async fn stops_while_it_waits_for_the_password() {
+        for exit in [false, true] {
+            let mut f = Fixture::new(OBEDIENT, always(true));
+            let (_sender, password) = held();
+            f.cfg.password = password;
+            let sup = Supervisor::open(f.cfg.clone()).unwrap();
+            let stop = sup.request_stop(exit);
+            tokio::time::timeout(Duration::from_secs(10), stop)
+                .await
+                .expect("the stop waits for the password");
+            let expected = if exit {
+                Status::Exiting
+            } else {
+                Status::Stopped
+            };
+            assert_eq!(sup.status(), expected);
+            assert_eq!(sup.history().starts, 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn resets_while_it_waits_for_the_password() {
+        let mut f = Fixture::new(OBEDIENT, always(true));
+        std::fs::create_dir_all(&f.cfg.data_dir).unwrap();
+        std::fs::write(f.cfg.data_dir.join("stored"), "data").unwrap();
+        let (_sender, password) = held();
+        f.cfg.password = password;
+        let sup = Supervisor::open(f.cfg.clone()).unwrap();
+        tokio::time::timeout(Duration::from_secs(10), sup.reset())
+            .await
+            .expect("the reset waits for the password")
+            .unwrap();
+        assert_eq!(sup.status(), Status::Stopped);
+        assert!(!f.cfg.data_dir.join("stored").exists());
+        assert_eq!(sup.history().starts, 0);
+    }
+
+    #[tokio::test]
+    async fn restarts_while_it_waits_for_the_password() {
+        let mut f = Fixture::new(OBEDIENT, always(true));
+        let (sender, password) = held();
+        f.cfg.password = password;
+        let sup = Supervisor::open(f.cfg.clone()).unwrap();
+        sup.restart().await;
+        sender.send("secret".to_string()).unwrap();
+        wait_for(&sup, |s| matches!(s, Status::Running { .. })).await;
+        sup.stop().await;
+    }
+
+    #[tokio::test]
+    async fn ends_when_every_handle_is_dropped_during_the_wait_for_the_password() {
+        let mut f = Fixture::new(OBEDIENT, always(true));
+        let (_sender, password) = held();
+        f.cfg.password = password;
+        let sup = Supervisor::open(f.cfg.clone()).unwrap();
+        let mut status = sup.subscribe();
+        drop(sup);
+        let ended = async { while status.changed().await.is_ok() {} };
+        tokio::time::timeout(Duration::from_secs(10), ended)
+            .await
+            .expect("the supervisor waits for the password");
     }
 
     #[tokio::test]
