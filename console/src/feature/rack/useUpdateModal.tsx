@@ -223,6 +223,7 @@ const Update = ({
   if (check == null) return frame(data.waiting ? CONNECTING : NOT_CHECKING);
   if (!check.updatable) return frame(NOT_UPDATABLE);
 
+  // An outdated Driver updates itself when it starts, so it gets no plain restart.
   const release =
     data.version != null && isOutdated(check.version, data.version)
       ? data.version
@@ -253,11 +254,6 @@ const Update = ({
       {...props}
       confirm={{ ...props.confirm, disabled: variant === "loading" }}
       icon={<Icon.Rack />}
-      alternative={
-        release == null
-          ? undefined
-          : { label: "Restart only", onClick: () => void request(check.version) }
-      }
       onConfirm={() => void request(release ?? check.version)}
       onCancel={() => close()}
     >

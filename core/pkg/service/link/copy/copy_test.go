@@ -39,6 +39,8 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -397,6 +399,61 @@ func path(ctx context.Context, c testutil.Core, ch channel.Channel) string {
 
 func item(key channel.Key) *linkcopy.Item {
 	return &linkcopy.Item{Variant: linkcopy.ChannelItem{Channel: key}}
+}
+
+// expireNewest stores samples of keys at 5 s and 6 s on s, waits for their copies on
+// to, and deletes them on s as a retention rule does.
+func expireNewest(
+	ctx context.Context,
+	s *sender,
+	to testutil.Core,
+	keys channel.Keys,
+	_ *FaultyFS,
+) {
+	GinkgoHelper()
+	s.store(ctx, keys, 5, 6)
+	s.arrive(ctx, to, keys, 1, 5, 6)
+	Expect(s.Framer.ExpireTimeRange(
+		ctx, keys, (5 * telem.SecondTS).Range(9*telem.SecondTS),
+	)).To(Succeed())
+}
+
+// loseInSync does what expireNewest does, but s, whose samples are in fs, loses the
+// samples in a failed sync.
+func loseInSync(
+	ctx context.Context,
+	s *sender,
+	to testutil.Core,
+	keys channel.Keys,
+	fs *FaultyFS,
+) {
+	GinkgoHelper()
+	// This writer commits at once, and syncs only when it closes.
+	w := MustSucceed(s.Framer.OpenWriter(ctx, framer.WriterConfig{
+		Keys:                     keys,
+		TimeGroups:               []channel.Keys{keys},
+		ControlSubject:           control.Subject{Name: "Recorder"},
+		EnableAutoCommit:         new(true),
+		AutoIndexPersistInterval: telem.Hour,
+		Sync:                     new(true),
+	}))
+	MustSucceed(w.Write(secondsFrame(w, keys, 5, 6)))
+	s.arrive(ctx, to, keys, 1, 5, 6)
+	var segments []string
+	for _, dir := range MustSucceed(fs.List("data/cesium")) {
+		if !dir.IsDir() {
+			continue
+		}
+		for _, info := range MustSucceed(fs.List("data/cesium/" + dir.Name())) {
+			if strings.HasSuffix(info.Name(), ".seg") {
+				segments = append(segments, dir.Name()+"/"+info.Name())
+			}
+		}
+	}
+	Expect(segments).ToNot(BeEmpty())
+	fs.SetOptions(WithFailSync(segments...))
+	Expect(w.Close()).To(MatchError(ErrFault))
+	fs.SetOptions()
 }
 
 var _ = Describe("Copy", func() {
@@ -1825,6 +1882,81 @@ var _ = Describe("Copy", func() {
 			Entry("while the task is stopped", false),
 			Entry("after the Core started again", true),
 		)
+
+		DescribeTable(
+			"Should let samples cross that an import stores after the newest went",
+			func(
+				ctx SpecContext,
+				lose func(
+					context.Context, *sender, testutil.Core, channel.Keys, *FaultyFS,
+				),
+				stops bool,
+			) {
+				fs := WrapFaultyFS(xfs.NewMem())
+				from := &sender{
+					Core:         testutil.ServeOnFS(ctx, "Core C", fs),
+					saveInterval: here.saveInterval,
+				}
+				StartRun(from.beat)
+				from.reopen(ctx)
+				keys := from.channels(ctx, nil, "p_01")
+				from.store(ctx, keys, 1)
+				t := from.newTask(
+					ctx,
+					"Copy",
+					wholeCore(from.LinkTo(ctx, other, "Lab")),
+				)
+				stop := from.start(ctx, t)
+				lose(ctx, from, other, keys, fs)
+				if stops {
+					stop()
+					from.reopen(ctx)
+					stop = from.start(ctx, t)
+				}
+				DeferCleanup(stop)
+				Expect(from.Stored(ctx, keys[0])).To(Equal([]int64{1}))
+				w := MustOpen(from.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Keys: keys, Mode: framer.WriterModePersistOnly,
+					ControlSubject: control.Subject{Name: "Recorder"},
+				}))
+				MustSucceed(w.Write(secondsFrame(w, keys, 3)))
+				Expect(w.Close()).To(Succeed())
+				from.arrive(ctx, other, keys, 1, 3, 5, 6)
+			},
+			Entry("in a failed sync", loseInSync, false),
+			Entry("in a failed sync, and the Core started again", loseInSync, true),
+			Entry("by a retention rule", expireNewest, false),
+			Entry(
+				"by a retention rule, and the Core started again",
+				expireNewest,
+				true,
+			),
+		)
+
+		It("Should let samples cross that an import stores after a crash took the "+
+			"newest, and before the copy starts", func(ctx SpecContext) {
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1)
+			here.store(ctx, keys, 5, 6)
+			t := here.newTask(ctx, "Copy", wholeCore(here.LinkTo(ctx, other, "Lab")))
+			stop := here.start(ctx, t)
+			here.arrive(ctx, other, keys, 1, 5, 6)
+			stop()
+			here.close()
+			// No factory hears of this loss, as in a crash.
+			Expect(here.Framer.ExpireTimeRange(
+				ctx, keys, (5 * telem.SecondTS).Range(9*telem.SecondTS),
+			)).To(Succeed())
+			here.reopen(ctx)
+			w := MustOpen(here.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys: keys, Mode: framer.WriterModePersistOnly,
+				ControlSubject: control.Subject{Name: "Recorder"},
+			}))
+			MustSucceed(w.Write(secondsFrame(w, keys, 3)))
+			Expect(w.Close()).To(Succeed())
+			DeferCleanup(here.start(ctx, t))
+			here.arrive(ctx, other, keys, 1, 3, 5, 6)
+		})
 
 		It("Should not cross when the copy keeps deleted samples", func(
 			ctx SpecContext,

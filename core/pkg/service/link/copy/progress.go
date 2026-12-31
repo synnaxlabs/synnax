@@ -254,9 +254,9 @@ func (r *registry) all() []*progress {
 }
 
 // onHistoryChange adds a change of stored data to the progress of each other Core. A
-// writer waits for it, so it does no I/O, except that a delete can read the newest part
-// of the channel. A loss of samples stays here: the other Core then has the only good
-// ones.
+// writer waits for it, so it does no I/O, except that it can read the newest part of a
+// channel that has fewer samples now. The other Core keeps what this one lost, and what
+// a retention rule deleted.
 func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 	switch c.Kind {
 	case framer.HistoryAdded:
@@ -271,9 +271,19 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 			if p.deletes.Add(c.Key, c.TimeRange, end) {
 				p.unsaved.Store(true)
 			}
-			p.kept.Add(c.Key, c.TimeRange, end)
+			p.sinceAsk.Add(c.Key, c.TimeRange, end)
 		}
 	case framer.HistoryLost, framer.HistoryExpired:
+		end := r.cfg.Channel.End(c.Key)
+		if end >= c.TimeRange.End {
+			// Storage still reports each older sample as late.
+			return
+		}
+		for _, p := range r.all() {
+			if p.deletes.AddKept(c.Key, c.TimeRange, end) {
+				p.unsaved.Store(true)
+			}
+		}
 	default:
 	}
 }
@@ -347,9 +357,10 @@ type progress struct {
 	memories *gorp.Table[uuid.UUID, *Memory]
 	fills    *late.Fills
 	deletes  *engine.Deletes
-	// kept holds the deletes here since a person asked for a read-back, while the other
-	// Core keeps what is deleted here. It makes none of them, and no save holds them.
-	kept *engine.Deletes
+	// sinceAsk holds the deletes here since a person asked for a read-back, while the
+	// other Core keeps what is deleted here. It makes none of them, and no save holds
+	// them.
+	sinceAsk *engine.Deletes
 	// unsaved is set while a change waits for the next save of the registry.
 	unsaved atomic.Bool
 	// mu is taken before a transaction or a snapshot of the DB, never inside one.
@@ -390,7 +401,7 @@ func newProgress(
 		memory:    Memory{Core: there},
 		fills:     late.NewFills(maxFills),
 		deletes:   engine.NewDeletes(),
-		kept:      engine.NewDeletes(),
+		sinceAsk:  engine.NewDeletes(),
 		positions: make(map[channel.Key]telem.TimeStamp),
 		deleted:   make(set.Set[channel.Key]),
 		lost:      make(set.Set[channel.Key]),
@@ -404,7 +415,10 @@ func (p *progress) load(m Memory) {
 	p.memory = m
 	for _, pos := range m.Positions {
 		for _, key := range pos.Channels {
-			p.positions[key] = pos.Sent
+			// A crash can take samples that crossed. This Core reports no sample from
+			// its new end on as late.
+			sent := min(pos.Sent, p.cfg.Channel.End(key))
+			p.positions[key] = max(sent, m.Start)
 		}
 	}
 	p.deleted = set.New(m.Deleted...)
@@ -435,7 +449,7 @@ func (p *progress) trackLocked() {
 	if !p.keepsDeleted || p.memory.ReadBack == nil {
 		keys = nil
 	}
-	p.kept.Track(keys)
+	p.sinceAsk.Track(keys)
 }
 
 // claim makes t, which copies the samples from from on, the task of the progress. It
@@ -511,7 +525,7 @@ func (p *progress) askBack(tr telem.TimeRange) {
 func (p *progress) askLocked(tr *telem.TimeRange) {
 	p.memory.ReadBack, p.back = tr, ""
 	// A person who asks again also wants what was deleted before.
-	p.kept.Track(nil)
+	p.sinceAsk.Track(nil)
 	p.trackLocked()
 	p.onAsk()
 }
@@ -533,7 +547,7 @@ func (p *progress) backDeletes() *engine.Deletes {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.keepsDeleted {
-		return p.kept
+		return p.sinceAsk
 	}
 	return p.deletes
 }
@@ -766,13 +780,8 @@ func (p *progress) follow(e *engine.Engine) (stop func(context.Context)) {
 	}
 }
 
-// save saves the progress and says in its status how far it is, or ends both when the
-// task is gone.
-func (p *progress) save(ctx context.Context) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	// A change during the save sets unsaved again.
-	p.unsaved.Store(false)
+// collectLocked puts what p and its engine hold now in the memory. p.mu must be held.
+func (p *progress) collectLocked() {
 	deletes, ends := p.deletes.All(), p.deletes.Ends()
 	if p.keepsDeleted {
 		// The positions hold all that these deletes change.
@@ -788,11 +797,25 @@ func (p *progress) save(ctx context.Context) {
 	p.goBackLocked(ends)
 	p.memory.Positions = toPositions(p.positions)
 	p.memory.Fills = toSpans(p.fills.All())
-	p.memory.Deletes = lo.Map(
-		deletes, func(d engine.Delete, _ int) Span { return Span(d) },
+	p.memory.Deletes = lo.FilterMap(
+		deletes,
+		func(d engine.Delete, _ int) (Span, bool) {
+			// The positions hold all that a kept one changes.
+			return Span{Channels: d.Channels, TimeRange: d.TimeRange}, !d.Kept
+		},
 	)
 	p.memory.Deleted = slices.Sorted(maps.Keys(p.deleted))
 	p.memory.Lost = slices.Sorted(maps.Keys(p.lost))
+}
+
+// save saves the progress and says in its status how far it is, or ends both when the
+// task is gone.
+func (p *progress) save(ctx context.Context) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	// A change during the save sets unsaved again.
+	p.unsaved.Store(false)
+	p.collectLocked()
 	ended := false
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		var t task.Task
