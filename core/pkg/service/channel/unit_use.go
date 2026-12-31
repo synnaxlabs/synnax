@@ -82,6 +82,57 @@ func SkippedSamples(prev, next Channel, before, after []UnitUse) []UnitChange {
 	)}}
 }
 
+// RelabeledSamples returns the change of a program that reads a channel with uses when
+// the units of prev get the texts that those of next have. The program then converts
+// each new sample in another way, or skips it. It returns nil for any other program,
+// such as one that reads the unit of the channel.
+func RelabeledSamples(prev, next Channel, uses []UnitUse) []UnitChange {
+	if changes := SkippedSamples(prev, next, uses, uses); changes != nil {
+		return changes
+	}
+	var (
+		before, converted = conversionOf(prev, uses)
+		after, converts   = conversionOf(next, uses)
+		_, _, wasSkipped  = skipped(prev, uses)
+		_, _, skips       = skipped(next, uses)
+	)
+	switch {
+	case skips || converted == converts && before == after && !wasSkipped:
+		return nil
+	case converts:
+		return []UnitChange{{Message: describeConversion(next, uses)}}
+	case converted:
+		return []UnitChange{{
+			Message: describeConversion(prev, uses) + " until this change",
+		}}
+	default:
+		return []UnitChange{{Message: "skips each new sample until this change"}}
+	}
+}
+
+// conversionOf returns the conversion of the new samples of c for a program with uses,
+// and false when the program takes them as they are or skips them.
+func conversionOf(c Channel, uses []UnitUse) (unit.Conversion, bool) {
+	key, _ := UnitOf(c, uses)
+	from, okFrom := unit.Find(c.UnitText())
+	to, okTo := unit.Find(c.Units[key])
+	if !okFrom || !okTo {
+		return unit.Conversion{}, false
+	}
+	conversion, ok := unit.NewConversion(from, to)
+	if same, _ := unit.NewConversion(to, to); !ok || conversion == same {
+		return unit.Conversion{}, false
+	}
+	return conversion, true
+}
+
+func describeConversion(c Channel, uses []UnitUse) string {
+	key, _ := UnitOf(c, uses)
+	return fmt.Sprintf(
+		"converts each new sample from %s to %s", c.UnitText(), c.Units[key],
+	)
+}
+
 // skipped returns the unit of the new samples of c, the unit that a program with uses
 // reads c in, and whether the first does not convert to the second.
 func skipped(c Channel, uses []UnitUse) (gives, takes string, ok bool) {

@@ -192,14 +192,24 @@ func (s *Service) LabelChanges(
 	ch channel.Channel,
 	allowed func(resource.ID) bool,
 ) (effects []channel.UnitEffect, hidden int, err error) {
+	var stored channel.Channel
+	if err := s.channels.NewRetrieve().
+		Where(channel.MatchKeys(ch.Key())).
+		Entry(&stored).
+		Exec(ctx, snap); err != nil {
+		return nil, 0, err
+	}
 	return s.unitEffects(ctx, snap, ch.Key(), allowed, func(
 		c Calculation, output channel.Channel,
-	) ([]channel.UnitChange, error) {
+	) (changes []channel.UnitChange, err error) {
+		if slices.Contains(c.Reads, ch.Key()) {
+			changes = channel.RelabeledSamples(stored, ch, c.Units)
+		}
 		same, refused, err := s.compare(ctx, snap, output, c, ch, c.Units)
 		if err != nil || len(refused) > 0 || same {
-			return refused, err
+			return append(changes, refused...), err
 		}
-		return []channel.UnitChange{{Message: valuesChange}}, nil
+		return append(changes, channel.UnitChange{Message: valuesChange}), nil
 	})
 }
 

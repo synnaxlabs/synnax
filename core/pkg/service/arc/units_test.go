@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"uuid"
@@ -1267,6 +1268,42 @@ var _ = Describe("Units", func() {
 			Entry("a number with no unit", "lc_input > 50 -> au_out", "bar", BeEmpty()),
 			Entry("the text that the unit has", "lc_input > 50psi -> au_out", "psi",
 				BeEmpty()),
+		)
+
+		DescribeTable(
+			"Should name a program that kept a unit whose label changes",
+			func(ctx SpecContext, name string, corrected func(channel.Channel) channel.UnitKey) {
+				ch := late(ctx, name)
+				label(ctx, &ch, "psi")
+				key := create(
+					ctx,
+					arc.TypeAutomation,
+					name+"_arc",
+					name+" > 50 -> au_out",
+				)
+				used(ctx, key, ch.Key())
+				move(ctx, ch, "bar")
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.KeepUnits(ctx, tx, ch.Key(), channel.UnitMove{
+						Key: ch.Unit, Old: "psi", New: "bar",
+					}, nil)
+				})).To(Succeed())
+				next := retrieveChannel(ctx, name)
+				next.Units = maps.Clone(next.Units)
+				next.Units[corrected(next)] = "kPa"
+				Expect(svc.LabelChanges(ctx, next)).To(ConsistOf(
+					HaveField("Record", arc.ResourceID(key)),
+				))
+			},
+			Entry("the unit that it reads", "lc_kept_old",
+				func(c channel.Channel) channel.UnitKey {
+					key, _ := channel.UnitOf(c, []channel.UnitUse{{
+						Channel: c.Key(), Unit: channel.UnitKey(telem.UnknownUnit),
+					}})
+					return key
+				}),
+			Entry("the unit of the channel", "lc_kept_new",
+				func(c channel.Channel) channel.UnitKey { return c.Unit }),
 		)
 
 		It("Should find a change in a module that the program imports", func(

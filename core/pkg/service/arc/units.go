@@ -333,7 +333,11 @@ func (s *Service) UnitChanges(
 	ctx context.Context,
 	key Key,
 ) ([]channel.UnitEffect, error) {
-	return s.changesOf(ctx, key, nil)
+	effect, err := s.changesOf(ctx, key, nil)
+	if err != nil || len(effect.Changes) == 0 {
+		return nil, err
+	}
+	return []channel.UnitEffect{effect}, nil
 }
 
 // LabelChanges returns the Arcs that take other numbers when the units of ch have the
@@ -346,13 +350,29 @@ func (s *Service) LabelChanges(
 	if err != nil {
 		return nil, err
 	}
+	stored, err := s.retrieveChannels(ctx, s.cfg.DB, []channel.Key{ch.Key()})
+	if err != nil {
+		return nil, err
+	}
 	var effects []channel.UnitEffect
 	for _, a := range arcs {
-		effect, err := s.changesOf(ctx, a.Base().Key, &ch)
-		if err != nil && !errors.Is(err, query.ErrNotFound) {
+		base := a.Base()
+		effect, err := s.changesOf(ctx, base.Key, &ch)
+		if errors.Is(err, query.ErrNotFound) {
+			continue
+		}
+		if err != nil {
 			return nil, err
 		}
-		effects = append(effects, effect...)
+		if len(stored) > 0 && slices.Contains(base.Reads, ch.Key()) {
+			effect.Changes = append(
+				effect.Changes,
+				channel.RelabeledSamples(stored[0], ch, base.Units)...,
+			)
+		}
+		if len(effect.Changes) > 0 {
+			effects = append(effects, effect)
+		}
 	}
 	return effects, nil
 }
@@ -461,38 +481,34 @@ func (s *Service) users(
 
 // changesOf returns the Arc with key and what changes in it with the new units of
 // relabeled. When relabeled is nil, the changes are those of the units that the Arc
-// ignores. It returns nothing for an Arc that then does the same.
+// ignores. The effect has no changes for an Arc that then does the same.
 func (s *Service) changesOf(
 	ctx context.Context,
 	key Key,
 	relabeled *channel.Channel,
-) ([]channel.UnitEffect, error) {
+) (channel.UnitEffect, error) {
 	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
 		snap gorp.Snapshot,
 		lookups *resolver.Lookups,
-	) ([]channel.UnitEffect, error) {
+	) (channel.UnitEffect, error) {
 		a, hash, err := s.retrieveHashed(ctx, snap, key)
 		if err != nil {
-			return nil, err
+			return channel.UnitEffect{}, err
 		}
 		base := a.Base()
 		s.recordArc(lookups, key, hash, base)
 		next := base
+		effect := channel.UnitEffect{Record: ResourceID(key), Name: base.Name}
 		if relabeled == nil {
 			next.Units = channel.FollowUnits(base.Units)
 			if len(next.Units) == len(base.Units) {
-				return nil, nil
+				return effect, nil
 			}
 		}
-		changes, err := s.compareUnits(
+		effect.Changes, err = s.compareUnits(
 			ctx, snap, lookups, a, next, unitView{relabeled: relabeled},
 		)
-		if err != nil || len(changes) == 0 {
-			return nil, err
-		}
-		return []channel.UnitEffect{{
-			Record: ResourceID(key), Name: base.Name, Changes: changes,
-		}}, nil
+		return effect, err
 	})
 }
 

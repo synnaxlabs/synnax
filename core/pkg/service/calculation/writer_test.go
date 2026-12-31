@@ -774,21 +774,21 @@ var _ = Describe("Writer", func() {
 			})
 		}
 
-		Describe("KeepUnits", func() {
-			// move gives ch the unit text, and tells svc as the Core does.
-			move := func(ctx SpecContext, ch channel.Key, old, text string) error {
-				return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					if _, err := channels.NewWriter(tx).Apply(ctx, ch,
-						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text}),
-					); err != nil {
-						return err
-					}
-					return svc.KeepUnits(ctx, tx, ch, channel.UnitMove{
-						Old: old, New: text,
-					}, nil)
-				})
-			}
+		// move gives ch the unit text, and tells svc as the Core does.
+		move := func(ctx SpecContext, ch channel.Key, old, text string) error {
+			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if _, err := channels.NewWriter(tx).Apply(ctx, ch,
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text}),
+				); err != nil {
+					return err
+				}
+				return svc.KeepUnits(ctx, tx, ch, channel.UnitMove{
+					Old: old, New: text,
+				}, nil)
+			})
+		}
 
+		Describe("KeepUnits", func() {
 			// outputInPSI creates a calculation that gives in to a new channel in psi.
 			outputInPSI := func(ctx SpecContext, name string) calculation.Calculation {
 				GinkgoHelper()
@@ -953,6 +953,19 @@ var _ = Describe("Writer", func() {
 				effects := changes(ctx, in.Key(), "bar")
 				Expect(effects).To(effect("converts", otherNumbers))
 				Expect(effects[0].Record).To(Equal(channel.ResourceID(c.Output)))
+			})
+
+			It("Should name a calculation that kept a unit of the channel", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				MustSucceed(output(ctx, "kept", "return in + 50"))
+				Expect(move(ctx, in.Key(), "psi", "bar")).To(Succeed())
+				Expect(changes(ctx, in.Key(), "kPa")).To(effect("kept", Equal(
+					channel.UnitChange{
+						Message: "converts each new sample from kPa to psi",
+					},
+				)))
 			})
 
 			It("Should name a calculation that does not compile with the label", func(

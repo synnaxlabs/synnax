@@ -173,6 +173,56 @@ var _ = Describe("Units of a program", func() {
 				"skips each new sample, since V does not convert to psi"),
 		)
 
+		DescribeTable("RelabeledSamples",
+			func(has, corrected [2]string, uses []channel.UnitUse, want string) {
+				// The channel had the first text, and has the second one now.
+				in := func(texts [2]string) channel.Channel {
+					return channel.Channel{
+						RawKey: a,
+						Unit:   later,
+						Units: map[channel.UnitKey]string{
+							0:     texts[0],
+							later: texts[1],
+						},
+					}
+				}
+				var changes []channel.UnitChange
+				if want != "" {
+					changes = []channel.UnitChange{{Message: want}}
+				}
+				Expect(channel.RelabeledSamples(in(has), in(corrected), uses)).
+					To(Equal(changes))
+			},
+			Entry("another unit of the program", [2]string{"psi", "bar"},
+				[2]string{"kPa", "bar"}, psi,
+				"converts each new sample from bar to kPa"),
+			Entry("another unit of the channel", [2]string{"psi", "bar"},
+				[2]string{"psi", "kPa"}, psi,
+				"converts each new sample from kPa to psi"),
+			Entry("a conversion that goes away", [2]string{"psi", "bar"},
+				[2]string{"bar", "bar"}, psi,
+				"converts each new sample from bar to psi until this change"),
+			Entry("a unit that does not convert", [2]string{"psi", "bar"},
+				[2]string{"V", "bar"}, psi,
+				"skips each new sample, since bar does not convert to V"),
+			Entry("samples that convert again", [2]string{"V", "bar"},
+				[2]string{"psi", "bar"}, psi,
+				"converts each new sample from bar to psi"),
+			Entry("samples that need no conversion again", [2]string{"V", "bar"},
+				[2]string{"bar", "bar"}, psi,
+				"skips each new sample until this change"),
+			Entry("samples that still do not convert", [2]string{"V", "bar"},
+				[2]string{"A", "bar"}, psi, ""),
+			Entry("another name of one size", [2]string{"mbar", "bar"},
+				[2]string{"hPa", "bar"}, psi, ""),
+			Entry("a program that follows the unit", [2]string{"psi", "bar"},
+				[2]string{"kPa", "bar"}, follows, ""),
+			Entry("a program from before the unit", [2]string{"psi", "bar"},
+				[2]string{"kPa", "bar"},
+				[]channel.UnitUse{{Channel: a, Unit: ignored}},
+				"converts each new sample from bar to kPa"),
+		)
+
 		It("Should give a program with no unit every sample", func() {
 			none := in("")
 			volts := none
