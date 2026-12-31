@@ -73,8 +73,6 @@ fn retire(dir: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use desktop::failure::{FileError, find};
-
     use super::*;
 
     fn cfg(root: &Path) -> Config {
@@ -110,7 +108,7 @@ mod tests {
 
     fn assert_failed(step: &str, path: &Path, result: io::Result<()>) {
         let error = result.unwrap_err();
-        let file = find::<FileError>(&error).unwrap();
+        let file = desktop::failure::find::<desktop::failure::FileError>(&error).unwrap();
         assert_eq!((file.step, file.path.as_path()), (step, path));
     }
 
