@@ -765,19 +765,47 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       return { symbol, handle };
     };
 
+    // getInspectorBody returns the part of the inspector that scrolls.
+    const getInspectorBody = () => {
+      const box = getInspectorSection("Look").closest<HTMLElement>(
+        ".console-symbol-inspector__body",
+      );
+      assertDefined(box, "the section is in no inspector body");
+      return box;
+    };
+
+    // scrollToEnd scrolls box down, and fails when its content fits.
+    const scrollToEnd = (box: HTMLElement) => {
+      box.scrollTop = box.scrollHeight;
+      expect(box.scrollTop).toBeGreaterThan(0);
+    };
+
     it("should scroll the fields of the inspector under a header that holds still", async () => {
       await openEditModal();
       const line = getInspectorSection("Look");
-      const box = line.closest<HTMLElement>(".console-symbol-inspector__body");
-      assertDefined(box, "the section is in no inspector body");
+      const box = getInspectorBody();
       const name = screen.getByPlaceholderText("Part name");
       const { top } = name.getBoundingClientRect();
       const { fits, scrolls } = scrollGaps(line, box);
       expect(scrolls).toEqual(fits);
       expect(fits.right).toBe(fits.left);
-      box.scrollTop = box.scrollHeight;
-      expect(box.scrollTop).toBeGreaterThan(0);
+      scrollToEnd(box);
       expect(name.getBoundingClientRect().top).toBe(top);
+    });
+
+    it("should show the fields from the top when another part is selected", async () => {
+      await openEditModal();
+      addItem("part");
+      await keepNewName();
+      await expectPart("Part 2");
+      // Too short for the fields of either part.
+      getInspector().style.height = "200px";
+      scrollToEnd(getInspectorBody());
+      await selectTreeItem("Part 1");
+      await expectPart("Part 1");
+      expect(getInspectorBody().scrollTop).toBe(0);
+      // The fields of this part scroll too, so 0 is not for lack of room.
+      scrollToEnd(getInspectorBody());
     });
 
     const retrieveStoredCommands = async (key: schematic.Key) =>
