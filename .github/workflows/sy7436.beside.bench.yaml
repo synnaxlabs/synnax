@@ -7,7 +7,7 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Temporary, on a branch that never merges. A later commit deletes it.
+# Temporary, on a branch that never merges.
 name: SY-7436 beside commit bench
 on:
   push:
@@ -18,10 +18,12 @@ jobs:
   bench:
     strategy:
       fail-fast: false
+      # The Mac bots share one machine, so one job runs at a time.
+      max-parallel: 1
       matrix:
-        os: [ubuntu-build-bot, macos-build-bot]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+        part: [0, 1, 2, 3]
+    runs-on: macos-build-bot
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -43,39 +45,28 @@ jobs:
           for side in main fix; do
             (cd "$side/core" && go test -c -o "$RUNNER_TEMP/$side.test" "./$pkg")
           done
-      - name: Specs
-        run: |
-          cd fix/core/pkg/distribution/framer/writer
-          "$RUNNER_TEMP/fix.test" -test.count=1 -ginkgo.no-color > "$RUNNER_TEMP/out.txt" 2>&1 ||
-            echo "suite failed"
-          grep -E '^Ran|Passed|\[FAIL\]|panic:' "$RUNNER_TEMP/out.txt" | sort -u
-          for _ in $(seq 30); do
-            "$RUNNER_TEMP/fix.test" -test.count=1 -ginkgo.no-color \
-              -ginkgo.focus "Commit that waits for its sync" 2>&1 | grep Passed
-          done | sort | uniq -c
-      - name: Bench, five runs of each side in turn
+      - name: Bench
         env:
           TMPDIR: ${{ runner.temp }}
+          PART: ${{ matrix.part }}
         run: |
           cd "$RUNNER_TEMP"
-          uname -a; uptime
-          for run in 1 2 3 4 5; do
-            sides="main fix"
-            if [ $((run % 2)) = 0 ]; then sides="fix main"; fi
-            for side in $sides; do
-              for _ in $(seq 12); do
-                load=$(uptime | sed 's/.*averages*: *//; s/[, ].*//')
-                [ "${load%.*}" -lt 6 ] && break
-                sleep 5
-              done
-              for bench in '^BenchmarkDuringCommit$ 300x' '^BenchmarkDriverFast$ 5x'; do
-                FAST_BOUND_KIB=2048 "./$side.test" -test.run '^$' \
-                  -test.benchtime "${bench#* }" -test.bench "${bench% *}" \
+          uname -a; hostname
+          orders=("wait core send" "send core wait" "core send wait" "wait send core" "send wait core" "core wait send")
+          for i in 0 1 2 3 4; do
+            round=$((PART * 5 + i))
+            for writers in 1 10 25; do
+              for side in ${orders[$((round % 6))]}; do
+                bin=fix; beside=false
+                [ "$side" = wait ] && bin=main
+                [ "$side" = send ] && beside=true
+                load=$(sysctl -n vm.loadavg | awk '{print $2}')
+                FAST_BOUND_KIB=2048 "./$bin.test" -test.run '^$' -test.benchtime 5x \
+                  -test.bench "^BenchmarkDriverFast\$/^writers=$writers\$/^beside=$beside\$" \
                   > out.txt 2>&1 || { cat out.txt; exit 1; }
-                grep '^Benchmark' out.txt | sed "s/^/$side $run /"
+                grep '^Benchmark' out.txt | sed "s/^/RES $side $round $writers $load /"
               done
             done
-            uptime
           done
       - name: Clean up
         if: always()

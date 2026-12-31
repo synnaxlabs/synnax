@@ -72,6 +72,9 @@ const (
 	shareBytes  = 256 << 20 / 16
 )
 
+// commitsOut counts the commits of all writers that have no answer.
+var commitsOut atomic.Int64
+
 // heldSent counts the bytes that all writers sent and did not commit.
 var heldSent atomic.Int64
 
@@ -122,18 +125,19 @@ func openFastNode(b *testing.B) testutil.Node {
 // fastWriter is one writer of the bench. The first sample of the first channel of a
 // frame is the place of the frame in due, sent, and received.
 type fastWriter struct {
-	clocks    writer.PickedClocks
-	req       confluence.Inlet[writer.Request]
-	answers   chan writer.Response
-	beside    bool
-	started   time.Time
-	out       int
-	stop      func() error
+	clocks              writer.PickedClocks
+	req                 confluence.Inlet[writer.Request]
+	answers             chan writer.Response
+	beside              bool
+	started             time.Time
+	out                 int
+	stop                func() error
 	keys                channel.Keys
 	period              time.Duration
 	samples             int
 	values              []float32
 	due, sent, received []time.Time
+	state               []int
 	calls, took         []time.Duration
 }
 
@@ -153,6 +157,11 @@ func (w *fastWriter) write(i int, at time.Time) error {
 		series = append(series, telem.NewSeriesV(w.values...))
 	}
 	fr := frame.NewMulti(keys, series)
+	if w.out > 0 {
+		w.state[i] = 2
+	} else if commitsOut.Load() > 0 {
+		w.state[i] = 1
+	}
 	w.sent[i] = time.Now()
 	w.req.Inlet() <- writer.Request{Command: writer.CommandWrite, Frame: fr}
 	w.calls = append(w.calls, time.Since(w.sent[i]))
@@ -176,6 +185,7 @@ func (w *fastWriter) run(begin time.Time) error {
 	// answered takes the answer res to the commit that is out.
 	answered := func(res writer.Response) error {
 		heldSent.Add(-int64(w.out * w.samples * sampleBytes))
+		commitsOut.Add(-1)
 		w.out = 0
 		confirmed = time.Now()
 		return w.settle(res)
@@ -198,6 +208,7 @@ func (w *fastWriter) run(begin time.Time) error {
 			}
 		}
 		w.started, w.out, unconfirmed = time.Now(), unconfirmed, 0
+		commitsOut.Add(1)
 		w.req.Inlet() <- writer.Request{Command: writer.CommandCommit}
 		if !w.beside {
 			return answered(<-w.answers)
@@ -222,7 +233,21 @@ func (w *fastWriter) run(begin time.Time) error {
 			continue
 		}
 		wait := time.Until(at(i))
-		time.Sleep(wait)
+		if w.out > 0 && wait > 0 {
+			// An answer wakes the forwarder too.
+			timer := time.NewTimer(wait)
+			select {
+			case res := <-w.answers:
+				timer.Stop()
+				if err := answered(res); err != nil {
+					return err
+				}
+				continue
+			case <-timer.C:
+			}
+		} else {
+			time.Sleep(wait)
+		}
 		now, end := time.Now(), i+1
 		for end < len(w.due) && !at(end).After(now) {
 			end++
@@ -250,7 +275,7 @@ func (w *fastWriter) run(begin time.Time) error {
 			if err := poll(); err != nil {
 				return err
 			}
-			if !full && (w.out > 0 || (!w.beside && j < end-1) ||
+			if !full && (w.out > 0 || j < end-1 ||
 				time.Since(confirmed) < commitInterval) {
 				continue
 			}
@@ -329,6 +354,7 @@ func benchDriverFast(b *testing.B, c driverCase) {
 			samples:  samples,
 			values:   make([]float32, samples),
 			due:      make([]time.Time, n),
+			state:    make([]int, n),
 			sent:     make([]time.Time, n),
 			received: make([]time.Time, n),
 		}
@@ -397,7 +423,8 @@ const lateAfter = 50 * time.Millisecond
 // tail far above its due.
 func reportDriverFast(b *testing.B, ws []*fastWriter) {
 	b.Helper()
-	var due, tail, call, commits []time.Duration
+	var due, tail, call, commits, hold, core []time.Duration
+	var byState [3][]time.Duration
 	missed, late, frames := 0, 0, 0
 	for _, w := range ws {
 		frames += len(w.received)
@@ -411,6 +438,10 @@ func reportDriverFast(b *testing.B, ws []*fastWriter) {
 			}
 			d := at.Sub(w.due[i])
 			due = append(due, d)
+			hold = append(hold, w.sent[i].Sub(w.due[i]))
+			c := at.Sub(w.sent[i])
+			core = append(core, c)
+			byState[w.state[i]] = append(byState[w.state[i]], c)
 			if d > lateAfter {
 				late++
 			}
@@ -426,6 +457,12 @@ func reportDriverFast(b *testing.B, ws []*fastWriter) {
 	b.ReportMetric(float64(late), "late")
 	b.ReportMetric(float64(len(commits))/float64(b.N), "commits/s")
 	reportFastPercentiles(b, "due", due)
+	reportFastPercentiles(b, "hold", hold)
+	reportFastPercentiles(b, "core", core)
+	for i, name := range []string{"core-none", "core-other", "core-own"} {
+		reportFastPercentiles(b, name, byState[i])
+		b.ReportMetric(float64(len(byState[i])), name+"-frames")
+	}
 	reportFastPercentiles(b, "tail", tail)
 	reportFastPercentiles(b, "call", call)
 	reportFastPercentiles(b, "commit", commits)
