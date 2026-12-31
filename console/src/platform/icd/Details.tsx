@@ -460,6 +460,7 @@ const Frame = ({ path, format }: FrameProps): ReactElement | null => {
           <FormattedField<number>
             path={binary.length}
             label="Length"
+            padHelpText={false}
             placeholder="Variable"
             unit="bytes"
             optional

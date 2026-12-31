@@ -357,6 +357,25 @@ v -> a
 v -> b
 x -> a
 `),
+		Entry("rule 5: a port that gives a series", `
+func pair() {v f32} series f32 {
+    return [v, v]
+}
+y := x * [1.0, 2.0]
+y -> a
+y -> b
+x -> pair() -> c
+`),
+		Entry("rule 5: a series and a value from it", `
+func pair() {v f32} series f32 {
+    return [v, v]
+}
+func first() {s series f32} f32 {
+    return s[0]
+}
+x -> pair() -> a
+x -> pair() -> first() -> b
+`),
 		Entry("rule 5: a port with one sink", `
 v := x * 2.0
 v -> a

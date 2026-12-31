@@ -32,7 +32,7 @@ export type Available =
 
 /**
  * An update that the Console refuses: a downgrade over an insecure connection to the
- * Core, or a release with no ML-DSA signature.
+ * Core, or a release that lacks a signature.
  */
 export interface Blocked {
   variant: "blocked";
@@ -43,7 +43,7 @@ type Metadata = ConstructorParameters<typeof Update>[0];
 
 type Served = Metadata & {
   downgrade: boolean;
-  mlDsaSigned: boolean;
+  signed: boolean;
 };
 
 /** Returns the newest release when it is newer than the running Console, else null. */
@@ -89,7 +89,7 @@ export const useTarget = (): Target | null => {
  * Finds the update that the Console offers, or null. The update is breaking when it
  * takes a granted user past the minor version of the Core. Returns a Blocked when the
  * Core is at an older minor version and the connection to it is not secure, or when the
- * release of the Core has no ML-DSA signature.
+ * release of the Core lacks a signature.
  */
 export const find = async (
   target: Target | null,
@@ -109,7 +109,7 @@ export const find = async (
   });
   if (served != null) {
     const update = new Update(served);
-    if (!served.mlDsaSigned) {
+    if (!served.signed) {
       await update.close();
       return {
         variant: "blocked",
@@ -117,7 +117,7 @@ export const find = async (
           variant: "warning",
           name: "Console",
           message: `Cannot install Console ${served.version} automatically`,
-          description: `Console ${served.version} has no ML-DSA signature, because it is older than ML-DSA signatures. Install it by hand.`,
+          description: `Console ${served.version} does not have both the Ed25519 and the ML-DSA signature, because it is older than these signatures. Install it by hand.`,
         }),
       };
     }

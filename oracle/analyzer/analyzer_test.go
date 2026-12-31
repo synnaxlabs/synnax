@@ -8708,6 +8708,30 @@ var _ = Describe("Union enum discriminator", func() {
 				"test.Method, which is omitted in ts",
 		))
 	})
+	DescribeTable(
+		"Should reject a variant type omitted in a language the union generates in",
+		func(lang string) {
+			source := `
+				@` + lang + ` output "out"
+				Credentials struct {
+					username string
+					@` + lang + ` omit
+				}
+				Proof union on method {
+					password Credentials
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag.String()).To(ContainSubstring(
+				"test.Proof generates for " + lang + " but variant password " +
+					"references test.Credentials, which is omitted in " + lang,
+			))
+		},
+		Entry("Go", "go"),
+		Entry("TypeScript", "ts"),
+		Entry("Python", "py"),
+		Entry("C++", "cpp"),
+	)
 	Describe("Imported enum and variant bases", func() {
 		BeforeEach(func() {
 			loader.Add("schemas/x/payload", `

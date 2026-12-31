@@ -14,6 +14,7 @@
 #include <numeric>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -713,6 +714,96 @@ TEST(WriteTest, NextWritesDataWhenInputAvailable) {
     EXPECT_FLOAT_EQ(out.at<float>(100, 1), 8.8f);
     EXPECT_EQ(time_in(out).at<int64_t>(0), 500);
     EXPECT_EQ(time_in(out).at<int64_t>(1), 501);
+}
+
+/// @brief a write node over channel 100 that takes a series f64.
+class SeriesWriteUnderTest {
+    WriteUnderTest w;
+    std::unique_ptr<runtime::node::Node> sink;
+
+public:
+    /// @brief whether the last cycle marked the output as changed.
+    bool changed = false;
+    /// @brief the error that the last cycle reported.
+    x::errors::Error error;
+
+    explicit SeriesWriteUnderTest(const ::x::telem::DataType &channel_type):
+        w(types::Kind::U32, channel_type) {
+        types::Type series;
+        series.kind = types::Kind::Series;
+        series.elem = types::Type{.kind = types::Kind::F64};
+        this->w.ir.nodes[1].inputs[0].type = std::move(series);
+        channels::Module module(this->w.channels, nullptr);
+        this->sink = ASSERT_NIL_P(module.create(
+            runtime::node::Config(
+                this->w.ir,
+                this->w.ir.nodes[1],
+                ASSERT_NIL_P(this->w.s->node("sink"))
+            )
+        ));
+    }
+
+    /// @brief sends each series of values at now, and returns what the cycle writes.
+    x::telem::Frame
+    cycle(const int64_t now, const std::vector<std::vector<double>> &values) {
+        auto upstream = ASSERT_NIL_P(this->w.s->node("upstream"));
+        auto data = x::mem::make_local_shared<::x::telem::Series>(
+            ::x::telem::BYTES_T,
+            0
+        );
+        for (const auto &v: values)
+            data->write_bytes(
+                {reinterpret_cast<const char *>(v.data()), v.size() * sizeof(double)}
+            );
+        upstream.output(0) = data;
+        upstream.output_time(0) = x::mem::make_local_shared<::x::telem::Series>(
+            std::vector<int64_t>(values.size(), now)
+        );
+        upstream.mark_fresh(0);
+        this->changed = false;
+        this->error = x::errors::NIL;
+        runtime::node::Context ctx{
+            .mark_changed = [this](size_t) { this->changed = true; },
+            .report_error = [this](const x::errors::Error &e) { this->error = e; },
+        };
+        EXPECT_NIL(this->sink->next(ctx));
+        x::telem::Frame out;
+        this->w.channels->flush_into(out, ::x::telem::Timestamp(now));
+        return out;
+    }
+};
+
+/// @brief it should write each element of a series 1 ns apart, after the last write of
+/// the cycle before, and nothing for an empty series.
+TEST(WriteTest, NextWritesEachElementOfASeries) {
+    SeriesWriteUnderTest w(::x::telem::FLOAT32_T);
+
+    const auto first = w.cycle(500, {{1.5, 2.5}, {3.5}});
+    ASSERT_NIL(w.error);
+    ASSERT_TRUE(first.contains(100));
+    EXPECT_FLOAT_EQ(first.at<float>(100, 0), 1.5f);
+    EXPECT_FLOAT_EQ(first.at<float>(100, 1), 2.5f);
+    EXPECT_FLOAT_EQ(first.at<float>(100, 2), 3.5f);
+    EXPECT_EQ(time_in(first).values<int64_t>(), (std::vector<int64_t>{500, 501, 502}));
+
+    const auto second = w.cycle(501, {{4.5, 5.5}});
+    EXPECT_EQ(time_in(second).values<int64_t>(), (std::vector<int64_t>{503, 504}));
+
+    EXPECT_TRUE(w.cycle(600, {{}}).empty());
+    EXPECT_NIL(w.error);
+    EXPECT_TRUE(w.changed);
+}
+
+/// @brief it should write no element of a cycle when one does not convert to the data
+/// type of the channel.
+TEST(WriteTest, NextWritesNoSeriesWhenAnElementDoesNotConvert) {
+    SeriesWriteUnderTest w(::x::telem::INT32_T);
+    EXPECT_TRUE(w.cycle(500, {{1.0, 2.0}, {1e20}}).empty());
+    ASSERT_OCCURRED_AS(w.error, ::x::telem::OUT_OF_RANGE);
+    EXPECT_FALSE(w.changed);
+
+    EXPECT_EQ(w.cycle(501, {{3.0}}).at<int32_t>(100, 0), 3);
+    EXPECT_NIL(w.error);
 }
 
 /// @brief a time input that does not match the data length reports an error and
