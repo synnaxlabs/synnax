@@ -102,9 +102,8 @@ const DeleteData = ({
   if (picked == null && root != null) setPicked(channels);
   const selection = client == null || channels.length === 0 ? null : channels.join();
   const [stored, setStored] = useState<TimeRange>();
-  const near = SavedData.useRangesIn(selection == null ? undefined : stored);
   // A range that changes while the dialog is open changes what the delete takes.
-  const version = SavedData.hashRanges(near.ranges ?? []);
+  const { version } = SavedData.useRangesIn(selection == null ? undefined : stored);
   const source = SavedData.useLoaded(
     selection,
     async () => await loadSource(client!, channels, clock()),
