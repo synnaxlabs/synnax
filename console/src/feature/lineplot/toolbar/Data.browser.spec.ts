@@ -27,6 +27,7 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type DragEvent, type ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { page } from "vitest/browser";
 
 import { client, renderLinePlot } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
@@ -35,6 +36,7 @@ import {
   findDialogTriggerByText,
   findTagCloseButton,
   getInputItem,
+  pickOption,
   uniqueToken,
 } from "@/testutil";
 
@@ -195,7 +197,8 @@ describe("lineplot/toolbar/Data", () => {
       await renderData([]);
       openSearch();
       expect(screen.getByRole("button", { name: label(FIVE_MIN) })).toBeDefined();
-      expect(screen.queryAllByRole("option")).toHaveLength(0);
+      const ranges = within(screen.getByRole("listbox"));
+      expect(ranges.queryByText(label(FIVE_MIN))).toBeNull();
     });
 
     it("keeps one window, replacing it with the next preset picked", async () => {
@@ -405,6 +408,33 @@ describe("lineplot/toolbar/Data", () => {
   });
 
   describe("ranges", () => {
+    it("cuts the name of a range, never its time, in a narrow picker", async () => {
+      const start = new TimeStamp(new Date(2020, 11, 30, 18));
+      const range = await createTestRange(client, {
+        name: uniqueName("soak_of_the_oxidizer_tank_before_the_long_burn"),
+        timeRange: new TimeRange(start, start.add(TimeSpan.days(2))),
+      });
+      const { innerWidth, innerHeight } = window;
+      onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+      await page.viewport(440, 800);
+      await renderData([rolling(FIVE_MIN)]);
+      search(range.name);
+      const time = await screen.findByText(/^Dec 30, 2020 18:00:00/);
+      const option = time.closest<HTMLElement>("[role=option]");
+      assertDefined(option);
+      // The segment of the name fades out the part that does not fit.
+      const segment = within(option).getByText(range.name).parentElement;
+      assertDefined(segment);
+      const name = segment.getBoundingClientRect();
+      const box = time.getBoundingClientRect();
+      expect(name.width).toBeGreaterThan(0);
+      expect(name.width).toBeLessThan(segment.scrollWidth);
+      expect(name.right).toBeLessThan(box.left);
+      expect(box.right).toBeLessThan(option.getBoundingClientRect().right);
+      const line = parseFloat(getComputedStyle(time).lineHeight);
+      expect(box.height).toBeLessThan(line * 1.5);
+    });
+
     it("adds a range that no one starred as a key reference", async () => {
       const created = await createTestRange(client);
       const { key } = await renderData([]);
@@ -758,10 +788,7 @@ describe("lineplot/toolbar/Data", () => {
     ]);
     const { key } = await renderData();
     fireEvent.click(within(getInputItem("X1")).getByRole("button"));
-    fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
-      target: { value: data.name },
-    });
-    fireEvent.click(await screen.findByText(data.name));
+    await pickOption(data.name, "Search channels...");
     await waitFor(async () => {
       const plot = await reader.linePlots.retrieve(key);
       expect(plot.channels.x1).toBe(data.key);

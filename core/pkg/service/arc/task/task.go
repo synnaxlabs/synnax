@@ -522,6 +522,7 @@ func (t *impl) instantiate(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       drt.state.strings,
+		Series:        drt.state.series,
 		Channels:      drt.state.channel,
 		NodeKeySetter: h.stateful,
 		BatchCapacity: t.factoryCfg.BatchCapacity,

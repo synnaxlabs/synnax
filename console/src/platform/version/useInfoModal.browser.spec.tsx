@@ -376,7 +376,7 @@ describe("version useInfoModal", () => {
       await clickUpdate("1.6.0");
       await screen.findByText("Console v1.6.0 cannot work with Core v1.5.0");
       setStatus(createStatus("1.5.1"));
-      await waitFor(() => expect(callsOf(ipc, "plugin:updater|check")).toHaveLength(2));
+      await waitFor(() => expect(callsOf(ipc, "updater_check_latest")).toHaveLength(2));
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Update" }));
       });

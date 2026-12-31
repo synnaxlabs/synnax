@@ -79,9 +79,19 @@
 - A parent shows its color square, as the explorer does, at 80% opacity, then its name
   at weight 500 in gray l9. A caret the size of the text separates two parents. The
   parents never wrap: the furthest up fades first.
-- In a narrow pane, the parents move to their own line under the actions. When the pane
-  is narrower still, the copy, download, and link buttons fold into a "⋮" menu. Plot and
-  the star stay.
+- A record page has the one menu of its record. A right click on the page and a "⋮"
+  button in the header open it, less the items that the header shows. A right click on a
+  parent opens the menu of that parent. A right click on another record in the page,
+  such as the task that writes a channel, never opens the menu of the page's record. The
+  header of a range holds only Plot, "⋮", and the star, so copy, download, and link live
+  in the menu.
+- The nearest parent of a range changes in place. A caret after its name opens the
+  Parent picker under it. The caret shows while the pointer is over the parents, on
+  focus, and while open, and it keeps its space while hidden. A range with no parent
+  shows "+ Parent" at all times. A person who cannot edit the range gets neither.
+  Rejected: a parent that changes only from the menu.
+- In a narrow pane, the parents move to their own line under the actions.
+- A pane shorter than 100rem has less space above the header and between the sections.
 - A word of a time line ("started", "ended") wraps with its time, never alone.
 - In a narrow pane, a field of a record shows its value under its name.
 
@@ -90,7 +100,7 @@
 - A section of a record page, such as Child ranges or Metadata, is an outlined box like
   the channel box of a task form: an l6 outline, the large radius, an l1 body, and an l2
   header bar 37 px tall with a line under it.
-- The header holds one text button with the section's icon, title, and caret. It
+- The header holds one text button with the section's caret, icon, and title. It
   collapses the box to its bar. An action in the header opens the box again.
 - An empty section shows no box, only one muted "+ Noun" line that adds its first item.
 - A section that lists other records, such as Source on a channel page, SHOULD show each

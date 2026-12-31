@@ -46,7 +46,6 @@ class _RetrieveResponse(BaseModel):
 
 class Client:
     _client: UnaryClient
-    _embedded_racks: dict[str | None, Rack]
     instrumentation: Instrumentation
 
     def __init__(
@@ -56,7 +55,6 @@ class Client:
         instrumentation: Instrumentation = NOOP,
     ) -> None:
         self._client = client
-        self._embedded_racks = {}
         self.instrumentation = instrumentation
 
     @overload
@@ -124,7 +122,6 @@ class Client:
             key=key, actions=normalize(actions)
         )
         self._client.send("/rack/dispatch", req, Empty)
-        self._forget([key])
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
         """Moves racks into a group, or out of their group when group is None.
@@ -134,12 +131,6 @@ class Client:
         :raises ValidationError: If the group does not exist.
         """
         group_member.set_group(self._client, "/rack/dispatch", keys, group)
-        self._forget(normalize(keys))
-
-    def _forget(self, keys: list[Key]) -> None:
-        self._embedded_racks = {
-            k: r for k, r in self._embedded_racks.items() if r.key not in keys
-        }
 
     @overload
     def retrieve(self, key: Key, *, include_status: bool = ...) -> Rack: ...
@@ -308,7 +299,7 @@ class Client:
         res = self._client.send("/rack/retrieve", req, _RetrieveResponse)
         return sole("rack", req, res.racks) if single else res.racks
 
-    def retrieve_embedded_rack(self, integration: Integration | None = None) -> Rack:
+    def retrieve_embedded(self, integration: Integration | None = None) -> Rack:
         """Retrieves a rack embedded in the Core.
 
         :param integration: Keeps only an embedded rack that runs this integration.
@@ -317,13 +308,9 @@ class Client:
         """
         if integration is not None and integration not in get_args(Integration):
             raise NotFoundError(f"No embedded rack runs the {integration} integration")
-        if integration not in self._embedded_racks:
-            racks = self.retrieve(embedded=True, integration=integration, limit=1)
-            if len(racks) == 0:
-                if integration is None:
-                    raise NotFoundError("Embedded rack not found")
-                raise NotFoundError(
-                    f"No embedded rack runs the {integration} integration"
-                )
-            self._embedded_racks[integration] = racks[0]
-        return self._embedded_racks[integration]
+        racks = self.retrieve(embedded=True, integration=integration, limit=1)
+        if len(racks) == 0:
+            if integration is None:
+                raise NotFoundError("Embedded rack not found")
+            raise NotFoundError(f"No embedded rack runs the {integration} integration")
+        return racks[0]

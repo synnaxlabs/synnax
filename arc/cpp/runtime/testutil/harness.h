@@ -154,6 +154,7 @@ public:
                 .program = this->program,
                 .modules = stl_modules,
                 .strings = str_st,
+                .series = series_st,
                 .channels = this->channel_state,
             });
             if (mod_err)

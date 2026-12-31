@@ -241,6 +241,7 @@ func newGroupsHarness(
 			Module:        guest,
 			Memory:        guest.Memory(),
 			Strings:       stringsState,
+			Series:        seriesState,
 			Channels:      channelState,
 			NodeKeySetter: statefulMod,
 			BatchCapacity: wasm.DefaultBatchCapacity,

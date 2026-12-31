@@ -25,7 +25,7 @@ export interface FieldsProps extends Pick<
  * props style the name.
  */
 export const Fields = (props: FieldsProps): ReactElement => (
-  <Flex.Box x align="center" gap="medium">
+  <Flex.Box x align="start" gap="medium">
     <Form.Field path={createFormPath.color} showLabel={false} padHelpText={false}>
       {(p) => <Color.Swatch aria-label="Label color" {...p} />}
     </Form.Field>

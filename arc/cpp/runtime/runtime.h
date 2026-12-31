@@ -534,6 +534,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         .program = cfg.program,
         .modules = stl_modules,
         .strings = str_st,
+        .series = series_st,
         .channels = channel_st,
         .loop_budget = cfg.loop_budget,
         .batch_capacity = cfg.batch_capacity,
