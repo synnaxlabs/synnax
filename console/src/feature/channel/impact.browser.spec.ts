@@ -526,11 +526,11 @@ describe("impact dialog", () => {
       await client.tasks.delete(task.key);
       fireEvent.click(findLastButton("Delete"));
       await waitFor(() =>
-        expect(screen.queryByText(CHANGED) != null || footer().includes("Failed")).toBe(
-          true,
-        ),
+        expect(
+          screen.queryByText(CHANGED) != null || footerError().includes("Failed"),
+        ).toBe(true),
       );
-      expect(footer()).not.toContain("Failed");
+      expect(footerError()).not.toContain("Failed");
       screen.getByText(CHANGED);
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
@@ -912,7 +912,7 @@ describe("impact dialog", () => {
       const surface = findSurface().getBoundingClientRect();
       const cancel = findLastButton("Cancel");
       const del = findLastButton("Delete");
-      const error = getBySelector(".console-impact__status");
+      const error = getBySelector(document, ".console-impact__status");
       expect(error.getBoundingClientRect().right).toBeLessThanOrEqual(
         cancel.getBoundingClientRect().left,
       );
