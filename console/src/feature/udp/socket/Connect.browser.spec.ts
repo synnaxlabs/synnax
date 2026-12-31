@@ -104,7 +104,7 @@ describe("UDP.Socket.useConnectModal", () => {
   it("should save the trimmed remote that the checkbox turns on", async () => {
     const { result } = await openNew();
     fireEvent.click(getSwitchInput(REMOTE_CHECKBOX));
-    fireEvent.change(await screen.findByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(await screen.findByLabelText(/^Host/), {
       target: { value: " 10.0.0.7\n" },
     });
     commitFieldInput(portInputs()[1], "5031");
@@ -179,7 +179,7 @@ describe("UDP.Socket.useConnectModal", () => {
   it("should show a remote host that is not a host on its field", async () => {
     await openNew();
     fireEvent.click(getSwitchInput(REMOTE_CHECKBOX));
-    const host = await screen.findByPlaceholderText("192.168.1.20");
+    const host = await screen.findByLabelText(/^Host/);
     fireEvent.change(host, { target: { value: "plc:502" } });
     commitFieldInput(portInputs()[1], "5031");
     pressSubmit();
@@ -192,7 +192,7 @@ describe("UDP.Socket.useConnectModal", () => {
   it("should show a blank remote host on its field", async () => {
     await openNew();
     fireEvent.click(getSwitchInput(REMOTE_CHECKBOX));
-    const host = await screen.findByPlaceholderText("192.168.1.20");
+    const host = await screen.findByLabelText(/^Host/);
     fireEvent.change(host, { target: { value: "  " } });
     commitFieldInput(portInputs()[1], "5031");
     pressSubmit();

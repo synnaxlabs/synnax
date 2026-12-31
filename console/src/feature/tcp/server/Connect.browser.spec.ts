@@ -57,7 +57,7 @@ describe("TCP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: " fe80::1\n" },
     });
     commitFieldInput(portInput(), "5030");
@@ -122,7 +122,7 @@ describe("TCP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("tcp") },
     });
-    fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "   " },
     });
     pressSubmit();
@@ -131,9 +131,7 @@ describe("TCP.Server.useConnectModal", () => {
 
   it("should put the host and the port in one row", async () => {
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
-    const host = (
-      await screen.findByPlaceholderText("192.168.1.20")
-    ).getBoundingClientRect();
+    const host = (await screen.findByLabelText(/^Host/)).getBoundingClientRect();
     const port = portInput().getBoundingClientRect();
     expect(host.top < port.bottom && port.top < host.bottom).toBe(true);
   });
@@ -142,13 +140,13 @@ describe("TCP.Server.useConnectModal", () => {
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
     const mark = (input: HTMLElement) =>
       input.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator");
-    expect(mark(await screen.findByPlaceholderText("192.168.1.20"))).toBeTruthy();
+    expect(mark(await screen.findByLabelText(/^Host/))).toBeTruthy();
     expect(mark(portInput())).toBeTruthy();
   });
 
   it("should show no port on a new server", async () => {
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
-    await screen.findByPlaceholderText("192.168.1.20");
+    await screen.findByLabelText(/^Host/);
     expect(portInput().value).toBe("");
   });
 
@@ -178,7 +176,7 @@ describe("TCP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("tcp") },
     });
-    fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "10.0.0.7" },
     });
     pressSubmit();
