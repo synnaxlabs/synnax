@@ -44,6 +44,16 @@ func (*Service) Match(body map[string]any) bool {
 // import keeps an input that holds 0 as no channel.
 func (*Service) RequiresLinks() bool { return false }
 
+// Format implements imex.Importer. An import makes a new Arc only: a text is a document
+// that open editors share, so a write of a whole new text would cut them off.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:    resource.TypeArc,
+		Version: versions.Latest,
+		Links:   versions.Links,
+	}
+}
+
 // Export retrieves the Arc identified by id from snap and serializes it, stamping
 // versions.Latest. Each channel input of a graph node that holds a channel key holds it
 // as a channel.Key, so the channel link options of an export write its path. It returns

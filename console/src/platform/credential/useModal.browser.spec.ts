@@ -483,7 +483,26 @@ describe("useModal", () => {
     expect(screen.queryByLabelText(/^Key name/)).not.toBeNull();
     release();
     await screen.findByText(`Copy the key for ${name}`);
+  });
+
+  it("should keep a new key on screen until the user is done", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("No API keys");
+    const name = uniqueName("key");
+    await createKey(name);
+    await screen.findByText(`Copy the key for ${name}`);
+    // the sign-in dialog under it keeps its own close button
+    expect(screen.getAllByRole("button", { name: "Close", hidden: true })).toHaveLength(
+      1,
+    );
     await pressEscape();
+    await pressEscape();
+    expect(screen.getByText(/^syk_/)).toBeTruthy();
+    fireEvent.click(findButton("Done"));
     await waitFor(() => expect(screen.queryByText(/^syk_/)).toBeNull());
   });
 
@@ -1099,6 +1118,27 @@ describe("useModal", () => {
     expect(screen.queryByText("Create invite")).not.toBeNull();
     release();
     await screen.findByText(/^syi_/);
+  });
+
+  it("should keep a new invite code on screen until the user is done", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    const { release } = holdInviteCreate(subject.key);
+    release();
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    fireEvent.click(await screen.findByText("Create invite"));
+    await screen.findByText(/^syi_/);
+    // a password that saves meanwhile leaves the dialog open too
+    await type("New password", "changed-password");
+    fireEvent.click(findButton("Set password"));
+    await screen.findByText("Successfully changed password");
+    await pressEscape();
+    expect(screen.getByText(/^syi_/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    fireEvent.click(findButton("Done"));
+    await waitFor(() => expect(screen.queryByText(/^syi_/)).toBeNull());
   });
 
   it("should hide provider accounts for a rack", async () => {

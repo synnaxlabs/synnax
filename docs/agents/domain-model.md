@@ -47,8 +47,9 @@ place a new fact, or review such a design. The principles behind it are in
   - Shared items:
     - Scales, limits, single colors, text styles, enumerations, and ICDs are each their
       own data structure, never fields on the channel. A named item binds to a channel
-      or to a symbol. Units, limits, and a link from a channel to an enumeration wait
-      for a design of their own.
+      or to a symbol. A channel holds its unit: `unit` is a key into `units`, the text
+      of each unit that the channel has had. Limits, and a link from a channel to an
+      enumeration, wait for a design of their own.
     - A scale turns one raw reading into one scaled value with a line, two points, a
       table, or a polynomial. Math that needs more than one input is a calculated
       channel. The scale is also the calibration sheet of its sensor: units, serial
