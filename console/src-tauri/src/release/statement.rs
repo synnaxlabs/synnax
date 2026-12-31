@@ -27,11 +27,16 @@ pub struct Half<'a> {
     keys: &'a [(&'a str, &'a [u8])],
 }
 
+const ED25519_KEY: [u8; 32] = [
+    0xc2, 0x09, 0x03, 0x89, 0x11, 0x9a, 0xe0, 0x3d, 0x27, 0x92, 0x17, 0x05, 0x04, 0xbf, 0x35, 0x94,
+    0xae, 0xc4, 0x3c, 0x25, 0x33, 0x5c, 0xb4, 0x99, 0x06, 0xb9, 0xfb, 0x77, 0x0b, 0x52, 0x6e, 0x95,
+];
+
 const ED25519: Half = Half {
     algorithm: "Ed25519",
     field: "ed25519_signature",
     key_type: KeyType::ED25519,
-    keys: &[("1", include_bytes!("ed25519.pub"))],
+    keys: &[("1", &ED25519_KEY)],
 };
 
 const ML_DSA: Half = Half {
@@ -156,6 +161,7 @@ pub mod tests {
     // Another library than the one that checks makes the signatures.
     use aws_lc_rs::digest::{SHA512, digest};
     use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
+    use base64::engine::general_purpose::STANDARD;
     use serde_json::json;
 
     use super::*;
@@ -256,6 +262,12 @@ pub mod tests {
 
     fn verify(statements: &str, keys: &[(&str, &[u8])], file: &File) -> Result<(), Error> {
         super::verify(statements, &Half { keys, ..ML_DSA }, file)
+    }
+
+    #[test]
+    fn trusts_the_ed25519_key_of_the_core() {
+        let key = "wgkDiRGa4D0nkhcFBL81lK7EPCUzXLSZBrn7dwtSbpU=";
+        assert_eq!(ED25519.keys, [("1", &*STANDARD.decode(key).unwrap())]);
     }
 
     #[test]

@@ -131,7 +131,7 @@ fn verifies_the_ed25519_signature_of_an_update() {
     assert!(verify(key, b"statement"));
     assert!(!verify(key, b"another"));
     assert!(!verify(
-        include_bytes!("../src/release/ed25519.pub"),
+        Ed25519KeyPair::generate().unwrap().public_key().as_ref(),
         b"statement"
     ));
 }
