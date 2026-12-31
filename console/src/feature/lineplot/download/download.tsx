@@ -57,11 +57,13 @@ export const use = (): ((params: Params) => void) => {
     });
 };
 
+type ChannelDownload = Pick<Framer.DownloadModalParams, "channels" | "name">;
+
 /**
  * @returns a download on the time that the plot shows, of the channels given, or of
  * every line of the plot.
  */
-export const usePlot = (key: string): ((channels?: channel.Channel[]) => void) => {
+export const usePlot = (key: string): ((given?: ChannelDownload) => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const download = use();
@@ -73,10 +75,10 @@ export const usePlot = (key: string): ((channels?: channel.Channel[]) => void) =
   const relative = LinePlot.isRelative(LinePlot.useXAxis({ key, axisKey: "x1" }));
   const breaksHidden = Session.LinePlot.useSelectBreaksHidden({ key });
   const openBreaks = Session.LinePlot.useSelectOpenBreaks({ key });
-  return (channels) =>
+  return (given) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
-      const live = windows.some((w) => w.variant === "dynamic");
+      const live = !relative && windows.some((w) => w.variant === "dynamic");
       // A live window ends at the newest sample of the lines, or now with none.
       const newest = live ? await Framer.readNewest(client, channelsOf(lines)) : null;
       const end = newest ?? TimeStamp.now();
@@ -95,12 +97,7 @@ export const usePlot = (key: string): ((channels?: channel.Channel[]) => void) =
       // A merge of no ranges runs from the end of time back to its start.
       else if (windows.length > 0)
         timeRanges = [TimeRange.merge(...windows.map((w) => resolveWindow(w, end)))];
-      if (channels == null) return download({ timeRanges, lines, name });
-      openModal({
-        timeRanges,
-        channels: channels.map((ch) => ch.key),
-        name: channels[0].name,
-        icon: <Icon.Channel />,
-      });
+      if (given == null) return download({ timeRanges, lines, name });
+      openModal({ ...given, timeRanges, icon: <Icon.Channel /> });
     }, "Failed to download plot data");
 };

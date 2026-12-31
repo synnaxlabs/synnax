@@ -600,9 +600,10 @@ describe("Channel.ContextMenu", () => {
         { client },
       );
       fireEvent.click(await screen.findByText("Download data"));
-      expect(onDownload).toHaveBeenCalledExactlyOnceWith([
-        expect.objectContaining({ key: stored.key }),
-      ]);
+      expect(onDownload).toHaveBeenCalledExactlyOnceWith({
+        channels: [stored.key],
+        name: stored.name,
+      });
     });
   });
 

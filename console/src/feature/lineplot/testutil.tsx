@@ -233,7 +233,10 @@ const ChannelMenuStub = ({
       {primaryMenuItems}
       <Menu.Item itemKey="channel">{`Menu of channel ${keys.join()}`}</Menu.Item>
       {data.length > 0 && (
-        <Menu.Item itemKey="download" onClick={() => onDownload?.(data)}>
+        <Menu.Item
+          itemKey="download"
+          onClick={() => onDownload?.({ channels: keys, name: data[0].name })}
+        >
           Download data
         </Menu.Item>
       )}

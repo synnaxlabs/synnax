@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { newStoredChannel } from "@synnaxlabs/client/testutil";
 import { Panel } from "@synnaxlabs/pluto";
 import {
   dynamicWindow,
@@ -17,10 +18,14 @@ import {
 } from "@synnaxlabs/x";
 import { fireEvent, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Download } from "@/feature/lineplot/download";
-import { createPreloadedState, renderLinePlot } from "@/feature/lineplot/testutil";
+import {
+  client,
+  createPreloadedState,
+  renderLinePlot,
+} from "@/feature/lineplot/testutil";
 import { findDownloadDialog } from "@/platform/framer/testutil";
 
 const DownloadButton = (): ReactElement => {
@@ -78,4 +83,20 @@ describe("Download.usePlot", () => {
       );
     },
   );
+
+  it("should not wait for the newest sample in relative time", async () => {
+    const data = await newStoredChannel(client);
+    vi.spyOn(client, "readLatest").mockRejectedValue(new Error("no answer"));
+    onTestFinished(() => void vi.restoreAllMocks());
+    await renderLinePlot(DownloadButton, {
+      linePlot: {
+        channels: { y1: [data.key] },
+        ranges: [{ variant: "window", window: dynamicWindow(TimeSpan.minutes(5)) }],
+        axes: { x1: { key: "x1", kind: { type: "time", mode: "relative" } } },
+      },
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Download plot" }));
+    expect(await findDownloadDialog()).toBeDefined();
+  });
 });

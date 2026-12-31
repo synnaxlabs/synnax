@@ -36,8 +36,8 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the channel. Without it, Rename is absent. */
   onRename?: (record: channel.Channel) => void;
-  /** Downloads the data of the channels. Without it, the download form opens. */
-  onDownload?: (channels: channel.Channel[]) => void;
+  /** Downloads channels to a file of the name. Without it, the download form opens. */
+  onDownload?: PChannel.MenuProps["onDownload"];
   /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and link items. */
@@ -89,12 +89,15 @@ export const ContextMenu = ({
   const downloadable = channels.filter(Framer.isDownloadable);
   const stored = channels.filter(({ virtual }) => !virtual);
   const handleDownload = () => {
-    if (onDownload != null) return onDownload(downloadable);
-    openDownload({
+    const download = {
       channels: downloadable.map(({ key }) => key),
-      name: single?.name ?? `${downloadable.length} channels`,
-      icon: <Icon.Channel />,
-    });
+      name:
+        downloadable.length === 1
+          ? downloadable[0].name
+          : `${downloadable.length} channels`,
+    };
+    if (onDownload != null) return onDownload(download);
+    openDownload({ ...download, icon: <Icon.Channel /> });
   };
   return (
     <Base.Menu>
