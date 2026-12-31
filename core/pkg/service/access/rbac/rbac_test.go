@@ -13,7 +13,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -807,6 +806,35 @@ var _ = Describe("Service", func() {
 				Expect(policies).To(HaveLen(1))
 				Expect(policies[0].Key).To(Equal(held.Key))
 			})
+
+			DescribeTable(
+				"Should give a narrowed subject neither its user nor the policies it holds",
+				func(ctx SpecContext, more ...policy.Policy) {
+					held := retrieveOf(channels)
+					rightsOf(ctx, append(more, held)...)
+					rights := MustSucceed(rbacSvc.NewEnforcer(tx).Rights(
+						ctx,
+						access.SubjectOf(auth.Session{
+							Subject: subject,
+							Scope: &auth.Scope{
+								Name: "narrowed",
+								Permissions: []auth.Permission{{
+									Types: []resource.Type{
+										resource.TypeChannel, resource.TypeSchematic,
+									},
+									Actions: access.AllActions,
+								}},
+							},
+						}),
+					))
+					allowed := rights.Allowed(access.ActionRetrieve)
+					Expect(allowed(subject)).To(BeFalse())
+					Expect(allowed(held.ResourceID())).To(BeFalse())
+					Expect(allowed(channel1)).To(BeTrue())
+				},
+				Entry("few policies"),
+				Entry("many policies", pad),
+			)
 		})
 
 		Describe("Shipped records", func() {
@@ -848,41 +876,6 @@ var _ = Describe("Service", func() {
 					ctx, request(gone, access.ActionRetrieve, shipped),
 				)).To(MatchError(access.ErrDenied))
 			})
-		})
-
-		Describe("Allows for a narrowed subject", func() {
-			// held is what narrow leaves of a policy: the scope takes no part in
-			// Allows.
-			held := policy.Policy{
-				Key:     uuid.New(),
-				Objects: []resource.ID{{Type: resource.TypeChannel}},
-				Actions: []access.Action{access.ActionRetrieve},
-			}
-			// pad holds enough objects that Allows checks sets in place of a scan.
-			pad := policy.Policy{Key: uuid.New(), Actions: access.AllActions}
-			for i := range 16 {
-				pad.Objects = append(pad.Objects, resource.ID{
-					Type: resource.TypeSchematic,
-					Key:  strconv.Itoa(i),
-				})
-			}
-			DescribeTable("Should cover neither its user nor the policies it holds",
-				func(policies ...policy.Policy) {
-					allowed := rbac.Allows(
-						access.SubjectOf(auth.Session{
-							Subject: subject,
-							Scope:   &auth.Scope{Name: "narrowed"},
-						}),
-						policies,
-						access.ActionRetrieve,
-					)
-					Expect(allowed(subject)).To(BeFalse())
-					Expect(allowed(held.ResourceID())).To(BeFalse())
-					Expect(allowed(obj1)).To(BeTrue())
-				},
-				Entry("few policies", held),
-				Entry("many policies", held, pad),
-			)
 		})
 
 		Describe("SameAccess", func() {
