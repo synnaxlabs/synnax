@@ -44,8 +44,7 @@ var _ = Describe("Connection test", func() {
 		return c
 	}
 	// testOn tests c on the scan task of a new factory, with a grant for the password
-	// of
-	// c when it has one.
+	// of c when it has one.
 	testOn := func(
 		ctx context.Context,
 		c camera.Camera,

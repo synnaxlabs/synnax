@@ -224,8 +224,7 @@ var _ = Describe("CheckGranted", func() {
 
 // openCertificates opens a secret service, a certificate service, and the services they
 // need on a new in-memory DB, and returns the rack of the Core. Each of secretCfgs
-// overrides the
-// config of the secret service.
+// overrides the config of the secret service.
 func openCertificates(
 	ctx SpecContext,
 	secretCfgs ...secret.ServiceConfig,

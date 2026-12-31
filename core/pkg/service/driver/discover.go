@@ -40,8 +40,7 @@ type Failure struct {
 func (f Failure) Error() string { return f.Message + ": " + f.Description }
 
 // SettingsFailure returns the Failure for err, the reason that the settings of a kind
-// of
-// device, such as a broker, cannot open a connection.
+// of device, such as a broker, cannot open a connection.
 func SettingsFailure(kind string, err error) Failure {
 	reason := task.ErrorText(err)
 	// A field path keeps its case.

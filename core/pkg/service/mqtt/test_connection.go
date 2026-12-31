@@ -32,8 +32,7 @@ type testConnectionArgs struct {
 // testConnection connects to the broker of cmd and logs in, with the password and the
 // client certificate that the grant of cmd holds. A broker drops the older of two
 // sessions with one client ID, so when a running task holds the ID, the test ends
-// before
-// the login.
+// before the login.
 func (s *scanner) testConnection(ctx context.Context, cmd task.Command) error {
 	var args testConnectionArgs
 	secrets := s.brokers.secrets

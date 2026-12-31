@@ -169,8 +169,7 @@ func (b brokers) config(ctx context.Context, key broker.Key) (clientConfig, erro
 }
 
 // clientConfig returns the config of the client of br, with the password from lookup
-// and
-// the certificates that the Core's rack reads in snap.
+// and the certificates that the Core's rack reads in snap.
 func (b brokers) clientConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,

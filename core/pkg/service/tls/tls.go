@@ -57,9 +57,8 @@ func Certificates(t TLS) []certificate.Key {
 
 // CheckGranted returns an error when t names a client certificate whose private key
 // granted does not hold: the Core signs with the key only for a command whose sender
-// may
-// use it. The error is access.ErrDenied, or query.ErrNotFound when the certificate does
-// not exist in snap.
+// may use it. The error is access.ErrDenied, or query.ErrNotFound when the certificate
+// does not exist in snap.
 func CheckGranted(
 	ctx context.Context,
 	snap gorp.Snapshot,

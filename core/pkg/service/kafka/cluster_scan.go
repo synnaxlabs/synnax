@@ -34,8 +34,8 @@ import (
 // defaultBrokerPort is the port of a broker with no port.
 const defaultBrokerPort = 9092
 
-// clusterConnection returns the connection to c, with the password from lookup and
-// the certificates that the Core's rack reads in snap.
+// clusterConnection returns the connection to c, with the password from lookup and the
+// certificates that the Core's rack reads in snap.
 func clusterConnection(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -299,9 +299,9 @@ func (s clusterScanner) lookupStored(
 }
 
 // connection returns the connection to the cluster that get returns, with the password
-// that lookup finds, in one snapshot. It returns a driver.Failure when
-// the cluster holds settings that cannot open a client, such as a missing secret or a
-// certificate file of another rack.
+// that lookup finds, in one snapshot. It returns a driver.Failure when the cluster
+// holds settings that cannot open a client, such as a missing secret or a certificate
+// file of another rack.
 func (s clusterScanner) connection(
 	ctx context.Context,
 	get func(gorp.Snapshot) (cluster.Cluster, error),
