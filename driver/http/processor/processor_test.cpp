@@ -603,8 +603,10 @@ TEST(ProcessorTest, SampleTimeWithNoAnswerIsNotBeforeSend) {
     req.timeout = x::telem::SECOND;
 
     Processor proc;
-    const auto [resp, err] = proc.execute(req);
-    ASSERT_OCCURRED_AS(err, errors::UNREACHABLE_ERROR);
+    const auto resp = ASSERT_OCCURRED_AS_P(
+        proc.execute(req),
+        errors::UNREACHABLE_ERROR
+    );
     ASSERT_TRUE(resp.sent);
     EXPECT_GE(resp.sample_time, resp.time_range.start + delay);
 }
