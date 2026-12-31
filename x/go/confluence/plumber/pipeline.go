@@ -117,8 +117,9 @@ func (p *Pipeline) Flow(ctx signal.Context, opts ...cfs.Option) {
 
 // Run runs every segment in one goroutine group and waits for each to return. The first
 // error cancels the others, and Run returns it. Each segment must implement
-// confluence.Runner. Run ignores the options of Flow. It labels the goroutine of each
-// segment with its address for profiles and tracebacks.
+// confluence.Runner. Run ignores the options of Flow. For profiles and tracebacks, it
+// labels the goroutine of each segment with the "routine" label of ctx, if any, and the
+// address of the segment, joined with a dot.
 func (p *Pipeline) Run(ctx context.Context) error {
 	runners := make(map[address.Address]cfs.Runner, len(p.Sources)+len(p.Sinks))
 	for _, entries := range []map[address.Address]entry{p.Sources, p.Sinks} {
@@ -137,12 +138,16 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	for stream, sources := range p.sources {
 		stream.Acquire(int32(len(sources)))
 	}
+	parent, nested := pprof.Label(ctx, "routine")
+	if nested {
+		parent += "."
+	}
 	g, gCtx := errgroup.WithContext(ctx)
 	for addr, r := range runners {
 		g.Go(func() (err error) {
 			pprof.Do(
 				gCtx,
-				pprof.Labels("routine", string(addr)),
+				pprof.Labels("routine", parent+string(addr)),
 				func(ctx context.Context) { err = r.Run(ctx) },
 			)
 			return err

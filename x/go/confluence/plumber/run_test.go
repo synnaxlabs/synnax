@@ -128,6 +128,30 @@ var _ = Describe("Run", func() {
 			Expect(pipe.Run(ctx)).To(Succeed())
 			Expect(label).To(Equal("sink"))
 		})
+	It("Should put the label of the caller before the address in a nested pipeline",
+		func(ctx SpecContext) {
+			var label string
+			seg := &Segment[int, int]{Pipeline: New()}
+			seg.SetSegment("inner", &confluence.LinearTransform[int, int]{
+				Transform: func(ctx context.Context, v int) (int, bool, error) {
+					label, _ = pprof.Label(ctx, "routine")
+					return v, true, nil
+				},
+			})
+			Expect(seg.RouteInletTo("inner")).To(Succeed())
+			Expect(seg.RouteOutletFrom("inner")).To(Succeed())
+			pipe := New()
+			pipe.SetSource("source", &sliceSource{values: []int{1}})
+			pipe.SetSegment("outer", seg)
+			pipe.SetSink("sink", &confluence.UnarySink[int]{
+				Sink: func(context.Context, int) error { return nil },
+			})
+			pipe.MustConnect[int]("source", "outer", 0)
+			pipe.MustConnect[int]("outer", "sink", 0)
+			labels := pprof.Labels("routine", "frame_writer")
+			Expect(pipe.Run(pprof.WithLabels(ctx, labels))).To(Succeed())
+			Expect(label).To(Equal("frame_writer.outer.inner"))
+		})
 	It("Should return an error for a segment with no Run", func(ctx SpecContext) {
 		pipe := New()
 		pipe.SetSink("sink", &flowSink{})
