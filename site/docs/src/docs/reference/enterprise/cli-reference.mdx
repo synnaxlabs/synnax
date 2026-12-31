@@ -302,6 +302,22 @@ environment, or `--api-key` cannot renew it. See
 
 </Field.Item>
 
+<Field.Item name="--hsts-max-age" type="duration" default='"0s"' env="SYNNAX_HSTS_MAX_AGE">
+
+How long browsers refuse to connect to the host of the Core without TLS, or with a
+certificate that they do not trust. The Core sends it to browsers over TLS as the
+`Strict-Transport-Security` header (HSTS). Zero sends no header. It is not valid with
+`--insecure`.
+
+HSTS can lock users out. A browser that got the header offers no way past a certificate
+error until the time ends, so an expired certificate, or one from a CA that the computer
+does not trust, blocks the Console in that browser. It also applies to every other port
+of the same host. Do not use it with a self-signed certificate. Start with a short time,
+such as `1h`. To take it back, start the Core with `1s` and a certificate that the
+browsers trust, and open the Console in each browser.
+
+</Field.Item>
+
 <Field.Item name="--slow-consumer-timeout" type="duration" default='"2.5s"' env="SYNNAX_SLOW_CONSUMER_TIMEOUT">
 
 The time after which the Core closes a telemetry streamer that stops receiving messages.

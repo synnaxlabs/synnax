@@ -309,6 +309,7 @@ hotspots
 hotwire
 hresult
 hstring
+hsts
 htmls
 httpapi
 httprequest
