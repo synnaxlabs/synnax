@@ -10,6 +10,7 @@
 package service_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -2617,6 +2618,25 @@ var _ = Describe("LayerConfig", func() {
 			})),
 			SecretsKey: secret.EncryptionKey{1},
 		})).Error().To(MatchError(ContainSubstring("storage: must be non-nil")))
+	})
+
+	It("Should close what it opened when its ctx ends late", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		openCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		// Open creates the folder of the metrics channels after the tasks and devices.
+		DeferCleanup(node.DB.Observe().OnChange(
+			func(_ context.Context, c gorp.Commit) {
+				if slices.ContainsFunc(c.Changes, func(ch gorp.Change) bool {
+					return ch.Record.Table == "group" &&
+						bytes.Contains(ch.Value, []byte("Metrics"))
+				}) {
+					cancel()
+				}
+			},
+		))
+		Expect(svclayer.Open(openCtx, node)).Error().To(MatchError(context.Canceled))
+		MustOpenContext(svclayer.Open(ctx, node))
 	})
 
 	It("Should reject an unknown auth method", func() {

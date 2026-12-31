@@ -522,7 +522,7 @@ type Layer struct {
 	siftFactory *sift.Factory
 	// History publishes the history changes of the channels stored on the Core.
 	History *history.Publisher
-	// closer is for properly shutting down the service layer.
+	// closer closes everything but siftFactory, which closes first.
 	closer xio.MultiCloser
 	// guard orders Run against Close.
 	guard lifetime.Guard
@@ -577,12 +577,12 @@ func (l *Layer) Run(ctx context.Context) error {
 
 // Close shuts down the service layer, returning any error encountered. Call it after
 // Run and the runs of the Driver return: while one of them runs, Close returns an
-// error.
-func (l *Layer) Close(context.Context) error {
+// error. The services save under ctx what they have not saved yet.
+func (l *Layer) Close(ctx context.Context) error {
 	if first, err := l.guard.Close(); !first || err != nil {
 		return err
 	}
-	return l.closer.Close()
+	return errors.Join(l.siftFactory.Close(ctx), l.closer.Close())
 }
 
 func revokePasswordSessions(
@@ -2291,7 +2291,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.mqttFactory) {
 		return nil, err
 	}
-	if l.siftFactory, err = sift.OpenFactory(ctx, sift.FactoryConfig{
+	siftFactory, err := sift.OpenFactory(ctx, sift.FactoryConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
@@ -2303,9 +2303,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Framer:          l.Framer,
 		Label:           l.Label,
 		Task:            l.Task,
-	}); !ok(err, l.siftFactory) {
+	})
+	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err = errors.Combine(err, ctx.Err()); err != nil {
+			err = errors.Combine(err, siftFactory.Close(ctx))
+		}
+	}()
+	l.siftFactory = siftFactory
 	if l.RetentionRuntime, err = retentionruntime.NewService(
 		retentionruntime.ServiceConfig{
 			Instrumentation: cfg.Child("retention_runtime"),

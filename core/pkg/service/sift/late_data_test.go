@@ -284,7 +284,7 @@ var _ = Describe("Late data", func() {
 			startLive(ctx)
 			Expect(dt.Stop(ctx)).To(Succeed())
 			store(ctx, 5, 6, 7)
-			Expect(f.Close()).To(Succeed())
+			Expect(f.Close(ctx)).To(Succeed())
 			Expect(fillsOf(ctx)).To(HaveExactElements(lateFill()))
 			f = openFactory(factoryConfig())
 			start(ctx)
@@ -510,7 +510,7 @@ var _ = Describe("Late data", func() {
 			remove(ctx, 20, 21)
 			store(ctx, 15)
 			if reopen {
-				Expect(f.Close()).To(Succeed())
+				Expect(f.Close(ctx)).To(Succeed())
 				f = openFactory(factoryConfig())
 			}
 			start(ctx)
@@ -610,7 +610,7 @@ var _ = Describe("Late data", func() {
 			})).To(Succeed())
 			store(ctx, 5, 6)
 			// The close saves what no save holds yet.
-			Expect(f.Close()).To(Succeed())
+			Expect(f.Close(ctx)).To(Succeed())
 			Expect(progressOf(ctx)).Error().To(MatchError(query.ErrNotFound))
 			f = openFactory(factoryConfig())
 			Eventually(telem.Now).Should(BeNumerically(">", at(12)))
@@ -642,7 +642,7 @@ var _ = Describe("Late data", func() {
 			_, err := progressOf(ctx)
 			return err
 		}).Should(MatchError(query.ErrNotFound))
-		Expect(f.Close()).To(Succeed())
+		Expect(f.Close(ctx)).To(Succeed())
 		Expect(progressOf(ctx)).Error().To(MatchError(query.ErrNotFound))
 	})
 })
