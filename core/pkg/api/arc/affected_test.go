@@ -354,6 +354,34 @@ var _ = Describe("AffectedPrograms", func() {
 				},
 			)
 
+			It("Should return the Arcs that skip samples in the new unit", func(
+				ctx SpecContext,
+			) {
+				name := newName()
+				a := program(ctx, name)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := taskSvc.NewWriter(tx).Apply(ctx, read.Key,
+						task.NewSetAction(task.SetPayload{
+							Path:  []string{"config", "channels", "a", "channel"},
+							Value: pressure.Key(),
+						}),
+					)
+					return err
+				})).To(Succeed())
+				grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
+					task.ResourceID(read.Key), pressure.ResourceID(), a.ResourceID())
+				Expect(MustSucceed(apiSvc.AffectedPrograms(
+					AuthedCtx(ctx, reader), request(),
+				)).Programs).To(Equal([]channel.AffectedProgram{{
+					Record: a.ResourceID(), Name: name,
+					Changes: []channel.ProgramChange{
+						{
+							Message: "skips each new sample, since V does not convert to psi",
+						},
+					},
+				}}))
+			})
+
 			It("Should refuse a subject that cannot retrieve the task", func(
 				ctx SpecContext,
 			) {
