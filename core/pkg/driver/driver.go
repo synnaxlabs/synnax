@@ -172,7 +172,9 @@ type Config struct {
 	// [OPTIONAL]
 	DisabledIntegrations []string `json:"disabled_integrations"`
 	// StartTimeout is the longest time from the first launch of the Driver process to
-	// its successful start. The time to extract the binary does not count.
+	// its successful start. The time before that launch does not count: the check of
+	// the
+	// API key, the write of the config, and the extraction of the binary.
 	//
 	// [OPTIONAL] - Defaults to 10s.
 	StartTimeout time.Duration `json:"start_timeout"`
@@ -643,7 +645,8 @@ func (d *Driver) supervise(ctx context.Context, policy *restart.Policy) error {
 
 // awaitLaunch blocks until launched closes or ctx is canceled. It has no limit, because
 // a slow disk or a virus scanner can make the extraction of the binary longer than the
-// whole start of the Driver.
+// whole start of the Driver. A limit could not end a step that hangs: Close waits for
+// the supervisor, and so for that step.
 func (d *Driver) awaitLaunch(ctx context.Context) {
 	select {
 	case <-d.launched:
