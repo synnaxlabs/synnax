@@ -100,7 +100,9 @@ It installs the service, starts it now and when Windows starts, and keeps its da
 `C:\ProgramData\Synnax\data`. It does not open Synnax Core Manager. With
 `/S /NOAUTOSTART`, the service does not start when Windows starts. When the computer has
 a Core service, the installer updates that Core and keeps its settings. The exit code is
-not 0 when the install or the update fails, or when the Core does not start.
+not 0 when the install or the update fails, or when the Core does not start. The file
+`setup-error.txt` in the folder of the Core, by default `C:\Program Files\Synnax\Core`,
+then says why.
 
 To choose the flags before the first start, clear **Install Synnax as a Windows
 Service** in the installer, or run it with `/S /NOSERVICE`, then install the service
@@ -709,6 +711,6 @@ read the file before you give it to someone. Synnax sends it nowhere.
   these values, see the [CLI reference](/reference/enterprise/cli-reference#start).
 
 <Note.Note variant="warning">
-  Do not start a Core in production with `--debug`. It serves profiling routes to every
-  network with no login.
+  Do not start a Core in production with `--profiler-port`. It serves profiles with no
+  login to every program on the computer.
 </Note.Note>
