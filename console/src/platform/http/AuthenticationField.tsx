@@ -22,9 +22,9 @@ import { Secret } from "@/platform/secret";
  */
 type AuthKind = "none" | "basic" | "bearer" | "api_key";
 
-type SendAs = "header" | "query_param";
-
 type Method = "basic" | "digest";
+
+type SendAs = "header" | "query_param";
 
 const kindOf = (type: http.auth.AuthType): AuthKind => {
   switch (type) {
