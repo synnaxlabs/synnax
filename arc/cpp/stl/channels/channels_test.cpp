@@ -733,7 +733,7 @@ public:
         series.kind = types::Kind::Series;
         series.elem = types::Type{.kind = types::Kind::F64};
         this->w.ir.nodes[1].inputs[0].type = std::move(series);
-        channels::Module module(this->w.channels, nullptr);
+        channels::Module module(this->w.channels, nullptr, nullptr);
         this->sink = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->w.ir,

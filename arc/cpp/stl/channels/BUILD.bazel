@@ -70,8 +70,8 @@ cc_test(
 )
 
 cc_test(
-    name = "unread_test",
-    srcs = ["unread_test.cpp"],
+    name = "state_test",
+    srcs = ["state_test.cpp"],
     deps = [
         ":state",
         "//x/cpp/telem",
