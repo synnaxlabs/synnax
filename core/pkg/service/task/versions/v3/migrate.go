@@ -170,7 +170,7 @@ func migrateTask(
 	// A store can name the records that it makes after the task, so the name must be
 	// clean before the migration that trims the names of all tasks.
 	name := resource.CleanName(t.Name, newType, t.Key.String())
-	rec, err := store.Prepare(ctx, tx, t.Key, name, converted)
+	rec, err := store.Convert(ctx, tx, t.Key, name, converted)
 	if err == nil {
 		err = rec.Write(ctx, tx)
 	}
