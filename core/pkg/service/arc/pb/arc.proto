@@ -16,6 +16,7 @@ package service.arc.pb;
 import "arc/go/graph/pb/graph.proto";
 import "arc/go/program/pb/program.proto";
 import "arc/go/text/pb/text.proto";
+import "core/pkg/service/channel/pb/channel.proto";
 import "core/pkg/service/status/pb/status.proto";
 import "x/go/filter/pb/filter.proto";
 
@@ -56,18 +57,18 @@ message Base {
   Source source = 3;
   // folder is the key of the folder that holds the Arc.
   optional string folder = 4;
-  // handle names the Arc in files, links, and scripts. The handle of a module is the
-  // last segment of its import path. It is unique in its folder. In a create, an empty
-  // handle asks the Core to make one from the name.
-  string handle = 5;
   // reads are the channels that the Arc reads, as the last compile of its source that
   // succeeded found them. A graph holds only the channels its functions read, since
   // each node config holds its own.
-  repeated uint32 reads = 6;
+  repeated uint32 reads = 5;
   // writes are the channels that the Arc writes, as the last compile of its source that
   // succeeded found them. A graph holds only the channels its functions write, since
   // each node config holds its own.
-  repeated uint32 writes = 7;
+  repeated uint32 writes = 6;
+  // units are the units that the numbers of the Arc are in, at most one for each
+  // channel. 65535 is no unit: the numbers are from before the channel had one. A
+  // channel of reads or writes with none here has the unit of its new samples.
+  repeated .service.channel.pb.UnitUse units = 7;
 }
 
 // Change is one difference between an automation's content and what its task last ran.
@@ -97,7 +98,7 @@ message UuidSet {
 
 // Where is a filter that selects Arcs.
 message Where {
-  reserved 8;
+  reserved 7;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -106,12 +107,10 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
-  // handle selects by handle.
-  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 6;
+  optional .x.filter.pb.String name = 5;
   // folders matches the Arcs in any of the given folders.
-  UuidList folders = 7;
+  UuidList folders = 6;
 }
 
 // Calculation is a calculated channel that an automation reads, compiled to a module.

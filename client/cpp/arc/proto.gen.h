@@ -19,6 +19,8 @@
 
 #include "client/cpp/arc/json.gen.h"
 #include "client/cpp/arc/types.gen.h"
+#include "client/cpp/channel/json.gen.h"
+#include "client/cpp/channel/proto.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/status/proto.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -207,6 +209,11 @@ inline std::pair<::service::arc::pb::Base, x::errors::Error> Base::to_proto() co
         pb.add_reads(item);
     for (const auto &item: this->writes)
         pb.add_writes(item);
+    for (const auto &item: this->units) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_units() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -234,6 +241,11 @@ Base::from_proto(const ::service::arc::pb::Base &pb) {
         cpp.reads.push_back(item);
     for (const auto &item: pb.writes())
         cpp.writes.push_back(item);
+    if (auto err = x::pb::from_proto_repeated<::synnax::channel::UnitUse>(
+            cpp.units,
+            pb.units()
+        ))
+        return {{}, err};
     return {cpp, x::errors::NIL};
 }
 

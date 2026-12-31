@@ -104,3 +104,106 @@ export const differ = (a: string, b: string): boolean => {
     meanings(unitB).some((mb) => equivalent(ma, mb)),
   );
 };
+
+// The most digits that a person types in a setting, and how far a conversion there and
+// back can move it, as a share of its size.
+const TYPED_DIGITS = 10;
+const TOLERANCE = 1e-12;
+
+/** Turns a number in one unit into the same quantity in another. */
+export class Conversion {
+  // up and down are the ratio of the two sizes. One number for both would add stray
+  // digits to a round answer, such as 3 ft in inches.
+  private readonly up: number;
+  private readonly down: number;
+  // The zeros of the two units, or 0 when the ratio alone converts.
+  private readonly fromZero: number;
+  private readonly toZero: number;
+
+  private constructor(
+    private readonly from: Unit,
+    private readonly to: Unit,
+  ) {
+    const up = from.factor * to.divisor;
+    const down = from.divisor * to.factor;
+    [this.up, this.down] = up === down ? [1, 1] : [up, down];
+    // To take 273.15 off a few nanokelvins and add it again would lose them, so units
+    // with one zero convert by the ratio alone.
+    const shift = to.zero - (from.zero * this.up) / this.down;
+    const shifts = Math.abs(shift) > 1e-12 * Math.abs(to.zero);
+    [this.fromZero, this.toZero] = shifts ? [from.zero, to.zero] : [0, 0];
+  }
+
+  /**
+   * @returns the conversion from one unit to another, by the texts that name them. It
+   * is undefined when either names no unit that Synnax knows, and when the two measure
+   * different things, such as psi and psig.
+   */
+  static between(from: string, to: string): Conversion | undefined {
+    const [a, b] = [find(from), find(to)];
+    if (a == null || b == null || a.kind !== b.kind) return undefined;
+    return new Conversion(a, b);
+  }
+
+  /** @returns value in the new unit. */
+  value(value: number): number {
+    return ((value - this.fromZero) * this.up) / this.down + this.toZero;
+  }
+
+  /**
+   * @returns a number that a person set, such as a limit, in the new unit. A round
+   * answer has no stray digits, so 800 psi in bar and back is 800 psi again.
+   */
+  setting(value: number): number {
+    const next = this.value(value);
+    const stray = TOLERANCE * Math.max(Math.abs(next), Math.abs(this.offset));
+    if (!Number.isFinite(stray)) return next;
+    if (Math.abs(next) <= stray) return 0;
+    for (let digits = 1; digits <= TYPED_DIGITS; digits++) {
+      const round = Number(next.toPrecision(digits));
+      if (Math.abs(round - next) <= stray) return round;
+    }
+    return next;
+  }
+
+  /** What a step of one in the old unit is in the new unit. */
+  get slope(): number {
+    return this.up / this.down;
+  }
+
+  /** What zero in the old unit is in the new unit. */
+  get offset(): number {
+    return this.value(0);
+  }
+
+  /** @returns the conversion from the new unit back to the old one. */
+  invert(): Conversion {
+    return new Conversion(this.to, this.from);
+  }
+}
+
+/** How a number shows on a screen that asks for a unit. */
+export interface Shown {
+  /** The unit to write beside the number. */
+  unit: string;
+  /** Turns the recorded number into the shown one. Absent shows the recorded number. */
+  conversion?: Conversion;
+  /** True when the number cannot show in the unit that the screen asks for. */
+  mismatched: boolean;
+}
+
+/**
+ * @returns how a number recorded in one unit shows on a screen that asks for another.
+ * An empty asked shows the recorded unit. An asked text that names no unit is only a
+ * suffix, and so is any text beside a number whose unit nobody knows.
+ */
+export const show = (recorded: string, asked: string): Shown => {
+  if (asked === "") return { unit: recorded, mismatched: false };
+  const [from, to] = [find(recorded), find(asked)];
+  if (from != null && from === to) return { unit: asked, mismatched: false };
+  const conversion = Conversion.between(recorded, asked);
+  if (conversion != null) return { unit: asked, conversion, mismatched: false };
+  const mismatched =
+    recorded !== "" && to != null && (from == null || differ(recorded, asked));
+  return { unit: mismatched ? recorded : asked, mismatched };
+};

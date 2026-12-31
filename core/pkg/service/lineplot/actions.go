@@ -365,6 +365,16 @@ func (p SetAxisLabelPayload) Handle(state LinePlot) (LinePlot, error) {
 	return state, nil
 }
 
+// Handle sets the unit that the axis identified by key draws in.
+func (p SetAxisUnitsPayload) Handle(state LinePlot) (LinePlot, error) {
+	axis, ok := axisPointer(&state.Axes, p.Key)
+	if !ok {
+		return LinePlot{}, unknownAxisKey(p.Key)
+	}
+	*axis.units = p.Units
+	return state, nil
+}
+
 // Handle sets the orientation in which the axis label is laid out.
 func (p SetAxisLabelDirectionPayload) Handle(state LinePlot) (LinePlot, error) {
 	axis, ok := axisPointer(&state.Axes, p.Key)
@@ -436,6 +446,7 @@ type axisFields struct {
 	bounds         **spatial.ClosedBounds
 	manualBounds   *ManualBounds
 	tickSpacing    *float64
+	units          *string
 }
 
 // axisPointer returns pointers to the fields of the axis with the given key so
@@ -447,7 +458,7 @@ func axisPointer(a *Axes, k AxisKey) (axisFields, bool) {
 		x := &a.X1
 		return axisFields{
 			&x.Label, &x.LabelDirection, &x.LabelStyle, &x.LabelColor,
-			&x.Bounds, &x.ManualBounds, &x.TickSpacing,
+			&x.Bounds, &x.ManualBounds, &x.TickSpacing, &x.Units,
 		}, true
 	case AxisKeyY1:
 		y = &a.Y1
@@ -462,7 +473,7 @@ func axisPointer(a *Axes, k AxisKey) (axisFields, bool) {
 	}
 	return axisFields{
 		&y.Label, &y.LabelDirection, &y.LabelStyle, &y.LabelColor,
-		&y.Bounds, &y.ManualBounds, &y.TickSpacing,
+		&y.Bounds, &y.ManualBounds, &y.TickSpacing, &y.Units,
 	}, true
 }
 

@@ -20,6 +20,7 @@ import (
 	textpb "github.com/synnaxlabs/arc/text/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelpb "github.com/synnaxlabs/synnax/pkg/service/channel/pb"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
@@ -35,6 +36,10 @@ func BaseToPB(r arc.Base) (*Base, error) {
 	if err != nil {
 		return nil, err
 	}
+	unitsVal, err := channelpb.UnitUsesToPB(r.Units)
+	if err != nil {
+		return nil, err
+	}
 	pb := &Base{
 		Name:   r.Name,
 		Handle: r.Handle,
@@ -42,6 +47,7 @@ func BaseToPB(r arc.Base) (*Base, error) {
 		Writes: lo.Map(r.Writes, func(v channel.Key, _ int) uint32 { return uint32(v) }),
 		Key:    r.Key.String(),
 		Source: sourceVal,
+		Units:  unitsVal,
 	}
 	if r.Folder != nil {
 		v := r.Folder.String()
@@ -70,6 +76,10 @@ func BaseFromPB(pb *Base) (arc.Base, error) {
 		if err != nil {
 			return arc.Base{}, err
 		}
+	}
+	r.Units, err = channelpb.UnitUsesFromPB(pb.Units)
+	if err != nil {
+		return arc.Base{}, err
 	}
 	r.Name = pb.Name
 	r.Handle = pb.Handle

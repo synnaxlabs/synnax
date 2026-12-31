@@ -201,11 +201,16 @@ type syncKey struct {
 }
 
 // resync stores the channel lists of an Arc's compile and, unless k is a fill, rewrites
-// an automation's task config or a module's compile status from its content. It runs on
-// the task-sync debouncer and compiles the stored Arc before its transaction opens.
+// an automation's task config or a module's compile status from its content. It then
+// also makes an Arc that does the same with the units it ignores follow them. It runs
+// on the task-sync debouncer and compiles the stored Arc before its transaction opens.
 func (s *Service) resync(ctx context.Context, k syncKey) {
+	settle := s.settle
+	if k.fill {
+		settle = nil
+	}
 	s.withArc(ctx, k.arc, "failed to resync arc", func(a Arc) error {
-		b, err := s.Build(ctx, k.arc)
+		b, err := s.build(ctx, k.arc, settle)
 		if errors.Is(err, resolver.ErrLookupsChanged) {
 			trigger(s.cfg.L, s.taskSync, k)
 			return nil
@@ -236,6 +241,27 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 			return s.NewWriter(tx).sync(ctx, a, b)
 		})
 	})
+}
+
+// StoreLists stores the channel lists of every Arc in tx from its stored text. An Arc
+// that does not compile keeps its lists.
+func (s *Service) StoreLists(ctx context.Context, tx gorp.Tx) error {
+	var arcs []Arc
+	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	for _, a := range arcs {
+		base := a.Base()
+		b, err := s.buildIn(ctx, tx, new(resolver.Lookups), base.Key)
+		if err != nil {
+			return err
+		}
+		if err = w.syncKeys(ctx, base, b); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // FillLists schedules a fill of the channel lists of every stored Arc from its stored

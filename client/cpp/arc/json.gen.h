@@ -54,6 +54,10 @@ inline Base Base::parse(x::json::Parser parser) {
             "writes",
             std::vector<::synnax::channel::Key>{}
         ),
+        .units = parser.field<std::vector<::synnax::channel::UnitUse>>(
+            "units",
+            std::vector<::synnax::channel::UnitUse>{}
+        ),
     };
     static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_]*)?$)re");
     if (!parser.field_has_err("handle") &&
@@ -76,6 +80,7 @@ inline x::json::json Base::to_json() const {
     j["handle"] = this->handle;
     j["reads"] = this->reads;
     j["writes"] = this->writes;
+    j["units"] = x::json::to_array(this->units);
     return j;
 }
 

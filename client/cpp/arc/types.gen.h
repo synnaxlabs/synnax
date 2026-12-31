@@ -280,6 +280,10 @@ struct Base {
     /// source that succeeded found them. A graph holds only the channels its functions
     /// write, since each node config holds its own.
     std::vector<::synnax::channel::Key> writes = {};
+    /// @brief units are the units that the numbers of the Arc are in, at most one for
+    /// each channel. 65535 is no unit: the numbers are from before the channel had one.
+    /// A channel of reads or writes with none here has the unit of its new samples.
+    std::vector<::synnax::channel::UnitUse> units = {};
 
     static Base parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

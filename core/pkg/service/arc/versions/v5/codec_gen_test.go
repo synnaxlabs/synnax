@@ -19,7 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	text "github.com/synnaxlabs/arc/text/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	crdt "github.com/synnaxlabs/x/crdt/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -33,10 +33,10 @@ var (
 		Name:    "test_2",
 		Source:  v5.Source{Variant: v5.TextSource{Text: text.Text{Doc: text.Document{}}}},
 		Folder:  new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-		Handle:  "test_7",
-		Reads:   []channel.Key{channel.Key(9)},
-		Writes:  []channel.Key{channel.Key(10)},
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+		Reads:   []channel.Key{channel.Key(8)},
+		Writes:  []channel.Key{channel.Key(9)},
+		Units:   []channel.UnitUse{{Channel: channel.Key(11), Unit: channel.UnitKey(12)}},
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 	}
 )
 
@@ -81,9 +81,9 @@ var _ = Describe("Codec", func() {
 					},
 				}},
 				Folder:  nil,
-				Handle:  "",
 				Reads:   []channel.Key{},
 				Writes:  []channel.Key{},
+				Units:   []channel.UnitUse{},
 				Project: nil,
 			}),
 			Entry("empty collections", v5.Base{
@@ -95,9 +95,9 @@ var _ = Describe("Codec", func() {
 					},
 				}},
 				Folder:  new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-				Handle:  "test_9",
 				Reads:   []channel.Key{},
 				Writes:  []channel.Key{},
+				Units:   []channel.UnitUse{},
 				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 			}),
 		)
@@ -196,9 +196,9 @@ func FuzzDecodeBase(f *testing.F) {
 				},
 			}},
 			Folder:  nil,
-			Handle:  "",
 			Reads:   []channel.Key{},
 			Writes:  []channel.Key{},
+			Units:   []channel.UnitUse{},
 			Project: nil,
 		}
 		w := orc.NewWriter(0)
@@ -217,9 +217,9 @@ func FuzzDecodeBase(f *testing.F) {
 				},
 			}},
 			Folder:  new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-			Handle:  "test_9",
 			Reads:   []channel.Key{},
 			Writes:  []channel.Key{},
+			Units:   []channel.UnitUse{},
 			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 		}
 		w := orc.NewWriter(0)

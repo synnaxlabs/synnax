@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/arc/program"
-import "schemas/synnax/versions/channel/v2"
+import "schemas/synnax/versions/channel/v3"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/status/v2"
 
@@ -23,7 +23,7 @@ Source = v4.Source
 Base struct extends v4.Base {
     -directory
     source
-    folder  uuid?         {
+    folder  uuid?             {
         @doc value "is the key of the folder that holds the Arc."
     }
     handle  string = "" {
@@ -49,7 +49,14 @@ Base struct extends v4.Base {
             since each node config holds its own.
         """
     }
-    project project.Key?  {
+    units   channel.UnitUse[] = [] {
+        @doc value """
+            are the units that the numbers of the Arc are in, at most one for each
+            channel. 65535 is no unit: the numbers are from before the channel had one.
+            A channel of reads or writes with none here has the unit of its new samples.
+        """
+    }
+    project project.Key?      {
         @doc value """
             is the project that holds the Arc. Absent when the Arc is global.
         """
