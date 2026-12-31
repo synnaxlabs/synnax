@@ -25,10 +25,9 @@ const NEAR = "100% 0px";
 
 /**
  * Starts playing docs videos while they are in view, and draws their progress. A video
- * loads its first frame once it is one viewport away. A touch
- * device plays and pauses on a tap instead, to spare the reader's data, and a reader
- * who asks for less motion plays them by hand. Call it once; it follows page swaps by
- * itself.
+ * loads its first frame once it is one viewport away. A touch device plays and pauses
+ * on a tap instead, to spare the reader's data, and a reader who asks for less motion
+ * plays them by hand. Call it once; it follows page swaps by itself.
  */
 export const start = (): void => {
   const matches = (query: string): boolean => window.matchMedia(query).matches;
