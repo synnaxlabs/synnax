@@ -381,6 +381,23 @@
   for Off or On. During a hold, the knob moves across, and a release before the end
   moves it back.
 
+## Units
+
+- A unit on a screen is part of the schematic, table, or plot, and only a person who can
+  edit it can change it. A pick changes only that readout, cell, or axis, never the
+  channel. In view mode a unit is plain text.
+- A readout, gauge, tank, setpoint, or cell follows the unit of its channel, which the
+  form shows as Auto. The list holds only the units that the channel converts to, by
+  their symbol and full name. A channel with no known unit has a free text field, and
+  its text converts nothing.
+- A pick converts the redline, the range, and the nominal rate of the item in the same
+  edit and the same undo, so its color and level stay.
+- A number that does not convert shows in its own unit, with no level and no redline.
+- A converted number always shows its unit, also in a narrow cell and beside a
+  sparkline, where other numbers leave it out. This exception waits for a ruling.
+- The right-click menu shows Units only when the selected items convert to one another.
+- The unit of a plot axis: `plots.md`.
+
 ## Readouts
 
 - One symbol, the Readout, shows any channel: a number, text, or the name of an entry

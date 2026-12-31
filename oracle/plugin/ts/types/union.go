@@ -69,7 +69,7 @@ type unionVariantData struct {
 	SchemaName string
 	// Doc is the rendered per-variant documentation comment, if any.
 	Doc string
-	// ParentSchemas are the schema consts the variant composes via .extend: the
+	// ParentSchemas are the schema consts the variant composes via Extend: the
 	// union's shared base schema(s) followed by the variant's payload schema.
 	// The variant adds only the discriminator, so shared fields are not
 	// duplicated.
@@ -93,8 +93,8 @@ func (v unionVariantData) Extend() string {
 
 // processUnion builds the template view for a discriminated union. Each variant
 // composes the union's shared base schema(s) and its own payload schema via
-// zod .extend, adding only the discriminator literal, so the shared fields are
-// not duplicated across variants.
+// zod .extend, or .safeExtend when the first parent holds a refinement, adding only
+// the discriminator literal, so the shared fields are not duplicated across variants.
 func (p *Plugin) processUnion(
 	entry resolution.Type,
 	table *resolution.Table,

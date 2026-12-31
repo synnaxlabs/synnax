@@ -25,6 +25,16 @@ import { CSS } from "@/css";
 import { useContext } from "@/lineplot/Frame";
 import { rule } from "@/lineplot/rule/aether";
 
+/**
+ * Formats the position of a rule.
+ * @param position - The position in the unit that the rule shows.
+ * @returns The position with at least two decimals and three significant digits.
+ */
+export const formatPosition = (position: number): string => {
+  const magnitude = position === 0 ? 0 : Math.floor(Math.log10(Math.abs(position)));
+  return position.toFixed(Math.min(Math.max(2 - magnitude, 2), 100));
+};
+
 export interface RuleProps
   extends
     Omit<
@@ -131,7 +141,7 @@ export const Rule = ({
 
   const textColor = color.pickByContrast(colorVal, "black", "white");
   const draggable = onPositionChange != null;
-  const shownPosition = (value ?? propsPosition).toFixed(2);
+  const shownPosition = formatPosition(value ?? propsPosition);
 
   const content = (
     <div className={CSS.B("rule")} style={topStyle}>
@@ -173,7 +183,7 @@ export const Rule = ({
                     onPositionChange(num);
                     // A text that formats to the shown value would stay on screen,
                     // as the value it waits for never changes.
-                    return num.toFixed(2) !== shownPosition;
+                    return formatPosition(num) !== shownPosition;
                   }
             }
             level="small"
