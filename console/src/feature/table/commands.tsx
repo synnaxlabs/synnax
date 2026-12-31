@@ -30,6 +30,7 @@ const EraseCommand = Command.create({
   aliases: ["clear", "delete", "empty"],
   icon: <Icon.Eraser />,
   keys: ["Delete", "Backspace"],
+  job: "Edit",
 });
 
 const EditTextCommand = Command.create({
@@ -38,6 +39,7 @@ const EditTextCommand = Command.create({
   icon: <Icon.Rename />,
   useVisible: Command.useHidden,
   keys: ["Enter", "F2"],
+  job: "Edit",
 });
 
 const ClearSelectionCommand = Command.create({
@@ -46,6 +48,7 @@ const ClearSelectionCommand = Command.create({
   aliases: ["deselect", "unselect"],
   icon: <Icon.ClearSelection />,
   keys: ["Escape"],
+  job: "Selection",
 });
 
 const SelectAllCommand = Command.create({
@@ -53,6 +56,7 @@ const SelectAllCommand = Command.create({
   name: "Select all cells",
   icon: <Icon.Selection />,
   keys: ["Mod+A"],
+  job: "Selection",
 });
 
 const SelectVariantCommand = Command.create({
@@ -61,6 +65,7 @@ const SelectVariantCommand = Command.create({
   aliases: ["similar", "kind"],
   icon: <Icon.Selection />,
   keys: ["Mod+Alt+A"],
+  job: "Selection",
 });
 
 const BoldCommand = Command.create({
@@ -69,6 +74,7 @@ const BoldCommand = Command.create({
   aliases: ["format"],
   icon: <Icon.Text />,
   keys: ["Mod+B"],
+  job: "Edit",
 });
 
 /**
@@ -83,6 +89,7 @@ export const PROPERTIES_COMMANDS = {
     aliases: ["style", "format"],
     icon: <Icon.Copy />,
     keys: ["Mod+Alt+C"],
+    job: "Edit",
   }),
   paste: Command.create({
     key: "table_paste_properties",
@@ -90,6 +97,7 @@ export const PROPERTIES_COMMANDS = {
     aliases: ["style", "format"],
     icon: <Icon.Paste />,
     keys: ["Mod+Alt+V"],
+    job: "Edit",
   }),
 };
 
