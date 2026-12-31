@@ -26,7 +26,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
 import { DataType, id, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
-import { assert, describe, expect, it, type Mock, vi } from "vitest";
+import { assert, describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
 import type { aether } from "@/aether/aether";
@@ -662,6 +662,35 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       expect(write).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["only the wall clock moves", TimeSpan.minutes(1), TimeSpan.ZERO],
+      ["the wall clock is set back", TimeSpan.hours(-1), TimeSpan.seconds(6)],
+    ])(
+      "should drop an old command by the real clocks when %s",
+      async (_, wall, monotonic) => {
+        const wallNow = TimeStamp.now.bind(TimeStamp);
+        const monotonicNow = performance.now.bind(performance);
+        const { openWriter, write } = countWriters(
+          vi.fn().mockImplementationOnce(() => {
+            const spies = [
+              vi.spyOn(TimeStamp, "now").mockImplementation(() => wallNow().add(wall)),
+              vi
+                .spyOn(performance, "now")
+                .mockImplementation(() => monotonicNow() + monotonic.milliseconds),
+            ];
+            onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
+            throw new StreamClosed();
+          }),
+        );
+        const { command, statuses } = await setupHeld(openWriter);
+        command.set(1);
+        await expect
+          .poll(statuses)
+          .toEqual([text("Command not sent", expect.any(String))]);
+        expect(write).toHaveBeenCalledOnce();
+      },
+    );
+
     describe("while it looks up the unit of its channel", () => {
       /** Mounts a command in bar on a psi channel, whose next lookup takes 6 seconds. */
       const setupSlowLookup = async () => {
@@ -680,12 +709,10 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         assert(mountedClient != null);
         const { channels } = mountedClient;
         const retrieve = channels.retrieve.bind(channels);
-        vi.spyOn(channels, "retrieve").mockImplementationOnce(
-          async (key: channel.Params) => {
-            advance(TimeSpan.seconds(6));
-            return (await retrieve(key)) as never;
-          },
-        );
+        vi.spyOn(channels, "retrieve").mockImplementationOnce(async (...args) => {
+          advance(TimeSpan.seconds(6));
+          return await retrieve(...args);
+        });
         return { ...mounted, ch, command, write };
       };
 
