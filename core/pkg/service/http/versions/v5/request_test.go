@@ -200,7 +200,7 @@ var _ = Describe("Request lift", func() {
 			},
 		),
 		Entry(
-			"a second header or query parameter of one name",
+			"a second header, and a repeated query parameter",
 			v4.ReadEndpoint{
 				Path:    "/now",
 				Headers: []v4.Header{{Name: "A", Value: "1"}, {Name: "A", Value: "2"}},
@@ -213,6 +213,21 @@ var _ = Describe("Request lift", func() {
 			[]parameter{
 				{name: "A", location: icdv1.HTTPParameterLocationHeader, value: "1"},
 				{name: "q", location: icdv1.HTTPParameterLocationQuery, value: "1"},
+				{name: "q", location: icdv1.HTTPParameterLocationQuery, value: "2"},
+			},
+		),
+		Entry(
+			"a repeated name in the query of the path, after the query parameters",
+			v4.ReadEndpoint{
+				Path:        "/now?id=9&unit=c&id=7",
+				QueryParams: []v4.QueryParam{{Parameter: "q", Value: "1"}},
+			},
+			"/now",
+			[]parameter{
+				{name: "q", location: icdv1.HTTPParameterLocationQuery, value: "1"},
+				{name: "id", location: icdv1.HTTPParameterLocationQuery, value: "9"},
+				{name: "unit", location: icdv1.HTTPParameterLocationQuery, value: "c"},
+				{name: "id", location: icdv1.HTTPParameterLocationQuery, value: "7"},
 			},
 		),
 		Entry(
@@ -235,11 +250,14 @@ var _ = Describe("Request lift", func() {
 	)
 
 	DescribeTable("Should leave in the path a query that a parameter cannot hold",
-		func(ctx SpecContext, path string) {
+		func(ctx SpecContext, path string, params ...v4.QueryParam) {
 			cfg := MustSucceed(v5.MigrateReadConfig(ctx, v4.ReadConfig{
-				Endpoints: []v4.ReadEndpoint{
-					{Key: "ep", Method: v4.MethodGet, Path: path},
-				},
+				Endpoints: []v4.ReadEndpoint{{
+					Key:         "ep",
+					Method:      v4.MethodGet,
+					Path:        path,
+					QueryParams: params,
+				}},
 			}))
 			resolved, _ := MustSucceed2(v5.ResolveReadConfig(
 				ctx, nil, channelsOf(nil), "Plant", &cfg,
@@ -253,7 +271,11 @@ var _ = Describe("Request lift", func() {
 			))
 		},
 		Entry("a name with no value", "/now?pretty"),
-		Entry("a repeated name", "/now?a=1&a=2"),
+		Entry(
+			"a name that a query parameter of the endpoint has",
+			"/now?a=1&b=2",
+			v4.QueryParam{Parameter: "a", Value: "3"},
+		),
 		Entry("a value that is not UTF-8", "/now?ort=M%FCnchen"),
 		Entry("a name that is not UTF-8", "/now?%FF=1"),
 	)

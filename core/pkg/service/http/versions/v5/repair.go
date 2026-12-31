@@ -25,10 +25,9 @@ import (
 )
 
 // repairRequest drops the headers and query parameters with no name, which the Driver
-// skipped. It moves a query written into path into params, decoded, so the Driver
-// sends the same query in its own order and encoding. A query that repeats a name, has
-// a name with no '=', or does not decode to UTF-8 stays in path, because params cannot
-// hold it.
+// skipped. It moves a query written into path to the end of params, decoded and in
+// order, so the Driver sends the same query in its own encoding. A query that has a
+// name of params, has a name with no '=', or does not decode to UTF-8 stays in path.
 func repairRequest(path *string, headers *[]http.Header, params *[]http.QueryParam) {
 	*headers = slices.DeleteFunc(
 		*headers,
@@ -51,7 +50,7 @@ func repairRequest(path *string, headers *[]http.Header, params *[]http.QueryPar
 		name, nameErr := url.QueryUnescape(rawName)
 		value, valueErr := url.QueryUnescape(rawValue)
 		taken := slices.ContainsFunc(
-			moved,
+			*params,
 			func(q http.QueryParam) bool { return q.Parameter == name },
 		)
 		if !assigned || nameErr != nil || valueErr != nil || name == "" || taken ||

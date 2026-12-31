@@ -113,8 +113,8 @@ class HTTPReadParameters(HTTPReadTaskCase):
 
     The first request fills its path from a path parameter and sends the default of a
     query parameter, so the simulator scales the temperature to 20. The second sends a
-    repeated query parameter with two values of the endpoint and one with its default, so
-    the simulator counts 3. The third sends the default of a header parameter, so the
+    repeated query parameter with two values of the endpoint and one with its default,
+    so the simulator counts 3. The third sends the default of a header parameter, so the
     simulator authenticates the API key.
     """
 
