@@ -274,6 +274,31 @@ var _ = Describe("Streamer", Ordered, func() {
 		})
 	})
 
+	Describe("Run", func() {
+		DescribeTable("Should send the open ack, then return when its input closes",
+			func(ctx SpecContext, cfg streamer.Config) {
+				ch := &channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Create(ctx, node.DB, channelSvc, ch)
+				cfg.Keys = channel.Keys{ch.Key()}
+				cfg.SendOpenAck = true
+				s := MustSucceed(streamerSvc.New(ctx, cfg))
+				inlet, outlet := confluencetestutil.Attach(s, 1)
+				inlet.Close()
+				runner, ok := s.(confluence.Runner)
+				Expect(ok).To(BeTrue())
+				Expect(runner.Run(ctx)).To(Succeed())
+				Expect(outlet.Outlet()).To(Receive())
+				Expect(outlet.Outlet()).To(BeClosed())
+			},
+			Entry("no throttle", streamer.Config{}),
+			Entry("a throttle", streamer.Config{ThrottleRate: 100 * telem.Hertz}),
+		)
+	})
+
 	Describe("Key update acks", func() {
 		DescribeTable("Should deliver a write issued after a key update ack",
 			func(ctx SpecContext, cfg streamer.Config) {
