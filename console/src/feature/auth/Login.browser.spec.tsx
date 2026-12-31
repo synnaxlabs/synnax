@@ -255,7 +255,8 @@ describe("auth/Login", () => {
       back();
       await screen.findByText("I have an invite code");
       back();
-      await screen.findByText(CORE.name);
+      // the login shows the Core's name too, so this waits for the list's own button
+      await screen.findByText("Add a Core");
       heights.push(cardHeight());
       expect(heights).toEqual(heights.map(() => CARD_HEIGHT));
     });
