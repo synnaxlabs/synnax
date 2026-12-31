@@ -148,7 +148,7 @@ class TestLogins:
             if path.suffix in (".yaml", ".sh") and login.search(path.read_text())
         }
         assert found == {
-            "actions/start-service/action.yaml",
+            "actions/start-service/pull.sh",
             "scripts/registry_login.sh",
             "workflows/bench.cpp.yaml",
         }

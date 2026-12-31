@@ -66,7 +66,9 @@ on:
         default: ubuntu-latest
     outputs:
       image:
-        description: The image, pinned by digest, or by tag when a fork built it
+        description:
+          The image, pinned by digest. It also has its tag when the run keeps an
+          artifact, and only its tag when a fork built it
         value: ${{ jobs.build.outputs.image }}
   workflow_dispatch:
     inputs: *inputs
@@ -126,17 +128,29 @@ jobs:
           tag=$(.github/scripts/docker_source_tag.sh "$dockerfile")
           echo "image=$REPOSITORY:$tag" >> "$GITHUB_OUTPUT"
 
-      # A failed inspect also builds, which is always correct.
+      # A failed inspect also builds, which is always correct. So does a failed pull of
+      # an image that the run keeps as an artifact, so no such run is without one.
       - name: Check for the image
         id: check
         if: env.FORK != 'true'
         env:
           IMAGE: ${{ steps.tag.outputs.image }}
+          ARTIFACT: ${{ inputs.artifact }}
         run: |
-          if docker manifest inspect "$IMAGE" > /dev/null; then
-            echo "Found $IMAGE"
-            echo "found=true" >> "$GITHUB_OUTPUT"
+          docker manifest inspect "$IMAGE" > /dev/null || exit 0
+          echo "Found $IMAGE"
+          if [ "$ARTIFACT" = true ]; then
+            for wait in 10 30 0; do
+              if docker pull --quiet "$IMAGE"; then break; fi
+              if [ "$wait" = 0 ]; then
+                echo "::warning::Could not pull $IMAGE, so the job builds it again."
+                exit 0
+              fi
+              sleep "$wait"
+            done
+            docker save --output "$RUNNER_TEMP/image.tar" "$IMAGE"
           fi
+          echo "found=true" >> "$GITHUB_OUTPUT"
 
       # A build bot keeps the caches and leftovers of earlier jobs on its disk. A cold
       # Core build keeps a copy of each package's output in $WORK until it ends, so it
@@ -283,30 +297,11 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with: *push
 
-      # The artifact is only a second source, so the job passes without it.
-      - name: Save the image that an earlier run built
-        id: save
-        if: inputs.artifact && steps.check.outputs.found == 'true'
-        continue-on-error: true
-        timeout-minutes: 5
-        env:
-          IMAGE: ${{ steps.tag.outputs.image }}
-        run: |
-          for wait in 10 30 60 0; do
-            if docker pull --quiet "$IMAGE"; then
-              docker save --output "$RUNNER_TEMP/image.tar" "$IMAGE"
-              exit 0
-            fi
-            sleep "$wait"
-          done
-          echo "::warning::Could not pull $IMAGE, so this run has no artifact of it."
-          exit 1
-
       - name: Name the artifact of the image
         id: artifact
         if:
-          (env.FORK == 'true' && !inputs.unused_by_forks || env.FORK != 'true' &&
-          inputs.artifact) && steps.save.outcome != 'failure'
+          env.FORK == 'true' && !inputs.unused_by_forks || env.FORK != 'true' &&
+          inputs.artifact
         env:
           IMAGE: ${{ steps.tag.outputs.image }}
         run: echo "name=image-${IMAGE##*:}" >> "$GITHUB_OUTPUT"
