@@ -78,9 +78,8 @@ const CHAR_REGEX = /[a-zA-Z0-9_]/;
 const IDENTIFIER_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
 /**
- * Rewrites text into an identifier, a handle that Arc reads without quotes. It
- * replaces every other character with an underscore, and adds one before a leading
- * digit.
+ * Rewrites text into an identifier, a handle that Arc reads without quotes. It replaces
+ * every other character with an underscore, and adds one before a leading digit.
  */
 export const escapeInvalidName = (name: string, changeEmptyToUnderscore = false) => {
   if (name === "") return changeEmptyToUnderscore ? "_" : "";

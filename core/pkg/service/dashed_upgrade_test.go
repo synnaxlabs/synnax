@@ -79,7 +79,7 @@ var _ = Describe("Dashed name upgrade", func() {
 		Expect(readsOf(ctx, l, arcs[0])).To(ConsistOf(stored[0].Key()))
 	})
 
-	DescribeTable("Should write in quotes the path of a channel in a folder",
+	DescribeTable("Should write the path of handles of a channel in a folder",
 		func(ctx SpecContext, name, place, expected string) {
 			n := testutil.NewNode(ctx)
 			f := folder(place)
@@ -96,8 +96,8 @@ var _ = Describe("Dashed name upgrade", func() {
 			MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 		},
 		Entry("with a dash in the channel name", "pt-01", "plant", `'plant.pt-01'`),
-		Entry("with a dash in the folder name", "pt", "rig-1", `'rig-1.pt'`),
-		Entry("with a line break in the folder name", "pt", "rig\n1", `'rig\n1.pt'`),
+		Entry("with a dash in the folder name", "pt", "rig-1", "rig_1.pt"),
+		Entry("with a line break in the folder name", "pt", "rig\n1", "rig_1.pt"),
 	)
 
 	It("Should leave a subtraction that no channel name holds", func(ctx SpecContext) {

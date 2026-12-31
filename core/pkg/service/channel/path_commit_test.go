@@ -111,8 +111,7 @@ var _ = Describe("Paths across a commit", func() {
 		path := dir + "." + name
 		Expect(p.keysAt(ctx, p.db, channel.MatchPaths(path))).To(ConsistOf(ch.Key()))
 		// The commit gives the handle of the folder to a new folder and moves the
-		// channel
-		// into it, so the channel sits at path before and after.
+		// channel into it, so the channel sits at path before and after.
 		var got []channel.Key
 		read := func() { got = p.keysAt(ctx, p.db, channel.MatchPaths(path)) }
 		during(ctx, p, read, func(tx gorp.Tx) error {

@@ -221,8 +221,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		AwaitLists(ctx, layer.Arc, db, arcKey(id), HaveField("Reads", Equal(keys)))
 	}
 	// quoted creates a channel at the top and an Arc that reads it in quotes, then
-	// moves
-	// the channel into f, so the text takes the path in quotes.
+	// moves the channel into f, so the text takes the path in quotes.
 	quoted := func(ctx SpecContext, f group.Group) (channel.Channel, resource.ID) {
 		GinkgoHelper()
 		ch := createIn(ctx, nil)

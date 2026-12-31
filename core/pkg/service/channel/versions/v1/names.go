@@ -27,12 +27,11 @@ import (
 // channel keeps in its name until version 3. A name that is a handle stays as it is. It
 // renames each other channel, and each one whose name an earlier channel in the same
 // group holds, and stages each rename (StageRename). Built-ins come first and keep
-// their
-// names, then the rest from the highest key down, so the channel with the highest key
-// keeps a repeated name: a v0.62 Core read any one of them, in no fixed order, and the
-// text passes read that one. A new name is what handle.FromDashed makes of the old one,
-// or "channel_<key>" when that is empty, with the first suffix (_2, _3) that no other
-// channel holds. It runs after the step that names each unnamed channel.
+// their names, then the rest from the highest key down, so the channel with the highest
+// key keeps a repeated name: a v0.62 Core read any one of them, in no fixed order, and
+// the text passes read that one. A new name is what handle.FromDashed makes of the old
+// one, or "channel_<key>" when that is empty, with the first suffix (_2, _3) that no
+// other channel holds. It runs after the step that names each unnamed channel.
 var HandleMigration = migrate.New("v63_channel_handles", migrateHandles)
 
 // sibling is a handle in a group, or in no group when group is zero.

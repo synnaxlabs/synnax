@@ -98,8 +98,8 @@ export let heldTime: (frame: Frame, series: Series) => Series | undefined;
 export let clockTimes: (frame: Frame, clock: number) => Series[];
 
 /**
- * A frame is a collection of series mapped to a particular channel. Frames
- * can be keyed by channel path or channel key, but not both.
+ * A frame is a collection of series mapped to a particular channel. Frames can be keyed
+ * by channel path or channel key, but not both.
  *
  * Frames have two important characteristics: alignment and orientation.
  *

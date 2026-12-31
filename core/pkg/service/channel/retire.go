@@ -76,9 +76,9 @@ func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 // when a record that refuses the delete of a channel still holds one of them. It leaves
 // no tombstone, so a new channel at the path of one takes over none of its links.
 //
-// kept maps an index of keys to the channel, in the same folder, that takes its
-// handle. When no channel can have the path of the index any more, it takes the first
-// free handle after that.
+// kept maps an index of keys to the channel, in the same folder, that takes its handle.
+// When no channel can have the path of the index any more, it takes the first free
+// handle after that.
 //
 // gone maps an index to its new handle of FreeHandle. The channel of kept takes that
 // handle, or the index itself when keys does not hold it.

@@ -196,8 +196,7 @@ func (x fixture) createMany(ctx context.Context, channels ...channel.Channel) er
 }
 
 // createIn creates a virtual channel with the handle name in the folder g, or at the
-// top level
-// when g is nil.
+// top level when g is nil.
 func (x fixture) createIn(
 	ctx context.Context,
 	name string,
@@ -312,8 +311,7 @@ func virtualIn(name string, g *group.Key) channel.Channel {
 }
 
 // takenText returns the text of the error for a handle that holder, "channel" or
-// "group",
-// has in the folder g.
+// "group", has in the folder g.
 func takenText(holder, name string, g *group.Key) string {
 	text := "a " + holder + " with the handle " + name + " already exists"
 	if g != nil {
@@ -417,8 +415,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 var testSubject = control.Subject{Name: "test_writer"}
 
 // storeHandle gives the channel with key k the handle name past the writer, as an older
-// Core
-// could store it.
+// Core could store it.
 func storeHandle(
 	ctx context.Context,
 	db *gorp.DB,

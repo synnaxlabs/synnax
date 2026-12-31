@@ -79,8 +79,7 @@ type CreateOption func(*createOptions)
 // record instead of returning an error. A channel with no group matches a channel at
 // the top of its project, or at the top of Global when it names none. A provided
 // channel whose key holds a stored channel of the same handle takes that channel, in
-// any
-// folder.
+// any folder.
 func RetrieveIfExists() CreateOption {
 	return func(o *createOptions) { o.retrieveIfExists = true }
 }
@@ -110,13 +109,12 @@ func (w Writer) MoveToTop(ctx context.Context, p *project.Key, keys ...Key) erro
 }
 
 // Apply applies the actions to the channel with the given key and attaches them to the
-// transaction of w, with any actions it computes, which it returns. A change
-// of the handle writes only the channel record. A move into a group also moves the
-// channel into the project
-// of the group, or out of its project when the group is global, whatever project acts
-// name. A move into another project moves it out of its group. Apply returns an error
-// wrapping validate.ErrValidation for an invalid action or result, and
-// query.ErrNotFound when no channel has the key.
+// transaction of w, with any actions it computes, which it returns. A change of the
+// handle writes only the channel record. A move into a group also moves the channel
+// into the project of the group, or out of its project when the group is global,
+// whatever project acts name. A move into another project moves it out of its group.
+// Apply returns an error wrapping validate.ErrValidation for an invalid action or
+// result, and query.ErrNotFound when no channel has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var prev Channel
 	if err := gorp.BindValue(w.svc.table.NewRetrieve().
@@ -345,8 +343,8 @@ func (w Writer) Create(ctx context.Context, c *Channel, opts ...CreateOption) er
 }
 
 // CreateMany creates multiple channels, and the Core assigns the key of each. A channel
-// in a group takes the project of the group, and fails when it names another project.
-// A channel with a name and no handle takes the handle that its name gives, such as
+// in a group takes the project of the group, and fails when it names another project. A
+// channel with a name and no handle takes the handle that its name gives, such as
 // Tank_Pressure for "Tank Pressure". A taken handle fails, also one from a name, since
 // a second channel with a number would split the data of a script that runs twice. The
 // error of a failed channel is a validate.PathError whose path starts with the position
@@ -655,10 +653,9 @@ func (w Writer) takeProject(
 }
 
 // checkCreatedHandles checks that each channel that the create writes can take its
-// path.
-// A channel at a position in stored keeps the handle of its stored record. The sibling
-// index refuses a handle that another channel or a folder holds in its folder when the
-// create writes.
+// path. A channel at a position in stored keeps the handle of its stored record. The
+// sibling index refuses a handle that another channel or a folder holds in its folder
+// when the create writes.
 func checkCreatedHandles(channels []Channel, stored set.Set[int]) error {
 	for i := range channels {
 		if stored.Contains(i) {
@@ -687,8 +684,8 @@ func prepareCreate(channels []Channel) {
 // resetStored resets each channel that exists in snap to its stored record. keys holds
 // the key that the request gave each channel, or is nil when the request gave none. A
 // channel whose key holds a stored channel of the same handle resets to that channel.
-// Of
-// the others at one place, the first resets to the channel that holds its handle there.
+// Of the others at one place, the first resets to the channel that holds its handle
+// there.
 func (s *Service) resetStored(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -846,10 +843,9 @@ func (w Writer) recordCreated(keys Keys, madeClock bool) {
 }
 
 // refuseTakenHandles refuses a channel at newIndices in channels whose handle a channel
-// or
-// a folder holds in its folder, before any key is allocated, so that the create uses no
-// key. It returns the error that the sibling index returns at commit, which stays the
-// rule for every write path.
+// or a folder holds in its folder, before any key is allocated, so that the create uses
+// no key. It returns the error that the sibling index returns at commit, which stays
+// the rule for every write path.
 func (w Writer) refuseTakenHandles(
 	ctx context.Context,
 	channels []Channel,
@@ -910,8 +906,7 @@ func validateRepeatedHandles(places []group.Sibling) error {
 }
 
 // placeOf returns the place of c: its handle in its folder, or with no folder at the
-// top
-// of its project, or of Global when it has no project.
+// top of its project, or of Global when it has no project.
 func placeOf(c Channel) group.Sibling {
 	s := group.Sibling{Name: c.Handle}
 	switch {
@@ -934,9 +929,8 @@ func siblings(channels []Channel) []group.Sibling {
 
 // nameTaken returns err as a validation error at the request position of the channel
 // whose handle clashes when err is a clash of sibling handles, and returns err
-// unchanged
-// otherwise. places holds the place of each channel of the request, at its position.
-// errors.As finds the gorp.UniqueError of the clash in the error.
+// unchanged otherwise. places holds the place of each channel of the request, at its
+// position. errors.As finds the gorp.UniqueError of the clash in the error.
 func handleTaken(err error, places []group.Sibling) error {
 	var clash gorp.UniqueError
 	if !errors.As(err, &clash) {

@@ -235,8 +235,8 @@ export class SyntheticCore {
   now = (): TimeStamp => this.clock;
 
   /**
-   * Looks up the payload of each of the Core's channels with the given keys or
-   * handles, in order. A string is the handle of a channel.
+   * Looks up the payload of each of the Core's channels with the given keys or handles,
+   * in order. A string is the handle of a channel.
    * @throws {NotFoundError} if a lookup finds no channel.
    */
   retrieveChannels: framer.ChannelRetriever = async (lookups) =>

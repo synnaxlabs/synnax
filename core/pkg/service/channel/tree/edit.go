@@ -23,8 +23,7 @@ import (
 )
 
 // Edit is a change of a handle or a move, of channels or of channel folders. Plan,
-// Apply, and
-// Prepare take each edit in the same way.
+// Apply, and Prepare take each edit in the same way.
 type Edit struct {
 	// kind names the edit in its token, as its API arm does.
 	kind string
@@ -171,9 +170,8 @@ func (s *Service) ChangeGroupHandle(key group.Key, to handle.Handle) Edit {
 // parent, or for nil to the top of the project that holds each, or of Global. A group
 // or a parent that is not a channel folder fails with a validation error. A handle that
 // a sibling holds, or a move into a folder below itself, fails, as
-// group.Writer.SetParent
-// does. Its token holds the parent apart from the groups, so a move of a folder into a
-// folder and a move of both to the top differ.
+// group.Writer.SetParent does. Its token holds the parent apart from the groups, so a
+// move of a folder into a folder and a move of both to the top differ.
 func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 	var value string
 	if parent != nil {
@@ -249,9 +247,8 @@ func moveTarget(
 // MoveToTier returns the move of the channels keys and of the channel folders groups,
 // each with every channel and folder in it, to the top of the project to, or of Global
 // for nil. A group that is not a channel folder fails with a validation error, and so
-// does a handle that a channel or a folder at the new place holds, or that two of
-// the moved ones share. A link that the move leaves from one project to another, or
-// from a
+// does a handle that a channel or a folder at the new place holds, or that two of the
+// moved ones share. A link that the move leaves from one project to another, or from a
 // global record to a record of a project, fails the apply, not the plan.
 func (s *Service) MoveToTier(
 	keys []channel.Key,
@@ -367,8 +364,8 @@ func (s *Service) checkTop(
 // changed path is an entry with the effect update_text, and offers no choice. A record
 // whose text does not parse carries a note. A pick that no entry of its record offers
 // fails with a validation error. An edit that Apply would refuse fails, but a handle
-// whose holder
-// opts.Allowed refuses fails only at the apply. pass is what Prepare prepared, or nil.
+// whose holder opts.Allowed refuses fails only at the apply. pass is what Prepare
+// prepared, or nil.
 func (s *Service) Plan(
 	ctx context.Context,
 	snap gorp.Snapshot,

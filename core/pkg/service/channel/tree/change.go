@@ -122,8 +122,8 @@ func (c *changes) of(r readers) change {
 }
 
 // above returns the move of the folder of c that is closest to the end of path, and the
-// place that the handle h in the folder at path takes with it. It returns false when
-// c moves no folder of path.
+// place that the handle h in the folder at path takes with it. It returns false when c
+// moves no folder of path.
 func (c *changes) above(path group.Path, h handle.Handle) (place, bool) {
 	for i, g := range slices.Backward(path) {
 		m, ok := c.folders[g.Key]

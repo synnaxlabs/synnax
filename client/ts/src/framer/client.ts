@@ -146,8 +146,8 @@ export class Client {
 
   /**
    * Opens a new streamer with the provided configuration.
-   * @param config - The channels to stream values from, as a channel, a key, a path,
-   * or a list of them, or a full {@link StreamerConfig}.
+   * @param config - The channels to stream values from, as a channel, a key, a path, or
+   * a list of them, or a full {@link StreamerConfig}.
    */
   async openStreamer(config: StreamerConfig): Promise<Streamer> {
     return await openStreamer(this.cfg.retrieveChannels, this.cfg.stream, config);

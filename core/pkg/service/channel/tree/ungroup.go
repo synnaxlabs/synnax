@@ -294,8 +294,7 @@ func outerParent(
 
 // moveAside gives each of folders in tx a handle made from its key that no sibling and
 // no member of any of folders holds, so that a member of the same handle can move into
-// a
-// parent before the ungroup deletes the folders. The handles never commit, and the
+// a parent before the ungroup deletes the folders. The handles never commit, and the
 // delete of the folders drops the batches of the changes.
 func (s *Service) moveAside(
 	ctx context.Context,

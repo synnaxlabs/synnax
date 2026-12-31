@@ -28,11 +28,11 @@ import (
 
 // MatchPaths returns a filter for the channels at paths. A path is the handles of the
 // folders from the top of a unit that Retrieve.InUnit gives, then the handle of the
-// channel, joined by '.'. A path that no channel is at, or that
-// passes a folder that Retrieve.Allow refuses, matches nothing. Each folder and
-// channel of a path matches as storage holds it, also while a commit is in flight: each
-// segment reads the folder that holds its handle, and the filter checks the folder and
-// the handle of each channel that it decodes.
+// channel, joined by '.'. A path that no channel is at, or that passes a folder that
+// Retrieve.Allow refuses, matches nothing. Each folder and channel of a path matches as
+// storage holds it, also while a commit is in flight: each segment reads the folder
+// that holds its handle, and the filter checks the folder and the handle of each
+// channel that it decodes.
 func MatchPaths(paths ...string) Filter { return matchPaths(nil, paths...) }
 
 // matchPaths returns the filter of MatchPaths. When known is not nil, it holds the keys
@@ -174,8 +174,7 @@ type top struct {
 }
 
 // topsAt returns the entry that holds the handle name at the top of each unit that r
-// reads, as
-// snap sees it.
+// reads, as snap sees it.
 func (r Retrieve) topsAt(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -247,9 +246,9 @@ type Place struct {
 	Handle Handle
 }
 
-// VacantPlace returns the place of a new channel at path in Global, with _2, _3, and
-// so on after the handle when a channel, folder, or tombstone holds it. It
-// returns false when a folder on path does not exist.
+// VacantPlace returns the place of a new channel at path in Global, with _2, _3, and so
+// on after the handle when a channel, folder, or tombstone holds it. It returns false
+// when a folder on path does not exist.
 func (s *Service) VacantPlace(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -281,8 +280,7 @@ func (s *Service) VacantPlace(
 }
 
 // FreeHandle returns the handle that a new channel can take in place p of project, or
-// of
-// Global when project is nil: the handle of p, or that handle with _2, _3, and so on
+// of Global when project is nil: the handle of p, or that handle with _2, _3, and so on
 // when a channel, folder, or tombstone holds it. It steps over the handles of promised.
 func (s *Service) FreeHandle(
 	ctx context.Context,
@@ -449,15 +447,13 @@ func (p Path) Visible(allowed func(resource.ID) bool) bool {
 // KeysByPaths returns the key of the channel at each of paths, as a subject that
 // allowed accepts sees snap, or as anyone sees it when allowed is nil. A path is the
 // handles of the folders from the top level down and the handle of the channel, joined
-// by
-// '.', so a path with no '.' is a channel at the top level. The top level is the one of
-// Global and of project, or of every project when project is nil. A channel that
-// allowed refuses is missing, and so is a path through a
-// folder that it refuses. The first missing path returns a query.ErrNotFound error that
-// names the paths of the channels of its last handle that the subject can see. A path
-// at
-// which the subject can see channels in several projects returns a
-// query.ErrMultipleFound error that names those projects.
+// by '.', so a path with no '.' is a channel at the top level. The top level is the one
+// of Global and of project, or of every project when project is nil. A channel that
+// allowed refuses is missing, and so is a path through a folder that it refuses. The
+// first missing path returns a query.ErrNotFound error that names the paths of the
+// channels of its last handle that the subject can see. A path at which the subject can
+// see channels in several projects returns a query.ErrMultipleFound error that names
+// those projects.
 func (s *Service) KeysByPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,

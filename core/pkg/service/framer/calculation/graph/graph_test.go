@@ -249,19 +249,19 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Handle:     "splitsuma",
+					Handle:     "split_sum_a",
 					DataType:   telem.Int64T,
 					Expression: "return split_a1 + split_a2",
 				},
 				{
-					Handle:     "splitsumb",
+					Handle:     "split_sum_b",
 					DataType:   telem.Int64T,
 					Expression: "return split_b1 + split_b2 + split_b3",
 				},
 				{
-					Handle:     "splitest",
+					Handle:     "split_est",
 					DataType:   telem.Int64T,
-					Expression: "return splitsuma + splitsumb",
+					Expression: "return split_sum_a + split_sum_b",
 				},
 			}))
 			Expect(add(ctx, g, calcs[0])).To(Succeed())
@@ -1207,9 +1207,9 @@ var _ = Describe("Graph", func() {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 				})).To(Succeed())
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
-					{Handle: "fitcalc1", Expression: "return fit_base1 + fit_base2"},
-					{Handle: "fitcalc2", Expression: "return fit_base1 + fit_base3"},
-					{Handle: "fitcalc3", Expression: "return fit_base1"},
+					{Handle: "fit_calc1", Expression: "return fit_base1 + fit_base2"},
+					{Handle: "fit_calc2", Expression: "return fit_base1 + fit_base3"},
+					{Handle: "fit_calc3", Expression: "return fit_base1"},
 				}))
 				for _, calc := range calcs {
 					Expect(add(ctx, g, calc)).To(Succeed())
@@ -1238,17 +1238,17 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Handle:     "dragsource",
+					Handle:     "drag_source",
 					DataType:   telem.Int64T,
 					Expression: "return drag_base1",
 				},
 				{
-					Handle:     "dragdependent",
+					Handle:     "drag_dependent",
 					DataType:   telem.Int64T,
-					Expression: "return dragsource * 2",
+					Expression: "return drag_source * 2",
 				},
 				{
-					Handle:     "dragother",
+					Handle:     "drag_other",
 					DataType:   telem.Int64T,
 					Expression: "return drag_base2",
 				},
@@ -1372,14 +1372,14 @@ var _ = Describe("Graph", func() {
 			})).To(Succeed())
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
 				{
-					Handle:     "upcirc1",
+					Handle:     "up_circ1",
 					DataType:   telem.Int64T,
 					Expression: "return up_base12",
 				},
 				{
-					Handle:     "upcirc2",
+					Handle:     "up_circ2",
 					DataType:   telem.Int64T,
-					Expression: "return upcirc1",
+					Expression: "return up_circ1",
 				},
 			}))
 			Expect(add(ctx, g, calcs[0])).To(Succeed())

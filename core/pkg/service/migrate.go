@@ -233,11 +233,10 @@ func storedArcSymbols() []*symbol.Symbol {
 }
 
 // moduleClashMigration changes the handle of each top-level channel folder through
-// which
-// a stored Arc reads a module member: the folder has the handle of the module and holds
-// a channel with the handle of the member, so the path would also name the member. The
-// folder takes the first free suffix among the top-level channels and folders. It runs
-// before the Arc text pass.
+// which a stored Arc reads a module member: the folder has the handle of the module and
+// holds a channel with the handle of the member, so the path would also name the
+// member. The folder takes the first free suffix among the top-level channels and
+// folders. It runs before the Arc text pass.
 var moduleClashMigration = migrate.New(
 	"v63_module_clashes",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -342,9 +341,9 @@ func moduleReads(
 }
 
 // newRenameReport returns a migration that writes a warning status for each rename that
-// the handle passes staged and for each channel name that the text passes left
-// as it was, and then deletes the staged renames. newPathMigration reads and deletes
-// the staged text sites.
+// the handle passes staged and for each channel name that the text passes left as it
+// was, and then deletes the staged renames. newPathMigration reads and deletes the
+// staged text sites.
 func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_report_renames",

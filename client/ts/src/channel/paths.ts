@@ -61,8 +61,8 @@ export class Paths {
   readonly triggers: Array<query.Trigger<RetrieveRequest, Key>>;
   private readonly cfg: PathsConfig;
   /**
-   * The handle and parent of each channel folder that Paths has seen, so a set tells
-   * a change of a handle or a move apart from a write that keeps both.
+   * The handle and parent of each channel folder that Paths has seen, so a set tells a
+   * change of a handle or a move apart from a write that keeps both.
    */
   private readonly folders = new Map<group.Key, Folder>();
   /** Counts the moves and the changed handles of the folders that Paths has seen. */
@@ -247,11 +247,11 @@ export class Paths {
   }
 
   /**
-   * @returns the one cached channel whose known path is the text, from the top
-   * of the Global tier or of the given project. It returns undefined when no cached
-   * channel or more than one has that path, or when the path holds an edit that the
-   * Core has not applied. With no project, it also returns undefined for a path that
-   * starts in a project, since only the Core knows if another project holds it too.
+   * @returns the one cached channel whose known path is the text, from the top of the
+   * Global tier or of the given project. It returns undefined when no cached channel or
+   * more than one has that path, or when the path holds an edit that the Core has not
+   * applied. With no project, it also returns undefined for a path that starts in a
+   * project, since only the Core knows if another project holds it too.
    */
   at(path: string, unit?: project.Key): Channel | undefined {
     let found: Channel | undefined;

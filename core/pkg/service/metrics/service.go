@@ -171,8 +171,7 @@ const (
 )
 
 // openFolder returns the top-level channel folder with folderHandle, and creates it
-// when
-// there is none. Each channel and folder that holds the handle yields first
+// when there is none. Each channel and folder that holds the handle yields first
 // (channel.Writer.Vacate).
 func openFolder(ctx context.Context, cfg ServiceConfig) (group.Group, error) {
 	g, err := cfg.Group.CreateOrRetrieve(ctx, folderName, resource.TypeChannel)
@@ -302,8 +301,7 @@ func (s *Service) createCalculatedChannels(
 }
 
 // findOrCreate sets each of chs to the stored channel of its handle
-// (channel.RetrieveIfExists), and creates each other one in the folder of the
-// metrics.
+// (channel.RetrieveIfExists), and creates each other one in the folder of the metrics.
 func (s *Service) findOrCreate(
 	ctx context.Context,
 	tx gorp.Tx,

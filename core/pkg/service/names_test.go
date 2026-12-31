@@ -82,8 +82,7 @@ func hostKeyV062(n testutil.Node, i distchannel.LocalKey) distchannel.Key {
 
 // storeV062 makes n hold a store as a v0.62 Core left it: the chain steps before the
 // handle passes applied, a channel v1 record for each name, and the folders. edit
-// changes
-// the records before they are stored. It returns the records.
+// changes the records before they are stored. It returns the records.
 func storeV062(
 	ctx context.Context,
 	n testutil.Node,
@@ -226,8 +225,8 @@ func storeNamedArcV062(
 	return a.Base().Key
 }
 
-// storeModule opens the Arc table of n once, as v0.62 did, and stores a module with
-// the text raw in its root folder. It returns the key of the module.
+// storeModule opens the Arc table of n once, as v0.62 did, and stores a module with the
+// text raw in its root folder. It returns the key of the module.
 func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 	GinkgoHelper()
 	keys := storeArcs(ctx, n, []string{raw}, nil)

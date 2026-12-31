@@ -145,8 +145,8 @@ public:
     retrieve(Key key, const RetrieveOptions &options = {}) const;
 
     /// @brief looks up the channel at the given path in the Core. A path with no '.' is
-    /// the channel with that handle at the top level. To look up a key,
-    /// pass a Key. To read the path in one project, set the project of options.
+    /// the channel with that handle at the top level. To look up a key, pass a Key. To
+    /// read the path in one project, set the project of options.
     /// @param path the path of the channel. The path matches exactly.
     /// @param options the options of the retrieve.
     /// @returns the channel, and an error that matches NOT_FOUND when no channel is at

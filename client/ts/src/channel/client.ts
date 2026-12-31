@@ -572,13 +572,13 @@ export class Client extends query.Retriever<
    * Creates a single channel with the given properties.
    * @param channel - The properties of the channel. `handle` names the channel in
    * paths, Arc programs, and scripts. With only a `name`, the Core makes the handle
-   * from it: "PT 01" gives `PT_01`.
-   * `dataType` is the data type of its samples. The Core keeps the time of each sample:
-   * a write gives it as `time`. See https://docs.synnaxlabs.com/reference/channels.
-   * `project` is the key of the project to put the channel in, at its top. A channel in
-   * a group is in the project of the group. With neither, the channel is global.
-   * @param options - Set `retrieveIfExists` to true to return the channel of the
-   * same handle at the same place, when one exists, in place of an error.
+   * from it: "PT 01" gives `PT_01`. `dataType` is the data type of its samples. The
+   * Core keeps the time of each sample: a write gives it as `time`. See
+   * https://docs.synnaxlabs.com/reference/channels. `project` is the key of the project
+   * to put the channel in, at its top. A channel in a group is in the project of the
+   * group. With neither, the channel is global.
+   * @param options - Set `retrieveIfExists` to true to return the channel of the same
+   * handle at the same place, when one exists, in place of an error.
    * @returns the created channel. {@link Channel}
    * @throws {ValidationError} if any of the parameters for creating the channel are
    * invalid.
@@ -599,8 +599,8 @@ export class Client extends query.Retriever<
    * Creates multiple channels with the given properties. The order of the channels
    * returned is guaranteed to match the order of the channels passed in.
    * @param channels - The properties of each channel, as for a single channel.
-   * @param options - Set `retrieveIfExists` to true to return each channel of the
-   * same handle at the same place, when one exists, in place of an error.
+   * @param options - Set `retrieveIfExists` to true to return each channel of the same
+   * handle at the same place, when one exists, in place of an error.
    */
   async create(channels: New[], options?: CreateOptions): Promise<Channel[]>;
 
@@ -731,14 +731,14 @@ export class Client extends query.Retriever<
    * read as {@link retrieve} reads them, from the cache first. Otherwise, while the
    * change stream is live and a reconcile succeeded after the stream last went live or
    * missed changes, the cache answers when each lookup finds exactly one cached
-   * channel, a string by its path. If not, the Core reads each string: one with
-   * no '.' is the channel with that handle at the top level.
+   * channel, a string by its path. If not, the Core reads each string: one with no '.'
+   * is the channel with that handle at the top level.
    * @param lookups - The keys and the paths of the channels.
    * @param options - see {@link LookUpOptions}.
    * @returns One channel for each lookup, at its index.
    * @throws {NotFoundError} if a lookup finds no channel, or if the project does not
-   * exist. For a path, the error names the paths of the channels with its handle
-   * that the caller can see.
+   * exist. For a path, the error names the paths of the channels with its handle that
+   * the caller can see.
    * @throws {MultipleFoundError} if several projects hold a channel at a path, and no
    * project is given.
    * @throws {AccessDeniedError} if lookups holds a path, and a lookup finds a channel

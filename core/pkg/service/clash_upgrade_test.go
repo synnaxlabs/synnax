@@ -166,8 +166,8 @@ var _ = Describe("Clash upgrade", func() {
 					Where(gorp.Match(isRoot)), &root).
 					Exec(ctx, n.DB),
 			).To(Succeed())
-			// v0.62 binds the input in the scope of the function, so the body reads
-			// the input and not the channel metrics.
+			// v0.62 binds the input in the scope of the function, so the body reads the
+			// input and not the channel metrics.
 			const body = "{ return metrics * 2 }"
 			a := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
 				Key:    uuid.New(),
