@@ -234,7 +234,8 @@ const LinkItem = ({ reading, service, ...props }: ItemProps): ReactElement | nul
         variant={status.variant}
         message={status.message}
         description={status.description}
-        time={status.time}
+        // The time of any other status starts again at each connect.
+        time={isDown(status) ? status.time : undefined}
       />
     );
   return (

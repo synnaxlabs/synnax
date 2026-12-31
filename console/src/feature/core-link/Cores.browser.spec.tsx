@@ -403,6 +403,40 @@ describe("CoreLink.Cores", () => {
       });
     });
 
+    it("should list a Core of another release with the problems and say why", async () => {
+      const away = await createAway("Z Core");
+      const other = await createAway("Y Core");
+      const { status, key } = await client.links.retrieve({
+        name: other,
+        includeStatus: true,
+      });
+      assert(status != null);
+      const description = `${other} runs 0.1.0. Update it.`;
+      await client.statuses.set({
+        ...status,
+        variant: "warning",
+        message: "Needs an update",
+        description,
+        details: { ...status.details, state: "other_release" },
+      });
+      await renderCores();
+      const line = within(await findLine(other));
+      await line.findByText("Needs an update");
+      // The time of this status starts again at each connect.
+      expect(line.queryByText(/^since/)).toBeNull();
+      await waitFor(() => {
+        const lines = listed();
+        expect(lines.indexOf(away)).toBeLessThan(lines.indexOf(other));
+      });
+      fireEvent.click(await findLine(other));
+      const details = within(await screen.findByLabelText(`${other} details`));
+      await details.findByText(description);
+      expect(details.queryByText(/^Service of/)).toBeNull();
+      const { state } = (await client.links.retrieve({ key, includeStatus: true }))
+        .status!.details;
+      expect(state).toBe("other_release");
+    });
+
     it("should move no line while details are open or the pointer is there", async () => {
       const { name } = await createLive();
       await renderCores();
