@@ -39,7 +39,7 @@ var _ = Describe("Resolve", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		tx = DeferClose(core.DB.OpenTx())
-		engine = createProject(ctx, tx, "Engine")
+		engine = createProject(ctx, tx)
 		rig = createFolder(
 			ctx, tx, "Vibration rig", new(project.ResourceID(engine)),
 		)

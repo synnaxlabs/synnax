@@ -28,6 +28,25 @@ func ResourceID(k Key) resource.ID {
 	return resource.ID{Type: resource.TypeReplicationRule, Key: k.String()}
 }
 
+// RuleIDs returns the resource IDs of the rules whose target is one of targets, as seen
+// by snap.
+func (s *Service) RuleIDs(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	targets []resource.ID,
+) ([]resource.ID, error) {
+	var rules []Rule
+	if err := s.NewRetrieve().
+		Where(MatchTargets(targets...)).
+		Entries(&rules).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return lo.Map(
+		rules, func(r Rule, _ int) resource.ID { return ResourceID(r.Key) },
+	), nil
+}
+
 // Resources returns the resource.Provider of rules. A rule takes the name of its
 // target. No search or list shows one, as its target is what a person looks for.
 func (s *Service) Resources() resource.Provider { return provider{table: s.table} }

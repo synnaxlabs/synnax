@@ -56,9 +56,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	cloud = core.LinkDown(ctx, "Cloud Core")
 })
 
-func createProject(ctx context.Context, tx gorp.Tx, name string) project.Key {
+func createProject(ctx context.Context, tx gorp.Tx) project.Key {
 	GinkgoHelper()
-	p := project.Project{Name: name}
+	p := project.Project{Name: "Engine"}
 	Expect(core.Project.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 	return p.Key
 }

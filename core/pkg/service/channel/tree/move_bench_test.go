@@ -87,13 +87,11 @@ func openMoveBench(b *testing.B) moveBench {
 		retention.OpenService(ctx, retention.ServiceConfig{DB: db}),
 	)
 	services = append(services, rules)
-	copies := xtestutil.MustSucceed(openReplication(ctx, db, m.channels))
-	services = append(services, copies)
 	m.svc = xtestutil.MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:     m.channels,
 		Group:       m.groups,
 		Retention:   rules,
-		Replication: copies,
+		DeletedWith: noRecords,
 		RecordOf:    recordOf,
 		DB:          m.db,
 		TextHolders: map[resource.Type]tree.TextHolder{},

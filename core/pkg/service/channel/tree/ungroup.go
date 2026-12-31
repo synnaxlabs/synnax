@@ -55,7 +55,8 @@ func (u ungrouping) next(c channel.Channel) channel.Channel {
 // path is taken drops: it is an entry with the effect drop and its current path. A
 // channel that moves onto the path of a tombstone heals it, as Plan of a Move plans,
 // and each record that the heal moves is an entry with the effect retarget. The
-// retention and replication rules of each folder are entries with the effect delete.
+// retention rule of each folder, and each record of ServiceConfig.DeletedWith, is an
+// entry with the effect delete.
 // Each Arc and calculation whose text names a path below the folders is an entry with
 // the effect update_text. No entry offers a choice. A group that is not a channel
 // folder fails with a validation error, and so does a member whose new path is taken,
@@ -155,7 +156,7 @@ func (s *Service) planUngroup(
 	if err != nil {
 		return ungrouping{}, err
 	}
-	rules, err := s.folderRules(ctx, snap, ids)
+	rules, err := s.deletedWith(ctx, snap, ids)
 	if err != nil {
 		return ungrouping{}, err
 	}

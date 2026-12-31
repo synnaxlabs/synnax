@@ -78,9 +78,22 @@ var _ = Describe("Writer", func() {
 			Expect(retrieve(ctx, r.Key)).To(Equal(r))
 		})
 
+		It("Should leave a folder of a project out of a rule for the whole Core", func(
+			ctx SpecContext,
+		) {
+			p := createProject(ctx, tx)
+			debug := createFolder(ctx, tx, "Debug", new(project.ResourceID(p)))
+			r := replication.Rule{
+				Link: plant, Samples: every(),
+				Except: []resource.ID{group.ResourceID(debug)},
+			}
+			Expect(writer.Create(ctx, &r)).To(Succeed())
+			Expect(retrieve(ctx, r.Key)).To(Equal(r))
+		})
+
 		It("Should store a rule for each target of each link", func(ctx SpecContext) {
-			p := createProject(ctx, tx, "Engine")
-			var rules []replication.Rule
+			p := createProject(ctx, tx)
+			rules := make([]replication.Rule, 0, 8)
 			for _, l := range []link.Key{plant, cloud} {
 				rules = append(
 					rules,
@@ -327,6 +340,25 @@ var _ = Describe("Writer", func() {
 			Expect(writer.Delete(ctx, r.Key)).To(Succeed())
 			Expect(svc.NewRetrieve().Count(ctx, tx)).To(BeZero())
 			Expect(writer.Delete(ctx, r.Key)).To(Succeed())
+		})
+	})
+
+	Describe("RuleIDs", func() {
+		It("Should return the rules whose target is one of the given", func(
+			ctx SpecContext,
+		) {
+			rules := []replication.Rule{
+				{Link: plant, Target: new(group.ResourceID(rig)), Samples: every()},
+				{Link: cloud, Target: new(group.ResourceID(rig)), Samples: every()},
+				{Link: plant, Target: new(group.ResourceID(inner)), Samples: every()},
+				{Link: plant, Samples: every()},
+			}
+			Expect(writer.CreateMany(ctx, &rules)).To(Succeed())
+			Expect(svc.RuleIDs(ctx, tx, []resource.ID{group.ResourceID(rig)})).
+				To(ConsistOf(
+					replication.ResourceID(rules[0].Key),
+					replication.ResourceID(rules[1].Key),
+				))
 		})
 	})
 

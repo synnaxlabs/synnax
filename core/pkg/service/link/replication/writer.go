@@ -172,8 +172,7 @@ func (s *Service) checkTarget(
 	snap gorp.Snapshot,
 	target resource.ID,
 ) error {
-	switch target.Type {
-	case resource.TypeGroup:
+	if target.Type == resource.TypeGroup {
 		key, err := resource.ParseUUIDKey(target)
 		if err != nil {
 			return err
@@ -190,7 +189,8 @@ func (s *Service) checkTarget(
 				validate.ErrValidation, "the metrics of this Core stay on this Core",
 			)
 		}
-	case resource.TypeChannel:
+	}
+	if target.Type == resource.TypeChannel {
 		key, err := channel.ParseKey(target.Key)
 		if err != nil {
 			return err
@@ -208,7 +208,6 @@ func (s *Service) checkTarget(
 				validate.ErrValidation, "%s cannot be copied. %s", ch.Name, why,
 			)
 		}
-	default:
 	}
 	return nil
 }

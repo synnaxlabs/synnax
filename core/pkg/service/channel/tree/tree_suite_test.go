@@ -12,10 +12,10 @@ package tree_test
 import (
 	"context"
 	"testing"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -23,8 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/link"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -41,19 +39,13 @@ func TestTree(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
-// openReplication opens a replication service on db for the folders of channels.
-func openReplication(
-	ctx context.Context,
-	db *gorp.DB,
-	channels *channel.Service,
-) (*replication.Service, error) {
-	return replication.OpenService(ctx, replication.ServiceConfig{
-		DB:            db,
-		Channel:       channels,
-		ClusterKey:    uuid.New(),
-		MetricsFolder: func() group.Key { return uuid.Nil() },
-		IsMetric:      func(channel.Channel) bool { return false },
-	})
+// noRecords is a tree.ServiceConfig.DeletedWith with no record.
+func noRecords(
+	context.Context,
+	gorp.Snapshot,
+	[]resource.ID,
+) ([]resource.ID, error) {
+	return nil, nil
 }
 
 // openChannels opens a channel service on db with the distribution layer of node and a
@@ -84,8 +76,9 @@ type env struct {
 	groups   *group.Service
 	channels *channel.Service
 	rules    *retention.Service
-	copies   *replication.Service
-	svc      *tree.Service
+	// deletedWith holds the record of another service that goes with a folder.
+	deletedWith map[resource.ID]resource.ID
+	svc         *tree.Service
 }
 
 // openEnv opens an env on a store that encodes with msgpack, since the records that the
@@ -110,26 +103,24 @@ func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 					DeleteGroups(ctx, folders...); err != nil {
 					return err
 				}
-				if err := e.copies.NewWriter(tx).
-					DeleteGroups(ctx, folders...); err != nil {
-					return err
-				}
 				return e.channels.NewWriter(tx).DeleteTombstones(ctx, folders...)
 			},
 		},
 	}))
 	e.channels = openChannels(ctx, node, e.db, e.groups, cfgs...)
 	e.rules = MustOpen(retention.OpenService(ctx, retention.ServiceConfig{DB: e.db}))
-	// Each replication rule names a stored link.
-	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[link.Key, *link.Link]{
-		DB: e.db, Name: "core_link",
-	}))
-	e.copies = MustOpen(openReplication(ctx, e.db, e.channels))
+	e.deletedWith = make(map[resource.ID]resource.ID)
 	e.svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
-		Channel:     e.channels,
-		Group:       e.groups,
-		Retention:   e.rules,
-		Replication: e.copies,
+		Channel:   e.channels,
+		Group:     e.groups,
+		Retention: e.rules,
+		DeletedWith: func(
+			_ context.Context,
+			_ gorp.Snapshot,
+			folders []resource.ID,
+		) ([]resource.ID, error) {
+			return lo.Values(lo.PickByKeys(e.deletedWith, folders)), nil
+		},
 		RecordOf:    recordOf,
 		DB:          e.db,
 		TextHolders: map[resource.Type]tree.TextHolder{},

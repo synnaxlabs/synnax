@@ -111,6 +111,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Rule]{
 		DB:              cfg.DB,
 		Name:            tableName,
+		LinksAnyOwner:   true,
 		Indexes:         append(s.indexes.all(), newPlaceIndex()),
 		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,

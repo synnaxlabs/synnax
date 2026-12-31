@@ -39,7 +39,7 @@ var _ = Describe("Destination", func() {
 			From:        10 * telem.SecondTS,
 			KeepDeleted: true,
 			Projects: []replication.ProjectPair{
-				{Project: new(createProject(ctx, tx, "Engine")), There: uuid.New()},
+				{Project: new(createProject(ctx, tx)), There: uuid.New()},
 				{There: uuid.New()},
 			},
 		}
@@ -53,7 +53,7 @@ var _ = Describe("Destination", func() {
 	})
 
 	It("Should keep the pair of a project that is deleted", func(ctx SpecContext) {
-		p := createProject(ctx, tx, "Engine")
+		p := createProject(ctx, tx)
 		d := replication.Destination{Link: plant, Projects: []replication.ProjectPair{
 			{Project: &p, There: uuid.New()},
 		}}
@@ -72,7 +72,7 @@ var _ = Describe("Destination", func() {
 			message string,
 		) {
 			Expect(svc.NewWriter(tx).SetDestination(
-				ctx, d(createProject(ctx, tx, "Engine")),
+				ctx, d(createProject(ctx, tx)),
 			)).To(beInvalid(message))
 		},
 		Entry("a link that does not exist", func(

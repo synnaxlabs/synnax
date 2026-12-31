@@ -26,12 +26,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/link"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -120,31 +117,6 @@ var _ = Describe("Service", Ordered, func() {
 			Effect: impact.EffectDelete,
 		}
 	}
-	createCopyRule := func(ctx SpecContext, g group.Group) impact.Entry {
-		GinkgoHelper()
-		l := link.Link{
-			Key:  uuid.New(),
-			Name: "Plant Core",
-			Route: link.Route{Variant: link.DialRoute{
-				Address: net.Address{Host: "127.0.0.1"},
-			}},
-		}
-		r := replication.Rule{
-			Target:  new(g.ResourceID()),
-			Samples: replication.Samples{Variant: replication.AllSamples{}},
-		}
-		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.WrapWriter[link.Key, *link.Link](tx).
-				Set(ctx, &l); err != nil {
-				return err
-			}
-			r.Link = l.Key
-			return e.copies.NewWriter(tx).Create(ctx, &r)
-		})).To(Succeed())
-		return impact.Entry{
-			Record: replication.ResourceID(r.Key), Effect: impact.EffectDelete,
-		}
-	}
 	ruleExists := func(ctx SpecContext, g group.Group) bool {
 		GinkgoHelper()
 		return MustSucceed(e.rules.NewRetrieve().
@@ -167,7 +139,7 @@ var _ = Describe("Service", Ordered, func() {
 				MatchError(ContainSubstring("channel")),
 				MatchError(ContainSubstring("group")),
 				MatchError(ContainSubstring("retention")),
-				MatchError(ContainSubstring("replication")),
+				MatchError(ContainSubstring("deleted_with")),
 				MatchError(ContainSubstring("record_of")),
 			))
 		})
@@ -221,7 +193,7 @@ var _ = Describe("Service", Ordered, func() {
 				Channel:     e.channels,
 				Group:       e.groups,
 				Retention:   e.rules,
-				Replication: e.copies,
+				DeletedWith: noRecords,
 				RecordOf:    recordOf,
 				DB:          e.db,
 				TextHolders: holders,
@@ -278,12 +250,21 @@ var _ = Describe("Service", Ordered, func() {
 			}))
 		})
 
-		It("Should list the replication rule of each folder", func(ctx SpecContext) {
+		It("Should list the records of other services that go with a folder", func(
+			ctx SpecContext,
+		) {
 			g, other := e.createFolder(ctx, nil), e.createFolder(ctx, nil)
-			rule := createCopyRule(ctx, g)
-			createCopyRule(ctx, other)
+			record := resource.ID{
+				Type: resource.TypeReplicationRule, Key: uuid.New().String(),
+			}
+			e.deletedWith[g.ResourceID()] = record
+			e.deletedWith[other.ResourceID()] = resource.ID{
+				Type: resource.TypeReplicationRule, Key: uuid.New().String(),
+			}
 			p := MustSucceed(e.svc.PlanDelete(ctx, e.db, []group.Key{g.Key}))
-			Expect(p.Entries).To(Equal([]impact.Entry{rule}))
+			Expect(p.Entries).To(Equal([]impact.Entry{
+				{Record: record, Effect: impact.EffectDelete},
+			}))
 		})
 
 		It("Should end the path of a tombstone in a stored folder cycle", func(

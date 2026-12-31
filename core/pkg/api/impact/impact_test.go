@@ -198,7 +198,7 @@ var _ = Describe("Routes", Ordered, func() {
 			Channel:     layer.Channel,
 			Group:       layer.Group,
 			Retention:   layer.Retention,
-			Replication: layer.Replication,
+			DeletedWith: layer.Replication.RuleIDs,
 			RecordOf:    layer.TaskHolders.RecordOf,
 			DB:          db,
 			TextHolders: map[resource.Type]tree.TextHolder{

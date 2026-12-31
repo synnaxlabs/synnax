@@ -2496,7 +2496,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:     l.Channel,
 		Group:       l.Group,
 		Retention:   l.Retention,
-		Replication: l.Replication,
+		DeletedWith: l.Replication.RuleIDs,
 		RecordOf:    l.TaskHolders.RecordOf,
 		DB:          cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{

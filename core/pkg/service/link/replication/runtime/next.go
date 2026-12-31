@@ -67,7 +67,7 @@ func (t *copyTask) ahead(ctx context.Context, there *there, to target) (*next, e
 		return nil, err
 	}
 	n := &next{
-		target:  target{name: to.name, id: to.id, progress: to.progress, placement: p},
+		name: to.name, id: to.id, progress: to.progress, placement: p,
 		held:    held,
 		streams: writer.NewDialed(there.Stream),
 	}
