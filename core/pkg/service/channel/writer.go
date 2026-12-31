@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -109,10 +110,12 @@ func (w Writer) MoveToTop(ctx context.Context, p *project.Key, keys ...Key) erro
 }
 
 // Apply applies the actions to the channel with the given key and attaches them to the
-// transaction of w, with any actions it computes, which it returns. A change of the
-// handle writes only the channel record. A move into a group also moves the channel
-// into the project of the group, or out of its project when the group is global,
-// whatever project acts name. A move into another project moves it out of its group.
+// transaction of w, with any actions it computes, which it returns. A new name also
+// changes the handle that follows it, as Service.Place says. A change of the handle
+// writes only the channel record. A move into a group also moves the channel into the
+// project of the group, or out of its project when the group is global, whatever
+// project
+// acts name. A move into another project moves it out of its group.
 // Apply returns an error wrapping validate.ErrValidation for an invalid action or
 // result, and query.ErrNotFound when no channel has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
@@ -133,7 +136,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
-	next, computed, err := w.svc.Place(ctx, w.tx, prev, next)
+	next, computed, err := w.svc.Place(ctx, w.tx, prev, next, acts...)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +163,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if next.Unit != prev.Unit {
 		w.claimUnit(next)
 	}
-	if typed && !setsDataType(acts) {
+	if typed && !setsField(acts, "data_type") {
 		computed = append(computed, dataTypeAction(next.DataType))
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, computed)...)
@@ -244,9 +247,9 @@ func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
 }
 
 // setsDataType reports whether acts hold a set of the data type path.
-func setsDataType(acts []Action) bool {
+func setsField(acts []Action, field string) bool {
 	return slices.ContainsFunc(acts, func(a Action) bool {
-		return a.Set != nil && slices.Equal(a.Set.Path, []string{"data_type"})
+		return a.Set != nil && slices.Equal(a.Set.Path, []string{field})
 	})
 }
 
@@ -261,15 +264,21 @@ func (w Writer) dataTypeChanged(
 	return nil
 }
 
-// Place returns next, an edit of the channel prev, with the group and the project that
-// Writer.Apply stores for it, and the actions that this adds to the edit, as seen by
-// snap. A group and a project that disagree settle as project.Place says. It returns an
-// error wrapping validate.ErrValidation for a move of a built-in channel, and for a
-// group that does not exist or cannot hold a channel.
+// Place returns next, the edit of the channel prev by acts, with the group, the
+// project, and the handle that Writer.Apply stores for it, and the actions that this
+// adds to the edit, as seen by snap. A group and a project that disagree settle as
+// project.Place says. A handle that the shown text of prev gives, in any case, follows
+// a
+// new name. It stays when acts set the handle, when the new name gives none, or when
+// another record has the new one. Place returns an error wrapping
+// validate.ErrValidation for a move of a built-in channel, and for a group that does
+// not exist or cannot hold a
+// channel.
 func (s *Service) Place(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	prev, next Channel,
+	acts ...Action,
 ) (Channel, []Action, error) {
 	moved := !sameGroup(prev.Group, next.Group) ||
 		lo.FromPtr(prev.Project) != lo.FromPtr(next.Project)
@@ -293,7 +302,96 @@ func (s *Service) Place(
 		return Channel{}, nil, err
 	}
 	next.Group, next.Project = placed.Group, placed.Project
+	followed, err := s.follow(ctx, snap, prev, next, acts, nil)
+	if err != nil {
+		return Channel{}, nil, err
+	}
+	if followed != nil && !followed.Stays {
+		next.Handle = followed.Handle
+		added = append(added, NewSetAction(
+			SetPayload{Path: []string{"handle"}, Value: next.Handle},
+		))
+	}
 	return next, added, nil
+}
+
+// follow returns what the change of prev to next by acts does to a handle that follows
+// the name, as Place says, or nil when the handle does not follow. It names the holder
+// of
+// a taken handle only when allowed accepts it. A nil allowed accepts each record.
+func (s *Service) follow(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	prev, next Channel,
+	acts []Action,
+	allowed func(resource.ID) (bool, error),
+) (*impact.Follow, error) {
+	if next.Name == prev.Name || s.IsBuiltin(prev.Key()) || setsField(acts, "handle") ||
+		handle.Fold(prev.Handle) != handle.From(DisplayName(prev), "") {
+		return nil, nil
+	}
+	h := handle.From(next.Name, "")
+	if h == "" || h == handle.Fold(prev.Handle) {
+		return nil, nil
+	}
+	f := &impact.Follow{Handle: h}
+	next.Handle = h
+	if checkPath(next.Group, h) != nil {
+		f.Stays = true
+		return f, nil
+	}
+	err := s.cfg.Group.CheckArrivals(
+		ctx, snap, []group.Arrival{arrivalOf(next)}, nil, nil,
+	)
+	clash, taken := errors.AsType[gorp.UniqueError](err)
+	if !taken {
+		return f, err
+	}
+	f.Stays = true
+	holder := resource.ID{
+		Type: resource.Type(clash.Holder.Table), Key: clash.Holder.Key,
+	}
+	if allowed != nil {
+		if ok, err := allowed(holder); err != nil || !ok {
+			return f, err
+		}
+	}
+	f.Holder = &holder
+	return f, nil
+}
+
+// Follow returns the channel key after an apply of acts, as seen by snap, and what a
+// new
+// name in acts does to its handle, or nil when the handle does not follow it, as Place
+// says. It names the holder of a taken handle only when allowed accepts it. A nil
+// allowed
+// accepts each record.
+func (s *Service) Follow(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+	allowed func(resource.ID) (bool, error),
+	acts ...Action,
+) (Channel, *impact.Follow, error) {
+	var prev Channel
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&prev).
+		Exec(ctx, snap); err != nil {
+		return Channel{}, nil, err
+	}
+	next, err := Reduce(prev, acts...)
+	if err != nil {
+		return Channel{}, nil, err
+	}
+	f, err := s.follow(ctx, snap, prev, next, acts, allowed)
+	if err != nil {
+		return Channel{}, nil, err
+	}
+	if f != nil && !f.Stays {
+		next.Handle = f.Handle
+	}
+	return next, f, nil
 }
 
 // setProject moves channels, as the store holds them, into p, or makes them global when
@@ -350,7 +448,7 @@ func (w Writer) Create(ctx context.Context, c *Channel, opts ...CreateOption) er
 // CreateMany creates multiple channels, and the Core assigns the key of each. A channel
 // in a group takes the project of the group, and fails when it names another project. A
 // channel with a name and no handle takes the handle that its name gives, such as
-// Tank_Pressure for "Tank Pressure". A taken handle fails, also one from a name, since
+// tank_pressure for "Tank Pressure". A taken handle fails, also one from a name, since
 // a second channel with a number would split the data of a script that runs twice. The
 // error of a failed channel is a validate.PathError whose path starts with the position
 // of the channel in channels.
@@ -602,7 +700,7 @@ func takeHandle(ch *Channel) error {
 	if ch.Name == "" {
 		return validate.PathedError(validate.Errorf("required"), "handle")
 	}
-	if ch.Handle = handle.FromDashed(ch.Name, ""); ch.Handle != "" {
+	if ch.Handle = handle.From(ch.Name, ""); ch.Handle != "" {
 		return nil
 	}
 	return validate.PathedError(validate.Errorf(
@@ -673,7 +771,10 @@ func checkCreatedHandles(channels []Channel, stored set.Set[int]) error {
 		if stored.Contains(i) {
 			continue
 		}
-		if err := checkPath(channels[i].Group, channels[i].Handle); err != nil {
+		if err := errors.Combine(
+			handle.Check(channels[i].Handle),
+			checkPath(channels[i].Group, channels[i].Handle),
+		); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i), "handle")
 		}
 	}
@@ -718,7 +819,7 @@ func (s *Service) resetStored(
 		keyPositions := positions(keys)
 		for _, c := range byKey {
 			for _, i := range keyPositions[c.Key()] {
-				if c.Handle == places[i].Name {
+				if handle.Fold(c.Handle) == handle.Fold(places[i].Name) {
 					channels[i] = c
 					reset.Add(i)
 				}
@@ -731,9 +832,11 @@ func (s *Service) resetStored(
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	at := positions(places)
+	at := positions(lo.Map(places, func(s group.Sibling, _ int) group.Sibling {
+		return s.FoldHandle()
+	}))
 	for _, e := range existing {
-		if i, ok := lo.Find(at[placeOf(e)], func(i int) bool {
+		if i, ok := lo.Find(at[foldedPlace(e)], func(i int) bool {
 			return !reset.Contains(i)
 		}); ok {
 			channels[i] = e
@@ -902,7 +1005,8 @@ func (w Writer) checkLimit(
 func validateRepeatedHandles(places []group.Sibling) error {
 	seen := make(set.Set[group.Sibling], len(places))
 	for i, s := range places {
-		if seen.Contains(s) {
+		at := s.FoldHandle()
+		if seen.Contains(at) {
 			return validate.PathedError(
 				errors.Wrapf(
 					validate.ErrValidation,
@@ -912,7 +1016,7 @@ func validateRepeatedHandles(places []group.Sibling) error {
 				fmt.Sprintf("[%d].handle", i),
 			)
 		}
-		seen.Add(s)
+		seen.Add(at)
 	}
 	return nil
 }
@@ -929,6 +1033,10 @@ func placeOf(c Channel) group.Sibling {
 	}
 	return s
 }
+
+// foldedPlace returns the place of c with its handle in the form of handle.Fold, so two
+// places that are one compare equal.
+func foldedPlace(c Channel) group.Sibling { return placeOf(c).FoldHandle() }
 
 // siblings returns the place of each of channels.
 func siblings(channels []Channel) []group.Sibling {
@@ -1045,7 +1153,7 @@ func (s *Service) checkHandle(c Channel, next Handle, allowBuiltin bool) error {
 			"cannot change the handle of built-in channel %s", c.Handle,
 		), "handle")
 	}
-	return validate.PathedError(handle.CheckDashed(next), "handle")
+	return validate.PathedError(handle.CheckChange(c.Handle, next), "handle")
 }
 
 // CheckHandle returns the error that Writer.ChangeHandle of the channel key to next

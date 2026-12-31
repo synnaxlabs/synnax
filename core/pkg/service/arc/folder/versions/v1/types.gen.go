@@ -16,6 +16,7 @@ import (
 
 	v0 "github.com/synnaxlabs/synnax/pkg/service/arc/folder/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -35,7 +36,7 @@ type Folder struct {
 	// Handle names the folder in files, links, and scripts, and is one segment of an
 	// import path. It is unique in its parent. In a create, an empty handle asks the
 	// Core to make one from the name.
-	Handle string `json:"handle" msgpack:"handle"`
+	Handle handle.Text `json:"handle" msgpack:"handle"`
 	// Project is the project that holds the folder. Absent when the folder is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }

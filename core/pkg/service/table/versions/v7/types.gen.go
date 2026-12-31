@@ -35,7 +35,7 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key is a unique identifier for a table, represented as a UUID.
 type Key = v6.Key
@@ -726,7 +726,7 @@ func (t Table) Validate() error {
 	v := validate.New()
 	v.Ternaryf("gridlines", !t.Gridlines.IsValid(), "invalid gridlines: %v", t.Gridlines)
 	v.MaxLength("handle", t.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(t.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(t.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", t.Name)
 	if t.FrozenRow != nil {
 		v.NotEmptyString("frozen_row", *t.FrozenRow)

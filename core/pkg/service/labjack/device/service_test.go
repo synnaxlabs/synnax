@@ -116,13 +116,14 @@ var _ = Describe("Service", func() {
 			CreateLater: func(ctx context.Context, r *device.Device) error {
 				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
 			},
-			SetHandle: func(
+			Set: func(
 				ctx context.Context,
 				key device.Key,
-				h handle.Handle,
+				field string,
+				value any,
 			) error {
 				return svc.NewWriter(tx).Apply(ctx, key, device.NewSetAction(
-					device.SetPayload{Path: []string{"handle"}, Value: h},
+					device.SetPayload{Path: []string{field}, Value: value},
 				))
 			},
 			Matched: func(

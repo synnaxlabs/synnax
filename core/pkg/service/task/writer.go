@@ -231,7 +231,8 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	if err != nil {
 		return nil, err
 	}
-	if err := w.handled.CheckChange(&prev, &next); err != nil {
+	followed, err := w.handled.Follow(ctx, w.tx, &prev, &next)
+	if err != nil {
 		return nil, err
 	}
 	if err := next.Validate(); err != nil {
@@ -252,6 +253,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if next.Name != prev.Name {
 		if err := renameStatus(ctx, w.status, ResourceID(key), next.Name); err != nil {
 			return nil, err

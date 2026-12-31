@@ -344,9 +344,10 @@ func (b lineBuilder) bareLine(
 	ld *lineData,
 	line, field resolution.Field,
 ) (resolution.Type, error) {
-	if !lo.ContainsBy(b.fields, func(f resolution.Field) bool {
+	target, ok := lo.Find(b.fields, func(f resolution.Field) bool {
 		return f.Name == line.Name
-	}) {
+	})
+	if !ok {
 		return resolution.Type{}, errors.Newf(
 			"the bare line %s names no field of %s, which the cache holds",
 			line.Name,
@@ -378,6 +379,10 @@ func (b lineBuilder) bareLine(
 			line.Name,
 			op.QualifiedName,
 		)
+	}
+	if op.QualifiedName == resolution.OperatorString &&
+		resolution.IsHandle(target.Type, b.table) {
+		ld.Check = "matchesHandle"
 	}
 	ms := lo.Map(opForm.Fields, func(f resolution.Field, _ int) string {
 		return f.Name

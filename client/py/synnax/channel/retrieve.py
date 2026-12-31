@@ -121,10 +121,11 @@ class Retriever:
         if req.project is not None:
             return self.filter(req)
         found = self.filter(req.model_copy(update={"include_path": True}))
-        held = Counter(ch.path for ch in found)
+        # A path finds a channel in any case.
+        held = Counter(ch.path.lower() for ch in found if ch.path is not None)
         for ref in lookups(channels):
             # Two keys can name channels at one path.
-            if isinstance(ref, str) and held[ref] > 1:
+            if isinstance(ref, str) and held[ref.lower()] > 1:
                 # The Core writes the error, since it names the project of each channel.
                 self.filter(lookup_request(ref, None))
         if req.include_path:
@@ -135,8 +136,8 @@ class Retriever:
     def look_up(self, channels: Params, *, include_path: bool = False) -> list[Payload]:
         """Looks up the channel of each key and path of channels, in order, a repeat
         included. Keys alone are read as retrieve reads them. Otherwise, the Core reads
-        each string as a path: one with no '.' is the channel of that handle at the top
-        level.
+        each string as a path, in any case: one with no '.' is the channel of that
+        handle at the top level.
 
         :param include_path: Attaches each channel's path. A channel gets None when the
             caller cannot see one of its folders.

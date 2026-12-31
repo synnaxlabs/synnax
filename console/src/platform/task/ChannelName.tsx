@@ -18,6 +18,7 @@ import { type deep, type optional, primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
+import { Impact } from "@/platform/impact";
 import { usePlannedChannelName } from "@/platform/task/channelSlots";
 import {
   type Anchor,
@@ -144,7 +145,7 @@ const Resolved = ({
   ...rest
 }: ResolvedProps) => {
   const canRename = Access.useUpdateGranted(clientChannel.TYPE_RESOURCE_ID);
-  const { updateAsync } = Channel.useRename();
+  const { updateAsync } = Impact.useRenameChannel();
   const result = Channel.useResultName({ key: channel });
   if (result.variant === "success") {
     const handleRename = canRename

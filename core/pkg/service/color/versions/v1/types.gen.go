@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key is the key of a named color.
 type Key = v0.Key
@@ -55,7 +55,7 @@ type Named struct {
 func (n Named) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", n.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(n.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(n.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", n.Name)
 	return v.Error()
 }

@@ -21,11 +21,12 @@ import (
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_-]*$")
+var validatePattern0 = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]*$")
 
 // Key is a unique identifier for a channel in the Synnax database. Only a free key, or
 // a key of v0.62, holds a node in its first 12 bits.
@@ -36,9 +37,9 @@ type Key = v2.Key
 type LocalKey = v2.LocalKey
 
 // Handle is the text that paths, Arc programs, files, and scripts name a channel by. It
-// holds letters, digits, '_', and '-', and does not start with a digit or a '-'. A
-// handle is unique in its folder.
-type Handle = string
+// holds letters, digits, and '_', and does not start with a digit. A handle is unique
+// in its folder, whatever its case.
+type Handle = handle.Text
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
@@ -105,7 +106,7 @@ type Channel struct {
 func (c Channel) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", c.Handle, 128)
-	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "must match ^[A-Za-z_][A-Za-z0-9_-]*$")
+	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.MaxLength("name", c.Name, 1024)
 	v.NotEmptyString("data_type", c.DataType)
 	v.MaxLength("description", c.Description, 1024)

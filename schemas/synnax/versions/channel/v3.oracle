@@ -12,20 +12,21 @@ import "schemas/synnax/versions/node/v0"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/filter/v0"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = v0.Key
 
 LocalKey = v0.LocalKey
 
-Handle = string {
+Handle = handle.Text {
     @doc value           """
         is the text that paths, Arc programs, files, and scripts name a channel by. It
-        holds letters, digits, '_', and '-', and does not start with a digit or a '-'. A
-        handle is unique in its folder.
+        holds letters, digits, and '_', and does not start with a digit. A handle is
+        unique in its folder, whatever its case.
     """
     @validate max_length 128
-    @validate pattern    "^[A-Za-z_][A-Za-z0-9_-]*$"
+    @validate pattern    "^[A-Za-z_][A-Za-z0-9_]*$" "Handle must hold only letters, digits, and underscores, and not start with a digit"
 }
 
 Tombstone = v2.Tombstone

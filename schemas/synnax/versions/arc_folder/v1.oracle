@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/project/v4"
+import "schemas/x/versions/handle/v0"
 
 Key = v0.Key
 
@@ -22,7 +23,7 @@ Folder struct {
     parent  Key?         {
         @doc value "is the folder that holds this folder. The root has none."
     }
-    handle  string = "" {
+    handle  handle.Text = "" {
         @doc value           """
             names the folder in files, links, and scripts, and is one segment of an
             import path. It is unique in its parent. In a create, an empty handle asks

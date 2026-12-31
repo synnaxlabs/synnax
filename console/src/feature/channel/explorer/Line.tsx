@@ -27,6 +27,7 @@ import {
 } from "@/feature/channel/explorer/groups";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
+import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
 import { View } from "@/platform/view";
 
@@ -74,7 +75,7 @@ const Fault = ({ channel: { payload } }: KindProps): ReactElement | null => {
 
 const useRename = ({ key, builtin }: channel.Channel) => {
   const canRename = Access.useUpdateGranted(channel.resourceID(key));
-  const { updateAsync } = PChannel.useRename();
+  const { updateAsync } = Impact.useRenameChannel();
   if (!canRename || builtin) return undefined;
   return async (name: string) => await updateAsync({ key, name });
 };

@@ -134,13 +134,14 @@ var _ = Describe("Writer", func() {
 				return w.WithRenameIfTaken(rename).Create(ctx, e)
 			},
 			CreateLater: w.WithHandlesLater().Create,
-			SetHandle: func(
+			Set: func(
 				ctx context.Context,
 				key slave.Key,
-				h handle.Handle,
+				field string,
+				value any,
 			) error {
 				return w.Apply(ctx, key, slave.NewSetAction(
-					slave.SetPayload{Path: []string{"handle"}, Value: h},
+					slave.SetPayload{Path: []string{field}, Value: value},
 				))
 			},
 			Matched: func(

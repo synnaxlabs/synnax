@@ -62,8 +62,9 @@ class FramePayload(BaseModel):
 class Frame:
     """
     A frame is a collection of telemetry series mapped to particular channels. Frames
-    can be keyed by channel path, channel key, or both. Frames read from the Core
-    carry the time of the channels they read. Use time() to get it.
+    can be keyed by channel path, channel key, or both. A path finds a channel in any
+    case. Frames read from the Core carry the time of the channels they read. Use time()
+    to get it.
 
     :ivar paths: The paths of channels in the frame, by channel key. Frames read from
         the Core carry the path of each channel they read. A channel has none when the
@@ -252,7 +253,12 @@ class Frame:
             raise MultipleFoundError(
                 f"Channels {keys} in the frame share the path {key}. Use a key."
             )
-        return {key, *keys, *(self._lookups[k] for k in keys if k in self._lookups)}
+        folded = key.lower()
+        return {
+            *(c for c in self.channels if isinstance(c, str) and c.lower() == folded),
+            *keys,
+            *(self._lookups[k] for k in keys if k in self._lookups),
+        }
 
     @overload
     def get(
@@ -422,10 +428,12 @@ class Frame:
         return keys[0] if len(keys) == 1 else None
 
     def _keys(self, text: str) -> list[channel.Key]:
-        """Returns the keys of the channels that text names."""
-        if text in self._lookups.values():
-            return [k for k, lookup in self._lookups.items() if lookup == text]
-        return [k for k, path in self.paths.items() if path == text]
+        """Returns the keys of the channels that text names, in any case."""
+        folded = text.lower()
+        named = [k for k, lookup in self._lookups.items() if lookup.lower() == folded]
+        if len(named) > 0:
+            return named
+        return [k for k, path in self.paths.items() if path.lower() == folded]
 
     def __contains__(self, key: channel.Key | str) -> bool:
         return not self._columns(key).isdisjoint(self.channels)

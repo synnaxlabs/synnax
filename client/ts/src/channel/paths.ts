@@ -89,14 +89,14 @@ export class Paths {
    * the chain of one makes it old. A new read would join its fetch, so it runs again.
    */
   private readonly reads = new Set<{ keys: group.Key[]; old: boolean }>();
-  /** The cached channels of each handle. */
+  /** The cached channels of each handle, in lower case. */
   private readonly byHandle: query.LookupIndex<Key, Channel>;
 
   constructor(cfg: PathsConfig) {
     this.cfg = cfg;
     const { channels, groups } = cfg;
     this.byHandle = channels.index(
-      new query.LookupIndex<Key, Channel>((ch) => ch.handle),
+      new query.LookupIndex<Key, Channel>((ch) => ch.handle.toLowerCase()),
     );
     // A folder that the Core deletes holds nothing, so a delete changes no path. This
     // subscriber counts before the triggers' subscribers read the counts.
@@ -247,16 +247,18 @@ export class Paths {
   }
 
   /**
-   * @returns the one cached channel whose known path is the text, from the top of the
-   * Global tier or of the given project. It returns undefined when no cached channel or
-   * more than one has that path, or when the path holds an edit that the Core has not
-   * applied. With no project, it also returns undefined for a path that starts in a
-   * project, since only the Core knows if another project holds it too.
+   * @returns the one cached channel whose known path is the text in any case, from the
+   * top of the Global tier or of the given project. It returns undefined when no cached
+   * channel or more than one has that path, or when the path holds an edit that the
+   * Core has not applied. With no project, it also returns undefined for a path that
+   * starts in a project, since only the Core knows if another project holds it too.
    */
   at(path: string, unit?: project.Key): Channel | undefined {
     let found: Channel | undefined;
-    for (const ch of this.byHandle.get(path.slice(path.lastIndexOf(SEPARATOR) + 1))) {
-      if (!this.known(ch) || this.get(ch) !== path) continue;
+    const folded = path.toLowerCase();
+    const handle = folded.slice(folded.lastIndexOf(SEPARATOR) + 1);
+    for (const ch of this.byHandle.get(handle)) {
+      if (!this.known(ch) || this.get(ch)?.toLowerCase() !== folded) continue;
       if (ch.project != null && ch.project !== unit) continue;
       if (found != null) return undefined;
       found = ch;

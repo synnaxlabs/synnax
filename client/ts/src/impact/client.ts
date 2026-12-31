@@ -261,9 +261,14 @@ export const moveChannels = (
   group: to,
 });
 
-/** The edits that a change of the handle of a channel can make in the same write. */
+/** The edits that a change can make to a channel in one write. */
 export interface ChannelEdits {
-  /** name is the new name of the channel. An empty one removes it. */
+  /** handle is the new handle of the channel. */
+  handle?: EditChannelChange["handle"];
+  /**
+   * name is the new name of the channel. An empty one removes it. Without a handle
+   * beside it, a handle that comes from the name follows it.
+   */
   name?: EditChannelChange["name"];
   /** description is the new description of the channel. An empty one removes it. */
   description?: EditChannelChange["description"];
@@ -272,21 +277,30 @@ export interface ChannelEdits {
 }
 
 /**
- * Returns the change that gives the channel with key a new handle, and heals the
- * tombstone at its new path. It also makes edits to the channel. When the Core refuses
- * the handle or an edit, the channel keeps all its values.
+ * Returns the change that makes edits to the channel with key, and heals the tombstone
+ * at its new path. When the Core refuses an edit, the channel keeps all its values.
  */
 export const editChannel = (
   key: channel.Key,
-  handle: channel.Handle,
-  edits: ChannelEdits = {},
-): EditChannelChange => ({ type: "edit_channel", channel: key, handle, ...edits });
+  edits: ChannelEdits,
+): EditChannelChange => ({ type: "edit_channel", channel: key, ...edits });
 
-/** Returns the change that gives the channel folder with key a new handle. */
-export const editGroup = (key: group.Key, handle: string): EditGroupChange => ({
+/** The edits that a change can make to a channel folder in one write. */
+export interface GroupEdits {
+  /** handle is the new handle of the folder. */
+  handle?: EditGroupChange["handle"];
+  /**
+   * name is the new name of the folder. Without a handle beside it, a handle that comes
+   * from the name follows it.
+   */
+  name?: EditGroupChange["name"];
+}
+
+/** Returns the change that makes edits to the channel folder with key. */
+export const editGroup = (key: group.Key, edits: GroupEdits): EditGroupChange => ({
   type: "edit_group",
   group: key,
-  handle,
+  ...edits,
 });
 
 /**

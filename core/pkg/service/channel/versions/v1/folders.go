@@ -122,7 +122,7 @@ func vacateMetrics(
 	}
 	handles := make(set.Set[handle.Handle], len(channels))
 	for _, other := range channels {
-		handles.Add(other.Name)
+		handles.Add(handle.Fold(other.Name))
 	}
 	c.Name = freeHandle(c.Name, handles.Contains)
 	taken.Remove(metrics)

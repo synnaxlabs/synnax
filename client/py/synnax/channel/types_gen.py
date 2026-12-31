@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import group as group_, node, project as project_, resource
 from synnax.resource import ID
-from x import control, filter, telem
+from x import control, filter, handle as handle_, telem
 from x.filter import shorthand
 
 Key: TypeAlias = int
@@ -38,7 +38,7 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 
 OrderField = Literal["handle", "name"]
 
-Handle: TypeAlias = str
+Handle: TypeAlias = handle_.Text
 
 
 class UnitUse(BaseModel):
@@ -232,7 +232,7 @@ class Cursor(BaseModel):
 
     key: Key = Field(ge=0, le=4294967295)
     handle: Handle | None = Field(
-        default=None, max_length=128, pattern="^[A-Za-z_][A-Za-z0-9_-]*$"
+        default=None, max_length=128, pattern="^[A-Za-z_][A-Za-z0-9_]*$"
     )
     name: str | None = None
 
@@ -343,8 +343,8 @@ class Payload(BaseModel):
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
-    handle: str = Field(
-        max_length=128, pattern="^([A-Za-z_][A-Za-z0-9_-]*)?$", default=""
+    handle: handle_.Text = Field(
+        max_length=128, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
     )
     name: str = Field(max_length=1024, default="")
     leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)

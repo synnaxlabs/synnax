@@ -296,7 +296,7 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		live := r.createChannel(ctx, UniqueChannelName(), &g.Key)
 		return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 			Channel: live.Key(),
-			Handle:  dead.Handle,
+			Handle:  new(dead.Handle),
 		}}, []resource.ID{
 			g.ResourceID(),
 			channel.ResourceID(dead.Key()),

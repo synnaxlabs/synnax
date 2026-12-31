@@ -348,7 +348,7 @@ var _ = Describe(
 				))
 				change := apiimpact.Change{Variant: apiimpact.EditChannelChange{
 					Channel: live.Key(),
-					Handle:  name,
+					Handle:  &name,
 				}}
 				Expect(plan(
 					AuthedCtx(ctx, u),
@@ -519,7 +519,7 @@ var _ = Describe(
 					func(x fixture) apiimpact.Change {
 						return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 							Channel: x.ch.Key(),
-							Handle:  x.ch.Handle + "_renamed",
+							Handle:  new(x.ch.Handle + "_renamed"),
 						}}
 					},
 				),
@@ -542,7 +542,7 @@ var _ = Describe(
 					func(x fixture) apiimpact.Change {
 						return apiimpact.Change{Variant: apiimpact.EditGroupChange{
 							Group:  x.g.Key,
-							Handle: x.g.Name + "_renamed",
+							Handle: new(x.g.Name + "_renamed"),
 						}}
 					},
 				),

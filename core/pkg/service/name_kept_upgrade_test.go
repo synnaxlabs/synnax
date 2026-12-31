@@ -48,7 +48,7 @@ var _ = Describe("Kept name upgrade", func() {
 			l := MustOpenContext(layer.Open(ctx, n))
 			ch := MustSucceed(createIfExists(ctx, n, l.Channel, "Tank (psi)"))
 			Expect(ch.Key()).To(Equal(stored[0].Key()))
-			Expect(ch.Handle).To(Equal("Tank_psi"))
+			Expect(ch.Handle).To(Equal("tank_psi"))
 			Expect(ch.Name).To(Equal("Tank (psi)"))
 		})
 

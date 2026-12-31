@@ -15,6 +15,7 @@ import (
 	"strconv"
 
 	arcfolder "github.com/synnaxlabs/synnax/pkg/service/arc/folder"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -25,7 +26,7 @@ type Cursor struct {
 	// Name is the name of the folder at the position, when the order sorts by it.
 	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Handle is the handle of the folder at the position, when the order sorts by it.
-	Handle *string `json:"handle,omitzero" msgpack:"handle,omitempty"`
+	Handle *handle.Text `json:"handle,omitzero" msgpack:"handle,omitempty"`
 }
 
 // OrderField is a field that folders can be sorted by.

@@ -509,6 +509,36 @@ var _ = Describe("TS Filter Plugin", func() {
 			)
 		})
 
+		It("Should check a handle in any case, whatever its field", func() {
+			loader.Add("schemas/x/handle", `
+				@ts output "x/ts/src/handle"
+
+				Text = string
+
+				Handle = Text
+			`)
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+				import "schemas/x/handle"
+
+				@ts output "client/ts/src/thing"
+
+				Thing struct {
+					key    uuid          { @key }
+					label  handle.Handle
+					handle string
+				}
+				Where filter Thing {
+					label
+					handle
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").ToContain(
+				"label: filter.matchesHandle,",
+				"handle: filter.matchesString,",
+			)
+		})
+
 		It("Should skip a line omitted from TypeScript", func() {
 			resp := MustGenerate(thing+`
 				Where filter Thing {

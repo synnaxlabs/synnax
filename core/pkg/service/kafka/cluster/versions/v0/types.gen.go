@@ -32,7 +32,7 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key uniquely identifies a Kafka cluster.
 type Key = uuid.UUID
@@ -464,7 +464,7 @@ func (c *Cluster) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (c Cluster) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", c.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", c.Name)
 	v.NotEmptySlice("brokers", c.Brokers)
 	for i := range c.Brokers {

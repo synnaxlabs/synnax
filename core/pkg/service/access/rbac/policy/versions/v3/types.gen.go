@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key is a unique identifier for a policy, represented as a UUID.
 type Key = v2.Key
@@ -53,7 +53,7 @@ type Policy struct {
 func (p Policy) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", p.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(p.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(p.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", p.Name)
 	for i := range p.Objects {
 		v.Exec(func() error { return validate.PathedError(p.Objects[i].Validate(), "objects", strconv.Itoa(i)) })

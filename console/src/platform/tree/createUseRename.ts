@@ -10,13 +10,15 @@
 import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { Flux } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
 import type { Resource } from "@/platform/tree/types";
 
 export interface CreateUseRenameParams<K extends record.Key> {
-  useUpdate: Flux.UseUpdate<record.KeyedNamed<K>>;
+  /** useUpdate returns the write of the name, which resolves false when it fails. */
+  useUpdate: () => {
+    updateAsync: (data: record.KeyedNamed<K>) => Promise<boolean>;
+  };
   convertKey: (key: string) => K;
 }
 

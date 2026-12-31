@@ -38,9 +38,14 @@ var _ = svctestutil.DescribeHandles(func(
 		Create: func(ctx context.Context, e *lineplot.LinePlot, rename bool) error {
 			return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e)
 		},
-		SetHandle: func(ctx context.Context, key lineplot.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key lineplot.Key,
+			field string,
+			value any,
+		) error {
 			_, err := svc.NewWriter(tx).Apply(ctx, key, lineplot.NewSetAction(
-				lineplot.SetPayload{Path: []string{"handle"}, Value: h},
+				lineplot.SetPayload{Path: []string{field}, Value: value},
 			))
 			return err
 		},

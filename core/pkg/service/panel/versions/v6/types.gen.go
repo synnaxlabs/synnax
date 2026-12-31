@@ -26,7 +26,7 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // TabKey uniquely identifies a tab within a panel.
 type TabKey = v5.TabKey
@@ -151,7 +151,7 @@ func (p *Panel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (p Panel) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", p.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(p.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(p.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", p.Name)
 	v.Exec(func() error { return validate.PathedError(p.Root.Validate(), "root") })
 	if p.Color != nil {

@@ -21,6 +21,7 @@ import { ContextMenu } from "@/feature/channel/overview/ContextMenu";
 import { Channel } from "@/platform/channel";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
+import { Impact } from "@/platform/impact";
 import { RecordPage } from "@/platform/record-page";
 
 export interface PartProps {
@@ -36,7 +37,7 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
   const [refused, setRefused] = useState<{ name: string; message: string } | null>(
     null,
   );
-  const { update } = PChannel.useRename();
+  const { update } = Impact.useRenameChannel();
   const handleChange = (text: string): void => {
     const { data: name, error } = nameZ.safeParse(text);
     if (error != null) {

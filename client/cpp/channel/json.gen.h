@@ -29,6 +29,7 @@
 #include "client/cpp/node/types.gen.h"
 #include "client/cpp/project/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
 
@@ -51,7 +52,7 @@ inline x::json::json UnitUse::to_json() const {
 inline Channel Channel::parse(x::json::Parser parser) {
     Channel result{
         .key = parser.field<Key>("key", Key(0)),
-        .handle = parser.field<std::string>("handle", ""),
+        .handle = parser.field<::x::handle::Text>("handle", ""),
         .name = parser.field<std::string>("name", ""),
         .leaseholder = parser.field<::synnax::node::Key>(
             "leaseholder",
@@ -72,10 +73,13 @@ inline Channel Channel::parse(x::json::Parser parser) {
         ),
         .unit_key = parser.field<UnitKey>("unit_key", UnitKey(0)),
     };
-    static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_-]*)?$)re");
+    static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_]*)?$)re");
     if (!parser.field_has_err("handle") &&
         !std::regex_search(result.handle, handle_pattern))
-        parser.field_err("handle", "must match ^([A-Za-z_][A-Za-z0-9_-]*)?$");
+        parser.field_err(
+            "handle",
+            "Handle must hold only letters, digits, and underscores, and not start with a digit"
+        );
     if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 128)
         parser.field_err("handle", "must be at most 128 characters long");
     if (!parser.field_has_err("name") && x::json::code_points(result.name) > 1024)
@@ -151,10 +155,13 @@ inline Cursor Cursor::parse(x::json::Parser parser) {
         .handle = parser.field<std::optional<Handle>>("handle"),
         .name = parser.field<std::optional<std::string>>("name"),
     };
-    static const std::regex handle_pattern(R"re(^[A-Za-z_][A-Za-z0-9_-]*$)re");
+    static const std::regex handle_pattern(R"re(^[A-Za-z_][A-Za-z0-9_]*$)re");
     if (result.handle.has_value() && !parser.field_has_err("handle") &&
         !std::regex_search(*result.handle, handle_pattern))
-        parser.field_err("handle", "must match ^[A-Za-z_][A-Za-z0-9_-]*$");
+        parser.field_err(
+            "handle",
+            "Handle must hold only letters, digits, and underscores, and not start with a digit"
+        );
     if (result.handle.has_value() && !parser.field_has_err("handle") &&
         x::json::code_points(*result.handle) > 128)
         parser.field_err("handle", "must be at most 128 characters long");

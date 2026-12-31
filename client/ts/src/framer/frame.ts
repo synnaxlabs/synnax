@@ -37,6 +37,17 @@ const columnType = (columns: channel.PrimitiveParams): ColumnType => {
   return typeof arrKeys[0] === "number" ? "key" : "path";
 };
 
+/** @returns a check of whether a column is the key or, in any case, the path of col. */
+const matchesColumn = (
+  col: channel.Key | channel.Path,
+): ((c: channel.Key | channel.Path) => boolean) => {
+  if (typeof col === "number") return (c) => c === col;
+  const folded = col.toLowerCase();
+  return (c) =>
+    c === col ||
+    (typeof c === "string" && c.length === col.length && c.toLowerCase() === folded);
+};
+
 const validateMatchedColsAndSeries = (
   columns: channel.PrimitiveParams,
   series: Series[],
@@ -317,7 +328,7 @@ export class Frame {
 
   /**
    * @returns lazy series matching the given channel key or path.
-   * @param key - the channel key or path.
+   * @param key - the channel key, or the path in any case.
    * @throws {ValidationError} if key is "time" and the frame holds no such column. Use
    * {@link Frame.time} for the time of a channel.
    */
@@ -325,14 +336,17 @@ export class Frame {
 
   /**
    * @returns a frame with the given channel keys or paths.
-   * @param keys - the channel keys or paths.
+   * @param keys - the channel keys, or the paths in any case.
    */
   get(keys: channel.Key[] | channel.Path[]): Frame;
 
   get(key: channel.PrimitiveParams): MultiSeries | Frame {
-    if (Array.isArray(key))
-      return this.filter((k) => (key as channel.Key[]).includes(k as channel.Key));
-    const found = this.series.filter((_, i) => this.columns[i] === key);
+    if (Array.isArray(key)) {
+      const matchers = key.map(matchesColumn);
+      return this.filter((k) => matchers.some((matches) => matches(k)));
+    }
+    const matches = matchesColumn(key);
+    const found = this.series.filter((_, i) => matches(this.columns[i]));
     if (found.length === 0) checkNoTime([key]);
     return new MultiSeries(found);
   }
@@ -426,12 +440,13 @@ export class Frame {
 
   /**
    * @returns true if the frame contains the provided channel key or path.
-   * @param channel - the channel key or path to check.
+   * @param channel - the channel key to check, or the path in any case.
    */
   has(channel: channel.Key | channel.Path): boolean {
     if (typeof channel === "string" && this.colType === "key") return false;
     if (typeof channel === "number" && this.colType === "path") return false;
-    return (this.columns as channel.Key[]).includes(channel as channel.Key);
+    const matches = matchesColumn(channel);
+    return this.columns.some((col) => matches(col));
   }
 
   /**

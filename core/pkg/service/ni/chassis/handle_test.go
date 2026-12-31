@@ -56,9 +56,14 @@ var _ = svctestutil.DescribeHandles(func(
 		CreateLater: func(ctx context.Context, e *chassis.Chassis) error {
 			return svc.NewWriter(tx).WithHandlesLater().Create(ctx, e)
 		},
-		SetHandle: func(ctx context.Context, key chassis.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key chassis.Key,
+			field string,
+			value any,
+		) error {
 			return svc.NewWriter(tx).Apply(ctx, key, chassis.NewSetAction(
-				chassis.SetPayload{Path: []string{"handle"}, Value: h},
+				chassis.SetPayload{Path: []string{field}, Value: value},
 			))
 		},
 		Matched: func(

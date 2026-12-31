@@ -97,7 +97,7 @@ describe("Handle.ChangeMenuItem", () => {
     await renderMenuItem(
       <Handle.ChangeMenuItem
         id={channel.resourceID(key)}
-        changeOf={(handle) => impact.editChannel(key, handle)}
+        changeOf={(handle) => impact.editChannel(key, { handle })}
       />,
       { client },
     );
@@ -135,7 +135,7 @@ describe("Handle.ChangeMenuItem", () => {
     await renderMenuItem(
       <Handle.ChangeMenuItem
         id={channel.resourceID(ch.key)}
-        changeOf={(handle) => impact.editChannel(ch.key, handle)}
+        changeOf={(handle) => impact.editChannel(ch.key, { handle })}
       />,
       { client },
     );

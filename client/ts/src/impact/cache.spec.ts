@@ -71,8 +71,8 @@ const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
     async (client) => {
       const { key } = await newVirtualChannel(client);
       return {
-        change: impact.editChannel(key, id.create()),
-        later: impact.editChannel(key, id.create()),
+        change: impact.editChannel(key, { handle: id.create() }),
+        later: impact.editChannel(key, { handle: id.create() }),
         read: async (c) => await placeOf(c, key),
       };
     },
@@ -94,8 +94,8 @@ const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
     async (client) => {
       const { key } = await createChannelGroup(client);
       return {
-        change: impact.editGroup(key, id.create().toLowerCase()),
-        later: impact.editGroup(key, id.create().toLowerCase()),
+        change: impact.editGroup(key, { handle: id.create().toLowerCase() }),
+        later: impact.editGroup(key, { handle: id.create().toLowerCase() }),
         read: async (c) => await folderOf(c, key),
       };
     },
@@ -191,9 +191,9 @@ describe("impact cache", () => {
     const handles = { channel: id.create(), folder: id.create().toLowerCase() };
     hold();
     await client.impact.apply(impact.moveChannels([ch.key], folder.key));
-    await client.impact.apply(impact.editChannel(ch.key, handles.channel));
+    await client.impact.apply(impact.editChannel(ch.key, { handle: handles.channel }));
     await client.impact.apply(impact.moveGroups([folder.key], parent.key));
-    await client.impact.apply(impact.editGroup(folder.key, handles.folder));
+    await client.impact.apply(impact.editGroup(folder.key, { handle: handles.folder }));
     expect(await groupOf(client, ch.key)).toEqual(folder.key);
     expect((await client.channels.retrieve(ch.key)).handle).toEqual(handles.channel);
     expect(await client.groups.retrieve({ key: folder.key })).toMatchObject({
@@ -227,7 +227,8 @@ describe("impact cache", () => {
     const handle = id.create();
     hold();
     await client.impact.apply(
-      impact.editChannel(ch.key, handle, {
+      impact.editChannel(ch.key, {
+        handle,
         name: "Inlet pressure",
         description: "Upstream of the filter",
         dataType: DataType.FLOAT32,
@@ -240,7 +241,7 @@ describe("impact cache", () => {
     expect(edited.dataType.equals(DataType.FLOAT32)).toBe(true);
     // An empty text removes it, and an absent edit leaves its field.
     await client.impact.apply(
-      impact.editChannel(ch.key, id.create(), { name: "", description: "" }),
+      impact.editChannel(ch.key, { handle: id.create(), name: "", description: "" }),
     );
     const cleared = await client.channels.retrieve(ch.key);
     expect(cleared.name).toEqual("");
@@ -283,7 +284,7 @@ describe("impact cache", () => {
     const handleOf = async () => (await client.channels.retrieve(ch.key)).handle;
     const response = holdApply(client);
     hold();
-    const applied = client.impact.apply(impact.editChannel(ch.key, handle));
+    const applied = client.impact.apply(impact.editChannel(ch.key, { handle }));
     await response.responded;
     expect(await handleOf()).toEqual(ch.handle);
     response.release();
@@ -336,8 +337,10 @@ describe("impact cache", () => {
     const ch = await newVirtualChannel(client);
     const [earlier, name] = [id.create(), id.create()];
     request.engage();
-    const applied = client.impact.apply(impact.editChannel(ch.key, name));
-    await createTestClient().impact.apply(impact.editChannel(ch.key, earlier));
+    const applied = client.impact.apply(impact.editChannel(ch.key, { handle: name }));
+    await createTestClient().impact.apply(
+      impact.editChannel(ch.key, { handle: earlier }),
+    );
     await expect
       .poll(async () => (await placeOf(client, ch.key)).handle)
       .toEqual(earlier);

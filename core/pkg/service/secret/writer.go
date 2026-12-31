@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -96,6 +97,7 @@ func (w Writer) Create(ctx context.Context, s *Secret, value []byte) error {
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	broadcast := slices.Clone(acts)
 	var added []Action
+	var followed handle.Handle
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Secret](key)).
 		ChangeErr(func(_ gorp.Context, s *Secret) (*Secret, error) {
@@ -122,7 +124,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				}
 				*s = next
 			}
-			if err := w.handled.CheckChange(&prev, s); err != nil {
+			if followed, err = w.handled.Follow(ctx, w.tx, &prev, s); err != nil {
 				return nil, err
 			}
 			if err := s.Validate(); err != nil {
@@ -133,6 +135,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}
+	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	w.dispatcher.Attach(w.tx, key, broadcast...)
 	return added, nil
 }

@@ -40,12 +40,12 @@ const (
 	// MoveChannelsChangeType moves channels to a channel folder, and heals each
 	// tombstone at a new path.
 	MoveChannelsChangeType ChangeType = "move_channels"
-	// EditChannelChangeType changes the handle of a channel, and heals the tombstone at
-	// its new path. In the same write, it can set the name, the description, and the
+	// EditChannelChangeType changes the handle or the name of a channel, and heals the
+	// tombstone at its new path. In the same write, it can set the description and the
 	// data type of the channel. When the Core refuses one of the four, none changes.
 	EditChannelChangeType ChangeType = "edit_channel"
-	// EditGroupChangeType changes the handle of a channel folder, and so each path
-	// below it.
+	// EditGroupChangeType changes the handle or the name of a channel folder, and so
+	// each path below it that holds the handle.
 	EditGroupChangeType ChangeType = "edit_group"
 	// MoveGroupsChangeType moves channel folders into a channel folder, or to the top.
 	MoveGroupsChangeType ChangeType = "move_groups"
@@ -108,14 +108,15 @@ type MoveChannelsChange struct {
 
 func (MoveChannelsChange) isChangeVariant() {}
 
-// EditChannelChange changes the handle of a channel, and heals the tombstone at its new
-// path. In the same write, it can set the name, the description, and the data type of
-// the channel. When the Core refuses one of the four, none changes.
+// EditChannelChange changes the handle or the name of a channel, and heals the
+// tombstone at its new path. In the same write, it can set the description and the data
+// type of the channel. When the Core refuses one of the four, none changes.
 type EditChannelChange struct {
 	// Channel is the channel to edit.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// Handle is the new handle of the channel.
-	Handle string `json:"handle" msgpack:"handle"`
+	// Handle is the new handle of the channel. Absent lets the handle follow the new
+	// name, as a dispatch of the name does.
+	Handle *string `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name is the new name of the channel. An empty one removes it. Absent leaves it as
 	// it is.
 	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
@@ -128,12 +129,17 @@ type EditChannelChange struct {
 
 func (EditChannelChange) isChangeVariant() {}
 
-// EditGroupChange changes the handle of a channel folder, and so each path below it.
+// EditGroupChange changes the handle or the name of a channel folder, and so each path
+// below it that holds the handle.
 type EditGroupChange struct {
 	// Group is the channel folder to change.
 	Group group.Key `json:"group" msgpack:"group"`
-	// Handle is the new handle of the folder.
-	Handle string `json:"handle" msgpack:"handle"`
+	// Handle is the new handle of the folder. Absent lets the handle follow the new
+	// name, as a dispatch of the name does.
+	Handle *string `json:"handle,omitzero" msgpack:"handle,omitempty"`
+	// Name is the new name of the folder. An empty one removes it. Absent leaves it as
+	// it is.
+	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
 }
 
 func (EditGroupChange) isChangeVariant() {}

@@ -319,7 +319,7 @@ func (s *Service) moveAside(
 }
 
 // addHandlesNear adds the handles of the folders and channels in the parent of f and in
-// f to handles.
+// f to handles, in the form of handle.Fold.
 func (s *Service) addHandlesNear(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -350,7 +350,7 @@ func (s *Service) addHandlesNear(
 			return err
 		}
 		for _, n := range near {
-			handles.Add(n.Handle)
+			handles.Add(handle.Fold(n.Handle))
 		}
 	}
 	var channels []channel.Channel
@@ -361,7 +361,7 @@ func (s *Service) addHandlesNear(
 		return err
 	}
 	for _, c := range channels {
-		handles.Add(c.Handle)
+		handles.Add(handle.Fold(c.Handle))
 	}
 	return nil
 }

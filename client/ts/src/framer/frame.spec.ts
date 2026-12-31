@@ -237,6 +237,20 @@ describe("framer.Frame", () => {
     });
   });
 
+  describe("get and has", () => {
+    it("should find a column by its path in any case", () => {
+      const series = seriesOf([1, 2, 3], [40, 50000]);
+      const f = new framer.Frame({ "Stand.PT_01": series, other: series });
+      for (const path of ["Stand.PT_01", "stand.pt_01", "STAND.pt_01"]) {
+        expect(f.has(path)).toBe(true);
+        expect(f.get(path).series).toEqual([series]);
+        expect(f.get([path]).columns).toEqual(["Stand.PT_01"]);
+      }
+      expect(f.has("stand.pt_1")).toBe(false);
+      expect(f.get("stand.pt_1").series).toEqual([]);
+    });
+  });
+
   describe("toPayload", () => {
     it("should return the frame as framer.FramePayload", () => {
       const f = createTwo();

@@ -272,7 +272,7 @@ func (w Writer) moveHolderAt(ctx context.Context, key, need string) error {
 // moveHolder gives h, a channel that has a handle that the Core needs for need, the
 // first free suffix, and writes a warning status that says so.
 func (w Writer) moveHolder(ctx context.Context, h Channel, need string) error {
-	next, err := w.svc.freeHandle(ctx, w.tx, placeOf(h), handle.NumberedCased, nil)
+	next, err := w.svc.freeHandle(ctx, w.tx, placeOf(h), nil)
 	if err != nil {
 		return err
 	}
@@ -297,7 +297,7 @@ func (w Writer) moveFolder(
 	if err != nil {
 		return err
 	}
-	next, err := w.svc.freeHandle(ctx, w.tx, place, handle.Numbered, nil)
+	next, err := w.svc.freeHandle(ctx, w.tx, place, nil)
 	if err != nil {
 		return err
 	}
@@ -338,19 +338,18 @@ func (w Writer) warnMoved(
 }
 
 // freeHandle returns the handle of place with the first number, from 2, that promised
-// does not hold, and that no channel, folder, or tombstone keeps from place. numbered
-// puts a number after a handle.
+// does not hold, and that no channel, folder, or tombstone keeps from place. promised
+// holds handles in the form of handle.Fold.
 func (s *Service) freeHandle(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	place group.Sibling,
-	numbered func(base Handle, n int) Handle,
 	promised set.Set[Handle],
 ) (Handle, error) {
 	base := place.Name
 	for i := 2; ; i++ {
-		place.Name = numbered(base, i)
-		if promised.Contains(place.Name) {
+		place.Name = handle.Numbered(base, i)
+		if promised.Contains(handle.Fold(place.Name)) {
 			continue
 		}
 		if held, err := s.placeHeld(ctx, snap, place); err != nil || !held {

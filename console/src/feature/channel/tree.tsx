@@ -40,6 +40,7 @@ import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Group } from "@/platform/group";
+import { Impact } from "@/platform/impact";
 import { Tree } from "@/platform/tree";
 
 const haulItems: Tree.HaulItems = ({ id: { key } }) => [
@@ -63,7 +64,7 @@ const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
 };
 
 const useRenameInPlace = Tree.createUseRename({
-  useUpdate: PChannel.useRename,
+  useUpdate: Impact.useRenameChannel,
   convertKey: Number,
 });
 

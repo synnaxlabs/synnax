@@ -14,5 +14,7 @@
 #include <string>
 
 namespace x::handle {
-using Handle = std::string;
+using Text = std::string;
+
+using Handle = Text;
 }

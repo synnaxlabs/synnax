@@ -359,6 +359,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		top   *resource.ID
 		moved bool
 	)
+	var followed handle.Handle
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Group](key)).
 		ChangeErr(func(ctx gorp.Context, g *Group) (*Group, error) {
@@ -366,7 +367,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled(g.Scope).CheckChange(g, &next); err != nil {
+			if followed, err = w.handled(g.Scope).
+				Follow(ctx, w.tx, g, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {
@@ -401,6 +403,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		Exec(ctx, w.tx); err != nil {
 		return SiblingError(err)
 	}
+	AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if moved {
 		if err := w.moveMembers(ctx, []Key{key}, top); err != nil {
 			return err

@@ -5,17 +5,20 @@ topic: Channels
 
 - A channel now has a handle and a name. The handle, such as `pt_01`, is how scripts,
   Arc automations, and calculated channels refer to the channel. It holds letters,
-  digits, `_`, and `-`. The name is free text for people, such as "Ox tank pressure".
-  When you create a channel with a name only, the Core makes the handle from the name.
-  See [handles and names](/reference/channels#handles-and-names).
+  digits, and `_`. The name is free text for people, such as "Ox tank pressure". When
+  you create a channel with a name only, the Core makes the handle from the name, in
+  lowercase. See [handles and names](/reference/channels#handles-and-names).
 - The update makes each channel name of 0.62 the handle of the channel, so a script that
   uses the name continues to work. The name of the channel is then empty, and the
   Console shows the handle.
 - `ch.name` now returns the free text, which can be empty. Use `ch.handle` in Python,
   TypeScript, and C++ to refer to a channel.
-- `channels.rename` now changes only the name. A script that calls it to change the text
-  that Arc uses must set the `handle` with `channels.dispatch`. See
-  [change a handle](/reference/channels/rename-and-delete#change-a-handle).
+- `channels.rename` now changes the name, and a handle that comes from the name follows
+  it: "Ox tank pressure" gives `ox_tank_pressure`. To set another handle, use
+  `channels.dispatch`. See
+  [what a new name changes](/reference/channels/rename-and-delete#what-a-new-name-changes).
+- Two channels in one folder can no longer have handles that differ only in case, and a
+  script finds a channel by its handle in any case. Arc still reads the exact case.
 - The `retrieve_if_name_exists` option of `channels.create` is now `retrieve_if_exists`,
   `retrieveIfExists` in TypeScript, and it matches the handle. The `name` filter of a
   channel retrieve is now `handle`. A retrieve can sort by `handle` or by `name`, and a

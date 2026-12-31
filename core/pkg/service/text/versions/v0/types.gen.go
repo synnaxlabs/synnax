@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key is the key of a text style.
 type Key = uuid.UUID
@@ -58,7 +58,7 @@ type Style struct {
 func (s Style) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", s.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
 	v.GreaterThanEq("size", s.Size, 8)
 	v.LessThanEq("size", s.Size, 120)

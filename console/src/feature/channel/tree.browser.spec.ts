@@ -177,12 +177,66 @@ describe("channel/tree", () => {
       const ch = await createChannel();
       await renderChannelTree(hostChannels(ch));
       const renamed = await renameRow(ch.name);
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed),
-      );
+      await waitFor(async () => {
+        const stored = await client.channels.retrieve(ch.key);
+        expect(stored.name).toBe(renamed);
+        expect(stored.handle).toBe(renamed.toLowerCase());
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
 
-    it("renames a channel to the name of another and keeps its handle", async () => {
+    it("asks before a rename moves the handle that a program names", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(client, ch.handle);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      const dialog = await screen.findByRole("dialog", {
+        name: `Rename channel ${ch.name} to ${renamed}`,
+      });
+      const handle = renamed.toLowerCase();
+      await within(dialog).findByText(new RegExp(`The handle becomes ${handle}\\.`));
+      const edits = await screen.findByRole("region", {
+        name: "Text edited to the new handle",
+      });
+      await within(edits).findByText(program.name);
+      fireEvent.click(await findLastEnabledButton("Rename"));
+      await waitFor(async () => {
+        const stored = await client.channels.retrieve(ch.key);
+        expect(stored).toMatchObject({ name: renamed, handle });
+        expect(await readProgram(client, program)).toBe(programText(handle));
+      });
+    });
+
+    it("shows the old name again when the user cancels the rename", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(client, ch.handle);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      await screen.findByRole("region", { name: "Text edited to the new handle" });
+      fireEvent.click(findLastButton("Cancel"));
+      expect(await findTreeRow(ch.name)).toBeTruthy();
+      expect(screen.queryByText(renamed)).toBeNull();
+      const { name, handle } = ch;
+      expect(await client.channels.retrieve(ch.key)).toMatchObject({ name, handle });
+      expect(await readProgram(client, program)).toBe(programText(handle));
+    });
+
+    it("keeps a handle that a person set across a rename, with no dialog", async () => {
+      const ch = await createChannel({ handle: uniqueName("set"), virtual: true });
+      const program = await createProgram(client, ch.handle);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      await waitFor(async () =>
+        expect(await client.channels.retrieve(ch.key)).toMatchObject({
+          name: renamed,
+          handle: ch.handle,
+        }),
+      );
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(await readProgram(client, program)).toBe(programText(ch.handle));
+    });
+
+    it("says that the handle stays when another channel has the new one", async () => {
       const other = await createVirtualChannel(client);
       const ch = await createVirtualChannel(client);
       const program = await createProgram(client, ch.handle);
@@ -193,6 +247,8 @@ describe("channel/tree", () => {
         expect(stored.name).toBe(other.name);
         expect(stored.handle).toBe(ch.handle);
       });
+      await screen.findByText(`The handle stays ${ch.handle}`);
+      await screen.findByText(`"${other.name}" has the handle ${other.handle}.`);
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(await readProgram(client, program)).toBe(programText(ch.handle));
     });
@@ -241,7 +297,7 @@ describe("channel/tree", () => {
       await screen.findByRole("region", { name: "Text edited to the new handle" });
       await findLastEnabledButton("Change");
       const other = uniqueName("other");
-      const change = impact.editChannel(ch.key, other);
+      const change = impact.editChannel(ch.key, { handle: other });
       const { token } = await client.impact.plan(change);
       await client.impact.apply(change, { token });
       fireEvent.click(findLastButton("Change"));

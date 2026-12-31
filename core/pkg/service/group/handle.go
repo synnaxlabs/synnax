@@ -23,20 +23,21 @@ import (
 const handleSpacePrefix = "handle."
 
 // NewHandleIndex returns the index that keeps the handle of each record unique at its
-// place among the records of space. siblingOf returns the place of a record with its
-// handle as the Name, and false when the index exempts the record. A record with no
-// handle, as an older release stored it, holds no place.
+// place among the records of space, whatever its case. siblingOf returns the place of a
+// record with its handle as the Name, and false when the index exempts the record. A
+// record with no handle, as an older release stored it, holds no place.
 func NewHandleIndex[K gorp.Key, E gorp.Entry[K]](
 	space string,
 	siblingOf func(E) (Sibling, bool),
 ) *gorp.UniqueIndex[K, E, Sibling] {
-	return gorp.NewOwnedUniqueIndex(
+	return gorp.NewFoldedUniqueIndex(
 		"handle",
 		handleSpacePrefix+space,
 		func(e E) (Sibling, bool) {
 			s, ok := siblingOf(e)
 			return s, ok && s.Name != ""
 		},
+		Sibling.FoldHandle,
 	)
 }
 
@@ -124,10 +125,10 @@ func (t HandledTable[K, E]) Take(
 	return nil
 }
 
-// CheckChange returns an error wrapping validate.ErrValidation when next, the changed
+// checkChange returns an error wrapping validate.ErrValidation when next, the changed
 // form of the stored entry prev, clears its handle or has a new one that cannot name a
 // file. The write of next fails when another entry has the new one.
-func (t HandledTable[K, E]) CheckChange(prev, next E) error {
+func (t HandledTable[K, E]) checkChange(prev, next E) error {
 	from, _ := t.SiblingOf(prev)
 	to, ok := t.SiblingOf(next)
 	if !ok {
@@ -190,11 +191,11 @@ func (t HandledTable[K, E]) Fill(
 	held := newPlaces(len(entries))
 	for _, e := range entries {
 		if e.place.Name != "" {
-			held.add(e.place)
+			held.add(e.place.FoldHandle())
 		}
 	}
 	taken := func(s Sibling) (bool, error) {
-		if held.taken(s) {
+		if held.taken(s.FoldHandle()) {
 			return true, nil
 		}
 		return withoutClash(t.Index.Taken(ctx, tx, s))
@@ -217,7 +218,7 @@ func (t HandledTable[K, E]) Fill(
 			Exec(ctx, tx); err != nil {
 			return err
 		}
-		held.add(free)
+		held.add(free.FoldHandle())
 	}
 	return nil
 }

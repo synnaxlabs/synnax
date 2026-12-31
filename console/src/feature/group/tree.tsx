@@ -22,10 +22,30 @@ import { Link } from "@/platform/link";
 import { Retention } from "@/platform/retention";
 import { Tree } from "@/platform/tree";
 
-const useRename = Tree.createUseRename({
+const useRenameInPlace = Tree.createUseRename({
   useUpdate: Group.useRename,
   convertKey: String,
 });
+
+const useRenameThroughPlan = Tree.createUseRename({
+  useUpdate: Impact.useRenameGroup,
+  convertKey: String,
+});
+
+// The handle of a channel folder is part of each path below it, and it can follow the
+// name. So a rename plans first, as a move does.
+const useRenameUnder = () => {
+  const renameInPlace = useRenameInPlace();
+  const renameThroughPlan = useRenameThroughPlan();
+  return (resource: Tree.Resource, root: resource.ID) =>
+    root.type === "channel" ? renameThroughPlan(resource) : renameInPlace(resource);
+};
+
+const useRename = () => {
+  const root = Tree.useRoot();
+  const rename = useRenameUnder();
+  return (resource: Tree.Resource) => rename(resource, root);
+};
 
 const useDrop = (): Tree.Drop => {
   const root = Tree.useRoot();
@@ -139,7 +159,7 @@ export const createTreeItems = (
     const keys = ids.map(({ key }) => key);
     const resources = Tree.useResources(state, ids);
     const first = resources[0];
-    const rename = useRename();
+    const rename = useRenameUnder();
     const isSingle = ids.length === 1;
     // A closed group has unknown children, so it shows "Delete folder only".
     const isDelete = ids.every(
@@ -162,14 +182,14 @@ export const createTreeItems = (
         {isSingle && hasUpdatePermission && (
           <>
             <ContextMenu.RenameItem
-              onClick={() => rename(first)}
+              onClick={() => rename(first, rootID)}
               shortcut={ContextMenu.RENAME_COMMAND}
             />
             <Handle.ChangeMenuItem
               id={firstID}
               changeOf={
                 rootID.type === "channel"
-                  ? (handle) => impact.editGroup(firstID.key, handle)
+                  ? (handle) => impact.editGroup(firstID.key, { handle })
                   : undefined
               }
             />

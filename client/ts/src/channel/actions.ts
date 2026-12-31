@@ -39,7 +39,7 @@ export const createPayloadZ = z.object({ channel: storedZ });
 
 export type CreatePayload = z.infer<typeof createPayloadZ>;
 
-/** Rename changes the name of the channel. Its handle stays. */
+/** Rename changes the name of the channel. A handle that the old name gives follows. */
 export const renamePayloadZ = z.object({ name: payloadZ.shape.name });
 
 export type RenamePayload = z.infer<typeof renamePayloadZ>;

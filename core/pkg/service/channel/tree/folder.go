@@ -90,6 +90,9 @@ func (s *Service) dispatchPaths(
 	if err != nil {
 		return nil, err
 	}
+	if next, err = s.cfg.Group.Follow(ctx, snap, folders[0], next); err != nil {
+		return nil, err
+	}
 	parent, err := parentPlace(ctx, snap, next.Parent)
 	if err != nil {
 		return nil, err

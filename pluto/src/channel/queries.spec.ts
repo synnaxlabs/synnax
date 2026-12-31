@@ -246,7 +246,7 @@ describe("queries", () => {
       expect(stored.handle).toEqual(handle);
     });
 
-    it("should retrieve an existing channel and keep its handle when its name changes", async () => {
+    it("should retrieve an existing channel and leave its name on save", async () => {
       const ch = await newVirtualChannel(client);
       const { result } = renderForm(ch.key);
       await waitFor(() => expect(result.current.variant).toEqual("success"));
@@ -255,11 +255,11 @@ describe("queries", () => {
         dataType: DataType.FLOAT64.toString(),
         virtual: true,
       });
-      const name = id.create();
-      act(() => result.current.form.set(path.name, name));
+      act(() => result.current.form.set(path.name, id.create()));
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
       expect(result.current.variant).toEqual("success");
-      const { handle } = ch;
+      // The caller renames the channel apart, through a plan of what it changes.
+      const { name, handle } = ch;
       expect(await client.channels.retrieve(ch.key)).toMatchObject({ name, handle });
     });
 
@@ -718,14 +718,14 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).expression).toEqual(edited);
     });
 
-    it("should save new operations and a new name of a calculated channel and keep its handle", async () => {
+    it("should save new operations of a calculated channel and leave its name", async () => {
       const reset = await newVirtualBoolChannel(client);
       const { source, calc, result } = await openCalculation();
-      const { handle } = await client.channels.retrieve(calc.output);
-      const name = id.create();
+      const { name, handle } = await client.channels.retrieve(calc.output);
       const window = { type: "avg", duration: TimeSpan.seconds(5) } as const;
       act(() => {
-        result.current.form.set(cpath.name, name);
+        // The caller renames the channel apart, through a plan of what it changes.
+        result.current.form.set(cpath.name, id.create());
         result.current.form.set(cpath.operations, [{ ...window, reset: reset.key }]);
       });
       expect(await save(result)).toBe(true);

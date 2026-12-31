@@ -327,7 +327,7 @@ describe("Channel.Overview", () => {
   });
 
   describe("name", () => {
-    it("should rename the channel and keep its handle when the name loses focus", async () => {
+    it("should rename the channel, and its handle with it, when the name loses focus", async () => {
       const ch = await createChannel("Kept");
       await renderOverview(ch.key);
       const input = await findName();
@@ -336,10 +336,10 @@ describe("Channel.Overview", () => {
       await fill(input, name);
       await waitFor(async () => expect((await read(ch.key)).name).toBe(name));
       expect(await read(ch.key)).toMatchObject({
-        handle: ch.handle,
+        handle: name.toLowerCase(),
         description: "Kept",
       });
-      expect(input.value).toBe(name);
+      await waitFor(() => expect(input.value).toBe(name));
     });
 
     it("should show the handle of a channel with no name", async () => {
@@ -368,7 +368,7 @@ describe("Channel.Overview", () => {
       await userEvent.fill(await awaitTextEditingElement(), name);
       await userEvent.keyboard("{Enter}");
       await waitFor(async () => expect((await read(ch.key)).name).toBe(name));
-      expect((await read(ch.key)).handle).toBe(ch.handle);
+      expect((await read(ch.key)).handle).toBe(name.toLowerCase());
       await waitFor(() => expect(screen.getByRole("tab")).toHaveTextContent(name));
     });
 

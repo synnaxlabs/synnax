@@ -286,10 +286,10 @@ var moduleClashMigration = migrate.New(
 				continue
 			}
 			module := f.Handle
-			for n := 2; top.handles.Contains(f.Handle); n++ {
+			for n := 2; top.handles.Contains(handle.Fold(f.Handle)); n++ {
 				f.Handle = handle.Numbered(module, n)
 			}
-			top.handles.Add(f.Handle)
+			top.handles.Add(handle.Fold(f.Handle))
 			changed = append(changed, f)
 		}
 		return gorp.WrapWriter[group.Key, *group.Group](
@@ -299,7 +299,8 @@ var moduleClashMigration = migrate.New(
 )
 
 // topLevel holds the top-level channel folders in key order, the handles that the
-// top-level channels and folders hold, and the handles of the channels in each folder.
+// top-level channels and folders hold (handle.Fold), and the handles of the channels in
+// each folder.
 type topLevel struct {
 	folders []group.Group
 	handles set.Set[handle.Handle]
@@ -328,7 +329,7 @@ func readTopLevel(ctx context.Context, tx gorp.Tx) (topLevel, error) {
 	top.held = make(map[group.Key]set.Set[handle.Handle], len(top.folders))
 	for _, ch := range channels {
 		if ch.Group == nil {
-			top.handles.Add(ch.Handle)
+			top.handles.Add(handle.Fold(ch.Handle))
 		} else if handles, ok := top.held[*ch.Group]; ok {
 			handles.Add(ch.Handle)
 		} else {
@@ -336,7 +337,7 @@ func readTopLevel(ctx context.Context, tx gorp.Tx) (topLevel, error) {
 		}
 	}
 	for _, f := range top.folders {
-		top.handles.Add(f.Handle)
+		top.handles.Add(handle.Fold(f.Handle))
 	}
 	return top, nil
 }

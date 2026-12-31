@@ -1028,6 +1028,14 @@ class TestChannelGroup:
         ch, path = self.in_folder(client)
         assert client.channels.retrieve(path).key == ch.key
 
+    def test_retrieve_by_path_in_another_case(self, client: sy.Synnax) -> None:
+        """Should look up a channel by its path in any case, alone and in a list."""
+        ch, path = self.in_folder(client)
+        assert client.channels.retrieve(path.upper()).key == ch.key
+        assert [c.key for c in client.channels.retrieve([path.upper()])] == [ch.key]
+        got = client.channels.retrieve(handle=ch.handle.upper())
+        assert got.key == ch.key
+
     def test_refuse_a_name_only_a_folder_holds(self, client: sy.Synnax) -> None:
         """Should refuse the bare name of a channel in a folder, naming its path."""
         ch, path = self.in_folder(client)
@@ -1080,6 +1088,20 @@ class TestChannelGroup:
         assert frame.channels == [path]
         assert frame[path].to_numpy().tolist() == [1.5]
         assert list(frame.time(path)) == [start]
+
+    def test_write_and_read_in_another_case(self, client: sy.Synnax) -> None:
+        """Should take a path in any case in a write and in a read, and find the column
+        of the frame by the path in any case.
+        """
+        ch = client.channels.create(name=channel_name(), data_type=sy.DataType.FLOAT64)
+        upper = ch.handle.upper()
+        start = sy.Timestamp.now()
+        with client.open_writer(start=start, channels=ch.handle) as w:
+            w.write({"time": [start], upper: [1.5]})
+        frame = client.read(sy.TimeRange(start, start + sy.TimeSpan.SECOND), [upper])
+        assert frame.channels == [upper]
+        for label in (upper, ch.handle, ch.key):
+            assert frame[label].to_numpy().tolist() == [1.5]
 
 
 @pytest.mark.channel

@@ -56,9 +56,14 @@ var _ = svctestutil.DescribeHandles(func(
 		Create: func(ctx context.Context, e *group.Group, rename bool) error {
 			return w.WithRenameIfTaken(rename).Create(ctx, e)
 		},
-		SetHandle: func(ctx context.Context, key group.Key, h handle.Handle) error {
+		Set: func(
+			ctx context.Context,
+			key group.Key,
+			field string,
+			value any,
+		) error {
 			return w.Apply(ctx, key, group.NewSetAction(
-				group.SetPayload{Path: []string{"handle"}, Value: h},
+				group.SetPayload{Path: []string{field}, Value: value},
 			))
 		},
 		Matched: func(

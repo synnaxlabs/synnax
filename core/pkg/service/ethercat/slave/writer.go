@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -152,6 +153,7 @@ func (w Writer) update(
 	var (
 		prev, next Slave
 		followed   *project.Key
+		handled    handle.Handle
 	)
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Slave](key)).
@@ -161,7 +163,7 @@ func (w Writer) update(
 			if err != nil {
 				return nil, err
 			}
-			if err := w.handled.CheckChange(s, &updated); err != nil {
+			if handled, err = w.handled.Follow(ctx, w.tx, s, &updated); err != nil {
 				return nil, err
 			}
 			proj, err := w.follow(ctx, updated, s.Project)
@@ -181,6 +183,7 @@ func (w Writer) update(
 		Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}
+	group.AttachFollowed(w.dispatcher, w.tx, key, handled, NewSetAction)
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		if err := w.setStatus(ctx, next); err != nil {
 			return nil, err

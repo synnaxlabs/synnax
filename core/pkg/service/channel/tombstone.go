@@ -66,14 +66,15 @@ func WithoutTombstones(
 	return rest, keys, nil
 }
 
-// tombstonePlace returns the place of the deleted channel of t.
+// tombstonePlace returns the place of the deleted channel of t, as foldedPlace does.
 func tombstonePlace(t Tombstone) group.Sibling {
-	return placeOf(Channel{Handle: t.Handle, Group: t.Group, Project: t.Project})
+	return foldedPlace(Channel{Handle: t.Handle, Group: t.Group, Project: t.Project})
 }
 
 type tombstones struct {
 	table *gorp.Table[Key, *Tombstone]
-	// places keeps one tombstone at each place. Two tiers can each keep one of a name,
+	// places keeps one tombstone at each foldedPlace. Two tiers can each keep one of a
+	// name,
 	// so it is not an owned index.
 	places *gorp.UniqueIndex[Key, *Tombstone, group.Sibling]
 	groups *gorp.KeyReference[Key, *Tombstone, group.Key]
@@ -143,7 +144,7 @@ func (s *Service) hasTombstone(
 	place group.Sibling,
 ) (bool, error) {
 	return s.tombstones.table.NewRetrieve().
-		Where(s.tombstones.places.Filter(place)).
+		Where(s.tombstones.places.Filter(place.FoldHandle())).
 		Exists(ctx, snap)
 }
 
@@ -163,7 +164,7 @@ func (t *tombstones) write(
 	_ []gorp.Dependent,
 ) error {
 	if err := t.table.NewDelete().
-		Where(t.places.Filter(placeOf(*c))).
+		Where(t.places.Filter(foldedPlace(*c))).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -234,7 +235,7 @@ func (s *Service) Replaced(
 	var places []group.Sibling
 	for _, c := range deleted {
 		if held.Contains(c.Key()) {
-			places = append(places, placeOf(c))
+			places = append(places, foldedPlace(c))
 		}
 	}
 	if len(places) == 0 {
@@ -329,7 +330,7 @@ func (s *Service) tombstoneMoves(
 	}
 	taken := make(set.Set[group.Sibling], len(live)+len(dead))
 	for _, c := range live {
-		taken.Add(folders.moved(placeOf(c)))
+		taken.Add(folders.moved(foldedPlace(c)))
 	}
 	var waiting []Tombstone
 	if err = gorp.BindValues(s.tombstones.table.NewRetrieve().
@@ -464,7 +465,7 @@ func (w Writer) healUnits(
 	units := make(map[group.Sibling]string)
 	for _, c := range channels {
 		if text := unitText(c); text != "" {
-			units[placeOf(c)] = text
+			units[foldedPlace(c)] = text
 		}
 	}
 	if len(units) == 0 {
@@ -509,7 +510,7 @@ func (w Writer) takenTombstones(
 		dead, found, err := w.svc.tombstones.places.Key(
 			ctx,
 			w.tx,
-			placeOf(c),
+			foldedPlace(c),
 		)
 		if err != nil {
 			return nil, err
@@ -623,7 +624,7 @@ func (s *Service) arrivals(
 	arrivals := make(map[group.Sibling]Key, len(changing))
 	for _, c := range changing {
 		moved := next(c)
-		if to := placeOf(moved); to != placeOf(c) {
+		if to := foldedPlace(moved); to != foldedPlace(c) {
 			arrivals[to] = c.Key()
 		}
 	}

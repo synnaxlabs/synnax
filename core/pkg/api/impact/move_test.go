@@ -10,6 +10,8 @@
 package impact_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
@@ -195,7 +197,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 		renameChannel := func(k channel.Key, name string) apiimpact.Change {
 			return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 				Channel: k,
-				Handle:  name,
+				Handle:  &name,
 			}}
 		}
 		nameOf := func(ctx SpecContext, k channel.Key) string {
@@ -257,7 +259,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 				Expect(live.DataType).ToNot(Equal(dt))
 				change := apiimpact.Change{Variant: apiimpact.EditChannelChange{
 					Channel:     live.Key(),
-					Handle:      name,
+					Handle:      &name,
 					Name:        &shown,
 					Description: &description,
 					DataType:    &dt,
@@ -281,6 +283,63 @@ var _ = Describe("Channel moves", Ordered, func() {
 				Expect(ch.Name).To(Equal(shown))
 				Expect(ch.Description).To(Equal(description))
 				Expect(ch.DataType).To(Equal(dt))
+			},
+		)
+
+		It("Should plan and apply a new name that moves the handle", func(
+			ctx SpecContext,
+		) {
+			live := createChannel(ctx, UniqueChannelName(), nil)
+			u := createUser(ctx, all, channel.ResourceID(live.Key()))
+			next := UniqueChannelName()
+			change := apiimpact.Change{Variant: apiimpact.EditChannelChange{
+				Channel: live.Key(),
+				Name:    new(strings.ToUpper(strings.ReplaceAll(next, "_", " "))),
+			}}
+			res := MustSucceed(answer(
+				AuthedCtx(ctx, u),
+				apiimpact.PlanRequest{Change: change},
+			))
+			planned, ok := res.Variant.(apiimpact.EditChannelResponse)
+			Expect(ok).To(BeTrue())
+			Expect(planned.Plan.Follow).To(Equal(&impact.Follow{Handle: next}))
+			Expect(applyAnswer(
+				AuthedCtx(ctx, u),
+				apiimpact.ApplyRequest{Change: change, Token: planned.Plan.Token},
+			)).To(Equal(res))
+			Expect(nameOf(ctx, live.Key())).To(Equal(next))
+		})
+
+		It(
+			"Should say that the handle stays, and name the holder that the subject reads",
+			func(ctx SpecContext) {
+				live := createChannel(ctx, UniqueChannelName(), nil)
+				holder := createChannel(ctx, UniqueChannelName(), nil)
+				change := apiimpact.Change{Variant: apiimpact.EditChannelChange{
+					Channel: live.Key(),
+					Name:    &holder.Handle,
+				}}
+				followOf := func(readable ...resource.ID) *impact.Follow {
+					GinkgoHelper()
+					u := createUser(
+						ctx, all, append(readable, channel.ResourceID(live.Key()))...,
+					)
+					res := MustSucceed(answer(
+						AuthedCtx(ctx, u),
+						apiimpact.PlanRequest{Change: change},
+					))
+					planned, ok := res.Variant.(apiimpact.EditChannelResponse)
+					Expect(ok).To(BeTrue())
+					Expect(planned.Plan.Entries).To(BeEmpty())
+					return planned.Plan.Follow
+				}
+				id := channel.ResourceID(holder.Key())
+				Expect(followOf(id)).To(Equal(&impact.Follow{
+					Handle: holder.Handle, Stays: true, Holder: &id,
+				}))
+				Expect(followOf()).To(Equal(&impact.Follow{
+					Handle: holder.Handle, Stays: true,
+				}))
 			},
 		)
 
@@ -431,7 +490,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 				name := UniqueChannelName()
 				return apiimpact.Change{Variant: apiimpact.EditGroupChange{
 					Group:  folder.Key,
-					Handle: name,
+					Handle: &name,
 				}}, from.Name + "." + name
 			}),
 			Entry("of a move into a folder", func(

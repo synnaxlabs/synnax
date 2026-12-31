@@ -28,11 +28,11 @@ import (
 
 // MatchPaths returns a filter for the channels at paths. A path is the handles of the
 // folders from the top of a unit that Retrieve.InUnit gives, then the handle of the
-// channel, joined by '.'. A path that no channel is at, or that passes a folder that
-// Retrieve.Allow refuses, matches nothing. Each folder and channel of a path matches as
-// storage holds it, also while a commit is in flight: each segment reads the folder
-// that holds its handle, and the filter checks the folder and the handle of each
-// channel that it decodes.
+// channel, joined by '.', in any case. A path that no channel is at, or that passes a
+// folder that Retrieve.Allow refuses, matches nothing. Each folder and channel of a
+// path matches as storage holds it, also while a commit is in flight: each segment
+// reads the folder that holds its handle, and the filter checks the folder and the
+// handle of each channel that it decodes.
 func MatchPaths(paths ...string) Filter { return matchPaths(nil, paths...) }
 
 // matchPaths returns the filter of MatchPaths. When known is not nil, it holds the keys
@@ -267,7 +267,7 @@ func (s *Service) VacantPlace(
 	}
 	held, err := s.placeHeld(ctx, snap, at)
 	if err == nil && held {
-		at.Name, err = s.freeHandle(ctx, snap, at, handle.NumberedCased, nil)
+		at.Name, err = s.freeHandle(ctx, snap, at, nil)
 	}
 	if err != nil {
 		return Place{}, false, err
@@ -281,7 +281,8 @@ func (s *Service) VacantPlace(
 
 // FreeHandle returns the handle that a new channel can take in place p of project, or
 // of Global when project is nil: the handle of p, or that handle with _2, _3, and so on
-// when a channel, folder, or tombstone holds it. It steps over the handles of promised.
+// when a channel, folder, or tombstone holds it. It steps over the handles of promised,
+// which holds them in the form of handle.Fold.
 func (s *Service) FreeHandle(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -290,13 +291,13 @@ func (s *Service) FreeHandle(
 	promised set.Set[Handle],
 ) (Handle, error) {
 	at := placeOf(Channel{Handle: p.Handle, Group: p.Group, Project: project})
-	if !promised.Contains(p.Handle) {
+	if !promised.Contains(handle.Fold(p.Handle)) {
 		held, err := s.placeHeld(ctx, snap, at)
 		if err != nil || !held {
 			return p.Handle, err
 		}
 	}
-	return s.freeHandle(ctx, snap, at, handle.NumberedCased, promised)
+	return s.freeHandle(ctx, snap, at, promised)
 }
 
 // Path is where a channel sits: the folders from the top down to its folder, then its

@@ -31,7 +31,7 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_]*)?$")
 
 // Key uniquely identifies a Sift environment.
 type Key = uuid.UUID
@@ -246,7 +246,7 @@ func (e *Environment) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (e Environment) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", e.Handle, 63)
-	v.Ternary("handle", !validatePattern0.MatchString(string(e.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
+	v.Ternary("handle", !validatePattern0.MatchString(string(e.Handle)), "Handle must hold only letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", e.Name)
 	v.Exec(func() error { return validate.PathedError(e.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(e.Transport.Validate(), "transport") })

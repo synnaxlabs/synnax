@@ -120,7 +120,7 @@ export const ContextMenu = ({
           {single != null && !single.builtin && (
             <Handle.ChangeMenuItem
               id={channel.resourceID(single.key)}
-              changeOf={(handle) => impact.editChannel(single.key, handle)}
+              changeOf={(handle) => impact.editChannel(single.key, { handle })}
             />
           )}
           {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}

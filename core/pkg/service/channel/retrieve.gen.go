@@ -275,20 +275,14 @@ func MatchKeys(keys ...Key) Filter {
 
 // MatchHandles returns a filter for
 // channels whose Handle matches any of the
-// provided values.
+// provided values, in any case.
 func MatchHandles(vals ...Handle) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
 		}
-		want := set.New(vals...)
-		return gorp.And(
-			r.indexes.handle.Filter(keys...),
-			gorp.Match(func(_ gorp.Context, e *Channel) (bool, error) {
-				return want.Contains(e.Handle), nil
-			}),
-		)
+		return r.indexes.handle.Filter(keys...)
 	}
 }
 

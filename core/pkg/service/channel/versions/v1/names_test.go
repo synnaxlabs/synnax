@@ -74,14 +74,15 @@ var _ = Describe("HandleMigration", func() {
 			}))
 		},
 		Entry("with a dot", "stand.pt", "stand_pt"),
-		Entry("with a space after a dash", "Stand A-01", "Stand_A-01"),
-		Entry("with a unit in parentheses", "Tank Pressure (psi)", "Tank_Pressure_psi"),
-		Entry("with an accent", "Café", "Cafe"),
-		Entry("with an accent not in NFC", "De\u0301bit", "Debit"),
+		Entry("with a space after a dash", "Stand A-01", "stand_a_01"),
+		Entry("with a dash", "PT-FU-01", "pt_fu_01"),
+		Entry("with a unit in parentheses", "Tank Pressure (psi)", "tank_pressure_psi"),
+		Entry("with an accent", "Café", "cafe"),
+		Entry("with an accent not in NFC", "De\u0301bit", "debit"),
 		Entry("that starts with a digit", "1_pt", "_1_pt"),
 		Entry("with invalid bytes", "pt\xff\xfe", "pt"),
 		Entry("with a control character", "pt\x00a", "pt_a"),
-		Entry("that is too long", strings.Repeat("a", 200), strings.Repeat("a", 128)),
+		Entry("that is too long", strings.Repeat("a", 200), strings.Repeat("a", 63)),
 	)
 
 	DescribeTable("Should name a channel by its key when its name gives no handle",
@@ -101,18 +102,18 @@ var _ = Describe("HandleMigration", func() {
 			builtin.Internal = true
 			names := migrate(
 				ctx,
-				channel(1, "Stand_A-01", nil),
+				channel(1, "Ox_Tank_PT", nil),
 				channel(2, "pressure", &a),
-				channel(4, "pressure", &b),
-				channel(5, "Pressure", &b),
+				channel(4, "Pressure", &b),
+				channel(5, "class", nil),
 				builtin,
 			)
 			Expect(names).To(Equal(map[v1.LocalKey]string{
-				1: "Stand_A-01",
+				1: "Ox_Tank_PT",
 				2: "pressure",
 				3: "sy_node_1_metrics",
-				4: "pressure",
-				5: "Pressure",
+				4: "Pressure",
+				5: "class",
 			}))
 			Expect(MustSucceed(v1.StagedRenames(db))).To(BeEmpty())
 		})
@@ -145,6 +146,17 @@ var _ = Describe("HandleMigration", func() {
 					Reason: v1.ReasonRepeat,
 				},
 			))
+		})
+
+	It("Should keep only the highest key of names that differ in case in a group",
+		func(ctx SpecContext) {
+			names := migrate(ctx, channel(1, "PT1", nil), channel(2, "pt1", nil))
+			Expect(names).To(Equal(map[v1.LocalKey]string{1: "PT1_2", 2: "pt1"}))
+			Expect(MustSucceed(v1.StagedRenames(db))).To(ConsistOf(v1.StagedRename{
+				ID:     channel(1, "", nil).ResourceID(),
+				From:   "PT1",
+				Reason: v1.ReasonRepeat,
+			}))
 		})
 
 	It("Should move a channel that holds the name of a built-in in its group, even "+
@@ -211,9 +223,9 @@ var _ = Describe("HandleMigration", func() {
 				channels[i] = channel(v1.LocalKey(i+1), b.String(), nil)
 			}
 			names := migrate(ctx, channels...)
-			Expect(lo.Uniq(lo.Values(names))).To(HaveLen(len(channels)))
+			Expect(lo.UniqBy(lo.Values(names), handle.Fold)).To(HaveLen(len(channels)))
 			for _, name := range names {
-				Expect(handle.FitsDashed(name)).To(BeTrue(), "%q", name)
+				Expect(handle.Fits(name)).To(BeTrue(), "%q", name)
 			}
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,

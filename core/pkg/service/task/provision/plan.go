@@ -299,7 +299,7 @@ type planner struct {
 	folderProject func() (*project.Key, error)
 	// stored holds the channels that the slots hold.
 	stored map[channel.Key]channel.Channel
-	// promised holds the handles that earlier slots take.
+	// promised holds the handles that earlier slots take, in the form of handle.Fold.
 	promised set.Set[channel.Handle]
 }
 
@@ -347,9 +347,10 @@ func (p planner) keep(st *step, ch channel.Channel) {
 }
 
 // create gives st a new channel with a free handle, beside the channel of input or, for
-// a nil input, in the channel folder of the task. A slot name that is no handle becomes
-// the name of the channel, and gives the handle. The channel has no handle when its
-// slot has no name, or when it cannot go into the folder.
+// a nil input, in the channel folder of the task. The slot name gives the handle, and
+// is
+// the name of the channel when the two differ. The channel has no handle when its slot
+// has no name, or when it cannot go into the folder.
 func (p planner) create(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -357,13 +358,12 @@ func (p planner) create(
 ) error {
 	st.change = changeCreate
 	st.channel = channel.Channel{
-		Handle:   st.slot.Name,
+		Handle:   handle.From(st.slot.Name, ""),
 		DataType: st.slot.DataType,
 		Virtual:  st.slot.Virtual,
 	}
-	if !handle.FitsDashed(st.slot.Name) {
+	if st.channel.Handle != st.slot.Name {
 		st.channel.Name = st.slot.Name
-		st.channel.Handle = handle.FromDashed(st.slot.Name, "")
 	}
 	if input != nil {
 		st.channel.Group, st.channel.Project = input.channel.Group, input.channel.Project
@@ -403,7 +403,7 @@ func (p planner) create(
 	}
 	st.channel.Handle = free
 	if !st.slot.Disabled {
-		p.promised.Add(free)
+		p.promised.Add(handle.Fold(free))
 	}
 	return nil
 }
