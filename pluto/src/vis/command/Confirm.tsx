@@ -12,48 +12,67 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { ReactElement } from "react";
+import { type ReactElement, useEffect, useLayoutEffect, useRef } from "react";
 
-export interface ConfirmProps extends Required<
-  Pick<Dialog.FrameProps, "visible" | "onVisibleChange" | "anchor">
-> {
+interface ContentProps {
   /** name is the name of the control that the person pressed. */
   name: string;
+  /** anchor is that control. The dialog opens beside it and gives the focus back. */
+  anchor: HTMLElement | null;
   /** onConfirm sends the command. A cancel, Escape, or a press outside does not. */
   onConfirm: Button.ButtonProps["onClick"];
 }
 
-/** Confirm asks, beside the control that a person pressed, before a command is sent. */
-export const Confirm = ({
-  name,
-  visible,
-  onVisibleChange,
-  anchor,
-  onConfirm,
-}: ConfirmProps): ReactElement => {
+export interface ConfirmProps
+  extends
+    ContentProps,
+    Required<Pick<Dialog.FrameProps, "visible" | "onVisibleChange">> {}
+
+// Content mounts for each open.
+const Content = ({ name, anchor, onConfirm }: ContentProps): ReactElement => {
+  const { close, triggerRef } = Dialog.useContext();
+  const ref = useRef<HTMLDivElement>(null);
+  const surface = Menu.useSurface(ref);
+  useLayoutEffect(() => {
+    triggerRef(anchor);
+  });
+  // The dialog takes the focus, not a button, so a held Enter sends nothing.
+  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
   const message = name === "" ? "Send the command?" : `Send "${name}"?`;
   return (
-    <Dialog.Frame visible={visible} onVisibleChange={onVisibleChange} anchor={anchor}>
-      {/* The dialog takes the focus, not a button, so a held Enter sends nothing. */}
-      <Menu.Dialog itemless aria-label={message}>
-        <Flex.Box y gap="medium">
-          <Text.Text weight={450}>{message}</Text.Text>
-          <Flex.Box x gap="small" justify="end">
-            <Button.Button variant="outlined" onClick={() => onVisibleChange(false)}>
-              Cancel
-            </Button.Button>
-            <Button.Button
-              variant="filled"
-              onClick={(e) => {
-                onVisibleChange(false);
-                onConfirm?.(e);
-              }}
-            >
-              Send
-            </Button.Button>
-          </Flex.Box>
+    <Dialog.Dialog {...surface} aria-label={message}>
+      <Flex.Box y gap="medium">
+        <Text.Text weight={450}>{message}</Text.Text>
+        <Flex.Box x gap="small" justify="end">
+          <Button.Button variant="outlined" onClick={close}>
+            Cancel
+          </Button.Button>
+          <Button.Button
+            variant="filled"
+            onClick={(e) => {
+              close();
+              onConfirm?.(e);
+            }}
+          >
+            Send
+          </Button.Button>
         </Flex.Box>
-      </Menu.Dialog>
-    </Dialog.Frame>
+      </Flex.Box>
+    </Dialog.Dialog>
   );
 };
+
+/** Confirm asks, beside the control that a person pressed, before a command is sent. */
+export const Confirm = ({
+  visible,
+  onVisibleChange,
+  ...rest
+}: ConfirmProps): ReactElement => (
+  <Dialog.Frame
+    visible={visible}
+    onVisibleChange={onVisibleChange}
+    anchor={rest.anchor}
+  >
+    {visible && <Content {...rest} />}
+  </Dialog.Frame>
+);

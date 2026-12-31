@@ -243,7 +243,7 @@ const Frame = ({
 
 /** Button is a cell that sends a command on a press. */
 export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElement => {
-  const { cellKey, commandChannel, mode, onClickDelay, label } = props;
+  const { cellKey, commandChannel, mode, onClickDelay, confirmRequired, label } = props;
   const [fillColor] = Color.useValues([props.fillColor]);
   const { deleted, disabled, guard } = useCommand("button", props);
   const handlers = BaseButton.use({
@@ -258,6 +258,9 @@ export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElemen
         {...handlers}
         mode={mode}
         onClickDelay={onClickDelay}
+        confirmRequired={confirmRequired}
+        name={label || CONTROL_NAMES.button}
+        canAsk={guard(() => {})}
         fillColor={fillColor}
         size="small"
         full="x"

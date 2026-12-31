@@ -151,6 +151,48 @@ describe("Button.Symbol confirm", () => {
     expect(sent()).toEqual([]);
   });
 
+  it("should send once on a double click on Send", async () => {
+    const { sent, press, expectAsked, getByRole } = await renderButton({
+      confirmRequired: true,
+    });
+    await press("Start");
+    await expectAsked();
+    await act(
+      async () => await userEvent.dblClick(getByRole("button", { name: "Send" })),
+    );
+    // The next command arrives second, so the double click sent only one.
+    await press("Start");
+    await expectAsked();
+    await press("Send");
+    await expect.poll(sent).toEqual([1, 1]);
+  });
+
+  it("should open no search when a person types in the confirm", async () => {
+    const { press, dialog, expectAsked } = await renderButton({
+      confirmRequired: true,
+    });
+    await press("Start");
+    await expectAsked();
+    const text = dialog()?.textContent;
+    await act(async () => await userEvent.keyboard("st"));
+    expect(dialog()?.textContent).toBe(text);
+    expect(dialog()?.querySelector("input")).toBeNull();
+  });
+
+  it.each<[string, (s: RenderResult) => Promise<void>]>([
+    ["Send", (s) => userEvent.click(s.getByRole("button", { name: "Send" }))],
+    ["Cancel", (s) => userEvent.click(s.getByRole("button", { name: "Cancel" }))],
+    ["Escape", () => userEvent.keyboard("{Escape}")],
+  ])("should give the focus back to the button after %s", async (_, close) => {
+    const s = await renderButton({ confirmRequired: true });
+    await s.press("Start");
+    await s.expectAsked();
+    expect(document.activeElement).toBe(s.dialog());
+    await act(async () => await close(s));
+    await expect.poll(s.dialog).toBeNull();
+    expect(document.activeElement).toBe(s.getByRole("button", { name: "Start" }));
+  });
+
   it("should ask only after the hold when the button has a delay", async () => {
     const { sent, press, dialog, expectAsked, getByRole } = await renderButton({
       confirmRequired: true,

@@ -400,6 +400,46 @@ describe("Cell.Button", () => {
   });
 });
 
+describe("Cell.Button confirm", () => {
+  const PURGE = { variant: "button", label: "Purge", confirmRequired: true } as const;
+
+  type Setup = Awaited<ReturnType<typeof setup>>;
+  const dialog = (s: Setup) => s.queryByRole("dialog");
+  // The dialog places itself in a later render, and takes no press until then.
+  const ask = async (s: Setup): Promise<void> => {
+    await click(s.getByRole("button", { name: "Purge" }));
+    await expect.poll(() => dialog(s)?.classList.contains("lyra--visible")).toBe(true);
+  };
+
+  it.each([
+    ["fire", [1]],
+    ["pulse", [1, 0]],
+  ] as const)("should send in %s mode only after the confirm", async (mode, values) => {
+    const s = await setup({ ...PURGE, mode });
+    await ask(s);
+    expect(dialog(s)?.getAttribute("aria-label")).toBe('Send "Purge"?');
+    expect(s.sent()).toEqual([]);
+    await click(s.getByRole("button", { name: "Send" }));
+    await expect.poll(s.sent).toEqual(values);
+    expect(dialog(s)).toBeNull();
+  });
+
+  it("should send nothing after Cancel", async () => {
+    const s = await setup(PURGE);
+    await ask(s);
+    await click(s.getByRole("button", { name: "Cancel" }));
+    expect(dialog(s)).toBeNull();
+    expect(s.sent()).toEqual([]);
+  });
+
+  it("should not ask while another has control", async () => {
+    const s = await setup(PURGE, { held: [SEQUENCE] });
+    await click(s.getByRole("button", { name: "Purge" }));
+    expect(dialog(s)).toBeNull();
+    expect(s.sent()).toEqual([]);
+  });
+});
+
 // The least widths of a setpoint whose text has the default size.
 const WIDTHS = Cell.SETPOINT_WIDTHS[Cell.defaultConfig("setpoint").level];
 
