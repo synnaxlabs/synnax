@@ -19,12 +19,14 @@ export {
 } from "@/table/change";
 export * from "@/table/clipboard";
 export * from "@/table/commands";
+export * from "@/table/dispatch";
 export { useFit } from "@/table/fit";
 export {
   type CellFormat,
+  lookOf,
   type RowFormat,
-  setCellAlign,
   setCellFillColor,
+  setCellLook,
   setFillColor,
   setGridlines,
 } from "@/table/format";

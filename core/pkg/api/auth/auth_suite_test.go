@@ -68,9 +68,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		User:        services.User,
 		NewUserRole: services.RBAC.Builtin.ViewerKey,
 		Providers: []oidc.Provider{{
-			Name:     "idp",
-			Issuer:   provider.Issuer(),
-			ClientID: testutil.ClientID,
+			Name:                "idp",
+			Issuer:              provider.Issuer(),
+			ClientID:            testutil.ClientID,
+			UserCreationEnabled: true,
 		}},
 	}))
 	StartRun(oidcSvc.Run)

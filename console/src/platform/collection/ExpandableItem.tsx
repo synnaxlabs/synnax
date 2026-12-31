@@ -88,7 +88,7 @@ export const ExpandableItem = ({
         <List.Cells>
           <List.Cell>
             <Flex.Box x align="center" gap="small">
-              <Caret.Animated enabled={open} enabledLoc="bottom" disabledLoc="right" />
+              <Caret.Disclosure open={open} />
               <Text.MaybeEditable
                 id={List.itemNameID(itemKey)}
                 value={name}

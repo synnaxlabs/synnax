@@ -322,7 +322,7 @@ const createTaskDeleter = async (): Promise<Client> =>
       objects: [
         ...task.resourceID(testTasks),
         arc.TYPE_RESOURCE_ID,
-        arc.directory.TYPE_RESOURCE_ID,
+        arc.folder.TYPE_RESOURCE_ID,
         rack.TYPE_RESOURCE_ID,
         Device.SCOPE_RESOURCE_ID,
         channel.TYPE_RESOURCE_ID,

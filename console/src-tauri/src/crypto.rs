@@ -9,19 +9,35 @@
 
 //! The TLS algorithms of the Console, all from OpenSSL.
 
+use std::io;
+use std::path::Path;
 use std::sync::LazyLock;
 
 use openssl::error::ErrorStack;
 use openssl::pkey::{KeyType, PKey};
 use openssl::sign::Verifier;
+// Only its features matter here: see Cargo.toml.
+use reqwest as _;
 use rustls::SignatureScheme;
 use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms};
 use rustls::pki_types::{
     AlgorithmIdentifier, InvalidSignature, SignatureVerificationAlgorithm, alg_id,
 };
 
+use crate::fips;
+
 type Algorithm = &'static dyn SignatureVerificationAlgorithm;
 type Mapping = (SignatureScheme, &'static [Algorithm]);
+
+/// Loads the FIPS module from its folder in dir, and makes OpenSSL the TLS of a caller
+/// that names no other, such as the updater plugin. Nothing may use OpenSSL before it
+/// ends. Program is as for [`fips::setup`].
+pub fn load(dir: &Path, program: &Path) -> io::Result<()> {
+    fips::load(&fips::setup(dir, program)?)?;
+    // The updater plugin panics when the process has no default.
+    let _ = default_provider().install_default();
+    Ok(())
+}
 
 /// Returns the default provider: the one of rustls-openssl, which has no ML-DSA, with
 /// ML-DSA certificates added.
