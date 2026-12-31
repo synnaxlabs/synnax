@@ -66,7 +66,7 @@ const matchZ = resourceZ.and(
      * Orders the matches of one term, also between two Cores. A lower rank is a closer
      * match. It is zero for an empty term.
      */
-    rank: z.number(),
+    rank: z.uint32(),
     /**
      * Whether no name matches every word of the term, so the search returned the
      * matches of some words. It is the same for every match of a search.
@@ -133,7 +133,8 @@ export class Client {
         .entries(channels)
         .flatMap(([type, ch]) => (ch == null ? [] : this.listeners(type, ch))),
     });
-    // The Core alone ranks a search, so each list is one window in its order.
+    // The Core alone ranks a search, so each list is one window in its order. The rank
+    // of a match belongs to one search, so resZ keeps it out of the shared table.
     this.lists = cache.lists<ListQuery, Resource, string, Resource, string, never>({
       name: "resources",
       table: this.table,

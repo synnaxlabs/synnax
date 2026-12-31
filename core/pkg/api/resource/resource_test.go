@@ -53,10 +53,10 @@ var _ = Describe("Resource", func() {
 	})
 
 	Describe("Search", func() {
-		names := func(matches []resource.Match) []string {
+		resourcesOf := func(matches []resource.Match) []resource.Resource {
 			return lo.Map(
 				matches,
-				func(m resource.Match, _ int) string { return m.Name },
+				func(m resource.Match, _ int) resource.Resource { return m.Resource },
 			)
 		}
 
@@ -68,7 +68,10 @@ var _ = Describe("Resource", func() {
 					SearchTerm: term,
 					Types:      []resource.Type{resource.TypeLabel, resource.TypeRack},
 				})).Resources
-				Expect(names(res)).To(Equal([]string{lbl.Name, rck.Name}))
+				Expect(resourcesOf(res)).To(Equal([]resource.Resource{
+					{ID: lbl.ResourceID(), Name: lbl.Name},
+					{ID: rck.ResourceID(), Name: rck.Name},
+				}))
 				Expect(res[0].Rank).To(BeNumerically("<", res[1].Rank))
 			},
 		)
@@ -81,7 +84,9 @@ var _ = Describe("Resource", func() {
 					SearchTerm: term,
 					Types:      []resource.Type{resource.TypeLabel, resource.TypeRack},
 				})).Resources
-				Expect(names(res)).To(Equal([]string{lbl.Name}))
+				Expect(resourcesOf(res)).To(Equal([]resource.Resource{
+					{ID: lbl.ResourceID(), Name: lbl.Name},
+				}))
 			},
 		)
 

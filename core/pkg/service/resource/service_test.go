@@ -229,7 +229,7 @@ var _ = Describe("Service", func() {
 			It("Should list the resources of every type in order of type",
 				func(ctx SpecContext) {
 					Expect(
-						resources(
+						resourcesOf(
 							MustSucceed(svc.Search(ctx, db, resource.SearchQuery{})),
 						),
 					).
