@@ -1,0 +1,106 @@
+---
+title: "Linked Cores"
+description:
+  "Work with several Cores as one Synnax: what a link gives you, what it never does by
+  itself, and what still works when the connection is lost."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Diagram } from "@/components/diagram";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+Linked Cores look like one Synnax. Each Core runs its own hardware and stores its own
+data, and you work with all of them from one Console. You see which Core something
+belongs to only where you manage Cores, or where something is wrong.
+
+A link is a connection between two Cores. To make one, see
+[link a Core](/reference/enterprise/linked-cores/connect).
+
+<Diagram.Block
+  title="Two Cores, each with its own Drivers, have a link to a third Core. The Console connects to the third Core."
+  nodes={[
+    {
+      key: "cell1",
+      label: "Test cell 1",
+      caption: "a Core and its Drivers",
+      icon: Icon.Core,
+      column: 0,
+    },
+    {
+      key: "cell2",
+      label: "Test cell 2",
+      caption: "a Core and its Drivers",
+      icon: Icon.Core,
+      column: 0,
+    },
+    {
+      key: "office",
+      label: "Office",
+      caption: "a Core for all test cells",
+      icon: Icon.Core,
+      column: 1,
+    },
+    {
+      key: "console",
+      label: "Console",
+      caption: "one place to work",
+      icon: Icon.Visualize,
+      column: 2,
+    },
+  ]}
+  edges={[
+    { from: "cell1", to: "office" },
+    { from: "cell2", to: "office" },
+    { from: "office", to: "console" },
+  ]}
+/>
+
+<Divider.Divider x />
+
+## When to link Cores
+
+- **Many machines, one place to work** -> each test cell has its own Core next to its
+  hardware, and people reach all of them from the Core in the office.
+- **Analysis away from the test** -> one Core controls the hardware, and another one
+  holds a copy of the data for heavy analysis.
+- **A second copy of the data** -> the samples of a test are also on a Core in another
+  building.
+
+One Core is enough when all Drivers can reach it over a good network. A
+[standalone Driver](/reference/enterprise/driver/install) runs on another computer
+without a second Core.
+
+<Divider.Divider x />
+
+## What a link does
+
+A link lets one Core use another one. Through it, you can do on the other Core what both
+your own role and the user of the link allow.
+
+A link alone copies no data. A replication policy says which data a Core copies to
+another one.
+
+A link by itself starts, stops, deploys, and updates nothing on another Core. Over a
+link, only a person or a script does that.
+
+<Divider.Divider x />
+
+## When the connection is lost
+
+Each Core goes on alone. Its tasks and automations run, it stores its data, and people
+who connect to it notice nothing.
+
+What needs the other Core does not work until it is back. A command that you send fails,
+and Synnax does not send it later. A copy goes on where it stopped. The link opens again
+by itself.
+
+<Divider.Divider x />
+
+## What linked Cores are not
+
+- **Not a standby** -> when a Core stops, no other Core takes over its hardware.
+- **Not one login** -> each Core has its own users and roles. A link has a user of its
+  own on the other Core.
+- **Not a chain** -> data that a Core receives does not go on to a third Core.
