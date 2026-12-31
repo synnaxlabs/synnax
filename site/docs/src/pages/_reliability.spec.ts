@@ -9,14 +9,28 @@
 
 // @vitest-environment node
 
-import { elements, hasClass } from "@synnaxlabs/site-common/testutil/hast";
+import { elements, hasClass, text } from "@synnaxlabs/site-common/testutil/hast";
 import { fromHtml } from "hast-util-from-html";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import Reliability from "@/pages/reliability.astro";
 import { createContainer } from "@/testutil/container";
 import { createReleases } from "@/testutil/releases";
 import { ROOT } from "@/util/version";
+
+// The data of a release can hold no such run, so each list gets one.
+vi.mock("@/util/reliability", async (importOriginal) => {
+  const data = await importOriginal<typeof import("@/util/reliability")>();
+  const [run] = data.runs;
+  return {
+    ...data,
+    runs: [...data.runs, { ...run, name: "a flaky test", state: "flaky" }],
+    skippedRuns: [
+      ...data.skippedRuns,
+      { ...run, name: "a skipped test", state: "skipped", message: "No device" },
+    ],
+  };
+});
 
 const HEADING = /^h[1-6]$/;
 
@@ -34,5 +48,17 @@ describe("Reliability", () => {
       const title = elements(tile).find(({ tagName }) => HEADING.test(tagName));
       expect(title?.properties.ariaLevel).toBe(3);
     }
+  });
+
+  it("should list the tests that did not pass, with no text styled as code", async () => {
+    const container = await createContainer(ROOT);
+    const html = await container.renderToString(Reliability, {
+      locals: { releases: createReleases([]) },
+    });
+    const all = elements(fromHtml(html));
+    const names = all.filter(({ tagName }) => tagName === "a").map(text);
+    expect(names).toContain("a flaky test");
+    expect(names).toContain("a skipped test");
+    expect(all.filter((n) => hasClass(n, "lyra-text--code"))).toEqual([]);
   });
 });
