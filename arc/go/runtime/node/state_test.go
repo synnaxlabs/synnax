@@ -2815,6 +2815,36 @@ var _ = Describe("ProgramState", func() {
 					int64(-200_000), int64(1_166_744_073_709_551_616)),
 			)
 
+			DescribeTable("Should stop at the bounds for a factor that is not whole",
+				func(inches, want int64) {
+					in := &types.Unit{
+						Dimensions: types.DimLength,
+						Scale:      0.0254,
+						Name:       "in",
+					}
+					mm := &types.Unit{
+						Dimensions: types.DimLength,
+						Scale:      1e-3,
+						Name:       "mm",
+					}
+					s := build(types.I64(), in, mm, int64(0))
+					*s.Node("v").Output(0) = telem.NewSeriesV(inches)
+					Expect(s.Node("c").NumericInput[int64]("span")).To(Equal(want))
+				},
+				Entry("a value that fits", int64(10), int64(254)),
+				Entry("a value above the maximum",
+					int64(1_000_000_000_000_000_000), int64(math.MaxInt64)),
+				Entry("a value below the minimum",
+					int64(-1_000_000_000_000_000_000), int64(math.MinInt64)),
+			)
+
+			It("Should stop at the bounds for a factor above them", func() {
+				s := build(types.I32(), unit("day", 86400e9), unit("ns", 1), int32(0))
+				*s.Node("v").Output(0) = telem.NewSeriesV[int32](1)
+				Expect(s.Node("c").NumericInput[int32]("span")).
+					To(Equal(int32(math.MaxInt32)))
+			})
+
 			It("Should convert to a larger unit", func() {
 				s := build(types.I64(), unit("ns", 1), unit("s", 1e9), int64(0))
 				*s.Node("v").Output(0) = telem.NewSeriesV[int64](3_000_000_000)
