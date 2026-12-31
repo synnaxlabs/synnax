@@ -1586,7 +1586,8 @@ var _ = Describe("Service", func() {
 				session, _ := logIn(ctx)
 				disabled.Add(alice)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, _, err := svc.NewWriter(tx).Open(ctx, alice, session.Credential)
+					_, _, err := svc.NewWriter(tx).
+						Open(ctx, alice, session.Credential, auth.Origin{})
 					return err
 				})).To(HaveWireType("sy.auth.user_disabled"))
 			})
