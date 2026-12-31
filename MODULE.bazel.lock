@@ -595,7 +595,7 @@
     },
     "//vendor:openssl_fips.bzl%openssl_fips": {
       "general": {
-        "bzlTransitiveDigest": "EKf7nQZtHKmOSvBgZYHCsJr0wr+3EIS+jrupxC3a3QI=",
+        "bzlTransitiveDigest": "7q8bDY31mEzGyKaobNN0WkWqY5sKVKYGV746NREdRv4=",
         "usagesDigest": "xWgwvgRkXBEnXmud8iXkvYx5v9ff68pO2TCle6OScrA=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"

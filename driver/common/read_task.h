@@ -129,7 +129,7 @@ struct ReadResult {
     Warning warning;
     /// @brief the typed_name of each channel with no scale that dropped the fraction of
     /// a value.
-    std::set<std::string> truncated = {};
+    std::set<std::string> truncated;
 };
 
 /// @brief a source that can be used to read data from a hardware device.
