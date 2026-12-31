@@ -496,7 +496,7 @@ describe("MQTT Edge form", () => {
       const failing = createTag("t2", {
         name: "b",
         channel: ch.key,
-        command: { type: "create", name: "bad.name" },
+        command: { type: "create", name: "???" },
       });
       const first = await renderEdge([tag, failing]);
       await clickDeploy(first.container);
