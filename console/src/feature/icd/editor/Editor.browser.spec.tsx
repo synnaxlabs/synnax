@@ -82,7 +82,11 @@ const renderEditor = async (
   if (created) store.dispatch(Session.ICD.setCreated({ key: ic.key, created }));
   // Until the editor knows which tasks use the ICD, a remove or a format change asks.
   if (usesLoaded) await as.icds.retrieve({ key: ic.key, includeUses: true });
-  const { panelKey, tabKey } = await createResourceTab(client, icd.resourceID(ic.key));
+  const { panelKey, tabKey } = await createResourceTab(
+    client,
+    icd.resourceID(ic.key),
+    ic.project,
+  );
   await primePanel(wrapper, panelKey);
   const ui = (
     <Panel.Scope.Provider value={panelKey}>
@@ -1783,6 +1787,32 @@ describe("ICD editor", () => {
       });
       expect(await screen.findByRole("option", { name: shared.name })).toBeTruthy();
       expect(screen.queryByRole("option", { name: owned.name })).toBeNull();
+    });
+
+    it("should offer an ICD of a project no enumeration of another project", async () => {
+      const [home, other] = await client.projects.create([
+        { name: uniqueName("home") },
+        { name: uniqueName("other") },
+      ]);
+      const prefix = uniqueName("Valve");
+      const [owned, foreign] = await client.enumerations.create([
+        { name: `${prefix}_owned`, entries: [], project: home.key },
+        { name: `${prefix}_foreign`, entries: [], project: other.key },
+      ]);
+      const state = { ...createJSONBase("State", "/state"), type: "integer" as const };
+      const ic = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [createJSONMessage([state])],
+        project: home.key,
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      await openPicker();
+      fireEvent.change(await screen.findByPlaceholderText("Search enumerations..."), {
+        target: { value: prefix },
+      });
+      expect(await screen.findByRole("option", { name: owned.name })).toBeTruthy();
+      expect(screen.queryByRole("option", { name: foreign.name })).toBeNull();
     });
 
     it("should unlink a field on No enumeration", async () => {

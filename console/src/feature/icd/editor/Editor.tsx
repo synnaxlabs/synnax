@@ -163,7 +163,7 @@ export const Editor = (): ReactElement => {
     mode: canEdit ? "normal" : "preview",
   });
   ICD.useCheck({ key, form });
-  const project = ICD.useResult({ key }).data?.project;
+  const project = ICD.useProject({ key });
   const uses = useUses(key);
   // The ICD's item in the settings list names its popover by the ICD's key.
   const usesID = useId();

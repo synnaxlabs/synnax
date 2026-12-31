@@ -72,8 +72,6 @@ interface Link {
 /** The keys of the records that items link to, by the type of the link. */
 type Links = Map<LinkType, Set<record.Key>>;
 
-const NONE: Awaited<ReturnType<LinkType["retrieve"]>> = { found: [], denied: [] };
-
 const addTo = (links: Links, { type, key }: Link): void => {
   const keys = links.get(type);
   if (keys == null) links.set(type, new Set([key]));
@@ -158,10 +156,11 @@ export class Client implements query.References {
    * A document can link to a global record and to a record of its own project. No link
    * to a channel of another cluster stays. The result does not report a link to a
    * deleted record, which stays only when the Core accepts it. In the same cluster, a
-   * link to a record that the caller cannot read stays, and the Core checks it on the
-   * write.
+   * link to a record that the caller cannot read stays, but the Core refuses the write
+   * unless the document already links to that record.
    *
    * @throws {ZodError} if the schema refuses the items.
+   * @throws the error of a request for the records, unless it denies access.
    */
   async paste<T>(params: PasteParams<T>): Promise<Pasted<T>> {
     const { schema, project, carried } = params;
@@ -174,18 +173,18 @@ export class Client implements query.References {
       [...this.linksIn(schema, value)].map(async ([type, keys]) => {
         // On another cluster, the key of a channel is the key of another channel.
         const { found, denied } =
-          type.local && !sameCluster ? NONE : await type.retrieve([...keys]);
+          type.local && !sameCluster
+            ? { found: [], denied: [] }
+            : await type.retrieve([...keys]);
         const targets = new Map(found.map((target) => [target.key, target]));
-        const hidden = new Set(sameCluster ? denied : []);
         const out: LeftOut[] = [];
         for (const key of keys) {
-          if (hidden.has(key)) continue;
           const target = targets.get(key);
-          const deleted = target == null && sameCluster;
-          if (deleted && !type.strong) continue;
+          const missing = target == null && sameCluster;
+          if (missing && (!type.strong || denied.includes(key))) continue;
           if (target != null && (target.project ?? project) === project) continue;
           addTo(refused, { type, key });
-          if (!deleted) out.push({ noun: type.noun, name: target?.name ?? names[key] });
+          if (!missing) out.push({ noun: type.noun, name: target?.name ?? names[key] });
         }
         return out;
       }),

@@ -445,4 +445,22 @@ describe("references", () => {
       client.references.paste({ schema: nodesZ, value, project, carried }),
     ).rejects.toThrow(z.ZodError);
   });
+
+  it("should fail when a request for the records fails", async () => {
+    const { key } = await LINKS[1].create(project);
+    const failing = createTestClient({
+      middleware: [
+        async (ctx, next) => {
+          if (ctx.target.endsWith("/enumeration/retrieve"))
+            throw new Error("no answer");
+          return await next(ctx);
+        },
+      ],
+    });
+    const value = [nodeOf({ variant: "readout", enumeration: key as string })];
+    const carried = { clusterKey };
+    await expect(
+      failing.references.paste({ schema: nodesZ, value, project, carried }),
+    ).rejects.toThrow("no answer");
+  });
 });
