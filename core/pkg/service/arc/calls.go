@@ -11,6 +11,8 @@ package arc
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
@@ -37,9 +39,65 @@ type Calls struct {
 	// compiler can call now, in its text or in a module that it imports. The Driver
 	// could not start one before v0.63.
 	Compares bool
-	// Kept holds the name of each function whose call the text keeps, because it has
-	// no equal text. An Arc with one does not compile.
+	// Newest and Counts hold the channels whose read or write has no equal text, so
+	// that the Arc now does something else (text.StoredCalls).
+	Newest, Counts []string
+	// Kept holds the name of each function that the text still calls
+	// (text.StoredCalls). An Arc with one does not compile.
 	Kept []string
+}
+
+// Warning returns the message and the description of a warning about what a person must
+// know after the conversion. Both are empty when the Arc does the same as before.
+func (c Calls) Warning() (message, description string) {
+	description = c.description()
+	if description != "" {
+		message = "Check this Arc"
+	}
+	if len(c.Kept) == 0 {
+		return message, description
+	}
+	kept := fmt.Sprintf(
+		"The Arc does not compile, so it does not start. Its text calls %s, which Arc no "+
+			"longer has, and the Core found no type for the values, so it kept the "+
+			"text. Make sure that each channel in the text exists. Then use the "+
+			"operator or the name of the channel instead.",
+		codeList(c.Kept),
+	)
+	return "Change this Arc by hand", strings.TrimSpace(kept + " " + description)
+}
+
+// description returns what the Arc does in another way since the conversion. It is
+// empty
+// when the Arc does the same as before.
+func (c Calls) description() string {
+	if len(c.Newest) == 0 && len(c.Counts) == 0 {
+		return ""
+	}
+	parts := []string{
+		"Arc no longer has a function that this Arc called, so the Core changed its " +
+			"text to the closest form.",
+	}
+	if len(c.Newest) > 0 {
+		names := codeList(c.Newest)
+		parts = append(parts, fmt.Sprintf(
+			"Where another node starts a read of %s, the next node now gets only the "+
+				"newest value of %s, not the whole last batch.", names, names,
+		))
+	}
+	if len(c.Counts) > 0 {
+		names := codeList(c.Counts)
+		parts = append(parts, fmt.Sprintf(
+			"The node after a write to %s now gets one 1 for each sample, not one for "+
+				"each batch. The samples in %s stay the same.", names, names,
+		))
+	}
+	return strings.Join(parts, " ")
+}
+
+// codeList returns names as code, for a sentence.
+func codeList(names []string) string {
+	return "`" + strings.Join(names, "` and `") + "`"
 }
 
 // ConvertCalls writes each call in the text of a, which a release before v0.63 stored,
@@ -78,7 +136,7 @@ func (s *Service) ConvertCalls(
 	}
 	// A program that does not compile yet can still start once its channels exist.
 	calls.Compares = calls.Compares || res.Compares
-	calls.Kept = res.Kept
+	calls.Newest, calls.Counts, calls.Kept = res.Newest, res.Counts, res.Kept
 	if res.Raw == stored.Raw {
 		return calls, nil
 	}

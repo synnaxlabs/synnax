@@ -31,7 +31,7 @@ import (
 // (arc.Service.ConvertGraph). An Arc whose graph no text replaces stays as it is, and a
 // warning says so. The migration runs after indexRetirement, which changes the nodes of
 // a graph that names an index channel, so a graph that stops there stays a graph. An
-// Arc that the Driver could not start as a graph waits for a person (holdCompared).
+// Arc that the Driver could not start as a graph waits for a person (callStatus).
 func newGraphMigration(
 	arcs *arc.Service,
 	racks *rack.Service,
@@ -66,7 +66,16 @@ func newGraphMigration(
 				if !compares(src.Graph) {
 					continue
 				}
-				if err := holdCompared(ctx, tx, arcs, racks, w, a); err != nil {
+				st, err := callStatus(
+					ctx, tx, arcs, racks, a, arc.Calls{Compares: true},
+				)
+				if err != nil {
+					return err
+				}
+				if st == nil {
+					continue
+				}
+				if err := w.Set(ctx, st); err != nil {
 					return err
 				}
 			}
@@ -89,9 +98,9 @@ func compares(g graph.Graph) bool {
 // newCallMigration returns the migration that writes each call in the text of an Arc of
 // a function that only the compiler can call now as equal text
 // (arc.Service.ConvertCalls). An Arc that the Driver could not start with such a call
-// waits for a person (holdCompared). A call with no equal text stays, and a warning
-// says so (keptCallStatus). The migration runs after each pass that renames a
-// channel in a text.
+// waits for a person. A call with no equal text becomes the closest form, and a warning
+// says what the Arc does now (callStatus). The migration runs after each pass that
+// renames a channel in a text.
 func newCallMigration(
 	arcs *arc.Service,
 	racks *rack.Service,
@@ -114,24 +123,14 @@ func newCallMigration(
 				if calls.Changed {
 					converted = append(converted, a)
 				}
-				if len(calls.Kept) == 0 {
-					if !calls.Compares {
-						continue
-					}
-					if err := holdCompared(ctx, tx, arcs, racks, w, a); err != nil {
-						return err
-					}
+				st, err := callStatus(ctx, tx, arcs, racks, a, calls)
+				if err != nil {
+					return err
+				}
+				if st == nil {
 					continue
 				}
-				if calls.Compares {
-					if _, err := arcs.DisableAutoStart(
-						ctx, tx, a.Base().Key, racks,
-					); err != nil {
-						return err
-					}
-				}
-				st := keptCallStatus(a.Base().Name, calls.Kept)
-				if err := w.Set(ctx, &st); err != nil {
+				if err := w.Set(ctx, st); err != nil {
 					return err
 				}
 			}
@@ -143,50 +142,45 @@ func newCallMigration(
 	)
 }
 
-// holdCompared turns off the automatic start of each task that runs a on a Driver, and
-// writes one warning when a has such a task. The Driver had no node for a comparison
-// before v0.63, so a never ran there and must not start by itself after the upgrade.
-func holdCompared(
+// heldDescription tells a person why an Arc no longer starts by itself.
+const heldDescription = "The Driver could not start this Arc before, because the Arc " +
+	"compares values with a function that the Driver did not have. The Arc works now. " +
+	"The upgrade turned off its automatic start, so that nothing starts by itself. " +
+	"Check what the Arc does, then start it."
+
+// callStatus returns the warning for a, in which calls were replaced, or nil when a
+// does the same as before. It turns off the automatic start of a on a Driver when calls
+// holds a comparison. The Driver had no node for one before v0.63, so such an Arc never
+// ran there and must not start by itself after the upgrade.
+func callStatus(
 	ctx context.Context,
 	tx gorp.Tx,
 	arcs *arc.Service,
 	racks *rack.Service,
-	w status.Writer,
 	a arc.Arc,
-) error {
-	b := a.Base()
-	found, err := arcs.DisableAutoStart(ctx, tx, b.Key, racks)
-	if err != nil || !found {
-		return err
+	calls arc.Calls,
+) (*status.Status[any], error) {
+	message, description := calls.Warning()
+	if calls.Compares {
+		held, err := arcs.DisableAutoStart(ctx, tx, a.Base().Key, racks)
+		if err != nil {
+			return nil, err
+		}
+		if held && len(calls.Kept) == 0 {
+			message = "Start this Arc by hand"
+			description = strings.TrimSpace(heldDescription + " " + description)
+		}
 	}
-	return w.Set(ctx, &status.Status[any]{
-		Name:    b.Name,
-		Variant: status.VariantWarning,
-		Message: "Start this Arc by hand",
-		Description: "The Driver could not start this Arc before, because the Arc " +
-			"compares values with a function that the Driver did not have. The Arc " +
-			"works now. The upgrade turned off its automatic start, so that nothing " +
-			"starts by itself. Check what the Arc does, then start it.",
-		Time: telem.Now(),
-	})
-}
-
-// keptCallStatus returns the warning for the Arc with name, whose text still calls the
-// functions of calls.
-func keptCallStatus(name string, calls []string) status.Status[any] {
-	return status.Status[any]{
-		Name:    name,
-		Variant: status.VariantWarning,
-		Message: "Change this Arc by hand",
-		Description: fmt.Sprintf(
-			"The Arc no longer compiles, so it does not start. Its text calls `%s` in "+
-				"the middle of a flow, which Arc does not allow now, and no other text "+
-				"does exactly the same. Write the name of the channel at the start or "+
-				"the end of a flow, and check what the Arc does.",
-			strings.Join(calls, "` and `"),
-		),
-		Time: telem.Now(),
+	if message == "" {
+		return nil, nil
 	}
+	return &status.Status[any]{
+		Name:        a.Base().Name,
+		Variant:     status.VariantWarning,
+		Message:     message,
+		Description: description,
+		Time:        telem.Now(),
+	}, nil
 }
 
 // keptGraphStatus returns the warning for the Arc with name, which stays a graph for

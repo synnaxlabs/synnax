@@ -7,6 +7,8 @@ topic: Arc
   name of the channel or the operator, such as `tank_pt > 300 -> tank_high`. The Core
   changes stored and imported Arcs. An Arc with one of the six comparison functions
   could not start on a Driver before, and it works now. The Core turns off the automatic
-  start of such an Arc on a Driver and shows a warning. Start the Arc by hand. The Core
-  cannot change `on` after another node, or `write` before one. Such an Arc no longer
-  compiles, and a warning names it.
+  start of such an Arc on a Driver and shows a warning. Start the Arc by hand. Two forms
+  have no equal text, so the Core writes the closest form and a warning names the Arc.
+  After `z -> on(channel=x)`, the next node gets only the newest value of `x`, not the
+  whole last batch. After `x -> write(channel=y)`, the next node gets one 1 for each
+  sample, not one for each batch.

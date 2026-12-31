@@ -35,19 +35,29 @@ type StoredCalls struct {
 	Raw string
 	// Compares is true when a comparison became a call of a declared function.
 	Compares bool
-	// Kept holds the name of each function that Raw still calls because the call has
-	// no equal text, once each. A program with one does not compile.
+	// Newest holds each channel, as the text names it, whose read another node starts.
+	// The read became a call of a declared function that gives only the newest value of
+	// the channel, where the read gave each sample of the last batch.
+	Newest []string
+	// Counts holds each channel, as the text names it, whose write feeds another node.
+	// The channel gets the same samples at the same times, and the other node gets a
+	// call of a declared function that gives one 1 for each sample, where the write
+	// gave one for each batch.
+	Counts []string
+	// Kept holds the name of each function that Raw still calls, once each. A program
+	// with one does not compile, also when its missing channels exist again.
 	Kept []string
 }
 
 // ReplaceStoredCalls returns the text of t, which a release before v0.63 stored,
 // with no call of a function that only the compiler can call now. A read or a write of
 // a channel becomes the name of the channel. A comparison becomes a call of a function
-// that the text declares at its end, which compares each sample as the call did. module
-// says that t is a module. root must hold stl.NewStoredSymbols. ReplaceStoredCalls
-// keeps a call that has no equal text: one whose inputs have no type, since the program
-// does not compile, a read that another node feeds, and a write that feeds another
-// node.
+// that the text declares at its end, which compares each sample as the call did. A read
+// that another node starts, and a write that feeds another node, have no equal text, so
+// each one becomes a call of a declared function that comes closest. module says that t
+// is a module. root must hold stl.NewStoredSymbols. ReplaceStoredCalls keeps a call
+// whose inputs have no type, such as one that reads a channel that does not exist, and
+// a write that feeds a routing table or comes after another node in an entry of one.
 func ReplaceStoredCalls(
 	ctx context.Context,
 	t Text,
@@ -58,25 +68,29 @@ func ReplaceStoredCalls(
 	aCtx := acontext.NewRoot(ctx, t.AST, root).WithConfig(cfg).WithModule(module)
 	analyzer.AnalyzeProgram(aCtx)
 	c := callReplacer{
-		ctx:   aCtx,
-		src:   []rune(t.Raw),
-		used:  make(set.Set[string]),
-		names: make(map[string]string),
+		ctx:    aCtx,
+		src:    []rune(t.Raw),
+		used:   make(set.Set[string]),
+		names:  make(map[string]string),
+		fanned: make(set.Set[antlr.Tree]),
 	}
 	for _, ref := range References(t.Raw, cfg) {
 		c.used.Add(ref.Name.Head)
 	}
 	antlr.ParseTreeWalkerDefault.Walk(&c, t.AST)
-	src := Rewrite(t.Raw, c.edits)
-	if len(c.functions) == 0 {
-		return StoredCalls{Raw: src, Kept: c.kept}
+	c.out.Raw = Rewrite(t.Raw, c.edits)
+	if c.importsTime {
+		entry := "import time"
+		if c.time != "time" {
+			entry += " as " + c.time
+		}
+		c.out.Raw = entry + "\n\n" + c.out.Raw
 	}
-	return StoredCalls{
-		Raw: strings.TrimRight(src, "\n") + "\n\n" +
-			strings.Join(c.functions, "\n\n") + "\n",
-		Compares: true,
-		Kept:     c.kept,
+	if len(c.functions) > 0 {
+		c.out.Raw = strings.TrimRight(c.out.Raw, "\n") + "\n\n" +
+			strings.Join(c.functions, "\n\n") + "\n"
 	}
+	return c.out
 }
 
 // callReplacer collects the edits of ReplaceStoredCalls.
@@ -87,11 +101,17 @@ type callReplacer struct {
 	edits []Edit
 	// used holds the names that src reads.
 	used set.Set[string]
-	// names maps each comparison and type to the function that functions declares.
+	// names maps each call and type to the function that functions declares.
 	names     map[string]string
 	functions []string
-	// kept holds the names of the calls with no equal text.
-	kept []string
+	// fanned holds each flow statement and table entry that got a table or an entry
+	// for a write.
+	fanned set.Set[antlr.Tree]
+	// time is the name of the time module in the new text, or empty when no function
+	// uses it. importsTime says that the text must import it.
+	time        string
+	importsTime bool
+	out         StoredCalls
 }
 
 // EnterFunction adds the edits for the call fn of a flow.
@@ -106,37 +126,152 @@ func (c *callReplacer) EnterFunction(fn *parser.FunctionContext) {
 		return
 	}
 	if op.IsComparison(sym.Name) {
-		if c.undefined(fn) {
-			return
-		}
 		typ := flow.CallInputType(c.ctx, fn, sym, ir.LHSInputParam)
-		if typ.IsNumeric() && typ.Kind != types.KindVariable {
-			c.replace(start, start, c.declare(sym.Name, typ))
-		}
-		return
-	}
-	before, after := neighbors(fn)
-	if sym.Name == "on" && before || sym.Name == "write" && after {
-		if !slices.Contains(c.kept, sym.Name) {
-			c.kept = append(c.kept, sym.Name)
-		}
-		return
-	}
-	for _, arg := range symbol.FunctionArguments(fn) {
-		if arg.Name == "channel" || arg.Name == "" {
-			first, last := arg.Expr.GetStart(), arg.Expr.GetStop()
-			c.replace(
-				start,
-				fn.GetStop(),
-				string(c.src[first.GetStart():last.GetStop()+1]),
-			)
+		if c.undefined(fn) || !typ.IsNumeric() || typ.Kind == types.KindVariable {
+			addOnce(&c.out.Kept, sym.Name)
 			return
 		}
+		c.replace(start, start, c.declare(sym.Name, typ))
+		c.out.Compares = true
+		return
+	}
+	ch, ok := channelArgument(fn)
+	if !ok {
+		addOnce(&c.out.Kept, sym.Name)
+		return
+	}
+	name := string(c.src[ch.GetStart().GetStart() : ch.GetStop().GetStop()+1])
+	before, after := neighbors(fn)
+	reads, writes := sym.Name == "on" && before, sym.Name == "write" && after
+	if !reads && !writes {
+		c.replace(start, fn.GetStop(), name)
+		return
+	}
+	typ := flow.CallInputType(c.ctx, fn, sym, "channel").Unwrap()
+	if typ.Kind == types.KindVariable || writes && !c.fanOut(fn, name, typ) {
+		addOnce(&c.out.Kept, sym.Name)
+		return
+	}
+	if writes {
+		addOnce(&c.out.Counts, name)
+		return
+	}
+	addOnce(&c.out.Newest, name)
+	c.useTime()
+	c.replace(start, fn.GetStop(), c.declare(sym.Name, typ)+"(c="+name+")")
+}
+
+// fanOut makes the node before fn, a write to channel, feed both the channel and the
+// nodes after fn, which get a declared function first. It reports false, and changes
+// nothing, when that needs a table in a table.
+func (c *callReplacer) fanOut(
+	fn *parser.FunctionContext,
+	channel string,
+	typ types.Type,
+) bool {
+	node := fn.GetParent()
+	flowed := node.GetParent()
+	if c.fanned.Contains(flowed) {
+		return false
+	}
+	at := slices.Index(flowed.GetChildren(), node)
+	var last antlr.ParserRuleContext
+	for _, child := range flowed.GetChildren()[at+1:] {
+		switch child := child.(type) {
+		case parser.IRoutingTableContext:
+			return false
+		case parser.IFlowNodeContext:
+			last = child
+		}
+	}
+	if last == nil {
+		return false
+	}
+	var open, end string
+	switch flowed := flowed.(type) {
+	case parser.IRoutingEntryContext:
+		if flowed.FlowNode(0) != node {
+			return false
+		}
+		open = channel + ", " + flowed.RoutingKey().GetText() + ": "
+	case parser.IFlowStatementContext:
+		// The children are nodes with an operator between two of them.
+		if at < 2 {
+			return false
+		}
+		source, ok := flowed.GetChild(at - 2).(parser.IFlowNodeContext)
+		if !ok {
+			return false
+		}
+		key := c.outputOf(source)
+		open, end = "{"+key+": "+channel+", "+key+": ", "}"
+	default:
+		return false
+	}
+	c.fanned.Add(flowed)
+	c.replace(fn.GetStart(), fn.GetStop(), open+c.declare("write", typ)+"()")
+	if end != "" {
+		stop := last.GetStop().GetStop() + 1
+		c.edits = append(c.edits, Edit{Start: stop, End: stop, Text: end})
+	}
+	return true
+}
+
+// outputOf returns the key of a table for the output of node that a flow with no table
+// takes.
+func (c *callReplacer) outputOf(node parser.IFlowNodeContext) string {
+	fn := node.Function()
+	if fn == nil {
+		return ir.DefaultOutputParam
+	}
+	start := fn.GetStart()
+	head, tail := parser.FunctionNameParts(fn)
+	sym, err := symbol.ScopeAt(c.ctx.Scope, start.GetLine(), start.GetColumn()).
+		ResolveCallee(c.ctx, head, tail, symbol.WithoutUsageTracking)
+	if err != nil || len(sym.Type.Outputs) == 0 {
+		return ir.DefaultOutputParam
+	}
+	return sym.Type.Outputs[0].Name
+}
+
+// useTime sets the name by which the new text reads the time module.
+func (c *callReplacer) useTime() {
+	if c.time != "" {
+		return
+	}
+	for _, child := range c.ctx.Scope.Children() {
+		if child.Kind == symbol.KindModuleAlias &&
+			child.Target != nil && child.Target.Name == "time" {
+			c.time = child.Name
+			return
+		}
+	}
+	c.importsTime = true
+	c.time = "time"
+	for i := 1; c.used.Contains(c.time); i++ {
+		c.time = fmt.Sprintf("time_%d", i)
 	}
 }
 
-// undefined reports whether the flow of fn reads a name that nothing declares. The type
-// of fn is then only a guess from its arguments.
+// addOnce adds name to names unless names holds it.
+func addOnce(names *[]string, name string) {
+	if !slices.Contains(*names, name) {
+		*names = append(*names, name)
+	}
+}
+
+// channelArgument returns the channel that fn, a call of on or write, names.
+func channelArgument(fn *parser.FunctionContext) (parser.IExpressionContext, bool) {
+	for _, arg := range symbol.FunctionArguments(fn) {
+		if arg.Name == "channel" || arg.Name == "" {
+			return arg.Expr, true
+		}
+	}
+	return nil, false
+}
+
+// undefined reports whether the flow of fn reads a name that nothing declares before
+// fn. The type of fn is then only a guess from its arguments.
 func (c *callReplacer) undefined(fn *parser.FunctionContext) bool {
 	var stmt antlr.ParserRuleContext = fn
 	for {
@@ -149,12 +284,14 @@ func (c *callReplacer) undefined(fn *parser.FunctionContext) bool {
 		}
 		stmt = parent
 	}
-	first, last := stmt.GetStart().GetLine()-1, stmt.GetStop().GetLine()-1
+	first := stmt.GetStart().GetLine() - 1
+	line, column := fn.GetStart().GetLine()-1, fn.GetStart().GetColumn()
 	return slices.ContainsFunc(
 		c.ctx.Diagnostics.Errors(),
 		func(d diagnostics.Diagnostic) bool {
-			line := int(d.Range.Start.Line)
-			return d.Code == codes.SymbolUndefined.Code && first <= line && line <= last
+			at := d.Range.Start
+			return d.Code == codes.SymbolUndefined.Code && int(at.Line) >= first &&
+				(int(at.Line) < line || int(at.Line) == line && int(at.Character) < column)
 		},
 	)
 }
@@ -165,22 +302,49 @@ func (c *callReplacer) replace(first, last antlr.Token, text string) {
 	)
 }
 
-// declare returns the name of the function that compares values of type typ as the
-// comparison name does, and declares it once.
+// declare returns the name of the function that does for values of type typ what the
+// call name did, or what comes closest, and declares it once.
 func (c *callReplacer) declare(name string, typ types.Type) string {
 	call := name + " " + typ.String()
 	if as, ok := c.names[call]; ok {
 		return as
 	}
-	base := op.DeclarationName(name, typ)
+	base, source := c.replacement(name, typ)
 	as := base
 	for i := 1; c.taken(as); i++ {
 		as = fmt.Sprintf("%s_%d", base, i)
 	}
 	c.used.Add(as)
 	c.names[call] = as
-	c.functions = append(c.functions, op.Declaration(name, as, typ))
+	c.functions = append(c.functions, source(as))
 	return as
+}
+
+// replacement returns the name for the function that replaces the call name for values
+// of type typ, and its source for the name that it gets.
+func (c *callReplacer) replacement(
+	name string,
+	typ types.Type,
+) (string, func(as string) string) {
+	suffix := "_" + types.WithUnit(typ, nil).String()
+	switch name {
+	case "on":
+		// A read of a channel with no sample gives zero, and the call gave nothing.
+		return "newest" + suffix, func(as string) string {
+			return fmt.Sprintf(
+				"func %s(c chan %s) (v %s) {\n\tif %s.of(c) > 0 {\n\t\tv = c\n\t}\n}",
+				as, typ, typ, c.time,
+			)
+		}
+	case "write":
+		return "one" + suffix, func(as string) string {
+			return fmt.Sprintf("func %s() {v %s} u8 {\n\treturn 1\n}", as, typ)
+		}
+	default:
+		return op.DeclarationName(name, typ), func(as string) string {
+			return op.Declaration(name, as, typ)
+		}
+	}
 }
 
 // taken reports whether the text or its root already gives name to something.
@@ -195,7 +359,7 @@ func (c *callReplacer) taken(name string) bool {
 // neighbors reports whether the flow of the node fn has a node before it and one after
 // it. A table that fn leads to or comes from counts, as does what a table entry adds.
 func neighbors(fn parser.IFunctionContext) (before, after bool) {
-	var node antlr.Tree = fn.GetParent()
+	node := fn.GetParent()
 	for {
 		parent := node.GetParent()
 		switch parent.(type) {

@@ -35,6 +35,13 @@ var textChannels = StaticResolver{
 	{Name: "ok", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 6},
 	{Name: "fault", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 7},
 	{Name: "negate", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 8},
+	{Name: "count", Kind: symbol.KindChannel, Type: types.Chan(types.I64()), ID: 9},
+	{
+		Name: "stamp",
+		Kind: symbol.KindChannel,
+		Type: types.Chan(types.TimeStamp()),
+		ID:   10,
+	},
 }
 
 func textRoot() *symbol.Symbol { return NewRoot(textChannels) }
@@ -55,8 +62,11 @@ func convert(ctx context.Context, g graph.Graph) string {
 // toText converts g with the nodes of its program, or with none when it does not
 // compile.
 func toText(ctx context.Context, g graph.Graph, root *symbol.Symbol) (string, error) {
-	program, _ := arc.CompileGraph(ctx, g, root)
-	return graph.ToText(ctx, g, program.Nodes, root)
+	var nodes ir.Nodes
+	if program, err := arc.CompileGraph(ctx, g, root); err == nil {
+		nodes = program.Nodes
+	}
+	return graph.ToText(ctx, g, nodes, root)
 }
 
 func edge(src, srcParam, tgt, tgtParam string) graph.Edge {
@@ -349,6 +359,31 @@ var _ = Describe("ToText", func() {
 		),
 	)
 
+	It("Should give comparisons of types that differ by unit their own functions", func(
+		ctx SpecContext,
+	) {
+		text := MustSucceed(toText(ctx, flow(
+			[]graph.Edge{
+				edge("a", "output", "b", "a"),
+				edge("b", "output", "c", "input"),
+				edge("d", "output", "e", "a"),
+				edge("e", "output", "f", "input"),
+			},
+			nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 9}},
+			nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 5}},
+			nodeSpec{key: "c", typ: "write", cfg: map[string]any{"channel": 6}},
+			nodeSpec{key: "d", typ: "on", cfg: map[string]any{"channel": 10}},
+			nodeSpec{key: "e", typ: "gt", cfg: map[string]any{"b": 5}},
+			nodeSpec{key: "f", typ: "write", cfg: map[string]any{"channel": 7}},
+		), textRoot()))
+		Expect(text).To(SatisfyAll(
+			ContainSubstring("func gt_i64(b i64) {a i64} bool"),
+			ContainSubstring("func gt_i64_1(b i64 ns) {a i64 ns} bool"),
+			ContainSubstring("stamp -> gt_i64_1(b=5) -> fault"),
+		))
+		MustSucceed(arc.CompileText(ctx, arc.Text{Raw: text}, textRoot()))
+	})
+
 	DescribeTable("Should not write text for a graph that has no text form",
 		func(ctx SpecContext, g graph.Graph, problem string) {
 			Expect(toText(ctx, g, textRoot())).Error().To(SatisfyAll(
@@ -499,9 +534,13 @@ var _ = Describe("ToText", func() {
 			sensorTo("stable_for", "duration", nil),
 			"an edge feeds param duration of node b (stable.for), not its trigger",
 		),
-		Entry("a param with no literal",
+		Entry("a comparison that does not compile",
 			sensorTo("gt", "a", map[string]any{"b": math.NaN()}),
-			"param b of node b (gt) has no text form",
+			"node b (gt) has no type",
+		),
+		Entry("a param with no literal",
+			sensorTo("stable_for", "input", map[string]any{"duration": []any{}}),
+			"param duration of node b (stable.for) has no text form",
 		),
 		Entry("a constant with no literal",
 			flow(

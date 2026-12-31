@@ -10,6 +10,8 @@
 package text_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/parser"
@@ -30,11 +32,18 @@ var callChannels = StaticResolver{
 }
 
 var _ = Describe("Stored calls", func() {
-	const gtF64 = "\n\nfunc gt_f64(b f64) {a f64} bool {\n\treturn a > b\n}\n"
+	const (
+		gtF64     = "\n\nfunc gt_f64(b f64) {a f64} bool {\n\treturn a > b\n}\n"
+		newestF64 = "\n\nfunc newest_f64(c chan f64) (v f64) {\n\tif time.of(c) > 0 {" +
+			"\n\t\tv = c\n\t}\n}\n"
+		twoWay = "func split() {v f64} (high f64, low f64) {\n\tif v > 2.0 {\n\t\t" +
+			"high = v\n\t} else {\n\t\tlow = v\n\t}\n}\n"
+		oneF64 = "\n\nfunc one_f64() {v f64} u8 {\n\treturn 1\n}\n"
+	)
 
 	replace := func(ctx SpecContext, raw string, module bool) text.StoredCalls {
 		GinkgoHelper()
-		parsed, _ := text.Parse(text.Text{Raw: raw})
+		parsed := MustSucceed(text.Parse(text.Text{Raw: raw}))
 		return text.ReplaceStoredCalls(
 			ctx, parsed, NewStoredRoot(callChannels), module, parser.Config{},
 		)
@@ -83,22 +92,124 @@ var _ = Describe("Stored calls", func() {
 	)
 
 	DescribeTable(
+		"Should write a call with no equal text as the closest form",
+		func(ctx SpecContext, stored string, want text.StoredCalls) {
+			got := replace(ctx, stored, false)
+			Expect(got).To(Equal(want))
+			_, diag := text.Analyze(
+				ctx,
+				MustSucceed(text.Parse(text.Text{Raw: got.Raw})),
+				NewRoot(callChannels),
+			)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		},
+		Entry("a read that another node starts",
+			"z -> on(channel=x) -> y\n", text.StoredCalls{
+				Raw:    "import time\n\nz -> newest_f64(c=x) -> y" + newestF64,
+				Newest: []string{"x"},
+			}),
+		Entry("a read that a transition starts",
+			"z => on(x) -> y\n", text.StoredCalls{
+				Raw:    "import time\n\nz => newest_f64(c=x) -> y" + newestF64,
+				Newest: []string{"x"},
+			}),
+		Entry("a read between a node and a write",
+			"z -> on(channel=x) -> write(channel=y)\n", text.StoredCalls{
+				Raw:    "import time\n\nz -> newest_f64(c=x) -> y" + newestF64,
+				Newest: []string{"x"},
+			}),
+		Entry("a write that feeds another node",
+			"x -> write(channel=y) -> u\n", text.StoredCalls{
+				Raw:    "x -> {output: y, output: one_f64() -> u}" + oneF64,
+				Counts: []string{"y"},
+			}),
+		Entry("two writes that feed a node, with one function",
+			"x -> write(y) -> u\nz -> write(y) -> u\n", text.StoredCalls{
+				Raw: "x -> {output: y, output: one_f64() -> u}\n" +
+					"z -> {output: y, output: one_f64() -> u}" + oneF64,
+				Counts: []string{"y"},
+			}),
+		Entry("a write between two writes",
+			"x -> write(channel=y) -> write(channel=u)\n", text.StoredCalls{
+				Raw:    "x -> {output: y, output: one_f64() -> u}" + oneF64,
+				Counts: []string{"y"},
+			}),
+		Entry("a write after a function with a named output",
+			"func f() {v f64} (half f64) {\n\thalf = v / 2.0\n}\n"+
+				"x -> f() -> write(channel=y) -> u\n", text.StoredCalls{
+				Raw: "func f() {v f64} (half f64) {\n\thalf = v / 2.0\n}\n" +
+					"x -> f() -> {half: y, half: one_f64() -> u}" + oneF64,
+				Counts: []string{"y"},
+			}),
+		Entry("a write at the start of a table entry",
+			twoWay+"x -> split() -> {high: write(channel=y) -> u, low: z}\n",
+			text.StoredCalls{
+				Raw: twoWay + "x -> split() -> {high: y, high: one_f64() -> u, low: z}" +
+					oneF64,
+				Counts: []string{"y"},
+			}),
+		Entry("a write before a transition",
+			"sequence run {\n\tstage {\n\t\tx -> write(channel=y) => next\n\t}\n"+
+				"\tstage {\n\t\t1 -> u\n\t}\n}\nu => run\n", text.StoredCalls{
+				Raw: "sequence run {\n\tstage {\n\t\tx -> {output: y, output: " +
+					"one_f64() => next}\n\t}\n\tstage {\n\t\t1 -> u\n\t}\n}\nu => run" +
+					oneF64,
+				Counts: []string{"y"},
+			}),
+		Entry("a read in a program that imports time by another name",
+			"import time as clock\nz -> on(channel=x) -> y\n", text.StoredCalls{
+				Raw: "import time as clock\nz -> newest_f64(c=x) -> y" +
+					strings.ReplaceAll(newestF64, "time.of", "clock.of"),
+				Newest: []string{"x"},
+			}),
+		Entry("a read in a program that uses the name time",
+			"func time() f64 {\n\treturn 1.0\n}\nz -> on(channel=x) -> y\n",
+			text.StoredCalls{
+				Raw: "import time as time_1\n\nfunc time() f64 {\n\treturn 1.0\n}\n" +
+					"z -> newest_f64(c=x) -> y" +
+					strings.ReplaceAll(newestF64, "time.of", "time_1.of"),
+				Newest: []string{"x"},
+			}),
+		Entry("a read of a channel that a sequence takes",
+			"sequence run(c chan f64) {\n\tstage {\n\t\tz -> on(channel=c) -> y\n"+
+				"\t}\n}\nu => run(c=x)\n", text.StoredCalls{
+				Raw: "import time\n\nsequence run(c chan f64) {\n\tstage {\n\t\tz -> newest_f64(c=c) " +
+					"-> y\n\t}\n}\nu => run(c=x)" + newestF64,
+				Newest: []string{"c"},
+			}),
+	)
+
+	DescribeTable(
 		"Should keep",
-		func(ctx SpecContext, stored string, kept ...string) {
+		func(ctx SpecContext, stored string, kept []string) {
 			Expect(replace(ctx, stored, false)).
 				To(Equal(text.StoredCalls{Raw: stored, Kept: kept}))
 		},
 		Entry("a function that the program declares",
-			"func gt(b f64) {a f64} bool {\n\treturn a > b\n}\nx -> gt(b=3.0) -> k\n"),
-		Entry("a channel name", "x -> y\n"),
-		Entry("a comparison whose input has no type", "gone -> gt(b=3.0) -> k\n"),
-		Entry("a read that another node feeds", "z -> on(channel=x) -> y\n", "on"),
-		Entry(
-			"a write that feeds another node",
-			"x -> write(channel=y) -> u\n",
-			"write",
-		),
+			"func gt(b f64) {a f64} bool {\n\treturn a > b\n}\nx -> gt(b=3.0) -> k\n",
+			nil),
+		Entry("a channel name", "x -> y\n", nil),
+		Entry("a comparison whose input has no type",
+			"gone -> gt(b=3.0) -> k\n", []string{"gt"}),
+		Entry("a read of nothing", "on() -> y\n", []string{"on"}),
+		Entry("a read of no channel that another node starts",
+			"z -> on(channel=gone) -> gone\n", []string{"on"}),
+		Entry("a write to no channel that feeds another node",
+			"gone -> write(channel=gone) -> u\n", []string{"write"}),
+		Entry("a write that feeds a table",
+			"x -> write(channel=y) -> {output: u}\n", []string{"write"}),
+		Entry("a write after a node in a table entry",
+			twoWay+"x -> split() -> {high: split() -> write(channel=y) -> u}\n",
+			[]string{"write"}),
 	)
+
+	It("Should write a comparison before a channel that does not exist", func(
+		ctx SpecContext,
+	) {
+		Expect(replace(ctx, "x -> gt(b=3.0) -> gone\n", false)).To(Equal(
+			text.StoredCalls{Raw: "x -> gt_f64(b=3.0) -> gone" + gtF64, Compares: true},
+		))
+	})
 
 	It("Should write the calls of a module", func(ctx SpecContext) {
 		Expect(replace(ctx,

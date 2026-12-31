@@ -271,7 +271,9 @@ func (w *textWriter) declareComparisons() {
 		}
 		call := n.name + " " + p.Type.String()
 		if _, ok = names[call]; !ok {
-			names[call] = w.freeName(op.DeclarationName(n.name, p.Type))
+			names[call] = w.freeName(
+				op.DeclarationName(n.name, p.Type), slices.Collect(maps.Values(names)),
+			)
 			w.functions = append(
 				w.functions, op.Declaration(n.name, names[call], p.Type),
 			)
@@ -281,11 +283,11 @@ func (w *textWriter) declareComparisons() {
 }
 
 // freeName returns base, or base with a number at its end, that names no function of
-// the graph and no symbol of root.
-func (w *textWriter) freeName(base string) string {
+// the graph, no symbol of root, and is not in used.
+func (w *textWriter) freeName(base string, used []string) string {
 	name := base
 	for i := 1; ; i++ {
-		if !w.isFunction(name) {
+		if !w.isFunction(name) && !slices.Contains(used, name) {
 			_, err := w.root.Resolve(w.ctx, name)
 			if err != nil {
 				if !missing(err) && w.err == nil {

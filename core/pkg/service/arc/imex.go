@@ -129,8 +129,19 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 					return resource.ID{}, err
 				}
 			}
-			if _, err = s.ConvertCalls(ctx, tx, &a); err != nil {
+			calls, err := s.ConvertCalls(ctx, tx, &a)
+			if err != nil {
 				return resource.ID{}, err
+			}
+			if message, description := calls.Warning(); message != "" {
+				if err = s.report(ctx, tx, opts, status.Status[any]{
+					Name:        a.Base().Name,
+					Variant:     status.VariantWarning,
+					Message:     message,
+					Description: description,
+				}); err != nil {
+					return resource.ID{}, err
+				}
 			}
 		}
 		// A file can hold the channel keys of another Core.

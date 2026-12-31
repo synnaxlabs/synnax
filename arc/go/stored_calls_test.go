@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl/channels"
@@ -30,6 +31,8 @@ const (
 	callXKey     = 11
 	callYKey     = 12
 	callKKey     = 13
+	callZKey     = 14
+	callUKey     = 15
 )
 
 var (
@@ -52,12 +55,26 @@ var (
 			Type: types.Chan(types.Bool()),
 			ID:   callKKey,
 		},
+		{
+			Name: "z",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   callZKey,
+		},
+		{
+			Name: "u",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.U8()),
+			ID:   callUKey,
+		},
 	}
 	callDigests = []channels.Digest{
 		{Key: callClockKey, DataType: telem.TimestampT},
 		{Key: callXKey, DataType: telem.Float64T},
 		{Key: callYKey, DataType: telem.Float64T},
 		{Key: callKKey, DataType: telem.BooleanT},
+		{Key: callZKey, DataType: telem.Float64T},
+		{Key: callUKey, DataType: telem.Uint8T},
 	}
 )
 
@@ -67,21 +84,38 @@ type written struct {
 	Data, Times []byte
 }
 
-// runCalls runs prog on two batches of x, and returns what it writes after each one.
-func runCalls(ctx context.Context, prog arc.Program) [][]written {
+// arrival is a batch of the channel with key that arrives in one step.
+type arrival struct {
+	key   uint32
+	batch []float64
+}
+
+// runCalls runs prog on arrivals, or on two batches of x with none, and returns what it
+// writes after each one.
+func runCalls(
+	ctx context.Context,
+	prog arc.Program,
+	arrivals ...arrival,
+) [][]written {
 	GinkgoHelper()
 	h := newProgramHarness(ctx, prog, callDigests...)
 	defer h.Close(ctx)
-	var out [][]written
+	if len(arrivals) == 0 {
+		arrivals = []arrival{
+			{callXKey, []float64{1, 3, 5}},
+			{callXKey, []float64{4, 2, 3, 9}},
+		}
+	}
+	out := make([][]written, 0, len(arrivals))
 	at := telem.TimeStamp(0)
-	for _, batch := range [][]float64{{1, 3, 5}, {4, 2, 3, 9}} {
-		stamps := make([]telem.TimeStamp, len(batch))
+	for _, a := range arrivals {
+		stamps := make([]telem.TimeStamp, len(a.batch))
 		for i := range stamps {
 			at += telem.TimeStamp(telem.Second)
 			stamps[i] = at
 		}
 		h.IngestIndexed(
-			callClockKey, telem.NewSeries(stamps), callXKey, telem.NewSeries(batch),
+			callClockKey, telem.NewSeries(stamps), a.key, telem.NewSeries(a.batch),
 		)
 		h.Tick(ctx, telem.Millisecond)
 		h.channelState.ClearReads()
@@ -98,24 +132,48 @@ func runCalls(ctx context.Context, prog arc.Program) [][]written {
 	return out
 }
 
+// writtenTo returns what steps write to the channel with key, in each step.
+func writtenTo(steps [][]written, key uint32) [][]written {
+	return lo.Map(steps, func(step []written, _ int) []written {
+		return lo.Filter(step, func(w written, _ int) bool { return w.Key == key })
+	})
+}
+
+// upgraded returns the text that replaces stored.
+func upgraded(ctx context.Context, stored string) string {
+	GinkgoHelper()
+	raw := text.ReplaceStoredCalls(
+		ctx,
+		MustSucceed(text.Parse(text.Text{Raw: stored})),
+		NewStoredRoot(callChannels),
+		false,
+		parser.Config{},
+	).Raw
+	Expect(raw).ToNot(Equal(stored))
+	return raw
+}
+
+// compileStored compiles text that a release before v0.63 stored.
+func compileStored(ctx context.Context, stored string) arc.Program {
+	GinkgoHelper()
+	return MustSucceed(arc.CompileText(
+		ctx, arc.Text{Raw: stored}, NewStoredRoot(callChannels),
+	))
+}
+
+// compileNew compiles text that this release accepts.
+func compileNew(ctx context.Context, raw string) arc.Program {
+	GinkgoHelper()
+	return MustSucceed(arc.CompileText(ctx, arc.Text{Raw: raw}, NewRoot(callChannels)))
+}
+
 var _ = Describe("Stored calls", func() {
 	DescribeTable("Should write what the calls wrote, with the same times",
 		func(ctx SpecContext, stored string) {
-			raw := text.ReplaceStoredCalls(
-				ctx,
-				MustSucceed(text.Parse(text.Text{Raw: stored})),
-				NewStoredRoot(callChannels),
-				false,
-				parser.Config{},
-			).Raw
-			Expect(raw).ToNot(Equal(stored))
-			want := runCalls(ctx, MustSucceed(arc.CompileText(
-				ctx, arc.Text{Raw: stored}, NewStoredRoot(callChannels),
-			)))
+			want := runCalls(ctx, compileStored(ctx, stored))
 			Expect(want).To(HaveEach(Not(BeEmpty())))
-			Expect(runCalls(ctx, MustSucceed(arc.CompileText(
-				ctx, arc.Text{Raw: raw}, NewRoot(callChannels),
-			)))).To(Equal(want))
+			Expect(runCalls(ctx, compileNew(ctx, upgraded(ctx, stored)))).
+				To(Equal(want))
 		},
 		Entry("on", "on(channel=x) -> y"),
 		Entry("on with a channel by position", "on(x) -> y"),
@@ -128,4 +186,51 @@ var _ = Describe("Stored calls", func() {
 		Entry("eq", "x -> eq(b=3.0) -> k"),
 		Entry("ne", "x -> ne(b=3.0) -> k"),
 	)
+
+	DescribeTable("Should write what a write that feeds a node wrote, with one 1 for "+
+		"each sample after it",
+		func(ctx SpecContext, stored string) {
+			var (
+				old = runCalls(ctx, compileStored(ctx, stored))
+				got = runCalls(ctx, compileNew(ctx, upgraded(ctx, stored)))
+			)
+			Expect(writtenTo(old, callYKey)).To(HaveEach(HaveLen(1)))
+			Expect(writtenTo(got, callYKey)).To(Equal(writtenTo(old, callYKey)))
+			ones := func(steps [][]written) [][]byte {
+				return lo.Map(
+					writtenTo(steps, callUKey),
+					func(step []written, _ int) []byte { return step[0].Data },
+				)
+			}
+			Expect(ones(old)).To(Equal([][]byte{{1}, {1}}))
+			Expect(ones(got)).To(Equal([][]byte{{1, 1, 1}, {1, 1, 1, 1}}))
+		},
+		Entry("after a channel", "x -> write(channel=y) -> u"),
+		Entry("after a function",
+			"func half() {v f64} f64 {\n\treturn v / 2.0\n}\n"+
+				"x -> half() -> write(channel=y) -> u"),
+	)
+
+	It("Should write the newest value of a read that another node starts", func(
+		ctx SpecContext,
+	) {
+		var (
+			stored   = "z -> on(channel=x) -> y"
+			arrivals = []arrival{
+				{callZKey, []float64{1}},
+				{callXKey, []float64{5, 1, 4}},
+				{callZKey, []float64{2}},
+			}
+			old = runCalls(ctx, compileStored(ctx, stored), arrivals...)
+			got = runCalls(ctx, compileNew(ctx, upgraded(ctx, stored)), arrivals...)
+		)
+		Expect(old[:2]).To(HaveEach(BeEmpty()))
+		Expect(old[2]).To(HaveExactElements(
+			HaveField("Data", telem.NewSeriesV(5.0, 1.0, 4.0).Data),
+		))
+		Expect(got[:2]).To(HaveEach(BeEmpty()))
+		Expect(got[2]).To(HaveExactElements(
+			HaveField("Data", telem.NewSeriesV(4.0).Data),
+		))
+	})
 })

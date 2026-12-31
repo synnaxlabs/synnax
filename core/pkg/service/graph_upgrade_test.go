@@ -284,7 +284,7 @@ var _ = Describe("Graph upgrade", func() {
 			Expect(gorp.BindValue(gorp.NewRetrieve[task.Key, *task.Task]().
 				Where(gorp.MatchKeys[task.Key, *task.Task](key)), &t).
 				Exec(ctx, n.DB)).To(Succeed())
-			t.Rack = lo.ToPtr(r.Key)
+			t.Rack = new(r.Key)
 			Expect(gorp.WrapWriter[task.Key, *task.Task](n.DB).Set(ctx, &t)).
 				To(Succeed())
 		}
@@ -346,8 +346,10 @@ var _ = Describe("Graph upgrade", func() {
 					"pressure -> gt(b=5) -> limit\n", false, true),
 		)
 
-		DescribeTable("Should keep a call with no equal text, and say so once",
-			func(ctx SpecContext, raw, call string, starts bool) {
+		DescribeTable(
+			"Should write a call with no equal text as the closest form, and "+
+				"say once what it does now",
+			func(ctx SpecContext, raw, call, message, does string, starts bool) {
 				storeV062(
 					ctx, n, []string{"pressure", "limit"}, func([]channelv1.Channel) {},
 				)
@@ -358,20 +360,42 @@ var _ = Describe("Graph upgrade", func() {
 				Expect(sourceOf(ctx, n, key)).To(ContainSubstring(call))
 				Expect(autoStarts(ctx, n, tks[0])).To(Equal(starts))
 				Expect(kept(ctx, l)).To(HaveExactElements(SatisfyAll(
+					HaveField("Name", arcIn(ctx, key).Name),
 					HaveField("Variant", status.VariantWarning),
-					HaveField("Message", "Change this Arc by hand"),
-					HaveField(
-						"Description",
-						ContainSubstring("The Arc no longer compiles"),
-					),
+					HaveField("Message", message),
+					HaveField("Description", ContainSubstring(does)),
 				)))
 			},
-			Entry("on a Driver", "limit -> on(channel=pressure) -> limit\n",
-				"limit -> on(channel=pressure) -> limit", true),
-			Entry("beside a comparison, on a Driver",
+			Entry("a read that another node starts",
+				"limit -> on(channel=pressure) -> limit\n",
+				"limit -> newest_f32(c=pressure) -> limit",
+				"Check this Arc",
+				"the next node now gets only the newest value of `pressure`, not the "+
+					"whole last batch",
+				true),
+			Entry(
+				"a write that feeds another node",
+				"import ( status )\n\npressure -> write(channel=limit) -> "+
+					"status.set(key_or_name=\"a\", variant=\"error\", message=\"m\")\n",
+				"pressure -> write_f32(c=limit) -> status.set",
+				"Check this Arc",
+				"The node after a write to `limit` now gets one 1 for each sample, not "+
+					"one for each batch",
+				true,
+			),
+			Entry("a read beside a comparison",
 				"import ( status )\n\nlimit -> on(channel=pressure) -> gt(b=5) -> "+
 					"status.set(key_or_name=\"a\", variant=\"error\", message=\"m\")\n",
-				"limit -> on(channel=pressure) -> gt_f32(b=5)", false),
+				"limit -> newest_f32(c=pressure) -> gt_f32(b=5)",
+				"Start this Arc by hand",
+				"only the newest value of `pressure`",
+				false),
+			Entry("a comparison of a channel that does not exist",
+				"gone -> gt(b=5) -> limit\n",
+				"gone -> gt(b=5) -> limit",
+				"Change this Arc by hand",
+				"Its text calls `gt`, which Arc no longer has",
+				true),
 		)
 
 		It("Should wait for a person on a Driver when it was a graph",
