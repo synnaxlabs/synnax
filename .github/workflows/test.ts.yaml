@@ -332,6 +332,7 @@ jobs:
           core: true
 
       - name: Start Core
+        id: core
         if: env.SERVICES == 'docker' && inputs.core_image != '' && env.FORK != 'true'
         uses: ./.github/actions/start-service
         env:
@@ -687,7 +688,7 @@ jobs:
         if: inputs.runtimes && matrix.lint && env.FORK != 'true'
         timeout-minutes: 5
         env:
-          IMAGE: ${{ inputs.core_image }}
+          IMAGE: ${{ steps.core.outputs.image }}
           SYNNAX_AUTO_CERT: true
           SYNNAX_MEM: true
           SYNNAX_PASSWORD: synnax-test-password

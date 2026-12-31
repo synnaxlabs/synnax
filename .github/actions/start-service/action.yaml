@@ -8,12 +8,13 @@
 # included in the file licenses/APL.txt.
 
 # Starts a container by digest, publishes its port, and waits for its health check, if
-# it has one. An image tagged `src-<hash>` with no digest is one that a fork's run
-# built, and the action loads it from the artifact that Build - Docker uploaded. A
-# workflow calls this instead of using `services`, because a service image cannot be
-# both pinned and optional. Pass the container's variables in the env of the calling
-# step and name them in `variables`. The caller removes the container: build bots
-# outlive the job.
+# it has one. When the registry does not give the image, the action loads it from the
+# artifact that Build - Docker uploaded in the same run, which the tag `src-<hash>`
+# names. An image with that tag and no digest is one that a fork's run built, and it
+# exists only as the artifact. A workflow calls this instead of using `services`,
+# because a service image cannot be both pinned and optional. Pass the container's
+# variables in the env of the calling step and name them in `variables`. The caller
+# removes the container: build bots outlive the job.
 
 name: Start service
 description: Start a container from a pinned image
@@ -23,7 +24,9 @@ inputs:
     description: Container name
     required: true
   image:
-    description: Image reference, pinned by digest, or the tag of a fork's image
+    description:
+      Image reference, as <repository>:src-<hash>@<digest>, or with no digest for a
+      fork's image
     required: true
   port:
     description: Port to publish on the host
@@ -36,53 +39,62 @@ inputs:
     required: false
     default: ""
 
+outputs:
+  image:
+    description: The reference that Docker on this host knows the image by
+    value: ${{ steps.pull.outputs.image }}
+
 runs:
   using: composite
   steps:
-    - name: Name the artifact of the image
-      id: artifact
+    # GitHub Container Registry drops logins and pulls at times. It can also report a
+    # part of an image as not found for minutes, on one runner while others pull it.
+    # More tries do not help then, so the image comes from the artifact of the run.
+    - name: Pull the image
+      id: pull
       shell: bash
       env:
         IMAGE: ${{ inputs.image }}
+        TOKEN: ${{ inputs.token }}
       run: |
-        if [[ $IMAGE != *@* && ${IMAGE##*:} == src-* ]]; then
-          echo "name=image-${IMAGE##*:}" >> "$GITHUB_OUTPUT"
+        if [[ $IMAGE == *@* ]]; then
+          for wait in 10 30 0; do
+            if docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin \
+              <<< "$TOKEN" && docker pull --quiet "$IMAGE"; then
+              echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep "$wait"
+          done
+          echo "::warning::Could not pull $IMAGE, so the job loads its artifact."
         fi
+        image=${IMAGE%@*}
+        if [[ ${image##*:} != src-* ]]; then
+          echo "::error::$IMAGE has no tag that names an artifact."
+          exit 1
+        fi
+        echo "image=$image" >> "$GITHUB_OUTPUT"
+        echo "artifact=image-${image##*:}" >> "$GITHUB_OUTPUT"
 
     - name: Download the image
-      if: steps.artifact.outputs.name != ''
+      if: steps.pull.outputs.artifact != ''
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
-        name: ${{ steps.artifact.outputs.name }}
-        path: ${{ runner.temp }}/${{ steps.artifact.outputs.name }}
+        name: ${{ steps.pull.outputs.artifact }}
+        path: ${{ runner.temp }}/${{ steps.pull.outputs.artifact }}
 
     - name: Start the container
       shell: bash
       env:
-        IMAGE: ${{ inputs.image }}
+        IMAGE: ${{ steps.pull.outputs.image }}
         NAME: ${{ inputs.name }}
         PORT: ${{ inputs.port }}
-        TOKEN: ${{ inputs.token }}
         VARIABLES: ${{ inputs.variables }}
-        ARTIFACT: ${{ steps.artifact.outputs.name }}
+        ARTIFACT: ${{ steps.pull.outputs.artifact }}
       run: |
         docker rm --force "$NAME" 2> /dev/null || true
         if [ -n "$ARTIFACT" ]; then
           docker load --input "$RUNNER_TEMP/$ARTIFACT/image.tar"
-        else
-          # GitHub Container Registry drops logins and pulls, and can report an image
-          # as not found, for a few minutes at a time.
-          for attempt in 1 2 3 4 5 6; do
-            if docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin \
-              <<< "$TOKEN" && docker pull --quiet "$IMAGE"; then
-              break
-            fi
-            if [ "$attempt" = 6 ]; then
-              echo "Could not pull $IMAGE after 6 attempts" >&2
-              exit 1
-            fi
-            sleep $((attempt * 15))
-          done
         fi
         args=()
         for variable in $VARIABLES; do args+=(--env "$variable"); done
