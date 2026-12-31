@@ -15,6 +15,7 @@ import (
 	"encoding/json/v2"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
@@ -67,8 +68,10 @@ func taskSchema() *jsonschema.Schema {
 			"performance": {
 				Description: "performance sets how closely the runtime holds timer " +
 					"deadlines.",
-				Ref:     jsonschema.DefRef("arc_task.Performance"),
-				Default: jsontext.Value(`"auto"`),
+				Ref: jsonschema.DefRef("arc_task.Performance"),
+				Default: jsontext.Value(
+					strconv.Quote(string(taskversions.PerformanceAuto)),
+				),
 			},
 		},
 		AdditionalProperties: &jsonschema.Schema{Never: true},
