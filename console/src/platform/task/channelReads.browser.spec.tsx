@@ -145,7 +145,7 @@ describe("the reads of the channels of a list", () => {
     expect(screen.queryByText("(1 more error)")).toBeNull();
   });
 
-  it("should read again when a row mounts after a failed read", async () => {
+  it("should read only the channel of a row that mounts after a failed read", async () => {
     const channels = await createChannels(2);
     const { client, state } = createFailingClient(new Error("the disk is gone"));
     const { form } = await renderList(client, channels);
@@ -153,10 +153,13 @@ describe("the reads of the channels of a list", () => {
     await screen.findByText(/^port0 channel: /);
     act(() => form.current?.set(disabled, true));
     state.failing = false;
-    expect(screen.getByText(/^port0 channel: /)).toBeTruthy();
+    const send = spyOnSend(client);
     act(() => form.current?.set(disabled, false));
-    for (const { name } of channels) await screen.findByText(name);
-    expect(screen.queryByText(/^port0 channel: /)).toBeNull();
+    await screen.findByText(channels[1].name);
+    expect(screen.getByText(/^port0 channel: /)).toBeTruthy();
+    const reads = send.mock.calls.filter(([target]) => target === RETRIEVE);
+    expect(reads).toHaveLength(1);
+    expect(JSON.stringify(reads[0][1])).not.toContain(String(channels[0].key));
   });
 
   it("should not call a channel that is gone a failed read", async () => {

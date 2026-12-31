@@ -36,8 +36,6 @@ export const useReadFailure = (key: channel.Key): string | undefined =>
 export interface ChannelReads {
   /** The channels that the client does not hold yet. */
   unread: channel.Key[];
-  /** The request. */
-  request?: ReturnType<typeof query.keysRequest<channel.Key>>;
   /** Why the request failed. */
   failure?: string;
 }
@@ -70,11 +68,12 @@ const useUnread = (keys: channel.Key[]): channel.Key[] => {
 /** Reads the channels with one request, or with none when the client holds them. */
 export const useChannelReads = (channels: channel.Key[]): ChannelReads => {
   const keys = Array.from(new Set(channels));
-  const request = query.keysRequest(keys);
-  const result = Channel.useResultMultiple(keys.length === 0 ? null : request);
+  const result = Channel.useResultMultiple(
+    keys.length === 0 ? null : query.keysRequest(keys),
+  );
   const unread = useUnread(keys);
   if (result.variant !== "loading" && result.variant !== "error") return NONE;
-  return { unread, request, failure: readFailure(result) };
+  return { unread, failure: readFailure(result) };
 };
 
 /**
@@ -84,11 +83,11 @@ export const useChannelReads = (channels: channel.Key[]): ChannelReads => {
 export const useChannelRead = (
   key: channel.Key,
 ): { result: Flux.Result<string>; failure?: string } => {
-  const { unread, request, failure } = useReads();
+  const { unread, failure } = useReads();
   const isShared = unread.includes(key);
-  // Each new mount asks again for a request that failed, so a row that scrolls into
-  // view tries again.
-  Channel.useResultMultiple(isShared && request != null ? request : null);
-  const result = Channel.useResultName(isShared || key === 0 ? null : { key });
+  // After a failure, each row reads its own channel, so a row that scrolls into view
+  // tries again without the rest of the list.
+  const isWaiting = isShared && failure == null;
+  const result = Channel.useResultName(isWaiting || key === 0 ? null : { key });
   return { result, failure: isShared ? failure : readFailure(result) };
 };
