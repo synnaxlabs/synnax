@@ -74,7 +74,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 			RBAC:        svc.RBAC,
 		}))
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames("sy_channel_action_set")).
+			Where(channel.MatchHandles("sy_channel_action_set")).
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
 	})
@@ -128,7 +128,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 		}
 	}
 	double := func(c channel.Channel) string {
-		return fmt.Sprintf("return %s * 2", c.Name)
+		return fmt.Sprintf("return %s * 2", c.Handle)
 	}
 	// createOutput creates c with a new output and returns the output.
 	createOutput := func(ctx SpecContext, c calculation.Calculation) channel.Channel {
@@ -136,7 +136,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 		var created []channel.Channel
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			created, err = svc.Calculation.NewWriter(tx).
-				CreateOutput(ctx, &c, channel.Channel{Name: UniqueChannelName()})
+				CreateOutput(ctx, &c, channel.Channel{Handle: UniqueChannelName()})
 			return err
 		})).To(Succeed())
 		return created[0]

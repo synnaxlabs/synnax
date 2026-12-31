@@ -134,7 +134,7 @@ var _ = Describe("Metrics", func() {
 		) {
 			var ch channel.Channel
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(names[i])).
+				Where(channel.MatchHandles(names[i])).
 				Entry(&ch).
 				Exec(ctx, dist.DB),
 			).To(Succeed())
@@ -152,11 +152,11 @@ var _ = Describe("Metrics", func() {
 				expectedName := names[2]
 				var ch channel.Channel
 				Expect(channelSvc.NewRetrieve().
-					Where(channel.MatchNames(expectedName)).
+					Where(channel.MatchHandles(expectedName)).
 					Entry(&ch).
 					Exec(ctx, dist.DB),
 				).To(Succeed())
-				Expect(ch.Name).To(Equal(expectedName))
+				Expect(ch.Handle).To(Equal(expectedName))
 				Expect(ch.DataType).To(Equal(telem.Float32T))
 				Expect(ch.Virtual).To(BeTrue())
 				var calc calculation.Calculation
@@ -185,7 +185,7 @@ var _ = Describe("Metrics", func() {
 			var channels []channel.Channel
 			Expect(channelSvc.
 				NewRetrieve().
-				Where(channel.MatchNames(names...)).
+				Where(channel.MatchHandles(names...)).
 				Entries(&channels).
 				Exec(ctx, dist.DB),
 			).To(Succeed())
@@ -212,7 +212,7 @@ var _ = Describe("Metrics", func() {
 			GinkgoHelper()
 			var ch channel.Channel
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(name)).
+				Where(channel.MatchHandles(name)).
 				Entry(&ch).
 				Exec(ctx, dist.DB)).To(Succeed())
 			return ch
@@ -268,7 +268,7 @@ var _ = Describe("Metrics", func() {
 				svc = open(ctx)
 				var held []channel.Channel
 				Expect(channelSvc.NewRetrieve().
-					Where(channel.MatchNames(names[1])).
+					Where(channel.MatchHandles(names[1])).
 					Entries(&held).
 					Exec(ctx, dist.DB)).To(Succeed())
 				Expect(held).To(ConsistOf(
@@ -288,7 +288,7 @@ var _ = Describe("Metrics", func() {
 			ts := retrieve(ctx, names[3])
 			total := retrieve(ctx, names[2])
 			text := channel.Channel{
-				Name:     ts.Name,
+				Handle:     ts.Handle,
 				DataType: telem.StringT,
 				Group:    ts.Group,
 			}
@@ -363,7 +363,7 @@ var _ = Describe("Metrics", func() {
 		It("Should keep the metrics it wrote after Close", func(ctx SpecContext) {
 			var ch channel.Channel
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+				Where(channel.MatchHandles(getNames(dist.Identity.HostKey)[0])).
 				Entry(&ch).
 				Exec(ctx, dist.DB)).To(Succeed())
 			tr := telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax}
@@ -408,7 +408,7 @@ var _ = Describe("Metrics", func() {
 				}))
 				var ch channel.Channel
 				Expect(channelSvc.NewRetrieve().
-					Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+					Where(channel.MatchHandles(getNames(dist.Identity.HostKey)[0])).
 					Entry(&ch).
 					Exec(ctx, dist.DB)).To(Succeed())
 				tr := telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax}
@@ -444,7 +444,7 @@ var _ = Describe("Metrics", func() {
 			}))
 			var ch channel.Channel
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+				Where(channel.MatchHandles(getNames(dist.Identity.HostKey)[0])).
 				Entry(&ch).
 				Exec(ctx, dist.DB)).To(Succeed())
 			// The writer stamps each frame with the current time, which this stored
@@ -536,7 +536,7 @@ var _ = Describe("Metrics", func() {
 			ctx := context.Background()
 			// Write some data to time-series database so disk size metrics are non-zero
 			dataCh := &channel.Channel{
-				Name:     "metrics_test_data",
+				Handle:     "metrics_test_data",
 				DataType: telem.Float32T,
 			}
 			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -578,7 +578,7 @@ var _ = Describe("Metrics", func() {
 			var channels []channel.Channel
 			names := getNames(dist.Identity.HostKey)
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(names...)).
+				Where(channel.MatchHandles(names...)).
 				Entries(&channels).
 				Exec(ctx, dist.DB),
 			).To(Succeed())
@@ -599,13 +599,13 @@ var _ = Describe("Metrics", func() {
 			names := getNames(dist.Identity.HostKey)
 			var channels []channel.Channel
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(names...)).
+				Where(channel.MatchHandles(names...)).
 				Entries(&channels).
 				Exec(ctx, dist.DB),
 			).To(Succeed())
 			keyByName := make(map[string]channel.Key, len(channels))
 			for _, ch := range channels {
-				keyByName[ch.Name] = ch.Key()
+				keyByName[ch.Handle] = ch.Key()
 			}
 
 			// The raw metrics and the reactive total_size_gb calculation are
@@ -688,7 +688,7 @@ var _ = Describe("Metrics", func() {
 		StartRun(svc.Run)
 		var ch channel.Channel
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames(getNames(dist.Identity.HostKey)[3])).
+			Where(channel.MatchHandles(getNames(dist.Identity.HostKey)[3])).
 			Entry(&ch).
 			Exec(ctx, dist.DB)).To(Succeed())
 		streamer := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
@@ -745,13 +745,13 @@ var _ = Describe("Metrics", func() {
 				StartRun(svc.Run)
 				var channels []channel.Channel
 				Expect(channelSvc.NewRetrieve().
-					Where(channel.MatchNames(names[0], names[1], names[3])).
+					Where(channel.MatchHandles(names[0], names[1], names[3])).
 					Entries(&channels).
 					Exec(ctx, dist.DB)).To(Succeed())
 				Expect(channels).To(HaveLen(3))
 				keyByName := make(map[string]channel.Key, len(channels))
 				for _, ch := range channels {
-					keyByName[ch.Name] = ch.Key()
+					keyByName[ch.Handle] = ch.Key()
 				}
 				streamer := MustSucceed(
 					framerSvc.NewStreamer(ctx, framer.StreamerConfig{

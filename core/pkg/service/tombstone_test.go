@@ -88,7 +88,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 	createShown := func(ctx SpecContext, g group.Group, name string) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     name,
+			Handle:     name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -179,7 +179,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Expect(plan.Entries).To(Equal([]impact.Entry{{
 				Record: channel.ResourceID(dead.Key()),
 				Effect: impact.EffectDelete,
-				Path:   new(parent.Name + "." + g.Name + "." + dead.Name),
+				Path:   new(parent.Name + "." + g.Name + "." + dead.Handle),
 			}}))
 			Expect(plan.Token).ToNot(BeEmpty())
 		})
@@ -259,7 +259,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			g := createFolder(ctx)
 			dead := deleteShown(ctx, g)
 			live := createShown(ctx, g, UniqueChannelName())
-			renameOnto(ctx, live, dead.Name)
+			renameOnto(ctx, live, dead.Handle)
 			plan := MustSucceed(layer.Impact.Plan(
 				ctx,
 				db,
@@ -269,7 +269,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Expect(plan.Entries).To(ContainElement(impact.Entry{
 				Record: channel.ResourceID(dead.Key()),
 				Effect: impact.EffectDelete,
-				Path:   new(g.Name + "." + dead.Name),
+				Path:   new(g.Name + "." + dead.Handle),
 			}))
 		})
 
@@ -279,13 +279,13 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			g := createFolder(ctx)
 			dead := deleteShown(ctx, g)
 			live := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
 			}
 			Create(ctx, db, layer.Channel, &live)
-			renameOnto(ctx, live, dead.Name)
+			renameOnto(ctx, live, dead.Handle)
 			plan := MustSucceed(layer.Impact.Plan(
 				ctx,
 				db,
@@ -304,7 +304,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 	) (channel.Channel, schematic.Schematic) {
 		GinkgoHelper()
 		dead := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -346,7 +346,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		g := createFolder(ctx)
 		dead, sch := deleteInSchematic(ctx, g)
 		live := channel.Channel{
-			Name:     dead.Name,
+			Handle:     dead.Handle,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -364,7 +364,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			create := func(name string) channel.Channel {
 				GinkgoHelper()
 				ch := channel.Channel{
-					Name:     name,
+					Handle:     name,
 					DataType: telem.Float32T,
 					Virtual:  true,
 					Group:    &g.Key,
@@ -396,7 +396,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
 			})).To(Succeed())
-			live := create(dead.Name)
+			live := create(dead.Handle)
 			var res table.Table
 			Expect(layer.Table.NewRetrieve().
 				Where(table.MatchKeys(t.Key)).
@@ -414,7 +414,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		create := func(ctx SpecContext, g *group.Key, name string) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     name,
+				Handle:     name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    g,
@@ -516,8 +516,8 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			deleteAll(ctx, x, gone)
 			rec := &Recorder[lineplot.Key, lineplot.Action]{}
 			DeferCleanup(layer.LinePlot.OnAction(rec.Record))
-			live := create(ctx, &g.Key, gone.Name)
-			liveX := create(ctx, &g.Key, x.Name)
+			live := create(ctx, &g.Key, gone.Handle)
+			liveX := create(ctx, &g.Key, x.Handle)
 			res := retrievePlot(ctx, plot.Key)
 			Expect(res.Channels).To(Equal(lineplot.Channels{
 				X1: new(liveX.Key()),
@@ -555,7 +555,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			})
 			deleteAll(ctx, x)
 			index := channel.Channel{
-				Name:     x.Name,
+				Handle:     x.Handle,
 				DataType: telem.TimestampT,
 				Group:    &g.Key,
 			}
@@ -573,7 +573,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			"the channel", func(ctx SpecContext) {
 			g := createFolder(ctx)
 			dead := create(ctx, &g.Key, UniqueChannelName())
-			live := create(ctx, nil, dead.Name)
+			live := create(ctx, nil, dead.Handle)
 			styled := func(k channel.Key, width float64) lineplot.Line {
 				return lineplot.Line{
 					YAxis: lineplot.YAxisKeyY1, YChannel: k, StrokeWidth: width,
@@ -608,7 +608,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				deleteAll(ctx, gone)
 				rec := &Recorder[log.Key, log.Action]{}
 				DeferCleanup(layer.Log.OnAction(rec.Record))
-				live := create(ctx, &g.Key, gone.Name)
+				live := create(ctx, &g.Key, gone.Handle)
 				res := retrieveLog(ctx, l.Key)
 				Expect(res.Channels).To(HaveExactElements(
 					SatisfyAll(
@@ -632,7 +632,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		) {
 			g := createFolder(ctx)
 			dead := create(ctx, &g.Key, UniqueChannelName())
-			live := create(ctx, nil, dead.Name)
+			live := create(ctx, nil, dead.Handle)
 			l := createLog(
 				ctx,
 				log.ChannelEntry{Channel: dead.Key(), Alias: "dead"},
@@ -657,7 +657,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 	) (channel.Channel, schematic.Schematic) {
 		GinkgoHelper()
 		dead := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -750,7 +750,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			nodeOf, commandOf := command(ctx)
 			dead, sch := deleteWith(ctx, g, nodeOf)
 			live := channel.Channel{
-				Name:     dead.Name,
+				Handle:     dead.Handle,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -818,7 +818,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		g := createFolder(ctx)
 		dead, sch := deleteWith(ctx, g, button)
 		live := channel.Channel{
-			Name:     dead.Name,
+			Handle:     dead.Handle,
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -853,7 +853,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		"button's command as kept", func(ctx SpecContext) {
 		g := createFolder(ctx)
 		dead := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -875,7 +875,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
 		})).To(Succeed())
 		live := channel.Channel{
-			Name:     dead.Name,
+			Handle:     dead.Handle,
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -900,7 +900,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		g := createFolderIn(ctx, &p)
 		dead, sch := deleteInSchematic(ctx, p)
 		live := channel.Channel{
-			Name:     dead.Name,
+			Handle:     dead.Handle,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -924,7 +924,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     name,
+				Handle:     name,
 				DataType: dt,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -934,7 +934,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		}
 		// pathIn returns the path of ch in the top-level folder g.
 		pathIn := func(g group.Group, ch channel.Channel) string {
-			return g.Name + "." + ch.Name
+			return g.Name + "." + ch.Handle
 		}
 		del := func(ctx SpecContext, key channel.Key) {
 			GinkgoHelper()
@@ -950,7 +950,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		) error {
 			return db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := layer.Calculation.NewWriter(tx).
-					CreateOutput(ctx, c, channel.Channel{Name: name, Group: g})
+					CreateOutput(ctx, c, channel.Channel{Handle: name, Group: g})
 				return err
 			})
 		}
@@ -980,7 +980,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			}
 			Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
 			del(ctx, dead.Key())
-			live := createIn(ctx, g, dead.Name, telem.Float32T)
+			live := createIn(ctx, g, dead.Handle, telem.Float32T)
 			healed := stored(ctx, c.Key)
 			Expect(healed.Primary).To(HaveValue(Equal(live.Key())))
 			Expect(healed.Reads).To(Equal([]channel.Key{live.Key()}))
@@ -1000,7 +1000,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				}
 				Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
 				del(ctx, dead.Key())
-				live := createIn(ctx, g, dead.Name, telem.BooleanT)
+				live := createIn(ctx, g, dead.Handle, telem.BooleanT)
 				Expect(stored(ctx, c.Key).Operations).To(Equal(resetOn(live.Key())))
 			},
 		)
@@ -1015,7 +1015,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				}
 				Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
 				del(ctx, dead.Key())
-				live := createIn(ctx, g, dead.Name, telem.Float32T)
+				live := createIn(ctx, g, dead.Handle, telem.Float32T)
 				Expect(stored(ctx, c.Key).Reads).To(Equal([]channel.Key{live.Key()}))
 				plan := MustSucceed(layer.Impact.Plan(
 					ctx,
@@ -1057,12 +1057,12 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
 			del(ctx, a.Key())
 			del(ctx, b.Key())
-			liveA := createIn(ctx, g, a.Name, telem.Float32T)
+			liveA := createIn(ctx, g, a.Handle, telem.Float32T)
 			Expect(stored(ctx, c.Key).Reads).To(ConsistOf(liveA.Key(), b.Key()))
 			Eventually(func() string { return failure(ctx, c.Key) }).
 				WithTimeout(2 * time.Second).
-				Should(ContainSubstring(b.Name))
-			liveB := createIn(ctx, g, b.Name, telem.Float32T)
+				Should(ContainSubstring(b.Handle))
+			liveB := createIn(ctx, g, b.Handle, telem.Float32T)
 			Expect(stored(ctx, c.Key).Reads).To(ConsistOf(liveA.Key(), liveB.Key()))
 			Eventually(func() string { return failure(ctx, c.Key) }).
 				WithTimeout(2 * time.Second).
@@ -1082,7 +1082,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
 			del(ctx, a.Key())
 			del(ctx, b.Key())
-			liveA := createIn(ctx, g, a.Name, telem.Float32T)
+			liveA := createIn(ctx, g, a.Handle, telem.Float32T)
 			healed := stored(ctx, c.Key)
 			Expect(healed.Primary).To(HaveValue(Equal(liveA.Key())))
 			Expect(healed.Reads).To(ConsistOf(liveA.Key(), b.Key()))
@@ -1098,7 +1098,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			}
 			Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
 			del(ctx, dead.Key())
-			live := createIn(ctx, g, dead.Name, telem.StringT)
+			live := createIn(ctx, g, dead.Handle, telem.StringT)
 			Expect(stored(ctx, c.Key).Reads).To(Equal([]channel.Key{live.Key()}))
 			Eventually(func() string { return failure(ctx, c.Key) }).
 				WithTimeout(2 * time.Second).
@@ -1122,7 +1122,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			loop := calculation.Calculation{
 				Expression: fmt.Sprintf("return %s > 3", outputName),
 			}
-			Expect(createOutput(ctx, &loop, dead.Name, &g.Key)).To(Succeed())
+			Expect(createOutput(ctx, &loop, dead.Handle, &g.Key)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := layer.Tree.ApplyUngroup(
 					ctx,
@@ -1159,7 +1159,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				loop := calculation.Calculation{
 					Expression: fmt.Sprintf("return %s > 3", outputName),
 				}
-				Expect(createOutput(ctx, &loop, dead.Name, &g.Key)).To(SatisfyAll(
+				Expect(createOutput(ctx, &loop, dead.Handle, &g.Key)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("read each other")),
 				))
@@ -1181,7 +1181,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			channels := make([]channel.Channel, len(names))
 			for i, name := range names {
 				channels[i] = channel.Channel{
-					Name:     name,
+					Handle:     name,
 					DataType: telem.Float64T,
 					Virtual:  true,
 					Group:    g,
@@ -1254,8 +1254,8 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				UniqueChannelName(),
 			)
 			k := createArc(ctx, arc.Source{Variant: arc.TextSource{Text: text.Text{
-				Raw: made[0].Name + " * 2.0 -> " + made[2].Name + "\n" +
-					made[1].Name + " * 2.0 -> " + made[3].Name,
+				Raw: made[0].Handle + " * 2.0 -> " + made[2].Handle + "\n" +
+					made[1].Handle + " * 2.0 -> " + made[3].Handle,
 			}}})
 			reads := []channel.Key{made[0].Key(), made[1].Key()}
 			writes := []channel.Key{made[2].Key(), made[3].Key()}
@@ -1267,8 +1267,8 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			before := retrieveArc(ctx, k)
 			deleteChannels(ctx, made[0], made[2])
 			live := []channel.Channel{
-				{Name: made[0].Name, DataType: telem.Float64T, Virtual: true},
-				{Name: made[2].Name, DataType: telem.Float64T, Virtual: true},
+				{Handle: made[0].Handle, DataType: telem.Float64T, Virtual: true},
+				{Handle: made[2].Handle, DataType: telem.Float64T, Virtual: true},
 			}
 			var healed arc.Arc
 			// A compile after the commit binds the text again, so the Arc is read in
@@ -1327,7 +1327,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			GinkgoHelper()
 			names := make([]string, len(dead))
 			for i, ch := range dead {
-				names[i] = ch.Name
+				names[i] = ch.Handle
 			}
 			keys := channel.KeysFromChannels(createChannels(ctx, names...))
 			return keys, MustSucceed(layer.Tree.Plan(
@@ -1353,7 +1353,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				deleteChannels(ctx, dead...)
 				rec := &Recorder[arc.Key, arc.Action]{}
 				DeferCleanup(layer.Arc.OnAction(rec.Record))
-				live := createChannels(ctx, dead[0].Name, dead[1].Name)
+				live := createChannels(ctx, dead[0].Handle, dead[1].Handle)
 				inputs := graphInputs(ctx, k)
 				Expect(inputs["source"]).To(holdsChannel(live[0].Key()))
 				Expect(inputs["sink"]).To(holdsChannel(dead[1].Key()))
@@ -1383,7 +1383,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 					"drive":  {"type": "drive", "target": float64(dead[1].Key())},
 				})
 				deleteChannels(ctx, dead...)
-				live := createChannels(ctx, dead[0].Name, dead[1].Name)
+				live := createChannels(ctx, dead[0].Handle, dead[1].Handle)
 				inputs := graphInputs(ctx, k)
 				Expect(inputs["source"]).To(holdsChannel(live[0].Key()))
 				Expect(inputs["drive"]).To(
@@ -1401,7 +1401,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			func(ctx SpecContext) {
 				trigger := createChannels(ctx, UniqueChannelName())
 				dead := createChannels(ctx, UniqueChannelName())
-				name := dead[0].Name
+				name := dead[0].Handle
 				k := createArc(
 					ctx,
 					arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
@@ -1467,7 +1467,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				}).WithTimeout(10 * time.Second).Should(Succeed())
 				deleteChannels(ctx, dead...)
 				live := []channel.Channel{
-					{Name: name, DataType: telem.Float64T, Virtual: true},
+					{Handle: name, DataType: telem.Float64T, Virtual: true},
 				}
 				var healed arc.Arc
 				// A compile after the commit binds the function again, so the Arc is
@@ -1551,7 +1551,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				dead := createChannelsIn(ctx, &g.Key, UniqueChannelName())
 				src := createChannels(ctx, UniqueChannelName())
 				k := createArc(ctx, arc.Source{Variant: arc.TextSource{Text: text.Text{
-					Raw: src[0].Name + " * 2.0 -> " + g.Name + "." + dead[0].Name,
+					Raw: src[0].Handle + " * 2.0 -> " + g.Name + "." + dead[0].Handle,
 				}}})
 				Eventually(func(g Gomega) {
 					g.Expect(
@@ -1691,7 +1691,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				return t.Name
 			}).WithTimeout(10 * time.Second).Should(Equal(renamed))
 			deleteChannels(ctx, made[0])
-			createChannels(ctx, made[0].Name)
+			createChannels(ctx, made[0].Handle)
 			healed := MustSucceed(arc.Hash(retrieveArc(ctx, k)))
 			Eventually(func(g Gomega) {
 				g.Expect(layer.Arc.RetrieveDrift(ctx, db, k)).To(HaveKeyWithValue(
@@ -1720,7 +1720,7 @@ var _ = Describe("Channel heals across starts", func() {
 			const metricName = "sy_node_1_metrics_cpu_percentage"
 			var dead channel.Channel
 			Expect(first.Channel.NewRetrieve().
-				Where(channel.MatchNames(metricName)).
+				Where(channel.MatchHandles(metricName)).
 				Entry(&dead).
 				Exec(ctx, n.DB)).To(Succeed())
 			proj := project.Project{Name: "Metrics"}
@@ -1743,7 +1743,7 @@ var _ = Describe("Channel heals across starts", func() {
 			second := MustOpenContext(svclayer.Open(ctx, n))
 			var live channel.Channel
 			Expect(second.Channel.NewRetrieve().
-				Where(channel.MatchNames(metricName)).
+				Where(channel.MatchHandles(metricName)).
 				Entry(&live).
 				Exec(ctx, n.DB)).To(Succeed())
 			Expect(live.Key()).ToNot(Equal(dead.Key()))

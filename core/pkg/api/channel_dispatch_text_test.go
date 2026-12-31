@@ -30,7 +30,7 @@ var _ = Describe("A channel dispatch that renames and moves a channel", func() {
 		func(ctx SpecContext, batched bool) {
 			to := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -40,7 +40,7 @@ var _ = Describe("A channel dispatch that renames and moves a channel", func() {
 			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 				Name: UniqueChannelName(),
 				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-					Raw: fn(ch.Name),
+					Raw: fn(ch.Handle),
 				}}},
 			}}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

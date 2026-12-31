@@ -156,7 +156,7 @@ func (s *Signals) OpenStreamer(
 	ginkgo.GinkgoHelper()
 	var ch channel.Channel
 	gomega.Expect(s.Channel.NewRetrieve().
-		Where(channel.MatchNames(name)).
+		Where(channel.MatchHandles(name)).
 		Entry(&ch).
 		Exec(ctx, s.Node.DB)).To(gomega.Succeed())
 	return OpenStreamer(ctx, s.Framer, ch.Key())

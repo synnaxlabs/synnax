@@ -71,7 +71,7 @@ var _ = Describe("Signals", func() {
 		env.Run()
 		var chs []channel.Channel
 		Expect(env.Channel.NewRetrieve().
-			Where(channel.MatchNames(
+			Where(channel.MatchHandles(
 				"sy_labjack_device_set",
 				"sy_labjack_device_action_set",
 			)).

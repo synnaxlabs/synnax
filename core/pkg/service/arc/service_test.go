@@ -248,7 +248,7 @@ var _ = Describe("NewLSP", func() {
 		).To(ContainSubstring("undefined symbol"))
 
 		ch := channel.Channel{
-			Name:     "test_lsp_channel",
+			Handle:     "test_lsp_channel",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -269,7 +269,7 @@ var _ = Describe("NewLSP", func() {
 			return groupSvc.NewWriter(tx).Create(ctx, &folder)
 		})).To(Succeed())
 		ch := channel.Channel{
-			Name:     "lsp_pt",
+			Handle:     "lsp_pt",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &folder.Key,
@@ -304,12 +304,12 @@ var _ = Describe("NewLSP", func() {
 		var visible, hidden channel.Channel
 		BeforeEach(func(ctx SpecContext) {
 			visible = channel.Channel{
-				Name:     "lsp_visible_ch",
+				Handle:     "lsp_visible_ch",
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
 			hidden = channel.Channel{
-				Name:     "lsp_hidden_ch",
+				Handle:     "lsp_hidden_ch",
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -529,7 +529,7 @@ var _ = Describe("Channel names", func() {
 	var ch channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		ch = channel.Channel{
-			Name:     "new_root_ch",
+			Handle:     "new_root_ch",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -823,7 +823,7 @@ var _ = Describe("Build", func() {
 	}
 	createChannel := func(ctx context.Context, name string) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float32T}
+		ch := channel.Channel{Handle: name, Virtual: true, DataType: telem.Float32T}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())

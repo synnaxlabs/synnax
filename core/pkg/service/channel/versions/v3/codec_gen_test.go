@@ -43,7 +43,7 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v3.Channel{
 				RawKey:      v3.Key(2),
-				Name:        "test_2",
+				Handle:      "test_2",
 				DataType:    telem.DataType("test_3"),
 				Virtual:     false,
 				Description: "test_5",
@@ -54,7 +54,7 @@ var _ = Describe("Codec", func() {
 			}),
 			Entry("zero values", v3.Channel{
 				RawKey:      v3.Key(0),
-				Name:        "",
+				Handle:      "",
 				DataType:    telem.DataType(""),
 				Virtual:     false,
 				Description: "",
@@ -65,7 +65,7 @@ var _ = Describe("Codec", func() {
 			}),
 			Entry("empty collections", v3.Channel{
 				RawKey:      v3.Key(2),
-				Name:        "test_2",
+				Handle:      "test_2",
 				DataType:    telem.DataType("test_3"),
 				Virtual:     false,
 				Description: "test_5",
@@ -98,7 +98,7 @@ var _ = Describe("Codec", func() {
 						Or:  []v3.Where{{}},
 						Not: new(v3.Where{}),
 						Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(7)), In: []v3.Key{v3.Key(8)}}),
-						Name: new(filter.String{
+						Handle: new(filter.String{
 							Eq:              new(string("test_9")),
 							In:              []string{"test_10"},
 							Contains:        new(string("test_11")),
@@ -130,7 +130,7 @@ var _ = Describe("Codec", func() {
 						Or:  []v3.Where{{}},
 						Not: new(v3.Where{}),
 						Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(44)), In: []v3.Key{v3.Key(45)}}),
-						Name: new(filter.String{
+						Handle: new(filter.String{
 							Eq:              new(string("test_46")),
 							In:              []string{"test_47"},
 							Contains:        new(string("test_48")),
@@ -161,7 +161,7 @@ var _ = Describe("Codec", func() {
 					Or:  []v3.Where{{}},
 					Not: new(v3.Where{}),
 					Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(81)), In: []v3.Key{v3.Key(82)}}),
-					Name: new(filter.String{
+					Handle: new(filter.String{
 						Eq:              new(string("test_83")),
 						In:              []string{"test_84"},
 						Contains:        new(string("test_85")),
@@ -187,7 +187,7 @@ var _ = Describe("Codec", func() {
 					Global:     new(bool(true)),
 				}),
 				Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(114)), In: []v3.Key{v3.Key(115)}}),
-				Name: new(filter.String{
+				Handle: new(filter.String{
 					Eq:              new(string("test_116")),
 					In:              []string{"test_117"},
 					Contains:        new(string("test_118")),
@@ -217,7 +217,7 @@ var _ = Describe("Codec", func() {
 				Or:          []v3.Where{},
 				Not:         nil,
 				Key:         nil,
-				Name:        nil,
+				Handle:      nil,
 				Leaseholder: nil,
 				DataType:    nil,
 				Builtin:     nil,
@@ -240,7 +240,7 @@ var _ = Describe("Codec", func() {
 					Or:  []v3.Where{},
 					Not: new(v3.Where{}),
 					Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(9)), In: []v3.Key{}}),
-					Name: new(filter.String{
+					Handle: new(filter.String{
 						Eq:              new(string("test_11")),
 						In:              []string{},
 						Contains:        new(string("test_13")),
@@ -266,7 +266,7 @@ var _ = Describe("Codec", func() {
 					Global:     new(bool(true)),
 				}),
 				Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(40)), In: []v3.Key{}}),
-				Name: new(filter.String{
+				Handle: new(filter.String{
 					Eq:              new(string("test_42")),
 					In:              []string{},
 					Contains:        new(string("test_44")),
@@ -298,7 +298,7 @@ var _ = Describe("Codec", func() {
 func BenchmarkEncodeDecodeChannel(b *testing.B) {
 	seed := v3.Channel{
 		RawKey:      v3.Key(2),
-		Name:        "test_2",
+		Handle:      "test_2",
 		DataType:    telem.DataType("test_3"),
 		Virtual:     false,
 		Description: "test_5",
@@ -330,7 +330,7 @@ func BenchmarkEncodeDecodeWhere(b *testing.B) {
 				Or:  []v3.Where{{}},
 				Not: new(v3.Where{}),
 				Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(7)), In: []v3.Key{v3.Key(8)}}),
-				Name: new(filter.String{
+				Handle: new(filter.String{
 					Eq:              new(string("test_9")),
 					In:              []string{"test_10"},
 					Contains:        new(string("test_11")),
@@ -362,7 +362,7 @@ func BenchmarkEncodeDecodeWhere(b *testing.B) {
 				Or:  []v3.Where{{}},
 				Not: new(v3.Where{}),
 				Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(44)), In: []v3.Key{v3.Key(45)}}),
-				Name: new(filter.String{
+				Handle: new(filter.String{
 					Eq:              new(string("test_46")),
 					In:              []string{"test_47"},
 					Contains:        new(string("test_48")),
@@ -393,7 +393,7 @@ func BenchmarkEncodeDecodeWhere(b *testing.B) {
 			Or:  []v3.Where{{}},
 			Not: new(v3.Where{}),
 			Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(81)), In: []v3.Key{v3.Key(82)}}),
-			Name: new(filter.String{
+			Handle: new(filter.String{
 				Eq:              new(string("test_83")),
 				In:              []string{"test_84"},
 				Contains:        new(string("test_85")),
@@ -419,7 +419,7 @@ func BenchmarkEncodeDecodeWhere(b *testing.B) {
 			Global:     new(bool(true)),
 		}),
 		Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(114)), In: []v3.Key{v3.Key(115)}}),
-		Name: new(filter.String{
+		Handle: new(filter.String{
 			Eq:              new(string("test_116")),
 			In:              []string{"test_117"},
 			Contains:        new(string("test_118")),
@@ -463,7 +463,7 @@ func FuzzDecodeChannel(f *testing.F) {
 	{
 		seed := v3.Channel{
 			RawKey:      v3.Key(2),
-			Name:        "test_2",
+			Handle:      "test_2",
 			DataType:    telem.DataType("test_3"),
 			Virtual:     false,
 			Description: "test_5",
@@ -481,7 +481,7 @@ func FuzzDecodeChannel(f *testing.F) {
 	{
 		seed := v3.Channel{
 			RawKey:      v3.Key(0),
-			Name:        "",
+			Handle:      "",
 			DataType:    telem.DataType(""),
 			Virtual:     false,
 			Description: "",
@@ -499,7 +499,7 @@ func FuzzDecodeChannel(f *testing.F) {
 	{
 		seed := v3.Channel{
 			RawKey:      v3.Key(2),
-			Name:        "test_2",
+			Handle:      "test_2",
 			DataType:    telem.DataType("test_3"),
 			Virtual:     false,
 			Description: "test_5",
@@ -545,7 +545,7 @@ func FuzzDecodeWhere(f *testing.F) {
 					Or:  []v3.Where{{}},
 					Not: new(v3.Where{}),
 					Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(7)), In: []v3.Key{v3.Key(8)}}),
-					Name: new(filter.String{
+					Handle: new(filter.String{
 						Eq:              new(string("test_9")),
 						In:              []string{"test_10"},
 						Contains:        new(string("test_11")),
@@ -577,7 +577,7 @@ func FuzzDecodeWhere(f *testing.F) {
 					Or:  []v3.Where{{}},
 					Not: new(v3.Where{}),
 					Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(44)), In: []v3.Key{v3.Key(45)}}),
-					Name: new(filter.String{
+					Handle: new(filter.String{
 						Eq:              new(string("test_46")),
 						In:              []string{"test_47"},
 						Contains:        new(string("test_48")),
@@ -608,7 +608,7 @@ func FuzzDecodeWhere(f *testing.F) {
 				Or:  []v3.Where{{}},
 				Not: new(v3.Where{}),
 				Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(81)), In: []v3.Key{v3.Key(82)}}),
-				Name: new(filter.String{
+				Handle: new(filter.String{
 					Eq:              new(string("test_83")),
 					In:              []string{"test_84"},
 					Contains:        new(string("test_85")),
@@ -634,7 +634,7 @@ func FuzzDecodeWhere(f *testing.F) {
 				Global:     new(bool(true)),
 			}),
 			Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(114)), In: []v3.Key{v3.Key(115)}}),
-			Name: new(filter.String{
+			Handle: new(filter.String{
 				Eq:              new(string("test_116")),
 				In:              []string{"test_117"},
 				Contains:        new(string("test_118")),
@@ -671,7 +671,7 @@ func FuzzDecodeWhere(f *testing.F) {
 			Or:          []v3.Where{},
 			Not:         nil,
 			Key:         nil,
-			Name:        nil,
+			Handle:      nil,
 			Leaseholder: nil,
 			DataType:    nil,
 			Builtin:     nil,
@@ -701,7 +701,7 @@ func FuzzDecodeWhere(f *testing.F) {
 				Or:  []v3.Where{},
 				Not: new(v3.Where{}),
 				Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(9)), In: []v3.Key{}}),
-				Name: new(filter.String{
+				Handle: new(filter.String{
 					Eq:              new(string("test_11")),
 					In:              []string{},
 					Contains:        new(string("test_13")),
@@ -727,7 +727,7 @@ func FuzzDecodeWhere(f *testing.F) {
 				Global:     new(bool(true)),
 			}),
 			Key: new(filter.Set[v3.Key]{Eq: new(v3.Key(40)), In: []v3.Key{}}),
-			Name: new(filter.String{
+			Handle: new(filter.String{
 				Eq:              new(string("test_42")),
 				In:              []string{},
 				Contains:        new(string("test_44")),

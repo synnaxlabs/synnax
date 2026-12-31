@@ -457,11 +457,11 @@ var _ = Describe("Edge task", func() {
 			}
 			value := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				Expression: "return " + data[0].Name + " * 2",
+				Expression: "return " + data[0].Handle + " * 2",
 			}))
 			valueTime := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				Expression: "return time.of(" + value.Name + ")",
+				Expression: "return time.of(" + value.Handle + ")",
 			}))
 			start(ctx, edgeConfig(dev, edgeTag("temp_f_time", valueTime, "date_time")))
 			stamp := streamValue(ctx, data[0], telem.NewSeriesV(1.5, 2.5))
@@ -1100,7 +1100,7 @@ var _ = Describe("Edge task", func() {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Description).To(SatisfyAll(
-						ContainSubstring("channel %q: ", cmdData[0].Name),
+						ContainSubstring("channel %q: ", cmdData[0].Handle),
 						ContainSubstring("unauthorized"),
 						Not(ContainSubstring("channel <")),
 					))
@@ -1487,7 +1487,7 @@ var _ = Describe("Edge task", func() {
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					ch := createVirtual(ctx, telem.StringT)
 					return edgeConfig(dev, edgeTag("temp", ch, "double")),
-						"tag temp: channel " + ch.Name +
+						"tag temp: channel " + ch.Handle +
 							" of type string cannot be sent as Double"
 				},
 			),
@@ -1495,7 +1495,7 @@ var _ = Describe("Edge task", func() {
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					ch := createVirtual(ctx, telem.Float64T)
 					return edgeConfig(dev, edgeTag("temp", ch, "string")),
-						"tag temp: channel " + ch.Name +
+						"tag temp: channel " + ch.Handle +
 							" of type float64 cannot be sent as String"
 				},
 			),
@@ -1503,7 +1503,7 @@ var _ = Describe("Edge task", func() {
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					ch := createVirtual(ctx, telem.TimestampT)
 					return edgeConfig(dev, edgeTag("temp", ch, "int64")),
-						"tag temp: channel " + ch.Name +
+						"tag temp: channel " + ch.Handle +
 							" of type timestamp cannot be sent as Int64"
 				},
 			),
@@ -1584,7 +1584,7 @@ var _ = Describe("Edge task", func() {
 						"channel": cmd.Key(),
 					}
 					return edgeConfig(dev, tag),
-						"tag temp: command channel " + cmd.Name +
+						"tag temp: command channel " + cmd.Handle +
 							" of type string cannot take values of Double"
 				},
 			),
@@ -1592,7 +1592,7 @@ var _ = Describe("Edge task", func() {
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					ch := createVirtual(ctx, telem.JSONT)
 					return edgeConfig(dev, edgeTag("temp", ch, "string")),
-						"tag temp: channel " + ch.Name +
+						"tag temp: channel " + ch.Handle +
 							" of type json cannot be sent as String"
 				},
 			),

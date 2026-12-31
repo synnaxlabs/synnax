@@ -113,7 +113,7 @@ var _ = Describe("WriteTask", func() {
 		createTask(ctx, t)
 		sink = &recordingSink{health: make(chan error, 1)}
 		cmdCh = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

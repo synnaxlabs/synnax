@@ -34,7 +34,7 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 	virtual := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -64,7 +64,7 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 			ms = append(
 				ms,
 				Not(MatchError(ContainSubstring(strconv.Itoa(int(ch.Key()))))),
-				Not(MatchError(ContainSubstring(ch.Name))),
+				Not(MatchError(ContainSubstring(ch.Handle))),
 			)
 		}
 		return SatisfyAll(ms...)
@@ -80,8 +80,8 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 	It("Should hide a channel that a calculation reads through another calculation",
 		func(ctx SpecContext) {
 			secret := virtual(ctx)
-			inner := calculated(ctx, fmt.Sprintf("return %s * 2", secret.Name))
-			outer := calculated(ctx, fmt.Sprintf("return %s * 2", inner.Name))
+			inner := calculated(ctx, fmt.Sprintf("return %s * 2", secret.Handle))
+			outer := calculated(ctx, fmt.Sprintf("return %s * 2", inner.Handle))
 			u := createUserGranted(
 				ctx,
 				data(outer),
@@ -94,8 +94,8 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 
 	It("Should hide both levels when the subject sees neither", func(ctx SpecContext) {
 		secret := virtual(ctx)
-		inner := calculated(ctx, fmt.Sprintf("return %s * 2", secret.Name))
-		outer := calculated(ctx, fmt.Sprintf("return %s * 2", inner.Name))
+		inner := calculated(ctx, fmt.Sprintf("return %s * 2", secret.Handle))
+		outer := calculated(ctx, fmt.Sprintf("return %s * 2", inner.Handle))
 		u := createUserGranted(ctx, data(outer))
 		Expect(read(ctx, u.ResourceID(), outer.Key())).To(hides(secret, inner))
 	})
@@ -105,7 +105,7 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 			seen, secret := virtual(ctx), virtual(ctx)
 			calc := calculated(
 				ctx,
-				fmt.Sprintf("return %s + %s", seen.Name, secret.Name),
+				fmt.Sprintf("return %s + %s", seen.Handle, secret.Handle),
 			)
 			u := createUserGranted(
 				ctx,
@@ -121,7 +121,7 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 		ctx SpecContext,
 	) {
 		first, secret := virtual(ctx), virtual(ctx)
-		calc := calculated(ctx, fmt.Sprintf("return %s * 2", secret.Name))
+		calc := calculated(ctx, fmt.Sprintf("return %s * 2", secret.Handle))
 		u := createUserGranted(ctx, data(first), data(calc))
 		client, server := freightertestutil.NewStreams[
 			apiframer.StreamerRequest,

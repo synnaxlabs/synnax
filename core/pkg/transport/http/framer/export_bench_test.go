@@ -38,7 +38,7 @@ func openExport(b *testing.B, samples int) (apiframer.ReadResponse, func()) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	data := svcchannel.Channel{Name: "value", DataType: telem.Float64T}
+	data := svcchannel.Channel{Handle: "value", DataType: telem.Float64T}
 	if err = node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return layer.Channel.NewWriter(tx).Create(ctx, &data)
 	}); err != nil {

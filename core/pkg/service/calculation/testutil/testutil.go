@@ -73,7 +73,7 @@ func (c Creator) CreateMany(
 			created, err := w.CreateOutput(
 				ctx,
 				&record,
-				channel.Channel{Name: calc.Name},
+				channel.Channel{Handle: calc.Name},
 			)
 			if err != nil {
 				return err

@@ -12,6 +12,7 @@
 package v3
 
 import (
+	"regexp"
 	"strconv"
 
 	v2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
@@ -24,6 +25,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var validatePattern0 = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_-]*$")
+
 // Key is a unique identifier for a channel in the Synnax database. Only a free key, or
 // a key of v0.62, holds a node in its first 12 bits.
 type Key = v2.Key
@@ -32,9 +35,10 @@ type Key = v2.Key
 // it is the number of the channel on the node in the first 12 bits.
 type LocalKey = v2.LocalKey
 
-// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
-// and no invisible character. A name is unique in its group.
-type Name = v2.Name
+// Handle is the text that paths, Arc programs, files, and scripts name a channel by. It
+// holds letters, digits, '_', and '-', and does not start with a digit or a '-'. A
+// handle is unique in its folder.
+type Handle = string
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
@@ -62,8 +66,8 @@ type UnitKey uint16
 type Channel struct {
 	// RawKey is the key of the channel.
 	RawKey Key `json:"key" msgpack:"key"`
-	// Name is the human-readable channel name.
-	Name Name `json:"name" msgpack:"name"`
+	// Handle names the channel in paths, Arc programs, files, and scripts.
+	Handle Handle `json:"handle" msgpack:"handle"`
 	// DataType is the data type of samples stored in this channel.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
 	// Virtual is true if this channel does not persist data and is used only for
@@ -89,7 +93,8 @@ type Channel struct {
 // schema constraints.
 func (c Channel) Validate() error {
 	v := validate.New()
-	v.NotEmptyString("name", c.Name)
+	v.MaxLength("handle", c.Handle, 128)
+	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "must match ^[A-Za-z_][A-Za-z0-9_-]*$")
 	v.NotEmptyString("data_type", c.DataType)
 	v.MaxLength("description", c.Description, 1024)
 	return v.Error()
@@ -105,8 +110,8 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
-	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Leaseholder matches the channels that any of the given nodes holds the lease of.
 	Leaseholder *filter.Set[node.Key] `json:"leaseholder,omitzero" msgpack:"leaseholder,omitempty"`
 	// DataType selects by data_type.
@@ -115,8 +120,8 @@ type Where struct {
 	Builtin *filter.Bool `json:"builtin,omitzero" msgpack:"builtin,omitempty"`
 	// Virtual matches virtual channels, or every other channel when false.
 	Virtual *bool `json:"virtual,omitzero" msgpack:"virtual,omitempty"`
-	// Path matches the channels at full paths: the names of the folders from the top,
-	// then the channel's name, joined by '.'.
+	// Path matches the channels at full paths: the handles of the folders from the top,
+	// then the channel's handle, joined by '.'.
 	Path *filter.Set[string] `json:"path,omitzero" msgpack:"path,omitempty"`
 	// Groups matches the channels in any of the given groups.
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`

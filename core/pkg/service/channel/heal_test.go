@@ -54,7 +54,7 @@ func toFolder(g *group.Key) func(channel.Channel) channel.Channel {
 // toName renames a channel to name.
 func toName(name string) func(channel.Channel) channel.Channel {
 	return func(c channel.Channel) channel.Channel {
-		c.Name = name
+		c.Handle = name
 		return c
 	}
 }
@@ -143,7 +143,7 @@ var _ = Describe("Heal", func() {
 	create := func(ctx SpecContext, name string, g group.Group) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     name,
+			Handle:     name,
 			Group:    &g.Key,
 			DataType: telem.Float32T,
 			Virtual:  true,
@@ -205,7 +205,7 @@ var _ = Describe("Heal", func() {
 		dead := create(ctx, UniqueChannelName(), g)
 		hold(ctx, dead.Key())
 		del(ctx, dead.Key())
-		live := create(ctx, dead.Name, createFolder(ctx))
+		live := create(ctx, dead.Handle, createFolder(ctx))
 		keys := []channel.Key{live.Key()}
 		Expect(svc.Heals(ctx, db, keys, toFolder(&g.Key))).To(BeEmpty())
 	})
@@ -215,7 +215,7 @@ var _ = Describe("Heal", func() {
 		dead := create(ctx, UniqueChannelName(), g)
 		display := hold(ctx, dead.Key())
 		del(ctx, dead.Key())
-		live := create(ctx, dead.Name, createFolder(ctx))
+		live := create(ctx, dead.Handle, createFolder(ctx))
 		moveAndHeal(ctx, g, live.Key())
 		Expect(held(ctx, display)).To(Equal(dead.Key()))
 		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
@@ -225,7 +225,7 @@ var _ = Describe("Heal", func() {
 		"Should heal a built-in channel at a tombstone path when Heal runs",
 		func(ctx SpecContext, key channel.Key) {
 			dead := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -233,7 +233,7 @@ var _ = Describe("Heal", func() {
 			display := hold(ctx, dead.Key())
 			del(ctx, dead.Key())
 			builtin := channel.Channel{
-				Name:     dead.Name,
+				Handle:     dead.Handle,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				RawKey:   key,
@@ -263,7 +263,7 @@ var _ = Describe("Heal", func() {
 			binding := bindingHolder{Key: UniqueChannelName(), Channel: dead.Key()}
 			Expect(bindings.NewCreate().Entry(&binding).Exec(ctx, db)).To(Succeed())
 			del(ctx, dead.Key())
-			live := create(ctx, dead.Name, g)
+			live := create(ctx, dead.Handle, g)
 			Expect(held(ctx, display)).To(Equal(live.Key()))
 			Expect(gorp.BindValue(bindings.NewRetrieve().
 				Where(gorp.MatchKeys[string, *bindingHolder](binding.Key)), &binding).
@@ -280,7 +280,7 @@ var _ = Describe("Heal", func() {
 			kept := hold(ctx, dead.Key())
 			moved := hold(ctx, dead.Key())
 			del(ctx, dead.Key())
-			live := create(ctx, dead.Name, createFolder(ctx))
+			live := create(ctx, dead.Handle, createFolder(ctx))
 			target := gorp.Target{Table: "display", Key: kept}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.NewWriter(tx)
@@ -308,7 +308,7 @@ var _ = Describe("Heal", func() {
 				binding := bindingHolder{Key: UniqueChannelName(), Channel: dead.Key()}
 				Expect(bindings.NewCreate().Entry(&binding).Exec(ctx, db)).To(Succeed())
 				del(ctx, dead.Key())
-				live := create(ctx, dead.Name, createFolder(ctx))
+				live := create(ctx, dead.Handle, createFolder(ctx))
 				keys := []channel.Key{live.Key()}
 				heals := MustSucceed(svc.Heals(ctx, db, keys, toFolder(&g.Key)))
 				Expect(heals).To(HaveLen(1))
@@ -341,7 +341,7 @@ var _ = Describe("Heal", func() {
 				del(ctx, dead.Key())
 				live := create(ctx, UniqueChannelName(), g)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Name, false)
+					return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Handle, false)
 				})).To(Succeed())
 				keys := []channel.Key{live.Key()}
 				Expect(svc.Heals(ctx, db, keys, toFolder(&g.Key))).To(BeEmpty())
@@ -356,7 +356,7 @@ var _ = Describe("Heal", func() {
 				del(ctx, dead.Key())
 				live := create(ctx, UniqueChannelName(), g)
 				keys := []channel.Key{live.Key()}
-				heals := MustSucceed(svc.Heals(ctx, db, keys, toName(dead.Name)))
+				heals := MustSucceed(svc.Heals(ctx, db, keys, toName(dead.Handle)))
 				Expect(heals).To(HaveLen(1))
 				Expect(heals[0].Channel).To(Equal(live.Key()))
 				Expect(heals[0].Tombstone.Key).To(Equal(dead.Key()))
@@ -365,7 +365,7 @@ var _ = Describe("Heal", func() {
 				))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					w := svc.NewWriter(tx)
-					if err := w.Rename(ctx, live.Key(), dead.Name, false); err != nil {
+					if err := w.Rename(ctx, live.Key(), dead.Handle, false); err != nil {
 						return err
 					}
 					return w.Heal(ctx, nil, live.Key())
@@ -389,7 +389,7 @@ var _ = Describe("Heal", func() {
 				})).To(Succeed())
 				hold(ctx, dead.Key())
 				del(ctx, dead.Key())
-				keys := []channel.Key{create(ctx, dead.Name, createFolder(ctx)).Key()}
+				keys := []channel.Key{create(ctx, dead.Handle, createFolder(ctx)).Key()}
 				Expect(svc.Heals(ctx, db, keys, toTop(&tier))).To(BeEmpty())
 				heals := MustSucceed(svc.Heals(ctx, db, keys, toTop(nil)))
 				Expect(heals).To(HaveLen(1))
@@ -414,7 +414,7 @@ var _ = Describe("Heal", func() {
 				del(ctx, dead.Key())
 				live := create(ctx, UniqueChannelName(), createFolder(ctx))
 				keys := []channel.Key{live.Key()}
-				moved, named := toFolder(&g.Key), toName(dead.Name)
+				moved, named := toFolder(&g.Key), toName(dead.Handle)
 				Expect(svc.Heals(ctx, db, keys, moved)).To(BeEmpty())
 				Expect(svc.Heals(ctx, db, keys, named)).To(BeEmpty())
 				heals := MustSucceed(svc.Heals(
@@ -436,7 +436,7 @@ var _ = Describe("Heal", func() {
 			dead := create(ctx, UniqueChannelName(), g)
 			display := hold(ctx, dead.Key())
 			del(ctx, dead.Key())
-			create(ctx, dead.Name, other)
+			create(ctx, dead.Handle, other)
 			Expect(held(ctx, display)).To(Equal(dead.Key()))
 			Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
 		})
@@ -458,7 +458,7 @@ var _ = Describe("Heal", func() {
 			display := hold(ctx, dead.Key())
 			del(ctx, dead.Key())
 			live := channel.Channel{
-				Name: dead.Name, DataType: telem.Float32T, Virtual: true,
+				Handle: dead.Handle, DataType: telem.Float32T, Virtual: true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.NewWriter(tx)
@@ -484,7 +484,7 @@ var _ = Describe("Heal", func() {
 			name := UniqueChannelName()
 			in := func(p project.Project) channel.Channel {
 				return channel.Channel{
-					Name:     name,
+					Handle:     name,
 					DataType: telem.Float32T,
 					Virtual:  true,
 					Project:  &p.Key,
@@ -524,7 +524,7 @@ var _ = Describe("Heal", func() {
 			del(ctx, dead.Key())
 			live := create(ctx, UniqueChannelName(), g)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Name, false)
+				return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Handle, false)
 			})).To(Succeed())
 			Expect(held(ctx, display)).To(Equal(dead.Key()))
 			Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
@@ -537,7 +537,7 @@ var _ = Describe("Heal", func() {
 			dead := create(ctx, UniqueChannelName(), g)
 			display := hold(ctx, dead.Key())
 			del(ctx, dead.Key())
-			live := create(ctx, dead.Name, createFolder(ctx))
+			live := create(ctx, dead.Handle, createFolder(ctx))
 			moveAndHeal(ctx, g, live.Key())
 			Expect(held(ctx, display)).To(Equal(live.Key()))
 			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
@@ -552,10 +552,10 @@ var _ = Describe("Heal", func() {
 				del(ctx, dead.Key())
 				live := create(ctx, UniqueChannelName(), g)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Name, false)
+					return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Handle, false)
 				})).To(Succeed())
 				again := channel.Channel{
-					Name:     dead.Name,
+					Handle:     dead.Handle,
 					Group:    &g.Key,
 					DataType: telem.Float32T,
 					Virtual:  true,
@@ -583,7 +583,7 @@ var _ = Describe("Heals with name validation off", func() {
 		Expect(svc.Heal(ctx)).To(Succeed())
 		create := func(name string) channel.Channel {
 			GinkgoHelper()
-			ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+			ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 			Create(ctx, db, svc, &ch)
 			return ch
 		}
@@ -622,7 +622,7 @@ var _ = Describe("Heal across starts", func() {
 		declare := func(svc *channel.Service) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     "sy_heal_restart",
+				Handle:     "sy_heal_restart",
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -632,7 +632,7 @@ var _ = Describe("Heal across starts", func() {
 			return ch
 		}
 		dead := channel.Channel{
-			Name:     "sy_heal_restart",
+			Handle:     "sy_heal_restart",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

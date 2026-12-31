@@ -60,7 +60,7 @@ type formula struct {
 
 func (f formula) output() channel.Channel {
 	return channel.Channel{
-		Name:   f.Name,
+		Handle:   f.Name,
 		RawKey: f.RawKey,
 	}
 }
@@ -100,7 +100,7 @@ var _ = Describe("Kept channels", func() {
 	// level when place is empty, and returns its key.
 	create := func(ctx context.Context, place, name string) channel.Key {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 		if place != "" {
 			g := MustSucceed(groups.CreateOrRetrieve(ctx, place, resource.TypeChannel))
 			ch.Group = &g.Key
@@ -663,7 +663,7 @@ var _ = Describe("Analyze", func() {
 				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 				Expect(a.AnalyzeExpression(
 					ctx,
-					channel.Channel{Name: "calc", Group: new(uuid.New())},
+					channel.Channel{Handle: "calc", Group: new(uuid.New())},
 					"return 1.0",
 					false,
 				)).Error().To(MatchError(
@@ -1025,7 +1025,7 @@ var _ = Describe("Projects", func() {
 			reader *project.Key,
 			key channel.Key,
 		) (compiler.AnalysisResult, error) {
-			output := channel.Channel{Name: "doubled", Project: reader, RawKey: key}
+			output := channel.Channel{Handle: "doubled", Project: reader, RawKey: key}
 			return a.AnalyzeExpression(ctx, output, "return pt_01 * 2", false)
 		}
 		Expect(MustSucceed(analyzeIn(&stand3, distchannel.NewKey(1, 9))).Deps).
@@ -1045,7 +1045,7 @@ var _ = Describe("Projects", func() {
 			reader *project.Key,
 			name, expression string,
 		) (compiler.AnalysisResult, error) {
-			output := channel.Channel{Name: name, Project: reader}
+			output := channel.Channel{Handle: name, Project: reader}
 			return a.AnalyzeExpression(ctx, output, expression, false)
 		}
 		MustSucceed(analyzeIn(&stand3, "total", "return 1.0"))
@@ -1064,9 +1064,9 @@ var _ = Describe("Projects", func() {
 	) {
 		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 		MustSucceed(a.AnalyzeExpression(
-			ctx, channel.Channel{Name: "total"}, "return 1", false,
+			ctx, channel.Channel{Handle: "total"}, "return 1", false,
 		))
-		copied := channel.Channel{Name: "copy", Project: &stand3}
+		copied := channel.Channel{Handle: "copy", Project: &stand3}
 		res := MustSucceed(a.AnalyzeExpression(ctx, copied, "return total", false))
 		Expect(res.ChanDataType).To(Equal(telem.Int64T))
 	})

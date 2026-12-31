@@ -192,7 +192,7 @@ var _ = Describe(
 					"delete",
 					[]resource.ID{channel.ResourceID(ch.Key())},
 					guessed,
-					ch.Name,
+					ch.Handle,
 					tsk.Name,
 				)
 				answer := func(token string) string {
@@ -369,7 +369,7 @@ var _ = Describe(
 					Where(channel.MatchKeys(live.Key())).
 					Entry(&ch).
 					Exec(ctx, db)).To(Succeed())
-				Expect(ch.Name).To(Equal(live.Name))
+				Expect(ch.Handle).To(Equal(live.Handle))
 				Expect(layer.Channel.TombstonesOf(ctx, db, dead.Key())).To(HaveLen(1))
 			})
 		})
@@ -510,7 +510,7 @@ var _ = Describe(
 					func(x fixture) apiimpact.Change {
 						return apiimpact.Change{Variant: apiimpact.RenameChannelChange{
 							Channel: x.ch.Key(),
-							Name:    x.ch.Name + "_renamed",
+							Name:    x.ch.Handle + "_renamed",
 						}}
 					},
 				),

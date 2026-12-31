@@ -42,7 +42,7 @@ var _ = Describe("Clash checks", func() {
 		)
 	})
 	virtual := func(name string) channel.Channel {
-		return channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		return channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 	}
 	createMany := func(ctx SpecContext, chs []channel.Channel) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -68,18 +68,18 @@ var _ = Describe("Clash checks", func() {
 		first := virtual(UniqueChannelName())
 		Expect(createMany(ctx, []channel.Channel{first})).To(Succeed())
 		var stored channel.Channel
-		Expect(svc.NewRetrieve().Where(channel.MatchNames(first.Name)).
+		Expect(svc.NewRetrieve().Where(channel.MatchHandles(first.Handle)).
 			Entry(&stored).Exec(ctx, db)).To(Succeed())
 		err := createMany(ctx, []channel.Channel{
 			virtual(UniqueChannelName()),
-			virtual(first.Name),
+			virtual(first.Handle),
 		})
 		Expect(pathOf(err)).To(Equal([]string{"1", "name"}))
 		Expect(clashOf(err)).To(Equal(gorp.UniqueError{
 			Space:  "namespace.channel",
 			Holder: gorp.NewTarget("channel", stored.Key()),
-			Value:  group.Sibling{Name: first.Name},
-			Held:   group.Sibling{Name: first.Name},
+			Value:  group.Sibling{Name: first.Handle},
+			Held:   group.Sibling{Name: first.Handle},
 		}))
 	})
 

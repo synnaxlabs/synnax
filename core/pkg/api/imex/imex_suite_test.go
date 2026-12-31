@@ -140,7 +140,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Where(channel.MatchKeys(ch)).
 		Entry(&created).
 		Exec(ctx, db)).To(Succeed())
-	chName = created.Name
+	chName = created.Handle
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	proj.Name = "Imports"
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

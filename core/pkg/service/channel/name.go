@@ -15,8 +15,8 @@ import "github.com/samber/lo"
 // Core stores names, so a lookup by another normal form finds the channel. A regular
 // expression is left as is.
 func NormalizeWhere(w Where) Where {
-	if w.Name != nil {
-		name := *w.Name
+	if w.Handle != nil {
+		name := *w.Handle
 		name.Eq = normalizePtr(name.Eq)
 		name.Contains = normalizePtr(name.Contains)
 		name.StartsWith = normalizePtr(name.StartsWith)
@@ -25,7 +25,7 @@ func NormalizeWhere(w Where) Where {
 				return normalizeName(n)
 			})
 		}
-		w.Name = &name
+		w.Handle = &name
 	}
 	if w.And != nil {
 		w.And = lo.Map(w.And, func(c Where, _ int) Where { return NormalizeWhere(c) })

@@ -87,7 +87,7 @@ func indexFacts(
 		s := staged[c.Key()]
 		facts[c.Key()] = IndexFact{
 			Key:     c.Key(),
-			Name:    c.Name,
+			Name:    c.Handle,
 			Index:   s.Index,
 			IsIndex: s.IsIndex,
 			Virtual: c.Virtual,

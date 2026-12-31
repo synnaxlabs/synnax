@@ -128,7 +128,7 @@ var _ = Describe("Arc folder upgrade", func() {
 		} {
 			var ch channel.Channel
 			Expect(l.Channel.NewRetrieve().
-				Where(channel.MatchNames(name)).
+				Where(channel.MatchHandles(name)).
 				Entry(&ch).
 				Exec(ctx, n.DB)).To(Succeed())
 			Expect(ch.Key()).To(Equal(channels[i].Key()))

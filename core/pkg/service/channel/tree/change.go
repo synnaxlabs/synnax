@@ -294,7 +294,7 @@ func (s *Service) channelPaths(
 			continue
 		}
 		c.channels[e.prev.Key()] = placeMove{from: from, to: to}
-		if e.prev.Group != nil && e.prev.Name != e.next.Name {
+		if e.prev.Group != nil && e.prev.Handle != e.next.Handle {
 			if c.gone == nil {
 				c.gone = make(names)
 			}
@@ -366,8 +366,8 @@ func (s *Service) folderPaths(
 		if dropped.Contains(t.Key) {
 			continue
 		}
-		if next, ok := c.above(held[i].Folders, t.Name); ok {
-			c.tombstones[placeOf(held[i].Folders).in(t.Name)] = next
+		if next, ok := c.above(held[i].Folders, t.Handle); ok {
+			c.tombstones[placeOf(held[i].Folders).in(t.Handle)] = next
 		}
 	}
 	return c, nil
@@ -378,10 +378,10 @@ type names map[string]set.Set[channel.Key]
 
 // add adds ch to n.
 func (n names) add(ch channel.Channel) {
-	if n[ch.Name] == nil {
-		n[ch.Name] = make(set.Set[channel.Key])
+	if n[ch.Handle] == nil {
+		n[ch.Handle] = make(set.Set[channel.Key])
 	}
-	n[ch.Name].Add(ch.Key())
+	n[ch.Handle].Add(ch.Key())
 }
 
 // references returns the references of src that hold a name of n without a folder, bare

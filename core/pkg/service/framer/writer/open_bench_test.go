@@ -81,7 +81,7 @@ func createBenchChannels(b *testing.B, db *gorp.DB, svc *channel.Service) channe
 	channels := make([]channel.Channel, 10_000)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Name:     fmt.Sprintf("open_%d", i),
+			Handle:     fmt.Sprintf("open_%d", i),
 			DataType: telem.Float32T,
 		}
 	}

@@ -184,7 +184,7 @@ func storedChannels(
 	}
 	texts := make(map[channel.Key]channelv1.TextChannel, len(channels))
 	for _, c := range channels {
-		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Handle, DataType: c.DataType}
 	}
 	return texts, nil
 }
@@ -303,11 +303,11 @@ func readTopLevel(ctx context.Context, tx gorp.Tx) (topLevel, error) {
 	top.held = make(map[group.Key]set.Set[string], len(top.folders))
 	for _, ch := range channels {
 		if ch.Group == nil {
-			top.names.Add(ch.Name)
+			top.names.Add(ch.Handle)
 		} else if names, ok := top.held[*ch.Group]; ok {
-			names.Add(ch.Name)
+			names.Add(ch.Handle)
 		} else {
-			top.held[*ch.Group] = set.New(ch.Name)
+			top.held[*ch.Group] = set.New(ch.Handle)
 		}
 	}
 	for _, f := range top.folders {

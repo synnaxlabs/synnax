@@ -118,8 +118,8 @@ func createFolder(ctx SpecContext, p *project.Key) *group.Key {
 
 func createChannel(ctx SpecContext, ch channel.Channel) channel.Channel {
 	GinkgoHelper()
-	if ch.Name == "" {
-		ch.Name = "c" + uuid.New().String()[:8]
+	if ch.Handle == "" {
+		ch.Handle = "c" + uuid.New().String()[:8]
 	}
 	if ch.DataType == "" {
 		ch.DataType = telem.Float32T
@@ -142,7 +142,7 @@ func retrieveChannel(ctx SpecContext, key channel.Key) (ch channel.Channel) {
 func countNamed(ctx SpecContext, names ...string) int {
 	GinkgoHelper()
 	return MustSucceed(channels.NewRetrieve().
-		Where(channel.MatchNames(names...)).
+		Where(channel.MatchHandles(names...)).
 		Count(ctx, db))
 }
 
@@ -301,15 +301,15 @@ var _ = Describe("Service", func() {
 			)
 			Expect(create(ctx, &t)).To(Succeed())
 			ain := retrieveChannel(ctx, keyAt(t, "a", "channel"))
-			Expect(ain.Name).To(Equal(id + "_AIN0"))
+			Expect(ain.Handle).To(Equal(id + "_AIN0"))
 			Expect(ain.DataType).To(Equal(telem.Float32T))
 			Expect(ain.Virtual).To(BeFalse())
 			Expect(ain.Group).To(BeNil())
 			Expect(ain.Project).To(BeNil())
 			dio := retrieveChannel(ctx, keyAt(t, "b", "channel"))
-			Expect(dio.Name).To(Equal(id + "_DIO4"))
+			Expect(dio.Handle).To(Equal(id + "_DIO4"))
 			Expect(dio.DataType).To(Equal(telem.Uint8T))
-			Expect(retrieveChannel(ctx, keyAt(t, "c", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(t, "c", "channel")).Handle).
 				To(Equal(id + "_tank"))
 		})
 
@@ -329,7 +329,7 @@ var _ = Describe("Service", func() {
 			expect := func(entry, field, name string, dt telem.DataType) {
 				GinkgoHelper()
 				ch := retrieveChannel(ctx, keyAt(t, entry, field))
-				Expect(ch.Name).To(Equal(name))
+				Expect(ch.Handle).To(Equal(name))
 				Expect(ch.DataType).To(Equal(dt))
 			}
 			expect("a", "cmd_channel", id+"_DAC0_cmd", telem.Float32T)
@@ -424,7 +424,7 @@ var _ = Describe("Service", func() {
 			)
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(keyAt(t, "a", "channel")).To(Equal(held))
-			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).Name).To(Equal(typed))
+			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).Handle).To(Equal(typed))
 			Expect(keyAt(t, "c", "channel")).To(BeZero())
 			Expect(plan(ctx, t)).To(HaveLen(3))
 		})
@@ -508,7 +508,7 @@ var _ = Describe("Service", func() {
 			Expect(apply(ctx, t.Key)).Error().ToNot(HaveOccurred())
 			older(analog("b", "AIN2"))
 			after := MustSucceed(apply(ctx, t.Key))
-			Expect(retrieveChannel(ctx, keyAt(after, "b", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(after, "b", "channel")).Handle).
 				To(Equal(id + "_AIN2"))
 			Expect(after.Config).To(SatisfyAll(
 				HaveKeyWithValue("sample_rate", BeNumerically("==", 2)),
@@ -534,7 +534,7 @@ var _ = Describe("Service", func() {
 			))
 			added := retrieveChannel(ctx, keyAt(after, "b", "channel"))
 			Expect(added.Key()).ToNot(Equal(old))
-			Expect(added.Name).To(Equal(id + "_AIN0_2"))
+			Expect(added.Handle).To(Equal(id + "_AIN0_2"))
 		})
 
 		It("Should change the data type when a digital input becomes analog", func(
@@ -585,16 +585,16 @@ var _ = Describe("Service", func() {
 		It("Should number a name that another channel has, and leave that one", func(
 			ctx SpecContext,
 		) {
-			taken := createChannel(ctx, channel.Channel{Name: id + "_AIN0"})
+			taken := createChannel(ctx, channel.Channel{Handle: id + "_AIN0"})
 			t := readTask(
 				dev,
 				analog("a", "AIN0"),
 				analog("b", "AIN2", entry{"name": id + "_AIN0"}),
 			)
 			Expect(create(ctx, &t)).To(Succeed())
-			Expect(retrieveChannel(ctx, keyAt(t, "a", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(t, "a", "channel")).Handle).
 				To(Equal(id + "_AIN0_2"))
-			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).Handle).
 				To(Equal(id + "_AIN0_3"))
 			Expect(retrieveChannel(ctx, taken.Key())).To(Equal(taken))
 		})
@@ -608,7 +608,7 @@ var _ = Describe("Service", func() {
 			after := MustSucceed(
 				apply(ctx, t.Key, setAt(false, "channels", "a", "disabled")),
 			)
-			Expect(retrieveChannel(ctx, keyAt(after, "a", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(after, "a", "channel")).Handle).
 				To(Equal(id + "_AIN0"))
 		})
 
@@ -653,7 +653,7 @@ var _ = Describe("Service", func() {
 			Expect(heard[1].DispatchKey).To(BeEmpty())
 			for _, i := range []int{0, count / 2, count - 1} {
 				key := keyAt(after, "k"+strconv.Itoa(i), "channel")
-				Expect(retrieveChannel(ctx, key).Name).
+				Expect(retrieveChannel(ctx, key).Handle).
 					To(Equal(id + "_" + strconv.Itoa(i)))
 			}
 		})
@@ -685,7 +685,7 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring("config.channels.0.channel")),
 					MatchError(ContainSubstring("config.channels.1.channel")),
 					MatchError(ContainSubstring(
-						"AIN0 and AIN2 both use channel "+ch.Name+
+						"AIN0 and AIN2 both use channel "+ch.Handle+
 							". Give each its own channel, or switch one off, then deploy the task.",
 					)),
 				))
@@ -739,7 +739,7 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring("config.channels.0.cmd_channel")),
 					MatchError(ContainSubstring("config.channels.1.cmd_channel")),
 					MatchError(ContainSubstring(
-						"DIO4 and DIO5 both use channel "+ch.Name,
+						"DIO4 and DIO5 both use channel "+ch.Handle,
 					)),
 				))
 			})
@@ -788,7 +788,7 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 				Expect(apply(ctx, t.Key)).Error().To(SatisfyAll(
 					sameKey,
-					MatchError(ContainSubstring("AIN0 ("+ch.Name+") and AIN2 (")),
+					MatchError(ContainSubstring("AIN0 ("+ch.Handle+") and AIN2 (")),
 					MatchError(ContainSubstring(
 						"Remove both, add them again with the channels they had, then deploy "+
 							"the task.",
@@ -1068,7 +1068,7 @@ var _ = Describe("Service", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("config.channels.0."+path)),
 					MatchError(ContainSubstring(
-						"channel "+ch.Name+" holds "+string(ch.DataType)+", but "+
+						"channel "+ch.Handle+" holds "+string(ch.DataType)+", but "+
 							reason+". Pick another channel or Create channel, then "+
 							"deploy the task.",
 					)),
@@ -1197,7 +1197,7 @@ var _ = Describe("Service", func() {
 			t.Project = p
 			Expect(create(ctx, &t)).To(Succeed())
 			raw := retrieveChannel(ctx, keyAt(t, "a", "raw", "channel"))
-			Expect(raw.Name).To(Equal(ch.Name + "_raw"))
+			Expect(raw.Handle).To(Equal(ch.Handle + "_raw"))
 			Expect(raw.DataType).To(Equal(telem.Float32T))
 			Expect(raw.Virtual).To(BeFalse())
 			Expect(raw.Group).To(Equal(ch.Group))
@@ -1211,7 +1211,7 @@ var _ = Describe("Service", func() {
 				dev, analog("a", "AIN0", on, entry{"name": id + "_tank_scaled"}),
 			)
 			Expect(create(ctx, &t)).To(Succeed())
-			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).Handle).
 				To(Equal(id + "_tank_raw"))
 		})
 
@@ -1274,10 +1274,10 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx, channel.Channel{})
-			createChannel(ctx, channel.Channel{Name: ch.Name + "_raw"})
+			createChannel(ctx, channel.Channel{Handle: ch.Handle + "_raw"})
 			t := deploy(ctx, ch)
-			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).Name).
-				To(Equal(ch.Name + "_raw_2"))
+			Expect(retrieveChannel(ctx, keyAt(t, "a", "raw", "channel")).Handle).
+				To(Equal(ch.Handle + "_raw_2"))
 		})
 
 		It("Should make none for an input that does not save its readings", func(
@@ -1327,7 +1327,7 @@ var _ = Describe("Service", func() {
 					t := readTask(dev, analog("a", "AIN0"))
 					t.Project, t.ChannelGroup = p, folder
 					Expect(create(ctx, &t)).To(Succeed())
-					return retrieveChannel(ctx, keyAt(t, "a", "channel")).Name
+					return retrieveChannel(ctx, keyAt(t, "a", "channel")).Handle
 				}
 				Expect(nameIn(ours, ourFolder)).To(Equal(id + "_AIN0"))
 				Expect(nameIn(theirs, theirFolder)).To(Equal(id + "_AIN0"))
@@ -1385,7 +1385,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			id := newIdentifier()
-			createChannel(ctx, channel.Channel{Name: id + "_AIN0"})
+			createChannel(ctx, channel.Channel{Handle: id + "_AIN0"})
 			t := readTask(
 				createDevice(ctx, id),
 				analog("a", "AIN0", entry{"raw": entry{"channel": 0}}),
@@ -1409,9 +1409,9 @@ var _ = Describe("Service", func() {
 			Expect(countNamed(ctx, names...)).To(BeZero())
 
 			after := MustSucceed(apply(ctx, t.Key))
-			Expect(retrieveChannel(ctx, keyAt(after, "a", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(after, "a", "channel")).Handle).
 				To(Equal(names[0]))
-			Expect(retrieveChannel(ctx, keyAt(after, "a", "raw", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(after, "a", "raw", "channel")).Handle).
 				To(Equal(names[1]))
 			for _, s := range MustSucceed(plan(ctx, after)) {
 				Expect(s.Name).To(BeEmpty())
@@ -1535,7 +1535,7 @@ var _ = Describe("Service", func() {
 				{name: id + "_AIN0_2_raw"},
 			}))
 			after := MustSucceed(apply(ctx, t.Key))
-			Expect(retrieveChannel(ctx, keyAt(after, "b", "channel")).Name).
+			Expect(retrieveChannel(ctx, keyAt(after, "b", "channel")).Handle).
 				To(Equal(id + "_AIN0"))
 		})
 

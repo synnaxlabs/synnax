@@ -74,7 +74,7 @@ var _ = Describe("Import link checks", func() {
 	createIn := func(ctx SpecContext, g group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     uniqueName(),
+			Handle:     uniqueName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g,
@@ -175,7 +175,7 @@ var _ = Describe("Import link checks", func() {
 			aKey, bKey := createFolder(ctx, a), createFolder(ctx, b)
 			x, y := createIn(ctx, aKey), createIn(ctx, bKey)
 			return world{
-				files: [2][]string{{a + "." + x.Name}, {a + "." + y.Name}},
+				files: [2][]string{{a + "." + x.Handle}, {a + "." + y.Handle}},
 				change: func(ctx SpecContext, tx gorp.Tx) error {
 					w := groupSvc.NewWriter(tx)
 					t := uniqueName()
@@ -184,8 +184,8 @@ var _ = Describe("Import link checks", func() {
 					}
 					return w.Rename(ctx, bKey, a)
 				},
-				before: []string{a + "." + y.Name},
-				after:  []string{a + "." + x.Name},
+				before: []string{a + "." + y.Handle},
+				after:  []string{a + "." + x.Handle},
 			}
 		}),
 		Entry("a move of a channel to another folder", func(ctx SpecContext) world {
@@ -193,12 +193,12 @@ var _ = Describe("Import link checks", func() {
 			aKey, bKey := createFolder(ctx, a), createFolder(ctx, b)
 			c := createIn(ctx, aKey)
 			return world{
-				files: [2][]string{{a + "." + c.Name}, {b + "." + c.Name}},
+				files: [2][]string{{a + "." + c.Handle}, {b + "." + c.Handle}},
 				change: func(ctx SpecContext, tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).SetGroup(ctx, &bKey, c.Key())
 				},
-				before: []string{b + "." + c.Name},
-				after:  []string{a + "." + c.Name},
+				before: []string{b + "." + c.Handle},
+				after:  []string{a + "." + c.Handle},
 			}
 		}),
 		Entry("a rename of a folder and a new empty folder of its old name",
@@ -208,8 +208,8 @@ var _ = Describe("Import link checks", func() {
 				x, y := createIn(ctx, aKey), createIn(ctx, aKey)
 				return world{
 					files: [2][]string{
-						{a + "." + x.Name},
-						{a + "." + y.Name, z + "." + y.Name},
+						{a + "." + x.Handle},
+						{a + "." + y.Handle, z + "." + y.Handle},
 					},
 					change: func(ctx SpecContext, tx gorp.Tx) error {
 						if err := groupSvc.NewWriter(tx).
@@ -219,8 +219,8 @@ var _ = Describe("Import link checks", func() {
 						g := group.Group{Name: a, Scope: resource.TypeChannel}
 						return groupSvc.NewWriter(tx).Create(ctx, &g)
 					},
-					before: []string{z + "." + y.Name},
-					after:  []string{a + "." + x.Name, a + "." + y.Name},
+					before: []string{z + "." + y.Handle},
+					after:  []string{a + "." + x.Handle, a + "." + y.Handle},
 				}
 			},
 		),
@@ -231,8 +231,8 @@ var _ = Describe("Import link checks", func() {
 				x, y := createIn(ctx, aKey), createIn(ctx, aKey)
 				return world{
 					files: [2][]string{
-						{a + "." + x.Name},
-						{a + "." + y.Name, z + "." + x.Name},
+						{a + "." + x.Handle},
+						{a + "." + y.Handle, z + "." + x.Handle},
 					},
 					change: func(ctx SpecContext, tx gorp.Tx) error {
 						if err := groupSvc.NewWriter(tx).
@@ -245,8 +245,8 @@ var _ = Describe("Import link checks", func() {
 						}
 						return channelSvc.NewWriter(tx).SetGroup(ctx, &g.Key, y.Key())
 					},
-					before: []string{z + "." + x.Name},
-					after:  []string{a + "." + x.Name},
+					before: []string{z + "." + x.Handle},
+					after:  []string{a + "." + x.Handle},
 				}
 			},
 		),

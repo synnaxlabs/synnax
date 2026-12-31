@@ -92,12 +92,12 @@ var _ = Describe("Paths across a commit", func() {
 		var byName, byPath []channel.Key
 		during(ctx, p, func() {
 			read = p.stored(ctx, ch.Key())
-			byName = p.keysAt(ctx, p.db, channel.MatchNames(old))
+			byName = p.keysAt(ctx, p.db, channel.MatchHandles(old))
 			byPath = p.keysAt(ctx, p.db, channel.MatchPaths(old))
 		}, func(tx gorp.Tx) error {
 			return p.svc.NewWriter(tx).Rename(ctx, ch.Key(), next, false)
 		})
-		Expect(read.Name).To(Equal(next))
+		Expect(read.Handle).To(Equal(next))
 		Expect(byName).To(BeEmpty())
 		Expect(byPath).To(BeEmpty(), "path %q returned %v", old, byPath)
 	})

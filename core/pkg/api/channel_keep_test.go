@@ -80,7 +80,7 @@ var _ = Describe(
 					Scope: resource.TypeChannel,
 				}
 				ch := channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -149,7 +149,7 @@ var _ = Describe(
 				if change.moved {
 					Expect(changed.Group).To(Equal(&to.Key))
 				} else {
-					Expect(changed.Name).To(Equal(name))
+					Expect(changed.Handle).To(Equal(name))
 				}
 				var storedPlot lineplot.LinePlot
 				Expect(svc.LinePlot.NewRetrieve().

@@ -33,7 +33,7 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 				resource.TypeChannel,
 			))
 			createChannels(ctx, []channel.Channel{{
-				Name:     name,
+				Handle:     name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				RawKey:   channel.FreeKey,
@@ -52,7 +52,7 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(storedHint(name, stand.Name, renamed))
 			createChannels(ctx, []channel.Channel{{
-				Name:     name,
+				Handle:     name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				RawKey:   channel.FreeKey,

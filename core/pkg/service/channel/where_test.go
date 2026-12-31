@@ -65,7 +65,7 @@ var _ = Describe("Where", Ordered, func() {
 			byName[r.Name] = alias
 			chs = append(chs, channel.Channel{
 				RawKey:   r.Key,
-				Name:     r.Name,
+				Handle:     r.Name,
 				DataType: r.DataType,
 				Virtual:  r.Virtual,
 			})
@@ -81,7 +81,7 @@ var _ = Describe("Where", Ordered, func() {
 				continue
 			}
 			ch := channel.Channel{
-				Name:     r.Name,
+				Handle:     r.Name,
 				DataType: r.DataType,
 				Virtual:  r.Virtual,
 			}
@@ -103,7 +103,7 @@ var _ = Describe("Where", Ordered, func() {
 				Entries(&res).
 				Exec(ctx, chDB)).To(Succeed())
 			Expect(lo.Map(res, func(ch channel.Channel, _ int) string {
-				return byName[ch.Name]
+				return byName[ch.Handle]
 			})).To(ConsistOf(c.Expected))
 		},
 		v.Entries(),

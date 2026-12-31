@@ -408,7 +408,7 @@ var _ = Describe("Calculation records upgrade", func() {
 			Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
 				To(Equal("return plain * 2"))
 			Expect(MustSucceed(l.Channel.NewRetrieve().
-				Where(channel.MatchNames("doubled_time")).
+				Where(channel.MatchHandles("doubled_time")).
 				Exists(ctx, n.DB))).To(BeFalse())
 		})
 
@@ -467,7 +467,7 @@ var _ = Describe("Calculation records upgrade", func() {
 				})
 				l := MustOpenContext(layer.Open(ctx, n))
 				kept := storedChannel(ctx, n, l.Channel, holder.Key())
-				Expect(kept.Name).To(Equal("doubled_time"))
+				Expect(kept.Handle).To(Equal("doubled_time"))
 				Expect(kept.DataType).To(Equal(telem.Float32T))
 				Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
 					To(Equal("return plain * 2"))
@@ -485,10 +485,10 @@ var _ = Describe("Calculation records upgrade", func() {
 				})
 			})
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(storedChannel(ctx, n, l.Channel, untyped.Key()).Name).
+			Expect(storedChannel(ctx, n, l.Channel, untyped.Key()).Handle).
 				To(Equal("untyped"))
 			Expect(l.Channel.NewRetrieve().
-				Where(channel.MatchNames("untyped_time")).
+				Where(channel.MatchHandles("untyped_time")).
 				Exists(ctx, n.DB)).To(BeFalse())
 		})
 	})

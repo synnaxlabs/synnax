@@ -33,7 +33,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	}
 	pb := &Channel{
 		Key:         uint32(r.Key),
-		Name:        r.Name,
+		Handle:      r.Handle,
 		DataType:    string(r.DataType),
 		Virtual:     r.Virtual,
 		Builtin:     r.Builtin,
@@ -92,7 +92,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 		return channel.Channel{}, err
 	}
 	r.Key = servicechannel.Key(pb.Key)
-	r.Name = pb.Name
+	r.Handle = pb.Handle
 	r.DataType = telem.DataType(pb.DataType)
 	r.Virtual = pb.Virtual
 	r.Builtin = pb.Builtin
@@ -168,8 +168,8 @@ func CursorToPB(r channel.Cursor) (*Cursor, error) {
 	pb := &Cursor{
 		Key: uint32(r.Key),
 	}
-	if r.Name != nil {
-		pb.Name = r.Name
+	if r.Handle != nil {
+		pb.Handle = r.Handle
 	}
 	return pb, nil
 }
@@ -181,8 +181,8 @@ func CursorFromPB(pb *Cursor) (channel.Cursor, error) {
 		return r, nil
 	}
 	r.Key = servicechannel.Key(pb.Key)
-	if pb.Name != nil {
-		r.Name = pb.Name
+	if pb.Handle != nil {
+		r.Handle = pb.Handle
 	}
 	return r, nil
 }
@@ -446,8 +446,8 @@ func RetrieveResponsesFromPB(pbs []*RetrieveResponse) ([]channel.RetrieveRespons
 // OrderFieldToPB converts channel.OrderField to OrderField.
 func OrderFieldToPB(v channel.OrderField) (OrderField, error) {
 	switch v {
-	case channel.OrderFieldName:
-		return OrderField_ORDER_FIELD_NAME, nil
+	case channel.OrderFieldHandle:
+		return OrderField_ORDER_FIELD_HANDLE, nil
 	default:
 		return 0, errors.Newf("unrecognized channel.OrderField value: %v", v)
 	}
@@ -456,8 +456,8 @@ func OrderFieldToPB(v channel.OrderField) (OrderField, error) {
 // OrderFieldFromPB converts OrderField to channel.OrderField.
 func OrderFieldFromPB(v OrderField) (channel.OrderField, error) {
 	switch v {
-	case OrderField_ORDER_FIELD_NAME:
-		return channel.OrderFieldName, nil
+	case OrderField_ORDER_FIELD_HANDLE:
+		return channel.OrderFieldHandle, nil
 	default:
 		return channel.OrderField(""), errors.Newf("unrecognized OrderField value: %v", v)
 	}

@@ -107,13 +107,13 @@ func NewDependencies(
 	names := make(map[channel.Key]string, len(channels))
 	shared := make(set.Set[channel.Key])
 	for _, ch := range channels {
-		names[ch.Key()] = ch.Name
+		names[ch.Key()] = ch.Handle
 		if ch.Virtual {
 			shared.Add(ch.Key())
 		}
 		channelDigests = append(channelDigests, stlchannels.Digest{
 			Key:      uint32(ch.Key()),
-			Name:     ch.Name,
+			Name:     ch.Handle,
 			DataType: ch.DataType,
 			Virtual:  ch.Virtual,
 		})

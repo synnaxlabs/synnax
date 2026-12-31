@@ -102,7 +102,7 @@ var _ = Describe("Calculations while others change", func() {
 			)
 			for _, name := range []string{"slow", "idle"} {
 				e.create(ctx, channel.Channel{
-					Name: name, DataType: telem.Float32T, Virtual: true,
+					Handle: name, DataType: telem.Float32T, Virtual: true,
 				})
 			}
 			average := []calculation.Operation{{Variant: calculation.AvgOperation{}}}
@@ -281,7 +281,7 @@ var _ = Describe("Calculations while others change", func() {
 			}),
 		Entry("when an input and a streamed calculation that fit several groups are "+
 			"renamed", SpecTimeout(time.Minute), func(ctx SpecContext, e env) {
-			one := e.named(ctx, channel.MatchNames("one")).Key()
+			one := e.named(ctx, channel.MatchHandles("one")).Key()
 			for range 5 {
 				closeSlow := read(ctx, e, "one_slow")
 				closeIdle := read(ctx, e, "one_idle")

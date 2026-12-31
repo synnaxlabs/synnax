@@ -50,7 +50,7 @@ var _ = Describe("Unit", func() {
 		channels ...apichannel.Channel,
 	) ([]apichannel.Channel, error) {
 		for i := range channels {
-			channels[i].Name, channels[i].Virtual = UniqueChannelName(), true
+			channels[i].Handle, channels[i].Virtual = UniqueChannelName(), true
 		}
 		res, err := createChannels(
 			AuthedCtx(ctx, u),
@@ -102,7 +102,7 @@ var _ = Describe("Unit", func() {
 			AuthedCtx(ctx, u),
 			apichannel.CreateRequest{
 				Channels: []apichannel.Channel{{
-					Name:     stored.Name,
+					Handle:     stored.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 					Unit:     "bar",
@@ -140,7 +140,7 @@ var _ = Describe("Unit", func() {
 
 	It("Should keep the unit through a protobuf round trip", func(ctx SpecContext) {
 		ch := apichannel.Channel{
-			Key: 7, Name: "pt_01", DataType: telem.Float32T,
+			Key: 7, Handle: "pt_01", DataType: telem.Float32T,
 			Unit: "psi", Units: units{0: "V", 1: "psi"}, UnitKey: 1,
 		}
 		msg := MustSucceed(pb.ChannelToPB(ch))

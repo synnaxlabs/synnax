@@ -39,7 +39,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 	create := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     name,
+			Handle:     name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &stand,
@@ -54,7 +54,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 	) (compiler.AnalysisResult, error) {
 		return compiler.NewAnalyzer(symbols, db).AnalyzeExpression(
 			ctx,
-			channel.Channel{Name: UniqueChannelName(), Virtual: true},
+			channel.Channel{Handle: UniqueChannelName(), Virtual: true},
 			expression,
 			false,
 		)
@@ -185,7 +185,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 			GinkgoHelper()
 			analyzer := compiler.NewAnalyzer(resolver.ByReader(svc, db), db)
 			first := channel.Channel{
-				Name:    UniqueChannelName(),
+				Handle:    UniqueChannelName(),
 				Virtual: true,
 				Group:   &stand,
 			}
@@ -200,11 +200,11 @@ var _ = Describe("Arc paths", Ordered, func() {
 			_, err := analyzer.AnalyzeExpression(
 				ctx,
 				channel.Channel{
-					Name:    UniqueChannelName(),
+					Handle:    UniqueChannelName(),
 					Virtual: true,
 					Group:   &stand,
 				},
-				"return "+reads(first.Name)+" * 2",
+				"return "+reads(first.Handle)+" * 2",
 				false,
 			)
 			return err

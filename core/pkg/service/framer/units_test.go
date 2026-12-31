@@ -49,7 +49,7 @@ var _ = Describe("Units", func() {
 		DeferClose(svc)
 		StartRun(svc.Run)
 		ch = channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType: telem.Float64T,
 			Units:    units{channel.UnlabeledUnit: "psi"},
 		}
@@ -311,7 +311,7 @@ var _ = Describe("Units", func() {
 		It("Should calculate from every sample in the unit of its channel", func(
 			ctx SpecContext,
 		) {
-			out := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+			out := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Handle))
 			Expect(values(MustSucceed(read(ctx, out, framer.UnitSelection{})))).
 				To(HaveExactElements(about(20), about(2*barInPSI)))
 		})
@@ -320,11 +320,11 @@ var _ = Describe("Units", func() {
 			ctx SpecContext,
 		) {
 			write(ctx, 3, 5, "V")
-			out := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+			out := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Handle))
 			Expect(read(ctx, out, framer.UnitSelection{})).Error().To(MatchError(
 				ContainSubstring(
 					"channel %s (%d) has samples in V, which do not convert to psi",
-					ch.Name, ch.Key(),
+					ch.Handle, ch.Key(),
 				),
 			))
 		})
@@ -345,7 +345,7 @@ var _ = Describe("Units", func() {
 		It("Should calculate from live samples in the unit of the channel", func(
 			ctx SpecContext,
 		) {
-			output := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+			output := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Handle))
 			next := stream(ctx, output, framer.UnitSelection{})
 			write(ctx, 1, 1, "bar")
 			Expect(next().Unmarshal[float64]()).
@@ -354,7 +354,7 @@ var _ = Describe("Units", func() {
 
 		It("Should calculate into the unit that the output gets while it is streamed",
 			func(ctx SpecContext) {
-				output := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+				output := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Handle))
 				next := stream(ctx, output, framer.UnitSelection{})
 				write(ctx, 1, 1, "")
 				Expect(next().Unit).To(BeZero())
@@ -371,7 +371,7 @@ var _ = Describe("Units", func() {
 
 		It("Should keep the units of an open reader and an open writer when the "+
 			"channel gets another one", func(ctx SpecContext) {
-			ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+			ch = channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float64T}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())

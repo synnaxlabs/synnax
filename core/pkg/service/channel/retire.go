@@ -236,7 +236,7 @@ func (w Writer) ExtraName(ctx context.Context, key Key) (string, error) {
 }
 
 func (w Writer) extraName(ctx context.Context, index Channel) (string, error) {
-	index.Name += "_extra"
+	index.Handle += "_extra"
 	place := placeOf(index)
 	if held, err := w.svc.placeHeld(ctx, w.tx, place); err != nil || !held {
 		return place.Name, err
@@ -259,10 +259,10 @@ func (w Writer) CreateExtra(ctx context.Context, key Key) (Channel, error) {
 		return Channel{}, err
 	}
 	created := []Channel{{
-		Name:        name,
+		Handle:        name,
 		Group:       index.Group,
 		Project:     index.Project,
-		Description: index.Description,
+		Name: index.Name,
 		DataType:    telem.TimestampT,
 		Virtual:     index.Virtual,
 	}}
@@ -294,10 +294,10 @@ func (w Writer) newNames(
 		if err != nil {
 			return nil, err
 		}
-		names[to] = c.Name
+		names[to] = c.Handle
 		if name, ok := gone[key]; ok {
 			names[to] = name
-		} else if checkPath(c.Group, c.Name) != nil {
+		} else if checkPath(c.Group, c.Handle) != nil {
 			if names[to], err = w.svc.freeName(
 				ctx, w.tx, placeOf(c), nil,
 			); err != nil {
@@ -321,7 +321,7 @@ func (w Writer) setNames(ctx context.Context, names map[Key]string) error {
 	return w.svc.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Channel](slices.Collect(maps.Keys(names))...)).
 		Change(func(_ gorp.Context, c *Channel) *Channel {
-			c.Name = names[c.Key()]
+			c.Handle = names[c.Key()]
 			return c
 		}).
 		Exec(ctx, w.tx)

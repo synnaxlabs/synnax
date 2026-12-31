@@ -55,9 +55,9 @@ type InsertPayload patch.Insert
 // MovePayload moves an entry in a list. It does nothing when the entry is missing.
 type MovePayload patch.Move
 
-// RenamePayload renames the channel.
+// RenamePayload changes the name of the channel. Its handle stays.
 type RenamePayload struct {
-	Name Name `json:"name" msgpack:"name"`
+	Name string `json:"name" msgpack:"name"`
 }
 
 // SetUnitPayload gives a channel that has no unit one for its new samples. The samples

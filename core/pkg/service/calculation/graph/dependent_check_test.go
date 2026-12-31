@@ -81,7 +81,7 @@ var _ = Describe("Check: a calculation that reads another calculation",
 		It("Should clear the error of a dependent once its upstream is valid "+
 			"again", func(ctx SpecContext) {
 			src := channel.Channel{
-				Name:     "heal_src",
+				Handle:     "heal_src",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}

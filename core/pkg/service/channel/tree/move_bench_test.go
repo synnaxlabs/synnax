@@ -141,7 +141,7 @@ func (m moveBench) create(
 ) channel.Key {
 	b.Helper()
 	ctx := b.Context()
-	ch := channel.Channel{Name: name, Group: g, DataType: telem.Float32T, Virtual: true}
+	ch := channel.Channel{Handle: name, Group: g, DataType: telem.Float32T, Virtual: true}
 	if err := m.channels.NewWriter(tx).Create(ctx, &ch); err != nil {
 		b.Fatalf("failed to create a channel: %v", err)
 	}

@@ -33,13 +33,13 @@ var _ = Describe("Names", func() {
 			u := CreateUser(ctx, db, layer)
 			GrantRetrieve(ctx, db, layer, u, resource.ID{Type: resource.TypeChannel})
 			name := UniqueChannelName()
-			ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+			ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
 			// A Core with name validation off stored a name in NFC outside the rule.
 			stored := ch
-			stored.Name = name + "_\u00E9"
+			stored.Handle = name + "_\u00E9"
 			Expect(
 				gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &stored),
 			).
@@ -53,11 +53,11 @@ var _ = Describe("Names", func() {
 			Expect(res.Channels[0].Key).To(Equal(ch.Key()))
 		},
 		Entry("an equal match", func(name string) channel.Where {
-			return channel.Where{Name: &filter.String{Eq: &name}}
+			return channel.Where{Handle: &filter.String{Eq: &name}}
 		}),
 		Entry("a match in a branch of an or", func(name string) channel.Where {
 			return channel.Where{
-				Or: []channel.Where{{Name: &filter.String{In: []string{name}}}},
+				Or: []channel.Where{{Handle: &filter.String{In: []string{name}}}},
 			}
 		}),
 	)
@@ -73,8 +73,8 @@ var _ = Describe("Names", func() {
 			name := UniqueChannelName()
 			createNamedChannel(ctx, name, telem.Float32T)
 			chs := []channel.Channel{
-				{Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
-				{Name: name, DataType: telem.Float32T, Virtual: true},
+				{Handle: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
+				{Handle: name, DataType: telem.Float32T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)

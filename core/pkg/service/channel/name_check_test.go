@@ -33,7 +33,7 @@ var _ = Describe("Name checks", func() {
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 	})
 	virtual := func(name string) channel.Channel {
-		return channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		return channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 	}
 
 	It("Should find a channel by the decomposed form of its stored name", func(
@@ -43,13 +43,13 @@ var _ = Describe("Name checks", func() {
 		Create(ctx, db, svc, &ch)
 		// A Core with name validation off stored a name in NFC outside the rule.
 		stored := ch
-		stored.Name = ch.Name + "_\u00E9"
+		stored.Handle = ch.Handle + "_\u00E9"
 		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &stored)).
 			To(Succeed())
-		decomposed := ch.Name + "_e\u0301"
+		decomposed := ch.Handle + "_e\u0301"
 		// A lookup enters through a Where, which the API puts in NFC.
 		lookup := MustSucceed(channel.MatchWhere(channel.NormalizeWhere(
-			channel.Where{Name: &filter.String{Eq: &decomposed}},
+			channel.Where{Handle: &filter.String{Eq: &decomposed}},
 		)))
 		var found []channel.Channel
 		Expect(svc.NewRetrieve().
@@ -68,12 +68,12 @@ var _ = Describe("Name checks", func() {
 			Create(ctx, db, svc, &ch)
 			// A Core that ran with the old flag stored a dotted name.
 			legacy := ch
-			legacy.Name = "tank." + ch.Name
+			legacy.Handle = "tank." + ch.Handle
 			Expect(
 				gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &legacy),
 			).
 				To(Succeed())
-			again := virtual(legacy.Name)
+			again := virtual(legacy.Handle)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
 					Create(ctx, &again, channel.RetrieveIfNameExists())

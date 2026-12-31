@@ -29,7 +29,7 @@ import (
 var _ = Describe("Values at the stamps of a source", func() {
 	create := func(ctx SpecContext, dt telem.DataType) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: UniqueChannelName(), DataType: dt}
+		ch := channel.Channel{Handle: UniqueChannelName(), DataType: dt}
 		Create(ctx, node.DB, channelSvc, &ch)
 		return ch
 	}
@@ -106,8 +106,8 @@ var _ = Describe("Values at the stamps of a source", func() {
 		MustSucceed(w.Write(fr))
 		Expect(channelSvc.NameErrors(ctx, w.Close(), nil)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(HavePrefix(fmt.Sprintf("channel %q: ", data.Name))),
-			MatchError(ContainSubstring(fmt.Sprintf(message, source.Name))),
+			MatchError(HavePrefix(fmt.Sprintf("channel %q: ", data.Handle))),
+			MatchError(ContainSubstring(fmt.Sprintf(message, source.Handle))),
 		))
 		Expect(sw.Close()).To(Succeed())
 		Expect(stored(ctx, data.Key())).To(BeZero())

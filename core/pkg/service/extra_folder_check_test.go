@@ -128,7 +128,7 @@ var _ = Describe("Check: the channel for the marks of an imported Arc", func() {
 	It("Should not be a channel that a person made elsewhere", func(ctx SpecContext) {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
-				Name: "clock_extra", DataType: telem.TimestampT, Virtual: true,
+				Handle: "clock_extra", DataType: telem.TimestampT, Virtual: true,
 			})
 		})).To(Succeed())
 		Expect(importText(ctx, "a", "stamp_in -> 'Stand A.clock'")).

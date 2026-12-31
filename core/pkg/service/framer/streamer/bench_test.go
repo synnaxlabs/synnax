@@ -184,7 +184,7 @@ func (e *benchStreamerEnv) createVirtualChannel(
 	b.Helper()
 	ctx := b.Context()
 	ch := &channel.Channel{
-		Name:     name,
+		Handle:     name,
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
@@ -206,7 +206,7 @@ func (e *benchStreamerEnv) createStoredChannels(
 	dataChannels := make([]*channel.Channel, numDataChannels)
 	for i := range numDataChannels {
 		dataChannels[i] = &channel.Channel{
-			Name:     fmt.Sprintf("%s_sensor_%d", prefix, i),
+			Handle:     fmt.Sprintf("%s_sensor_%d", prefix, i),
 			DataType: telem.Float32T,
 		}
 		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {

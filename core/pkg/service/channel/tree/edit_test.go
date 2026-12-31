@@ -332,8 +332,8 @@ var _ = Describe("Every edit", Ordered, func() {
 			}),
 		Entry("a channel move", move,
 			func(ctx SpecContext, s site) (resource.ID, string) {
-				holder := e.createChannel(ctx, s.ch.Name, &s.to)
-				return holder.ResourceID(), "0.name: a channel named " + s.ch.Name +
+				holder := e.createChannel(ctx, s.ch.Handle, &s.to)
+				return holder.ResourceID(), "0.name: a channel named " + s.ch.Handle +
 					" already exists in the same group"
 			}),
 		Entry("a folder rename", renameGroup,
@@ -350,8 +350,8 @@ var _ = Describe("Every edit", Ordered, func() {
 			}),
 		Entry("a move of a channel to a tier", channelToTop,
 			func(ctx SpecContext, s site) (resource.ID, string) {
-				holder := e.createChannel(ctx, s.ch.Name, nil)
-				return holder.ResourceID(), "0.name: a channel named " + s.ch.Name +
+				holder := e.createChannel(ctx, s.ch.Handle, nil)
+				return holder.ResourceID(), "0.name: a channel named " + s.ch.Handle +
 					" already exists"
 			}),
 		Entry("a move of a folder to a tier", folderToTop,

@@ -37,10 +37,10 @@ import (
 var _ = Describe("Description", func() {
 	ch := apichannel.Channel{
 		Key:         7,
-		Name:        "pt_01",
+		Handle:        "pt_01",
 		DataType:    telem.Float32T,
 		Virtual:     true,
-		Description: "Inlet pressure é\U0001F600",
+		Name: "Inlet pressure é\U0001F600",
 	}
 
 	var u user.User
@@ -64,10 +64,10 @@ var _ = Describe("Description", func() {
 		res, err := createChannels(
 			AuthedCtx(ctx, u),
 			apichannel.CreateRequest{Channels: []apichannel.Channel{{
-				Name:        UniqueChannelName(),
+				Handle:        UniqueChannelName(),
 				DataType:    telem.Float32T,
 				Virtual:     true,
-				Description: description,
+				Name: description,
 			}}},
 		)
 		if err != nil {
@@ -83,7 +83,7 @@ var _ = Describe("Description", func() {
 				Key: &filter.Set[channel.Key]{Eq: &key},
 			}},
 		))
-		return res.Channels[0].Description
+		return res.Channels[0].Name
 	}
 
 	It("Should keep the description through a proto round trip on its field", func() {
@@ -98,7 +98,7 @@ var _ = Describe("Description", func() {
 			if num == desc.Number() {
 				Expect(typ).To(Equal(protowire.BytesType))
 				v, m := protowire.ConsumeBytes(b)
-				Expect(string(v)).To(Equal(ch.Description))
+				Expect(string(v)).To(Equal(ch.Name))
 				found = true
 				b = b[m:]
 				continue
@@ -111,17 +111,17 @@ var _ = Describe("Description", func() {
 		var decoded pb.Channel
 		Expect(proto.Unmarshal(MustSucceed(proto.Marshal(msg)), &decoded)).To(Succeed())
 		back := MustSucceed(pb.ChannelFromPB(&decoded))
-		Expect(back.Description).To(Equal(ch.Description))
+		Expect(back.Name).To(Equal(ch.Name))
 	})
 
 	It("Should keep the description through JSON and msgpack round trips", func() {
 		var fromJSON apichannel.Channel
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(ch)), &fromJSON)).To(Succeed())
-		Expect(fromJSON.Description).To(Equal(ch.Description))
+		Expect(fromJSON.Name).To(Equal(ch.Name))
 		var fromMsgpack apichannel.Channel
 		Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(ch)), &fromMsgpack)).
 			To(Succeed())
-		Expect(fromMsgpack.Description).To(Equal(ch.Description))
+		Expect(fromMsgpack.Name).To(Equal(ch.Name))
 	})
 
 	It("Should read a channel with no description member as an empty one", func() {
@@ -130,7 +130,7 @@ var _ = Describe("Description", func() {
 			[]byte(`{"key":1,"name":"a","data_type":"float32"}`),
 			&decoded,
 		)).To(Succeed())
-		Expect(decoded.Description).To(BeEmpty())
+		Expect(decoded.Name).To(BeEmpty())
 	})
 
 	It("Should refuse a create with a description over the cap", func(ctx SpecContext) {
@@ -141,9 +141,9 @@ var _ = Describe("Description", func() {
 	It("Should keep the description of a channel through create and retrieve", func(
 		ctx SpecContext,
 	) {
-		created := MustSucceed(create(ctx, ch.Description))
-		Expect(created.Description).To(Equal(ch.Description))
-		Expect(retrieve(ctx, created.Key)).To(Equal(ch.Description))
+		created := MustSucceed(create(ctx, ch.Name))
+		Expect(created.Name).To(Equal(ch.Name))
+		Expect(retrieve(ctx, created.Key)).To(Equal(ch.Name))
 	})
 
 	It("Should set a description through dispatch and find it by search", func(

@@ -36,7 +36,7 @@ var _ = Describe("Unit", func() {
 	type units = map[channel.UnitKey]string
 
 	Describe("Set", func() {
-		number := channel.Channel{Name: "pt_1", DataType: telem.Float32T}
+		number := channel.Channel{Handle: "pt_1", DataType: telem.Float32T}
 		set := func(ch channel.Channel, text string) (channel.Channel, error) {
 			return channel.SetUnitPayload{Unit: text}.Handle(ch)
 		}
@@ -114,7 +114,7 @@ var _ = Describe("Unit", func() {
 	DescribeTable(
 		"Should refuse text that is not one short line",
 		func(text, message string) {
-			ch := channel.Channel{Name: "pt_1", DataType: telem.Float32T}
+			ch := channel.Channel{Handle: "pt_1", DataType: telem.Float32T}
 			refusal := SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(message)),
@@ -134,7 +134,7 @@ var _ = Describe("Unit", func() {
 	It("Should take the longest text that a unit can have", func() {
 		text := strings.Repeat("Ω", 128)
 		ch := MustSucceed(channel.LabelUnit(
-			channel.Channel{Name: "pt_1", DataType: telem.Float32T},
+			channel.Channel{Handle: "pt_1", DataType: telem.Float32T},
 			channel.UnlabeledUnit,
 			text,
 		))
@@ -162,7 +162,7 @@ var _ = Describe("Unit", func() {
 		})
 		create := func(ctx context.Context) channel.Channel {
 			GinkgoHelper()
-			ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+			ch := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float32T}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
@@ -257,7 +257,7 @@ var _ = Describe("Unit", func() {
 
 			It("Should set the unit of a virtual channel", func(ctx SpecContext) {
 				ch := channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -365,7 +365,7 @@ var _ = Describe("Unit", func() {
 
 			It("Should fail when the channel has no entry left", func(ctx SpecContext) {
 				ch := channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Float32T,
 					Units:    units{0: "V", math.MaxUint16 - 2: "psi"},
 				}

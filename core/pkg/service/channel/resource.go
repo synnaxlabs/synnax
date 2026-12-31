@@ -22,7 +22,7 @@ func (s *Service) Resources() *resource.TableProvider[Key, *Channel] {
 		Search:    s.indexes.search,
 		ID:        ResourceID,
 		Key:       func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
-		Name:      func(c *Channel) string { return c.Name },
+		Name:      func(c *Channel) string { return c.Handle },
 		HiddenKey: s.IsBuiltin,
 	})
 }

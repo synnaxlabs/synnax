@@ -87,7 +87,7 @@ var _ = Describe("TimesWithData", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Calculation.NewWriter(tx).Create(ctx, &calculation.Calculation{
 				Output:     output.Key(),
-				Expression: fmt.Sprintf("return %s * 2", input.Name),
+				Expression: fmt.Sprintf("return %s * 2", input.Handle),
 			})
 		})).To(Succeed())
 		Expect(

@@ -165,7 +165,7 @@ func writeBenchConfig(
 	byName := make(map[string]int, len(data))
 	for i, ch := range data {
 		channels[i] = kafka.WriteChannel{Key: strconv.Itoa(i), Channel: ch.Key()}
-		byName[ch.Name] = i
+		byName[ch.Handle] = i
 	}
 	in := kafka.InlineWrite{
 		Topic:     topic,

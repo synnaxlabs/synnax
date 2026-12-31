@@ -28,7 +28,7 @@ var _ = Describe("Untyped built-in name upgrade", func() {
 		GinkgoHelper()
 		var ch channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames(builtin)).
+			Where(channel.MatchHandles(builtin)).
 			Entry(&ch).
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(ch.DataType).To(Equal(telem.JSONT))

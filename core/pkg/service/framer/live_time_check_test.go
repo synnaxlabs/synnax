@@ -29,12 +29,12 @@ var _ = Describe("Check: the time of the samples of a stream", func() {
 		var (
 			c    = openUseCore(ctx)
 			live = c.create(ctx, channel.Channel{
-				Name: "live", DataType: telem.Float32T, Virtual: true,
+				Handle: "live", DataType: telem.Float32T, Virtual: true,
 			})
 			calc = live
 		)
 		for i := range chain {
-			calc = c.calculation(ctx, fmt.Sprintf("calc_%d", i), calc.Name+" + 1")
+			calc = c.calculation(ctx, fmt.Sprintf("calc_%d", i), calc.Handle+" + 1")
 		}
 		s := c.stream(ctx, calc)
 		w := MustSucceed(c.svc.OpenWriter(ctx, framer.WriterConfig{

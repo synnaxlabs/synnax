@@ -89,7 +89,7 @@ func createCalculatedChannels(
 	bases := make([]channel.Channel, raw)
 	for i := range bases {
 		bases[i] = channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
+			Handle:     channeltestutil.UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -99,7 +99,7 @@ func createCalculatedChannels(
 		calculations[i] = calctestutil.Calculation{
 			Name:       channeltestutil.UniqueChannelName(),
 			DataType:   telem.Float32T,
-			Expression: "return " + bases[0].Name + " * 2",
+			Expression: "return " + bases[0].Handle + " * 2",
 		}
 	}
 	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -239,7 +239,7 @@ func benchCalculationChange(
 	b.Helper()
 	ctx := b.Context()
 	input := channel.Channel{
-		Name:     channeltestutil.UniqueChannelName(),
+		Handle:     channeltestutil.UniqueChannelName(),
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
@@ -253,7 +253,7 @@ func benchCalculationChange(
 	}
 	output := xtestutil.MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 		Name:       channeltestutil.UniqueChannelName(),
-		Expression: "return " + input.Name + " * 2",
+		Expression: "return " + input.Handle + " * 2",
 	}))
 	c := xtestutil.MustSucceed(creator.CalculationOf(ctx, output.Key()))
 	clients := openCalculationStreams(b, layer, db, api, name, c, subscribers)
@@ -265,7 +265,7 @@ func benchCalculationChange(
 			_, err := layer.Calculation.NewWriter(tx).Apply(
 				ctx,
 				c.Key,
-				calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: fmt.Sprintf("return %s * %d", input.Name, n)}),
+				calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: fmt.Sprintf("return %s * %d", input.Handle, n)}),
 			)
 			return err
 		}); err != nil {
@@ -298,7 +298,7 @@ func openCalculationStreams(
 	ctx := b.Context()
 	var ch channel.Channel
 	gomega.Expect(layer.Channel.NewRetrieve().
-		Where(channel.MatchNames(name)).
+		Where(channel.MatchHandles(name)).
 		Entry(&ch).
 		Exec(ctx, db)).To(gomega.Succeed())
 	u := createBenchUser(b, layer, db, slices.Concat(

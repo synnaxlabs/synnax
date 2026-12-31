@@ -44,7 +44,7 @@ var _ = Describe("Untyped built-in holders at start", func() {
 		GinkgoHelper()
 		var chs []channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Entries(&chs).
 			Exec(ctx, n.DB)).To(Succeed())
 		top := slices.DeleteFunc(

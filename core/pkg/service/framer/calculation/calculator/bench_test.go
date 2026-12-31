@@ -207,7 +207,7 @@ func BenchmarkCalculator_SingleInput(b *testing.B) {
 	env := newBenchEnv(b)
 	defer env.close(b)
 
-	base := []channel.Channel{{Name: "input", DataType: telem.Int64T, Virtual: true}}
+	base := []channel.Channel{{Handle: "input", DataType: telem.Int64T, Virtual: true}}
 	calc := calctestutil.Calculation{
 		Name:       "output",
 		DataType:   telem.Int64T,
@@ -227,7 +227,7 @@ func BenchmarkCalculator_TypeChange(b *testing.B) {
 	env := newBenchEnv(b)
 	defer env.close(b)
 
-	base := []channel.Channel{{Name: "input", DataType: telem.Float64T, Virtual: true}}
+	base := []channel.Channel{{Handle: "input", DataType: telem.Float64T, Virtual: true}}
 	calc := calctestutil.Calculation{
 		Name:       "output",
 		DataType:   telem.Float64T,
@@ -246,8 +246,8 @@ func BenchmarkCalculator_TwoInputs_Add(b *testing.B) {
 	defer env.close(b)
 
 	bases := []channel.Channel{
-		{Name: "a", DataType: telem.Float32T, Virtual: true},
-		{Name: "b", DataType: telem.Float32T, Virtual: true},
+		{Handle: "a", DataType: telem.Float32T, Virtual: true},
+		{Handle: "b", DataType: telem.Float32T, Virtual: true},
 	}
 	calc := calctestutil.Calculation{
 		Name:       "sum",
@@ -273,10 +273,10 @@ func BenchmarkCalculator_MultipleInputs(b *testing.B) {
 	defer env.close(b)
 
 	bases := []channel.Channel{
-		{Name: "w", DataType: telem.Float64T, Virtual: true},
-		{Name: "x", DataType: telem.Float64T, Virtual: true},
-		{Name: "y", DataType: telem.Float64T, Virtual: true},
-		{Name: "z", DataType: telem.Float64T, Virtual: true},
+		{Handle: "w", DataType: telem.Float64T, Virtual: true},
+		{Handle: "x", DataType: telem.Float64T, Virtual: true},
+		{Handle: "y", DataType: telem.Float64T, Virtual: true},
+		{Handle: "z", DataType: telem.Float64T, Virtual: true},
 	}
 	calc := calctestutil.Calculation{
 		Name:       "result",
@@ -303,7 +303,7 @@ func BenchmarkCalculator_NestedTwoLevel(b *testing.B) {
 	env := newBenchEnv(b)
 	defer env.close(b)
 
-	base := []channel.Channel{{Name: "base", DataType: telem.Int64T, Virtual: true}}
+	base := []channel.Channel{{Handle: "base", DataType: telem.Int64T, Virtual: true}}
 	calc1 := calctestutil.Calculation{
 		Name:       "calc1",
 		DataType:   telem.Int64T,
@@ -333,8 +333,8 @@ func BenchmarkCalculator_SampleCount(b *testing.B) {
 			defer env.close(b)
 
 			bases := []channel.Channel{
-				{Name: "a", DataType: telem.Float64T, Virtual: true},
-				{Name: "b", DataType: telem.Float64T, Virtual: true},
+				{Handle: "a", DataType: telem.Float64T, Virtual: true},
+				{Handle: "b", DataType: telem.Float64T, Virtual: true},
 			}
 			calc := calctestutil.Calculation{
 				Name:       "result",
@@ -366,8 +366,8 @@ func BenchmarkCalculator_ComplexExpression(b *testing.B) {
 	defer env.close(b)
 
 	bases := []channel.Channel{
-		{Name: "a", DataType: telem.Float64T, Virtual: true},
-		{Name: "b", DataType: telem.Float64T, Virtual: true},
+		{Handle: "a", DataType: telem.Float64T, Virtual: true},
+		{Handle: "b", DataType: telem.Float64T, Virtual: true},
 	}
 	calc := calctestutil.Calculation{
 		Name:       "result",
@@ -395,7 +395,7 @@ func BenchmarkCalculator_GroupScaling(b *testing.B) {
 			defer env.close(b)
 
 			base := []channel.Channel{
-				{Name: "base", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base", DataType: telem.Int64T, Virtual: true},
 			}
 
 			group := make(calculator.Group, 0, size)
@@ -436,7 +436,7 @@ func BenchmarkCalculator_Chain(b *testing.B) {
 				env := newBenchEnv(b)
 				defer env.close(b)
 				base := []channel.Channel{
-					{Name: "chain_base", DataType: telem.Int64T, Virtual: true},
+					{Handle: "chain_base", DataType: telem.Int64T, Virtual: true},
 				}
 				group := make(calculator.Group, depth)
 				prev := "chain_base"
@@ -494,8 +494,8 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 	env := newBenchEnv(b)
 	defer env.close(b)
 	bases := []channel.Channel{
-		{Name: "fast", DataType: telem.Float32T},
-		{Name: "slow", DataType: telem.Float32T},
+		{Handle: "fast", DataType: telem.Float32T},
+		{Handle: "slow", DataType: telem.Float32T},
 	}
 	// Each frame arrives at the end of its 100 ms, as it would live.
 	var now telem.TimeStamp

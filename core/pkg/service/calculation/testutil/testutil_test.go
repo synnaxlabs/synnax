@@ -53,7 +53,7 @@ var _ = Describe("Creator", Ordered, func() {
 			Where(channel.MatchKeys(keys...)).
 			Entry(&ch).
 			Exec(ctx, dist.DB)).To(Succeed())
-		input, inputKey = ch.Name, ch.Key()
+		input, inputKey = ch.Handle, ch.Key()
 	})
 
 	Describe("Create", func() {
@@ -65,7 +65,7 @@ var _ = Describe("Creator", Ordered, func() {
 					Name:       name,
 					Expression: "return " + input + " * 2",
 				}))
-				Expect(out.Name).To(Equal(name))
+				Expect(out.Handle).To(Equal(name))
 				Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Expression).
 					To(Equal("return " + input + " * 2"))
 				Expect(out.Key()).ToNot(BeZero())

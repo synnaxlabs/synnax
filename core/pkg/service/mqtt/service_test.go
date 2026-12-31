@@ -424,7 +424,7 @@ var _ = Describe("Service", func() {
 		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: dt,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1115,7 +1115,7 @@ var _ = Describe("Service", func() {
 		createCommand := func(ctx context.Context, dt telem.DataType) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: dt,
 				Virtual:  true,
 			}
@@ -1854,7 +1854,7 @@ var _ = Describe("Service", func() {
 			broker = createBroker(ctx, uuid.New())
 			chs = lo.Times(5, func(int) channel.Channel {
 				return channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}

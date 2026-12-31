@@ -89,7 +89,7 @@ var _ = Describe("Writer", func() {
 	createVirtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		return createChannel(ctx, channel.Channel{
-			Name:     name,
+			Handle:     name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 		})
@@ -177,7 +177,7 @@ var _ = Describe("Writer", func() {
 
 		It("Should fail on an output that stores its samples", func(ctx SpecContext) {
 			stored := createChannel(ctx, channel.Channel{
-				Name:     "pressure",
+				Handle:     "pressure",
 				DataType: telem.Float32T,
 			})
 			c := calculation.Calculation{Output: stored.Key(), Expression: "return 2"}
@@ -266,7 +266,7 @@ var _ = Describe("Writer", func() {
 				groups.CreateOrRetrieve(ctx, "plant", resource.TypeChannel),
 			)
 			createChannel(ctx, channel.Channel{
-				Name:     "pt",
+				Handle:     "pt",
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &plant.Key,
@@ -491,7 +491,7 @@ var _ = Describe("Writer", func() {
 			createVirtual(ctx, "wide")
 			createVirtual(ctx, "narrow")
 			reset := createChannel(ctx, channel.Channel{
-				Name:     "reset",
+				Handle:     "reset",
 				DataType: telem.BooleanT,
 				Virtual:  true,
 			})
@@ -573,7 +573,7 @@ var _ = Describe("Writer", func() {
 		createOutput := func(ctx SpecContext, c *calculation.Calculation, name string) error {
 			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.NewWriter(tx).
-					CreateOutput(ctx, c, channel.Channel{Name: name})
+					CreateOutput(ctx, c, channel.Channel{Handle: name})
 				return err
 			})
 		}
@@ -584,7 +584,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				createChannel(ctx, channel.Channel{
-					Name:     "wide",
+					Handle:     "wide",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				})
@@ -596,11 +596,11 @@ var _ = Describe("Writer", func() {
 					Where(channel.MatchKeys(c.Output)).
 					Entry(&output).
 					Exec(ctx, node.DB)).To(Succeed())
-				Expect(output.Name).To(Equal("doubled"))
+				Expect(output.Handle).To(Equal("doubled"))
 				Expect(output.Virtual).To(BeTrue())
 				Expect(output.DataType).To(Equal(telem.Int64T))
 				Expect(channels.NewRetrieve().
-					Where(channel.MatchNames("doubled_time")).
+					Where(channel.MatchHandles("doubled_time")).
 					Exists(ctx, node.DB)).To(BeFalse())
 			},
 		)
@@ -612,8 +612,8 @@ var _ = Describe("Writer", func() {
 			c := calculation.Calculation{Expression: "return wide * 2"}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.NewWriter(tx).CreateOutput(ctx, &c, channel.Channel{
-					Name:        "doubled",
-					Description: "twice the width",
+					Handle:        "doubled",
+					Name: "twice the width",
 					DataType:    telem.StringT,
 				})
 				return err
@@ -623,8 +623,8 @@ var _ = Describe("Writer", func() {
 				Where(channel.MatchKeys(c.Output)).
 				Entry(&output).
 				Exec(ctx, node.DB)).To(Succeed())
-			Expect(output.Name).To(Equal("doubled"))
-			Expect(output.Description).To(Equal("twice the width"))
+			Expect(output.Handle).To(Equal("doubled"))
+			Expect(output.Name).To(Equal("twice the width"))
 			Expect(output.DataType).To(Equal(telem.Float32T))
 			Expect(output.Virtual).To(BeTrue())
 		})
@@ -666,7 +666,7 @@ var _ = Describe("Writer", func() {
 				createOutput(ctx, &c, "doubled"),
 			).To(MatchError(validate.ErrValidation))
 			Expect(channels.NewRetrieve().
-				Where(channel.MatchNames("doubled")).
+				Where(channel.MatchHandles("doubled")).
 				Exists(ctx, node.DB)).To(BeFalse())
 		})
 
@@ -689,7 +689,7 @@ var _ = Describe("Writer", func() {
 			Expect(svc.NewWriter(tx).CreateOutput(
 				ctx,
 				&c,
-				channel.Channel{Name: "tripled"},
+				channel.Channel{Handle: "tripled"},
 			)).Error().To(MatchError(ContainSubstring("already exists")))
 		})
 
@@ -708,7 +708,7 @@ var _ = Describe("Writer", func() {
 				createOutput(ctx, &c, "doubled"),
 			).To(MatchError(ContainSubstring("missing")))
 			Expect(channels.NewRetrieve().
-				Where(channel.MatchNames("doubled")).
+				Where(channel.MatchHandles("doubled")).
 				Exists(ctx, node.DB)).To(BeFalse())
 		})
 	})
@@ -723,7 +723,7 @@ var _ = Describe("Writer", func() {
 		) channel.Channel {
 			GinkgoHelper()
 			data := createChannel(ctx, channel.Channel{
-				Name:     name,
+				Handle:     name,
 				DataType: telem.Float32T,
 			})
 			for _, stamps := range stretches {
@@ -781,7 +781,7 @@ var _ = Describe("Writer", func() {
 				created, err = svc.NewWriter(tx).CreateOutput(
 					ctx,
 					&calculation.Calculation{Expression: expression},
-					channel.Channel{Name: name},
+					channel.Channel{Handle: name},
 				)
 				return err
 			})).To(Succeed())
@@ -834,7 +834,7 @@ var _ = Describe("Writer", func() {
 				createVirtual(ctx, "b")
 				stored(ctx, "empty")
 				level := createChannel(ctx, channel.Channel{
-					Name:     "level",
+					Handle:     "level",
 					DataType: telem.BooleanT,
 				})
 				var reset []channel.Channel
@@ -849,7 +849,7 @@ var _ = Describe("Writer", func() {
 								},
 							}},
 						},
-						channel.Channel{Name: "sum_reset"},
+						channel.Channel{Handle: "sum_reset"},
 					)
 					return err
 				})).To(Succeed())
@@ -904,7 +904,7 @@ var _ = Describe("Writer", func() {
 					chs := chains(ctx)
 					var empty channel.Channel
 					Expect(channels.NewRetrieve().
-						Where(channel.MatchNames("empty")).
+						Where(channel.MatchHandles("empty")).
 						Entry(&empty).
 						Exec(ctx, node.DB)).To(Succeed())
 					keys := channel.Keys{
@@ -952,7 +952,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					for _, name := range []string{"left", "right"} {
 						createChannel(ctx, channel.Channel{
-							Name:     name,
+							Handle:     name,
 							DataType: telem.Float32T,
 						})
 					}
@@ -1067,7 +1067,7 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				stored(ctx, "indexed")
 				bare := createChannel(ctx, channel.Channel{
-					Name:     "bare",
+					Handle:     "bare",
 					DataType: telem.Float32T,
 				})
 				out := createVirtual(ctx, "out")
@@ -1083,7 +1083,7 @@ var _ = Describe("Writer", func() {
 		It("Should keep a named primary that a stored channel with no index times "+
 			"beside an input with an index", func(ctx SpecContext) {
 			stored(ctx, "indexed")
-			createChannel(ctx, channel.Channel{Name: "bare", DataType: telem.Float32T})
+			createChannel(ctx, channel.Channel{Handle: "bare", DataType: telem.Float32T})
 			scaled := calculated(ctx, "scaled", "return bare * 2")
 			out := createVirtual(ctx, "out")
 			c := calculation.Calculation{
@@ -1250,7 +1250,7 @@ var _ = Describe("Writer", func() {
 			read, out := createVirtual(ctx, "read"), createVirtual(ctx, "doubled")
 			c := calculation.Calculation{
 				Output:     out.Key(),
-				Expression: "return " + read.Name + " * 2",
+				Expression: "return " + read.Handle + " * 2",
 			}
 			Expect(create(ctx, &c)).To(Succeed())
 			expectDiagnostics(setExpression(ctx, c.Key, "return missing * 2"))
@@ -1314,7 +1314,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			createChannel(ctx, channel.Channel{
-				Name:     "wide",
+				Handle:     "wide",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			})
@@ -1344,7 +1344,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			untyped := channel.Channel{
-				Name:    "untyped",
+				Handle:    "untyped",
 				RawKey:  channel.FreeKey + 9001,
 				Virtual: true,
 			}

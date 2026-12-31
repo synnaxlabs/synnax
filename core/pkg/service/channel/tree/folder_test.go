@@ -104,7 +104,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			Entry(
 				"a name that a channel holds",
 				func(ctx SpecContext, parent group.Group) string {
-					return e.createChannel(ctx, UniqueChannelName(), &parent).Name
+					return e.createChannel(ctx, UniqueChannelName(), &parent).Handle
 				},
 				"^name: a channel named .* already exists in the same group$",
 			),

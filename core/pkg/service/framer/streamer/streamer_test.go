@@ -216,7 +216,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				ctx SpecContext,
 			) {
 				ch := &channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -245,7 +245,7 @@ var _ = Describe("Streamer", Ordered, func() {
 	Describe("Happy Path", func() {
 		It("Should stream data", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Name:     "test",
+				Handle:     "test",
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -278,7 +278,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		DescribeTable("Should deliver a write issued after a key update ack",
 			func(ctx SpecContext, cfg streamer.Config) {
 				ch := &channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -333,7 +333,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		) {
 			GinkgoHelper()
 			ch := &channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -457,8 +457,8 @@ var _ = Describe("Streamer", Ordered, func() {
 		open := func(ctx SpecContext) throttled {
 			GinkgoHelper()
 			chs := []channel.Channel{
-				{Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
-				{Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
+				{Handle: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
+				{Handle: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
@@ -566,12 +566,12 @@ var _ = Describe("Streamer", Ordered, func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			dataCh1 = &channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 			}
 			Create(ctx, node.DB, channelSvc, dataCh1)
 			dataCh2 = &channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 			}
 			Create(ctx, node.DB, channelSvc, dataCh2)
@@ -581,7 +581,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
-				Expression: fmt.Sprintf("return %s + %s", dataCh1.Name, dataCh2.Name),
+				Expression: fmt.Sprintf("return %s + %s", dataCh1.Handle, dataCh2.Handle),
 			}))
 			keys := channel.Keys{dataCh1.Key(), dataCh2.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
@@ -626,8 +626,8 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.Float32T,
 					Expression: fmt.Sprintf(
 						"return %s + %s",
-						dataCh1.Name,
-						dataCh2.Name,
+						dataCh1.Handle,
+						dataCh2.Handle,
 					),
 				}))
 				keys := channel.Keys{dataCh1.Key(), dataCh2.Key()}
@@ -677,12 +677,12 @@ var _ = Describe("Streamer", Ordered, func() {
 			"Should compute when inputs on different clocks arrive in separate frames",
 			func(ctx SpecContext) {
 				dataA := &channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Float32T,
 				}
 				Create(ctx, node.DB, channelSvc, dataA)
 				dataB := &channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Float32T,
 				}
 				Create(ctx, node.DB, channelSvc, dataB)
@@ -690,7 +690,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
-					Expression: fmt.Sprintf("return %s + %s", dataA.Name, dataB.Name),
+					Expression: fmt.Sprintf("return %s + %s", dataA.Handle, dataB.Handle),
 				}))
 
 				keysA := channel.Keys{dataA.Key()}
@@ -834,7 +834,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		) {
 			calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				Expression: fmt.Sprintf("return %s + %s", dataCh1.Name, dataCh2.Name),
+				Expression: fmt.Sprintf("return %s + %s", dataCh1.Handle, dataCh2.Handle),
 			}))
 			keys := channel.Keys{dataCh1.Key(), dataCh2.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
@@ -882,7 +882,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			createDouble := func() channel.Channel {
 				GinkgoHelper()
 				base := channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -890,7 +890,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
-					Expression: fmt.Sprintf("return %s * 2", base.Name),
+					Expression: fmt.Sprintf("return %s * 2", base.Handle),
 				}))
 			}
 			broken, healthy := createDouble(), createDouble()
@@ -951,9 +951,9 @@ var _ = Describe("Streamer", Ordered, func() {
 		) session {
 			GinkgoHelper()
 			chs := []channel.Channel{
-				{Name: UniqueChannelName(), DataType: telem.VideoT, Virtual: !stored},
-				{Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
-				{Name: UniqueChannelName(), DataType: telem.TimestampT, Virtual: true},
+				{Handle: UniqueChannelName(), DataType: telem.VideoT, Virtual: !stored},
+				{Handle: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
+				{Handle: UniqueChannelName(), DataType: telem.TimestampT, Virtual: true},
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
@@ -1482,7 +1482,7 @@ var _ = Describe("Streamer", Ordered, func() {
 
 		It("Should refuse to downsample a video channel", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.VideoT,
 				Virtual:  true,
 			}
@@ -1513,7 +1513,7 @@ var _ = Describe("Streamer", Ordered, func() {
 	Describe("Downsampling", func() {
 		It("Should correctly downsample a factor of 2", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -1551,7 +1551,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			"Should drop a frame whose samples all lie off the grid",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -1595,13 +1595,13 @@ var _ = Describe("Streamer", Ordered, func() {
 			"Should correctly combine downsampling with calculations",
 			func(ctx SpecContext) {
 				dataCh1 := &channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Float32T,
 				}
 				Create(ctx, node.DB, channelSvc, dataCh1)
 
 				dataCh2 := &channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Float32T,
 				}
 				Create(ctx, node.DB, channelSvc, dataCh2)
@@ -1611,8 +1611,8 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.Float32T,
 					Expression: fmt.Sprintf(
 						"return %s + %s",
-						dataCh1.Name,
-						dataCh2.Name,
+						dataCh1.Handle,
+						dataCh2.Handle,
 					),
 				}))
 
@@ -1675,7 +1675,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		openStateful := func(ctx SpecContext, factor uint32) statefulStream {
 			GinkgoHelper()
 			dataCh := &channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 			}
 			Create(ctx, node.DB, channelSvc, dataCh)
@@ -1684,7 +1684,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Expression: fmt.Sprintf(
 					"total f32 $= 0\ntotal = total + %s\nreturn total",
-					dataCh.Name,
+					dataCh.Handle,
 				),
 			}))
 			keys := channel.Keys{dataCh.Key()}
@@ -1767,7 +1767,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		"Missed markers",
 		func(ctx SpecContext, cfg streamer.Config) {
 			ch := &channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -1862,7 +1862,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		openSource := func(ctx SpecContext) source {
 			GinkgoHelper()
 			input := &channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 			}
 			Create(ctx, node.DB, channelSvc, input)
@@ -1874,7 +1874,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					Expression: fmt.Sprintf(format, of),
 				}))
 			}
-			sum := calculate("return %s + 1", input.Name)
+			sum := calculate("return %s + 1", input.Handle)
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.SecondTS,
 				Keys:           channel.Keys{input.Key()},
@@ -1884,8 +1884,8 @@ var _ = Describe("Streamer", Ordered, func() {
 				clock:  w.Clocks()[input.Key()],
 				input:  input.Key(),
 				sum:    sum.Key(),
-				double: calculate("return %s * 2", input.Name).Key(),
-				chain:  calculate("return %s + 1", sum.Name).Key(),
+				double: calculate("return %s * 2", input.Handle).Key(),
+				chain:  calculate("return %s + 1", sum.Handle).Key(),
 				w:      w,
 			}
 		}
@@ -2226,7 +2226,7 @@ var _ = Describe("Streamer", Ordered, func() {
 	Describe("Throttling", func() {
 		It("Should accumulate and throttle frames", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -2265,7 +2265,7 @@ var _ = Describe("Streamer", Ordered, func() {
 
 		It("Should send nothing when its input closes first", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -2290,7 +2290,7 @@ var _ = Describe("Streamer", Ordered, func() {
 
 		It("Should not throttle when rate is 0", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -2328,7 +2328,7 @@ var _ = Describe("Streamer", Ordered, func() {
 
 		It("Should combine throttling and downsampling", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}

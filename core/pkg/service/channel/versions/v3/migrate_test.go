@@ -93,18 +93,18 @@ var _ = Describe("Migrations", func() {
 		Expect(migrated).To(ConsistOf(
 			v3.Channel{
 				RawKey:      1<<20 | 2,
-				Name:        "ai_0",
+				Handle:        "ai_0",
 				DataType:    telem.Float32T,
 				Group:       &g,
-				Description: "of the tank",
+				Name: "of the tank",
 			},
 			v3.Channel{
 				RawKey:   channel.NewKey(node.KeyFree, 3),
-				Name:     "doubled",
+				Handle:     "doubled",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			},
-			v3.Channel{RawKey: 2<<20 | 5, Name: "remote", DataType: telem.Uint8T},
+			v3.Channel{RawKey: 2<<20 | 5, Handle: "remote", DataType: telem.Uint8T},
 		))
 		for _, ch := range migrated {
 			Expect(gorp.NewRetrieve[v3.Key, *v3.Channel]().

@@ -119,7 +119,7 @@ var _ = Describe("Index facts of an upgrade", func() {
 		Expect(staged()).To(BeZero())
 		var channels []channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames("daq_time", "ai_0")).
+			Where(channel.MatchHandles("daq_time", "ai_0")).
 			Entries(&channels).
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(channels).To(HaveExactElements(SatisfyAll(

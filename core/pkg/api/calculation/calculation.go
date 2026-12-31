@@ -172,9 +172,9 @@ func (s *Service) Create(
 				ctx,
 				&c,
 				channel.Channel{
-					Name:        in.Name,
+					Handle:        in.Name,
 					Group:       in.Group,
-					Description: in.Description,
+					Name: in.Description,
 					Project:     in.Project,
 				},
 			)

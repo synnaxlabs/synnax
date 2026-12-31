@@ -381,7 +381,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 			ctx SpecContext,
 		) {
 			stand3 := createProject(ctx)
-			held := create(ctx, channel.Channel{Name: "pt_01", Project: stand3})
+			held := create(ctx, channel.Channel{Handle: "pt_01", Project: stand3})
 			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 			tsk := modbustestutil.NewReadTask(dev.Key, held.Key())
 			tsk.Project = stand3
@@ -406,16 +406,16 @@ var _ = Describe("Delete of a project", Ordered, func() {
 				id := project.ResourceID(*stand3)
 				outer := createFolder(ctx, "pressure", id)
 				inner := createFolder(ctx, "tank", outer.ResourceID())
-				held := create(ctx, channel.Channel{Name: "pt_01", Group: &inner.Key})
+				held := create(ctx, channel.Channel{Handle: "pt_01", Group: &inner.Key})
 				show(ctx, stand3, held)
-				top := create(ctx, channel.Channel{Name: "pt_02", Project: stand3})
+				top := create(ctx, channel.Channel{Handle: "pt_02", Project: stand3})
 				deadIn := deleteShown(
-					ctx, stand3, channel.Channel{Name: "pt_03", Group: &inner.Key},
+					ctx, stand3, channel.Channel{Handle: "pt_03", Group: &inner.Key},
 				)
 				deadTop := deleteShown(
-					ctx, stand3, channel.Channel{Name: "pt_04", Project: stand3},
+					ctx, stand3, channel.Channel{Handle: "pt_04", Project: stand3},
 				)
-				other := create(ctx, channel.Channel{Name: "pt_02", Project: stand4})
+				other := create(ctx, channel.Channel{Handle: "pt_02", Project: stand4})
 				var opts impact.ApplyOptions
 				if planned {
 					plan := MustSucceed(layer.Impact.Plan(

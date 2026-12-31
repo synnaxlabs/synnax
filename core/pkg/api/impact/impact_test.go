@@ -67,7 +67,7 @@ var _ = Describe("Routes", Ordered, func() {
 	createChannel := func(ctx SpecContext) channel.Key {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -117,14 +117,14 @@ var _ = Describe("Routes", Ordered, func() {
 			Scope: resource.TypeChannel,
 		}
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: UniqueChannelName(),
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-				Raw: "func a() str {\n    return rf\"{" + ch.Name + "}\"\n}",
+				Raw: "func a() str {\n    return rf\"{" + ch.Handle + "}\"\n}",
 			}}},
 		}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -279,7 +279,7 @@ var _ = Describe("Routes", Ordered, func() {
 			create := func(dt telem.DataType) channel.Channel {
 				GinkgoHelper()
 				ch := channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: dt,
 					Virtual:  true,
 				}
@@ -293,7 +293,7 @@ var _ = Describe("Routes", Ordered, func() {
 			output := create(telem.Float64T)
 			calc := calculation.Calculation{
 				Output:     output.Key(),
-				Expression: "return " + input.Name + " * 2",
+				Expression: "return " + input.Handle + " * 2",
 				Operations: []calculation.Operation{{Variant: calculation.MaxOperation{
 					Window: calculation.Window{Reset: new(reset.Key())},
 				}}},

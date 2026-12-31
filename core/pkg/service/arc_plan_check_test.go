@@ -38,7 +38,7 @@ var _ = Describe("Check: a delete plan over deployed Arc tasks", func() {
 	})
 	create := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float64T}
+		ch := channel.Channel{Handle: name, Virtual: true, DataType: telem.Float64T}
 		channeltestutil.Create(ctx, n.DB, l.Channel, &ch)
 		return ch
 	}

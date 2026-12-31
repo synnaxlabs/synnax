@@ -118,7 +118,7 @@ func BenchmarkDispatch(b *testing.B) {
 		req := apichannel.DispatchRequest{
 			Key: ch.Key(),
 			Actions: []channel.Action{channel.NewRenameAction(channel.RenamePayload{
-				Name: ch.Name + "_renamed",
+				Name: ch.Handle + "_renamed",
 			})},
 		}
 		pass, err := svc.PrepareDispatch(ctx, req)
@@ -151,7 +151,7 @@ func createChannelWithArcs(
 	b.Helper()
 	ctx := b.Context()
 	ch := channel.Channel{
-		Name:     fmt.Sprintf("bench_dispatch_%d", arcs),
+		Handle:     fmt.Sprintf("bench_dispatch_%d", arcs),
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
@@ -162,9 +162,9 @@ func createChannelWithArcs(
 		w := layer.Arc.NewWriter(tx)
 		for i := range arcs {
 			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
-				Name: fmt.Sprintf("%s_%d", ch.Name, i),
+				Name: fmt.Sprintf("%s_%d", ch.Handle, i),
 				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-					Raw: "func f() f64 {\n    return " + ch.Name + " * 2\n}",
+					Raw: "func f() f64 {\n    return " + ch.Handle + " * 2\n}",
 				}}},
 			}}}
 			if err := w.Create(ctx, &a); err != nil {

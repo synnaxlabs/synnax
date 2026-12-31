@@ -23,8 +23,8 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/channel/pb";
 message Channel {
   // key is the key of the channel.
   uint32 key = 1;
-  // name is the human-readable channel name.
-  string name = 2;
+  // handle names the channel in paths, Arc programs, files, and scripts.
+  string handle = 2;
   // data_type is the data type of samples stored in this channel.
   string data_type = 3;
   // virtual is true if this channel does not persist data and is used only for
@@ -115,8 +115,8 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional KeySet key = 4;
-  // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // leaseholder matches the channels that any of the given nodes holds the lease of.
   optional NodeKeySet leaseholder = 6;
   // data_type selects by data_type.
@@ -125,8 +125,8 @@ message Where {
   optional .x.filter.pb.Bool builtin = 8;
   // virtual matches virtual channels, or every other channel when false.
   optional bool virtual = 9;
-  // path matches the channels at full paths: the names of the folders from the top,
-  // then the channel's name, joined by '.'.
+  // path matches the channels at full paths: the handles of the folders from the top,
+  // then the channel's handle, joined by '.'.
   optional StringSet path = 10;
   // groups matches the channels in any of the given groups.
   GroupKeyList groups = 11;

@@ -43,7 +43,7 @@ var _ = Describe("Calculation access checks", func() {
 		out, primary := createVirtual(ctx), createVirtual(ctx)
 		createAsCore(ctx, calculation.Calculation{
 			Output:     out.Key(),
-			Expression: "return " + primary.Name,
+			Expression: "return " + primary.Handle,
 			Primary:    new(primary.Key()),
 		})
 		grant(ctx, retrieves, u.ResourceID(), anyCalculation)
@@ -81,7 +81,7 @@ var _ = Describe("Calculation access checks", func() {
 		out, read := createVirtual(ctx), createVirtual(ctx)
 		createAsCore(ctx, calculation.Calculation{
 			Output:     out.Key(),
-			Expression: "return " + read.Name,
+			Expression: "return " + read.Handle,
 		})
 		grant(ctx, retrieves, u.ResourceID(), anyCalculation)
 		grant(ctx, retrieves, u.ResourceID(), channel.ResourceID(out.Key()))
@@ -117,7 +117,7 @@ var _ = Describe("Calculation access checks", func() {
 			out, hidden := createVirtual(ctx), createVirtual(ctx)
 			c := createAsCore(ctx, calculation.Calculation{
 				Output:     out.Key(),
-				Expression: "return " + hidden.Name,
+				Expression: "return " + hidden.Handle,
 			})
 			grant(ctx, access.AllActions, u.ResourceID(), anyCalculation)
 			grant(ctx, access.AllActions, u.ResourceID(), channel.ResourceID(out.Key()))

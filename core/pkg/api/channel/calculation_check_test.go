@@ -53,7 +53,7 @@ var _ = Describe("Calculation records checks", func() {
 			)
 			g := createChannelGroup(ctx, "Calculation output move")
 			out := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -105,13 +105,13 @@ var _ = Describe("Calculation records checks", func() {
 			}
 			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				Expression: fmt.Sprintf("return %s * 2", input.Name),
+				Expression: fmt.Sprintf("return %s * 2", input.Handle),
 			}))
 			found := MustSucceed(createChannels(
 				AuthedCtx(ctx, u),
 				apichannel.CreateRequest{
 					Channels: []apichannel.Channel{{
-						Name:     out.Name,
+						Handle:     out.Handle,
 						DataType: out.DataType,
 						Virtual:  true,
 					}},

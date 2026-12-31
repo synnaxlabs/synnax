@@ -362,7 +362,7 @@ func (s *Service) addNamesNear(
 		return err
 	}
 	for _, c := range channels {
-		names.Add(c.Name)
+		names.Add(c.Handle)
 	}
 	return nil
 }

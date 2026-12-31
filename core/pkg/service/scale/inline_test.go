@@ -103,7 +103,7 @@ var _ = Describe("LiftInline", func() {
 			Where(channel.MatchKeys(key)).
 			Entry(&ch).
 			Exec(ctx, node.DB)).To(Succeed())
-		return key, ch.Name
+		return key, ch.Handle
 	}
 
 	It("Should point an input at a record named after its channel", func(

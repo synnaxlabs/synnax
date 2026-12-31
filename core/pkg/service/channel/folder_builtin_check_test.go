@@ -38,7 +38,7 @@ var _ = Describe("Folders that hold a built-in name", func() {
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 	})
 	builtin := func(name string) channel.Channel {
-		return channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
+		return channel.Channel{Handle: name, DataType: telem.JSONT, Virtual: true}
 	}
 	declare := func(ctx SpecContext, ch *channel.Channel) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -87,7 +87,7 @@ var _ = Describe("Folders that hold a built-in name", func() {
 				parent = CreateFolder(ctx, db, groupSvc, UniqueChannelName()).Key
 			}
 			held := channel.Channel{
-				Name:     name,
+				Handle:     name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &parent,
@@ -98,7 +98,7 @@ var _ = Describe("Folders that hold a built-in name", func() {
 			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 			Expect(ch.Group).To(BeNil())
 			kept := retrieve(ctx, held.Key())
-			Expect(kept.Name).To(Equal(name))
+			Expect(kept.Handle).To(Equal(name))
 			Expect(kept.Group).To(HaveValue(Equal(parent)))
 			renamed := folderName(ctx, top.Key)
 			Expect(renamed).ToNot(Equal(name))

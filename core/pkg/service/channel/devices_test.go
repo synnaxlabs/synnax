@@ -39,8 +39,8 @@ var _ = Describe("MatchDevices", func() {
 		node = testutil.NewNode(ctx)
 		svc = openService(ctx, node, cfgs...)
 		chs := []channel.Channel{
-			{Name: "a", DataType: telem.Float32T, Virtual: true},
-			{Name: "b", DataType: telem.Float32T, Virtual: true},
+			{Handle: "a", DataType: telem.Float32T, Virtual: true},
+			{Handle: "b", DataType: telem.Float32T, Virtual: true},
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).CreateMany(ctx, &chs)

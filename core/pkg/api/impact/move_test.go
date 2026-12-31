@@ -85,7 +85,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 		GinkgoHelper()
 		g = createFolder(ctx, nil)
 		dead, s = deleteShown(ctx, UniqueChannelName(), g)
-		live = createChannel(ctx, dead.Name, nil)
+		live = createChannel(ctx, dead.Handle, nil)
 		u = createUser(
 			ctx,
 			all,
@@ -107,7 +107,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: UniqueChannelName(),
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-				Raw: "func a() str {\n    return rf\"{" + ch.Name + "}\"\n}",
+				Raw: "func a() str {\n    return rf\"{" + ch.Handle + "}\"\n}",
 			}}},
 		}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -186,7 +186,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 	) {
 		g := createFolder(ctx, nil)
 		dead, s := deleteShown(ctx, UniqueChannelName(), g)
-		live := createChannel(ctx, dead.Name, nil)
+		live := createChannel(ctx, dead.Handle, nil)
 		u := createUser(
 			ctx,
 			all,
@@ -245,7 +245,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 				Where(channel.MatchKeys(k)).
 				Entry(&ch).
 				Exec(ctx, db)).To(Succeed())
-			return ch.Name
+			return ch.Handle
 		}
 
 		It("Should plan and apply a rename that heals, under its own type", func(
@@ -262,7 +262,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 				channel.ResourceID(live.Key()),
 				schematic.ResourceID(s),
 			)
-			change := renameChannel(live.Key(), dead.Name)
+			change := renameChannel(live.Key(), dead.Handle)
 			res := MustSucceed(answer(
 				AuthedCtx(ctx, u),
 				apiimpact.PlanRequest{Change: change},
@@ -280,7 +280,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 				apiimpact.ApplyRequest{Change: change, Token: renamed.Plan.Token},
 			))
 			Expect(applied).To(Equal(res))
-			Expect(nameOf(ctx, live.Key())).To(Equal(dead.Name))
+			Expect(nameOf(ctx, live.Key())).To(Equal(dead.Handle))
 			Expect(shown(ctx, s)).To(Equal(live.Key()))
 		})
 
@@ -313,8 +313,8 @@ var _ = Describe("Channel moves", Ordered, func() {
 				Where(channel.MatchKeys(live.Key())).
 				Entry(&ch).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ch.Name).To(Equal(name))
-			Expect(ch.Description).To(Equal(description))
+			Expect(ch.Handle).To(Equal(name))
+			Expect(ch.Name).To(Equal(description))
 			Expect(ch.DataType).To(Equal(dt))
 		})
 
@@ -365,7 +365,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 			ctx SpecContext,
 		) {
 			live := createChannel(ctx, UniqueChannelName(), nil)
-			a := createArc(ctx, live.Name)
+			a := createArc(ctx, live.Handle)
 			u := createUser(ctx, all, channel.ResourceID(live.Key()), a)
 			name := UniqueChannelName()
 			change := renameChannel(live.Key(), name)
@@ -389,7 +389,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 			ctx SpecContext,
 		) {
 			live := createChannel(ctx, UniqueChannelName(), nil)
-			a := createArc(ctx, live.Name)
+			a := createArc(ctx, live.Handle)
 			u := createUser(ctx, all, channel.ResourceID(live.Key()))
 			MustSucceed(rbactestutil.Grant(
 				ctx,
@@ -413,8 +413,8 @@ var _ = Describe("Channel moves", Ordered, func() {
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring(a.String())),
 			))
-			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
-			Expect(returns(ctx, a)).To(Equal(fn(live.Name)))
+			Expect(nameOf(ctx, live.Key())).To(Equal(live.Handle))
+			Expect(returns(ctx, a)).To(Equal(fn(live.Handle)))
 		})
 
 		DescribeTable(
@@ -429,7 +429,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 				from, other := createFolder(ctx, nil), createFolder(ctx, nil)
 				folder := createFolder(ctx, &from)
 				ch := createChannel(ctx, UniqueChannelName(), &folder.Key)
-				before := from.Name + "." + folder.Name + "." + ch.Name
+				before := from.Name + "." + folder.Name + "." + ch.Handle
 				a := createArc(ctx, before)
 				u := createUser(
 					ctx,
@@ -457,7 +457,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 				Expect(res.Variant).To(HaveField(
 					"Plan.Entries", ConsistOf(HaveField("Record", a)),
 				))
-				Expect(returns(ctx, a)).To(Equal(fn(path + "." + ch.Name)))
+				Expect(returns(ctx, a)).To(Equal(fn(path + "." + ch.Handle)))
 			},
 			Entry("of a rename", func(
 				from, folder, _ group.Group,
@@ -497,7 +497,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 			Expect(applyAnswer(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 				Change: renameChannel(live.Key(), UniqueChannelName()),
 			})).Error().To(MatchError(access.ErrDenied))
-			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
+			Expect(nameOf(ctx, live.Key())).To(Equal(live.Handle))
 		})
 	})
 

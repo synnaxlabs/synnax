@@ -110,7 +110,7 @@ func (s *Service) IsBuiltin(k Key) bool { return s.builtins.Load().contains(k) }
 func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 	var holders []Channel
 	if err := w.svc.NewRetrieve().
-		Where(MatchSiblings(group.Sibling{Name: ch.Name})).
+		Where(MatchSiblings(group.Sibling{Name: ch.Handle})).
 		Entries(&holders).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -134,7 +134,7 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 		if w.svc.IsBuiltin(h.Key()) {
 			return errors.Newf(
 				"built-in channel %q has another data type or virtual flag",
-				h.Name,
+				h.Handle,
 			)
 		}
 		if err := w.renameHolder(ctx, h, builtinNeed); err != nil {
@@ -144,7 +144,7 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 	if match >= 0 {
 		*ch = holders[match]
 	} else {
-		if err := w.Vacate(ctx, ch.Name, builtinNeed); err != nil {
+		if err := w.Vacate(ctx, ch.Handle, builtinNeed); err != nil {
 			return err
 		}
 		if err := w.Create(ctx, ch, func(o *createOptions) {
@@ -263,7 +263,7 @@ func (w Writer) renameHolderAt(ctx context.Context, key, need string) error {
 		return err
 	}
 	if w.svc.IsBuiltin(k) {
-		return errors.Newf("built-in channel %q holds the name", h.Name)
+		return errors.Newf("built-in channel %q holds the name", h.Handle)
 	}
 	return w.renameHolder(ctx, h, need)
 }
@@ -278,9 +278,9 @@ func (w Writer) renameHolder(ctx context.Context, h Channel, need string) error 
 	if err := w.Rename(ctx, h.Key(), name, false); err != nil {
 		return err
 	}
-	return w.warnRenamed(ctx, "channel", h.Name, name, need, fmt.Sprintf(
+	return w.warnRenamed(ctx, "channel", h.Handle, name, need, fmt.Sprintf(
 		"Update each calculation, Arc program, and script that names %s.",
-		h.Name,
+		h.Handle,
 	))
 }
 

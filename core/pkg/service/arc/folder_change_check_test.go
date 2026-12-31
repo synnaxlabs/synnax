@@ -36,7 +36,7 @@ var _ = Describe("Check: an open Arc document under a folder change", func() {
 	create := func(ctx SpecContext, name string, g group.Key) {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     name,
+			Handle:     name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g,

@@ -38,7 +38,7 @@ export interface DirectionZ extends DirectionZSchema {}
 export const directionZ: DirectionZ = directionZSchema;
 export type Direction = z.infer<typeof directionZ>;
 
-export const ORDER_FIELDS = ["name"] as const;
+export const ORDER_FIELDS = ["handle"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
@@ -82,7 +82,7 @@ export type Where = {
   or?: Where[];
   not?: Where;
   key?: filter.Set<typeof keyZ>;
-  name?: filter.String;
+  handle?: filter.String;
   leaseholder?: filter.Set<typeof node.keyZ>;
   dataType?: filter.Set<typeof telem.dataTypeZ>;
   builtin?: filter.Bool;
@@ -101,8 +101,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
     /** key selects by key. */
     key: filter.setZ(keyZ).optional(),
-    /** name selects by name. */
-    name: filter.stringZ.optional(),
+    /** handle selects by handle. */
+    handle: filter.stringZ.optional(),
     /**
      * leaseholder matches the channels that any of the given nodes holds the lease of.
      */
@@ -114,8 +114,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     /** virtual matches virtual channels, or every other channel when false. */
     virtual: z.boolean().optional(),
     /**
-     * path matches the channels at full paths: the names of the folders from the top,
-     * then the channel's name, joined by '.'.
+     * path matches the channels at full paths: the handles of the folders from the top,
+     * then the channel's handle, joined by '.'.
      */
     path: filter.setZ(z.string()).optional(),
     /** groups matches the channels in any of the given groups. */
@@ -161,8 +161,11 @@ export interface OrderZ extends OrderZSchema {}
 export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
-export const nameZ = z.string().min(1, "Name is required");
-export type Name = z.infer<typeof nameZ>;
+export const handleZ = z
+  .string()
+  .check(zod.maxLength(128, { label: "Handle" }))
+  .regex(/^[A-Za-z_][A-Za-z0-9_-]*$/u);
+export type Handle = z.infer<typeof handleZ>;
 const useZSchema = z.object({
   /** id is the record that uses the channel. */
   id: resource.idZ,
@@ -182,8 +185,10 @@ export interface Use extends z.infer<typeof useZ> {}
 const cursorZSchema = z.object({
   /** key is the key of the channel at the position. */
   key: keyZ,
-  /** name is the name of the channel at the position, when the order sorts by it. */
-  name: nameZ.optional(),
+  /**
+   * handle is the handle of the channel at the position, when the order sorts by it.
+   */
+  handle: handleZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -198,8 +203,8 @@ const payloadZSchema = z.object({
    * key is the unique identifier for this channel, automatically assigned by Synnax.
    */
   key: keyZ.default(0),
-  /** name is the human-readable channel name. */
-  name: nameZ,
+  /** handle names the channel in paths, Arc programs, files, and scripts. */
+  handle: handleZ,
   /**
    * leaseholder is the node that holds the lease for this channel. Mostly for internal
    * use.
@@ -231,8 +236,8 @@ const payloadZSchema = z.object({
    */
   uses: zod.nullToUndefined(useZ.array()),
   /**
-   * path is the names of the channel's folders from the top, then its name, joined by
-   * '.'. It is filled only when a retrieve request asks for it, and only when the
+   * path is the handles of the channel's folders from the top, then its handle, joined
+   * by '.'. It is filled only when a retrieve request asks for it, and only when the
    * caller can retrieve every folder on it.
    */
   path: z.string().optional(),
@@ -288,17 +293,17 @@ const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** includePath includes the path of each record. */
   includePath: z.boolean().optional(),
   /**
-   * project is the project to read each path of the where in, and each name of a strict
-   * where: from the top of the project and of the Global tier. An absent project reads
-   * them in every project. A project that does not exist fails as not found.
+   * project is the project to read each path of the where in, and each handle of a
+   * strict where: from the top of the project and of the Global tier. An absent project
+   * reads them in every project. A project that does not exist fails as not found.
    */
   project: project.keyZ.optional(),
   /**
-   * strict looks up each key, name, and path of the where as the Core does: a name is
-   * the channel of that name at the top level, and a missing one fails as not found. A
-   * strict where holds only key, name, and path matches, at the top level or as the
-   * branches of one or. A strict retrieve takes no search term, order, cursor, or
-   * limit. A name or path at which several projects hold a channel fails.
+   * strict looks up each key, handle, and path of the where as the Core does: a handle
+   * is the channel of that handle at the top level, and a missing one fails as not
+   * found. A strict where holds only key, handle, and path matches, at the top level or
+   * as the branches of one or. A strict retrieve takes no search term, order, cursor,
+   * or limit. A handle or path at which several projects hold a channel fails.
    */
   strict: z.boolean().optional(),
 });

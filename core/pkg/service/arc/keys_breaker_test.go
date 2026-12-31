@@ -296,7 +296,7 @@ export sequence s() { stage a { 1.0 -> kb_mseq } }
 
 	It("Should hold the channels of an automation's sequence and of the module "+
 		"functions it calls", func(ctx SpecContext) {
-		trig := channel.Channel{Name: "kb_trig", Virtual: true, DataType: telem.Uint8T}
+		trig := channel.Channel{Handle: "kb_trig", Virtual: true, DataType: telem.Uint8T}
 		channeltestutil.Create(ctx, db, channelSvc, &trig)
 		fn := newChannel(ctx, "kb_fn")
 		seqOut := newChannel(ctx, "kb_seq_out")

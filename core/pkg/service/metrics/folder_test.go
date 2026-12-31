@@ -49,7 +49,7 @@ var _ = Describe("Folder", func() {
 					return err
 				}
 				ch := channel.Channel{
-					Name:     "Metrics",
+					Handle:     "Metrics",
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -65,8 +65,8 @@ var _ = Describe("Folder", func() {
 				groups.CreateOrRetrieve(ctx, "Metrics", resource.TypeChannel),
 			)
 			chs := []channel.Channel{
-				{Name: "Metrics", DataType: telem.Float32T, Virtual: true},
-				{Name: "Metrics_2", DataType: telem.Float32T, Virtual: true},
+				{Handle: "Metrics", DataType: telem.Float32T, Virtual: true},
+				{Handle: "Metrics_2", DataType: telem.Float32T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := groups.NewWriter(tx).
@@ -83,7 +83,7 @@ var _ = Describe("Folder", func() {
 				Exec(ctx, db)).To(Succeed())
 			names := make(map[channel.Key]string, len(renamed))
 			for _, ch := range renamed {
-				names[ch.Key()] = ch.Name
+				names[ch.Key()] = ch.Handle
 			}
 			Expect(names).To(Equal(map[channel.Key]string{
 				chs[0].Key(): "Metrics_3",

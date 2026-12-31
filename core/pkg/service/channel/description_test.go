@@ -28,7 +28,7 @@ var _ = Describe("Description", func() {
 	uniqueWord := func() string { return fmt.Sprintf("kw%016x", rand.Uint64()) }
 	described := func(name, description string) channel.Channel {
 		ch := virtualIn(name, nil)
-		ch.Description = description
+		ch.Name = description
 		return ch
 	}
 	setDescription := func(v any) channel.Action {
@@ -81,7 +81,7 @@ var _ = Describe("Description", func() {
 		Expect(x.apply(ctx, ch.Key(), setDescription("flow "+after))).To(Succeed())
 		Expect(search(ctx, before)).ToNot(ContainElement(ch.Key()))
 		Expect(search(ctx, after)).To(ContainElement(ch.Key()))
-		Expect(x.stored(ctx, ch.Key()).Description).To(Equal("flow " + after))
+		Expect(x.stored(ctx, ch.Key()).Name).To(Equal("flow " + after))
 	})
 
 	It("Should drop a deleted channel from description search", func(ctx SpecContext) {
@@ -99,7 +99,7 @@ var _ = Describe("Description", func() {
 		Expect(x.create(ctx, &ch)).To(Succeed())
 		Expect(x.apply(ctx, ch.Key(), setDescription(5))).
 			To(MatchError(validate.ErrValidation))
-		Expect(x.stored(ctx, ch.Key()).Description).To(Equal("kept"))
+		Expect(x.stored(ctx, ch.Key()).Name).To(Equal("kept"))
 	})
 
 	It("Should refuse a batch that renames and sets a description over the cap", func(
@@ -114,8 +114,8 @@ var _ = Describe("Description", func() {
 			setDescription(strings.Repeat("d", 1025)),
 		)).To(MatchError(validate.ErrValidation))
 		got := x.stored(ctx, ch.Key())
-		Expect(got.Name).To(Equal(ch.Name))
-		Expect(got.Description).To(Equal("kept"))
+		Expect(got.Handle).To(Equal(ch.Handle))
+		Expect(got.Name).To(Equal("kept"))
 	})
 
 	DescribeTable(
@@ -128,12 +128,12 @@ var _ = Describe("Description", func() {
 			longest := strings.Repeat(character, 1024)
 			ch := described(UniqueChannelName(), longest)
 			Expect(x.create(ctx, &ch)).To(Succeed())
-			Expect(x.stored(ctx, ch.Key()).Description).To(Equal(longest))
+			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(longest))
 			over := described(UniqueChannelName(), longest+character)
 			Expect(x.create(ctx, &over)).To(tooLong)
 			Expect(x.apply(ctx, ch.Key(), setDescription(longest+character))).
 				To(tooLong)
-			Expect(x.stored(ctx, ch.Key()).Description).To(Equal(longest))
+			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(longest))
 		},
 		Entry("of one byte", "d"),
 		Entry("of four bytes", "\U0001F600"),
@@ -149,7 +149,7 @@ var _ = Describe("Description", func() {
 					"[description]: the document requires a value",
 				)),
 			))
-			Expect(x.stored(ctx, ch.Key()).Description).To(Equal("kept"))
+			Expect(x.stored(ctx, ch.Key()).Name).To(Equal("kept"))
 		},
 		Entry("a null set", setDescription(nil)),
 		Entry("a remove", channel.NewRemoveAction(channel.RemovePayload{
@@ -162,11 +162,11 @@ var _ = Describe("Description", func() {
 	) {
 		ch := described(UniqueChannelName(), "first")
 		Expect(x.create(ctx, &ch)).To(Succeed())
-		again := described(ch.Name, "second")
+		again := described(ch.Handle, "second")
 		Expect(x.create(ctx, &again, channel.RetrieveIfNameExists())).To(Succeed())
 		Expect(again.Key()).To(Equal(ch.Key()))
-		Expect(again.Description).To(Equal("first"))
-		Expect(x.stored(ctx, ch.Key()).Description).To(Equal("first"))
+		Expect(again.Name).To(Equal("first"))
+		Expect(x.stored(ctx, ch.Key()).Name).To(Equal("first"))
 	})
 
 	It("Should refuse a description that is not valid UTF-8", func(ctx SpecContext) {
@@ -178,7 +178,7 @@ var _ = Describe("Description", func() {
 		Expect(x.create(ctx, &good)).To(Succeed())
 		Expect(x.apply(ctx, good.Key(), setDescription("bad \xff byte"))).
 			To(MatchError(validate.ErrValidation))
-		Expect(x.stored(ctx, good.Key()).Description).To(Equal("kept"))
+		Expect(x.stored(ctx, good.Key()).Name).To(Equal("kept"))
 	})
 
 	It("Should find a channel with no description by its name", func(ctx SpecContext) {

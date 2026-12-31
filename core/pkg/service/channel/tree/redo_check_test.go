@@ -55,7 +55,7 @@ var _ = Describe("Check: writes after a prepare", Ordered, ContinueOnFailure, fu
 	// for nil.
 	createNamed := func(ctx SpecContext, name string, g *group.Group) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 		if g != nil {
 			ch.Group = &g.Key
 		}
@@ -109,7 +109,7 @@ var _ = Describe("Check: writes after a prepare", Ordered, ContinueOnFailure, fu
 		"that a holder's path names", func(ctx SpecContext) {
 		f := createFolder(ctx)
 		z := createNamed(ctx, UniqueChannelName(), &f)
-		createArc(ctx, f.Name+"."+z.Name)
+		createArc(ctx, f.Name+"."+z.Handle)
 		drop := func() { deleteChannel(ctx, z.Key()) }
 		before, prepared, cold := renameGroup(ctx, f, drop)
 		Expect(cold).ToNot(Equal(before))
@@ -120,12 +120,12 @@ var _ = Describe("Check: writes after a prepare", Ordered, ContinueOnFailure, fu
 		"that a calculation's path names", func(ctx SpecContext) {
 		f := createFolder(ctx)
 		z := createNamed(ctx, UniqueChannelName(), &f)
-		calc := calculation.Calculation{Expression: "return " + f.Name + "." + z.Name}
+		calc := calculation.Calculation{Expression: "return " + f.Name + "." + z.Handle}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := layer.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&calc,
-				channel.Channel{Name: UniqueChannelName()},
+				channel.Channel{Handle: UniqueChannelName()},
 			)
 			return err
 		})).To(Succeed())

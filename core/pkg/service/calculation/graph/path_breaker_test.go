@@ -51,7 +51,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 	// inStand is false.
 	create := func(ctx SpecContext, name string, inStand bool) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.Int64T, Virtual: true}
+		ch := channel.Channel{Handle: name, DataType: telem.Int64T, Virtual: true}
 		if inStand {
 			ch.Group = &stand
 		}

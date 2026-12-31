@@ -254,14 +254,14 @@ func (o *tdmsOutput) own(name string) {
 func tdmsNames(channels []channel.Channel) (map[channel.Key]string, error) {
 	counts := map[string]int{timeColumn: 1}
 	for _, ch := range channels {
-		counts[ch.Name]++
+		counts[ch.Handle]++
 	}
 	var (
 		names  = make(map[channel.Key]string, len(counts))
 		shared = make(set.Set[string], len(counts))
 	)
 	for _, ch := range channels {
-		name := ch.Name
+		name := ch.Handle
 		if counts[name] > 1 {
 			name = keyedName(ch)
 		}

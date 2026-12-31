@@ -183,7 +183,7 @@ func createBrokenCalc(ctx context.Context, name, depName string) channel.Channel
 // createDep creates (or recreates) a virtual Int64 base channel with the given name.
 func createDep(ctx context.Context, depName string) channel.Channel {
 	GinkgoHelper()
-	dep := channel.Channel{Name: depName, DataType: telem.Int64T, Virtual: true}
+	dep := channel.Channel{Handle: depName, DataType: telem.Int64T, Virtual: true}
 	channeltestutil.Create(ctx, db, channelSvc, &dep)
 	return dep
 }
@@ -200,7 +200,7 @@ func deleteDep(ctx context.Context, depName string) {
 // given name.
 func batchWrites(r graph.Changes, name string) bool {
 	for c := range r {
-		if c.Kind != gorp.ChangeDelete && c.Value.Name == name {
+		if c.Kind != gorp.ChangeDelete && c.Value.Handle == name {
 			return true
 		}
 	}
@@ -211,7 +211,7 @@ func batchWrites(r graph.Changes, name string) bool {
 // name of prev under a different key.
 func batchRestores(r graph.Changes, prev channel.Channel) bool {
 	for c := range r {
-		if c.Kind != gorp.ChangeDelete && c.Value.Name == prev.Name &&
+		if c.Kind != gorp.ChangeDelete && c.Value.Handle == prev.Handle &&
 			c.Key != prev.Key() {
 			return true
 		}
@@ -256,8 +256,8 @@ var _ = Describe("Graph", func() {
 			"Should open successfully with no calculated channels",
 			func(ctx SpecContext) {
 				bases := []channel.Channel{
-					{Name: "hy_base1", DataType: telem.Int64T, Virtual: true},
-					{Name: "hy_base2", DataType: telem.Float64T, Virtual: true},
+					{Handle: "hy_base1", DataType: telem.Int64T, Virtual: true},
+					{Handle: "hy_base2", DataType: telem.Float64T, Virtual: true},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -270,7 +270,7 @@ var _ = Describe("Graph", func() {
 			"Should clear the status of a valid calculated channel at open",
 			func(ctx SpecContext) {
 				base := channel.Channel{
-					Name:     "hy_valid_base",
+					Handle:     "hy_valid_base",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -316,7 +316,7 @@ var _ = Describe("Graph", func() {
 			"Should set error status for an unresolvable reference",
 			func(ctx SpecContext) {
 				base := channel.Channel{
-					Name: "hy_unresolvable_base", DataType: telem.Int64T, Virtual: true,
+					Handle: "hy_unresolvable_base", DataType: telem.Int64T, Virtual: true,
 				}
 				channeltestutil.Create(ctx, db, channelSvc, &base)
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
@@ -335,7 +335,7 @@ var _ = Describe("Graph", func() {
 			"Should handle a mix of valid and invalid calculated channels",
 			func(ctx SpecContext) {
 				base := channel.Channel{
-					Name:     "hy_mix_base",
+					Handle:     "hy_mix_base",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -366,7 +366,7 @@ var _ = Describe("Graph", func() {
 		Context("Dependency Topologies", func() {
 			It("Should hydrate a diamond dependency graph", func(ctx SpecContext) {
 				base := channel.Channel{
-					Name:     "hy_dia_base",
+					Handle:     "hy_dia_base",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -391,7 +391,7 @@ var _ = Describe("Graph", func() {
 
 			It("Should hydrate a deep chain (4 levels)", func(ctx SpecContext) {
 				base := channel.Channel{
-					Name:     "hy_deep_base",
+					Handle:     "hy_deep_base",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -421,7 +421,7 @@ var _ = Describe("Graph", func() {
 
 			It("Should hydrate a fan-out topology", func(ctx SpecContext) {
 				base := channel.Channel{
-					Name:     "hy_fan_base",
+					Handle:     "hy_fan_base",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -450,9 +450,9 @@ var _ = Describe("Graph", func() {
 
 			It("Should hydrate a fan-in topology", func(ctx SpecContext) {
 				bases := []channel.Channel{
-					{Name: "hy_fin_b1", DataType: telem.Int64T, Virtual: true},
-					{Name: "hy_fin_b2", DataType: telem.Int64T, Virtual: true},
-					{Name: "hy_fin_b3", DataType: telem.Int64T, Virtual: true},
+					{Handle: "hy_fin_b1", DataType: telem.Int64T, Virtual: true},
+					{Handle: "hy_fin_b2", DataType: telem.Int64T, Virtual: true},
+					{Handle: "hy_fin_b3", DataType: telem.Int64T, Virtual: true},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -471,7 +471,7 @@ var _ = Describe("Graph", func() {
 				"Should not repair when DataType already matches",
 				func(ctx SpecContext) {
 					base := channel.Channel{
-						Name:     "hy_norep_base",
+						Handle:     "hy_norep_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -491,13 +491,13 @@ var _ = Describe("Graph", func() {
 				"Should derive the DataType of a stored channel that has none",
 				func(ctx SpecContext) {
 					base := channel.Channel{
-						Name:     "hy_untyped_base",
+						Handle:     "hy_untyped_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
 					channeltestutil.Create(ctx, db, channelSvc, &base)
 					untyped := createStoredCalc(ctx, channel.Channel{
-						Name:    "hy_untyped_calc",
+						Handle:    "hy_untyped_calc",
 						RawKey:  channel.FreeKey + 9101,
 						Virtual: true,
 					}, "return hy_untyped_base + 1")
@@ -512,7 +512,7 @@ var _ = Describe("Graph", func() {
 				"Should give an error status to a stored channel that returns no value",
 				func(ctx SpecContext) {
 					untyped := createStoredCalc(ctx, channel.Channel{
-						Name:    "hy_novalue_calc",
+						Handle:    "hy_novalue_calc",
 						RawKey:  channel.FreeKey + 9102,
 						Virtual: true,
 					}, "1 + 1")
@@ -529,7 +529,7 @@ var _ = Describe("Graph", func() {
 				"Should repair a stale DataType during hydration",
 				func(ctx SpecContext) {
 					base := channel.Channel{
-						Name:     "hy_rep_base",
+						Handle:     "hy_rep_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -554,7 +554,7 @@ var _ = Describe("Graph", func() {
 				"Should derive a missing DataType during hydration",
 				func(ctx SpecContext) {
 					base := channel.Channel{
-						Name:     "hy_missing_base",
+						Handle:     "hy_missing_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -585,7 +585,7 @@ var _ = Describe("Graph", func() {
 					outputs := make([]channel.Channel, len(types))
 					for i, t := range types {
 						outputs[i] = channel.Channel{
-							Name:     fmt.Sprintf("hy_cycle_%d", i),
+							Handle:     fmt.Sprintf("hy_cycle_%d", i),
 							DataType: t,
 							Virtual:  true,
 						}
@@ -597,7 +597,7 @@ var _ = Describe("Graph", func() {
 							return err
 						}
 						for i, out := range outputs {
-							next := outputs[(i+1)%len(outputs)].Name
+							next := outputs[(i+1)%len(outputs)].Handle
 							calcs[i] = &calculation.Calculation{
 								Key:        uuid.New(),
 								Output:     out.Key(),
@@ -631,7 +631,7 @@ var _ = Describe("Graph", func() {
 					}
 					Expect(s.db.WithTx(ctx, func(tx gorp.Tx) error {
 						return s.channel.NewWriter(tx).Create(ctx, &channel.Channel{
-							Name:     "hy_cycle_after",
+							Handle:     "hy_cycle_after",
 							DataType: telem.Int64T,
 							Virtual:  true,
 						})
@@ -668,8 +668,8 @@ var _ = Describe("Graph", func() {
 			) {
 				s := openServices(ctx)
 				chs := []channel.Channel{
-					{Name: "hy_beside_raw", DataType: telem.Int64T, Virtual: true},
-					{Name: "hy_beside_loop", DataType: telem.Int64T, Virtual: true},
+					{Handle: "hy_beside_raw", DataType: telem.Int64T, Virtual: true},
+					{Handle: "hy_beside_loop", DataType: telem.Int64T, Virtual: true},
 				}
 				Expect(s.db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := s.channel.NewWriter(tx).
@@ -709,7 +709,7 @@ var _ = Describe("Graph", func() {
 				"Should repair cascaded DataType when a dependent has a lower key than its dependency",
 				func(ctx SpecContext) {
 					base := channel.Channel{
-						Name:     "hy_ooo_base",
+						Handle:     "hy_ooo_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -762,7 +762,7 @@ var _ = Describe("Graph", func() {
 			It("Should inspect a new valid calculated channel", func(ctx SpecContext) {
 				openGraph(ctx)
 				base := channel.Channel{
-					Name:     "rc_create_base",
+					Handle:     "rc_create_base",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -788,7 +788,7 @@ var _ = Describe("Graph", func() {
 				func(ctx SpecContext) {
 					openGraph(ctx)
 					base := channel.Channel{
-						Name:     "rc_chain_base",
+						Handle:     "rc_chain_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -811,7 +811,7 @@ var _ = Describe("Graph", func() {
 				func(ctx SpecContext) {
 					openGraph(ctx)
 					base := channel.Channel{
-						Name:     "rc_batch_base",
+						Handle:     "rc_batch_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -848,7 +848,7 @@ var _ = Describe("Graph", func() {
 				func(ctx SpecContext) {
 					openGraph(ctx)
 					base := channel.Channel{
-						Name:     "rc_del_base",
+						Handle:     "rc_del_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -873,7 +873,7 @@ var _ = Describe("Graph", func() {
 				func(ctx SpecContext) {
 					openGraph(ctx)
 					base := channel.Channel{
-						Name:     "rc_del_mid_base",
+						Handle:     "rc_del_mid_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -902,7 +902,7 @@ var _ = Describe("Graph", func() {
 				func(ctx SpecContext) {
 					openGraph(ctx)
 					base := channel.Channel{
-						Name:     "rc_del_leaf_base",
+						Handle:     "rc_del_leaf_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -929,7 +929,7 @@ var _ = Describe("Graph", func() {
 				func(ctx SpecContext) {
 					openGraph(ctx)
 					base := channel.Channel{
-						Name:     "rc_del_dia_base",
+						Handle:     "rc_del_dia_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -971,7 +971,7 @@ var _ = Describe("Graph", func() {
 				createDep(ctx, "heal_x")
 				createDep(ctx, "heal_y")
 				f := channel.Channel{
-					Name:     "heal_f",
+					Handle:     "heal_f",
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -996,12 +996,12 @@ var _ = Describe("Graph", func() {
 				func(ctx SpecContext) {
 					openGraph(ctx)
 					base1 := channel.Channel{
-						Name:     "rc_upd_b1",
+						Handle:     "rc_upd_b1",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
 					base2 := channel.Channel{
-						Name:     "rc_upd_b2",
+						Handle:     "rc_upd_b2",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -1069,7 +1069,7 @@ var _ = Describe("Graph", func() {
 				func(ctx SpecContext) {
 					openGraph(ctx)
 					base := channel.Channel{
-						Name:     "rc_cas_base",
+						Handle:     "rc_cas_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -1099,7 +1099,7 @@ var _ = Describe("Graph", func() {
 			It("Should cascade deletion through a long chain", func(ctx SpecContext) {
 				openGraph(ctx)
 				base := channel.Channel{
-					Name:     "rc_long_base",
+					Handle:     "rc_long_base",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -1141,7 +1141,7 @@ var _ = Describe("Graph", func() {
 				func(ctx SpecContext) {
 					openGraph(ctx)
 					base := channel.Channel{
-						Name:     "rc_reins_base",
+						Handle:     "rc_reins_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}
@@ -1175,7 +1175,7 @@ var _ = Describe("Graph", func() {
 
 					By("Creating a base channel and a calc that depends on it")
 					base := channel.Channel{
-						Name:     "rc_dtp_base",
+						Handle:     "rc_dtp_base",
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}
@@ -1204,7 +1204,7 @@ var _ = Describe("Graph", func() {
 
 					By("Building a chain: base -> calc1 -> calc2")
 					base := channel.Channel{
-						Name:     "rc_dtpc_base",
+						Handle:     "rc_dtpc_base",
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}
@@ -1349,7 +1349,7 @@ var _ = Describe("Graph", func() {
 			It("Should isolate failures to their own subgraph", func(ctx SpecContext) {
 				openGraph(ctx)
 				baseA := channel.Channel{
-					Name:     "rc_iso_base_a",
+					Handle:     "rc_iso_base_a",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -1360,7 +1360,7 @@ var _ = Describe("Graph", func() {
 				}))
 
 				baseB := channel.Channel{
-					Name:     "rc_iso_base_b",
+					Handle:     "rc_iso_base_b",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -1588,7 +1588,7 @@ var _ = Describe("Graph", func() {
 			"Should not create any status entry for valid channels",
 			func(ctx SpecContext) {
 				base := channel.Channel{
-					Name:     "st_none_base",
+					Handle:     "st_none_base",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -2118,7 +2118,7 @@ var _ = Describe("Graph", func() {
 					calc.Key(),
 					expressionOf(ctx, calc.Key()),
 					&calculation.Status{
-						Name:    calc.Name,
+						Name:    calc.Handle,
 						Variant: variant,
 						Message: "Calculation status",
 						Time:    telem.Now(),
@@ -2181,7 +2181,7 @@ var _ = Describe("Graph", func() {
 		createIn := func(ctx SpecContext, name string, key group.Key) {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     name,
+				Handle:     name,
 				DataType: telem.Int64T,
 				Virtual:  true,
 				Group:    &key,
@@ -2252,7 +2252,7 @@ var _ = Describe("Graph", func() {
 				Group:       groupSvc,
 			}))
 			base := channel.Channel{
-				Name:     "lc_disc_base",
+				Handle:     "lc_disc_base",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -2331,7 +2331,7 @@ var _ = Describe("Graph", func() {
 			calcs := make([]channel.Channel, n)
 			for i := range n {
 				bases[i] = channel.Channel{
-					Name: fmt.Sprintf(
+					Handle: fmt.Sprintf(
 						"cc_base_%d",
 						i,
 					),
@@ -2365,13 +2365,13 @@ var _ = Describe("Graph", func() {
 			func(ctx SpecContext) {
 				openGraph(ctx)
 				base := channel.Channel{
-					Name:     "cc_race_base",
+					Handle:     "cc_race_base",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
 				channeltestutil.Create(ctx, db, channelSvc, &base)
 				stable := channel.Channel{
-					Name:     "cc_race_stable",
+					Handle:     "cc_race_stable",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -2409,13 +2409,13 @@ var _ = Describe("Graph", func() {
 		It("Should handle rapid sequential updates", func(ctx SpecContext) {
 			openGraph(ctx)
 			base := channel.Channel{
-				Name:     "cc_rapid_base",
+				Handle:     "cc_rapid_base",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
 			channeltestutil.Create(ctx, db, channelSvc, &base)
 			base2 := channel.Channel{
-				Name:     "cc_rapid_base2",
+				Handle:     "cc_rapid_base2",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -2451,12 +2451,12 @@ var _ = Describe("Graph", func() {
 				ShouldNotLeakGoroutines()
 				openGraph(ctx)
 				base1 = channel.Channel{
-					Name:     "topo_dia_b1",
+					Handle:     "topo_dia_b1",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
 				base2 = channel.Channel{
-					Name:     "topo_dia_b2",
+					Handle:     "topo_dia_b2",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -2515,7 +2515,7 @@ var _ = Describe("Graph", func() {
 				"Should only error the immediate dependent of a deleted node",
 				func(ctx SpecContext) {
 					base := channel.Channel{
-						Name:     "topo_lc_base",
+						Handle:     "topo_lc_base",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					}

@@ -25,12 +25,12 @@ import (
 var _ = Describe("Channel", func() {
 	stored := v3.Channel{
 		RawKey:   channel.NewKey(1, 7),
-		Name:     "pressure",
+		Handle:     "pressure",
 		DataType: telem.Float32T,
 	}
 	virtual := v3.Channel{
 		RawKey:   channel.NewKey(node.KeyFree, 9),
-		Name:     "doubled",
+		Handle:     "doubled",
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
@@ -82,7 +82,7 @@ var _ = Describe("Channel", func() {
 			Expect(stored.Equals(other, field)).To(BeTrue())
 		},
 		Entry("key", "Key", func(c *v3.Channel) { c.RawKey++ }),
-		Entry("name", "Name", func(c *v3.Channel) { c.Name = "other" }),
+		Entry("name", "Name", func(c *v3.Channel) { c.Handle = "other" }),
 		Entry("data type", "DataType", func(c *v3.Channel) {
 			c.DataType = telem.Int64T
 		}),
@@ -92,11 +92,11 @@ var _ = Describe("Channel", func() {
 	It("Should give signals no index and no local key", func() {
 		g := uuid.New()
 		ch := stored
-		ch.Group, ch.Description = &g, "of the tank"
+		ch.Group, ch.Name = &g, "of the tank"
 		ch.Unit, ch.Units = 1, map[v3.UnitKey]string{0: "V", 1: "psi"}
 		Expect(ch.ToPayload()).To(Equal(map[string]any{
 			"key":         ch.RawKey,
-			"name":        ch.Name,
+			"name":        ch.Handle,
 			"data_type":   telem.Float32T,
 			"virtual":     false,
 			"description": "of the tank",

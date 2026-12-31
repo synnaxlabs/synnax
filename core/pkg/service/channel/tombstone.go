@@ -68,7 +68,7 @@ func WithoutTombstones(
 
 // tombstonePlace returns the place of the deleted channel of t.
 func tombstonePlace(t Tombstone) group.Sibling {
-	return placeOf(Channel{Name: t.Name, Group: t.Group, Project: t.Project})
+	return placeOf(Channel{Handle: t.Handle, Group: t.Group, Project: t.Project})
 }
 
 type tombstones struct {
@@ -167,7 +167,7 @@ func (t *tombstones) write(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	dead := Tombstone{Key: c.Key(), Name: c.Name, Group: c.Group}
+	dead := Tombstone{Key: c.Key(), Handle: c.Handle, Group: c.Group}
 	if c.Group == nil {
 		dead.Project = c.Project
 	}
@@ -303,21 +303,21 @@ func (s *Service) tombstoneMoves(
 		if c := bytes.Compare(a.Group[:], b.Group[:]); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.Name, b.Name)
+		return cmp.Compare(a.Handle, b.Handle)
 	})
 	folders, err := movedFolders(ctx, snap, moves)
 	if err != nil {
 		return nil, nil, err
 	}
 	targets := make([]group.Sibling, len(dead))
-	names := make([]Name, len(dead))
+	names := make([]Handle, len(dead))
 	for i, t := range dead {
 		targets[i] = folders.moved(tombstonePlace(t))
-		names[i] = t.Name
+		names[i] = t.Handle
 	}
 	var live []Channel
 	if err = s.NewRetrieve().
-		Where(MatchNames(names...)).
+		Where(MatchHandles(names...)).
 		Entries(&live).
 		Exec(ctx, snap); err != nil {
 		return nil, nil, err
@@ -587,7 +587,7 @@ func (s *Service) arrivals(
 	arrivals := make(map[group.Sibling]Key, len(changing))
 	for _, c := range changing {
 		moved := next(c)
-		moved.Name = normalizeName(moved.Name)
+		moved.Handle = normalizeName(moved.Handle)
 		if to := placeOf(moved); to != placeOf(c) {
 			arrivals[to] = c.Key()
 		}

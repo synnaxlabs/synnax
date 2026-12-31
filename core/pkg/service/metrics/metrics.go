@@ -38,7 +38,7 @@ type metric struct {
 
 func (s *Service) createMetrics(namePrefix string) []metric {
 	makeChannel := func(name string) channel.Channel {
-		return channel.Channel{Name: namePrefix + name, DataType: telem.Float32T}
+		return channel.Channel{Handle: namePrefix + name, DataType: telem.Float32T}
 	}
 	metrics := []metric{
 		{
@@ -110,7 +110,7 @@ func createCalculatedMetrics(
 	_, err = cfg.Calculation.NewWriter(tx).CreateOutput(
 		ctx,
 		&c,
-		channel.Channel{Name: name, Group: g},
+		channel.Channel{Handle: name, Group: g},
 	)
 	return err
 }

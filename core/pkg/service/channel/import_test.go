@@ -26,10 +26,10 @@ var _ = Describe("ImportFactsOf", func() {
 		removed = distchannel.NewKey(1, 1)
 		deleted = distchannel.NewKey(1, 4)
 		data    = channel.Channel{
-			Name: "ai_0", RawKey: distchannel.NewKey(1, 2), DataType: telem.Float32T,
+			Handle: "ai_0", RawKey: distchannel.NewKey(1, 2), DataType: telem.Float32T,
 		}
 		plain = channel.Channel{
-			Name: "note", RawKey: distchannel.NewKey(1, 3), DataType: telem.Float32T,
+			Handle: "note", RawKey: distchannel.NewKey(1, 3), DataType: telem.Float32T,
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -61,7 +61,7 @@ var _ = Describe("ImportFactsOf", func() {
 		ctx SpecContext,
 	) {
 		stays := channel.Channel{
-			Name:     "lab_time_2",
+			Handle:     "lab_time_2",
 			RawKey:   distchannel.NewKey(1, 5),
 			DataType: telem.TimestampT,
 			Virtual:  true,

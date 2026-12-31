@@ -558,7 +558,7 @@ var _ = Describe("PositionMigration", func() {
 	}
 
 	points := func(ch channel.Channel) []fake.Point {
-		return server.Points("stand", ch.Name)
+		return server.Points("stand", ch.Handle)
 	}
 
 	point := func(t telem.TimeStamp, v float64) fake.Point {

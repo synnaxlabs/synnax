@@ -30,7 +30,7 @@ func BenchmarkChannelCommit(b *testing.B) {
 				batches[i] = make([]channel.Channel, n)
 				for j := range batches[i] {
 					batches[i][j] = channel.Channel{
-						Name:     fmt.Sprintf("commit_%d_%d", i, j),
+						Handle:     fmt.Sprintf("commit_%d_%d", i, j),
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}
@@ -51,7 +51,7 @@ func BenchmarkChannelCommit(b *testing.B) {
 	}
 	b.Run("rename", func(b *testing.B) {
 		layer, db := openServiceLayer(b)
-		ch := channel.Channel{Name: "commit", DataType: telem.Float32T, Virtual: true}
+		ch := channel.Channel{Handle: "commit", DataType: telem.Float32T, Virtual: true}
 		if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Create(b.Context(), &ch)
 		}); err != nil {

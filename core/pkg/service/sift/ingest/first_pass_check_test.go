@@ -81,7 +81,7 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 		done := make(chan error, 1)
 		go func() { done <- e.Stream(ctx, from) }()
 		sent := func(ch channel.Channel) func() int {
-			return func() int { return len(server.Points("stand", ch.Name)) }
+			return func() int { return len(server.Points("stand", ch.Handle)) }
 		}
 		Eventually(server.Streams).WithTimeout(10 * time.Second).Should(Equal(1))
 		for _, ch := range late {

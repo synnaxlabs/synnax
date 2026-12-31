@@ -111,7 +111,7 @@ var _ = Describe("ImEx paths", func() {
 				return err
 			}
 			return channelSvc.NewWriter(tx).Create(ctx, &channel.Channel{
-				Name:     name,
+				Handle:     name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Project:  &stand.Key,
@@ -506,7 +506,7 @@ var _ = Describe("ImEx paths", func() {
 				name, folder := channeltestutil.UniqueChannelName(), "plant_"+rand.Text()
 				kept := createIn(ctx, folder, name)
 				top := channel.Channel{
-					Name:     name,
+					Handle:     name,
 					DataType: telem.Float64T,
 					Virtual:  true,
 					RawKey:   channel.FreeKey,
@@ -710,10 +710,10 @@ var _ = Describe("ImEx paths", func() {
 					)
 					Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
 						WithTransform(DiagnosticMessage, HavePrefix(
-							`"`+kept.Name+`" now reads a channel that is not in a folder, `+
+							`"`+kept.Handle+`" now reads a channel that is not in a folder, `+
 								`but it read channel "Stand `,
 						)),
-						HaveField("Range", at(7, 7+len(kept.Name))),
+						HaveField("Range", at(7, 7+len(kept.Handle))),
 					)))
 				})
 

@@ -19,7 +19,6 @@ import (
 
 func autoMigrateChannel(_ context.Context, old v2.Channel) (Channel, error) {
 	return Channel{
-		Name:        old.Name,
 		DataType:    old.DataType,
 		Virtual:     old.Virtual,
 		Group:       old.Group,

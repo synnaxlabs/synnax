@@ -35,12 +35,12 @@ var _ = Describe("Check: description search", func() {
 		"description holds every word", func(ctx SpecContext) {
 		first, second := uniqueWord(), uniqueWord()
 		channels := []channel.Channel{
-			{Name: first, DataType: telem.Float32T, Virtual: true},
+			{Handle: first, DataType: telem.Float32T, Virtual: true},
 			{
-				Name:        UniqueChannelName(),
+				Handle:        UniqueChannelName(),
 				DataType:    telem.Float32T,
 				Virtual:     true,
-				Description: second + " " + first,
+				Name: second + " " + first,
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -74,7 +74,7 @@ const referenceRetained = 1024
 
 func newReferenceFeed(private []string) *referenceFeed {
 	return &referenceFeed{
-		ch:      channel.Channel{Name: referenceChangeName, DataType: telem.StringT},
+		ch:      channel.Channel{Handle: referenceChangeName, DataType: telem.StringT},
 		private: set.New(private...),
 		seen:    make(set.Set[gorp.Target]),
 	}

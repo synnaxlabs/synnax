@@ -181,7 +181,7 @@ func (s *Service) RetrieveName(ctx context.Context, key channel.Key) string {
 	}); err != nil {
 		return ""
 	}
-	return ch.Name
+	return ch.Handle
 }
 
 // CreateRequest is a request to create a Channel in the cluster.
@@ -757,7 +757,7 @@ func strictLookups(where channel.Where) ([]lookup, error) {
 				lookups = append(lookups, lookup{key: key})
 			}
 		}
-		if n := l.Name; n != nil {
+		if n := l.Handle; n != nil {
 			for _, name := range valuesOf(n.Eq, n.In) {
 				lookups = append(lookups, lookup{path: name, byPath: true})
 			}
@@ -796,7 +796,7 @@ func lookupsOf(w channel.Where) (lines []channel.Where, only bool) {
 		}
 		lines = append(lines, branch...)
 	}
-	return lines, w.Key == nil && w.Name == nil && w.Path == nil && !matchesOther(w)
+	return lines, w.Key == nil && w.Handle == nil && w.Path == nil && !matchesOther(w)
 }
 
 // linesOf returns a where for each of the key, name, and path lines of w that holds a
@@ -806,13 +806,13 @@ func linesOf(w channel.Where) (lines []channel.Where, only bool) {
 	if k := w.Key; k != nil && (k.Eq != nil || len(k.In) > 0) {
 		lines = append(lines, channel.Where{Key: k})
 	}
-	if n := w.Name; n != nil && (n.Eq != nil || len(n.In) > 0) {
-		lines = append(lines, channel.Where{Name: n})
+	if n := w.Handle; n != nil && (n.Eq != nil || len(n.In) > 0) {
+		lines = append(lines, channel.Where{Handle: n})
 	}
 	if p := w.Path; p != nil && (p.Eq != nil || len(p.In) > 0) {
 		lines = append(lines, channel.Where{Path: p})
 	}
-	if n := w.Name; n != nil && (n.Contains != nil || n.StartsWith != nil ||
+	if n := w.Handle; n != nil && (n.Contains != nil || n.StartsWith != nil ||
 		n.Regex != nil || n.CaseInsensitive) {
 		return lines, false
 	}
@@ -889,14 +889,14 @@ func translateChannelsForward(
 	for i, ch := range channels {
 		translated[i] = Channel{
 			Key:         ch.Key(),
-			Name:        ch.Name,
+			Handle:        ch.Handle,
 			Leaseholder: svc.Leaseholder(ch.Key()),
 			DataType:    ch.DataType,
 			Virtual:     ch.Virtual,
 			Concurrency: ch.Concurrency(),
 			Builtin:     svc.IsBuiltin(ch.Key()),
 			Group:       ch.Group,
-			Description: ch.Description,
+			Name: ch.Name,
 			Project:     ch.Project,
 			Unit:        ch.UnitText(),
 			Units:       ch.Units,
@@ -921,11 +921,11 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 		}
 		translated[i], err = channel.LabelUnit(channel.Channel{
 			RawKey:      key,
-			Name:        ch.Name,
+			Handle:        ch.Handle,
 			DataType:    ch.DataType,
 			Virtual:     ch.Virtual,
 			Group:       ch.Group,
-			Description: ch.Description,
+			Name: ch.Name,
 			Project:     ch.Project,
 		}, channel.UnlabeledUnit, ch.Unit)
 		if err != nil {

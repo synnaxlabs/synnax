@@ -116,7 +116,7 @@ var _ = Describe("Graph", func() {
 	Describe("Add", func() {
 		It("Should compile and add a simple channel", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base1", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base1", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -133,7 +133,7 @@ var _ = Describe("Graph", func() {
 
 		It("Should handle nested calculated dependencies", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base2", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base2", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -156,7 +156,7 @@ var _ = Describe("Graph", func() {
 
 		It("Should detect circular dependencies", func(ctx SpecContext) {
 			base := channel.Channel{
-				Name:     "circ_base",
+				Handle:     "circ_base",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -181,7 +181,7 @@ var _ = Describe("Graph", func() {
 
 		It("Should not re-add existing channel", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base3", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base3", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -204,8 +204,8 @@ var _ = Describe("Graph", func() {
 	Describe("CalculateGrouped", func() {
 		It("Should group channels by base dependencies", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base4", DataType: telem.Int64T, Virtual: true},
-				{Name: "base5", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base4", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base5", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -238,11 +238,11 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			bases := []channel.Channel{
-				{Name: "splita1", DataType: telem.Int64T, Virtual: true},
-				{Name: "splita2", DataType: telem.Int64T, Virtual: true},
-				{Name: "splitb1", DataType: telem.Int64T, Virtual: true},
-				{Name: "splitb2", DataType: telem.Int64T, Virtual: true},
-				{Name: "splitb3", DataType: telem.Int64T, Virtual: true},
+				{Handle: "splita1", DataType: telem.Int64T, Virtual: true},
+				{Handle: "splita2", DataType: telem.Int64T, Virtual: true},
+				{Handle: "splitb1", DataType: telem.Int64T, Virtual: true},
+				{Handle: "splitb2", DataType: telem.Int64T, Virtual: true},
+				{Handle: "splitb3", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -278,8 +278,8 @@ var _ = Describe("Graph", func() {
 
 		It("Should reuse groups with superset dependencies", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base6", DataType: telem.Int64T, Virtual: true},
-				{Name: "base7", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base6", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base7", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -306,7 +306,7 @@ var _ = Describe("Graph", func() {
 			"Should order the independent members of a group by key",
 			func(ctx SpecContext) {
 				base := channel.Channel{
-					Name:     "base_order",
+					Handle:     "base_order",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -341,7 +341,7 @@ var _ = Describe("Graph", func() {
 			"Should order the dependencies of a nested member by key",
 			func(ctx SpecContext) {
 				base := channel.Channel{
-					Name:     "base_nested_order",
+					Handle:     "base_nested_order",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -405,7 +405,7 @@ var _ = Describe("Graph", func() {
 			GinkgoHelper()
 			name := "exam_" + prefix
 			base = channel.Channel{
-				Name: name + "_base", DataType: telem.Int64T, Virtual: true,
+				Handle: name + "_base", DataType: telem.Int64T, Virtual: true,
 			}
 			channeltestutil.Create(ctx, db, channelSvc, &base)
 			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
@@ -478,7 +478,7 @@ var _ = Describe("Graph", func() {
 			"Should hold the channels of an Add that finds a cycle",
 			func(ctx SpecContext) {
 				base := channel.Channel{
-					Name:     "exam_cycle_base",
+					Handle:     "exam_cycle_base",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -527,7 +527,7 @@ var _ = Describe("Graph", func() {
 	Describe("CalculateFlat", func() {
 		It("Should return all modules in topological order", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "flatbase1", DataType: telem.Int64T, Virtual: true},
+				{Handle: "flatbase1", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -552,14 +552,14 @@ var _ = Describe("Graph", func() {
 			Expect(add(ctx, g, calcs[2])).To(Succeed())
 			flat := g.CalculateFlat()
 			Expect(flat).To(HaveLen(3))
-			Expect(flat[0].Channel.Name).To(Equal("flat1"))
-			Expect(flat[1].Channel.Name).To(Equal("flat2"))
-			Expect(flat[2].Channel.Name).To(Equal("flat3"))
+			Expect(flat[0].Channel.Handle).To(Equal("flat1"))
+			Expect(flat[1].Channel.Handle).To(Equal("flat2"))
+			Expect(flat[2].Channel.Handle).To(Equal("flat3"))
 		})
 
 		It("Should return independent modules in key order", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "orderbase", DataType: telem.Int64T, Virtual: true},
+				{Handle: "orderbase", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -598,7 +598,7 @@ var _ = Describe("Graph", func() {
 	Describe("Remove", func() {
 		It("Should remove a channel from allocator", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base8", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base8", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -616,7 +616,7 @@ var _ = Describe("Graph", func() {
 
 		It("Should clean up empty groups", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base9", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base9", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -651,7 +651,7 @@ var _ = Describe("Graph", func() {
 	Describe("Reference Counting", func() {
 		It("Should increment explicit count on multiple adds", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base12", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base12", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -674,7 +674,7 @@ var _ = Describe("Graph", func() {
 			"Should cascade remove dependencies when parent removed",
 			func(ctx SpecContext) {
 				bases := []channel.Channel{
-					{Name: "base13", DataType: telem.Int64T, Virtual: true},
+					{Handle: "base13", DataType: telem.Int64T, Virtual: true},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -703,7 +703,7 @@ var _ = Describe("Graph", func() {
 			"Should not remove dep if still referenced by another channel",
 			func(ctx SpecContext) {
 				bases := []channel.Channel{
-					{Name: "base14", DataType: telem.Int64T, Virtual: true},
+					{Handle: "base14", DataType: telem.Int64T, Virtual: true},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -739,7 +739,7 @@ var _ = Describe("Graph", func() {
 		)
 		It("Should handle explicit request on dependency", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base15", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base15", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -770,7 +770,7 @@ var _ = Describe("Graph", func() {
 	Describe("CalculatedKeys", func() {
 		It("Should return all calculated channel keys", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base16", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base16", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -803,7 +803,7 @@ var _ = Describe("Graph", func() {
 
 		It("Should update after channel removal", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base17", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base17", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -830,7 +830,7 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			base := channel.Channel{
-				Name:     "contains_base",
+				Handle:     "contains_base",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -855,7 +855,7 @@ var _ = Describe("Graph", func() {
 
 		It("Should not hold a removed calculation", func(ctx SpecContext) {
 			base := channel.Channel{
-				Name:     "contains_removed_base",
+				Handle:     "contains_removed_base",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -876,8 +876,8 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			bases := []channel.Channel{
-				{Name: "basekeys_a", DataType: telem.Int64T, Virtual: true},
-				{Name: "basekeys_b", DataType: telem.Int64T, Virtual: true},
+				{Handle: "basekeys_a", DataType: telem.Int64T, Virtual: true},
+				{Handle: "basekeys_b", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -906,7 +906,7 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			bases := []channel.Channel{
-				{Name: "basekeys_nested", DataType: telem.Int64T, Virtual: true},
+				{Handle: "basekeys_nested", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -928,8 +928,8 @@ var _ = Describe("Graph", func() {
 
 		It("Should follow an update to the expression", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "basekeys_old", DataType: telem.Int64T, Virtual: true},
-				{Name: "basekeys_new", DataType: telem.Int64T, Virtual: true},
+				{Handle: "basekeys_old", DataType: telem.Int64T, Virtual: true},
+				{Handle: "basekeys_new", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -955,8 +955,8 @@ var _ = Describe("Graph", func() {
 	Describe("ConcreteBaseKeys", func() {
 		It("Should return all concrete base channel keys", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base18", DataType: telem.Int64T, Virtual: true},
-				{Name: "base19", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base18", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base19", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -986,7 +986,7 @@ var _ = Describe("Graph", func() {
 
 		It("Should handle nested calculated channels", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base20", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base20", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1018,8 +1018,8 @@ var _ = Describe("Graph", func() {
 
 		It("Should update after channel removal", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "base21", DataType: telem.Int64T, Virtual: true},
-				{Name: "base22", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base21", DataType: telem.Int64T, Virtual: true},
+				{Handle: "base22", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1054,7 +1054,7 @@ var _ = Describe("Graph", func() {
 		It("Should return each reader of a calculated channel, dependencies first",
 			func(ctx SpecContext) {
 				base := channel.Channel{
-					Name: "read_base", DataType: telem.Int64T, Virtual: true,
+					Handle: "read_base", DataType: telem.Int64T, Virtual: true,
 				}
 				channeltestutil.Create(ctx, db, channelSvc, &base)
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
@@ -1095,7 +1095,7 @@ var _ = Describe("Graph", func() {
 			"Should update channel expression without changing dependencies",
 			func(ctx SpecContext) {
 				bases := []channel.Channel{
-					{Name: "upbase1", DataType: telem.Int64T, Virtual: true},
+					{Handle: "upbase1", DataType: telem.Int64T, Virtual: true},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1119,8 +1119,8 @@ var _ = Describe("Graph", func() {
 
 		It("Should add new dependencies when updating", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "upbase2", DataType: telem.Int64T, Virtual: true},
-				{Name: "upbase3", DataType: telem.Int64T, Virtual: true},
+				{Handle: "upbase2", DataType: telem.Int64T, Virtual: true},
+				{Handle: "upbase3", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1142,8 +1142,8 @@ var _ = Describe("Graph", func() {
 
 		It("Should remove old dependencies when updating", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "upbase4", DataType: telem.Int64T, Virtual: true},
-				{Name: "upbase5", DataType: telem.Int64T, Virtual: true},
+				{Handle: "upbase4", DataType: telem.Int64T, Virtual: true},
+				{Handle: "upbase5", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1165,8 +1165,8 @@ var _ = Describe("Graph", func() {
 
 		It("Should change group when base dependencies change", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "upbase6", DataType: telem.Int64T, Virtual: true},
-				{Name: "upbase7", DataType: telem.Int64T, Virtual: true},
+				{Handle: "upbase6", DataType: telem.Int64T, Virtual: true},
+				{Handle: "upbase7", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1199,9 +1199,9 @@ var _ = Describe("Graph", func() {
 			"Should keep a calculation in its group when an update changes no read",
 			func(ctx SpecContext) {
 				bases := []channel.Channel{
-					{Name: "fitbase1", DataType: telem.Int64T, Virtual: true},
-					{Name: "fitbase2", DataType: telem.Int64T, Virtual: true},
-					{Name: "fitbase3", DataType: telem.Int64T, Virtual: true},
+					{Handle: "fitbase1", DataType: telem.Int64T, Virtual: true},
+					{Handle: "fitbase2", DataType: telem.Int64T, Virtual: true},
+					{Handle: "fitbase3", DataType: telem.Int64T, Virtual: true},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1230,8 +1230,8 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			bases := []channel.Channel{
-				{Name: "dragbase1", DataType: telem.Int64T, Virtual: true},
-				{Name: "dragbase2", DataType: telem.Int64T, Virtual: true},
+				{Handle: "dragbase1", DataType: telem.Int64T, Virtual: true},
+				{Handle: "dragbase2", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1267,7 +1267,7 @@ var _ = Describe("Graph", func() {
 
 		It("Should preserve reference counts after update", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "upbase8", DataType: telem.Int64T, Virtual: true},
+				{Handle: "upbase8", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1294,7 +1294,7 @@ var _ = Describe("Graph", func() {
 			"Should handle updating with calculated dependencies",
 			func(ctx SpecContext) {
 				bases := []channel.Channel{
-					{Name: "upbase9", DataType: telem.Int64T, Virtual: true},
+					{Handle: "upbase9", DataType: telem.Int64T, Virtual: true},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1317,14 +1317,14 @@ var _ = Describe("Graph", func() {
 				Expect(update(ctx, g, calcs[1])).To(Succeed())
 				flat := g.CalculateFlat()
 				Expect(flat).To(HaveLen(2))
-				Expect(flat[0].Channel.Name).To(Equal("upcalc7"))
-				Expect(flat[1].Channel.Name).To(Equal("upcalc8"))
+				Expect(flat[0].Channel.Handle).To(Equal("upcalc7"))
+				Expect(flat[1].Channel.Handle).To(Equal("upcalc8"))
 			},
 		)
 
 		It("Should clean up orphaned calculated dependencies", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "upbase10", DataType: telem.Int64T, Virtual: true},
+				{Handle: "upbase10", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1365,7 +1365,7 @@ var _ = Describe("Graph", func() {
 
 		It("Should detect circular dependency during update", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "upbase12", DataType: telem.Int64T, Virtual: true},
+				{Handle: "upbase12", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1394,7 +1394,7 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			raw := channel.Channel{
-				Name:     "swap_raw",
+				Handle:     "swap_raw",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -1421,7 +1421,7 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			raw := channel.Channel{
-				Name:     "via_raw",
+				Handle:     "via_raw",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -1458,8 +1458,8 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			inputs := []channel.Channel{
-				{Name: "gone_a", DataType: telem.Int64T, Virtual: true},
-				{Name: "gone_x", DataType: telem.Int64T, Virtual: true},
+				{Handle: "gone_a", DataType: telem.Int64T, Virtual: true},
+				{Handle: "gone_x", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
@@ -1481,7 +1481,7 @@ var _ = Describe("Graph", func() {
 
 		It("Should not remove shared calculated dependencies", func(ctx SpecContext) {
 			bases := []channel.Channel{
-				{Name: "upbase13", DataType: telem.Int64T, Virtual: true},
+				{Handle: "upbase13", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
@@ -1519,7 +1519,7 @@ var _ = Describe("Graph", func() {
 			"Should recompile downstream calcs when upstream DataType changes",
 			func(ctx SpecContext) {
 				raw := channel.Channel{
-					Name:     "cascade_raw",
+					Handle:     "cascade_raw",
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -1561,9 +1561,9 @@ var _ = Describe("Graph", func() {
 				want func(up, mid channel.Key) []timing,
 			) {
 				inputs := []channel.Channel{
-					{Name: prefix + "_a", DataType: telem.Int64T},
-					{Name: prefix + "_b", DataType: telem.Int64T},
-					{Name: prefix + "_v", DataType: telem.Int64T, Virtual: true},
+					{Handle: prefix + "_a", DataType: telem.Int64T},
+					{Handle: prefix + "_b", DataType: telem.Int64T},
+					{Handle: prefix + "_v", DataType: telem.Int64T, Virtual: true},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
@@ -1630,7 +1630,7 @@ var _ = Describe("Graph", func() {
 			"Should cascade recompilation through a three-level chain",
 			func(ctx SpecContext) {
 				raw := channel.Channel{
-					Name:     "chain3_raw",
+					Handle:     "chain3_raw",
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
@@ -1670,7 +1670,7 @@ var _ = Describe("Graph", func() {
 			"Should cascade recompilation through a diamond dependency",
 			func(ctx SpecContext) {
 				raw := channel.Channel{
-					Name:     "diamond_raw",
+					Handle:     "diamond_raw",
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
@@ -1733,7 +1733,7 @@ var _ = Describe("Graph", func() {
 					},
 				}))
 				raw := channel.Channel{
-					Name:     "rollback_raw",
+					Handle:     "rollback_raw",
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
@@ -1775,7 +1775,7 @@ var _ = Describe("Graph", func() {
 			"Should change the DataType of a channel with no dependents",
 			func(ctx SpecContext) {
 				raw := channel.Channel{
-					Name:     "lone_raw",
+					Handle:     "lone_raw",
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
@@ -1813,7 +1813,7 @@ var _ = Describe("Graph", func() {
 					},
 				}))
 				raw := channel.Channel{
-					Name:     "atomic_raw",
+					Handle:     "atomic_raw",
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
@@ -1853,7 +1853,7 @@ var _ = Describe("Graph", func() {
 		)
 		It("Should not cascade when DataType stays the same", func(ctx SpecContext) {
 			raw := channel.Channel{
-				Name:     "nocascade_raw",
+				Handle:     "nocascade_raw",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -1884,7 +1884,7 @@ var _ = Describe("Graph", func() {
 			"Should rollback dependent modules on mid-chain compile failure",
 			func(ctx SpecContext) {
 				raw := channel.Channel{
-					Name:     "rb_raw",
+					Handle:     "rb_raw",
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
@@ -1961,8 +1961,8 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			inputs := []channel.Channel{
-				{Name: "later_a", DataType: telem.Int64T, Virtual: true},
-				{Name: "later_x", DataType: telem.Int64T, Virtual: true},
+				{Handle: "later_a", DataType: telem.Int64T, Virtual: true},
+				{Handle: "later_x", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
@@ -1984,8 +1984,8 @@ var _ = Describe("Graph", func() {
 			ctx SpecContext,
 		) {
 			inputs := []channel.Channel{
-				{Name: "close_x", DataType: telem.Int64T, Virtual: true},
-				{Name: "close_z", DataType: telem.Int64T, Virtual: true},
+				{Handle: "close_x", DataType: telem.Int64T, Virtual: true},
+				{Handle: "close_z", DataType: telem.Int64T, Virtual: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
@@ -2008,7 +2008,7 @@ var _ = Describe("Graph", func() {
 			"Should include channel name in Add compilation errors",
 			func(ctx SpecContext) {
 				calc := channel.Channel{
-					Name:     "bad_calc_add",
+					Handle:     "bad_calc_add",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -2022,7 +2022,7 @@ var _ = Describe("Graph", func() {
 			"Should include channel name in Update compilation errors",
 			func(ctx SpecContext) {
 				bases := []channel.Channel{
-					{Name: "err_base", DataType: telem.Int64T, Virtual: true},
+					{Handle: "err_base", DataType: telem.Int64T, Virtual: true},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)

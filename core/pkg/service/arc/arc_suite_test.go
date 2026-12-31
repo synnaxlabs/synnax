@@ -393,7 +393,7 @@ func taskConfigHash(ctx SpecContext, key task.Key) func() string {
 // newChannel creates a virtual float64 channel named name.
 func newChannel(ctx SpecContext, name string) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float64T}
+	ch := channel.Channel{Handle: name, Virtual: true, DataType: telem.Float64T}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())

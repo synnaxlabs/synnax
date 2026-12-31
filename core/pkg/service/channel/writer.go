@@ -142,13 +142,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = validateDescription(next); err != nil {
 		return nil, err
 	}
-	if next.Name != prev.Name {
-		if err = w.svc.checkRename(prev, next.Name, false); err != nil {
+	if next.Handle != prev.Handle {
+		if err = w.svc.checkRename(prev, next.Handle, false); err != nil {
 			return nil, validate.PathedError(err, "0")
 		}
 	}
-	if next.Name != prev.Name || !sameGroup(prev.Group, next.Group) {
-		if err = checkPath(next.Group, next.Name); err != nil {
+	if next.Handle != prev.Handle || !sameGroup(prev.Group, next.Group) {
+		if err = checkPath(next.Group, next.Handle); err != nil {
 			return nil, validate.PathedError(err, "0", "name")
 		}
 	}
@@ -213,7 +213,7 @@ func (w Writer) checkDataType(
 			validate.ErrValidation,
 			"cannot change the data type of calculated channel %q, which its "+
 				"calculation sets",
-			prev.Name,
+			prev.Handle,
 		), "data_type")
 	}
 	return nil
@@ -229,7 +229,7 @@ func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
 		err = errors.Wrapf(
 			validate.ErrValidation,
 			"cannot change the data type of built-in channel %q",
-			c.Name,
+			c.Handle,
 		)
 	case telem.CodeOf(dt) == telem.DataTypeCodeUnknown:
 		err = errors.Wrapf(validate.ErrValidation, "unknown data type %q", dt)
@@ -271,7 +271,7 @@ func (s *Service) Place(
 		return Channel{}, nil, errors.Wrapf(
 			validate.ErrValidation,
 			"can't move built-in channel %q",
-			prev.Name,
+			prev.Handle,
 		)
 	}
 	placed, added, err := project.Place(
@@ -487,7 +487,7 @@ func (s *Service) checkDeletion(
 			return errors.Wrapf(
 				validate.ErrValidation,
 				"can't delete built-in channel %q",
-				c.Name,
+				c.Handle,
 			)
 		}
 	}
@@ -509,12 +509,12 @@ func (w Writer) Rename(
 			if err := w.svc.checkRename(*c, newName, allowBuiltin); err != nil {
 				return nil, validate.PathedError(err, "0")
 			}
-			if newName != c.Name {
+			if newName != c.Handle {
 				if err := checkPath(c.Group, newName); err != nil {
 					return nil, validate.PathedError(err, "0", "name")
 				}
 			}
-			c.Name = newName
+			c.Handle = newName
 			place = placeOf(*c)
 			return c, nil
 		}).
@@ -569,7 +569,7 @@ func (w Writer) create(
 // validateDescription returns a validation error when the description of ch is not
 // valid UTF-8, which has no length in characters.
 func validateDescription(ch Channel) error {
-	if utf8.ValidString(ch.Description) {
+	if utf8.ValidString(ch.Name) {
 		return nil
 	}
 	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "description")
@@ -633,11 +633,11 @@ func checkCreatedNames(channels []Channel, stored set.Set[int]) error {
 		if stored.Contains(i) {
 			continue
 		}
-		channels[i].Name = normalizeName(channels[i].Name)
-		if err := checkSegment(channels[i].Name); err != nil {
+		channels[i].Handle = normalizeName(channels[i].Handle)
+		if err := checkSegment(channels[i].Handle); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i), "name")
 		}
-		if err := checkPath(channels[i].Group, channels[i].Name); err != nil {
+		if err := checkPath(channels[i].Group, channels[i].Handle); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i), "name")
 		}
 	}
@@ -684,7 +684,7 @@ func (s *Service) resetStored(
 		keyPositions := positions(keys)
 		for _, c := range byKey {
 			for _, i := range keyPositions[c.Key()] {
-				if c.Name == places[i].Name {
+				if c.Handle == places[i].Name {
 					channels[i] = c
 					reset.Add(i)
 				}
@@ -886,7 +886,7 @@ func validateRepeatedNames(places []group.Sibling) error {
 // placeOf returns the place of c: its name in its folder, or with no folder at the top
 // of its project, or of Global when it has no project.
 func placeOf(c Channel) group.Sibling {
-	s := group.Sibling{Name: c.Name}
+	s := group.Sibling{Name: c.Handle}
 	switch {
 	case c.Group != nil:
 		s.Parent = *c.Group
@@ -1009,13 +1009,13 @@ func (w Writer) deleteRecords(
 // form.
 func (s *Service) checkRename(c Channel, next string, allowBuiltin bool) error {
 	if !allowBuiltin && s.IsBuiltin(c.Key()) {
-		return validate.Errorf("can't rename built-in channel %q", c.Name)
+		return validate.Errorf("can't rename built-in channel %q", c.Handle)
 	}
 	v := validate.New()
 	if v.NotEmptyString("name", next) {
 		return v.Error()
 	}
-	if next == normalizeName(c.Name) {
+	if next == normalizeName(c.Handle) {
 		return nil
 	}
 	return validate.PathedError(checkSegment(next), "name")
@@ -1044,10 +1044,10 @@ func (s *Service) CheckRename(
 	if err := s.checkRename(c, name, false); err != nil {
 		return validate.PathedError(err, "0")
 	}
-	if name == normalizeName(c.Name) {
+	if name == normalizeName(c.Handle) {
 		return nil
 	}
-	c.Name = name
+	c.Handle = name
 	return clashError(s.cfg.Group.CheckArrivals(
 		ctx, snap, []group.Arrival{arrivalOf(c)}, nil, allowed,
 	))

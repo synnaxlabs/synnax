@@ -37,7 +37,7 @@ var _ = Describe("A channel whose calculation keeps the time of another one", fu
 			return MustSucceed(calculations.Create(ctx, calctestutil.Calculation{
 				Name:       channeltestutil.UniqueChannelName(),
 				Expression: expression,
-			})).Name
+			})).Handle
 		}
 		kept = timestamps("return time.of(" + data + ")")
 		stamp = timestamps("return " + kept)

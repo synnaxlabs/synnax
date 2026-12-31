@@ -35,7 +35,7 @@ var _ = Describe("Calculation breaker", func() {
 			hidden := createVirtual(ctx, telem.Float32T)
 			output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				Expression: fmt.Sprintf("return %s * 2", visible.Name),
+				Expression: fmt.Sprintf("return %s * 2", visible.Handle),
 			}))
 			c := MustSucceed(creator.CalculationOf(ctx, output.Key()))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -44,7 +44,7 @@ var _ = Describe("Calculation breaker", func() {
 					c.Key,
 					calculation.NewSetExpressionAction(
 						calculation.SetExpressionPayload{
-							Expression: fmt.Sprintf("return %s * 2", hidden.Name),
+							Expression: fmt.Sprintf("return %s * 2", hidden.Handle),
 						},
 					),
 				)
@@ -71,7 +71,7 @@ var _ = Describe("Calculation breaker", func() {
 			input := createVirtual(ctx, telem.Float32T)
 			output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				Expression: fmt.Sprintf("return %s * 2", input.Name),
+				Expression: fmt.Sprintf("return %s * 2", input.Handle),
 			}))
 			c := MustSucceed(creator.CalculationOf(ctx, output.Key()))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

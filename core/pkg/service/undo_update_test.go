@@ -172,9 +172,9 @@ var _ = Describe("Undo of the update of a v0.62 store", func() {
 				}))
 			}
 			made := []channel.Channel{
-				{Name: "alone", DataType: telem.Float32T},
-				{Name: "shared_0", DataType: telem.Float32T},
-				{Name: "shared_1", DataType: telem.Float32T},
+				{Handle: "alone", DataType: telem.Float32T},
+				{Handle: "shared_0", DataType: telem.Float32T},
+				{Handle: "shared_1", DataType: telem.Float32T},
 			}
 			written := [][]float32{{1.25, 2.25}, {3.25, 4.25}, {5.25, 6.25}}
 			upgraded(ctx, func(n testutil.Node, l *service.Layer) {
@@ -217,7 +217,7 @@ var _ = Describe("Undo of the update of a v0.62 store", func() {
 				Expect(n.Storage.Update).To(BeNil())
 				expectOld(n, l)
 				for i, ch := range made {
-					samples, times := read(ctx, n, l, ch.Name)
+					samples, times := read(ctx, n, l, ch.Handle)
 					Expect(samples).To(Equal(written[i]))
 					at := telem.TimeStamp(10)
 					if i > 0 {
@@ -263,13 +263,13 @@ var _ = Describe("Undo of the update of a v0.62 store", func() {
 						),
 					) && strings.Contains(data, string(telem.NewSeries(written[i]).Data))
 				})
-				Expect(held).ToNot(BeEmpty(), "the samples of %s", ch.Name)
+				Expect(held).ToNot(BeEmpty(), "the samples of %s", ch.Handle)
 			}
 
 			upgraded(ctx, func(n testutil.Node, l *service.Layer) {
 				expectOld(n, l)
 				for _, ch := range made {
-					Expect(l.Channel.NewRetrieve().Where(channel.MatchPaths(ch.Name)).
+					Expect(l.Channel.NewRetrieve().Where(channel.MatchPaths(ch.Handle)).
 						Exists(ctx, n.DB)).To(BeFalse())
 				}
 			})

@@ -38,7 +38,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 	var in, out channel.Channel
 	newChannel := func(ctx context.Context, name string) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float64T}
+		ch := channel.Channel{Handle: name, Virtual: true, DataType: telem.Float64T}
 		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch
 	}
@@ -192,7 +192,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 				Expect(db.WithTx(cctx, func(tx gorp.Tx) error {
 					var held []channel.Channel
 					if err := channelSvc.NewRetrieve().
-						Where(channel.MatchNames("kb3_loop_in")).
+						Where(channel.MatchHandles("kb3_loop_in")).
 						Entries(&held).
 						Exec(cctx, tx); err != nil {
 						return err
@@ -206,7 +206,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 						}
 					}
 					ch := channel.Channel{
-						Name:     "kb3_loop_in",
+						Handle:     "kb3_loop_in",
 						Virtual:  true,
 						DataType: telem.Float64T,
 					}

@@ -48,7 +48,7 @@ func (p MovePayload) Handle(c Channel) (Channel, error) {
 
 // Handle gives the channel the name of p.
 func (p RenamePayload) Handle(c Channel) (Channel, error) {
-	c.Name = p.Name
+	c.Handle = p.Name
 	return c, nil
 }
 
@@ -78,7 +78,7 @@ func edit(c Channel, a patch.Action) (Channel, error) {
 		document{
 			Group:       c.Group,
 			Project:     c.Project,
-			Description: c.Description,
+			Description: c.Name,
 			DataType:    c.DataType,
 		},
 		a,
@@ -87,7 +87,7 @@ func edit(c Channel, a patch.Action) (Channel, error) {
 		return Channel{}, err
 	}
 	c.Group, c.Project = d.Group, d.Project
-	c.Description, c.DataType = d.Description, d.DataType
+	c.Name, c.DataType = d.Description, d.DataType
 	return c, nil
 }
 

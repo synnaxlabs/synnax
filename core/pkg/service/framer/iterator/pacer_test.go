@@ -149,7 +149,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		value func(float64) float32,
 	) (channel.Channel, channel.Key) {
 		GinkgoHelper()
-		data := channel.Channel{Name: name, DataType: telem.Float32T}
+		data := channel.Channel{Handle: name, DataType: telem.Float32T}
 		channeltestutil.Create(ctx, node.DB, channelSvc, &data)
 		return data, write(ctx, data, seconds, value)
 	}
@@ -202,7 +202,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		first, _, _ := strings.Cut(strings.TrimPrefix(calc.Expression, "return "), " ")
 		var primary channel.Channel
 		if err := channelSvc.NewRetrieve().
-			Where(channel.MatchNames(first)).
+			Where(channel.MatchHandles(first)).
 			Entry(&primary).
 			Exec(ctx, node.DB); err != nil {
 			return channel.Channel{}, err
@@ -622,9 +622,9 @@ var _ = Describe("Pacer", Ordered, func() {
 			// after the last sample of base_slow.
 			// base_beside is in each session, so they share a clock.
 			chs := []channel.Channel{
-				{Name: "base_beside", DataType: telem.Float32T},
-				{Name: "base_other", DataType: telem.Float32T},
-				{Name: "base_slow", DataType: telem.Float32T},
+				{Handle: "base_beside", DataType: telem.Float32T},
+				{Handle: "base_other", DataType: telem.Float32T},
+				{Handle: "base_slow", DataType: telem.Float32T},
 			}
 			for i := range chs {
 				channeltestutil.Create(ctx, node.DB, channelSvc, &chs[i])
@@ -991,7 +991,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			It("Should give no value for an input with no sample, and none for a "+
 				"calculation of it", func(ctx SpecContext) {
 				create(ctx, "never_fast", span(1, 40), seconds)
-				slow := channel.Channel{Name: "never_slow", DataType: telem.Float32T}
+				slow := channel.Channel{Handle: "never_slow", DataType: telem.Float32T}
 				channeltestutil.Create(ctx, node.DB, channelSvc, &slow)
 				sum := calculate(ctx, "never_sum", "never_fast + never_slow")
 				chain := calculate(ctx, "never_chain", "never_sum * 2")
@@ -1965,7 +1965,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				)
 				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       prefix + "_outer",
-					Expression: "return " + calc.Name + " - " + prefix + "_a",
+					Expression: "return " + calc.Handle + " - " + prefix + "_a",
 				}))
 				for _, ch := range []channel.Channel{calc, outer} {
 					for _, chunk := range []int64{0, 7, 100} {
@@ -2013,7 +2013,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				calc := sum(ctx, prefix, [][]float64{a}, [][]float64{b})
 				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       prefix + "_outer",
-					Expression: "return " + calc.Name + " - " + prefix + "_a",
+					Expression: "return " + calc.Handle + " - " + prefix + "_a",
 				}))
 				cfg := iterator.Config{
 					Keys:   []channel.Key{calc.Key(), outer.Key()},
@@ -2055,7 +2055,7 @@ var _ = Describe("Pacer", Ordered, func() {
 						rest = rest[n:]
 					}
 					Expect(len(points)).To(BeNumerically("<", len(want[ch.Key()])/2))
-					Expect(pointsOf(ch, fr)).To(Equal(points), ch.Name)
+					Expect(pointsOf(ch, fr)).To(Equal(points), ch.Handle)
 				}
 				Expect(full.Close()).To(Succeed())
 				Expect(reduced.Close()).To(Succeed())
@@ -2113,7 +2113,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				inner := sum(ctx, prefix, [][]float64{a}, [][]float64{b})
 				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       prefix + "_outer",
-					Expression: "return " + inner.Name + " - " + prefix + "_a",
+					Expression: "return " + inner.Handle + " - " + prefix + "_a",
 				}))
 				for _, ch := range []channel.Channel{inner, outer} {
 					for _, agg := range []telem.Aggregation{
@@ -2147,10 +2147,10 @@ var _ = Describe("Pacer", Ordered, func() {
 						// The groups at both ends, and where an input starts to lead,
 						// can hold fewer samples.
 						Expect(points).To(
-							BeNumerically("~", limit, 4), "%s with %s", ch.Name, agg,
+							BeNumerically("~", limit, 4), "%s with %s", ch.Handle, agg,
 						)
 						// The size of a group does not depend on where a read starts.
-						Expect(late).To(Equal(multiple), "%s with %s", ch.Name, agg)
+						Expect(late).To(Equal(multiple), "%s with %s", ch.Handle, agg)
 					}
 				}
 			},
@@ -2178,7 +2178,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				)
 				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       prefix + "_outer",
-					Expression: "return " + inner.Name + " - " + prefix + "_a",
+					Expression: "return " + inner.Handle + " - " + prefix + "_a",
 				}))
 				calcs := []channel.Channel{inner, outer}
 				// read returns the outputs of each calculation, and the count of their
@@ -2384,7 +2384,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			)
 			outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "fast_chain_outer",
-				Expression: "return " + inner.Name + " - fast_chain_b",
+				Expression: "return " + inner.Handle + " - fast_chain_b",
 			}))
 			Expect(outputs(ctx, outer, telem.TimeRangeMax, 0)).To(HaveLen(n))
 		})
@@ -2400,7 +2400,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			)
 			outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "out_of_step_outer",
-				Expression: "return " + inner.Name + " - out_of_step_a",
+				Expression: "return " + inner.Handle + " - out_of_step_a",
 			}))
 			got := outputs(ctx, outer, telem.TimeRangeMax, 0)
 			Expect(got).To(HaveLen(2*n - 1))
@@ -2423,7 +2423,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				)
 				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       prefix + "_outer",
-					Expression: "return " + inner.Name + " - " + prefix + "_a",
+					Expression: "return " + inner.Handle + " - " + prefix + "_a",
 				}))
 				var before, after runtime.MemStats
 				runtime.ReadMemStats(&before)
@@ -2788,7 +2788,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				ctx SpecContext,
 			) {
 				index := &channel.Channel{
-					Name:     "shared_time",
+					Handle:     "shared_time",
 					DataType: telem.TimestampT,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -2796,11 +2796,11 @@ var _ = Describe("Pacer", Ordered, func() {
 				})).To(Succeed())
 				data := []channel.Channel{
 					{
-						Name:     "shared_a",
+						Handle:     "shared_a",
 						DataType: telem.Float32T,
 					},
 					{
-						Name:     "shared_b",
+						Handle:     "shared_b",
 						DataType: telem.Float32T,
 					},
 				}
@@ -2872,7 +2872,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				keys := make(channel.Keys, 2)
 				for i, name := range []string{"a", "b"} {
 					data := channel.Channel{
-						Name:     prefix + "_" + name,
+						Handle:     prefix + "_" + name,
 						DataType: telem.Float32T,
 					}
 					channeltestutil.Create(ctx, node.DB, channelSvc, &data)
@@ -2912,7 +2912,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			}
 			Expect(slices.Compact(clocks)).To(HaveLen(1))
 			create(ctx, "constant_other", []float64{1.5, 3, 4.5, 9, 10.5}, tens)
-			reset := channel.Channel{Name: "constant_reset", DataType: telem.BooleanT}
+			reset := channel.Channel{Handle: "constant_reset", DataType: telem.BooleanT}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &reset)
 			writeSamples(
 				ctx,
@@ -3188,7 +3188,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		It("Should cut a series of a variable type inside it at the end of each step",
 			func(ctx SpecContext) {
 				data := &channel.Channel{
-					Name:     "cut_text_in",
+					Handle:     "cut_text_in",
 					DataType: telem.StringT,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -3269,7 +3269,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			create(ctx, prefix+"_e", other, tens)
 			second = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       prefix + "_second",
-				Expression: "return " + lead.Name + " * " + prefix + "_e",
+				Expression: "return " + lead.Handle + " * " + prefix + "_e",
 				Primary:    new(lead.Key()),
 			}))
 			return lead, second
@@ -3355,7 +3355,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				fr := readAll(ctx, 7, reduction, lead, second)
 				for _, ch := range []channel.Channel{lead, second} {
 					values, times := fr.Get(ch.Key()).Series, fr.TimeOf(ch.Key()).Series
-					Expect(times).To(HaveLen(len(values)), ch.Name)
+					Expect(times).To(HaveLen(len(values)), ch.Handle)
 					for i, s := range values {
 						Expect(
 							times[i].AlignmentBounds(),
@@ -3380,7 +3380,7 @@ var _ = Describe("Pacer", Ordered, func() {
 							}
 							Expect(at[k:k+2]).To(Equal([]telem.TimeStamp{
 								stamps[from], stamps[to-1],
-							}), "%s, group %d of series %d", ch.Name, k/2, i)
+							}), "%s, group %d of series %d", ch.Handle, k/2, i)
 						}
 					}
 				}

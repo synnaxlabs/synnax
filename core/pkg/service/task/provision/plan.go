@@ -82,7 +82,7 @@ func (s *Service) Plan(
 			out.Slot.DataType = new(types[out.Channel])
 			return out
 		}
-		out.Slot.Name = st.channel.Name
+		out.Slot.Name = st.channel.Handle
 		if st.change == changeCreate && st.err == nil {
 			out.Slot.DataType = new(st.channel.DataType)
 		}
@@ -216,7 +216,7 @@ func checkKeys(steps []step) error {
 
 // entryName returns what an error calls the entry of st: its port and its channel.
 func entryName(st step) string {
-	name := st.channel.Name
+	name := st.channel.Handle
 	if name == "" {
 		name = st.slot.Name
 	}
@@ -250,7 +250,7 @@ func checkShared(steps []step) error {
 				"off, then deploy the task.",
 			other.Entry,
 			s.Entry,
-			st.channel.Name,
+			st.channel.Handle,
 		)
 		return errors.Join(slotError(err, other), slotError(err, s))
 	}
@@ -280,7 +280,7 @@ func checkTypes(steps []step) error {
 		errs = append(errs, slotError(validate.Errorf(
 			"channel %s holds %s, but %s needs %s. Pick another channel or Create channel, "+
 				"then deploy the task.",
-			st.channel.Name,
+			st.channel.Handle,
 			st.channel.DataType,
 			st.slot.Entry,
 			st.slot.DataType,
@@ -355,7 +355,7 @@ func (p planner) create(
 ) error {
 	st.change = changeCreate
 	st.channel = channel.Channel{
-		Name:     st.slot.Name,
+		Handle:     st.slot.Name,
 		DataType: st.slot.DataType,
 		Virtual:  st.slot.Virtual,
 	}
@@ -365,13 +365,13 @@ func (p planner) create(
 	} else if st.err == nil && st.slot.Unnamed != nil {
 		st.err = validate.PathedError(st.slot.Unnamed, "config")
 	}
-	if st.channel.Name == "" {
+	if st.channel.Handle == "" {
 		return nil
 	}
 	if input == nil {
 		folderProject, err := p.folderProject()
 		if errors.Is(err, validate.ErrValidation) {
-			st.channel.Name = ""
+			st.channel.Handle = ""
 			if st.err == nil {
 				st.err = err
 			}
@@ -388,14 +388,14 @@ func (p planner) create(
 		st.channel.Project,
 		channel.Place{
 			Group: st.channel.Group,
-			Name:  st.channel.Name,
+			Name:  st.channel.Handle,
 		},
 		p.promised,
 	)
 	if err != nil {
 		return err
 	}
-	st.channel.Name = name
+	st.channel.Handle = name
 	if !st.slot.Disabled {
 		p.promised.Add(name)
 	}
@@ -405,8 +405,8 @@ func (p planner) create(
 // followInput fills raw, the slot of the raw readings of input, from input. It gives
 // raw no name while input has none.
 func followInput(raw *config.Slot, input channel.Channel) {
-	if input.Name != "" {
-		raw.Name = strings.TrimSuffix(input.Name, "_scaled") + "_raw"
+	if input.Handle != "" {
+		raw.Name = strings.TrimSuffix(input.Handle, "_scaled") + "_raw"
 	}
 	raw.Virtual = input.Virtual
 	raw.Accepts = config.FloatTypes()

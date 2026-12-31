@@ -157,7 +157,7 @@ func (f *fixture) createChannel(
 	ctx context.Context, parent *resource.ID, days int,
 ) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Int64T}
+	ch := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Int64T}
 	if parent != nil {
 		key := MustSucceed(resource.ParseUUIDKey(*parent))
 		if parent.Type == resource.TypeProject {

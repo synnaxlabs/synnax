@@ -71,7 +71,7 @@ var _ = Describe("Calculated channels", func() {
 		return calculated(
 			ctx,
 			UniqueChannelName(),
-			fmt.Sprintf("return %s * 2", input.Name),
+			fmt.Sprintf("return %s * 2", input.Handle),
 		)
 	}
 	recordsOf := func(ctx SpecContext, key channel.Key) []calculation.Calculation {
@@ -147,7 +147,7 @@ var _ = Describe("Calculated channels", func() {
 			AuthedCtx(ctx, u),
 			apichannel.CreateRequest{
 				Channels: []apichannel.Channel{{
-					Name:     ch.Name,
+					Handle:     ch.Handle,
 					DataType: ch.DataType,
 					Virtual:  true,
 				}},
@@ -173,7 +173,7 @@ var _ = Describe("Calculated channels", func() {
 				AuthedCtx(ctx, u),
 				apichannel.CreateRequest{
 					Channels: []apichannel.Channel{{
-						Name:     atTop.Name,
+						Handle:     atTop.Handle,
 						DataType: atTop.DataType,
 						Virtual:  true,
 						Group:    &stand.Key,
@@ -278,7 +278,7 @@ var _ = Describe("Calculated channels", func() {
 			o = calculated(
 				ctx,
 				UniqueChannelName(),
-				fmt.Sprintf("return %s * 2", createChannel(ctx, telem.Float32T).Name),
+				fmt.Sprintf("return %s * 2", createChannel(ctx, telem.Float32T).Handle),
 				calculation.Operation{Variant: calculation.MaxOperation{
 					Window: calculation.Window{Reset: new(dead.Key())},
 				}},
@@ -301,13 +301,13 @@ var _ = Describe("Calculated channels", func() {
 			y = calculated(
 				ctx,
 				UniqueChannelName(),
-				fmt.Sprintf("return %s * 2", o.Name),
+				fmt.Sprintf("return %s * 2", o.Handle),
 			)
 			return dead
 		}
 		closing := func(ctx SpecContext, name string) channel.Channel {
 			GinkgoHelper()
-			return calculated(ctx, name, fmt.Sprintf("return %s > 3", y.Name))
+			return calculated(ctx, name, fmt.Sprintf("return %s > 3", y.Handle))
 		}
 		unnamed := func(text string, hidden ...channel.Channel) OmegaMatcher {
 			matchers := make([]OmegaMatcher, 0, 2+2*len(hidden))
@@ -319,7 +319,7 @@ var _ = Describe("Calculated channels", func() {
 			for _, ch := range hidden {
 				matchers = append(
 					matchers,
-					Not(MatchError(ContainSubstring(ch.Name))),
+					Not(MatchError(ContainSubstring(ch.Handle))),
 					Not(MatchError(ContainSubstring(ch.Key().String()))),
 				)
 			}
@@ -343,7 +343,7 @@ var _ = Describe("Calculated channels", func() {
 			rename := apichannel.DispatchRequest{
 				Key: x.Key(),
 				Actions: []channel.Action{channel.NewRenameAction(
-					channel.RenamePayload{Name: dead.Name},
+					channel.RenamePayload{Name: dead.Handle},
 				)},
 			}
 			Expect(dispatch(AuthedCtx(ctx, limited), rename)).Error().
@@ -357,7 +357,7 @@ var _ = Describe("Calculated channels", func() {
 		) {
 			g := createChannelGroup(ctx, UniqueChannelName())
 			dead := cycleAt(ctx, &g.Key)
-			x := closing(ctx, dead.Name)
+			x := closing(ctx, dead.Handle)
 			grant(ctx, channel.ResourceID(x.Key()), g.ResourceID())
 			move := apichannel.DispatchRequest{
 				Key: x.Key(),
@@ -384,7 +384,7 @@ var _ = Describe("Calculated channels", func() {
 				resource.ID{Type: resource.TypeChannel},
 			)
 			req := apichannel.CreateRequest{Channels: []apichannel.Channel{{
-				Name:     dead.Name,
+				Handle:     dead.Handle,
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}}}

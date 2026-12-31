@@ -72,7 +72,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 				To(Succeed())
 			var stored []channel.Channel
 			Expect(x.svc.NewRetrieve().
-				Where(channel.MatchNames(name)).
+				Where(channel.MatchHandles(name)).
 				Entries(&stored).
 				Exec(ctx, x.db)).To(Succeed())
 			Expect(stored).To(ConsistOf(
@@ -110,7 +110,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 		It("Should create a top-level channel again when only a folder holds its name",
 			func(ctx SpecContext) {
 				grouped := x.createIn(ctx, UniqueChannelName(), folder)
-				again := createAgain(ctx, grouped.Name, nil)
+				again := createAgain(ctx, grouped.Handle, nil)
 				Expect(again.Key().Assigned()).To(BeTrue())
 				Expect(again.Key()).ToNot(Equal(grouped.Key()))
 				Expect(again.Group).To(BeNil())
@@ -140,7 +140,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			Expect(x.createMany(
 				ctx,
 				virtualIn(UniqueChannelName(), nil),
-				virtualIn(held.Name, nil),
+				virtualIn(held.Handle, nil),
 			)).To(refusedAt(1))
 		})
 
@@ -161,7 +161,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			wg.Wait()
 			Expect(lo.Compact(errs)).To(ConsistOf(taken(name)))
 			Expect(x.svc.NewRetrieve().
-				Where(channel.MatchNames(name)).
+				Where(channel.MatchHandles(name)).
 				Count(ctx, x.db)).To(Equal(1))
 		})
 
@@ -183,8 +183,8 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			ctx SpecContext,
 		) {
 			a := x.createIn(ctx, UniqueChannelName(), nil)
-			b := x.createIn(ctx, " "+a.Name+" ", nil)
-			Expect(x.stored(ctx, b.Key()).Name).To(Equal(" " + a.Name + " "))
+			b := x.createIn(ctx, " "+a.Handle+" ", nil)
+			Expect(x.stored(ctx, b.Key()).Handle).To(Equal(" " + a.Handle + " "))
 		})
 
 		It("Should give Arc the channel at the top level of a name in two folders",
@@ -203,13 +203,13 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 		) {
 			other := x.createIn(ctx, UniqueChannelName(), nil)
 			live := x.createIn(ctx, UniqueChannelName(), nil)
-			refused := MatchError("0.name: " + takenText("channel", other.Name, nil))
-			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), other.Name, nil)).
+			refused := MatchError("0.name: " + takenText("channel", other.Handle, nil))
+			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), other.Handle, nil)).
 				To(refused)
-			Expect(x.rename(ctx, live.Key(), other.Name)).To(refused)
-			Expect(applyRename(ctx, live.Key(), other.Name)).To(SatisfyAll(
+			Expect(x.rename(ctx, live.Key(), other.Handle)).To(refused)
+			Expect(applyRename(ctx, live.Key(), other.Handle)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				taken(other.Name),
+				taken(other.Handle),
 			))
 		})
 
@@ -219,7 +219,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			live := x.createIn(ctx, UniqueChannelName(), nil)
 			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), UniqueChannelName(), nil)).
 				To(Succeed())
-			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), live.Name, nil)).
+			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), live.Handle, nil)).
 				To(Succeed())
 		})
 
@@ -229,7 +229,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			other := x.createIn(ctx, UniqueChannelName(), nil)
 			live := x.createIn(ctx, UniqueChannelName(), nil)
 			var asked []resource.ID
-			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), other.Name, func(
+			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), other.Handle, func(
 				id resource.ID,
 			) (bool, error) {
 				asked = append(asked, id)
@@ -242,7 +242,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			other := x.createIn(ctx, UniqueChannelName(), nil)
 			live := x.createIn(ctx, UniqueChannelName(), nil)
 			failed := errors.New("access check failed")
-			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), other.Name, func(
+			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), other.Handle, func(
 				resource.ID,
 			) (bool, error) {
 				return false, failed
@@ -330,13 +330,13 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 				); err != nil {
 					return err
 				}
-				if err := w.Rename(ctx, b.Key(), a.Name, false); err != nil {
+				if err := w.Rename(ctx, b.Key(), a.Handle, false); err != nil {
 					return err
 				}
-				return w.Rename(ctx, a.Key(), b.Name, false)
+				return w.Rename(ctx, a.Key(), b.Handle, false)
 			})).To(Succeed())
-			Expect(x.stored(ctx, a.Key()).Name).To(Equal(b.Name))
-			Expect(x.stored(ctx, b.Key()).Name).To(Equal(a.Name))
+			Expect(x.stored(ctx, a.Key()).Handle).To(Equal(b.Handle))
+			Expect(x.stored(ctx, b.Key()).Handle).To(Equal(a.Handle))
 		})
 
 		It("Should take the name of a channel deleted in the same transaction", func(
@@ -348,9 +348,9 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 				if err := w.Delete(ctx, a.Key(), false); err != nil {
 					return err
 				}
-				return w.Rename(ctx, b.Key(), a.Name, false)
+				return w.Rename(ctx, b.Key(), a.Handle, false)
 			})).To(Succeed())
-			Expect(x.stored(ctx, b.Key()).Name).To(Equal(a.Name))
+			Expect(x.stored(ctx, b.Key()).Handle).To(Equal(a.Handle))
 		})
 
 		It(
@@ -359,7 +359,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 				bad := virtualIn(UniqueChannelName()+"\xff", nil)
 				Expect(x.create(ctx, &bad)).To(MatchError(validate.ErrValidation))
 				ch := x.createIn(ctx, UniqueChannelName(), nil)
-				Expect(x.rename(ctx, ch.Key(), bad.Name)).
+				Expect(x.rename(ctx, ch.Key(), bad.Handle)).
 					To(MatchError(validate.ErrValidation))
 			},
 		)
@@ -372,12 +372,12 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			name := UniqueChannelName()
 			ch := virtualIn(name+"n\u0303", nil)
 			Expect(x.create(ctx, &ch)).To(Succeed())
-			Expect(ch.Name).To(Equal(name + "\u00F1"))
-			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(name + "\u00F1"))
+			Expect(ch.Handle).To(Equal(name + "\u00F1"))
+			Expect(x.stored(ctx, ch.Key()).Handle).To(Equal(name + "\u00F1"))
 			Expect(createAgain(ctx, name+"n\u0303", nil).Key()).To(Equal(ch.Key()))
 			// A lookup enters through a Where, which the API puts in NFC.
 			lookup := MustSucceed(channel.MatchWhere(channel.NormalizeWhere(
-				channel.Where{Name: &filter.String{Eq: new(name + "n\u0303")}},
+				channel.Where{Handle: &filter.String{Eq: new(name + "n\u0303")}},
 			)))
 			Expect(x.svc.NewRetrieve().Where(lookup).Exists(ctx, x.db)).To(BeTrue())
 		})
@@ -390,7 +390,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			rec := &Recorder[channel.Key, channel.Action]{}
 			DeferCleanup(x.svc.Actions().OnChange(rec.Record))
 			Expect(rename(ctx, ch.Key(), name+"n\u0303")).To(Succeed())
-			Expect(strconv.QuoteToASCII(x.stored(ctx, ch.Key()).Name)).
+			Expect(strconv.QuoteToASCII(x.stored(ctx, ch.Key()).Handle)).
 				To(Equal(strconv.QuoteToASCII(name + "\u00F1")))
 			Expect(rec.Snapshot()).To(HaveExactElements(
 				HaveField("Actions", HaveExactElements(HaveField(
@@ -472,7 +472,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			Expect(x.move(ctx, folder, ch.Key())).To(Succeed())
 			Expect(applyRename(ctx, ch.Key(), name)).To(Succeed())
 			Expect(x.rename(ctx, ch.Key(), name)).To(Succeed())
-			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(name))
+			Expect(x.stored(ctx, ch.Key()).Handle).To(Equal(name))
 			Expect(x.rename(ctx, ch.Key(), UniqueChannelName())).To(Succeed())
 		})
 
@@ -483,7 +483,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			name := UniqueChannelName()
 			ch := hold(ctx, name+"o\u0308")
 			Expect(x.rename(ctx, ch.Key(), name+next)).To(Succeed())
-			Expect(strconv.QuoteToASCII(x.stored(ctx, ch.Key()).Name)).
+			Expect(strconv.QuoteToASCII(x.stored(ctx, ch.Key()).Handle)).
 				To(Equal(strconv.QuoteToASCII(name + "\u00F6")))
 		},
 			Entry("sent as stored", "o\u0308"),
@@ -510,7 +510,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			ch := x.createIn(ctx, UniqueChannelName(), nil)
 			Expect(x.rename(ctx, ch.Key(), "time")).To(refused(0))
 			Expect(applyRename(ctx, ch.Key(), "time")).To(refused(0))
-			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(ch.Name))
+			Expect(x.stored(ctx, ch.Key()).Handle).To(Equal(ch.Handle))
 		})
 
 		It("Should take the name in a folder, and refuse its move out", func(
@@ -518,7 +518,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 		) {
 			g := x.folder(ctx, UniqueChannelName(), nil)
 			ch := x.createIn(ctx, "time", g)
-			Expect(x.stored(ctx, ch.Key()).Name).To(Equal("time"))
+			Expect(x.stored(ctx, ch.Key()).Handle).To(Equal("time"))
 			Expect(x.move(ctx, nil, ch.Key())).To(refused(0))
 			Expect(x.stored(ctx, ch.Key()).Group).To(Equal(g))
 		})
@@ -533,7 +533,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 				To(Succeed())
 			Expect(again.Key()).To(Equal(ch.Key()))
 			Expect(own.rename(ctx, ch.Key(), "time")).To(Succeed())
-			Expect(own.stored(ctx, ch.Key()).Name).To(Equal("time"))
+			Expect(own.stored(ctx, ch.Key()).Handle).To(Equal("time"))
 		})
 	})
 })
@@ -567,9 +567,9 @@ var _ = Describe("Keys of a refused create", Ordered, ContinueOnFailure, func() 
 				parent = folder
 			}
 			ch := virtualIn(UniqueChannelName(), parent)
-			x.folder(ctx, ch.Name, parent)
+			x.folder(ctx, ch.Handle, parent)
 			Expect(x.create(ctx, &ch)).To(MatchError(
-				"0.name: " + takenText("group", ch.Name, parent),
+				"0.name: " + takenText("group", ch.Handle, parent),
 			))
 			expectNoKeyUsed(ctx)
 		},
@@ -578,14 +578,14 @@ var _ = Describe("Keys of a refused create", Ordered, ContinueOnFailure, func() 
 	)
 
 	It("Should use no key for a name that a channel holds", func(ctx SpecContext) {
-		ch := virtualIn(first.Name, nil)
+		ch := virtualIn(first.Handle, nil)
 		Expect(x.create(ctx, &ch)).To(MatchError(
-			"0.name: " + takenText("channel", first.Name, nil),
+			"0.name: " + takenText("channel", first.Handle, nil),
 		))
 		Expect(x.move(ctx, folder, first.Key())).To(Succeed())
-		ch = virtualIn(first.Name, folder)
+		ch = virtualIn(first.Handle, folder)
 		Expect(x.create(ctx, &ch)).To(MatchError(
-			"0.name: " + takenText("channel", first.Name, folder),
+			"0.name: " + takenText("channel", first.Handle, folder),
 		))
 		expectNoKeyUsed(ctx)
 	})
@@ -595,10 +595,10 @@ var _ = Describe("Keys of a refused create", Ordered, ContinueOnFailure, func() 
 		for i := range channels {
 			channels[i] = virtualIn(UniqueChannelName(), nil)
 		}
-		channels[50].Name = first.Name
+		channels[50].Handle = first.Handle
 		Expect(x.createMany(ctx, channels...)).To(SatisfyAll(
 			refusedAt(50),
-			MatchError(ContainSubstring(takenText("channel", first.Name, nil))),
+			MatchError(ContainSubstring(takenText("channel", first.Handle, nil))),
 		))
 		expectNoKeyUsed(ctx)
 	})
@@ -606,7 +606,7 @@ var _ = Describe("Keys of a refused create", Ordered, ContinueOnFailure, func() 
 
 var _ = Describe("Name normalization", func() {
 	const decomposed, composed = "cafe\u0301", "caf\u00e9"
-	byName := func(f filter.String) channel.Where { return channel.Where{Name: &f} }
+	byName := func(f filter.String) channel.Where { return channel.Where{Handle: &f} }
 	DescribeTable("NormalizeWhere",
 		func(in, expected channel.Where) {
 			Expect(channel.NormalizeWhere(in)).To(Equal(expected))

@@ -113,7 +113,7 @@ func (e benchEnv) createChannels(b *testing.B, n int) channel.Keys {
 		w := e.channel.NewWriter(tx)
 		for i := range n {
 			ch := channel.Channel{
-				Name:     fmt.Sprintf("data_%d", i),
+				Handle:     fmt.Sprintf("data_%d", i),
 				DataType: telem.Float64T,
 			}
 			if err := w.Create(ctx, &ch); err != nil {

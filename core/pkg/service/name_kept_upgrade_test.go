@@ -32,7 +32,7 @@ var _ = Describe("Kept name upgrade", func() {
 		svc *channel.Service,
 		name string,
 	) (channel.Channel, error) {
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 		err := n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch, channel.RetrieveIfNameExists())
 		})

@@ -303,7 +303,7 @@ func newColumns(ctx context.Context, res ReadResponse) ([]column, error) {
 				validate.ErrValidation,
 				"a CSV or TDMS read needs the time of channel %s: remove it from "+
 					"untimed_keys",
-				ch.Name,
+				ch.Handle,
 			)
 		}
 		stored, err := res.StoredTypes(ctx, ch.Key())
@@ -314,10 +314,10 @@ func newColumns(ctx context.Context, res ReadResponse) ([]column, error) {
 			return nil, errors.Wrapf(
 				validate.ErrValidation,
 				"a CSV or TDMS read cannot hold video: remove channel %s",
-				ch.Name,
+				ch.Handle,
 			)
 		}
-		columns[i] = column{key: ch.Key(), name: ch.Name}
+		columns[i] = column{key: ch.Key(), name: ch.Handle}
 	}
 	return columns, nil
 }
@@ -366,7 +366,7 @@ func checkUnits(
 				validate.ErrValidation,
 				"a CSV or TDMS read cannot hold samples of channel %s in %s and in %s: "+
 					"shorten the time range or remove the channel",
-				ch.Name,
+				ch.Handle,
 				units[0],
 				units[1],
 			)
@@ -570,7 +570,7 @@ func (c *column) skip(k int) {
 // keyedName returns the name of ch followed by its key, which a CSV or TDMS export
 // gives a channel whose name another column takes.
 func keyedName(ch channel.Channel) string {
-	return fmt.Sprintf("%s (%s)", ch.Name, ch.Key())
+	return fmt.Sprintf("%s (%s)", ch.Handle, ch.Key())
 }
 
 func keysAndDataTypes(channels []channel.Channel) (channel.Keys, []telem.DataType) {

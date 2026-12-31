@@ -421,7 +421,7 @@ var _ = Describe("Task", func() {
 	createVirtualCh := func(ctx context.Context, prefix string, dataType telem.DataType) *channel.Channel {
 		GinkgoHelper()
 		ch := &channel.Channel{
-			Name:     prefix + "_" + uuid.New().String()[:8],
+			Handle:     prefix + "_" + uuid.New().String()[:8],
 			Virtual:  true,
 			DataType: dataType,
 		}
@@ -455,7 +455,7 @@ var _ = Describe("Task", func() {
 	createStored := func(ctx context.Context, prefix string) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     prefix + "_" + uuid.New().String()[:8],
+			Handle:     prefix + "_" + uuid.New().String()[:8],
 			DataType: telem.Uint8T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -572,15 +572,15 @@ var _ = Describe("Task", func() {
 
 				%s => bb()
 			`,
-				ch1.Name, ch2.Name,
-				ch1.Name,
-				ch2.Name,
-				ch1.Name, ch2.Name,
-				stopSignal.Name,
-				ch1.Name, ch2.Name,
-				ch1.Name, ch2.Name,
-				startSignal.Name,
-				startSignal.Name,
+				ch1.Handle, ch2.Handle,
+				ch1.Handle,
+				ch2.Handle,
+				ch1.Handle, ch2.Handle,
+				stopSignal.Handle,
+				ch1.Handle, ch2.Handle,
+				ch1.Handle, ch2.Handle,
+				startSignal.Handle,
+				startSignal.Handle,
 			),
 		}
 	}
@@ -612,7 +612,7 @@ var _ = Describe("Task", func() {
 
 		It("Should create Task for Arc type", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Name:     "factory_test_ch",
+				Handle:     "factory_test_ch",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -670,7 +670,7 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				out := createVirtualCh(ctx, "zero_period", telem.Uint8T)
 				factory := newTextFactory(ctx, arc.Text{Raw: fmt.Sprintf(
-					"interval(period=0ms) -> %s\n", out.Name,
+					"interval(period=0ms) -> %s\n", out.Handle,
 				)})
 				svcTask := task.Task{
 					Key:    uuid.New(),
@@ -788,7 +788,7 @@ var _ = Describe("Task", func() {
 			"Should write no status for a successful configure driven by a command",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Name:     "config_status_test_ch_" + uuid.New().String()[:8],
+					Handle:     "config_status_test_ch_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -820,7 +820,7 @@ var _ = Describe("Task", func() {
 			"Should attribute a start acknowledgment to the command and name it",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Name:     "start_ack_test_ch_" + uuid.New().String()[:8],
+					Handle:     "start_ack_test_ch_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -860,7 +860,7 @@ var _ = Describe("Task", func() {
 			"Should auto-start a task at boot when auto_start is true",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Name:     "auto_start_test_ch_" + uuid.New().String()[:8],
+					Handle:     "auto_start_test_ch_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -981,7 +981,7 @@ var _ = Describe("Task", func() {
 			"Should not write a terminal status when stopped silently",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Name:     "silent_stop_test_ch_" + uuid.New().String()[:8],
+					Handle:     "silent_stop_test_ch_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -1117,7 +1117,7 @@ var _ = Describe("Task", func() {
 			"Should not write a status when configured successfully at boot",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Name:     "boot_silent_test_ch_" + uuid.New().String()[:8],
+					Handle:     "boot_silent_test_ch_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -1147,7 +1147,7 @@ var _ = Describe("Task", func() {
 
 		It("Should auto-start at boot when auto_start is true", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Name:     "boot_auto_start_test_ch_" + uuid.New().String()[:8],
+				Handle:     "boot_auto_start_test_ch_" + uuid.New().String()[:8],
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -1285,7 +1285,7 @@ var _ = Describe("Task", func() {
 
 		BeforeEach(func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Name:     "lifecycle_test_ch_" + uuid.New().String()[:8],
+				Handle:     "lifecycle_test_ch_" + uuid.New().String()[:8],
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -1340,7 +1340,7 @@ var _ = Describe("Task", func() {
 					return v * 2
 				}
 				%[1]s -> double(%[1]s)
-			`, in.Name)}
+			`, in.Handle)}
 			t := newTask(ctx, newFactoryWith(
 				func(
 					ctx context.Context,
@@ -1468,7 +1468,7 @@ var _ = Describe("Task", func() {
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
-			prog := arc.Text{Raw: fmt.Sprintf(src, in.Name, out.Name)}
+			prog := arc.Text{Raw: fmt.Sprintf(src, in.Handle, out.Handle)}
 			t := MustSucceed(newTextFactory(ctx, prog).
 				ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
@@ -1503,7 +1503,7 @@ var _ = Describe("Task", func() {
 		// files of out returned, one line for each, which names out.
 		named := func(out channel.Channel) types.GomegaMatcher {
 			line := SatisfyAll(
-				HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
+				HavePrefix(fmt.Sprintf("channel %q: ", out.Handle)),
 				HaveSuffix(fstestutil.ErrFault.Error()),
 			)
 			return WithTransform(
@@ -1626,7 +1626,7 @@ var _ = Describe("Task", func() {
 				"SRC", "OUT_A", "OUT_B",
 			} {
 				if ch, ok := names[name]; ok {
-					pairs = append(pairs, name, ch.Name)
+					pairs = append(pairs, name, ch.Handle)
 				}
 			}
 			prog := arc.Text{Raw: strings.NewReplacer(pairs...).Replace(program)}
@@ -1739,7 +1739,7 @@ var _ = Describe("Task", func() {
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
-				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Name, out.Name)}
+				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Handle, out.Handle)}
 				t := MustSucceed(newTextFactory(ctx, prog).
 					ConfigureTask(ctx, svcTask, "cmd-1"))
 				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
@@ -1753,7 +1753,7 @@ var _ = Describe("Task", func() {
 				Expect(stat.Message).To(Equal("Failed to start task"))
 				Expect(stat.Description).To(Equal(fmt.Sprintf(
 					"channel %q: %v",
-					out.Name,
+					out.Handle,
 					cesium.ErrChannelNotFound,
 				)))
 				Expect(w.Close(ctx)).To(Succeed())
@@ -1773,10 +1773,10 @@ var _ = Describe("Task", func() {
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
-				prog := arc.Text{Raw: in.Name + " -> " + out.Name}
+				prog := arc.Text{Raw: in.Handle + " -> " + out.Handle}
 				unreadable := SatisfyAll(
 					ContainSubstring(string(codes.UnsupportedChannel.Code)),
-					ContainSubstring("'"+in.Name+"'"),
+					ContainSubstring("'"+in.Handle+"'"),
 				)
 				Expect(newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1")).
 					Error().To(MatchError(unreadable))
@@ -1797,7 +1797,7 @@ var _ = Describe("Task", func() {
 			"Should report a failed start with the cause in the description",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Name:     "start_fail_test_ch_" + uuid.New().String()[:8],
+					Handle:     "start_fail_test_ch_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -1893,7 +1893,7 @@ var _ = Describe("Task", func() {
 			}
 			sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "slow_sum_" + uuid.New().String()[:8],
-				Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
+				Expression: fmt.Sprintf("return %s + %s", a.Handle, b.Handle),
 			}))
 			out := createVirtualCh(ctx, "slow_out", telem.Uint8T)
 			responses, closeStreamer := openTestStreamer(
@@ -1903,7 +1903,7 @@ var _ = Describe("Task", func() {
 			)
 			defer closeStreamer()
 			t := newTask(ctx, newTextFactory(ctx, arc.Text{
-				Raw: fmt.Sprintf("%s -> %s", sum.Name, out.Name),
+				Raw: fmt.Sprintf("%s -> %s", sum.Handle, out.Handle),
 			}))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
@@ -1949,7 +1949,7 @@ var _ = Describe("Task", func() {
 	Describe("Alarm Flow", func() {
 		It("Should update alarm statuses based on telemetry", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Name:     "ox_pt_1",
+				Handle:     "ox_pt_1",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -2161,7 +2161,7 @@ var _ = Describe("Task", func() {
 				slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
 			)
 			text := MustSucceed(graph.ToText(ctx, alarm(textName), root))
-			Expect(text).To(Equal("import ( status )\n\n" + ch.Name +
+			Expect(text).To(Equal("import ( status )\n\n" + ch.Handle +
 				" -> gt(b=500) -> status.set(key_or_name=\"" + textName +
 				"\", message=\"Pressure high\", variant=\"error\")\n"))
 			fromGraph := run(newGraphFactory(alarm(fromName)), fromName)
@@ -2198,7 +2198,7 @@ var _ = Describe("Task", func() {
 		}
 		// textOf returns the name of ch as Arc reads it, in quotes when it needs them.
 		textOf := func(ch channel.Channel) string {
-			return parser.ChannelText(ch.Name, func(string) bool { return false })
+			return parser.ChannelText(ch.Handle, func(string) bool { return false })
 		}
 		timeOf := func(ctx context.Context, ch channel.Channel) channel.Channel {
 			GinkgoHelper()
@@ -2210,7 +2210,7 @@ var _ = Describe("Task", func() {
 			name string,
 		) (value, stamp channel.Channel) {
 			GinkgoHelper()
-			value = create(ctx, name, "return "+a.Name+" * 2")
+			value = create(ctx, name, "return "+a.Handle+" * 2")
 			return value, timeOf(ctx, value)
 		}
 		stampsFrom := func(start telem.TimeStamp, n int) []telem.TimeStamp {
@@ -2346,7 +2346,7 @@ var _ = Describe("Task", func() {
 				}
 
 				%[5]s -> keep()
-			`, textOf(value), stamp.Name, kept, keptTime, textOf(start))}
+			`, textOf(value), stamp.Handle, kept, keptTime, textOf(start))}
 		}
 
 		DescribeTable("Should fire an Arc that reads the value of the same sample",
@@ -2358,7 +2358,7 @@ var _ = Describe("Task", func() {
 					ctx,
 					newTask(ctx, newTextFactory(
 						ctx,
-						keepText(stamp, value, stamp, kept.Name, keptTime.Name),
+						keepText(stamp, value, stamp, kept.Handle, keptTime.Handle),
 					)),
 					kept,
 					keptTime,
@@ -2378,7 +2378,7 @@ var _ = Describe("Task", func() {
 				ctx,
 				newTask(ctx, newTextFactory(
 					ctx,
-					keepText(value, value, stamp, kept.Name, keptTime.Name),
+					keepText(value, value, stamp, kept.Handle, keptTime.Handle),
 				)),
 				kept,
 				keptTime,
@@ -2390,7 +2390,7 @@ var _ = Describe("Task", func() {
 				value, stamp := createTimed(ctx, "temp_f")
 				kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 				t := newTask(ctx, newTextFactory(ctx, arc.Text{Raw: strings.NewReplacer(
-					"STAMP", stamp.Name, "VALUE", value.Name, "KEPT", kept.Name,
+					"STAMP", stamp.Handle, "VALUE", value.Handle, "KEPT", kept.Handle,
 				).Replace(source)}))
 				responses, stop := openTestStreamer(ctx, channel.Keys{kept.Key()}, 10)
 				defer stop()
@@ -2445,10 +2445,10 @@ var _ = Describe("Task", func() {
 						}},
 						Body: ir.Body{Raw: fmt.Sprintf(
 							"{\n\t%s = %s\n\t%s = %s\n}",
-							kept.Name,
-							value.Name,
-							keptTime.Name,
-							stamp.Name,
+							kept.Handle,
+							value.Handle,
+							keptTime.Handle,
+							stamp.Handle,
 						)},
 					}},
 					Nodes:  nodes,
@@ -2468,7 +2468,7 @@ var _ = Describe("Task", func() {
 		) {
 			// Only a channel from an earlier version has this name.
 			named := createVirtualCh(ctx, "named", telem.TimestampT)
-			named.Name = "time"
+			named.Handle = "time"
 			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, named)).
 				To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
@@ -2483,7 +2483,7 @@ var _ = Describe("Task", func() {
 				ctx,
 				newTask(ctx, newTextFactory(
 					ctx,
-					keepText(stamp, value, stamp, kept.Name, keptTime.Name),
+					keepText(stamp, value, stamp, kept.Handle, keptTime.Handle),
 				)),
 				kept,
 				keptTime,
@@ -2554,27 +2554,27 @@ var _ = Describe("Task", func() {
 				}
 			},
 			Entry("of one input", func(ctx context.Context) channel.Channel {
-				return create(ctx, "temp_f", "return "+a.Name+" * 2")
+				return create(ctx, "temp_f", "return "+a.Handle+" * 2")
 			}, true),
 			Entry("of two inputs on one clock", func(
 				ctx context.Context,
 			) channel.Channel {
 				return create(
-					ctx, "temp_f", "return "+a.Name+" + "+besideA.Name,
+					ctx, "temp_f", "return "+a.Handle+" + "+besideA.Handle,
 				)
 			}, true),
 			Entry("of two inputs on two clocks", func(
 				ctx context.Context,
 			) channel.Channel {
 				return create(
-					ctx, "temp_f", "return "+a.Name+" + "+b.Name,
+					ctx, "temp_f", "return "+a.Handle+" + "+b.Handle,
 				)
 			}, false),
 			Entry("of an average", func(ctx context.Context) channel.Channel {
 				return create(
 					ctx,
 					"temp_f",
-					"return "+a.Name,
+					"return "+a.Handle,
 					calculation.Operation{Variant: calculation.AvgOperation{
 						Window: calculation.Window{Duration: new(telem.Second)},
 					}},
@@ -2583,8 +2583,8 @@ var _ = Describe("Task", func() {
 			Entry("of a calculation of a calculation", func(
 				ctx context.Context,
 			) channel.Channel {
-				inner := create(ctx, "inner", "return "+a.Name+" * 2")
-				return create(ctx, "temp_f", "return "+inner.Name+" + 1")
+				inner := create(ctx, "inner", "return "+a.Handle+" * 2")
+				return create(ctx, "temp_f", "return "+inner.Handle+" + 1")
 			}, true),
 		)
 	})
@@ -2609,7 +2609,7 @@ var _ = Describe("Task", func() {
 
 				%[1]s -> set() -> %[2]s
 				%[1]s == 3 => status.set(key_or_name="%[3]s", message="m", variant="info")
-			`, trig.Name, out.Name, name)}
+			`, trig.Handle, out.Handle, name)}
 			t := newTask(ctx, newTextFactory(ctx, prog))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
@@ -2654,7 +2654,7 @@ var _ = Describe("Task", func() {
 				}
 
 				%[2]s => main()
-			`, base, trig.Name)}
+			`, base, trig.Handle)}
 
 			startText(ctx, prog, "test-status-sequence")
 
@@ -2763,7 +2763,7 @@ var _ = Describe("Task", func() {
 				    }
 				}
 				%[1]s => main()
-			`, trig.Name, done.Name))
+			`, trig.Handle, done.Handle))
 			write(ctx, trig, 1)
 			Eventually(func(g Gomega) {
 				var stat task.Status
@@ -2786,7 +2786,7 @@ var _ = Describe("Task", func() {
 				    program.exit(message="Sequence done", variant="warning")
 				}
 				%[1]s => main()
-			`, trig.Name, step.Name))
+			`, trig.Handle, step.Handle))
 			write(ctx, trig, 1)
 			Eventually(func(g Gomega) {
 				var stat task.Status
@@ -2807,7 +2807,7 @@ var _ = Describe("Task", func() {
 				"a truthy one",
 			func(ctx SpecContext) {
 				trig := createVirtualCh(ctx, "exit_flow_trig", telem.Uint8T)
-				t := startExitTask(ctx, trig.Name+" => program.exit()")
+				t := startExitTask(ctx, trig.Handle+" => program.exit()")
 				write(ctx, trig, 0)
 				Consistently(func(g Gomega) {
 					var stat task.Status
@@ -2844,7 +2844,7 @@ var _ = Describe("Task", func() {
 				t := startExitTask(ctx, fmt.Sprintf(`
 					%[1]s -> %[2]s
 					%[1]s => program.exit(message="Done")
-				`, trig.Name, out.Name))
+				`, trig.Handle, out.Handle))
 				write(ctx, trig, 7)
 				var res framer.StreamerResponse
 				Eventually(responses).Should(Receive(&res))
@@ -2879,7 +2879,7 @@ var _ = Describe("Task", func() {
 				    return x * 2
 				}
 				%[1]s -> exit() -> %[2]s
-			`, trig.Name, out.Name))
+			`, trig.Handle, out.Handle))
 			write(ctx, trig, 3)
 			var res framer.StreamerResponse
 			Eventually(responses).Should(Receive(&res))
@@ -2907,7 +2907,7 @@ var _ = Describe("Task", func() {
 				}
 				%[1]s -> exit() -> %[2]s
 				%[1]s == 9 => program.exit(message="Done")
-			`, trig.Name, out.Name))
+			`, trig.Handle, out.Handle))
 				write(ctx, trig, 3)
 				var res framer.StreamerResponse
 				Eventually(responses).Should(Receive(&res))
@@ -2930,7 +2930,7 @@ var _ = Describe("Task", func() {
 			t := startExitTask(ctx, fmt.Sprintf(`
 				variant := "bogus"
 				%s => program.exit(variant=variant)
-			`, trig.Name))
+			`, trig.Handle))
 			write(ctx, trig, 1)
 			Eventually(func(g Gomega) {
 				var stat task.Status
@@ -2972,7 +2972,7 @@ var _ = Describe("Task", func() {
 				}
 
 				%[1]s => main()
-			`, trig.Name, step.Name, out.Name)}
+			`, trig.Handle, step.Handle, out.Handle)}
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Name:   "test-scope-status",
@@ -3123,7 +3123,7 @@ var _ = Describe("Task", func() {
 				}
 
 				%[1]s => main()
-			`, trig.Name, in.Name, out.Name)}
+			`, trig.Handle, in.Handle, out.Handle)}
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Name:   "test-scope-fail",
@@ -3251,7 +3251,7 @@ var _ = Describe("Task", func() {
 			key, _ := startProgram(ctx, fmt.Sprintf(`
 				authority %d
 				42 -> %s
-			`, a, ch.Name))
+			`, a, ch.Handle))
 			return key
 		}
 
@@ -3269,7 +3269,7 @@ var _ = Describe("Task", func() {
 			var raw strings.Builder
 			fmt.Fprintf(&raw, "%sauthority %d\n%s", imports, a, body)
 			for _, ch := range chs {
-				fmt.Fprintf(&raw, "%s -> %s\n", trig.Name, ch.Name)
+				fmt.Fprintf(&raw, "%s -> %s\n", trig.Handle, ch.Handle)
 			}
 			return startProgram(ctx, raw.String())
 		}
@@ -3311,7 +3311,7 @@ var _ = Describe("Task", func() {
 				}))
 				key := startTask(ctx, &data, 100)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[100]. %s", data.Name, advice,
+					"Schematic 1 controls %s[100]. %s", data.Handle, advice,
 				))).Should(Succeed())
 				Expect(holder.Close()).To(Succeed())
 				Eventually(matchClear(ctx, key)).Should(Succeed())
@@ -3353,7 +3353,7 @@ var _ = Describe("Task", func() {
 					ch,
 				)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[150]. %s", ch.Name, advice,
+					"Schematic 1 controls %s[150]. %s", ch.Handle, advice,
 				))).Should(Succeed())
 				Eventually(matchClear(ctx, key)).Should(Succeed())
 			},
@@ -3423,7 +3423,7 @@ var _ = Describe("Task", func() {
 				key, _, commits := startAboveHolder(
 					ctx,
 					"import program\n",
-					exit.Name+" => program.exit(message=\"Done\")\n",
+					exit.Handle+" => program.exit(message=\"Done\")\n",
 				)
 				w := openHolder(ctx, exit, named("Trigger"), 255)
 				Expect(w.Write(frame.NewUnary(exit.Key(), telem.NewSeriesV[uint8](1)))).
@@ -3447,7 +3447,7 @@ var _ = Describe("Task", func() {
 				trig := createVirtualCh(ctx, "blocked_trig", telem.Uint8T)
 				key, _ := startProgram(
 					ctx,
-					fmt.Sprintf("authority 100\n%s -> %s\n", trig.Name, ch.Name),
+					fmt.Sprintf("authority 100\n%s -> %s\n", trig.Handle, ch.Handle),
 					arctask.FactoryConfig{StatusWindow: telem.Second},
 				)
 				Eventually(matchClear(ctx, key)).Should(Succeed())
@@ -3476,7 +3476,7 @@ var _ = Describe("Task", func() {
 					Should(Succeed())
 				refusing.Store(false)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[200]. %s", ch.Name, advice,
+					"Schematic 1 controls %s[200]. %s", ch.Handle, advice,
 				))).WithTimeout(5 * time.Second).Should(Succeed())
 			},
 		)
@@ -3487,7 +3487,7 @@ var _ = Describe("Task", func() {
 			defer func() { Expect(holder.Close()).To(Succeed()) }()
 			key, _ := startIdle(ctx, 100, "", "", ch)
 			Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-				"Schematic 1 controls %s[200]. %s", ch.Name, advice,
+				"Schematic 1 controls %s[200]. %s", ch.Handle, advice,
 			))).Should(Succeed())
 		})
 
@@ -3501,7 +3501,7 @@ var _ = Describe("Task", func() {
 				holder := openHolder(ctx, ch, named("Schematic 1"), 200)
 				defer func() { Expect(holder.Close()).To(Succeed()) }()
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[200]. %s", ch.Name, advice,
+					"Schematic 1 controls %s[200]. %s", ch.Handle, advice,
 				))).Should(Succeed())
 			},
 		)
@@ -3525,11 +3525,11 @@ var _ = Describe("Task", func() {
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
 					"Schematic 1 controls %s[150], %s[150]. "+
 						"Schematic 2 controls %s[200]. %s",
-					first.Name, third.Name, second.Name, advice,
+					first.Handle, third.Handle, second.Handle, advice,
 				))).Should(Succeed())
 				Expect(a.Close()).To(Succeed())
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 2 controls %s[200]. %s", second.Name, advice,
+					"Schematic 2 controls %s[200]. %s", second.Handle, advice,
 				))).Should(Succeed())
 			},
 		)
@@ -3549,7 +3549,7 @@ var _ = Describe("Task", func() {
 					ch,
 				)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[150]. %s", ch.Name, advice,
+					"Schematic 1 controls %s[150]. %s", ch.Handle, advice,
 				))).Should(Succeed())
 				Eventually(matchClear(ctx, key)).Should(Succeed())
 			},
@@ -3563,7 +3563,7 @@ var _ = Describe("Task", func() {
 				holder := openHolder(ctx, ch, named("Schematic 1"), 200)
 				key, t := startIdle(ctx, 100, "", "", ch)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[200]. %s", ch.Name, advice,
+					"Schematic 1 controls %s[200]. %s", ch.Handle, advice,
 				))).Should(Succeed())
 				Expect(t.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
 				Eventually(func(g Gomega) {
@@ -3636,7 +3636,7 @@ var _ = Describe("Task", func() {
 					}
 					%s => write()
 					%s => overrun()
-				`, ch.Name, send.Name, fail.Name)}
+				`, ch.Handle, send.Handle, fail.Handle)}
 				svcTask := task.Task{
 					Key:    uuid.New(),
 					Name:   "test-blocked-restart",
@@ -3664,7 +3664,7 @@ var _ = Describe("Task", func() {
 				trigger(send)
 				Eventually(matchBlocked(ctx, svcTask.Key, fmt.Sprintf(
 					"Schematic 1 controls %s[120]. %s",
-					ch.Name,
+					ch.Handle,
 					advice,
 				))).Should(Succeed())
 				trigger(fail)
@@ -3685,7 +3685,7 @@ var _ = Describe("Task", func() {
 				Consistently(failed, 200*time.Millisecond).Should(Succeed())
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				Eventually(matchBlocked(ctx, svcTask.Key, fmt.Sprintf(
-					"Schematic 2 controls %s[150]. %s", ch.Name, advice,
+					"Schematic 2 controls %s[150]. %s", ch.Handle, advice,
 				))).Should(Succeed())
 			},
 		)
@@ -3731,7 +3731,7 @@ var _ = Describe("Task", func() {
 			var raw strings.Builder
 			raw.WriteString("authority 200\n")
 			for _, ch := range chs {
-				fmt.Fprintf(&raw, "%s -> %s\n", trig.Name, ch.Name)
+				fmt.Fprintf(&raw, "%s -> %s\n", trig.Handle, ch.Handle)
 			}
 			var (
 				panics   atomic.Bool
@@ -3821,7 +3821,7 @@ var _ = Describe("Task", func() {
 					}
 
 					%s => main()
-				`, name, trig.Name)}
+				`, name, trig.Handle)}
 
 				startText(ctx, prog, "test-entry-status-once")
 
@@ -3866,7 +3866,7 @@ var _ = Describe("Task", func() {
 					}
 
 					%s => main()
-				`, name, trig.Name)}
+				`, name, trig.Handle)}
 
 				startText(ctx, prog, "test-entry-range-once")
 
@@ -3909,7 +3909,7 @@ var _ = Describe("Task", func() {
 
 				n := 7
 				%s -> ranges.create(name=f"%s {n}")
-			`, trig.Name, name)}
+			`, trig.Handle, name)}
 
 			startText(ctx, prog, "test-fmt-range-name")
 
@@ -3976,7 +3976,7 @@ var _ = Describe("Task", func() {
 					        variant="warning"
 					    ) -> %s
 					}
-				`, data.Name, name, out.Name)}
+				`, data.Handle, name, out.Handle)}
 
 				startText(ctx, prog, "test-route-status-bare")
 
@@ -4017,7 +4017,7 @@ var _ = Describe("Task", func() {
 					}
 
 					%s => main()
-				`, data.Name, name, trig.Name)}
+				`, data.Handle, name, trig.Handle)}
 
 				startText(ctx, prog, "test-route-status-var")
 
@@ -4063,7 +4063,7 @@ var _ = Describe("Task", func() {
 					}
 
 					%s => main()
-				`, out.Name, data.Name, name, trig.Name)}
+				`, out.Handle, data.Handle, name, trig.Handle)}
 
 				startText(ctx, prog, "test-route-status-alias")
 
@@ -4097,7 +4097,7 @@ var _ = Describe("Task", func() {
 					%s -> select() -> {
 					    true: ranges.create(name="%s") -> %s
 					}
-				`, data.Name, name, out.Name)}
+				`, data.Handle, name, out.Handle)}
 
 				startText(ctx, prog, "test-route-range-bare")
 
@@ -4160,7 +4160,7 @@ var _ = Describe("Task", func() {
 					}
 
 					%s => main()
-				`, data.Name, name, trig.Name)}
+				`, data.Handle, name, trig.Handle)}
 
 				startText(ctx, prog, "test-route-range-var")
 
@@ -4228,7 +4228,7 @@ var _ = Describe("Task", func() {
 					}
 
 					%s => main()
-				`, out.Name, data.Name, name, trig.Name)}
+				`, out.Handle, data.Handle, name, trig.Handle)}
 
 				startText(ctx, prog, "test-route-range-alias")
 
@@ -4287,7 +4287,7 @@ var _ = Describe("Task", func() {
 					%s -> select() -> {
 					    true: ranges.create(name="%s") -> %s
 					}
-				`, data.Name, name, out.Name)}
+				`, data.Handle, name, out.Handle)}
 
 				responses, closeStreamer := openTestStreamer(
 					ctx, channel.Keys{out.Key()}, 10,
@@ -4350,7 +4350,7 @@ var _ = Describe("Task", func() {
 					}
 
 					%s => main()
-				`, data.Name, name, probe.Name, trig.Name)}
+				`, data.Handle, name, probe.Handle, trig.Handle)}
 
 				responses, closeStreamer := openTestStreamer(
 					ctx, channel.Keys{probe.Key()}, 10,
@@ -4411,7 +4411,7 @@ var _ = Describe("Task", func() {
 					}
 
 					%s => main()
-				`, name, out.Name, trig.Name)}
+				`, name, out.Handle, trig.Handle)}
 
 				responses, closeStreamer := openTestStreamer(
 					ctx, channel.Keys{out.Key()}, 10,
@@ -4473,7 +4473,7 @@ var _ = Describe("Task", func() {
 					}
 
 					%s => main()
-				`, out.Name, data.Name, name, trig.Name)}
+				`, out.Handle, data.Handle, name, trig.Handle)}
 
 				responses, closeStreamer := openTestStreamer(
 					ctx, channel.Keys{out.Key()}, 10,
@@ -4525,7 +4525,7 @@ var _ = Describe("Task", func() {
 			"Should set a task-level warning when status.set matches multiple statuses by name",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Name:     "report_trigger",
+					Handle:     "report_trigger",
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -4635,7 +4635,7 @@ var _ = Describe("Task", func() {
 						%s = 42.0
 					}
 					interval(period=50ms) -> output()
-				`, dataCh.Name),
+				`, dataCh.Handle),
 			}
 
 			responses, closeStreamer := openTestStreamer(
@@ -4676,7 +4676,7 @@ var _ = Describe("Task", func() {
 						%s = 1
 					}
 					interval(period=10ms) -> output()
-				`, outputCh.Name)}
+				`, outputCh.Handle)}
 				responses, closeStreamer := openTestStreamer(
 					ctx,
 					channel.Keys{outputCh.Key()},
@@ -4714,7 +4714,7 @@ var _ = Describe("Task", func() {
 				dataCh := createStored(ctx, "timer_wall_data")
 
 				prog := arc.Text{Raw: fmt.Sprintf(
-					"interval(period=50ms) -> %s\n", dataCh.Name,
+					"interval(period=50ms) -> %s\n", dataCh.Handle,
 				)}
 				responses, closeStreamer := openTestStreamer(
 					ctx, channel.Keys{dataCh.Key()}, 10,
@@ -4761,12 +4761,12 @@ var _ = Describe("Task", func() {
 				)
 				DeferCleanup(closeStreamer)
 				names := make([]string, 0, 2+2*len(stamps))
-				names = append(names, "OUT", out.Name)
+				names = append(names, "OUT", out.Handle)
 				writers := make([]*framer.Writer, len(stamps))
 				keys := make([]channel.Keys, len(stamps))
 				for i, stamp := range stamps {
 					src := createStored(ctx, "forward_src")
-					names = append(names, fmt.Sprintf("SRC_%d", i+1), src.Name)
+					names = append(names, fmt.Sprintf("SRC_%d", i+1), src.Handle)
 					writers[i], keys[i] = openTimed(ctx, framer.WriterConfig{
 						Keys: channel.Keys{src.Key()}, Start: stamp,
 					})
@@ -4836,8 +4836,8 @@ var _ = Describe("Task", func() {
 					src := createStored(ctx, "forward_late")
 					t, _, out := forward(
 						ctx,
-						first.Name+" -> OUT\n"+second.Name+" -> OUT\n"+
-							src.Name+" -> OUT",
+						first.Handle+" -> OUT\n"+second.Handle+" -> OUT\n"+
+							src.Handle+" -> OUT",
 						0,
 					)
 					responses, closeStreamer := openTestStreamer(
@@ -4888,7 +4888,7 @@ var _ = Describe("Task", func() {
 					DeferCleanup(closeStreamer)
 					t, _, out := forward(
 						ctx,
-						"func f() {x u8} {\n\t"+other.Name+" = x\n}\n"+
+						"func f() {x u8} {\n\t"+other.Handle+" = x\n}\n"+
 							"SRC_1 -> OUT\nSRC_2 -> OUT\nSRC_3 -> f()",
 						2, ahead, ahead, stamp,
 					)
@@ -4927,7 +4927,7 @@ var _ = Describe("Task", func() {
 						g.Expect(stat.Details.Running).To(BeTrue())
 						g.Expect(stat.Message).To(Equal("Core left out samples"))
 						g.Expect(stat.Description).
-							To(ContainSubstring(out.Name + " (1)"))
+							To(ContainSubstring(out.Handle + " (1)"))
 					}).Should(Succeed())
 					Expect(t.Stop(ctx)).To(Succeed())
 					values, stamps := readStored(ctx, out)
@@ -5021,7 +5021,7 @@ var _ = Describe("Task", func() {
 				GinkgoHelper()
 				return newTextFactory(ctx, arc.Text{Raw: fmt.Sprintf(
 					"%s -> %s\n%s -> %s\n",
-					first.Name, valve.Name, second.Name, valve.Name,
+					first.Handle, valve.Handle, second.Handle, valve.Handle,
 				)})
 			}
 			asBlocks := func(
@@ -5097,7 +5097,7 @@ var _ = Describe("Task", func() {
 					sensor := createStored(ctx, "refused_sensor")
 					receive := streamValves(ctx, valve)
 					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
-						"authority 100\n%s -> %s\n", sensor.Name, valve.Name,
+						"authority 100\n%s -> %s\n", sensor.Handle, valve.Handle,
 					)}, "test-refused-click")
 					click := telem.Now()
 					before := click.Add(-telem.Second)
@@ -5149,7 +5149,7 @@ var _ = Describe("Task", func() {
 					receive := streamValves(ctx, valve)
 					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
 						"%s -> %s\n%s -> %s\n",
-						first.Name, valve.Name, second.Name, valve.Name,
+						first.Handle, valve.Handle, second.Handle, valve.Handle,
 					)}, "test-refused-count")
 					stamp := telem.Now()
 					openSensors(ctx, stamp, first)(sample{stamp, 1})
@@ -5170,7 +5170,7 @@ var _ = Describe("Task", func() {
 						}
 						return stat.Description
 					}, 10*time.Second, 5*time.Millisecond).
-						Should(ContainSubstring(valve.Name + " (50)"))
+						Should(ContainSubstring(valve.Handle + " (50)"))
 					most := int(time.Since(start)/time.Second) + 2
 					Expect(len(warned)).To(BeNumerically("<=", most))
 				},
@@ -5187,9 +5187,9 @@ var _ = Describe("Task", func() {
 					receive := streamValves(ctx, valve)
 					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
 						"%s -> %s\n%s -> %s\n%s -> %s\n",
-						before.Name, valve.Name,
-						first.Name, valve.Name,
-						second.Name, valve.Name,
+						before.Handle, valve.Handle,
+						first.Handle, valve.Handle,
+						second.Handle, valve.Handle,
 					)}, "test-refused-newest")
 					stamp := telem.Now()
 					older := stamp.Add(-2 * telem.Millisecond)
@@ -5218,10 +5218,10 @@ var _ = Describe("Task", func() {
 					for i := range valves {
 						valves[i] = createStored(ctx, "refused_valve")
 						sensors[i] = createStored(ctx, "refused_sensor")
-						names = append(names, sensors[i].Name, valves[i].Name)
+						names = append(names, sensors[i].Handle, valves[i].Handle)
 					}
 					first := createStored(ctx, "refused_first")
-					names = append(names, first.Name, valves[1].Name)
+					names = append(names, first.Handle, valves[1].Handle)
 					receive := streamValves(ctx, valves[:]...)
 					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
 						strings.Repeat("%s -> %s\n", 4), lo.ToAnySlice(names)...,
@@ -5272,8 +5272,8 @@ var _ = Describe("Task", func() {
 						ctx,
 						arc.Text{Raw: fmt.Sprintf(
 							"%s -> %s\n%s -> %s\n",
-							sensor.Name, valve.Name,
-							repeat.Name, valve.Name,
+							sensor.Handle, valve.Handle,
+							repeat.Handle, valve.Handle,
 						)},
 						arctask.FactoryConfig{StatusWindow: telem.Millisecond},
 					), "test-old")
@@ -5289,7 +5289,7 @@ var _ = Describe("Task", func() {
 						g.Expect(stat.Description).To(SatisfyAll(
 							ContainSubstring(
 								"since the start, but did not send them on: "+
-									valve.Name+" (1).",
+									valve.Handle+" (1).",
 							),
 							ContainSubstring(", 2s before the other command"),
 						))
@@ -5308,7 +5308,7 @@ var _ = Describe("Task", func() {
 						g.Expect(stat.Description).To(MatchRegexp(
 							`did not send them on: %[1]s \(1\)\..* The Core left out `+
 								`samples of these channels since the start: %[1]s \(1\)\.`,
-							valve.Name,
+							valve.Handle,
 						))
 					}).Should(Succeed())
 					Eventually(func(g Gomega) {
@@ -5324,13 +5324,13 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				src := createVirtualCh(ctx, "stepped_src", telem.Int64T)
 				dataCh := &channel.Channel{
-					Name:     "stepped_data_" + uuid.New().String()[:8],
+					Handle:     "stepped_data_" + uuid.New().String()[:8],
 					DataType: telem.Int64T,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, dataCh)
 				})).To(Succeed())
-				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Name, dataCh.Name)}
+				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Handle, dataCh.Handle)}
 				responses, closeStreamer := openTestStreamer(
 					ctx, channel.Keys{dataCh.Key()}, 10,
 				)
@@ -5382,7 +5382,7 @@ var _ = Describe("Task", func() {
 					}
 					%s -> passthrough()
 					interval(period=50ms) -> tick()
-				`, outputCh.Name, inputCh.Name, intervalCh.Name, inputCh.Name),
+				`, outputCh.Handle, inputCh.Handle, intervalCh.Handle, inputCh.Handle),
 			}
 
 			responses, closeStreamer := openTestStreamer(ctx, channel.Keys{
@@ -5420,7 +5420,7 @@ var _ = Describe("Task", func() {
 						%s = 1
 					}
 					wait(duration=50ms) -> output()
-				`, outputCh.Name),
+				`, outputCh.Handle),
 			}
 
 			responses, closeStreamer := openTestStreamer(
@@ -5458,7 +5458,7 @@ var _ = Describe("Task", func() {
 					}
 					interval(period=60ms) -> tick1()
 					interval(period=90ms) -> tick2()
-				`, output1Ch.Name, output2Ch.Name),
+				`, output1Ch.Handle, output2Ch.Handle),
 				}
 
 				responses, closeStreamer := openTestStreamer(ctx, channel.Keys{
@@ -5502,7 +5502,7 @@ var _ = Describe("Task", func() {
 						%s = 1
 					}
 					interval(period=10ms) -> tick()
-				`, outputCh.Name),
+				`, outputCh.Handle),
 			}
 
 			t := newTask(ctx, newTextFactory(ctx, prog))
@@ -5519,7 +5519,7 @@ var _ = Describe("Task", func() {
 				outputCh := createVirtualCh(ctx, "startup_const", telem.Uint8T)
 				prog := arc.Text{Raw: fmt.Sprintf(`
 				42 -> %s
-			`, outputCh.Name)}
+			`, outputCh.Handle)}
 
 				responses, closeStreamer := openTestStreamer(
 					ctx,
@@ -5555,7 +5555,7 @@ var _ = Describe("Task", func() {
 				42 -> %s
 				40 + 2 -> %s
 				%s -> pass()
-			`, triggerOut.Name, triggerCh.Name, constOut.Name, exprOut.Name, triggerCh.Name)}
+			`, triggerOut.Handle, triggerCh.Handle, constOut.Handle, exprOut.Handle, triggerCh.Handle)}
 
 				responses, closeStreamer := openTestStreamer(ctx, channel.Keys{
 					constOut.Key(), exprOut.Key(), triggerOut.Key(),
@@ -5623,7 +5623,7 @@ var _ = Describe("Task", func() {
 				42 -> %s
 				40 + 2 -> %s
 				interval(period=20ms) -> tick()
-			`, tickOut.Name, constOut.Name, exprOut.Name)}
+			`, tickOut.Handle, constOut.Handle, exprOut.Handle)}
 
 				responses, closeStreamer := openTestStreamer(ctx, channel.Keys{
 					constOut.Key(), exprOut.Key(), tickOut.Key(),
@@ -5748,7 +5748,7 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 							interval(period=50ms) -> output()
-						`, c.Name),
+						`, c.Handle),
 						}
 
 						responses := startWatched(ctx, prog, 2, c.Key())
@@ -5771,7 +5771,7 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 							interval(period=50ms) -> output()
-						`, c.Name),
+						`, c.Handle),
 						}
 
 						responses := startWatched(ctx, prog, 2, c.Key())
@@ -5793,7 +5793,7 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 							interval(period=50ms) -> output()
-						`, c.Name),
+						`, c.Handle),
 						}
 
 						responses := startWatched(ctx, prog, 2, c.Key())
@@ -5818,7 +5818,7 @@ var _ = Describe("Task", func() {
 								%s = 2
 							}
 							interval(period=50ms) -> output()
-						`, c1.Name, c1.Name, c2.Name),
+						`, c1.Handle, c1.Handle, c2.Handle),
 						}
 
 						responses := startWatched(
@@ -5849,7 +5849,7 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 							interval(period=50ms) -> output()
-						`, c.Name),
+						`, c.Handle),
 						}
 
 						responses := startWatched(ctx, prog, 2, c.Key())
@@ -5889,7 +5889,7 @@ var _ = Describe("Task", func() {
 							}
 
 							interval(period=50ms) -> output()
-						`, c.Name, triggerCh.Name),
+						`, c.Handle, triggerCh.Handle),
 						}
 
 						responses := startWatched(ctx, prog, 2, c.Key())
@@ -5931,7 +5931,7 @@ var _ = Describe("Task", func() {
 							}
 
 							interval(period=50ms) -> output()
-						`, c.Name, triggerCh.Name),
+						`, c.Handle, triggerCh.Handle),
 						}
 
 						responses := startWatched(ctx, prog, 2, c.Key())
@@ -5972,7 +5972,7 @@ var _ = Describe("Task", func() {
 							}
 
 							interval(period=50ms) -> output()
-						`, c.Name, triggerCh.Name, c.Name),
+						`, c.Handle, triggerCh.Handle, c.Handle),
 						}
 
 						responses, closeStreamer := openTestStreamer(
@@ -6062,11 +6062,11 @@ var _ = Describe("Task", func() {
 
 							interval(period=50ms) -> output()
 						`,
-								c.Name,
-								startCh.Name,
-								c.Name,
-								releaseCh.Name,
-								c.Name,
+								c.Handle,
+								startCh.Handle,
+								c.Handle,
+								releaseCh.Handle,
+								c.Handle,
 							),
 						}
 
@@ -6127,7 +6127,7 @@ var _ = Describe("Task", func() {
 							}
 
 							interval(period=50ms) -> output()
-						`, c.Name, triggerCh.Name),
+						`, c.Handle, triggerCh.Handle),
 						}
 
 						responses := startWatched(ctx, prog, 2, c.Key())
@@ -6228,7 +6228,7 @@ var _ = Describe("Task", func() {
 						return v * 2
 					}
 					%s -> double() -> %s
-				`, src.Name, out.Name)}
+				`, src.Handle, out.Handle)}
 				svcTask := task.Task{
 					Key:    uuid.New(),
 					Name:   "test-batch-capacity",
@@ -6347,7 +6347,7 @@ var _ = Describe("Task", func() {
 						%s = 10 / %s
 					}
 					%s -> divide_test()
-				`, outputCh.Name, inputCh.Name, inputCh.Name),
+				`, outputCh.Handle, inputCh.Handle, inputCh.Handle),
 				}
 
 				svcTask := startText(ctx, prog, "test-div-zero")
@@ -6395,7 +6395,7 @@ var _ = Describe("Task", func() {
 					}
 				}
 				1 => main()
-			`, out.Name)}, "test-zero-live-period")
+			`, out.Handle)}, "test-zero-live-period")
 			Eventually(func(g Gomega) {
 				var stat task.Status
 				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
@@ -6417,14 +6417,14 @@ var _ = Describe("Task", func() {
 				input := createVirtualCh(ctx, "oor_input", telem.Float64T)
 				output := createVirtualCh(ctx, "oor_output", telem.Int8T)
 				record := calculation.Calculation{
-					Expression: fmt.Sprintf("return i8(%s)", input.Name),
+					Expression: fmt.Sprintf("return i8(%s)", input.Handle),
 				}
 				var calc channel.Channel
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					created, err := calcSvc.NewWriter(tx).CreateOutput(
 						ctx,
 						&record,
-						channel.Channel{Name: "oor_calc_" + uuid.New().String()[:8]},
+						channel.Channel{Handle: "oor_calc_" + uuid.New().String()[:8]},
 					)
 					if err == nil {
 						calc = created[0]
@@ -6432,7 +6432,7 @@ var _ = Describe("Task", func() {
 					return err
 				})).To(Succeed())
 				Expect(calc.DataType).To(Equal(telem.Int8T))
-				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s", calc.Name, output.Name)}
+				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s", calc.Handle, output.Handle)}
 				svcTask := startText(ctx, prog, "test-out-of-range")
 				// The task compiled the channel as int8, and a channel change does not
 				// recompile it.
@@ -6440,7 +6440,7 @@ var _ = Describe("Task", func() {
 					_, err := calcSvc.NewWriter(tx).Apply(
 						ctx,
 						record.Key,
-						calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: "return " + input.Name}),
+						calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: "return " + input.Handle}),
 					)
 					return err
 				})).To(Succeed())
@@ -6466,7 +6466,7 @@ var _ = Describe("Task", func() {
 						"The on node could not read channel %s: value 300 (float64) "+
 							"does not fit int8. Change the channel's data type to "+
 							"one that holds the value, or delete that data.",
-						calc.Name,
+						calc.Handle,
 					)))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}, 10*time.Second, 100*time.Millisecond).Should(Succeed())
@@ -6477,7 +6477,7 @@ var _ = Describe("Task", func() {
 			createText := func(ctx SpecContext, name string) channel.Channel {
 				GinkgoHelper()
 				ch := channel.Channel{
-					Name:     name + "_" + uuid.New().String()[:8],
+					Handle:     name + "_" + uuid.New().String()[:8],
 					DataType: telem.StringT,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -6559,7 +6559,7 @@ var _ = Describe("Task", func() {
 					secondOut := createText(ctx, "ahead_second_out")
 					startText(ctx, arc.Text{Raw: fmt.Sprintf(
 						"%s -> %s\n%s -> %s",
-						first.Name, firstOut.Name, second.Name, secondOut.Name,
+						first.Handle, firstOut.Handle, second.Handle, secondOut.Handle,
 					)}, "test-behind")
 					firstOutputs := openReader(ctx, firstOut, count)
 					secondOutputs := openReader(ctx, secondOut, count)
@@ -6592,8 +6592,8 @@ var _ = Describe("Task", func() {
 				secondOut := createText(ctx, "ahead_second_out")
 				startText(ctx, arc.Text{Raw: fmt.Sprintf(
 					"%s -> %s\n%s -> %s\n%s -> %s",
-					source.Name, echo.Name, first.Name, firstOut.Name, second.Name,
-					secondOut.Name,
+					source.Handle, echo.Handle, first.Handle, firstOut.Handle, second.Handle,
+					secondOut.Handle,
 				)}, "test-again")
 				echoes := openReader(ctx, echo, 6)
 				firstOutputs := openReader(ctx, firstOut, 6)
@@ -6611,7 +6611,7 @@ var _ = Describe("Task", func() {
 						Keys:           channel.Keys{ch.Key()},
 						TimeOf:         source.Key(),
 						Start:          start,
-						ControlSubject: control.Subject{Name: ch.Name},
+						ControlSubject: control.Subject{Name: ch.Handle},
 					}))
 					DeferClose(w)
 					return func(first int, values ...string) {
@@ -6658,7 +6658,7 @@ var _ = Describe("Task", func() {
 					source := createText(ctx, "ahead_source")
 					output := createText(ctx, "ahead_output")
 					input := channel.Channel{
-						Name:     "ahead_input_" + uuid.New().String()[:8],
+						Handle:     "ahead_input_" + uuid.New().String()[:8],
 						DataType: telem.StringT,
 						Virtual:  true,
 						RawKey:   channel.FreeKey,
@@ -6667,7 +6667,7 @@ var _ = Describe("Task", func() {
 						return channelSvc.NewWriter(tx).Create(ctx, &input)
 					})).To(Succeed())
 					svcTask := startText(ctx, arc.Text{
-						Raw: input.Name + " -> " + output.Name,
+						Raw: input.Handle + " -> " + output.Handle,
 					}, "test-ahead")
 					outputs := openReader(ctx, output, 1)
 					start := telem.Now()
@@ -6724,7 +6724,7 @@ var _ = Describe("Task", func() {
 			input := createVirtualCh(ctx, "retype_input", telem.Int64T)
 			output := createVirtualCh(ctx, "retype_output", telem.Int64T)
 			prog := arc.Text{
-				Raw: strings.NewReplacer("IN", input.Name, "OUT", output.Name).
+				Raw: strings.NewReplacer("IN", input.Handle, "OUT", output.Handle).
 					Replace(`
 					func count() i64 {
 						n i64 $= 0
@@ -6778,7 +6778,7 @@ var _ = Describe("Task", func() {
 					"The channel %s (%d) now holds float32 samples, but the "+
 						"automation reads them as int64 and drops their fractions. "+
 						"Deploy the automation to read the new type.",
-					input.Name,
+					input.Handle,
 					input.Key(),
 				)))
 				g.Expect(warned.Details.Running).To(BeTrue())
@@ -6797,7 +6797,7 @@ var _ = Describe("Task", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				input = &channel.Channel{
-					Name:     "unit_input_" + uuid.New().String()[:8],
+					Handle:     "unit_input_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float64T,
 					Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "kPa"},
@@ -6807,7 +6807,7 @@ var _ = Describe("Task", func() {
 				})).To(Succeed())
 				output = createVirtualCh(ctx, "unit_output", telem.Float64T)
 				svcTask = startText(ctx, arc.Text{
-					Raw: fmt.Sprintf("%s -> %s", input.Name, output.Name),
+					Raw: fmt.Sprintf("%s -> %s", input.Handle, output.Handle),
 				}, "test-units")
 				var stop func()
 				responses, stop = openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
@@ -6867,7 +6867,7 @@ var _ = Describe("Task", func() {
 							"The channel %s (%d) has samples in V, which do not "+
 								"convert to kPa, the unit that the automation reads. "+
 								"The automation does not use these samples.",
-							input.Name, input.Key(),
+							input.Handle, input.Key(),
 						)))
 						g.Expect(warned.Details.Running).To(BeTrue())
 					}).Should(Succeed())
@@ -6893,7 +6893,7 @@ var _ = Describe("Task", func() {
 			}
 			createTask(ctx, svcTask)
 			factory := newTextFactory(ctx, arc.Text{
-				Raw: fmt.Sprintf("%s -> %s", input.Name, output.Name),
+				Raw: fmt.Sprintf("%s -> %s", input.Handle, output.Handle),
 			})
 			t := MustSucceed(factory.ConfigureTask(ctx, svcTask, driver.NoCommand))
 			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
@@ -6960,7 +6960,7 @@ var _ = Describe("Task", func() {
 					}
 
 					%s -> count_rising_test(counter_ch=%s, max_ch=%s)
-				`, inputCh.Name, counterCh.Name, maxCh.Name),
+				`, inputCh.Handle, counterCh.Handle, maxCh.Handle),
 			}
 
 			responses, closeStreamer := openTestStreamer(
@@ -7033,7 +7033,7 @@ var _ = Describe("Task", func() {
 						%s = 10 / %s
 					}
 					%s -> divide_recover()
-				`, outputCh.Name, inputCh.Name, inputCh.Name),
+				`, outputCh.Handle, inputCh.Handle, inputCh.Handle),
 			}
 
 			svcTask := task.Task{
@@ -7124,7 +7124,7 @@ var _ = Describe("Task", func() {
 							out = 100 / d
 						}
 						%s -> %s(out=%s)
-					`, name, inputCh.Name, name, outputCh.Name)
+					`, name, inputCh.Handle, name, outputCh.Handle)
 				}
 				core, logs := observer.New(zap.WarnLevel)
 				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -7256,14 +7256,14 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext, rogueSessions int, roguesAfterEntry bool) {
 				suffix := uuid.New().String()[:8]
 				p3 := &channel.Channel{
-					Name:     "trig_align_p3_" + suffix,
+					Handle:     "trig_align_p3_" + suffix,
 					DataType: telem.Float32T,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, p3)
 				})).To(Succeed())
 				goCh := &channel.Channel{
-					Name:     "trig_align_go_" + suffix,
+					Handle:     "trig_align_go_" + suffix,
 					Virtual:  true,
 					DataType: telem.Uint8T,
 				}
@@ -7271,7 +7271,7 @@ var _ = Describe("Task", func() {
 					return channelSvc.NewWriter(tx).Create(ctx, goCh)
 				})).To(Succeed())
 				marker := &channel.Channel{
-					Name:     "trig_align_marker_" + suffix,
+					Handle:     "trig_align_marker_" + suffix,
 					Virtual:  true,
 					DataType: telem.Uint8T,
 				}
@@ -7291,7 +7291,7 @@ var _ = Describe("Task", func() {
 						}
 
 						%s => cooldown()
-					`, p3.Name, marker.Name, goCh.Name),
+					`, p3.Handle, marker.Handle, goCh.Handle),
 				}
 
 				p3Out, closeP3 := openTestStreamer(ctx, channel.Keys{p3.Key()}, 10)
@@ -7409,8 +7409,8 @@ var _ = Describe("Task", func() {
 					src = *createVirtualCh(ctx, "mixed_src", telem.Uint8T)
 				}
 				prog := arc.Text{Raw: strings.NewReplacer(
-					"OUT", out.Name,
-					"SRC", src.Name,
+					"OUT", out.Handle,
+					"SRC", src.Handle,
 				).Replace(program)}
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
@@ -7490,10 +7490,10 @@ var _ = Describe("Task", func() {
 				src := createVirtualCh(ctx, "abort_src", telem.Uint8T)
 				cmd := createVirtualCh(ctx, "abort_cmd", telem.Uint8T)
 				prog := arc.Text{Raw: strings.NewReplacer(
-					"OUT", out.Name,
-					"START", start.Name,
-					"SRC", src.Name,
-					"CMD", cmd.Name,
+					"OUT", out.Handle,
+					"START", start.Handle,
+					"SRC", src.Handle,
+					"CMD", cmd.Handle,
 				).Replace(`func guide() {
     OUT = 2
 }
@@ -7545,7 +7545,7 @@ START => main()
 			func(ctx SpecContext) {
 				src := createStored(ctx, "early_src")
 				out := createStored(ctx, "early_out")
-				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Name, out.Name)}
+				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Handle, out.Handle)}
 				started := telem.Now()
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
@@ -7587,7 +7587,7 @@ START => main()
 				MustCommit(ow)
 				Expect(ow.Close()).To(Succeed())
 
-				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Name, out.Name)}
+				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Handle, out.Handle)}
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
@@ -7631,7 +7631,7 @@ START => main()
 				%s = r
 			}
 			interval(period=50ms) -> output()
-		`, out.Name)}
+		`, out.Handle)}
 		startText(ctx, prog, "test-str-series")
 		Eventually(func(g Gomega) {
 			var res framer.StreamerResponse
@@ -7658,7 +7658,7 @@ START => main()
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
-			prog := arc.Text{Raw: in.Name + " -> " + out.Name}
+			prog := arc.Text{Raw: in.Handle + " -> " + out.Handle}
 			t := MustSucceed(
 				newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
 			)
@@ -7738,7 +7738,7 @@ START => main()
 					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				g.Expect(stat.Description).To(SatisfyAll(
-					ContainSubstring(out.Name),
+					ContainSubstring(out.Handle),
 					ContainSubstring(`"not-a-uuid"`),
 				))
 				g.Expect(stat.Details.Running).To(BeTrue())
@@ -7759,7 +7759,7 @@ START => main()
 					%s = "{}"
 				}
 				interval(period=50ms) -> output()
-			`, out.Name)}
+			`, out.Handle)}
 			responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
 			DeferCleanup(stop)
 			time.Sleep(20 * time.Millisecond)
@@ -7781,7 +7781,7 @@ START => main()
 					%s = "%s"
 				}
 				interval(period=50ms) -> output()
-			`, out.Name, id)}
+			`, out.Handle, id)}
 			responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
 			DeferCleanup(stop)
 			time.Sleep(20 * time.Millisecond)
@@ -7799,9 +7799,9 @@ START => main()
 				in := createVirtualCh(ctx, "retyped_in", telem.Float32T)
 				out := createVirtualCh(ctx, "retyped_out", telem.Float32T)
 				prog := arc.Text{Raw: strings.ReplaceAll(
-					strings.ReplaceAll(source, "IN", in.Name),
+					strings.ReplaceAll(source, "IN", in.Handle),
 					"OUT",
-					out.Name,
+					out.Handle,
 				)}
 				svcTask := task.Task{
 					Key:    uuid.New(),
@@ -7840,7 +7840,7 @@ START => main()
 						Entry(&stat).Exec(ctx, db)).To(Succeed())
 					g.Expect(stat.Message).To(Equal("Node failed"))
 					g.Expect(stat.Description).To(SatisfyAll(
-						ContainSubstring(in.Name),
+						ContainSubstring(in.Handle),
 						ContainSubstring("cannot convert a string series to float32"),
 					))
 					g.Expect(stat.Details.Running).To(BeTrue())
@@ -7871,7 +7871,7 @@ START => main()
 					}
 					interval(period=50ms) -> output()
 					%s -> %s
-				`, bad.Name, in.Name, out.Name)}
+				`, bad.Handle, in.Handle, out.Handle)}
 				svcTask := task.Task{
 					Key:    uuid.New(),
 					Name:   "test-body-write",
@@ -7898,7 +7898,7 @@ START => main()
 						Entry(&stat).Exec(ctx, db)).To(Succeed())
 					g.Expect(stat.Message).To(Equal("Node failed"))
 					g.Expect(stat.Description).To(SatisfyAll(
-						ContainSubstring(bad.Name),
+						ContainSubstring(bad.Handle),
 						ContainSubstring(`"not-a-uuid"`),
 					))
 					g.Expect(stat.Details.Running).To(BeTrue())
@@ -7923,7 +7923,7 @@ START => main()
 						%s = 2.0
 					}
 					interval(period=50ms) -> output()
-				`, first.Name, bad.Name, later.Name)}
+				`, first.Handle, bad.Handle, later.Handle)}
 				svcTask := task.Task{
 					Key:    uuid.New(),
 					Name:   "test-body-partial",
@@ -7969,7 +7969,7 @@ START => main()
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Node failed"))
 					g.Expect(stat.Description).To(SatisfyAll(
-						ContainSubstring(bad.Name),
+						ContainSubstring(bad.Handle),
 						ContainSubstring(`"not-a-uuid"`),
 					))
 					g.Expect(stat.Details.Running).To(BeTrue())

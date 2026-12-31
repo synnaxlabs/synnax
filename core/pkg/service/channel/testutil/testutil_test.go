@@ -24,7 +24,7 @@ import (
 
 var _ = Describe("Names", func() {
 	It("Should return the names of the given channels in order", func() {
-		channels := []channel.Channel{{Name: "alpha"}, {Name: "beta"}}
+		channels := []channel.Channel{{Handle: "alpha"}, {Handle: "beta"}}
 		Expect(Names(channels)).To(Equal([]string{"alpha", "beta"}))
 	})
 })
@@ -91,7 +91,7 @@ var _ = Describe("Service helpers", func() {
 
 		It("Should refuse a built-in channel", func(ctx SpecContext) {
 			builtin := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.TimestampT,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

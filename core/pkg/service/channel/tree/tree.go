@@ -345,7 +345,7 @@ func tombstonePaths(
 	return channel.Paths(ctx, snap, lo.Map(
 		tombstones,
 		func(t channel.Tombstone, _ int) channel.Channel {
-			return channel.Channel{Name: t.Name, Group: t.Group, Project: t.Project}
+			return channel.Channel{Handle: t.Handle, Group: t.Group, Project: t.Project}
 		},
 	))
 }

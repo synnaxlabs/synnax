@@ -51,7 +51,7 @@ func (s *Service) UntypedDeleteMigration() gorp.Migration {
 					ins.L.Warn(
 						"kept a channel with no data type that another entry references",
 						zap.Stringer("key", ch.Key()),
-						zap.String("name", ch.Name),
+						zap.String("name", ch.Handle),
 						zap.String(
 							"holder",
 							restricted.Holder.Table+" "+restricted.Holder.Key,
@@ -72,7 +72,7 @@ func (s *Service) UntypedDeleteMigration() gorp.Migration {
 				ins.L.Warn(
 					"deleted a channel with no data type",
 					zap.Stringer("key", ch.Key()),
-					zap.String("name", ch.Name),
+					zap.String("name", ch.Handle),
 				)
 			}
 			return nil

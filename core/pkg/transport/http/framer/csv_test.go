@@ -79,8 +79,8 @@ var _ = Describe("CSV", func() {
 			)
 			Expect(string(b)).To(Equal(fmt.Sprintf(
 				"time,%s,%s\n1000000000,1.5,10\n2000000000,2.25,20\n3000000000,3,30\n",
-				channels[0].Name,
-				channels[1].Name,
+				channels[0].Handle,
+				channels[1].Handle,
 			)))
 		})
 
@@ -129,7 +129,7 @@ var _ = Describe("CSV", func() {
 			b := MustSucceed(encode(ctx, csvEncoder, res))
 			Expect(string(b)).To(Equal(fmt.Sprintf(
 				"time,%s\n2000000000,2\n3000000000,3\n4000000000,4\n",
-				channels[0].Name,
+				channels[0].Handle,
 			)))
 		})
 
@@ -144,7 +144,7 @@ var _ = Describe("CSV", func() {
 			b := MustSucceed(encode(ctx, csvEncoder, res))
 			Expect(string(b)).To(Equal(fmt.Sprintf(
 				"time,%s\n1000000000,1\n2000000000,2\n",
-				channels[0].Name,
+				channels[0].Handle,
 			)))
 		})
 
@@ -263,7 +263,7 @@ var _ = Describe("CSV", func() {
 			b := MustSucceed(encode(ctx, csvEncoder, res))
 			Expect(string(b)).To(Equal(fmt.Sprintf(
 				"time,%s\n",
-				channels[0].Name,
+				channels[0].Handle,
 			)))
 		})
 
@@ -280,7 +280,7 @@ var _ = Describe("CSV", func() {
 			)
 			Expect(string(b)).To(Equal(fmt.Sprintf(
 				"time,%s\n1000000000,ok\n2000000000,\"a,b\"\n",
-				channels[0].Name,
+				channels[0].Handle,
 			)))
 		})
 
@@ -298,8 +298,8 @@ var _ = Describe("CSV", func() {
 			)
 			Expect(string(b)).To(Equal(fmt.Sprintf(
 				"time,%s,%s\n1000000000,\"say \"\"hi\"\"\",7\n2000000000,\"line\nbreak\",8\n",
-				channels[0].Name,
-				channels[1].Name,
+				channels[0].Handle,
+				channels[1].Handle,
 			)))
 		})
 
@@ -333,9 +333,9 @@ var _ = Describe("CSV", func() {
 					"4000000000,\"'@a\",{},-4\n"+
 					"5000000000,\"'\tx\",\"'\r[]\",-5\n"+
 					"6000000000,\"'-5 V\",-2e3,-6\n",
-				channels[0].Name,
-				channels[1].Name,
-				channels[2].Name,
+				channels[0].Handle,
+				channels[1].Handle,
+				channels[2].Handle,
 			)))
 		})
 
@@ -359,8 +359,8 @@ var _ = Describe("CSV", func() {
 				"time,%s,%s\n"+
 					"1000000000,\"''-flow\",\"'+AB1\"\n"+
 					"2000000000,'-12.5,YQ==\n",
-				channels[0].Name,
-				channels[1].Name,
+				channels[0].Handle,
+				channels[1].Handle,
 			)))
 		})
 
@@ -375,8 +375,8 @@ var _ = Describe("CSV", func() {
 				telem.NewSeriesV[float32](1),
 				telem.NewSeriesV[float32](2),
 			)
-			channels[0].Name = "=HYPERLINK(1)"
-			channels[1].Name = "-1"
+			channels[0].Handle = "=HYPERLINK(1)"
+			channels[1].Handle = "-1"
 			b := MustSucceed(
 				encode(ctx, csvEncoder, read(ctx, channels...)),
 			)
@@ -399,8 +399,8 @@ var _ = Describe("CSV", func() {
 			)
 			Expect(string(b)).To(Equal(fmt.Sprintf(
 				"time,%s,%s\n1000000000,\"\",\"\"\n",
-				channels[0].Name,
-				channels[1].Name,
+				channels[0].Handle,
+				channels[1].Handle,
 			)))
 		})
 
@@ -421,8 +421,8 @@ var _ = Describe("CSV", func() {
 			)
 			Expect(string(b)).To(Equal(fmt.Sprintf(
 				"time,%s,%s\n1000000000,%s,AP8=\n",
-				channels[0].Name,
-				channels[1].Name,
+				channels[0].Handle,
+				channels[1].Handle,
 				id,
 			)))
 		})
@@ -456,8 +456,8 @@ var _ = Describe("CSV", func() {
 						"1000000000,1,\n"+
 						"2000000000,,3\n"+
 						"3000000000,2,\n",
-					first[0].Name,
-					second[0].Name,
+					first[0].Handle,
+					second[0].Handle,
 				)))
 			},
 		)
@@ -472,7 +472,7 @@ var _ = Describe("CSV", func() {
 			Expect(csvEncoder.EncodeStream(ctx, &buf, res)).To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(
-					ContainSubstring("needs the time of channel "+channels[1].Name),
+					ContainSubstring("needs the time of channel "+channels[1].Handle),
 				),
 			))
 			Expect(buf.Len()).To(BeZero())
@@ -488,7 +488,7 @@ var _ = Describe("CSV", func() {
 				})
 				res.Latest = latest
 				Expect(encode(ctx, csvEncoder, res)).Error().To(MatchError(
-					"[api.Read] channel " + channels[0].Name +
+					"[api.Read] channel " + channels[0].Handle +
 						" has samples with no time",
 				))
 			},
@@ -526,7 +526,7 @@ var _ = Describe("CSV", func() {
 			Expect(csvEncoder.EncodeStream(ctx, &buf, read(ctx, channels...))).To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"cannot hold video: remove channel "+channels[1].Name,
+					"cannot hold video: remove channel "+channels[1].Handle,
 				)),
 			))
 			Expect(buf.Len()).To(BeZero())
@@ -563,8 +563,8 @@ var _ = Describe("CSV", func() {
 					"2000000000,2,\n"+
 					"10000000000,,10\n"+
 					"11000000000,,11\n",
-				first[0].Name,
-				second[0].Name,
+				first[0].Handle,
+				second[0].Handle,
 			)))
 		})
 
@@ -718,7 +718,7 @@ var _ = Describe("CSV", func() {
 		It("Should give its key to a data channel named time", func(ctx SpecContext) {
 			channels := createChannels(ctx, telem.Float32T)
 			writeSeconds(ctx, channels, 1)
-			channels[0].Name = "time"
+			channels[0].Handle = "time"
 			b := MustSucceed(encode(ctx, csvEncoder, response(
 				channels,
 				svcframer.IteratorConfig{},
@@ -784,7 +784,7 @@ var _ = Describe("CSV", func() {
 				calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
-					Expression: "return " + channels[0].Name + " * 2",
+					Expression: "return " + channels[0].Handle + " * 2",
 				}))
 				b := MustSucceed(encode(
 					ctx,
@@ -805,11 +805,11 @@ var _ = Describe("CSV", func() {
 			writeSeconds(ctx, channels, 1, 2, 3)
 			calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				Expression: "return " + channels[0].Name + " * 2",
+				Expression: "return " + channels[0].Handle + " * 2",
 			}))
 			stamps := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				Expression: "return time.of(" + calculated.Name + ")",
+				Expression: "return time.of(" + calculated.Handle + ")",
 			}))
 			Expect(csvRows(MustSucceed(encode(ctx, csvEncoder, response(
 				[]svcchannel.Channel{calculated, stamps},
@@ -831,7 +831,7 @@ var _ = Describe("CSV", func() {
 				calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
-					Expression: "return " + channels[0].Name + " * 2",
+					Expression: "return " + channels[0].Handle + " * 2",
 				}))
 				res := response(
 					[]svcchannel.Channel{calculated},
@@ -931,7 +931,7 @@ var _ = Describe("CSV", func() {
 			b := MustSucceed(encode(ctx, csvEncoder, res))
 			Expect(string(b)).To(Equal(fmt.Sprintf(
 				"time,%s\n1000000000,1\n2000000000,2\n6000000000,6\n7000000000,7\n",
-				channels[0].Name,
+				channels[0].Handle,
 			)))
 		})
 
@@ -972,7 +972,7 @@ var _ = Describe("CSV", func() {
 				encode(ctx, csvEncoder, read(ctx, channels...)),
 			)
 			Expect(string(b)).
-				To(Equal(fmt.Sprintf("time,%s\n", channels[0].Name)))
+				To(Equal(fmt.Sprintf("time,%s\n", channels[0].Handle)))
 		})
 
 		It("Should return an error when the value is not a read response", func(

@@ -35,7 +35,7 @@ var _ = Describe("Reads of a count of samples", Ordered, func() {
 		iteratorSvc = svc
 		create := func(name string, seconds ...float64) channel.Key {
 			GinkgoHelper()
-			ch := channel.Channel{Name: name, DataType: telem.Float32T}
+			ch := channel.Channel{Handle: name, DataType: telem.Float32T}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
 			samples := make([]float32, len(seconds))
 			for i, s := range seconds {

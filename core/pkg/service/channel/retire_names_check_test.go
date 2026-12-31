@@ -43,14 +43,14 @@ var _ = Describe("Check: the new names of time channels that stay", func() {
 			for i := range pairs {
 				for _, suffix := range []string{"", "_2"} {
 					ch := channel.Channel{
-						Name:     fmt.Sprintf("clock_%c%s", 'a'+i, suffix),
+						Handle:     fmt.Sprintf("clock_%c%s", 'a'+i, suffix),
 						DataType: telem.TimestampT,
 					}
 					if err := w.Create(ctx, &ch); err != nil {
 						return err
 					}
 					StageIndexFacts(ctx, tx, ch.Key())
-					keys, old = append(keys, ch.Key()), append(old, ch.Name)
+					keys, old = append(keys, ch.Key()), append(old, ch.Handle)
 				}
 			}
 			for _, key := range keys {
@@ -68,7 +68,7 @@ var _ = Describe("Check: the new names of time channels that stay", func() {
 		Expect(chs).To(BeEmpty())
 		for key, name := range want {
 			ch := retrieveChannel(ctx, svc, node.DB, key)
-			Expect(ch.Name).To(Equal(name))
+			Expect(ch.Handle).To(Equal(name))
 		}
 	})
 })

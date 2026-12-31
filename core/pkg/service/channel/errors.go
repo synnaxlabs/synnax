@@ -49,7 +49,7 @@ func (s *Service) NameErrors(
 	labels := make(map[Key]string, len(found))
 	for _, c := range found {
 		if visible == nil || visible(c.Key()) {
-			labels[c.Key()] = fmt.Sprintf("channel %q", c.Name)
+			labels[c.Key()] = fmt.Sprintf("channel %q", c.Handle)
 		}
 	}
 	if len(labels) == 0 {

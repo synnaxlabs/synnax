@@ -101,7 +101,7 @@ func (e benchEnv) createRaw(ctx context.Context, prefix string, n int) {
 	chs := make([]channel.Channel, n)
 	for i := range chs {
 		chs[i] = channel.Channel{
-			Name:     prefix + strconv.Itoa(i),
+			Handle:     prefix + strconv.Itoa(i),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -140,7 +140,7 @@ func BenchmarkGraphChannelChange(b *testing.B) {
 			disconnect := g.Observe().
 				OnChange(func(_ context.Context, r graph.Changes) {
 					for c := range r {
-						if strings.HasPrefix(c.Value.Name, "raw") {
+						if strings.HasPrefix(c.Value.Handle, "raw") {
 							handled.Add(1)
 						}
 					}

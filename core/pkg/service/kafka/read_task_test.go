@@ -296,7 +296,7 @@ var _ = Describe("Read task", func() {
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Message", Equal(message)),
 				HaveField("Description", ContainSubstring(
-					"channel %s (int8)", data.Name,
+					"channel %s (int8)", data.Handle,
 				)),
 			))
 		}
@@ -2900,7 +2900,7 @@ var _ = Describe("Read task", func() {
 			) []kafka.ReadRecord,
 			) {
 				live := channel.Channel{
-					Name:     "live_" + uuid.New().String()[:8],
+					Handle:     "live_" + uuid.New().String()[:8],
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
@@ -2975,7 +2975,7 @@ var _ = Describe("Read task", func() {
 							`field v of message Reading (topic "t": record key "a") `+
 							`and field v of message Reading (topic "t": record key `+
 							`"b") both use channel %s. Give each its own channel.`,
-						data.Name,
+						data.Handle,
 					))),
 				))
 		})

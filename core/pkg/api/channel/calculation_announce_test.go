@@ -88,7 +88,7 @@ var _ = Describe("Calculation announcements", func() {
 			})),
 		}))
 		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames("sy_channel_action_set")).
+			Where(channel.MatchHandles("sy_channel_action_set")).
 			Entry(&actionCh).
 			Exec(ctx, db)).To(Succeed())
 	})
@@ -205,7 +205,7 @@ var _ = Describe("Calculation announcements", func() {
 			Value: value,
 		})
 	}
-	double := func(ch channel.Channel) string { return "return " + ch.Name + " * 2" }
+	double := func(ch channel.Channel) string { return "return " + ch.Handle + " * 2" }
 	calcOf := func(ctx SpecContext, output channel.Key) calculation.Calculation {
 		GinkgoHelper()
 		var c calculation.Calculation
@@ -237,7 +237,7 @@ var _ = Describe("Calculation announcements", func() {
 				w := layer.Calculation.NewWriter(tx)
 				hiddenCalc := calculation.Calculation{
 					Output:     open2.Key(),
-					Expression: "return " + secret.Name + " * 3",
+					Expression: "return " + secret.Handle + " * 3",
 				}
 				shownCalc := calculation.Calculation{
 					Output:     open1.Key(),
@@ -358,7 +358,7 @@ var _ = Describe("Calculation announcements", func() {
 					ctx,
 					calcOf(ctx, out.Key()).Key,
 					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
-						Expression: "return " + secret.Name + " * 4",
+						Expression: "return " + secret.Handle + " * 4",
 					}),
 				); err != nil {
 					return err

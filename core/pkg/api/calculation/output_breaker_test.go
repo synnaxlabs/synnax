@@ -26,7 +26,7 @@ var _ = Describe("Calculation output breaker", func() {
 	) {
 		var signal channel.Channel
 		Expect(svc.Channel.NewRetrieve().
-			Where(channel.MatchNames("sy_calculation_set")).
+			Where(channel.MatchHandles("sy_calculation_set")).
 			Entry(&signal).
 			Exec(ctx, db)).To(Succeed())
 		Expect(signal.Virtual).To(BeTrue())

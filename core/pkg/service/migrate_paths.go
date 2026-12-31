@@ -90,7 +90,7 @@ func newPathPass(
 	}
 	folded := false
 	for _, c := range p.channels {
-		p.holders[c.Name] = append(p.holders[c.Name], c.Key())
+		p.holders[c.Handle] = append(p.holders[c.Handle], c.Key())
 		folded = folded || c.Group != nil
 	}
 	if !folded {
@@ -201,7 +201,7 @@ func (p *pathPass) calculations(
 	}
 	names := make(map[channel.Key]string, len(p.channels))
 	for _, c := range p.channels {
-		names[c.Key()] = c.Name
+		names[c.Key()] = c.Handle
 	}
 	var changed []calculation.Calculation
 	for _, c := range calcs {

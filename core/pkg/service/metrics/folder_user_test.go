@@ -42,7 +42,7 @@ var _ = Describe("Folder after a user change", func() {
 		GinkgoHelper()
 		var members []channel.Channel
 		Expect(channels.NewRetrieve().
-			Where(channel.MatchNames("sy_node_1_metrics_cpu_percentage")).
+			Where(channel.MatchHandles("sy_node_1_metrics_cpu_percentage")).
 			Entries(&members).
 			Exec(ctx, db)).To(Succeed())
 		Expect(members).To(HaveLen(1))
@@ -55,7 +55,7 @@ var _ = Describe("Folder after a user change", func() {
 		return g
 	}
 	rootChannel := func(ctx context.Context, tx gorp.Tx, name string) error {
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 		return channels.NewWriter(tx).Create(ctx, &ch)
 	}
 
@@ -122,7 +122,7 @@ var _ = Describe("Folder after a user change", func() {
 		Expect(roots[0].Key).ToNot(Equal(f.Key))
 		var cpus []channel.Channel
 		Expect(channels.NewRetrieve().
-			Where(channel.MatchNames("sy_node_1_metrics_cpu_percentage")).
+			Where(channel.MatchHandles("sy_node_1_metrics_cpu_percentage")).
 			Entries(&cpus).
 			Exec(ctx, db)).To(Succeed())
 		Expect(cpus).To(ConsistOf(
@@ -211,7 +211,7 @@ var _ = Describe("Folder after a user change", func() {
 			Parent: new(stand3.ResourceID()),
 		}
 		ch := channel.Channel{
-			Name:     "Metrics",
+			Handle:     "Metrics",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Project:  &stand4.Key,
@@ -243,7 +243,7 @@ var _ = Describe("Folder after a user change", func() {
 			Where(channel.MatchKeys(ch.Key())).
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
-		Expect(ch.Name).To(Equal("Metrics_2"))
+		Expect(ch.Handle).To(Equal("Metrics_2"))
 		Expect(ch.Project).To(HaveValue(Equal(stand4.Key)))
 	})
 

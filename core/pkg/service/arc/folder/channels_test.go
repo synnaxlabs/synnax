@@ -37,9 +37,9 @@ var _ = Describe("ChannelMigration", func() {
 			"sy_arc_directory_action_set": folder.ActionChannelName,
 		}
 		old := []channel.Channel{
-			{Name: "sy_arc_directory_set", DataType: telem.JSONT},
-			{Name: "sy_arc_directory_delete", DataType: telem.UUIDT},
-			{Name: "sy_arc_directory_action_set", DataType: telem.JSONT},
+			{Handle: "sy_arc_directory_set", DataType: telem.JSONT},
+			{Handle: "sy_arc_directory_delete", DataType: telem.UUIDT},
+			{Handle: "sy_arc_directory_action_set", DataType: telem.JSONT},
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			for i := range old {
@@ -59,11 +59,11 @@ var _ = Describe("ChannelMigration", func() {
 		for _, o := range old {
 			var res []channel.Channel
 			Expect(channels.NewRetrieve().
-				Where(channel.MatchNames(o.Name, renames[o.Name])).
+				Where(channel.MatchHandles(o.Handle, renames[o.Handle])).
 				Entries(&res).
 				Exec(ctx, n.DB)).To(Succeed())
 			Expect(res).To(HaveLen(1))
-			Expect(res[0].Name).To(Equal(renames[o.Name]))
+			Expect(res[0].Handle).To(Equal(renames[o.Handle]))
 			Expect(res[0].Key()).To(Equal(o.Key()))
 		}
 	})

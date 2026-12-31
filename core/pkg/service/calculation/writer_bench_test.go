@@ -68,7 +68,7 @@ func benchServices(b *testing.B) (*calculation.Service, *gorp.DB) {
 		}
 	})
 	input := channel.Channel{
-		Name:     "bench_input",
+		Handle:     "bench_input",
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
@@ -96,7 +96,7 @@ func createOutputs(
 			_, err := svc.NewWriter(tx).CreateOutput(
 				b.Context(),
 				&c,
-				channel.Channel{Name: fmt.Sprintf("bench_output_%d", i)},
+				channel.Channel{Handle: fmt.Sprintf("bench_output_%d", i)},
 			)
 			return err
 		}); err != nil {
@@ -122,7 +122,7 @@ func BenchmarkCreateOutput(b *testing.B) {
 		c := calculation.Calculation{Expression: "return bench_input * 2"}
 		if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
 			_, err := svc.NewWriter(tx).
-				CreateOutput(b.Context(), &c, channel.Channel{Name: names[i]})
+				CreateOutput(b.Context(), &c, channel.Channel{Handle: names[i]})
 			return err
 		}); err != nil {
 			b.Fatalf("failed to create calculation: %v", err)

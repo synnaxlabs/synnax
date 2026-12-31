@@ -49,7 +49,7 @@ func createFolderChannel(ctx SpecContext, folder, name string) channel.Key {
 			return err
 		}
 		ch := channel.Channel{
-			Name:     name,
+			Handle:     name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    new(g.Key),
@@ -214,7 +214,7 @@ var _ = Describe("Channel links", func() {
 				return err
 			}
 			return channelSvc.NewWriter(tx).Create(ctx, &channel.Channel{
-				Name:     "pt_01",
+				Handle:     "pt_01",
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -317,7 +317,7 @@ var _ = Describe("Channel links during a concurrent rename", func() {
 		if err := groupSvc.NewWriter(tx).Create(ctx, &g); err != nil {
 			return group.Key{}, nil, err
 		}
-		chs := []channel.Channel{{Name: first}, {Name: second}}
+		chs := []channel.Channel{{Handle: first}, {Handle: second}}
 		for i := range chs {
 			chs[i].DataType, chs[i].Virtual, chs[i].Group = telem.Float32T, true, &g.Key
 		}

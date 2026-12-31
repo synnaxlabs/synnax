@@ -141,7 +141,7 @@ func createOutput(
 ) error {
 	c := calculation.Calculation{Expression: expression}
 	created, err := svc.Calculation.NewWriter(tx).
-		CreateOutput(ctx, &c, channel.Channel{Name: ch.Name})
+		CreateOutput(ctx, &c, channel.Channel{Handle: ch.Handle})
 	if err == nil {
 		*ch = created[0]
 	}
@@ -415,8 +415,8 @@ var _ = Describe("Service", func() {
 
 		It("Should record the deployed channels when a rack takes an automation's "+
 			"program, and not when a user reads it", func(ctx SpecContext) {
-			in := channel.Channel{Name: "dl_in", DataType: telem.Float64T}
-			out := channel.Channel{Name: "dl_out", DataType: telem.Float64T}
+			in := channel.Channel{Handle: "dl_in", DataType: telem.Float64T}
+			out := channel.Channel{Handle: "dl_out", DataType: telem.Float64T}
 			in.Virtual, out.Virtual = true, true
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := channelSvc.NewWriter(tx)
@@ -616,10 +616,10 @@ var _ = Describe("Service", func() {
 		) (base, inner, outer channel.Channel) {
 			GinkgoHelper()
 			base = channel.Channel{
-				Name: prefix + "_base", DataType: telem.Int64T, Virtual: true,
+				Handle: prefix + "_base", DataType: telem.Int64T, Virtual: true,
 			}
-			inner = channel.Channel{Name: prefix + "_inner"}
-			outer = channel.Channel{Name: prefix + "_outer"}
+			inner = channel.Channel{Handle: prefix + "_inner"}
+			outer = channel.Channel{Handle: prefix + "_outer"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := channelSvc.NewWriter(tx).Create(ctx, &base); err != nil {
 					return err
@@ -667,11 +667,11 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			index := channel.Channel{
-				Name: "calc_clock_time", DataType: telem.TimestampT,
+				Handle: "calc_clock_time", DataType: telem.TimestampT,
 			}
-			base := channel.Channel{Name: "calc_clock_base", DataType: telem.Int64T}
-			inner := channel.Channel{Name: "calc_clock_inner"}
-			outer := channel.Channel{Name: "calc_clock_outer"}
+			base := channel.Channel{Handle: "calc_clock_base", DataType: telem.Int64T}
+			inner := channel.Channel{Handle: "calc_clock_inner"}
+			outer := channel.Channel{Handle: "calc_clock_outer"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := channelSvc.NewWriter(tx)
 				if err := w.Create(ctx, &index); err != nil {
@@ -859,10 +859,10 @@ var _ = Describe("Service", func() {
 				// base holds the name cy_a until a takes it, which closes a cycle that
 				// no save writes.
 				base := channel.Channel{
-					Name: "cy_a", DataType: telem.Int64T, Virtual: true,
+					Handle: "cy_a", DataType: telem.Int64T, Virtual: true,
 				}
-				b := channel.Channel{Name: "cy_b"}
-				a := channel.Channel{Name: "cy_a_next"}
+				b := channel.Channel{Handle: "cy_b"}
+				a := channel.Channel{Handle: "cy_a_next"}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := channelSvc.NewWriter(tx).Create(ctx, &base); err != nil {
 						return err

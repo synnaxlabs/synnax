@@ -317,7 +317,7 @@ var _ = Describe("Service", func() {
 		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: dt,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -992,7 +992,7 @@ var _ = Describe("Service", func() {
 			)
 			ic = icd.ICD{Name: "Plant", Messages: []icd.Message{setpoint}}
 			value = channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -1155,7 +1155,7 @@ var _ = Describe("Service", func() {
 					t := cfg.Targets[0]
 					Expect(t.Key).To(Equal("c1"))
 					Expect(t.Topic).To(Equal("plant"))
-					Expect(t.RecordKey).To(Equal(value.Name))
+					Expect(t.RecordKey).To(Equal(value.Handle))
 					var created icd.ICD
 					Expect(icds.NewRetrieve().
 						Where(icd.MatchKeys(t.ICD)).
@@ -1164,7 +1164,7 @@ var _ = Describe("Service", func() {
 					Expect(created.Name).To(Equal(MustSucceed(tasks.Name(ctx, key))))
 					Expect(created.Messages).To(HaveLen(1))
 					m := created.Messages[0]
-					Expect(m.Name).To(Equal(value.Name))
+					Expect(m.Name).To(Equal(value.Handle))
 					fields := jsonFields(m)
 					Expect(fields).To(HaveLen(2))
 					Expect(fields[0].Type()).To(Equal(payload.KindFloat))
@@ -1181,7 +1181,7 @@ var _ = Describe("Service", func() {
 							{Variant: icd.ValueWriteBinding{
 								Field: fieldKey(m, 1),
 								Value: icd.WriteValue{
-									Variant: icd.StringWriteValue{Value: value.Name},
+									Variant: icd.StringWriteValue{Value: value.Handle},
 								},
 							}},
 						},
@@ -1450,7 +1450,7 @@ var _ = Describe("Service", func() {
 			ic = icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{m}}
 			chs = lo.Times(2, func(int) channel.Channel {
 				return channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}

@@ -41,7 +41,7 @@ func fixedLimit(limit int) channel.LimitChecker {
 // newStored returns a channel that stores its samples and that no Core holds yet.
 func newStored() channel.Channel {
 	return channel.Channel{
-		Name:     channeltestutil.UniqueChannelName(),
+		Handle:     channeltestutil.UniqueChannelName(),
 		DataType: telem.Float64T,
 	}
 }
@@ -57,7 +57,7 @@ var _ = Describe("Create at a limit of one channel", func() {
 	}
 	adopt := func(ctx SpecContext, w channel.Writer, ch channel.Channel) error {
 		GinkgoHelper()
-		builtin := channel.Channel{Name: ch.Name, DataType: ch.DataType}
+		builtin := channel.Channel{Handle: ch.Handle, DataType: ch.DataType}
 		if err := w.Declare(ctx, &builtin); err != nil {
 			return err
 		}
@@ -234,7 +234,7 @@ var _ = Describe("Channel limit", func() {
 
 		It("Should find a stored channel by name", func(ctx SpecContext) {
 			found := channel.Channel{
-				Name:     created[2].Name,
+				Handle:     created[2].Handle,
 				DataType: telem.Float64T,
 			}
 			Expect(write(ctx, func(w channel.Writer) error {
@@ -252,7 +252,7 @@ var _ = Describe("Channel limit", func() {
 
 		It("Should create a virtual channel", func(ctx SpecContext) {
 			virtual := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:     channeltestutil.UniqueChannelName(),
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -312,7 +312,7 @@ var _ = Describe("Channel limit", func() {
 				Expect(write(ctx, func(w channel.Writer) error {
 					return w.DeleteManyByNames(
 						ctx,
-						[]string{created[0].Name, created[0].Name},
+						[]string{created[0].Handle, created[0].Handle},
 						false,
 					)
 				})).To(Succeed())

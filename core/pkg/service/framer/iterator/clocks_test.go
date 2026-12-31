@@ -81,7 +81,7 @@ var _ = Describe("The clocks that storage picks", func() {
 		samples []float32,
 	) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.Float32T}
+		ch := channel.Channel{Handle: name, DataType: telem.Float32T}
 		channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
 		write(ctx, stamps, samples, ch)
 		return ch
@@ -245,9 +245,9 @@ var _ = Describe("The clocks that storage picks", func() {
 			// The samples before the start of the read lie on both clocks. beside goes
 			// on with the first clock past the start of the second session of moved, so
 			// that session cannot continue it.
-			moved := channel.Channel{Name: "clocked_moved", DataType: telem.Float32T}
+			moved := channel.Channel{Handle: "clocked_moved", DataType: telem.Float32T}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &moved)
-			beside := channel.Channel{Name: "clocked_beside", DataType: telem.Float32T}
+			beside := channel.Channel{Handle: "clocked_beside", DataType: telem.Float32T}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &beside)
 			before := write(ctx, stampsAt(span(1.5, 5.5)...),
 				[]float32{100, 200, 300, 400, 500}, moved, beside)
@@ -278,8 +278,8 @@ var _ = Describe("The clocks that storage picks", func() {
 		ctx SpecContext,
 	) {
 		pair := []channel.Channel{
-			{Name: "clocked_pair_a", DataType: telem.Float32T},
-			{Name: "clocked_pair_b", DataType: telem.Float32T},
+			{Handle: "clocked_pair_a", DataType: telem.Float32T},
+			{Handle: "clocked_pair_b", DataType: telem.Float32T},
 		}
 		for i := range pair {
 			channeltestutil.Create(ctx, node.DB, channelSvc, &pair[i])
@@ -334,11 +334,11 @@ var _ = Describe("The clocks that storage picks", func() {
 			// beside goes on with the first clock past the start of the second session
 			// of moved, so that session cannot continue it.
 			moved := channel.Channel{
-				Name:     "clocked_nested_moved",
+				Handle:     "clocked_nested_moved",
 				DataType: telem.Float32T,
 			}
 			beside := channel.Channel{
-				Name:     "clocked_nested_beside",
+				Handle:     "clocked_nested_beside",
 				DataType: telem.Float32T,
 			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &moved)
@@ -406,8 +406,8 @@ var _ = Describe("The clocks that storage picks", func() {
 		prefix string,
 	) (a, b, calc channel.Channel) {
 		GinkgoHelper()
-		a = channel.Channel{Name: prefix + "_a", DataType: telem.Float32T}
-		b = channel.Channel{Name: prefix + "_b", DataType: telem.Float32T}
+		a = channel.Channel{Handle: prefix + "_a", DataType: telem.Float32T}
+		b = channel.Channel{Handle: prefix + "_b", DataType: telem.Float32T}
 		channeltestutil.Create(ctx, node.DB, channelSvc, &a)
 		channeltestutil.Create(ctx, node.DB, channelSvc, &b)
 		calc = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
@@ -443,7 +443,7 @@ var _ = Describe("The clocks that storage picks", func() {
 			"together",
 		func(ctx SpecContext, chunk int64) {
 			a, b, calc := pairSum(ctx, "together")
-			beside := channel.Channel{Name: "together_beside", DataType: telem.Float32T}
+			beside := channel.Channel{Handle: "together_beside", DataType: telem.Float32T}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &beside)
 			// beside goes on with the first clock past the start of the second session
 			// of the inputs, so that session cannot continue it.
@@ -487,7 +487,7 @@ var _ = Describe("The clocks that storage picks", func() {
 		"Should send each sample of a timestamp channel once in a read with a "+
 			"calculation whose primary it is, and the calculation at its times",
 		func(ctx SpecContext, chunk int64, ownClock bool) {
-			ch := channel.Channel{Name: "timestamps", DataType: telem.TimestampT}
+			ch := channel.Channel{Handle: "timestamps", DataType: telem.TimestampT}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
 			samples := stampsAt(span(1, 6)...)
 			at := samples
@@ -537,9 +537,9 @@ var _ = Describe("The clocks that storage picks", func() {
 		"Should return true from each Next over samples of the primary, with no output "+
 			"before the other input has a sample",
 		func(ctx SpecContext, clocks int) {
-			a := channel.Channel{Name: "waiting_a", DataType: telem.Float32T}
-			b := channel.Channel{Name: "waiting_b", DataType: telem.Float32T}
-			beside := channel.Channel{Name: "waiting_beside", DataType: telem.Float32T}
+			a := channel.Channel{Handle: "waiting_a", DataType: telem.Float32T}
+			b := channel.Channel{Handle: "waiting_b", DataType: telem.Float32T}
+			beside := channel.Channel{Handle: "waiting_beside", DataType: telem.Float32T}
 			for _, ch := range []*channel.Channel{&a, &b, &beside} {
 				channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 			}
@@ -618,9 +618,9 @@ var _ = Describe("The clocks that storage picks", func() {
 
 		DescribeTable("Should count the samples on the busiest clock of the channel",
 			func(ctx SpecContext, first, second int) {
-				ch := channel.Channel{Name: "limited_moved", DataType: telem.Float32T}
+				ch := channel.Channel{Handle: "limited_moved", DataType: telem.Float32T}
 				beside := channel.Channel{
-					Name:     "limited_beside",
+					Handle:     "limited_beside",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, &ch)

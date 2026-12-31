@@ -47,7 +47,7 @@ var _ = Describe("Actions", Ordered, func() {
 	})
 	create := func(ctx context.Context, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		ch.Name = UniqueChannelName()
+		ch.Handle = UniqueChannelName()
 		Create(ctx, db, svc, &ch)
 		return ch
 	}
@@ -114,7 +114,7 @@ var _ = Describe("Actions", Ordered, func() {
 			ch := create(ctx, virtual)
 			recorded := len(rec.Snapshot())
 			chs := []channel.Channel{{
-				Name:     ch.Name,
+				Handle:     ch.Handle,
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}}
@@ -160,7 +160,7 @@ var _ = Describe("Actions", Ordered, func() {
 		Entry("of a built-in channel", func(ctx context.Context) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -192,7 +192,7 @@ var _ = Describe("Actions", Ordered, func() {
 		name := UniqueChannelName()
 		rename := channel.NewRenameAction(channel.RenamePayload{Name: name})
 		Expect(apply(ctx, ch.Key(), rename)).To(BeEmpty())
-		Expect(retrieve(ctx, ch.Key()).Name).To(Equal(name))
+		Expect(retrieve(ctx, ch.Key()).Handle).To(Equal(name))
 		frames := rec.Snapshot()
 		Expect(frames[len(frames)-1].DispatchKey).To(Equal("dk"))
 		Expect(frames[len(frames)-1].Actions).To(Equal([]channel.Action{rename}))
@@ -234,7 +234,7 @@ var _ = Describe("Actions", Ordered, func() {
 		act.Rename = &channel.RenamePayload{Name: UniqueChannelName()}
 		Expect(apply(ctx, ch.Key(), act)).To(BeEmpty())
 		Expect(retrieve(ctx, ch.Key())).To(SatisfyAll(
-			HaveField("Name", ch.Name),
+			HaveField("Name", ch.Handle),
 			HaveField("Description", "Tank outlet"),
 		))
 	})

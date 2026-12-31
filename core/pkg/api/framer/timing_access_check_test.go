@@ -33,7 +33,7 @@ var _ = Describe("Check: the time of a calculation of several inputs", func() {
 		values ...float64,
 	) (channel.Channel, channel.Key) {
 		GinkgoHelper()
-		data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+		data := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float64T}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).Create(ctx, &data)
 		})).To(Succeed())
@@ -63,7 +63,7 @@ var _ = Describe("Check: the time of a calculation of several inputs", func() {
 		output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Float64T,
-			Expression: "return " + a.Name + " + " + b.Name,
+			Expression: "return " + a.Handle + " + " + b.Handle,
 		}))
 		u := createUserGranted(ctx, svcframer.ResourceIDs(channel.Keys{
 			output.Key(), a.Key(), b.Key(),

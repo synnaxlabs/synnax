@@ -68,7 +68,7 @@ func readChannels(
 		}
 		for _, c := range records {
 			ch := found[c.Key()]
-			ch.Name, ch.DataType, ch.Virtual = c.Name, c.DataType, c.Virtual
+			ch.Name, ch.DataType, ch.Virtual = c.Handle, c.DataType, c.Virtual
 			ch.Removed = false
 			found[c.Key()] = ch
 		}

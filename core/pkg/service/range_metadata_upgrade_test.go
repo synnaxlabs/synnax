@@ -106,14 +106,14 @@ var _ = Describe("Range metadata upgrade", func() {
 		l := MustOpenContext(svclayer.Open(ctx, n))
 		var chs []channel.Channel
 		Expect(l.Channel.NewRetrieve().
-			Where(channel.MatchNames(append(lo.Keys(renames), lo.Values(renames)...)...)).
+			Where(channel.MatchHandles(append(lo.Keys(renames), lo.Values(renames)...)...)).
 			Entries(&chs).
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(lo.SliceToMap(chs, func(c channel.Channel) (string, channel.Key) {
-			return c.Name, c.Key()
+			return c.Handle, c.Key()
 		})).To(Equal(keys))
 		for _, c := range chs {
-			Expect(l.Channel.IsBuiltin(c.Key())).To(BeTrue(), c.Name)
+			Expect(l.Channel.IsBuiltin(c.Key())).To(BeTrue(), c.Handle)
 		}
 		Expect(l.RangeMetadata.NewReader(n.DB).List(ctx, pair.Range)).To(Equal(
 			[]metadata.Pair{{Range: pair.Range, Key: pair.Key, Value: pair.Value}},

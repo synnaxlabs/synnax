@@ -163,7 +163,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			ch := x.createIn(ctx, UniqueChannelName(), nil)
 			Expect(x.apply(ctx, ch.Key(), actions(name, to)...)).To(Succeed())
 			stored := x.stored(ctx, ch.Key())
-			Expect(stored.Name).To(Equal(name))
+			Expect(stored.Handle).To(Equal(name))
 			Expect(stored.Group).To(Equal(to))
 		},
 			Entry("a move, then a rename", func(
@@ -195,7 +195,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			Expect(x.create(ctx, &ch)).To(Succeed())
 			Expect(x.apply(ctx, ch.Key(), renameTo(taken), moveTo(to))).
 				To(MatchError(ContainSubstring("already exists in the same group")))
-			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(ch.Name))
+			Expect(x.stored(ctx, ch.Key()).Handle).To(Equal(ch.Handle))
 		})
 
 		It("Should free the name in a folder that the channel leaves", func(
@@ -204,14 +204,14 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			parent := newFolder(ctx)
 			ch := x.createIn(ctx, UniqueChannelName(), parent)
 			Expect(x.apply(ctx, ch.Key(), moveTo(nil))).To(Succeed())
-			x.folder(ctx, ch.Name, parent)
+			x.folder(ctx, ch.Handle, parent)
 		})
 	})
 
 	Describe("One transaction", func() {
 		It("Should refuse a channel and a folder of one name", func(ctx SpecContext) {
 			ch := virtualIn(UniqueChannelName(), nil)
-			g := group.Group{Name: ch.Name, Scope: resource.TypeChannel}
+			g := group.Group{Name: ch.Handle, Scope: resource.TypeChannel}
 			Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := x.groups.NewWriter(tx).Create(ctx, &g); err != nil {
 					return err
@@ -219,7 +219,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 				return x.svc.NewWriter(tx).Create(ctx, &ch)
 			})).To(MatchError(HaveSuffix("already exists")))
 			ch = virtualIn(UniqueChannelName(), nil)
-			g = group.Group{Name: ch.Name, Scope: resource.TypeChannel}
+			g = group.Group{Name: ch.Handle, Scope: resource.TypeChannel}
 			Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := x.svc.NewWriter(tx).Create(ctx, &ch); err != nil {
 					return err
@@ -246,7 +246,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 
 		It("Should give a channel the name of a deleted folder", func(ctx SpecContext) {
 			ch := virtualIn(UniqueChannelName(), nil)
-			f := x.folder(ctx, ch.Name, nil)
+			f := x.folder(ctx, ch.Handle, nil)
 			Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := x.groups.NewWriter(tx).Delete(ctx, *f); err != nil {
 					return err
@@ -366,7 +366,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			in := x.createIn(ctx, UniqueChannelName(), nil)
 			out := x.createIn(ctx, UniqueChannelName(), newFolder(ctx))
 			arrival := func(ch channel.Channel, place group.Sibling) group.Arrival {
-				place.Name = ch.Name
+				place.Name = ch.Handle
 				return group.Arrival{
 					Record: gorp.NewTarget("channel", ch.Key()),
 					Scope:  resource.TypeChannel,
@@ -410,7 +410,7 @@ var _ = Describe("Siblings in a stored DB", func() {
 			return groupSvc.NewWriter(tx).Create(ctx, &f)
 		})).To(Succeed())
 		stored := channel.Channel{
-			Name:     "pt_dup",
+			Handle:     "pt_dup",
 			RawKey:   distchannel.NewKey(node.KeyFree, 7),
 			DataType: telem.Float32T,
 			Virtual:  true,
@@ -474,9 +474,9 @@ var _ = Describe("Siblings in a stored DB", func() {
 		createV062(ctx, fresh.DB, stored)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
 		upgraded := retrieveChannel(ctx, svc, fresh.DB, stored.Key())
-		Expect(upgraded.Name).To(Equal("Stand \u00C5 brk2"))
+		Expect(upgraded.Handle).To(Equal("Stand \u00C5 brk2"))
 		ch := channel.Channel{
-			Name:     "Stand \u00C5 brk2",
+			Handle:     "Stand \u00C5 brk2",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

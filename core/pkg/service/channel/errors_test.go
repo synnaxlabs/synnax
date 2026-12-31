@@ -28,9 +28,9 @@ var _ = Describe("NameErrors", func() {
 	var ch, other channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		x := fixture{db: db, svc: svc}
-		ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+		ch = channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float64T}
 		Expect(x.create(ctx, &ch)).To(Succeed())
-		other = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+		other = channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float32T}
 		Expect(x.create(ctx, &other)).To(Succeed())
 	})
 	channelErr := func(key channel.Key) error {
@@ -47,14 +47,14 @@ var _ = Describe("NameErrors", func() {
 		named := svc.NameErrors(ctx, err, nil)
 		Expect(named).To(MatchError(fmt.Sprintf(
 			"write failed: channel %q: bad write: validation error",
-			ch.Name,
+			ch.Handle,
 		)))
 		Expect(named).To(MatchError(validate.ErrValidation))
 		Expect(named).To(MatchError(err))
 		Expect(MustBeOK(errors.AsType[cesium.ChannelError](named)).Key).
 			To(Equal(uint32(ch.Key())))
 		Expect(errors.MessageWithout(named, validate.ErrValidation)).To(Equal(
-			fmt.Sprintf("write failed: channel %q: bad write", ch.Name),
+			fmt.Sprintf("write failed: channel %q: bad write", ch.Handle),
 		))
 	})
 
@@ -63,7 +63,7 @@ var _ = Describe("NameErrors", func() {
 	) {
 		err := distchannel.Error{Key: ch.Key(), Err: errors.New("bad write")}
 		Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(
-			fmt.Sprintf("channel %q: bad write", ch.Name),
+			fmt.Sprintf("channel %q: bad write", ch.Handle),
 		))
 	})
 
@@ -73,7 +73,7 @@ var _ = Describe("NameErrors", func() {
 		err := cesium.ChannelError{Key: uint32(ch.Key()), Err: validate.ErrValidation}
 		named := svc.NameErrors(ctx, errors.Wrap(err, "write failed"), nil)
 		Expect(errors.MessageWithout(named, validate.ErrValidation)).To(Equal(
-			fmt.Sprintf("write failed: channel %q", ch.Name),
+			fmt.Sprintf("write failed: channel %q", ch.Handle),
 		))
 	})
 
@@ -104,7 +104,7 @@ var _ = Describe("NameErrors", func() {
 		Expect(svc.NameErrors(ctx, err, visible)).To(MatchError(fmt.Sprintf(
 			"channel <%d>: channel %q: bad write: validation error",
 			ch.Key(),
-			other.Name,
+			other.Handle,
 		)))
 	})
 
@@ -115,7 +115,7 @@ var _ = Describe("NameErrors", func() {
 		Expect(named).To(MatchError(fmt.Sprintf(
 			"channel %q: bad write: validation error\n"+
 				"channel <%d>: bad write: validation error",
-			ch.Name,
+			ch.Handle,
 			missing,
 		)))
 		Expect(named).To(MatchError(validate.ErrValidation))
@@ -124,7 +124,7 @@ var _ = Describe("NameErrors", func() {
 		Expect(errors.MessageWithout(named, validate.ErrValidation)).To(Equal(
 			fmt.Sprintf(
 				"channel %q: bad write\nchannel <%d>: bad write",
-				ch.Name,
+				ch.Handle,
 				missing,
 			),
 		))
@@ -133,7 +133,7 @@ var _ = Describe("NameErrors", func() {
 	DescribeTable("Should name each channel of a channel error inside another",
 		func(ctx SpecContext, wrap func() error, text string) {
 			Expect(svc.NameErrors(ctx, wrap(), nil)).
-				To(MatchError(fmt.Sprintf(text, ch.Name, other.Name)))
+				To(MatchError(fmt.Sprintf(text, ch.Handle, other.Handle)))
 		},
 		Entry("of Cesium, with text between them", func() error {
 			return cesium.ChannelError{
@@ -165,7 +165,7 @@ var _ = Describe("NameErrors", func() {
 		Expect(pathErr.Path).To(Equal([]string{"index"}))
 		Expect(pathErr.Err).To(MatchError(fmt.Sprintf(
 			"channel %q: bad write: validation error",
-			other.Name,
+			other.Handle,
 		)))
 	})
 
@@ -176,7 +176,7 @@ var _ = Describe("NameErrors", func() {
 		Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(fmt.Sprintf(
 			"index <%d>: channel %q: bad write: validation error",
 			ch.Key(),
-			other.Name,
+			other.Handle,
 		)))
 	})
 

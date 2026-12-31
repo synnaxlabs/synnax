@@ -87,7 +87,7 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 	createChannel := func(ctx SpecContext, g *group.Group) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -158,7 +158,7 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 		names := make([]string, n)
 		for i := range n {
 			ch := createChannel(ctx, under)
-			keys[i], names[i] = ch.Key(), ch.Name
+			keys[i], names[i] = ch.Key(), ch.Handle
 		}
 		return keys, edit{
 			rename: func(ctx SpecContext, i int, name string) {

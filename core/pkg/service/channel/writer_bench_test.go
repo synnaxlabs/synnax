@@ -56,7 +56,7 @@ func BenchmarkWriterCreate(b *testing.B) {
 				created += batch
 				for j := range chs {
 					chs[j] = channel.Channel{
-						Name:     fmt.Sprintf("create_%d_%d", i, j),
+						Handle:     fmt.Sprintf("create_%d_%d", i, j),
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}
@@ -77,7 +77,7 @@ func BenchmarkWriterRename(b *testing.B) {
 	env := newBenchEnv(b, 1_000)
 	b.Cleanup(func() { env.close(b) })
 	db := env.db
-	ch := channel.Channel{Name: "rename_0", DataType: telem.Float32T, Virtual: true}
+	ch := channel.Channel{Handle: "rename_0", DataType: telem.Float32T, Virtual: true}
 	if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
 		return env.svc.NewWriter(tx).Create(b.Context(), &ch)
 	}); err != nil {
@@ -105,7 +105,7 @@ func BenchmarkWriterMove(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	ch := channel.Channel{Name: "move_0", DataType: telem.Float32T, Virtual: true}
+	ch := channel.Channel{Handle: "move_0", DataType: telem.Float32T, Virtual: true}
 	if err = env.db.WithTx(b.Context(), func(tx gorp.Tx) error {
 		return env.svc.NewWriter(tx).Create(b.Context(), &ch)
 	}); err != nil {
@@ -174,7 +174,7 @@ func BenchmarkOpenService(b *testing.B) {
 		svc = open()
 		// A create waits for the populate of the indexes that it checks.
 		ch := channel.Channel{
-			Name:     fmt.Sprintf("open_%d", i),
+			Handle:     fmt.Sprintf("open_%d", i),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

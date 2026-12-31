@@ -34,7 +34,7 @@ import (
 var _ = Describe("New", func() {
 	It("Should resolve a channel by name", func(ctx SpecContext) {
 		ch := &channel.Channel{
-			Name:     "resolver_test_ch",
+			Handle:     "resolver_test_ch",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -54,7 +54,7 @@ var _ = Describe("New", func() {
 
 	It("Should mark built-in channels as not Renameable", func(ctx SpecContext) {
 		ch := &channel.Channel{
-			Name:     "resolver_builtin_ch",
+			Handle:     "resolver_builtin_ch",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -71,12 +71,12 @@ var _ = Describe("New", func() {
 	It("Should keep the partial matches of a search when a built-in channel matches "+
 		"every word", func(ctx SpecContext) {
 		builtin := channel.Channel{
-			Name:     "persimmon_mangosteen",
+			Handle:     "persimmon_mangosteen",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
 		partial := channel.Channel{
-			Name:     "persimmon",
+			Handle:     "persimmon",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -102,7 +102,7 @@ var _ = Describe("New", func() {
 
 	It("Should resolve a channel by key", func(ctx SpecContext) {
 		ch := &channel.Channel{
-			Name:     "resolver_key_test_ch",
+			Handle:     "resolver_key_test_ch",
 			Virtual:  true,
 			DataType: telem.Int64T,
 		}
@@ -120,7 +120,7 @@ var _ = Describe("New", func() {
 
 	It("Should not resolve digits as a key", func(ctx SpecContext) {
 		keyed := &channel.Channel{
-			Name:     "resolver_digits_keyed",
+			Handle:     "resolver_digits_keyed",
 			Virtual:  true,
 			DataType: telem.Int64T,
 		}
@@ -146,12 +146,12 @@ var _ = Describe("New", func() {
 		}
 		BeforeEach(func(ctx SpecContext) {
 			visible = channel.Channel{
-				Name:     "resolver_filter_visible",
+				Handle:     "resolver_filter_visible",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
 			hidden = channel.Channel{
-				Name:     "resolver_filter_hidden",
+				Handle:     "resolver_filter_hidden",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -175,9 +175,9 @@ var _ = Describe("New", func() {
 
 		It("Should not resolve a hidden channel by name", func(ctx SpecContext) {
 			r := resolver.NewSubject(svc, db, nil, hide())
-			Expect(r.Resolve(ctx, hidden.Name)).Error().
+			Expect(r.Resolve(ctx, hidden.Handle)).Error().
 				To(MatchError(query.ErrNotFound))
-			Expect(r.Resolve(ctx, visible.Name)).
+			Expect(r.Resolve(ctx, visible.Handle)).
 				To(HaveField("ID", int(visible.Key())))
 		})
 
@@ -210,7 +210,7 @@ var _ = Describe("New", func() {
 		It("Should keep the visible partial matches of a search when a hidden channel "+
 			"matches every word", func(ctx SpecContext) {
 			full := channel.Channel{
-				Name:     "resolver_filter_hidden_persimmon",
+				Handle:     "resolver_filter_hidden_persimmon",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -238,7 +238,7 @@ var _ = Describe("New", func() {
 			) (func(resource.ID) bool, error) {
 				return nil, errAccess
 			})
-			Expect(r.Resolve(ctx, visible.Name)).Error().To(MatchError(errAccess))
+			Expect(r.Resolve(ctx, visible.Handle)).Error().To(MatchError(errAccess))
 			Expect(r.Search(ctx, "resolver_filter")).Error().To(MatchError(errAccess))
 		})
 	})
@@ -262,7 +262,7 @@ var _ = Describe("New", func() {
 		create := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:     name,
+				Handle:     name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    g,
@@ -275,11 +275,11 @@ var _ = Describe("New", func() {
 			func(ctx SpecContext) {
 				ch := create(ctx, UniqueChannelName(), &folder.Key)
 				r := resolver.New(svc, db, nil)
-				Expect(r.Resolve(ctx, ch.Name)).Error().To(SatisfyAll(
+				Expect(r.Resolve(ctx, ch.Handle)).Error().To(SatisfyAll(
 					MatchError(query.ErrNotFound),
-					MatchError(ContainSubstring(`no channel at "`+ch.Name+`"`)),
+					MatchError(ContainSubstring(`no channel at "`+ch.Handle+`"`)),
 				))
-				Expect(r.Resolve(ctx, folder.Name+"."+ch.Name)).
+				Expect(r.Resolve(ctx, folder.Name+"."+ch.Handle)).
 					To(HaveField("ID", int(ch.Key())))
 			},
 		)
@@ -294,7 +294,7 @@ var _ = Describe("New", func() {
 					return id != folder.ResourceID()
 				}, nil
 			})
-			Expect(r.Resolve(ctx, folder.Name+"."+ch.Name)).Error().
+			Expect(r.Resolve(ctx, folder.Name+"."+ch.Handle)).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(r.ResolveKey(ctx, uint32(ch.Key()))).
 				To(HaveField("ID", int(ch.Key())))
@@ -314,25 +314,25 @@ var _ = Describe("New", func() {
 		ctx SpecContext,
 	) {
 		ch := channel.Channel{
-			Name:     "arc_resolver_by_name",
+			Handle:     "arc_resolver_by_name",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
 		Create(ctx, db, svc, &ch)
-		sym := MustSucceed(resolver.New(svc, db, nil).Resolve(ctx, ch.Name))
-		Expect(sym.Name).To(Equal(ch.Name))
+		sym := MustSucceed(resolver.New(svc, db, nil).Resolve(ctx, ch.Handle))
+		Expect(sym.Name).To(Equal(ch.Handle))
 		Expect(sym.ID).To(Equal(int(ch.Key())))
 	})
 
 	It("Should fuzzy-search channels by name", func(ctx SpecContext) {
 		ch := channel.Channel{
-			Name:     "catalina",
+			Handle:     "catalina",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
 		Create(ctx, db, svc, &ch)
-		Expect(resolver.New(svc, db, nil).Search(ctx, ch.Name)).
-			To(ContainElement(HaveField("Name", ch.Name)))
+		Expect(resolver.New(svc, db, nil).Search(ctx, ch.Handle)).
+			To(ContainElement(HaveField("Name", ch.Handle)))
 	})
 })
 
@@ -340,7 +340,7 @@ var _ = Describe("NewConsistent", func() {
 	var ch *channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		ch = &channel.Channel{
-			Name:     "consistent_resolver_ch",
+			Handle:     "consistent_resolver_ch",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -377,7 +377,7 @@ var _ = Describe("NewConsistent", func() {
 			Expect(r.Resolve(ctx, "consistent_resolver_later")).Error().
 				To(MatchError(query.ErrNotFound))
 			later := &channel.Channel{
-				Name:     "consistent_resolver_later",
+				Handle:     "consistent_resolver_later",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}

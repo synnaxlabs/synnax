@@ -55,7 +55,7 @@ func createChannels(
 	GinkgoHelper()
 	channels := make([]svcchannel.Channel, len(dataTypes))
 	for i, dt := range dataTypes {
-		channels[i] = svcchannel.Channel{Name: UniqueChannelName(), DataType: dt}
+		channels[i] = svcchannel.Channel{Handle: UniqueChannelName(), DataType: dt}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &channels[i])
 		})).To(Succeed())
@@ -379,7 +379,7 @@ var _ = Describe("Read", func() {
 					ctx,
 					calctestutil.Calculation{
 						Name:       UniqueChannelName(),
-						Expression: "return " + channels[0].Name + " * 10",
+						Expression: "return " + channels[0].Handle + " * 10",
 					},
 				)))
 				keys := svcchannel.KeysFromChannels(channels)
@@ -540,7 +540,7 @@ var _ = Describe("Read", func() {
 				)
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
-					Expression: "return f32(100 / i64(" + channels[0].Name + "))",
+					Expression: "return f32(100 / i64(" + channels[0].Handle + "))",
 				}))
 				res := response(
 					[]svcchannel.Channel{calc},

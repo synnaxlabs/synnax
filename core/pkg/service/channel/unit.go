@@ -49,7 +49,7 @@ func setUnit(c Channel, text string) (Channel, error) {
 	}
 	if has != "" {
 		return Channel{}, validate.PathedError(
-			validate.Errorf("channel %q already has the unit %q", c.Name, has),
+			validate.Errorf("channel %q already has the unit %q", c.Handle, has),
 			"unit",
 		)
 	}
@@ -70,7 +70,7 @@ func addUnit(c Channel, text string) (Channel, UnitKey, error) {
 	key := nextUnit(c.Units)
 	if key > maxUnit {
 		return Channel{}, 0, validate.PathedError(
-			validate.Errorf("channel %q has had too many units", c.Name),
+			validate.Errorf("channel %q has had too many units", c.Handle),
 			"unit",
 		)
 	}
@@ -127,7 +127,7 @@ func LabelUnit(c Channel, key UnitKey, text string) (Channel, error) {
 	}
 	if _, ok := c.Units[key]; !ok && key != UnlabeledUnit {
 		return Channel{}, validate.PathedError(
-			validate.Errorf("channel %q has no unit %d", c.Name, key),
+			validate.Errorf("channel %q has no unit %d", c.Handle, key),
 			"key",
 		)
 	}

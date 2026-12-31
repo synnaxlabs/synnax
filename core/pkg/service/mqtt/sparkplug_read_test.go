@@ -1134,7 +1134,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 							dev,
 							tagEntry("plant", "line1", "", "doc", ch),
 						),
-						"entries.0.channel: channel " + ch.Name +
+						"entries.0.channel: channel " + ch.Handle +
 							" of data type json cannot take the values of a tag"
 				},
 			),

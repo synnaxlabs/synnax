@@ -66,7 +66,7 @@ var _ = Describe("Old API breaker a4", func() {
 		return apicalculation.Input{
 			Name: UniqueChannelName(),
 			Calculation: calculation.Calculation{
-				Expression: fmt.Sprintf("return %s * 2", input.Name),
+				Expression: fmt.Sprintf("return %s * 2", input.Handle),
 			},
 		}
 	}
@@ -82,7 +82,7 @@ var _ = Describe("Old API breaker a4", func() {
 				"calculations": []any{map[string]any{
 					"name": UniqueChannelName(),
 					"calculation": map[string]any{
-						"expression": fmt.Sprintf("return %s * 2", input.Name),
+						"expression": fmt.Sprintf("return %s * 2", input.Handle),
 						"operations": ops,
 					},
 				}},
@@ -178,7 +178,7 @@ var _ = Describe("Old API breaker a4", func() {
 		) {
 			input := createChannel(ctx, telem.Float32T)
 			c := createOne(ctx, input)
-			expression := fmt.Sprintf("return %s * 5", input.Name)
+			expression := fmt.Sprintf("return %s * 5", input.Handle)
 			ops := []calculation.Operation{{Variant: calculation.MinOperation{
 				Window: calculation.Window{Duration: new(telem.Second)},
 			}}}
@@ -229,7 +229,7 @@ var _ = Describe("Old API breaker a4", func() {
 			input := createChannel(ctx, telem.Float32T)
 			taken := createChannel(ctx, telem.Float32T)
 			for at := range 4 {
-				for _, name := range []string{"", "bad\x00name", taken.Name} {
+				for _, name := range []string{"", "bad\x00name", taken.Handle} {
 					inputs := batch(input)
 					inputs[at].Name = name
 					Expect(pathOf(ctx, inputs)).To(

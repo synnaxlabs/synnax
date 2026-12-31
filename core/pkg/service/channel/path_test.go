@@ -159,8 +159,8 @@ var _ = Describe("Paths", Ordered, func() {
 			ctx SpecContext,
 		) {
 			Expect(x.svc.FreeName(
-				ctx, x.db, nil, channel.Place{Group: standKey, Name: top.Name}, nil,
-			)).To(Equal(top.Name + "_2"))
+				ctx, x.db, nil, channel.Place{Group: standKey, Name: top.Handle}, nil,
+			)).To(Equal(top.Handle + "_2"))
 			Expect(x.svc.FreeName(
 				ctx, x.db, nil, channel.Place{Name: stand}, nil,
 			)).To(Equal(stand + "_2"))
@@ -181,7 +181,7 @@ var _ = Describe("Paths", Ordered, func() {
 
 		It("Should step over the promised names", func(ctx SpecContext) {
 			name := UniqueChannelName()
-			promised := set.New(name, name+"_2", top.Name+"_2")
+			promised := set.New(name, name+"_2", top.Handle+"_2")
 			Expect(x.svc.FreeName(
 				ctx, x.db, nil, channel.Place{Name: name}, promised,
 			)).To(Equal(name + "_3"))
@@ -189,14 +189,14 @@ var _ = Describe("Paths", Ordered, func() {
 				ctx,
 				x.db,
 				nil,
-				channel.Place{Group: standKey, Name: top.Name},
+				channel.Place{Group: standKey, Name: top.Handle},
 				promised,
-			)).To(Equal(top.Name + "_3"))
+			)).To(Equal(top.Handle + "_3"))
 		})
 	})
 
 	It("Should find a channel at the top by its name alone", func(ctx SpecContext) {
-		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(root.Name))).
+		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(root.Handle))).
 			To(ConsistOf(root.Key()))
 	})
 
@@ -204,8 +204,8 @@ var _ = Describe("Paths", Ordered, func() {
 		"Should find a channel in nested folders by its full path",
 		func(ctx SpecContext) {
 			Expect(x.keysAt(ctx, x.db, channel.MatchPaths(
-				stand+"."+top.Name,
-				stand+"."+sensors+"."+nested.Name,
+				stand+"."+top.Handle,
+				stand+"."+sensors+"."+nested.Handle,
 			))).To(ConsistOf(top.Key(), nested.Key()))
 		},
 	)
@@ -216,16 +216,16 @@ var _ = Describe("Paths", Ordered, func() {
 		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(
 			root.Key().String(),
 			nested.Key().String(),
-			stand+"."+top.Name,
+			stand+"."+top.Handle,
 		))).To(ConsistOf(top.Key()))
 	})
 
 	It("Should match no channel in a folder by its name alone", func(ctx SpecContext) {
-		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(top.Name))).To(BeEmpty())
+		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(top.Handle))).To(BeEmpty())
 	})
 
 	It("Should match no channel by a path that skips a folder", func(ctx SpecContext) {
-		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(sensors+"."+nested.Name))).
+		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(sensors+"."+nested.Handle))).
 			To(BeEmpty())
 	})
 
@@ -235,7 +235,7 @@ var _ = Describe("Paths", Ordered, func() {
 		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(
 			stand,
 			stand+"."+sensors,
-			root.Name+".x",
+			root.Handle+".x",
 			stand+".missing",
 			"",
 		))).To(BeEmpty())
@@ -244,7 +244,7 @@ var _ = Describe("Paths", Ordered, func() {
 	Describe("MatchSiblings", func() {
 		It("Should match a channel at the top by its name", func(ctx SpecContext) {
 			Expect(x.keysAt(ctx, x.db, channel.MatchSiblings(
-				group.Sibling{Name: root.Name},
+				group.Sibling{Name: root.Handle},
 			))).To(ConsistOf(root.Key()))
 		})
 
@@ -252,7 +252,7 @@ var _ = Describe("Paths", Ordered, func() {
 			ctx SpecContext,
 		) {
 			Expect(x.keysAt(ctx, x.db, channel.MatchSiblings(
-				group.Sibling{Parent: *standKey, Name: top.Name},
+				group.Sibling{Parent: *standKey, Name: top.Handle},
 			))).To(ConsistOf(top.Key()))
 		})
 
@@ -260,8 +260,8 @@ var _ = Describe("Paths", Ordered, func() {
 			ctx SpecContext,
 		) {
 			Expect(x.keysAt(ctx, x.db, channel.MatchSiblings(
-				group.Sibling{Parent: *standKey, Name: root.Name},
-				group.Sibling{Name: top.Name},
+				group.Sibling{Parent: *standKey, Name: root.Handle},
+				group.Sibling{Name: top.Handle},
 			))).To(BeEmpty())
 		})
 	})
@@ -295,13 +295,13 @@ var _ = Describe("Paths", Ordered, func() {
 	})
 
 	It("Should match the eq and in of the path line of a Where", func(ctx SpecContext) {
-		topPath := stand + "." + top.Name
+		topPath := stand + "." + top.Handle
 		eq := MustSucceed(channel.MatchWhere(channel.Where{
 			Path: &filter.Set[string]{Eq: &topPath},
 		}))
 		Expect(x.keysAt(ctx, x.db, eq)).To(ConsistOf(top.Key()))
 		in := MustSucceed(channel.MatchWhere(channel.Where{
-			Path: &filter.Set[string]{In: []string{topPath, root.Name}},
+			Path: &filter.Set[string]{In: []string{topPath, root.Handle}},
 		}))
 		Expect(x.keysAt(ctx, x.db, in)).To(ConsistOf(top.Key(), root.Key()))
 		Expect(channel.MatchWhere(channel.Where{Path: &filter.Set[string]{}})).
@@ -323,10 +323,10 @@ var _ = Describe("Paths", Ordered, func() {
 			}
 			hidden := func(id resource.ID) bool { return id != group.ResourceID(*standKey) }
 			all := func(resource.ID) bool { return true }
-			topPath := stand + "." + top.Name
+			topPath := stand + "." + top.Handle
 			Expect(keysAt(hidden, topPath)).To(BeEmpty())
-			Expect(keysAt(hidden, stand+"."+sensors+"."+nested.Name)).To(BeEmpty())
-			Expect(keysAt(hidden, root.Name)).To(ConsistOf(root.Key()))
+			Expect(keysAt(hidden, stand+"."+sensors+"."+nested.Handle)).To(BeEmpty())
+			Expect(keysAt(hidden, root.Handle)).To(ConsistOf(root.Key()))
 			Expect(keysAt(all, topPath)).To(ConsistOf(top.Key()))
 		},
 		Entry("before Where", func(
@@ -347,9 +347,9 @@ var _ = Describe("Paths", Ordered, func() {
 		chs := []channel.Channel{nested, root, top}
 		Expect(channel.PathTexts(MustSucceed(channel.Paths(ctx, x.db, chs)))).
 			To(Equal([]string{
-				stand + "." + sensors + "." + nested.Name,
-				root.Name,
-				stand + "." + top.Name,
+				stand + "." + sensors + "." + nested.Handle,
+				root.Handle,
+				stand + "." + top.Handle,
 			}))
 		Expect(channel.Paths(ctx, x.db, nil)).To(BeEmpty())
 	})
@@ -369,7 +369,7 @@ var _ = Describe("Paths", Ordered, func() {
 		dir := x.folder(ctx, "\u00C5_"+stand, nil)
 		ch := x.createIn(ctx, UniqueChannelName(), dir)
 		w := channel.NormalizeWhere(channel.Where{Path: &filter.Set[string]{
-			In: []string{"A\u030A_" + stand + "." + ch.Name},
+			In: []string{"A\u030A_" + stand + "." + ch.Handle},
 		}})
 		Expect(x.keysAt(ctx, x.db, MustSucceed(channel.MatchWhere(w)))).
 			To(ConsistOf(ch.Key()))
@@ -486,7 +486,7 @@ var _ = Describe("Path reads", func() {
 			none := MustSucceed(channel.MatchWhere(w))
 			Expect(x.keysAt(ctx, x.db, none)).To(BeEmpty())
 		},
-		Entry("of names", channel.Where{Name: &filter.String{In: []string{}}}),
+		Entry("of names", channel.Where{Handle: &filter.String{In: []string{}}}),
 		Entry("of keys", channel.Where{
 			Key: &filter.Set[channel.Key]{In: []channel.Key{}},
 		}),
@@ -623,12 +623,12 @@ var _ = Describe("Stored namesakes", func() {
 			ctx SpecContext,
 		) {
 			renamed := x.atTop
-			renamed.Name = "pt_03"
+			renamed.Handle = "pt_03"
 			Expect(
 				x.create(ctx, &renamed, channel.RetrieveIfNameExists()),
 			).To(Succeed())
 			Expect(renamed.Key()).ToNot(Equal(x.atTop.Key()))
-			Expect(renamed.Name).To(Equal("pt_03"))
+			Expect(renamed.Handle).To(Equal("pt_03"))
 		})
 	})
 })

@@ -69,7 +69,7 @@ var _ = Describe("Calculation records breaker", func() {
 			Calculation: layer.Calculation,
 		}.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
-			Expression: fmt.Sprintf("return %s * 2", input.Name),
+			Expression: fmt.Sprintf("return %s * 2", input.Handle),
 		}))
 	}
 	rename := func(ctx SpecContext, key channel.Key) error {
@@ -100,7 +100,7 @@ var _ = Describe("Calculation records breaker", func() {
 			c := createRecord(ctx, out.Key())
 			Expect(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
 				Channels: []apichannel.Channel{{
-					Name:     out.Name,
+					Handle:     out.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}},
@@ -117,7 +117,7 @@ var _ = Describe("Calculation records breaker", func() {
 		) {
 			input := createChannel(ctx, telem.Float32T)
 			ch := createCalculated(ctx, input)
-			edited := fmt.Sprintf("return %s * 5", input.Name)
+			edited := fmt.Sprintf("return %s * 5", input.Handle)
 			rec := recordsOf(ctx, ch.Key())[0]
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := layer.Calculation.NewWriter(tx).Apply(
@@ -171,7 +171,7 @@ var _ = Describe("Calculation records breaker", func() {
 				AuthedCtx(ctx, v),
 				apichannel.CreateRequest{
 					Channels: []apichannel.Channel{{
-						Name:     first.Name,
+						Handle:     first.Handle,
 						DataType: first.DataType,
 						Virtual:  true,
 					}},

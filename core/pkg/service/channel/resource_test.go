@@ -47,7 +47,7 @@ var _ = Describe("Resources", func() {
 	}
 	create := func(ctx SpecContext, name string, builtin bool) channel.Channel {
 		GinkgoHelper()
-		return createChannel(ctx, channel.Channel{Name: name}, builtin)
+		return createChannel(ctx, channel.Channel{Handle: name}, builtin)
 	}
 
 	It("Should leave built-in channels out of a search", func(ctx SpecContext) {
@@ -64,7 +64,7 @@ var _ = Describe("Resources", func() {
 		"beside a full match of another type", func(ctx SpecContext) {
 		createChannel(
 			ctx,
-			channel.Channel{Name: "numbat_rig", Description: "quokka wombat"},
+			channel.Channel{Handle: "numbat_rig", Name: "quokka wombat"},
 			true,
 		)
 		quokka := create(ctx, "quokka", false)
@@ -87,7 +87,7 @@ var _ = Describe("Resources", func() {
 		create(ctx, "quokkx_wombax", true)
 		createChannel(
 			ctx,
-			channel.Channel{Name: "koala_marker", Description: "quokka wombat"},
+			channel.Channel{Handle: "koala_marker", Name: "quokka wombat"},
 			false,
 		)
 		quokka := create(ctx, "quokka", false)
@@ -105,7 +105,7 @@ var _ = Describe("Resources", func() {
 			tank := create(ctx, "hydrazine_tank", false)
 			listed := MustSucceed(svc.Resources().List(ctx, db, 10000, nil))
 			Expect(listed).To(ContainElement(
-				resource.Resource{ID: tank.ResourceID(), Name: tank.Name},
+				resource.Resource{ID: tank.ResourceID(), Name: tank.Handle},
 			))
 			Expect(listed).ToNot(ContainElement(HaveField("ID", hidden.ResourceID())))
 		},
@@ -144,7 +144,7 @@ var _ = Describe("Resources", func() {
 			ctx,
 			db,
 			[]resource.ID{missing, ch.ResourceID()},
-		)).To(Equal([]resource.Resource{{ID: ch.ResourceID(), Name: ch.Name}}))
+		)).To(Equal([]resource.Resource{{ID: ch.ResourceID(), Name: ch.Handle}}))
 	})
 })
 
@@ -193,7 +193,7 @@ var _ = Describe("Resource", Ordered, func() {
 			"Should correctly return the resource.ID for the specified channel",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Name:     UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -209,7 +209,7 @@ var _ = Describe("Resource", Ordered, func() {
 			"Should include the policy for concurrent writes",
 			func(virtual bool, want control.Concurrency) {
 				ch := channel.Channel{
-					Name:     "payload",
+					Handle:     "payload",
 					DataType: telem.Float64T,
 					Virtual:  virtual,
 				}
@@ -223,7 +223,7 @@ var _ = Describe("Resource", Ordered, func() {
 			),
 		)
 		It("Should hold neither an expression nor operations", func() {
-			ch := channel.Channel{Name: "payload", DataType: telem.Float64T}
+			ch := channel.Channel{Handle: "payload", DataType: telem.Float64T}
 			Expect(ch.ToPayload()).ToNot(HaveKey("expression"))
 			Expect(ch.ToPayload()).ToNot(HaveKey("operations"))
 		})
@@ -233,12 +233,12 @@ var _ = Describe("Resource", Ordered, func() {
 			"Should return the channels whose name matches the term",
 			func(ctx SpecContext) {
 				inlet := channel.Channel{
-					Name:     "turbopump_inlet_pressure",
+					Handle:     "turbopump_inlet_pressure",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
 				outlet := channel.Channel{
-					Name:     "turbopump_outlet_pressure",
+					Handle:     "turbopump_outlet_pressure",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}

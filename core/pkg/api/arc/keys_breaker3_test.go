@@ -36,8 +36,8 @@ var _ = Describe("Rack fetch breaker 3", Ordered, ContinueOnFailure, func() {
 	var in, out channel.Channel
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		in = channel.Channel{Name: "bk3_in", DataType: telem.Float64T, Virtual: true}
-		out = channel.Channel{Name: "bk3_out", DataType: telem.Float64T, Virtual: true}
+		in = channel.Channel{Handle: "bk3_in", DataType: telem.Float64T, Virtual: true}
+		out = channel.Channel{Handle: "bk3_out", DataType: telem.Float64T, Virtual: true}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := channelSvc.NewWriter(tx)
 			for _, ch := range []*channel.Channel{&in, &out} {

@@ -389,13 +389,13 @@ func (p *retirePass) createKept(
 			ctx,
 			source.Key,
 			channel.Channel{
-				Name: "retire_" + strings.ReplaceAll(
+				Handle: "retire_" + strings.ReplaceAll(
 					uuid.New().String(),
 					"-",
 					"_",
 				),
 				Group:       index.Group,
-				Description: index.Description,
+				Name: index.Name,
 			},
 		)
 		if err != nil {

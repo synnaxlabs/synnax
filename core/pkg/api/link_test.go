@@ -244,7 +244,7 @@ var _ = Describe("Restrict", func() {
 				Scope: resource.TypeChannel,
 			}
 			ch := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:     channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -259,9 +259,9 @@ var _ = Describe("Restrict", func() {
 				_, err := svc.Calculation.NewWriter(tx).CreateOutput(
 					ctx,
 					&calculation.Calculation{
-						Expression: "return " + g.Name + "." + ch.Name + " * 2",
+						Expression: "return " + g.Name + "." + ch.Handle + " * 2",
 					},
-					channel.Channel{Name: channeltestutil.UniqueChannelName()},
+					channel.Channel{Handle: channeltestutil.UniqueChannelName()},
 				)
 				return err
 			})).To(Succeed())
@@ -271,7 +271,7 @@ var _ = Describe("Restrict", func() {
 					Project: &stand3.Key,
 				}},
 			}, nil)).To(MatchError(MatchRegexp(
-				"calculation .* is in Global, so it cannot use channel .*" + ch.Name +
+				"calculation .* is in Global, so it cannot use channel .*" + ch.Handle +
 					" of project " + stand3.Name,
 			)))
 		})
@@ -309,7 +309,7 @@ var _ = Describe("Restrict", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			ch = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:     channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -364,7 +364,7 @@ var _ = Describe("Restrict", func() {
 				Expect(send()).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"cannot delete channel "+ch.Name+" because the task that uses "+
+						"cannot delete channel "+ch.Handle+" because the task that uses "+
 							"it is not visible to you; ask someone who can see it to "+
 							"remove the use",
 					)),

@@ -80,10 +80,10 @@ var _ = Describe("Dispatch", func() {
 	createNamed := func(ctx SpecContext) (group.Group, arc.Arc, func(string) string) {
 		GinkgoHelper()
 		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+		ch := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float32T}
 		ch.Virtual = true
 		fn := func(dir string) string {
-			return "func a() f64 {\n    return " + dir + "." + ch.Name + "\n}"
+			return "func a() f64 {\n    return " + dir + "." + ch.Handle + "\n}"
 		}
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: UniqueChannelName(),

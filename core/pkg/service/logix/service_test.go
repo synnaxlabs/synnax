@@ -416,7 +416,7 @@ var _ = Describe("Service", func() {
 				entry := map[string]any{"key": "a", "tag": "Status.0"}
 				if held != "" {
 					ch := svcchannel.Channel{
-						Name:     channeltestutil.UniqueChannelName(),
+						Handle:     channeltestutil.UniqueChannelName(),
 						DataType: held,
 						Virtual:  true,
 					}

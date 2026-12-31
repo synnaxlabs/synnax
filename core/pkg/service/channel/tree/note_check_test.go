@@ -46,7 +46,7 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 			Name:  `rig "` + UniqueChannelName() + `"`,
 			Scope: resource.TypeChannel,
 		}
-		x := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+		x := channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float32T}
 		calc := calculation.Calculation{}
 		var created []channel.Channel
 		// x starts at the top, so the bare name of the calculation reads it.
@@ -58,12 +58,12 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 			if err = w.Create(ctx, &x); err != nil {
 				return err
 			}
-			calc.Expression = "if rf\"{" + x.Name + "}\" == \"0\" {\n" +
+			calc.Expression = "if rf\"{" + x.Handle + "}\" == \"0\" {\n" +
 				"    return 1.0\n}\nreturn 2.0"
 			created, err = layer.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&calc,
-				channel.Channel{Name: UniqueChannelName()},
+				channel.Channel{Handle: UniqueChannelName()},
 			)
 			return err
 		})).To(Succeed())

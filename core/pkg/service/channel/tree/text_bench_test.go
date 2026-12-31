@@ -78,7 +78,7 @@ func openTextBench(b *testing.B, arcs, holders int) *textBench {
 			Scope: resource.TypeChannel,
 		},
 	}
-	ch := channel.Channel{Name: t.name, DataType: telem.Float32T, Virtual: true}
+	ch := channel.Channel{Handle: t.name, DataType: telem.Float32T, Virtual: true}
 	all := make([]arc.Arc, arcs)
 	for i := range all {
 		target := fmt.Sprintf("other_%d", i)
@@ -138,7 +138,7 @@ func (t *textBench) addMembers(b *testing.B, n int) {
 		w := t.layer.Channel.NewWriter(tx)
 		for range n {
 			ch := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
+				Handle:     channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &t.folder.Key,

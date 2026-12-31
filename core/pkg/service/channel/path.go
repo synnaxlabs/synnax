@@ -295,7 +295,7 @@ func (s *Service) FreeName(
 	promised set.Set[string],
 ) (string, error) {
 	p.Name = normalizeName(p.Name)
-	at := placeOf(Channel{Name: p.Name, Group: p.Group, Project: project})
+	at := placeOf(Channel{Handle: p.Name, Group: p.Group, Project: project})
 	if !promised.Contains(p.Name) {
 		held, err := s.placeHeld(ctx, snap, at)
 		if err != nil || !held {
@@ -362,7 +362,7 @@ func Paths(
 	}
 	paths := make([]Path, len(channels))
 	for i, ch := range channels {
-		paths[i].Name = ch.Name
+		paths[i].Name = ch.Handle
 		switch {
 		case ch.Group != nil:
 			paths[i].Folders = folders[*ch.Group]
@@ -385,7 +385,7 @@ func PathRename(
 	texts := make(map[Key]channelv1.TextChannel, len(channels))
 	var folded []Channel
 	for _, c := range channels {
-		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Handle, DataType: c.DataType}
 		if c.Group != nil {
 			folded = append(folded, c)
 		}
@@ -407,7 +407,7 @@ func ImportRename(
 ) (*channelv1.Renames, error) {
 	holders := make(map[string][]Channel)
 	for _, c := range channels {
-		holders[c.Name] = append(holders[c.Name], c)
+		holders[c.Handle] = append(holders[c.Handle], c)
 	}
 	texts := make(map[Key]channelv1.TextChannel, len(holders))
 	var folded []Channel
@@ -416,7 +416,7 @@ func ImportRename(
 		if !ok {
 			c = hs[len(hs)-1]
 		}
-		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Handle, DataType: c.DataType}
 		if len(hs) == 1 && c.Group != nil {
 			folded = append(folded, c)
 		}
@@ -505,7 +505,7 @@ func (s *Service) notFound(
 	name := path[strings.LastIndexByte(path, PathSeparator)+1:]
 	var named []Channel
 	if err := s.NewRetrieve().
-		Where(MatchNames(normalizeName(name))).
+		Where(MatchHandles(normalizeName(name))).
 		Entries(&named).
 		Exec(ctx, snap); err != nil {
 		return err

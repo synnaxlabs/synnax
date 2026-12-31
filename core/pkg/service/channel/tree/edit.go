@@ -56,7 +56,7 @@ func (s *Service) Rename(key channel.Key, name string, edits ...channel.Action) 
 	var (
 		keys = []channel.Key{key}
 		next = func(c channel.Channel) channel.Channel {
-			c.Name = norm.NFC.String(name)
+			c.Handle = norm.NFC.String(name)
 			return c
 		}
 	)

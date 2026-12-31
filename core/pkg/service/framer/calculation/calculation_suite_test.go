@@ -145,7 +145,7 @@ func virtuals(ctx context.Context, dt telem.DataType, count int) []channel.Chann
 	GinkgoHelper()
 	chs := make([]channel.Channel, count)
 	for i := range chs {
-		chs[i] = channel.Channel{Name: UniqueChannelName(), DataType: dt, Virtual: true}
+		chs[i] = channel.Channel{Handle: UniqueChannelName(), DataType: dt, Virtual: true}
 	}
 	commit(ctx, func(tx gorp.Tx) error {
 		return svcs.Channel.NewWriter(tx).CreateMany(ctx, &chs)
@@ -156,7 +156,7 @@ func virtuals(ctx context.Context, dt telem.DataType, count int) []channel.Chann
 // stored creates a channel that stores its samples.
 func stored(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: UniqueChannelName(), DataType: dt}
+	ch := channel.Channel{Handle: UniqueChannelName(), DataType: dt}
 	commit(ctx, func(tx gorp.Tx) error {
 		return svcs.Channel.NewWriter(tx).Create(ctx, &ch)
 	})
@@ -189,7 +189,7 @@ func deleteChannel(ctx context.Context, ch channel.Channel) {
 func expr(format string, chs ...channel.Channel) string {
 	names := make([]any, len(chs))
 	for i, ch := range chs {
-		names[i] = ch.Name
+		names[i] = ch.Handle
 	}
 	return fmt.Sprintf(format, names...)
 }
@@ -281,14 +281,14 @@ func settle(ctx context.Context) {
 			changes calcgraph.Changes,
 		) {
 			for change := range changes {
-				if change.Value.Name == name {
+				if change.Value.Handle == name {
 					close(seen)
 				}
 			}
 		})
 		commit(ctx, func(tx gorp.Tx) error {
 			return svcs.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
-				Name:     name,
+				Handle:     name,
 				DataType: telem.Int64T,
 				Virtual:  true,
 			})

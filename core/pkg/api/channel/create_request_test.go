@@ -92,7 +92,7 @@ var _ = Describe("Create request of a v0.62 client", func() {
 					MatchError(ContainSubstring("frame.time(channel)")),
 				))
 				Expect(channelSvc.NewRetrieve().
-					Where(channel.MatchNames(first, second)).
+					Where(channel.MatchHandles(first, second)).
 					Exists(ctx, db)).To(BeFalse())
 			},
 				Entry("That is an index", "1.is_index", true, uint32(0)),
@@ -122,7 +122,7 @@ var _ = Describe("Create request of a v0.62 client", func() {
 			&req,
 		)).To(Succeed())
 		Expect(req).To(Equal(apichannel.CreateRequest{
-			Channels: []apichannel.Channel{{Name: "a", DataType: telem.Float32T}},
+			Channels: []apichannel.Channel{{Handle: "a", DataType: telem.Float32T}},
 		}))
 	})
 })

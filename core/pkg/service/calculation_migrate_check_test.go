@@ -119,7 +119,7 @@ var _ = Describe("Calculation records upgrade checks", func() {
 				namesake:        "doubled",
 			}))
 			Expect(l.Channel.NewRetrieve().
-				Where(channel.MatchNames("doubled_time")).
+				Where(channel.MatchHandles("doubled_time")).
 				Count(ctx, n.DB)).To(BeZero())
 		},
 	)

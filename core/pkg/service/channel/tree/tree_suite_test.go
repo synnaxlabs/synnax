@@ -154,7 +154,7 @@ func (e env) createChannel(
 	g *group.Group,
 ) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+	ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 	if g != nil {
 		ch.Group = &g.Key
 	}

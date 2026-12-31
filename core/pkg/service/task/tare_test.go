@@ -118,7 +118,7 @@ var _ = Describe("Tare", func() {
 		)
 		for k := range channel.Key(3) {
 			Expect(channels.NewCreate().
-				Entry(&channel.Channel{RawKey: k + 1, Name: "ch"}).
+				Entry(&channel.Channel{RawKey: k + 1, Handle: "ch"}).
 				Exec(ctx, db)).To(Succeed())
 		}
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{

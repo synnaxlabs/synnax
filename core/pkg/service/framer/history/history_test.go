@@ -83,7 +83,7 @@ func openListReceiver(ctx context.Context, clock *timetestutil.Clock) (
 	GinkgoHelper()
 	var sigCh channel.Channel
 	Expect(channelSvc.NewRetrieve().
-		Where(channel.MatchNames("sy_history_change")).
+		Where(channel.MatchHandles("sy_history_change")).
 		Entry(&sigCh).
 		Exec(ctx, db),
 	).To(Succeed())
@@ -162,7 +162,7 @@ func storedCalculation(k calculation.Key) (key, value []byte) {
 func createChannel(ctx context.Context) channel.Key {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     UniqueChannelName(),
+		Handle:     UniqueChannelName(),
 		DataType: telem.Float32T,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -179,7 +179,7 @@ func nameOf(ctx context.Context, key channel.Key) string {
 		Entry(&ch).
 		Exec(ctx, db),
 	).To(Succeed())
-	return ch.Name
+	return ch.Handle
 }
 
 func openWriter(
@@ -340,8 +340,8 @@ var _ = Describe("History", func() {
 				ctx SpecContext,
 			) {
 				calc := calculate(ctx, name+" * 2")
-				direct := calculate(ctx, calc.Name+" + 1")
-				indirect := calculate(ctx, direct.Name+" + 1")
+				direct := calculate(ctx, calc.Handle+" + 1")
+				indirect := calculate(ctx, direct.Handle+" + 1")
 				other := calculate(ctx, name+" * 5")
 				next := openListStreamer(ctx, clock)
 				Expect(next()).To(ContainElement(whole(other.Key())))
@@ -363,7 +363,7 @@ var _ = Describe("History", func() {
 			ctx SpecContext,
 		) {
 			calc := calculate(ctx, name+" * 2")
-			reader := calculate(ctx, calc.Name+" + 1")
+			reader := calculate(ctx, calc.Handle+" + 1")
 			next := openListStreamer(ctx, clock)
 			next()
 			record := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
@@ -392,7 +392,7 @@ var _ = Describe("History", func() {
 			}
 			BeforeEach(func(ctx SpecContext) {
 				direct = calculate(ctx, name+" * 2")
-				indirect = calculate(ctx, direct.Name+" + 1")
+				indirect = calculate(ctx, direct.Handle+" + 1")
 				calculate(ctx, "1")
 				write(ctx, input, 50, 51, 52)
 				next = openListStreamer(ctx, clock)
@@ -602,13 +602,13 @@ var _ = Describe("History", func() {
 					add(nil, name+" + "+bName+" + "+slowName)
 					add(&slow, name+" + "+slowName)
 					add(&a, name+" + "+slowName)
-					add(nil, sum.Name+" * 2")
-					add(nil, sum.Name+" + "+slowName)
-					add(&slow, sum.Name+" + "+slowName)
-					add(nil, double.Name+" + "+bName)
-					add(&b, double.Name+" + "+bName)
+					add(nil, sum.Handle+" * 2")
+					add(nil, sum.Handle+" + "+slowName)
+					add(&slow, sum.Handle+" + "+slowName)
+					add(nil, double.Handle+" + "+bName)
+					add(&b, double.Handle+" + "+bName)
 					add(nil, name, calculation.DerivativeOperation{})
-					add(nil, double.Name, calculation.DerivativeOperation{})
+					add(nil, double.Handle, calculation.DerivativeOperation{})
 					add(&b, name+" + "+bName, calculation.DerivativeOperation{})
 					add(&b, name+" + "+bName, window)
 					next := openListStreamer(ctx, clock)
@@ -755,7 +755,7 @@ var _ = Describe("Publisher", func() {
 			}))
 		}
 		calc := calculate("1")
-		reader := calculate(calc.Name + " + 1")
+		reader := calculate(calc.Handle + " + 1")
 		sigs, pub, clock := openPublisher(ctx)
 		StartRun(sigs.Run)
 		StartRun(pub.Run)

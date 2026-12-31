@@ -47,7 +47,7 @@ var _ = Describe("Signals", Ordered, func() {
 		GinkgoHelper()
 		var ch channel.Channel
 		Expect(layer.Channel.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
 		responses := svctestutil.OpenStreamer(ctx, layer.Framer, ch.Key())

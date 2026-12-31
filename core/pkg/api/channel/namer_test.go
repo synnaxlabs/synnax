@@ -67,7 +67,7 @@ var _ = Describe("Namer", func() {
 		named := namer.Name(ctx, u.ResourceID(), chErr)
 		Expect(named).To(MatchError(fmt.Sprintf(
 			"write failed: channel %q: disk full",
-			ch.Name,
+			ch.Handle,
 		)))
 		Expect(named).To(MatchError(chErr))
 	})
@@ -79,7 +79,7 @@ var _ = Describe("Namer", func() {
 		apitestutil.GrantRetrieve(ctx, db, layer, u, channel.ResourceID(ch.Key()))
 		err := distchannel.Error{Key: ch.Key(), Err: errors.New("disk full")}
 		Expect(namer.Name(ctx, u.ResourceID(), err)).To(MatchError(
-			fmt.Sprintf("channel %q: disk full", ch.Name),
+			fmt.Sprintf("channel %q: disk full", ch.Handle),
 		))
 	})
 

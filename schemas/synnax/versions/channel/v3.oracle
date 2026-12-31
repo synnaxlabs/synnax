@@ -18,7 +18,15 @@ Key = v0.Key
 
 LocalKey = v0.LocalKey
 
-Name = v0.Name
+Handle = string {
+    @doc value           """
+        is the text that paths, Arc programs, files, and scripts name a channel by. It
+        holds letters, digits, '_', and '-', and does not start with a digit or a '-'. A
+        handle is unique in its folder.
+    """
+    @validate max_length 128
+    @validate pattern    "^[A-Za-z_][A-Za-z0-9_-]*$"
+}
 
 Tombstone = v2.Tombstone
 
@@ -37,8 +45,8 @@ Channel struct {
         @go name   "RawKey"
         @key
     }
-    name        Name                 {
-        @doc value "is the human-readable channel name."
+    handle      Handle               {
+        @doc value "names the channel in paths, Arc programs, files, and scripts."
     }
     data_type   telem.DataType       {
         @doc value         "is the data type of samples stored in this channel."
@@ -87,7 +95,7 @@ Channel struct {
 
 Where filter Channel {
     key
-    name
+    handle
     leaseholder filter.Set<node.Key> {
         @doc value """
             matches the channels that any of the given nodes holds the lease of.
@@ -102,8 +110,8 @@ Where filter Channel {
     }
     path        filter.Set<string>   {
         @doc value """
-            matches the channels at full paths: the names of the folders from the top,
-            then the channel's name, joined by '.'.
+            matches the channels at full paths: the handles of the folders from the top,
+            then the channel's handle, joined by '.'.
         """
     }
     groups      group.Key[]          {

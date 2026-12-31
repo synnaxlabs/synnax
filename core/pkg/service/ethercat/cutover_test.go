@@ -683,7 +683,7 @@ var _ = Describe("Cutover", func() {
 				Expect(found[0]).To(Equal(scale.Scale{
 					Key:    found[0].Key,
 					Handle: found[0].Handle,
-					Name:   named.Name,
+					Name:   named.Handle,
 					Curve:  curve.Curve{Variant: expected},
 				}))
 				Expect(got["a"].Scale).To(HaveValue(Equal(found[0].Key)))

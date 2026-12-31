@@ -136,7 +136,7 @@ func (e *benchIterEnv) createChannels(
 	dataChannels := make([]*channel.Channel, numDataChannels)
 	for i := range numDataChannels {
 		dataChannels[i] = &channel.Channel{
-			Name:     fmt.Sprintf("%s_sensor_%d", prefix, i),
+			Handle:     fmt.Sprintf("%s_sensor_%d", prefix, i),
 			DataType: telem.Float32T,
 		}
 		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {

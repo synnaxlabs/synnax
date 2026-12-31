@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -32,11 +31,10 @@ const tableName = "channel"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name    *gorp.SortedIndex[Key, *Channel, string]
+	handle  *gorp.SortedIndex[Key, *Channel, string]
 	group   *gorp.KeyReference[Key, *Channel, group.Key]
 	project *gorp.KeyReference[Key, *Channel, project.Key]
 	search  *gorp.SearchIndex[Key, *Channel]
-	sibling *gorp.UniqueIndex[Key, *Channel, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -44,9 +42,9 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, *Channel, string](
-			"name",
-			func(e *Channel) string { return compare.TextKey(string(e.Name)) },
+		handle: gorp.NewSortedIndex[Key, *Channel, string](
+			"handle",
+			func(e *Channel) string { return compare.TextKey(string(e.Handle)) },
 		),
 		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Channel, group.Key]{
 			Name:     "group",
@@ -103,27 +101,13 @@ func newIndexes() indexes {
 		search: gorp.NewWeightedSearchIndex[Key, *Channel](
 			"search",
 			func(e *Channel) []string {
-				return []string{string(e.Name)}
+				return []string{string(e.Handle)}
 			},
 			func(e *Channel) []string {
 				if e.Description == "" {
 					return nil
 				}
 				return []string{e.Description}
-			},
-		),
-		sibling: group.NewMemberIndex[Key, *Channel](
-			resource.TypeChannel,
-			func(e *Channel) group.Sibling {
-				var s group.Sibling
-				if e.Group != nil {
-					s.Parent = *e.Group
-				}
-				if e.Group == nil && e.Project != nil {
-					s.Project = *e.Project
-				}
-				s.Name = e.Name
-				return s
 			},
 		),
 	}
@@ -133,9 +117,8 @@ func newIndexes() indexes {
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, *Channel] {
 	return []gorp.Index[Key, *Channel]{
-		i.name,
+		i.handle,
 		i.search,
-		i.sibling,
 	}
 }
 
@@ -165,22 +148,22 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then in storage order.
-func OrderByName(dir gorp.Direction) Order {
+// OrderByHandle returns an Order by handle in lower case, then in storage order.
+func OrderByHandle(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Channel] {
-		return r.indexes.name.Ordered(dir)
+		return r.indexes.handle.Ordered(dir)
 	}
 }
 
-// OrderByNameAfter returns an Order like OrderByName that starts strictly past the
+// OrderByHandleAfter returns an Order like OrderByHandle that starts strictly past the
 // position of value and key.
-func OrderByNameAfter(
+func OrderByHandleAfter(
 	dir gorp.Direction,
-	value Name,
+	value Handle,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Channel] {
-		return r.indexes.name.Ordered(dir).After(
+		return r.indexes.handle.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
 		)
@@ -239,10 +222,10 @@ func MatchKeys(keys ...Key) Filter {
 	}
 }
 
-// MatchNames returns a filter for
-// channels whose Name matches any of the
+// MatchHandles returns a filter for
+// channels whose Handle matches any of the
 // provided values.
-func MatchNames(vals ...Name) Filter {
+func MatchHandles(vals ...Handle) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
@@ -250,9 +233,9 @@ func MatchNames(vals ...Name) Filter {
 		}
 		want := set.New(vals...)
 		return gorp.And(
-			r.indexes.name.Filter(keys...),
+			r.indexes.handle.Filter(keys...),
 			gorp.Match(func(_ gorp.Context, e *Channel) (bool, error) {
-				return want.Contains(e.Name), nil
+				return want.Contains(e.Handle), nil
 			}),
 		)
 	}

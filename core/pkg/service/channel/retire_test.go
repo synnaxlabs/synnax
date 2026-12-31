@@ -272,19 +272,19 @@ var _ = Describe("RetireIndexes", func() {
 			folder = g.Key
 			w := svc.NewWriter(tx)
 			index = channel.Channel{
-				Name:     "clock",
+				Handle:     "clock",
 				Group:    &folder,
 				DataType: telem.TimestampT,
 			}
-			empty = channel.Channel{Name: "empty_time", DataType: telem.TimestampT}
+			empty = channel.Channel{Handle: "empty_time", DataType: telem.TimestampT}
 			if err := errors.Join(
 				w.Create(ctx, &index),
 				w.Create(ctx, &empty),
 			); err != nil {
 				return err
 			}
-			data = channel.Channel{Name: "ai_0", DataType: telem.Float64T}
-			bare = channel.Channel{Name: "ai_1", DataType: telem.Float64T}
+			data = channel.Channel{Handle: "ai_0", DataType: telem.Float64T}
+			bare = channel.Channel{Handle: "ai_1", DataType: telem.Float64T}
 			if err := errors.Join(
 				w.Create(ctx, &data),
 				w.Create(ctx, &bare),
@@ -352,7 +352,7 @@ var _ = Describe("RetireIndexes", func() {
 		Expect(retire(ctx, index.Key())).To(Succeed())
 		Expect(svc.Tombstones(ctx, node.DB, folder)).To(BeEmpty())
 		again := channel.Channel{
-			Name: "clock", Group: &folder, DataType: telem.Float64T,
+			Handle: "clock", Group: &folder, DataType: telem.Float64T,
 		}
 		Expect(inTx(ctx, func(w channel.Writer) error {
 			return w.Create(ctx, &again)
@@ -365,12 +365,12 @@ var _ = Describe("RetireIndexes", func() {
 			"one when no channel can have the path or a program must not find it",
 		func(ctx SpecContext, name, want string, stops bool) {
 			// A v0.62 store can hold a channel that a create now refuses.
-			index.Name = name
+			index.Handle = name
 			index.Group = nil
 			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](node.DB).
 				Set(ctx, &index)).To(Succeed())
 			kept := channel.Channel{
-				Name: "stands_in", DataType: telem.TimestampT, Virtual: true,
+				Handle: "stands_in", DataType: telem.TimestampT, Virtual: true,
 			}
 			gone := make(map[channel.Key]string)
 			Expect(inTx(ctx, func(w channel.Writer) error {
@@ -390,7 +390,7 @@ var _ = Describe("RetireIndexes", func() {
 				)
 			})).To(Succeed())
 			got := retrieveChannel(ctx, svc, node.DB, kept.Key())
-			Expect(got.Name).To(Equal(want))
+			Expect(got.Handle).To(Equal(want))
 			Expect(retired(ctx)[index.Key()].Path).To(Equal(name))
 		},
 		Entry("a name that a channel can have", "daq_time", "daq_time", false),
@@ -429,7 +429,7 @@ var _ = Describe("RetireIndexes", func() {
 					}
 					for j, name := range []string{first, second} {
 						ch := channel.Channel{
-							Name: fmt.Sprintf("clock_%d", j), Group: in,
+							Handle: fmt.Sprintf("clock_%d", j), Group: in,
 							DataType: telem.TimestampT,
 						}
 						if err := w.Create(ctx, &ch); err != nil {
@@ -437,7 +437,7 @@ var _ = Describe("RetireIndexes", func() {
 						}
 						channeltestutil.StageIndexFacts(ctx, tx, ch.Key())
 						// A v0.62 store can hold a name that a create now refuses.
-						ch.Name = name
+						ch.Handle = name
 						if err := gorp.WrapWriter[channel.Key, *channel.Channel](tx).
 							Set(ctx, &ch); err != nil {
 							return err
@@ -450,7 +450,7 @@ var _ = Describe("RetireIndexes", func() {
 							continue
 						}
 						to := channel.Channel{
-							Name: fmt.Sprintf("stands_in_%d", j), Group: in,
+							Handle: fmt.Sprintf("stands_in_%d", j), Group: in,
 							DataType: telem.TimestampT, Virtual: true,
 						}
 						if err := w.Create(ctx, &to); err != nil {
@@ -467,7 +467,7 @@ var _ = Describe("RetireIndexes", func() {
 			})).To(Succeed())
 			for i, key := range got {
 				ch := retrieveChannel(ctx, svc, node.DB, key)
-				Expect(ch.Name).To(Equal(want[i%2]))
+				Expect(ch.Handle).To(Equal(want[i%2]))
 			}
 		},
 		// One pair can pass by chance, since the order of a set is random.
@@ -486,16 +486,16 @@ var _ = Describe("RetireIndexes", func() {
 			ctx SpecContext,
 		) {
 			Expect(inTx(ctx, func(w channel.Writer) error {
-				Expect(w.FreeName(ctx, index.Key(), nil)).To(Equal(index.Name + "_2"))
+				Expect(w.FreeName(ctx, index.Key(), nil)).To(Equal(index.Handle + "_2"))
 				name := MustSucceed(w.FreeName(
-					ctx, index.Key(), set.New(index.Name+"_2", index.Name+"_4"),
+					ctx, index.Key(), set.New(index.Handle+"_2", index.Handle+"_4"),
 				))
 				return w.RetireIndexes(
 					ctx, nil, nil, nil, nil, map[channel.Key]string{index.Key(): name},
 				)
 			})).To(Succeed())
 			got := retrieveChannel(ctx, svc, node.DB, index.Key())
-			Expect(got.Name).To(Equal(index.Name + "_3"))
+			Expect(got.Handle).To(Equal(index.Handle + "_3"))
 		},
 	)
 
@@ -578,7 +578,7 @@ var _ = Describe("RetireIndexes", func() {
 				if extra, err = w.CreateExtra(ctx, key); err != nil {
 					return err
 				}
-				Expect(extra.Name).To(Equal(name))
+				Expect(extra.Handle).To(Equal(name))
 				return w.RetireIndexes(
 					ctx,
 					channel.Keys{key},
@@ -768,11 +768,11 @@ var _ = Describe("RetireIndexes", func() {
 		) {
 			Expect(inTx(ctx, func(w channel.Writer) error {
 				return w.Create(ctx, &channel.Channel{
-					Name: "clock_extra", Group: &folder, DataType: telem.Float64T,
+					Handle: "clock_extra", Group: &folder, DataType: telem.Float64T,
 				})
 			})).To(Succeed())
 			extra := keep(ctx, index.Key())
-			Expect(extra.Name).To(Equal("clock_extra_2"))
+			Expect(extra.Handle).To(Equal("clock_extra_2"))
 		})
 
 		It("Should make a channel at the top of the project of the index", func(
@@ -789,7 +789,7 @@ var _ = Describe("RetireIndexes", func() {
 				}
 				w := svc.NewWriter(tx)
 				clock := channel.Channel{
-					Name: "clock", DataType: telem.TimestampT, Project: &stand.Key,
+					Handle: "clock", DataType: telem.TimestampT, Project: &stand.Key,
 				}
 				if err = w.Create(ctx, &clock); err != nil {
 					return err
@@ -797,7 +797,7 @@ var _ = Describe("RetireIndexes", func() {
 				extra, err = w.CreateExtra(ctx, clock.Key())
 				return err
 			})).To(Succeed())
-			Expect(extra.Name).To(Equal("clock_extra"))
+			Expect(extra.Handle).To(Equal("clock_extra"))
 			Expect(extra.Project).To(HaveValue(Equal(stand.Key)))
 			Expect(extra.Group).To(BeNil())
 		})
@@ -805,7 +805,7 @@ var _ = Describe("RetireIndexes", func() {
 		It("Should make a channel with no samples for an index with no such stamp",
 			func(ctx SpecContext) {
 				extra := keep(ctx, empty.Key())
-				Expect(extra.Name).To(Equal("empty_time_extra"))
+				Expect(extra.Handle).To(Equal("empty_time_extra"))
 				Expect(stampsOf(ctx, extra.Key())).To(BeEmpty())
 			},
 		)
@@ -826,7 +826,7 @@ var _ = Describe("RetireIndexes", func() {
 			Expect(svc.CountLimited()).To(Equal(full))
 			Expect(inTx(ctx, func(w channel.Writer) error {
 				return w.Create(ctx, &channel.Channel{
-					Name: "one_more", DataType: telem.Float64T,
+					Handle: "one_more", DataType: telem.Float64T,
 				})
 			})).To(MatchError(ContainSubstring("over the channel limit")))
 		})

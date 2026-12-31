@@ -31,12 +31,12 @@ DIRECTION_WRITE: Literal["write"] = "write"
 
 Direction = Literal["read", "write"]
 
-ORDER_FIELD_NAME: Literal["name"] = "name"
+ORDER_FIELD_HANDLE: Literal["handle"] = "handle"
 
 
-OrderField = Literal["name"]
+OrderField = Literal["handle"]
 
-Name: TypeAlias = str
+Handle: TypeAlias = str
 
 
 class Point(BaseModel):
@@ -74,14 +74,14 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
-        name: Selects by name.
+        handle: Selects by handle.
         leaseholder: Matches the channels that any of the given nodes holds the lease
             of.
         data_type: Selects by data_type.
         builtin: Matches the built-in channels, or every other channel when false.
         virtual: Matches virtual channels, or every other channel when false.
-        path: Matches the channels at full paths: the names of the folders from the top,
-            then the channel's name, joined by '.'.
+        path: Matches the channels at full paths: the handles of the folders from the
+            top, then the channel's handle, joined by '.'.
         groups: Matches the channels in any of the given groups.
         within: Matches the channels in any of the given groups or in any group under
             them.
@@ -106,7 +106,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
-    name: filter.String | None = None
+    handle: filter.String | None = None
     leaseholder: filter.Set[node.Key] | None = None
     data_type: filter.Set[telem.DataType] | None = None
     builtin: filter.Bool | None = None
@@ -136,7 +136,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
-        "name": filter.StringInput,
+        "handle": filter.StringInput,
         "leaseholder": filter.SetInput[node.Key],
         "data_type": filter.SetInput[telem.DataType],
         "builtin": filter.BoolInput,
@@ -194,11 +194,14 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the channel at the position.
-        name: Is the name of the channel at the position, when the order sorts by it.
+        handle: Is the handle of the channel at the position, when the order sorts by
+            it.
     """
 
     key: Key = Field(ge=0, le=4294967295)
-    name: Name | None = None
+    handle: Handle | None = Field(
+        default=None, max_length=128, pattern="^[A-Za-z_][A-Za-z0-9_-]*$"
+    )
 
 
 class Use(BaseModel):
@@ -227,16 +230,16 @@ class RetrieveRequest(BaseModel):
         limit: Is the most channels to return.
         include_uses: Includes the uses of each record.
         include_path: Includes the path of each record.
-        project: Is the project to read each path of the where in, and each name of a
+        project: Is the project to read each path of the where in, and each handle of a
             strict where: from the top of the project and of the Global tier. An absent
             project reads them in every project. A project that does not exist fails as
             not found.
-        strict: Looks up each key, name, and path of the where as the Core does: a name
-            is the channel of that name at the top level, and a missing one fails as not
-            found. A strict where holds only key, name, and path matches, at the top
-            level or as the branches of one or. A strict retrieve takes no search term,
-            order, cursor, or limit. A name or path at which several projects hold a
-            channel fails.
+        strict: Looks up each key, handle, and path of the where as the Core does: a
+            handle is the channel of that handle at the top level, and a missing one
+            fails as not found. A strict where holds only key, handle, and path matches,
+            at the top level or as the branches of one or. A strict retrieve takes no
+            search term, order, cursor, or limit. A handle or path at which several
+            projects hold a channel fails.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -260,7 +263,7 @@ class Payload(BaseModel):
     Attributes:
         key: Is the unique identifier for this channel, automatically assigned by
             Synnax.
-        name: Is the human-readable channel name.
+        handle: Names the channel in paths, Arc programs, files, and scripts.
         leaseholder: Is the node that holds the lease for this channel. Mostly for
             internal use.
         data_type: Is the data type of samples stored in this channel (e.g., float64,
@@ -274,9 +277,9 @@ class Payload(BaseModel):
         uses: Are the records that read or write the channel and that the caller can
             retrieve, filled only when a retrieve request asks for them. A task config
             shows as its task.
-        path: Is the names of the channel's folders from the top, then its name, joined
-            by '.'. It is filled only when a retrieve request asks for it, and only when
-            the caller can retrieve every folder on it.
+        path: Is the handles of the channel's folders from the top, then its handle,
+            joined by '.'. It is filled only when a retrieve request asks for it, and
+            only when the caller can retrieve every folder on it.
         description: Is free text that says what the channel holds.
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
@@ -290,7 +293,7 @@ class Payload(BaseModel):
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
-    name: Name = Field(min_length=1)
+    handle: Handle = Field(max_length=128, pattern="^[A-Za-z_][A-Za-z0-9_-]*$")
     leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
     data_type: telem.DataType
     virtual: bool = False
@@ -319,9 +322,9 @@ class New(Payload):
             retrieve, filled only when a retrieve request asks for them. A task config
             shows as its task.
         builtin: Is true for a channel that a Core service makes for its own work.
-        path: Is the names of the channel's folders from the top, then its name, joined
-            by '.'. It is filled only when a retrieve request asks for it, and only when
-            the caller can retrieve every folder on it.
+        path: Is the handles of the channel's folders from the top, then its handle,
+            joined by '.'. It is filled only when a retrieve request asks for it, and
+            only when the caller can retrieve every folder on it.
         units: Is the text of each unit that the channel has had. Key 0 is for the
             samples from before the channel had a unit. Samples whose unit a repair lost
             have key 65535, which never has an entry.

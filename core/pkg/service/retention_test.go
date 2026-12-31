@@ -49,7 +49,7 @@ var _ = Describe("Retention rules", Ordered, func() {
 		GinkgoHelper()
 		p = project.Project{Name: UniqueChannelName()}
 		g = group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+		ch = channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float32T}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Project.NewWriter(tx).Create(ctx, &p); err != nil {
 				return err
@@ -111,10 +111,10 @@ var _ = Describe("Retention rules", Ordered, func() {
 		p := project.Project{Name: UniqueChannelName()}
 		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 		inFolder := channel.Channel{
-			Name: UniqueChannelName(), DataType: telem.Float32T,
+			Handle: UniqueChannelName(), DataType: telem.Float32T,
 		}
 		inProject := channel.Channel{
-			Name: UniqueChannelName(), DataType: telem.Float32T,
+			Handle: UniqueChannelName(), DataType: telem.Float32T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Project.NewWriter(tx).Create(ctx, &p); err != nil {

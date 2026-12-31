@@ -86,7 +86,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 						return err
 					}
 					ch := channel.Channel{
-						Name:     name,
+						Handle:     name,
 						DataType: telem.Int64T,
 						Virtual:  true,
 						Group:    &g.Key,
@@ -99,7 +99,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 					return nil
 				}
 				topLevel = channel.Channel{
-					Name:     name,
+					Handle:     name,
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}

@@ -102,7 +102,7 @@ func BenchmarkPublishFromObservable(b *testing.B) {
 		ctx,
 		signals.ObservablePublisherConfig{
 			Observable: obs,
-			SetChannel: channel.Channel{Name: "bench_set", DataType: telem.Uint64T},
+			SetChannel: channel.Channel{Handle: "bench_set", DataType: telem.Uint64T},
 		},
 	))
 	stop := GoRun(ctx, sigs.Run)

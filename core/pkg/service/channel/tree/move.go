@@ -99,7 +99,7 @@ func (s *Service) dispatchChannelPaths(
 	if err != nil {
 		return nil, err
 	}
-	next.Name = norm.NFC.String(next.Name)
+	next.Handle = norm.NFC.String(next.Handle)
 	next, _, err = s.cfg.Channel.Place(ctx, snap, prev, next)
 	if errors.Is(err, validate.ErrValidation) {
 		// The channel writer refuses the move with this error.

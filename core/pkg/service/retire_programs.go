@@ -76,7 +76,7 @@ func (p *retirePass) programs(
 		named = make(set.Set[channel.Key])
 		names = resolver.New(p.channels, p.tx, nil)
 		inNFC = lo.SliceToMap(indexes, func(c channel.Channel) (channel.Key, string) {
-			return c.Key(), norm.NFC.String(c.Name)
+			return c.Key(), norm.NFC.String(c.Handle)
 		})
 	)
 	for _, prog := range all {

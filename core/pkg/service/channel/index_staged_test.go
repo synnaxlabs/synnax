@@ -193,10 +193,10 @@ var _ = Describe("Leaseholder", func() {
 	It("Should filter channels by the node that leases them", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		svc := openService(ctx, n)
-		stored := channel.Channel{Name: "stored", DataType: telem.Float32T}
+		stored := channel.Channel{Handle: "stored", DataType: telem.Float32T}
 		free := channel.Channel{
 			RawKey:   channel.FreeKey,
-			Name:     "free",
+			Handle:     "free",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

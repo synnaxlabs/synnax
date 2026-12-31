@@ -69,7 +69,7 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 			return groups.NewWriter(tx).Create(ctx, &g)
 		})).To(Succeed())
 		inf := channel.Channel{
-			Name:     "inf",
+			Handle:     "inf",
 			DataType: telem.Float64T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -108,7 +108,7 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 		"compile", func(ctx SpecContext) {
 		calc := channel.Channel{
 			RawKey:   channel.FreeKey + 9001,
-			Name:     UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}

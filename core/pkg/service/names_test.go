@@ -350,7 +350,7 @@ func namesOf(
 		Exec(ctx, n.DB)).To(Succeed())
 	names := make(map[channel.Key]string, len(chs))
 	for _, c := range chs {
-		names[c.Key()] = c.Name
+		names[c.Key()] = c.Handle
 	}
 	return names
 }

@@ -31,7 +31,7 @@ import (
 func ChannelToPB(r channel.Channel) (*Channel, error) {
 	pb := &Channel{
 		Key:         uint32(r.RawKey),
-		Name:        r.Name,
+		Handle:      r.Handle,
 		DataType:    string(r.DataType),
 		Virtual:     r.Virtual,
 		Description: r.Description,
@@ -70,7 +70,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 		return channel.Channel{}, err
 	}
 	r.RawKey = channel.Key(pb.Key)
-	r.Name = pb.Name
+	r.Handle = pb.Handle
 	r.DataType = telem.DataType(pb.DataType)
 	r.Virtual = pb.Virtual
 	r.Description = pb.Description
@@ -393,9 +393,9 @@ func WhereToPB(r channel.Where) (*Where, error) {
 			return nil, err
 		}
 	}
-	if r.Name != nil {
+	if r.Handle != nil {
 		var err error
-		pb.Name, err = filterpb.StringToPB(*r.Name)
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
 		if err != nil {
 			return nil, err
 		}
@@ -500,12 +500,12 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 		}
 		r.Key = &val
 	}
-	if pb.Name != nil {
-		val, err := filterpb.StringFromPB(pb.Name)
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
 		if err != nil {
 			return channel.Where{}, err
 		}
-		r.Name = &val
+		r.Handle = &val
 	}
 	if pb.Leaseholder != nil {
 		val, err := NodeKeySetFromPB(pb.Leaseholder)

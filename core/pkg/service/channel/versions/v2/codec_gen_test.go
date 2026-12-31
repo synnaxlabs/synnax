@@ -144,13 +144,13 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v2.Tombstone{
 				Key:     v2.Key(2),
-				Name:    "test_2",
+				Handle:  "test_2",
 				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			}),
 			Entry("zero values", v2.Tombstone{
 				Key:     v2.Key(0),
-				Name:    "",
+				Handle:  "",
 				Group:   nil,
 				Project: nil,
 			}),
@@ -435,7 +435,7 @@ func BenchmarkEncodeDecodeRetiredClock(b *testing.B) {
 func BenchmarkEncodeDecodeTombstone(b *testing.B) {
 	seed := v2.Tombstone{
 		Key:     v2.Key(2),
-		Name:    "test_2",
+		Handle:  "test_2",
 		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 	}
@@ -766,7 +766,7 @@ func FuzzDecodeTombstone(f *testing.F) {
 	{
 		seed := v2.Tombstone{
 			Key:     v2.Key(2),
-			Name:    "test_2",
+			Handle:  "test_2",
 			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		}
@@ -779,7 +779,7 @@ func FuzzDecodeTombstone(f *testing.F) {
 	{
 		seed := v2.Tombstone{
 			Key:     v2.Key(0),
-			Name:    "",
+			Handle:  "",
 			Group:   nil,
 			Project: nil,
 		}

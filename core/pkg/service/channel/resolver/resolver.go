@@ -102,7 +102,7 @@ var _ symbol.Resolver = (*symbolResolver)(nil)
 
 func (r *symbolResolver) toSymbol(ch channel.Channel) *symbol.Symbol {
 	return &symbol.Symbol{
-		Name:       ch.Name,
+		Name:       ch.Handle,
 		Kind:       symbol.KindChannel,
 		Type:       types.Chan(types.FromTelem(ch.DataType)),
 		ID:         int(ch.Key()),

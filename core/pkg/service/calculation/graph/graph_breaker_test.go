@@ -122,7 +122,7 @@ var _ = Describe("Graph breaker", func() {
 			openGraph(ctx)
 			createDep(ctx, "brk_repl_base")
 			floatBase := channel.Channel{
-				Name:     "brk_repl_fbase",
+				Handle:     "brk_repl_fbase",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}

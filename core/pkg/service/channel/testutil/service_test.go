@@ -65,7 +65,7 @@ var _ = Describe("Create", func() {
 		}))
 		svc := OpenService(ctx, node, statusSvc, OpenGroups(ctx, node.DB))
 		ch := channel.Channel{
-			Name:     UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
@@ -76,7 +76,7 @@ var _ = Describe("Create", func() {
 			Where(channel.MatchKeys(ch.Key())).
 			Entry(&res).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(res.Name).To(Equal(ch.Name))
+		Expect(res.Handle).To(Equal(ch.Handle))
 	})
 })
 

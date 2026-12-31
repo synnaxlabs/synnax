@@ -306,7 +306,7 @@ func (x fixture) keysAt(
 // virtualIn returns a virtual channel named name in the folder g.
 func virtualIn(name string, g *group.Key) channel.Channel {
 	return channel.Channel{
-		Name:     name,
+		Handle:     name,
 		DataType: telem.Float32T,
 		Virtual:  true,
 		Group:    g,
@@ -365,7 +365,7 @@ func createTyped(
 	dt telem.DataType,
 ) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: channeltestutil.UniqueChannelName(), DataType: dt}
+	ch := channel.Channel{Handle: channeltestutil.UniqueChannelName(), DataType: dt}
 	channeltestutil.Create(ctx, db, svc, &ch)
 	return ch
 }
@@ -428,7 +428,7 @@ func storeName(
 ) {
 	GinkgoHelper()
 	ch := retrieveChannel(ctx, svc, db, k)
-	ch.Name = name
+	ch.Handle = name
 	Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
 		To(Succeed())
 }

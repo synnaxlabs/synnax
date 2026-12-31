@@ -57,7 +57,7 @@ func createRepeatHolders(
 	holders := make([]repeatHolder, len(places))
 	for i, place := range places {
 		holders[i] = repeatHolder{
-			Name:     name,
+			Handle:     name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -152,7 +152,7 @@ func importArc(
 func createIn(ctx context.Context, folder, name string) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:     name,
+		Handle:     name,
 		DataType: telem.Float32T,
 		Virtual:  true,
 		RawKey:   channel.FreeKey,
@@ -174,9 +174,9 @@ func createNested(
 ) (channel.Channel, channel.Channel) {
 	GinkgoHelper()
 	chs := []channel.Channel{
-		{Name: top, DataType: telem.Float32T, Virtual: true, RawKey: channel.FreeKey},
+		{Handle: top, DataType: telem.Float32T, Virtual: true, RawKey: channel.FreeKey},
 		{
-			Name:     nested,
+			Handle:     nested,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -238,10 +238,10 @@ func repeatWarnings(ctx SpecContext, name string) []status.Status[any] {
 
 // folderOf returns the folder of h, or "" when h is a top-level channel.
 func folderOf(h repeatHolder) string {
-	if h.path == h.Name {
+	if h.path == h.Handle {
 		return ""
 	}
-	return strings.TrimSuffix(h.path, "."+h.Name)
+	return strings.TrimSuffix(h.path, "."+h.Handle)
 }
 
 // foldersOf returns the folder of each of holders that is not a top-level channel.
@@ -300,7 +300,7 @@ func expectRepeatWarning(warnings []status.Status[any], holders []repeatHolder) 
 	GinkgoHelper()
 	Expect(warnings).To(HaveLen(1))
 	text := warnings[0].Message + "\n" + warnings[0].Description
-	Expect(text).To(ContainSubstring(holders[0].Name))
+	Expect(text).To(ContainSubstring(holders[0].Handle))
 	for _, folder := range foldersOf(holders) {
 		Expect(text).ToNot(ContainSubstring(folder))
 	}

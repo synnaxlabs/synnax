@@ -92,7 +92,7 @@ var _ = Describe("Channels in projects", func() {
 				GinkgoHelper()
 				var channels []channel.Channel
 				Expect(svc.NewRetrieve().
-					Where(channel.MatchNames(pt)).
+					Where(channel.MatchHandles(pt)).
 					Where(channel.MatchGlobal(global)).
 					Entries(&channels).
 					Exec(ctx, db)).To(Succeed())
@@ -367,7 +367,7 @@ var _ = Describe("Channels in projects", func() {
 		)
 		Expect(paths[0].Project).To(Equal(stand3.Key))
 		Expect(paths[1].Project).To(Equal(uuid.Nil()))
-		Expect(paths[2]).To(Equal(channel.Path{Project: stand4.Key, Name: top.Name}))
+		Expect(paths[2]).To(Equal(channel.Path{Project: stand4.Key, Name: top.Handle}))
 	})
 
 	Describe("MoveToTop", func() {
@@ -403,12 +403,12 @@ var _ = Describe("Channels in projects", func() {
 			ctx SpecContext,
 		) {
 			held := createTop(ctx, UniqueChannelName(), stand4)
-			ch := createTop(ctx, held.Name, stand3)
+			ch := createTop(ctx, held.Handle, stand3)
 			Expect(moveToTop(ctx, &stand4.Key, ch.Key())).To(MatchError(
-				"0.name: a channel named " + held.Name + " already exists",
+				"0.name: a channel named " + held.Handle + " already exists",
 			))
 			Expect(moveToTop(ctx, nil, ch.Key())).To(MatchError(
-				"0.name: a channel named " + held.Name +
+				"0.name: a channel named " + held.Handle +
 					" already exists in a project",
 			))
 			Expect(x.stored(ctx, ch.Key()).Project).To(Equal(&stand3.Key))
@@ -504,7 +504,7 @@ var _ = Describe("Channels in projects", func() {
 			),
 		)))
 		Expect(svc.NewRetrieve().
-			Where(channel.MatchNames(name)).
+			Where(channel.MatchHandles(name)).
 			Exists(ctx, db)).To(BeFalse())
 	})
 

@@ -53,7 +53,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 	create := func(ctx context.Context, name string, g *group.Key) channel.Key {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:     name,
+			Handle:     name,
 			DataType: telem.Float64T,
 			Virtual:  true,
 			Group:    g,
