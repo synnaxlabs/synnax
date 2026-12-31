@@ -128,6 +128,42 @@ const move = (target: HTMLElement, clientX: number, clientY: number): void => {
 // The theme sets its tokens on render, so a spec resolves the token after it renders.
 const lit = (): string => resolve("var(--pluto-gray-l4)", "background-color");
 
+/** A context menu whose submenu holds a swatch with a context menu of its own. */
+const Swatches = ({ onPick }: { onPick: (key: string) => void }): ReactElement => {
+  const outer = Menu.useContextMenu();
+  const inner = Menu.useContextMenu();
+  return (
+    <Shortcut.Provider>
+      <Menu.ContextMenu
+        {...outer}
+        menu={() => (
+          <Menu.Menu>
+            <Menu.Sub itemKey="color" textValue="Color">
+              <Menu.SubTrigger>Color</Menu.SubTrigger>
+              <Menu.Dialog itemless aria-label="Color">
+                <Menu.ContextMenu
+                  {...inner}
+                  menu={() => (
+                    <Menu.Menu onChange={onPick}>
+                      <Menu.Item itemKey="edit">Edit</Menu.Item>
+                    </Menu.Menu>
+                  )}
+                >
+                  <button className={Menu.CONTEXT_TARGET} onContextMenu={inner.open}>
+                    Swatch
+                  </button>
+                </Menu.ContextMenu>
+              </Menu.Dialog>
+            </Menu.Sub>
+          </Menu.Menu>
+        )}
+      >
+        <button onContextMenu={outer.open}>Opener</button>
+      </Menu.ContextMenu>
+    </Shortcut.Provider>
+  );
+};
+
 describe("Menu.Sub", () => {
   // The default window is too narrow for a menu and a submenu side by side, so the
   // submenu would clamp to the window edge over the menu.
@@ -199,6 +235,54 @@ describe("Menu.Sub", () => {
     it("should open with its first item level with its own item on the left", async () => {
       await open("Move", true);
       expect(top(item("Up"))).toBe(top(item("Move")));
+    });
+  });
+
+  describe("context menu over the submenu", () => {
+    const edit = page.getByRole("menuitem", { name: "Edit" });
+    const swatch = page.getByRole("button", { name: "Swatch" });
+
+    const openEdit = async (): Promise<ReturnType<typeof vi.fn>> => {
+      const onPick = vi.fn();
+      await renderThemed(<Swatches onPick={onPick} />);
+      await userEvent.click(page.getByRole("button", { name: "Opener" }), {
+        button: "right",
+      });
+      await userEvent.click(page.getByRole("menuitem", { name: "Color" }));
+      await shown("Color");
+      await userEvent.click(swatch, { button: "right" });
+      await expect.element(edit).toBeVisible();
+      return onPick;
+    };
+
+    it("should show above the submenu", async () => {
+      await openEdit();
+      const { left, top, width, height } = edit.element().getBoundingClientRect();
+      const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+      expect(edit.element().contains(hit)).toBe(true);
+    });
+
+    it("should close alone once its item is clicked", async () => {
+      const onPick = await openEdit();
+      await userEvent.click(edit);
+      expect(onPick).toHaveBeenCalledExactlyOnceWith("edit");
+      await expect.element(edit).not.toBeInTheDocument();
+      await expect.element(swatch).toBeVisible();
+      await expect.element(swatch).toHaveFocus();
+    });
+
+    it("should close alone on Escape", async () => {
+      await openEdit();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(edit).not.toBeInTheDocument();
+      await expect.element(swatch).toBeVisible();
+    });
+
+    it("should keep ArrowLeft from closing the submenu", async () => {
+      await openEdit();
+      await userEvent.keyboard("{ArrowLeft}");
+      await expect.element(edit).toBeVisible();
+      await expect.element(swatch).toBeVisible();
     });
   });
 

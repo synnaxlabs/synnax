@@ -323,6 +323,7 @@ const Surface = ({
   const combinedRef = useCombinedRefs(ref, filter.ref, surfaceRef);
   const portalTarget = Portal.useTarget();
   usePopover(surfaceRef, true, portalTarget);
+  const { id: owner } = Dialog.useContext();
   const menuStyle = { ...xy.css(position), ...style };
   return createPortal(
     <Flex.Box
@@ -336,8 +337,10 @@ const Surface = ({
       // opens takes that element as its opener. The menu closes only after the item
       // acts, since React can render between the capture and bubble phases.
       onClickCapture={(e) => {
-        if (e.target instanceof Element && e.target.closest(CHOOSABLE) != null)
-          returnFocus();
+        // React also sends the clicks in a context menu over a submenu of this one.
+        const item = e.target instanceof Element ? e.target.closest(CHOOSABLE) : null;
+        const menu = item?.closest(`.${CONTEXT_MENU_CLASS}`) ?? e.currentTarget;
+        if (item != null && menu === e.currentTarget) returnFocus();
         onClickCapture?.(e);
       }}
       onClick={(e) => {
@@ -350,6 +353,7 @@ const Surface = ({
         filter.onKeyDown(e);
       }}
       {...rest}
+      {...{ [Dialog.PORTAL_OWNER_ATTR]: owner }}
       // React bubbles events out of the portal to the owner's ancestors, where an outer
       // context menu would open on top of this one.
       onContextMenu={(e) => {

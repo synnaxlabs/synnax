@@ -564,9 +564,6 @@ describe("Range.ContextMenu", () => {
         expect(within(dialog).queryByRole("textbox", { name: /^Name/ })).toBeNull(),
       );
       const swatch = within(dialog).getByRole("button", { name });
-      fireEvent.contextMenu(swatch);
-      await act(async () => {});
-      expect(screen.queryByRole("menuitem", { name: "Edit" })).toBeNull();
       for (const r of ranges)
         expect((await client.ranges.retrieve(r.key)).color).toBeUndefined();
       fireEvent.keyDown(swatch, { key: "ArrowLeft" });
@@ -582,6 +579,36 @@ describe("Range.ContextMenu", () => {
           expect(created.group).toBe(palette.key);
         }
       });
+    });
+  });
+
+  describe("color swatch menu", () => {
+    it("should edit a named color inside the submenu and leave the range", async () => {
+      const palette = await client.groups.create({
+        scope: "color",
+        name: uniqueName("palette"),
+      });
+      const named = await client.colors.create({
+        name: uniqueName("color"),
+        light: "#00ff00",
+        group: palette.key,
+      });
+      const rng = await createTestRange(client, { name: uniqueName("edited") });
+      await renderMenu([rng]);
+      const dialog = await openSubmenu("Color");
+      fireEvent.contextMenu(
+        await within(dialog).findByRole("button", { name: named.name }),
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+      const view = await within(dialog).findByRole("group", { name: "Edit color" });
+      fireEvent.change(await within(view).findByLabelText("Hex"), {
+        target: { value: "0000ff" },
+      });
+      await waitFor(async () => {
+        const { light } = await client.colors.retrieve(named.key);
+        expect(color.hex(light)).toBe("#0000ff");
+      });
+      expect((await client.ranges.retrieve(rng.key)).color).toBeUndefined();
     });
   });
 
