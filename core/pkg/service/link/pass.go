@@ -21,6 +21,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -254,9 +255,34 @@ func (t passTransport) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) 
 		var refused bool
 		if refused, passed.Body = readRefusal(res.Body); refused {
 			t.onRefusal()
+			if err := hideRefusal(&passed); err != nil {
+				return nil, errors.Combine(err, passed.Body.Close())
+			}
 		}
 	}
 	return &passed, nil
+}
+
+// hideRefusal makes res say only that the token is not valid. Why the other Core ended
+// its session is no news about the session of the person here, and a client that reads
+// that its session was revoked does not log in again.
+func hideRefusal(res *nethttp.Response) error {
+	body, err := json.Codec.Encode(
+		errors.NewCodec(auth.ErrorProvider()).Encode(auth.ErrInvalidToken, false),
+	)
+	if err != nil {
+		return err
+	}
+	res.Body = struct {
+		io.Reader
+		io.Closer
+	}{bytes.NewReader(body), res.Body}
+	res.ContentLength = int64(len(body))
+	res.Header = nethttp.Header{
+		"Content-Length": {strconv.Itoa(len(body))},
+		"Content-Type":   {json.Codec.ContentType()},
+	}
+	return nil
 }
 
 // keepHeaders returns the headers of h that names holds.
