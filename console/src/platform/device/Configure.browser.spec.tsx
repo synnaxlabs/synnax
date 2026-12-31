@@ -225,7 +225,7 @@ describe("device Configure", () => {
       const getWidth = (): number =>
         getBySelector<HTMLElement>(screen.getByRole("dialog"), ".lyra-dialog__dialog")
           .offsetWidth;
-      const { unmount } = await renderModalOpener(useConnectStepModal, [], { client });
+      const { unmount } = await renderModalOpener(useConnectStepModal, []);
       const step = getWidth();
       unmount();
       await setup(useConfigureWithActionsModal);
