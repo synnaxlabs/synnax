@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp/internal/progress"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 )
 
 // DropDangling removes from e each target of the table's references that does not exist
@@ -46,7 +47,8 @@ func (t *Table[K, E]) dropDangling(
 		dropped = false
 		// An entry can hold one target many times, and a weak reference asks another
 		// question of a target than the others do.
-		known = make(map[danglingLookup]bool)
+		found   = set.New[danglingLookup]()
+		missing = set.New[danglingLookup]()
 	)
 	for _, ref := range t.references {
 		if !ref.canDetach() {
@@ -55,16 +57,19 @@ func (t *Table[K, E]) dropDangling(
 		weak := ref.onDeletePolicy() == Weak
 		for _, target := range ref.targets(e) {
 			lookup := danglingLookup{target: target, weak: weak}
-			ok, looked := known[lookup]
-			if !looked {
-				var err error
-				if ok, err = t.resolves(ctx, snap, lookup, issued); err != nil {
+			if found.Contains(lookup) {
+				continue
+			}
+			if !missing.Contains(lookup) {
+				ok, err := t.resolves(ctx, snap, lookup, issued)
+				if err != nil {
 					return false, err
 				}
-				known[lookup] = ok
-			}
-			if ok {
-				continue
+				if ok {
+					found.Add(lookup)
+					continue
+				}
+				missing.Add(lookup)
 			}
 			ref.detachTarget(e, target)
 			dropped = true
