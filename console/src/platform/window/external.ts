@@ -10,4 +10,3 @@
 export * from "@/platform/window/commands";
 export * from "@/platform/window/Controls";
 export * from "@/platform/window/useDropOutside";
-export * from "@/platform/window/useFullScreen";
