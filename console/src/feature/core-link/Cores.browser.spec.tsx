@@ -418,10 +418,11 @@ describe("CoreLink.Cores", () => {
     it("should keep a long status away from the version", async () => {
       const { name } = await createLive();
       await setProblem("full", "Data is not being saved ".repeat(10).trim());
-      await renderCores();
+      const { version: running } = await renderCores();
+      assert(running != null, "the Core gave no version");
       const line = within(await findLine(name));
       const since = await line.findByText(/^since/);
-      const version = line.getByText(/^v\d/);
+      const version = line.getByText(Version.format(running));
       const room =
         version.getBoundingClientRect().left - since.getBoundingClientRect().right;
       expect(room).toBeGreaterThan(parseFloat(resolve("2rem", "width")));
@@ -655,7 +656,8 @@ describe("CoreLink.Cores", () => {
     it("should name the version of a linked Core", async () => {
       const { name } = await createLive();
       const { version } = await renderCores();
-      await within(await findLine(name)).findByText(`v${version}`);
+      assert(version != null, "the Core gave no version");
+      await within(await findLine(name)).findByText(Version.format(version));
     });
 
     it("should show each state as a dot with its words", async () => {

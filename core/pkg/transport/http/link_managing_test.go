@@ -12,6 +12,7 @@ package http_test
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -96,13 +97,12 @@ var _ = Describe("The role of a managing Core", func() {
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json")
 			req.Header.Set("Authorization", login["Authorization"])
-			// A recorder cannot answer while it still reads the call, which a link
-			// needs.
+			// A recorder cannot answer while it reads the call, which a link needs.
 			res, err := httptestutil.Send(central.server.Client().Do, req)
 			g.Expect(err).ToNot(HaveOccurred())
 			refused = refusal(g, res)
 			g.Expect(refused).ToNot(MatchError(link.ErrDown))
-		}, "15s").Should(Succeed())
+		}, 15*time.Second).Should(Succeed())
 		return refused
 	}
 	BeforeEach(func(ctx SpecContext) {
