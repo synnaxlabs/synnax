@@ -16,6 +16,7 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -221,9 +222,11 @@ func (s *Service) writePaths(
 	return slices.Compact(reads), slices.Compact(writes), nil
 }
 
-// upgradeText rewrites, in the texts of a, each name struct (NameStructs) and then each
-// name with a '-' (channelv1.Dashes), which channels resolve. It writes a warning
-// status for each name that it kept or that has a second reading.
+// upgradeText rewrites, in the texts of a, each name struct (NameStructs), then each
+// name with a '-' (channelv1.Dashes), which channels resolve, and then each cast that
+// Arc now reads in another way (channelv1.Casts). It writes a warning status for each
+// cast that Casts warns about, and for each name that it kept or that has a second
+// reading.
 func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -270,8 +273,17 @@ func (s *Service) upgradeText(
 	if err != nil {
 		return err
 	}
-	if _, err = RewriteSource(ctx, dashes, a.Type(), &b.Source, report); err != nil {
-		return err
+	for _, w := range []channelv1.TextRewriter{
+		dashes,
+		channelv1.Casts{
+			Renames: renames,
+			Ambient: ambient,
+			Modules: func() symbol.ModuleResolver { return s.importLoader(tx) },
+		},
+	} {
+		if _, err = RewriteSource(ctx, w, a.Type(), &b.Source, report); err != nil {
+			return err
+		}
 	}
 	a.SetBase(b)
 	return nil

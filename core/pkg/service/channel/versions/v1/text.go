@@ -26,9 +26,9 @@ import (
 )
 
 // CalculationTextMigration rewrites the expression of each calculated channel: a name
-// struct as Structs does, a name with a '-' as Dashes does, and then the name of each
-// renamed channel (TextRename). It runs after the name and clash passes, and before
-// anything compiles a calculation.
+// struct as Structs does, a name with a '-' as Dashes does, a cast as Casts does, and
+// then the name of each renamed channel (TextRename). It runs after the name and clash
+// passes, and before anything compiles a calculation.
 var CalculationTextMigration = migrate.New(
 	"v63_rename_calculation_channels",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -58,7 +58,11 @@ var CalculationTextMigration = migrate.New(
 		if err != nil {
 			return err
 		}
-		rewriters := []TextRewriter{structs, dashes}
+		rewriters := []TextRewriter{
+			structs,
+			dashes,
+			Casts{Renames: stored, Ambient: ambient},
+		}
 		renames, err := TextRename(tx, channelTexts)
 		if err != nil {
 			return err

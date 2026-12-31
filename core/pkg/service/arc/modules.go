@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -136,6 +137,28 @@ func (s *Service) checkedModuleSource(
 			return arctext.Module{}, err
 		}
 		return m.in(channels), nil
+	}
+}
+
+// importLoader returns a loader of the Core-wide modules in tx, for the text of an
+// imported file.
+func (s *Service) importLoader(tx gorp.Tx) *arctext.Loader {
+	channels := func(units []channel.UnitUse) symbol.Resolver {
+		return readOnlyTimes{
+			Resolver:     resolver.New(s.cfg.Channel, tx, nil, units...),
+			calculations: s.cfg.Calculation,
+			snap:         tx,
+		}
+	}
+	return newLoader(s.moduleSource(tx, nil, channels), nil, true)
+}
+
+// StoredModules returns a source of the text of each Core-wide module in tx, for a
+// migration.
+func (s *Service) StoredModules(tx gorp.Tx) channelv1.ModuleSource {
+	return func(ctx context.Context, path string) (string, error) {
+		m, err := s.retrieveModuleText(ctx, tx, nil, path)
+		return m.text.Raw, err
 	}
 }
 
