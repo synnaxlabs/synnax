@@ -38,6 +38,8 @@ const fromStored = (stored: Stored, leaseholder: node.Key): Payload =>
     {
       ...stored,
       unit: stored.units[stored.unit],
+      // The Core leaves the units out of its answers for a channel that never had one.
+      units: Object.keys(stored.units).length === 0 ? undefined : stored.units,
       unitKey: stored.unit,
       leaseholder,
       concurrency: stored.virtual
