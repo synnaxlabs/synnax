@@ -1217,11 +1217,15 @@ while true; do sleep 1; done
         assert_eq!(sup.history().starts, 0);
         sender.send("secret".to_string()).unwrap();
         let status = wait_for(&sup, |s| matches!(s, Status::Running { .. })).await;
-        let Status::Running { connection } = status else {
-            unreachable!()
-        };
-        assert_eq!(connection.password, "secret");
+        assert_eq!(password_of(&status), Some("secret"));
         sup.stop().await;
+    }
+
+    fn password_of(status: &Status) -> Option<&str> {
+        match status {
+            Status::Running { connection } => Some(&connection.password),
+            _ => None,
+        }
     }
 
     /// Returns a password that never becomes ready while the sender lives.
@@ -1238,11 +1242,22 @@ while true; do sleep 1; done
         f.cfg.password = launch::password(&module);
         let sup = Supervisor::open(f.cfg.clone()).unwrap();
         let status = wait_for(&sup, |s| matches!(s, Status::Running { .. })).await;
-        let Status::Running { connection } = status else {
-            unreachable!()
-        };
-        assert_eq!(connection.password.len(), 64);
+        assert_eq!(password_of(&status).map(str::len), Some(64));
         sup.stop().await;
+    }
+
+    #[tokio::test]
+    async fn fails_when_nothing_can_make_a_password() {
+        let mut f = Fixture::new(OBEDIENT, always(true));
+        f.cfg.password = Background::run(|| Err(io::Error::other("no random bytes")));
+        let sup = Supervisor::open(f.cfg.clone()).unwrap();
+        let status = wait_for(&sup, |s| matches!(s, Status::Failed { .. })).await;
+        let expected = Status::Failed {
+            reason: Reason::FailedToStart,
+            message: "failed to make the password of the Core: no random bytes".to_string(),
+        };
+        assert_eq!(status, expected);
+        assert_eq!(f.runs(), 0);
     }
 
     #[tokio::test]
@@ -1290,6 +1305,15 @@ while true; do sleep 1; done
         f.cfg.password = password;
         let sup = Supervisor::open(f.cfg.clone()).unwrap();
         sup.restart().await;
+        // The supervisor takes the request before the password is ready.
+        let taken = async {
+            while sup.requests.capacity() < sup.requests.max_capacity() {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), taken)
+            .await
+            .expect("the restart waits for the password");
         sender.send("secret".to_string()).unwrap();
         wait_for(&sup, |s| matches!(s, Status::Running { .. })).await;
         sup.stop().await;

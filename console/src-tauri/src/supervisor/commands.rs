@@ -474,7 +474,22 @@ fn reveal(dir: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use tauri::async_runtime::block_on;
+    use tauri::test::mock_app;
+
     use super::*;
+
+    #[test]
+    fn tells_why_the_module_did_not_load() {
+        let failure = |result: fn() -> std::io::Result<()>| {
+            let app = mock_app();
+            app.manage(Background::run(result));
+            block_on(supervisor_module_failure(app.state())).unwrap()
+        };
+        assert_eq!(failure(|| Ok(())), None);
+        let denied = || Err(std::io::Error::other("Access is denied. (os error 5)"));
+        assert_eq!(failure(denied).as_deref(), Some("Access is denied."));
+    }
 
     #[test]
     fn places_the_linux_logs_in_the_state_directory() {

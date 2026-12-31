@@ -159,6 +159,29 @@ describe("Embedded.Guard FIPS module", () => {
     expect(screen.getByText("workspace")).toBeTruthy();
   });
 
+  it("should report a check of the module that fails", async () => {
+    mockSupervisor(() => live, {
+      supervisor_module_failure: () => {
+        throw new Error("no answer");
+      },
+    });
+    let statuses: Status.NotificationSpec[] = [];
+    const { wrapper } = await createDesktopWrapper();
+    render(
+      <>
+        <Embedded.Guard>
+          <span>workspace</span>
+        </Embedded.Guard>
+        <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+      </>,
+      { wrapper },
+    );
+    await waitFor(() =>
+      expect(statuses.map((s) => s.message)).toContain("Failed to check FIPS module"),
+    );
+    expect(screen.getByText("workspace")).toBeTruthy();
+  });
+
   it("should not warn when the module loaded", async () => {
     const warnings = await renderWithModule(null);
     await act(async () => await Promise.resolve());
