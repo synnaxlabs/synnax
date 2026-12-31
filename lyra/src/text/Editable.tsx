@@ -139,8 +139,7 @@ export const edit = (id: string, within: Element | null = null): void => {
 
 const getInnerText = (el: HTMLElement): string => strings.trimSpace(el.innerText);
 
-// WebKit can keep the old layout of vertical text whose content or size changes.
-// Horizontal text skips the reflow, which lays out the page at once.
+// Only vertical text needs a reflow after a change, and each reflow is costly.
 const reflowVertical = (el: HTMLElement): void => {
   if (window.getComputedStyle(el).writingMode !== "horizontal-tb") triggerReflow(el);
 };
@@ -319,10 +318,11 @@ export const Editable = ({
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
-    // Editing scrolls a cut field to the caret, so the end of an edit scrolls it back.
-    // Not scrollTo: WebKit ignores it until the field lays out again after a reflow.
+    // Editing scrolls a cut field, or a parent that hides its overflow, to the caret.
+    // The end of an edit scrolls both back, the parent by a reflow, in Chromium only.
     return () => {
       el.scrollLeft = 0;
+      triggerReflow(el);
       // The selection of the edit goes with the text it covers.
       el.replaceChildren(el.textContent);
     };

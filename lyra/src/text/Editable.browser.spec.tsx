@@ -9,7 +9,7 @@
 
 import { type ReactElement, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { server, userEvent } from "vitest/browser";
 
 import { renderThemed, selectedByTripleClick, withBodySelectionOff } from "@/styletest";
 import { Text } from "@/text";
@@ -130,6 +130,30 @@ describe("Editable", () => {
       await expect.poll(() => el.textContent).toBe(LONG_NAME);
       expect(el.scrollLeft).toBe(0);
     });
+  });
+
+  describe("a parent that hides its overflow", () => {
+    // WebKit leaves the parent scrolled.
+    it.runIf(server.browser === "chromium")(
+      "should scroll back to its start when an edit ends",
+      async () => {
+        const { getByText } = await renderThemed(
+          <div style={{ width: "8rem", overflow: "hidden" }}>
+            <Text.Editable value="Name" overflow="nowrap" onChange={() => {}} />
+          </div>,
+        );
+        const el = getByText("Name").element();
+        const parent = el.parentElement as HTMLElement;
+        await userEvent.dblClick(el);
+        await expect.poll(() => document.activeElement).toBe(el);
+        await userEvent.keyboard(LONG_NAME);
+        expect(parent.scrollLeft).toBeGreaterThan(0);
+        await userEvent.keyboard("{Enter}");
+        await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
+        expect(el.textContent).toBe(LONG_NAME);
+        expect(parent.scrollLeft).toBe(0);
+      },
+    );
   });
 
   describe("an unchanged name", () => {
@@ -283,40 +307,51 @@ describe("Editable", () => {
     });
   });
 
-  describe("forced layouts", () => {
+  describe("reflows", () => {
     afterEach(() => vi.restoreAllMocks());
 
-    const VERTICAL = { writingMode: "vertical-rl" } as const;
+    interface ModeFieldProps extends Partial<Text.EditableProps> {
+      mode: "horizontal-tb" | "vertical-rl";
+    }
 
-    // A read of offsetHeight lays out the page at once.
-    const spyOnLayouts = () => vi.spyOn(HTMLElement.prototype, "offsetHeight", "get");
+    // The writing mode comes from the parent, as on the label of a plot axis.
+    const ModeField = ({ mode, ...rest }: ModeFieldProps): ReactElement => (
+      <div style={{ writingMode: mode }}>
+        <Text.Editable id={ID} value="Name" onChange={() => {}} {...rest} />
+      </div>
+    );
 
-    it.each([
-      ["no layout for horizontal text", undefined, 0],
-      ["a layout for vertical text", VERTICAL, 1],
-    ])("should force %s when its value changes", async (_, style, count) => {
-      const { rerender } = await renderThemed(
-        <Text.Editable value="Name" onChange={() => {}} style={style} />,
-      );
-      const layouts = spyOnLayouts();
-      await rerender(<Text.Editable value="Other" onChange={() => {}} style={style} />);
-      expect(layouts).toHaveBeenCalledTimes(count);
-    });
+    // A reflow reads offsetHeight once.
+    const spyOnReflows = () => vi.spyOn(HTMLElement.prototype, "offsetHeight", "get");
 
     it.each([
-      ["no layout for horizontal text", undefined, 0],
-      ["a layout for vertical text", VERTICAL, 3],
-    ])("should force %s on each key", async (_, style, count) => {
-      const { container } = await renderThemed(
-        <Text.Editable id={ID} value="Name" onChange={() => {}} style={style} />,
-      );
+      ["not reflow horizontal text", "horizontal-tb", 0],
+      ["reflow vertical text", "vertical-rl", 1],
+    ] as const)(
+      "should %s when its value or its wrap width changes",
+      async (_, mode, count) => {
+        const { rerender } = await renderThemed(<ModeField mode={mode} />);
+        const reflows = spyOnReflows();
+        await rerender(<ModeField mode={mode} value="Other" />);
+        expect(reflows).toHaveBeenCalledTimes(count);
+        const style = { maxInlineSize: 100 };
+        await rerender(<ModeField mode={mode} value="Other" style={style} />);
+        expect(reflows).toHaveBeenCalledTimes(count * 2);
+      },
+    );
+
+    it.each([
+      ["not reflow horizontal text", "horizontal-tb", 0],
+      ["reflow vertical text", "vertical-rl", 3],
+    ] as const)("should %s on each key", async (_, mode, count) => {
+      const { container } = await renderThemed(<ModeField mode={mode} />);
       const el = container.querySelector(`#${ID}`) as HTMLElement;
       Text.edit(ID);
       await expect.poll(() => document.activeElement).toBe(el);
-      const layouts = spyOnLayouts();
+      const reflows = spyOnReflows();
       await userEvent.keyboard("abc");
       expect(el.textContent).toBe("abc");
-      expect(layouts).toHaveBeenCalledTimes(count);
+      expect(reflows).toHaveBeenCalledTimes(count);
     });
   });
 });
