@@ -37,7 +37,12 @@
 
 html {
     color-scheme: dark;
-    scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    html {
+        scroll-behavior: smooth;
+    }
 }
 
 section[id],

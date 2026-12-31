@@ -39,7 +39,10 @@ const setup = () => {
     callback: (() => {}) as IntersectionObserverCallback,
     disconnect: vi.fn(),
   };
-  const resize = { disconnect: vi.fn() };
+  const resize = {
+    callback: (() => {}) as () => void,
+    disconnect: vi.fn(),
+  };
   const animation = { next: null as FrameRequestCallback | null };
   vi.stubGlobal(
     "IntersectionObserver",
@@ -54,6 +57,9 @@ const setup = () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
+      constructor(callback: () => void) {
+        resize.callback = callback;
+      }
       observe = vi.fn();
       disconnect = resize.disconnect;
     },
@@ -131,6 +137,22 @@ describe("ControlHandoffGraphic", () => {
       scroll(true);
       frame(100);
       expect(record.fills.length).toBeGreaterThan(drawn);
+    });
+
+    it("should draw one frame for a visitor who asks for less motion", () => {
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      const { container, record, scroll, frame, resize } = setup();
+      scroll(true);
+      frame(0);
+      const drawn = record.fills.length;
+      expect(drawn).toBeGreaterThan(0);
+      expect(lit(container)).toEqual(["automated"]);
+      frame(PHASE);
+      expect(record.fills).toHaveLength(drawn);
+      resize.callback();
+      frame(2 * PHASE);
+      expect(record.fills).toHaveLength(2 * drawn);
+      expect(lit(container)).toEqual(["automated"]);
     });
 
     it("should stop drawing and observing once removed", () => {

@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 const VIDEO = "video[data-lazy-video]";
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
 /**
  * Starts the download of each lazy video when it comes within one viewport of the
- * screen, then plays it. Call it once per page.
+ * screen, then plays it. A visitor who asks for less motion gets the first frame and
+ * the controls instead. Call it once per page.
  */
 export const start = (): void => {
   const observer = new IntersectionObserver(
@@ -19,7 +21,10 @@ export const start = (): void => {
       for (const { target, isIntersecting } of entries) {
         if (!isIntersecting || !(target instanceof HTMLVideoElement)) continue;
         observer.unobserve(target);
-        target.autoplay = true;
+        if (matchMedia(REDUCED_MOTION).matches) {
+          target.controls = true;
+          target.preload = "metadata";
+        } else target.autoplay = true;
         target.load();
       }
     },

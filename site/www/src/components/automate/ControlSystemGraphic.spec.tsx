@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ControlSystemGraphic } from "@/components/automate/ControlSystemGraphic";
 
@@ -31,6 +31,17 @@ describe("ControlSystemGraphic", () => {
     const sweep = container.querySelector("animateTransform")!;
     expect(sweep.getAttribute("values")).toBe("0;256;0;0");
     expect(container.querySelectorAll("animate")).toHaveLength(108);
+  });
+
+  it("should pause for a visitor who asks for less motion", () => {
+    const pauseAnimations = vi.fn();
+    // jsdom has no SVG animation.
+    Object.assign(SVGSVGElement.prototype, { pauseAnimations });
+    render(<ControlSystemGraphic />);
+    expect(pauseAnimations).not.toHaveBeenCalled();
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    render(<ControlSystemGraphic />);
+    expect(pauseAnimations).toHaveBeenCalledOnce();
   });
 
   it("should give each graphic its own gradients", () => {

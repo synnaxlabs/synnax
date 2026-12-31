@@ -176,6 +176,12 @@ const { page = false } = Astro.props;
         }
     }
 
+    @media (prefers-reduced-motion: reduce) {
+        .contact-form-container :is(form, .contact-success-message) {
+            transition: none;
+        }
+    }
+
     .contact-success-sub {
         color: var(--pluto-gray-l8);
     }

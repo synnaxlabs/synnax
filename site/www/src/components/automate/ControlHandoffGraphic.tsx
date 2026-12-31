@@ -212,6 +212,8 @@ export function ControlHandoffGraphic({
     const ctx = canvas.getContext("2d");
     if (ctx == null) return;
 
+    // A visitor who asks for less motion sees the first frame of the cycle.
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const dpr = window.devicePixelRatio || 1;
     const resizeCanvas = () => {
       const rect = canvas.getBoundingClientRect();
@@ -219,6 +221,8 @@ export function ControlHandoffGraphic({
       canvas.height = rect.height * dpr;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.scale((rect.width * dpr) / w, (rect.height * dpr) / gridHeight);
+      // A resize clears the canvas, and only a running animation draws it again.
+      if (still && visibleRef.current) startAnimation();
     };
     resizeCanvas();
 
@@ -338,7 +342,7 @@ export function ControlHandoffGraphic({
             legendText.style.color = i === activeIdx ? LIT_COLOR : UNLIT_COLOR;
         }
 
-        animRef.current = requestAnimationFrame(tick);
+        animRef.current = still ? 0 : requestAnimationFrame(tick);
       }
 
       animRef.current = requestAnimationFrame(tick);

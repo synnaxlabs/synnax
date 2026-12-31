@@ -181,6 +181,11 @@ const { home, columns } = Astro.props;
             );
             transform: translateX(-150%);
             animation: flag-shimmer 4s ease-in-out infinite;
+
+            /* Without the animation, the shimmer rests out of view. */
+            @media (prefers-reduced-motion: reduce) {
+                animation: none;
+            }
         }
 
         .footer-built-in {

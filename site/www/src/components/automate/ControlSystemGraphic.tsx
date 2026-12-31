@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ReactElement, useId } from "react";
+import { type ReactElement, useEffect, useId, useRef } from "react";
 
 const TICK_COUNT = 12;
 const CYCLE_DURATION = 4;
@@ -40,6 +40,11 @@ export function ControlSystemGraphic({
   className?: string;
   size?: number;
 }): ReactElement {
+  const ref = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches)
+      ref.current?.pauseAnimations();
+  }, []);
   const rawId = useId();
   const id = rawId.replace(/[^a-zA-Z0-9]/g, "");
   const w = size;
@@ -59,6 +64,7 @@ export function ControlSystemGraphic({
 
   return (
     <svg
+      ref={ref}
       width="100%"
       viewBox={`0 0 ${w} ${h}`}
       fill="none"
