@@ -351,8 +351,9 @@ describe("Link", () => {
       const session = person.auth.session?.key;
       if (session == null) throw new Error("the person has no session");
       await client.auth.sessions.delete(session);
+      // The person ended the session on this Core, so its client gets the reason.
       await expect(create(after)).resolves.toMatchObject({
-        type: InvalidTokenError.TYPE,
+        type: `${InvalidTokenError.TYPE}.session_revoked`,
       });
       // The linked Core still holds the session of the person, and got no call.
       await expect(client.channels.retrieve(after)).rejects.toThrow(NotFoundError);

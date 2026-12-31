@@ -1041,6 +1041,36 @@ var _ = Describe("Pass", func() {
 				Expect(call(ctx).StatusCode).To(Equal(http.StatusOK))
 				Expect(a.guests.count()).To(Equal(2))
 			})
+
+		DescribeTable("Should end without its reason reaching the person",
+			func(ctx SpecContext, reason string) {
+				a.api = func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Encoding", "identity")
+					a.respond(w, http.StatusBadRequest, errors.Payload{
+						Type: reason, Data: "ended by an admin of Core A",
+					})
+				}
+				got := call(ctx)
+				Expect(got.StatusCode).To(Equal(http.StatusBadRequest))
+				Expect(got.Header).To(SatisfyAll(
+					HaveKeyWithValue("Content-Type", []string{"application/json"}),
+					Not(HaveKey("Content-Encoding")),
+				))
+				Expect(got.ContentLength).To(BeEquivalentTo(len(got.Body)))
+				var payload errors.Payload
+				Expect(json.Codec.Decode(got.Body, &payload)).To(Succeed())
+				Expect(payload).To(Equal(errors.Payload{
+					Type: "sy.auth.invalid_token", Data: auth.ErrInvalidToken.Error(),
+				}))
+				a.api = echo
+				Expect(call(ctx).StatusCode).To(Equal(http.StatusOK))
+				Expect(a.guests.count()).To(Equal(2))
+			},
+			Entry("for a session that a person ended",
+				"sy.auth.invalid_token.session_revoked"),
+			Entry("for a changed password", "sy.auth.invalid_token.password_changed"),
+			Entry("for a session that timed out", "sy.auth.expired_token"),
+		)
 	})
 
 	Describe("A stream", func() {
