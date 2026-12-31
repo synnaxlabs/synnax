@@ -361,7 +361,8 @@ describe("Command.Keyboard", () => {
   it.each([
     ["cut", "Cut", "Show keyboard shortcuts"],
     ["bradley", "Connect Allen-Bradley controller", "Cut"],
-  ])("should match %s with the start of a word", async (term, found, other) => {
+    ["mirror", "Flip horizontal", "Cut"],
+  ])("should find a command by %s", async (term, found, other) => {
     await renderKeyboard();
     fireEvent.change(screen.getByPlaceholderText("Search shortcuts"), {
       target: { value: term },

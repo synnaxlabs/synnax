@@ -170,7 +170,9 @@ interface ListProps {
 const List = ({ sections, unavailable, term, keys }: ListProps): ReactElement => {
   const ref = useRef<HTMLDivElement>(null);
   const isMatch = (entry: Entry): boolean =>
-    keys != null ? pressMatches(textsOf(entry), keys) : matches(entry.name, term);
+    keys != null
+      ? pressMatches(textsOf(entry), keys)
+      : matches([entry.name, ...(entry.aliases ?? [])], term);
   const searching = keys != null || term.trim().length > 0;
   const none = !sections.some(({ entries }) => entries.some(isMatch));
   const found = none

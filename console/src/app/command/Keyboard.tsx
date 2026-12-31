@@ -372,7 +372,7 @@ export const Keyboard = (): ReactElement => {
   const shown = items.filter((item) =>
     search.keys != null
       ? pressMatches(item.keys.map(normalize), search.keys)
-      : matches(item.command.commandName, search.term),
+      : matches(Command.searchTexts(item.command), search.term),
   );
   const handleResetAll = (): void => {
     void confirm({

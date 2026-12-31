@@ -385,6 +385,21 @@ describe("Command.Sheet", () => {
       ).toEqual(height);
     });
 
+    it("should find a command by a word that is not in its name", async () => {
+      await renderSheet(<Schematic />);
+      toggleSheet();
+      searchFor("mirror");
+      expect(matched()).toEqual(["Flip horizontal", "Flip vertical"]);
+    });
+
+    it("should find a command that has no keys here by another word", async () => {
+      await renderSheet(<Canvas />);
+      toggleSheet();
+      searchFor("mirror");
+      expect(screen.getByText("Flip horizontal")).toBeTruthy();
+      expect(screen.queryByText("No shortcuts match")).toBeNull();
+    });
+
     it("should fade the heading of a group with no match", async () => {
       await renderSheet(<Canvas />);
       toggleSheet();
