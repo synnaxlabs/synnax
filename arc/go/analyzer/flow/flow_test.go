@@ -4406,3 +4406,49 @@ x -> `+chain, NewRoot(nil, symbol.Symbol{
 			"upstream value type series f64 ms does not match func 'secs'"),
 	)
 })
+
+var _ = Describe("Series sinks", func() {
+	const functions = `
+func pair() {v f64} series f64 { return [v, v] }
+func small() {v f64} series f32 { return [f32(v)] }
+func names() {v f64} series str { return ["a"] }
+`
+	analyze := func(
+		bCtx SpecContext,
+		source string,
+	) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		return analyzeProgram(bCtx, functions+source, NewRoot(nil,
+			symbol.Symbol{
+				Name: "x",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   1,
+			},
+			symbol.Symbol{
+				Name: "out",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   2,
+			},
+		))
+	}
+
+	It("Should write a series to a channel of its elements", func(bCtx SpecContext) {
+		ctx := analyze(bCtx, "x -> pair() -> out")
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+	})
+
+	DescribeTable("Should refuse a channel of another type",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
+		},
+		Entry("text", "x -> names() -> out",
+			"func names output type series str does not match channel out value type "+
+				"f64"),
+		Entry("another number type", "x -> small() -> out",
+			"func small output type series f32 does not match channel out value type "+
+				"f64"),
+	)
+})

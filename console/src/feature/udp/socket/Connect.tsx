@@ -12,7 +12,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { deep } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { formPath, INITIAL_VALUES, useForm } from "@/feature/udp/socket/form";
 import { INTEGRATION_KEY } from "@/feature/udp/socket/types";
@@ -24,40 +24,52 @@ const shownRemote = deep.present(remotePath);
 
 const ZERO_REMOTE = { host: "", port: 0 };
 
-/** Turns the remote on and off. A socket with no remote only receives. */
-const RemoteFields = () => {
+/** Where the socket sends. With no address, it only receives. */
+const RemoteFields = (): ReactElement => {
   const { set, remove } = Form.useContext();
-  const value = Form.useFieldValue(remotePath, { optional: true });
-  const handleChange = (on: boolean) => {
-    if (on) set(remotePath, ZERO_REMOTE);
-    else remove(remotePath);
+  const { host, port } =
+    Form.useFieldValue(remotePath, { optional: true }) ?? ZERO_REMOTE;
+  const hostStatus = Form.useFieldState(shownRemote.host, { optional: true })?.status;
+  const portStatus = Form.useFieldState(shownRemote.port, { optional: true })?.status;
+  Form.useStatusDisplay(shownRemote.host);
+  Form.useStatusDisplay(shownRemote.port);
+  // The port of a cleared address, which comes back with the next address.
+  const [clearedPort, setClearedPort] = useState(0);
+  const handleHostChange = (next: string) => {
+    if (next.trim() === "") {
+      setClearedPort(port);
+      return remove(remotePath);
+    }
+    const cleared = host === "" && port === 0;
+    set(remotePath, { host: next, port: cleared ? clearedPort : port });
   };
+  const handlePortChange = (next: number) =>
+    host === "" && next === 0
+      ? remove(remotePath)
+      : set(remotePath, { host, port: next });
   return (
-    <>
-      <Input.Item label="Remote address" padHelpText={false}>
-        <Input.Checkbox value={value != null} onChange={handleChange} />
+    <Flex.Box x>
+      <Input.Item
+        label="Send to"
+        padHelpText={false}
+        status={hostStatus?.variant}
+        helpText={hostStatus?.message}
+      >
+        <Input.Text
+          value={host}
+          onChange={handleHostChange}
+          placeholder="Receive only"
+        />
       </Input.Item>
-      {value != null && (
-        <Flex.Box x>
-          <Form.TextField
-            path={shownRemote.host}
-            label="Host"
-            padHelpText={false}
-            required
-            grow
-            inputProps={HOST_INPUT_PROPS}
-          />
-          <Form.Field<number>
-            path={shownRemote.port}
-            label="Port"
-            padHelpText={false}
-            required
-          >
-            {(p) => <Address.PortInput {...p} emptyValue={0} />}
-          </Form.Field>
-        </Flex.Box>
-      )}
-    </>
+      <Input.Item
+        label="Port"
+        padHelpText={false}
+        status={portStatus?.variant}
+        helpText={portStatus?.message}
+      >
+        <Address.PortInput value={port} onChange={handlePortChange} any />
+      </Input.Item>
+    </Flex.Box>
   );
 };
 
@@ -75,16 +87,17 @@ export const Connect = (props: Device.ConnectProps): ReactElement => {
     <Device.ConnectForm
       {...result}
       icon={<Icon.Network />}
-      header={HEADER}
+      title="UDP device"
       namePlaceholder="Device name"
       onCancel={() => props.close()}
       onBack={props.onBack}
     >
-      <Form.Section title="Local">
+      <Form.Section title="Connection">
+        <Device.RackField integration={INTEGRATION_KEY} />
         <Flex.Box x>
           <Form.TextField
             path={formPath.localAddress}
-            label="Address"
+            label="Listen on"
             padHelpText={false}
             grow
             inputProps={LOCAL_ADDRESS_INPUT_PROPS}
@@ -97,9 +110,6 @@ export const Connect = (props: Device.ConnectProps): ReactElement => {
             {(p) => <Address.PortInput {...p} any placeholder="Any" />}
           </Form.Field>
         </Flex.Box>
-        <Device.RackField integration={INTEGRATION_KEY} />
-      </Form.Section>
-      <Form.Section title="Remote">
         <RemoteFields />
       </Form.Section>
     </Device.ConnectForm>
@@ -108,8 +118,4 @@ export const Connect = (props: Device.ConnectProps): ReactElement => {
 
 export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
-const HEADER = ["Device", "Connect", "UDP device"];
-
 const LOCAL_ADDRESS_INPUT_PROPS = { placeholder: "All interfaces" } as const;
-
-const HOST_INPUT_PROPS = { placeholder: "192.168.1.20" } as const;

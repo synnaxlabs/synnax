@@ -61,7 +61,7 @@ const TTY_S0: serial.ListedPort = { path: "/dev/ttyS0" };
 const renderField = async (rack: rack.Key): Promise<HTMLInputElement> => {
   const { wrapper } = await createConsoleWrapper({ client });
   render(<Fixture rack={rack} />, { wrapper });
-  return await screen.findByPlaceholderText<HTMLInputElement>("/dev/ttyUSB0");
+  return await screen.findByLabelText<HTMLInputElement>("Port");
 };
 
 interface AnsweredField {

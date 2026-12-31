@@ -358,6 +358,93 @@ describe("Command.Keyboard", () => {
     ).toBeNull();
   });
 
+  it.each([
+    ["cut", "Cut", "Show keyboard shortcuts"],
+    ["bradley", "Connect Allen-Bradley controller", "Cut"],
+    ["mirror", "Flip horizontal", "Cut"],
+    ["mirror horizontal", "Flip horizontal", "Flip vertical"],
+  ])("should find a command by %s", async (term, found, other) => {
+    await renderKeyboard();
+    fireEvent.change(screen.getByPlaceholderText("Search shortcuts"), {
+      target: { value: term },
+    });
+    const button = (name: string) =>
+      screen.queryByRole("button", { name: `Change the keys of ${name}` });
+    expect(button(found)).toBeTruthy();
+    expect(button(other)).toBeNull();
+  });
+
+  // Many keys, one key, and no keys.
+  it.each(["Undo", "Rotate right", "Open settings"])(
+    "should space the keys of %s evenly in their button and the button in its item",
+    async (name) => {
+      await renderKeyboard();
+      const button = screen.getByRole("button", { name: `Change the keys of ${name}` });
+      const item = button.closest(".console-keyboard__row");
+      const keys = button.firstElementChild;
+      if (item == null || keys == null) throw new Error("no item");
+      const itemBox = item.getBoundingClientRect();
+      const buttonBox = button.getBoundingClientRect();
+      const keysBox = keys.getBoundingClientRect();
+      const start = keysBox.left - buttonBox.left;
+      expect(start).toBeGreaterThan(0);
+      expect(buttonBox.right - keysBox.right).toBeCloseTo(start, 1);
+      const end = itemBox.right - buttonBox.right;
+      expect(end).toBeGreaterThan(0);
+      expect(buttonBox.top - itemBox.top).toBeCloseTo(end, 1);
+      expect(itemBox.bottom - buttonBox.bottom).toBeCloseTo(end, 1);
+    },
+  );
+
+  it("should join the button that searches by keys to the end of the field", async () => {
+    await renderKeyboard();
+    const field = screen
+      .getByPlaceholderText("Search shortcuts")
+      .closest(".lyra-input");
+    const reset = screen.getByRole("button", { name: "Reset all" });
+    if (field == null || reset.parentElement == null) throw new Error("no field");
+    const fieldBox = field.getBoundingClientRect();
+    const buttonBox = screen
+      .getByRole("button", { name: "Search by pressed keys" })
+      .getBoundingClientRect();
+    expect(buttonBox.left).toBeCloseTo(fieldBox.right, 1);
+    expect(buttonBox.top).toBeCloseTo(fieldBox.top, 1);
+    expect(buttonBox.height).toBeCloseTo(fieldBox.height, 1);
+    // The field takes all the room that "Reset all" leaves.
+    expect(reset.getBoundingClientRect().right).toBeCloseTo(
+      reset.parentElement.getBoundingClientRect().right,
+      1,
+    );
+  });
+
+  it("should draw the warning of a taken key as large as its text", async () => {
+    await renderKeyboard();
+    record("Undo");
+    press({ key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true });
+    const text = screen.getByText(/runs Redo/);
+    const icon = text.parentElement?.querySelector("svg");
+    if (icon == null) throw new Error("no icon");
+    const size = parseFloat(getComputedStyle(text).fontSize);
+    expect(icon.getBoundingClientRect().height).toBeGreaterThanOrEqual(size);
+  });
+
+  it("should keep the space above a heading when the group above closes", async () => {
+    await renderKeyboard();
+    const [first, second] = document.querySelectorAll<HTMLElement>(
+      ".console-keyboard__heading",
+    );
+    const space = (): number => {
+      const above = first.parentElement?.lastElementChild;
+      if (above == null) throw new Error("no group");
+      return second.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
+    };
+    const open = space();
+    expect(open).toBeGreaterThan(0);
+    fireEvent.click(within(first).getByRole("button"));
+    expect(first.parentElement?.lastElementChild).toBe(first);
+    expect(space()).toBeCloseTo(open, 1);
+  });
+
   it("should center the message when no command matches", async () => {
     await renderKeyboard();
     fireEvent.change(screen.getByPlaceholderText("Search shortcuts"), {

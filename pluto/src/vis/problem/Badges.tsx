@@ -19,16 +19,21 @@ import { CSS } from "@/css";
 import type { Lost, Report } from "@/vis/problem/report";
 import { Staleness } from "@/vis/staleness";
 
-/** Unknown shows that a state has no data, or names no entry. */
-const Unknown = (): ReactElement => (
+interface WarningProps {
+  label: string;
+  icon: Icon.FC;
+}
+
+/** Warning shows a problem that loses data. */
+const Warning = ({ label, icon: Glyph }: WarningProps): ReactElement => (
   <Badge.Badge
     status="warning"
     className={CSS.B("problem-badge")}
     role="img"
-    aria-label="Unknown"
+    aria-label={label}
   >
     <Status.Indicator variant="warning">
-      <Icon.QuestionMark className={CSS.BE("problem-badge", "icon")} />
+      <Glyph className={CSS.BE("problem-badge", "icon")} />
     </Status.Indicator>
   </Badge.Badge>
 );
@@ -41,20 +46,6 @@ const Unset = (): ReactElement => (
     aria-label="No channel set"
   >
     <Icon.None className={CSS.BE("problem-badge", "icon")} />
-  </Badge.Badge>
-);
-
-/** Deleted shows a part whose channel the Core deleted. */
-const Deleted = (): ReactElement => (
-  <Badge.Badge
-    status="warning"
-    className={CSS.B("problem-badge")}
-    role="img"
-    aria-label="Deleted channel"
-  >
-    <Status.Indicator variant="warning">
-      <Icon.Close className={CSS.BE("problem-badge", "icon")} />
-    </Status.Indicator>
   </Badge.Badge>
 );
 
@@ -74,9 +65,9 @@ export const Badges = ({
 }: BadgesProps): ReactElement => (
   <Flex.Box x align="center" gap="tiny">
     {unset && <Unset />}
-    {deleted && <Deleted />}
+    {deleted && <Warning label="Deleted channel" icon={Icon.Close} />}
     {stale && <Staleness.Badge />}
-    {unknown && <Unknown />}
+    {unknown && <Warning label="Unknown" icon={Icon.QuestionMark} />}
   </Flex.Box>
 );
 

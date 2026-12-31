@@ -3,15 +3,17 @@ section: breaking
 topic: Arc
 ---
 
-- Each statement, step, and item of an Arc goes on its own line, and the end of the line
-  ends it. A comma does not separate steps. A statement can take more than one line only
-  inside `( )`, `[ ]`, or the `{ }` of a list, where each line ends with an operator, a
-  comma, or the open bracket. A `{` and an `else` go on the line above. A line of a
-  function or a stage that is only a value, such as `x * 2`, is an error. A line that
-  starts with `-` or `[` is now a new statement: before, `f()` and then `-1 -> valve` in
-  a stage wrote `f() - 1`. The editor has quick fixes, and the formatter makes the same
-  changes. The Core changes stored Arcs, calculated channels, and imported Arc files
-  from an older version, and keeps their meaning, with one exception: a value alone in a
-  stage that calls a function and reads a channel ran in each cycle, and now runs when
-  the channel gets new samples. A warning names each such line. Change Arc text that you
-  keep outside Synnax. See [lines](/reference/control/arc/reference/syntax#lines).
+- A group of Arcs is a folder in the client libraries, the HTTP API, and access control.
+  Before, it was a directory. The Core moves stored folders, Arcs, and policies at the
+  upgrade. A script must change these names:
+  - `client.arcs.directories` is `client.arcs.folders`, in Python and TypeScript.
+  - The `directory` field of an Arc is `folder`, and the `directories` filter of
+    `client.arcs.retrieve` is `folders`.
+  - The module `synnax.arc.directory` is `synnax.arc.folder`, and its class `Directory`
+    is `Folder`. In TypeScript, `arc.directory.Directory` is `arc.folder.Folder`.
+  - The action `set_directory` is `set_folder`.
+  - The resource type `arc_directory` is `arc_folder`.
+  - The routes below `/api/v1/arc/directory/` are below `/api/v1/arc/folder/`.
+  - The channels `sy_arc_directory_set`, `sy_arc_directory_delete`, and
+    `sy_arc_directory_action_set` are `sy_arc_folder_set`, `sy_arc_folder_delete`, and
+    `sy_arc_folder_action_set`. Each keeps its key.

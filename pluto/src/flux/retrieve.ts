@@ -49,7 +49,7 @@ export type RetrieveParams<Query extends query.Params> = Suspend.RetrieveParams<
  * Binds a query definition onto its domain client's read surface: fetch =
  * `retrieve`, live updates = `onChange`, snapshot = `getCached`. Flux holds no
  * cache of its own; queries without `onChange` and `getCached` fetch on every
- * mount and never receive live updates.
+ * mount of `useResult` and never receive live updates.
  */
 export interface CreateRetrieveParams<
   Query extends query.Params,
@@ -795,14 +795,13 @@ const createResultSelector = <
     const unsettled = settled === undefined;
     // A render React discards must not fetch, and nothing dedupes one once the
     // in-flight entry clears, so the cold path starts its fetch after commit.
-    // A settled failure blocks only a fetch of the mount that settled it, so each new
-    // mount gets one fresh attempt and a failure cannot loop.
+    // A settled answer blocks only a fetch of the mount that settled it. Each new mount
+    // shows that answer and fetches once, and a failure cannot loop.
     useEffect(() => {
       if (client == null || memoQuery == null || slice.kind !== "none") return;
       const local = Suspend.localFor(locals, client);
       const params = { client, query: memoQuery };
       const prior = local.settled.get(query.hash(memoQuery));
-      if (prior != null && "data" in prior) return;
       const last = fetched.current;
       if (prior != null && last?.client === client && last.query === memoQuery) return;
       fetched.current = { client, query: memoQuery };

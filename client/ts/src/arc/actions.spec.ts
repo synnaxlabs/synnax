@@ -99,12 +99,10 @@ describe("arc reducer", () => {
     });
   });
 
-  describe("setDirectory", () => {
-    it("should move the Arc into the directory", () => {
-      const directory = uuid.create();
-      expect(apply(empty(), arc.setDirectory({ directory })).directory).toEqual(
-        directory,
-      );
+  describe("setFolder", () => {
+    it("should move the Arc into the folder", () => {
+      const folder = uuid.create();
+      expect(apply(empty(), arc.setFolder({ folder })).folder).toEqual(folder);
     });
   });
 
@@ -417,15 +415,14 @@ describe("arc reducer inverses", () => {
     });
   });
 
-  describe("setDirectory", () => {
-    it("should invert to restore the prior directory", () => {
-      const state = { ...empty(), directory: uuid.create() };
-      expectRoundTrip(state, [arc.setDirectory({ directory: uuid.create() })]);
+  describe("setFolder", () => {
+    it("should invert to restore the prior folder", () => {
+      const state = { ...empty(), folder: uuid.create() };
+      expectRoundTrip(state, [arc.setFolder({ folder: uuid.create() })]);
     });
-    it("should produce an empty inverse when the Arc has no directory", () => {
+    it("should produce an empty inverse when the Arc has no folder", () => {
       expect(
-        arc.reduceAll(empty(), [arc.setDirectory({ directory: uuid.create() })])
-          .inverse,
+        arc.reduceAll(empty(), [arc.setFolder({ folder: uuid.create() })]).inverse,
       ).toEqual([]);
     });
   });
@@ -634,5 +631,26 @@ describe("arc path actions", () => {
     expect(() => apply(empty(), set(["graph", "nodes"], []))).toThrow(
       "graph.nodes is not inside an entry of graph.inputs",
     );
+  });
+});
+
+describe("kindOf", () => {
+  const move = arc.setNodePosition({ key: "n1", position: { x: 1, y: 2 } });
+  const remove = arc.removeNode({ key: "n1" });
+
+  it("should return default for no actions", () => {
+    expect(arc.kindOf([])).toBe("default");
+  });
+
+  it("should return move when every action moves a node", () => {
+    expect(arc.kindOf([move, move])).toBe("move");
+  });
+
+  it("should return the type of a single action that is not a move", () => {
+    expect(arc.kindOf([remove])).toBe(remove.type);
+  });
+
+  it("should return transaction for several actions that are not all moves", () => {
+    expect(arc.kindOf([move, remove])).toBe("transaction");
   });
 });
