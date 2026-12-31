@@ -49,6 +49,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // trustAnchorFilename is the file in the Driver's working directory that holds the
@@ -199,11 +200,6 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 1m.
 	RestartHealthyUptime time.Duration `json:"-"`
-	// PipeRestartInterval is how long the Core waits before it restarts a reader of the
-	// Driver's output that panicked. Core-side only, not forwarded to the Driver.
-	//
-	// [OPTIONAL] - Defaults to 1s.
-	PipeRestartInterval time.Duration `json:"-"`
 	// TaskOpTimeout sets the duration before reporting stuck task operations.
 	//
 	// [OPTIONAL] - Defaults to 60s.
@@ -337,7 +333,6 @@ func defaultConfig() Config {
 		RestartBaseInterval:  2 * time.Second,
 		RestartMaxRetries:    100,
 		RestartHealthyUptime: time.Minute,
-		PipeRestartInterval:  time.Second,
 		TaskOpTimeout:        time.Second * 60,
 		TaskPollInterval:     time.Second * 1,
 		TaskShutdownTimeout:  time.Second * 30,
@@ -386,9 +381,6 @@ func (c Config) Override(other Config) Config {
 	c.RestartHealthyUptime = override.Numeric(
 		c.RestartHealthyUptime, other.RestartHealthyUptime,
 	)
-	c.PipeRestartInterval = override.Numeric(
-		c.PipeRestartInterval, other.PipeRestartInterval,
-	)
 	return c
 }
 
@@ -414,7 +406,6 @@ func (c Config) Validate() error {
 	v.NotEmptyString("binary_dirname", c.BinaryDirname)
 	v.NotNil("binary_fs", c.BinaryFS)
 	v.InBounds("task_worker_count", c.TaskWorkerCount, 1, 64)
-	v.Positive("pipe_restart_interval", c.PipeRestartInterval)
 	v.Ternary(
 		"secrets_dir",
 		c.SecretsDir != "" && !filepath.IsAbs(c.SecretsDir),
@@ -722,25 +713,19 @@ func (d *Driver) runOnce(
 		zap.Duration("duration", startedAt.Sub(launchedAt)),
 	)
 
-	internalSCtx, cancel := signal.Isolated(
-		signal.WithInstrumentation(d.cfg.Instrumentation),
-	)
-	defer cancel()
-
+	var run errgroup.Group
 	// Wait closes the pipes, so it runs only after both readers reach EOF, or a
 	// loader error written just before the exit can be lost. Cancel and the kill
 	// after WaitDelay do not depend on Wait.
-	out := d.pipeOutput(internalSCtx, stdoutPipe, stderrPipe, startedOnce, startedAt)
+	out := d.pipeOutput(&run, stdoutPipe, stderrPipe, startedOnce, startedAt)
 	exited := make(chan struct{})
-	restarted := d.watchRestart(internalSCtx, stopRun, exited)
-	internalSCtx.Go(func(context.Context) error {
+	restarted := d.watchRestart(&run, stopRun, exited)
+	run.Go(func() error {
 		defer close(exited)
 		out.reads.Wait()
 		return cmd.Wait()
-	},
-		signal.WithKey("wait"),
-		signal.RecoverWithErrOnPanic())
-	err = internalSCtx.Wait()
+	})
+	err = run.Wait()
 	return d.exitAction(ctx, policy, exit{
 		err:       err,
 		output:    cmp.Or(out.stderrErr, out.stdoutErr),
@@ -788,10 +773,10 @@ type output struct {
 	crashed atomic.Bool
 }
 
-// pipeOutput forwards stdout and stderr to the logger in goroutines of sCtx. The
+// pipeOutput forwards stdout and stderr to the logger in goroutines of run. The
 // fields of the returned output other than reads are valid once reads is done.
 func (d *Driver) pipeOutput(
-	sCtx signal.Context,
+	run *errgroup.Group,
 	stdout, stderr io.ReadCloser,
 	startedOnce *sync.Once,
 	startedAt time.Time,
@@ -813,8 +798,8 @@ func (d *Driver) pipeOutput(
 			d.markRunning()
 		}
 	}
-	pipe := func(key string, r io.ReadCloser, lastErr *string) {
-		sCtx.Go(func(context.Context) error {
+	pipe := func(r io.ReadCloser, lastErr *string) {
+		run.Go(func() error {
 			*lastErr = log.PipeToLogger(
 				readNotifier{ReadCloser: r, onRead: onRead},
 				d.cfg.L,
@@ -824,16 +809,11 @@ func (d *Driver) pipeOutput(
 			)
 			out.reads.Done()
 			return nil
-		},
-			signal.WithKey(key),
-			signal.RecoverWithErrOnPanic(),
-			signal.WithRetryOnPanic(),
-			signal.WithBaseRetryInterval(d.cfg.PipeRestartInterval),
-		)
+		})
 	}
 	out.reads.Add(2)
-	pipe("stdout_pipe", stdout, &out.stdoutErr)
-	pipe("stderr_pipe", stderr, &out.stderrErr)
+	pipe(stdout, &out.stdoutErr)
+	pipe(stderr, &out.stderrErr)
 	return out
 }
 
@@ -852,15 +832,15 @@ func (r readNotifier) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// watchRestart calls stopRun in a goroutine of sCtx when a restart request arrives
+// watchRestart calls stopRun in a goroutine of run when a restart request arrives
 // before exited closes. It returns a flag that is set when that happens.
 func (d *Driver) watchRestart(
-	sCtx signal.Context,
+	run *errgroup.Group,
 	stopRun context.CancelFunc,
 	exited <-chan struct{},
 ) *atomic.Bool {
 	var restarted atomic.Bool
-	sCtx.Go(func(context.Context) error {
+	run.Go(func() error {
 		select {
 		case <-d.restart:
 			restarted.Store(true)
@@ -868,7 +848,7 @@ func (d *Driver) watchRestart(
 		case <-exited:
 		}
 		return nil
-	}, signal.WithKey("restart"))
+	})
 	return &restarted
 }
 

@@ -18,19 +18,24 @@ import { Tree } from "@/platform/tree";
 import { createResource, renderCopyContextMenuItem } from "@/platform/tree/testutil";
 import { createCore, createCoreState } from "@/session/core/testutil";
 
-const CORE = createCore("Alpha");
+const CORE = createCore("Alpha", { host: "core.example.com" });
+const LOCAL = createCore("Local", { host: "localhost" });
 
 const ITEMS: Tree.Items = {
   channel: Tree.createItem({ linkable: true }),
   rack: Tree.createItem({}),
 };
 
-const render = async (resources: Tree.Resource[], selected?: resource.ID[]) =>
+const render = async (
+  resources: Tree.Resource[],
+  selected?: resource.ID[],
+  core = CORE,
+) =>
   await renderCopyContextMenuItem({
     resources,
     selected,
     items: ITEMS,
-    preloadedState: createCoreState([CORE], CORE.key),
+    preloadedState: createCoreState([core], core.key),
   });
 
 describe("CopyContextMenuItem", () => {
@@ -70,6 +75,17 @@ describe("CopyContextMenuItem", () => {
       `<a href="${strings.escapeHTML(Link.create(CORE, { type: "channel", key: "1" }))}">` +
         "R&amp;D &lt;pressure&gt;</a>" +
         "<br>my_rack",
+    );
+  });
+
+  it("should copy no link to a Core that only this computer reaches", async () => {
+    const write = stubClipboardWrite();
+    await render([ch, rack], undefined, LOCAL);
+    fireEvent.click(screen.getByText("Copy"));
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    const [item] = write.mock.calls[0][0];
+    expect(await item.data["text/html"].text()).toBe(
+      "R&amp;D &lt;pressure&gt;<br>my_rack",
     );
   });
 
