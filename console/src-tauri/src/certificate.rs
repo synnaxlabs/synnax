@@ -404,6 +404,18 @@ pub(crate) mod testutil {
             }
         }
 
+        /// Signs a certificate with the name and the public key of another CA. It needs
+        /// only what the other CA makes public.
+        pub(crate) fn cross_sign(&self, other: &Self) -> CertificateDer<'static> {
+            let mut params = CertificateParams::default();
+            params.is_ca = IsCa::Ca(BasicConstraints::Constrained(1));
+            params
+                .distinguished_name
+                .push(DnType::CommonName, "Synnax spec CA");
+            let signed = params.signed_by(other.issuer.key(), &self.issuer).unwrap();
+            signed.der().clone()
+        }
+
         pub(crate) fn fingerprint(&self) -> Fingerprint {
             Fingerprint::of(&self.certificate)
         }
