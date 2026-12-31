@@ -25,10 +25,8 @@ export const modals: Scenario = {
     await page.locator(".react-flow__node").first().waitFor();
     const modal = page.locator(MODAL);
     const clear = async () => {
-      while ((await modal.count()) > 0) {
-        await page.keyboard.press("Escape");
-        await setTimeout(PAUSE);
-      }
+      await page.keyboard.press("Escape");
+      await modal.waitFor({ state: "hidden" });
     };
     const find = async (command: string) => {
       await clear();
