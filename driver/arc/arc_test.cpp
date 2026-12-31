@@ -6950,6 +6950,50 @@ TEST_F(OutageTest, KeepsWholeNumbersBesideTheUnitOfTheProgram) {
     );
 }
 
+/// @brief it should stream a channel that a reload adds in the unit that the automation
+/// writes it in, and whole numbers in the unit that they have now.
+TEST_F(OutageTest, KeepsTheUnitsOfTheProgramForChannelsOfAReload) {
+    const auto pressure = this->create_moved("pressure");
+    const auto count = this->create_channel("count", x::telem::INT16_T);
+    dispatch(count, {{"type", "set_unit"}, {"set_unit", {{"unit", "kPa"}}}});
+    dispatch(
+        count,
+        {{"type", "label_unit"}, {"label_unit", {{"key", 0}, {"unit", "Pa"}}}}
+    );
+    const auto now = ASSERT_NIL_P(this->client->channels.retrieve(count.key)).unit_key;
+    ASSERT_NE(now, 0);
+    const auto other = this->create_channel("other", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto counted = this->create_channel("counted", x::telem::FLOAT32_T);
+    const auto a = this->create_calculated("a", other.name + " * 2");
+    const auto b = this->create_calculated("b", other.name + " * 3");
+    const auto control = std::make_shared<HeldSetStreamerFactory>();
+    const auto task = this->create_task(
+        a.name + " -> " + out.name + "\n" + b.name + " -> " + counted.name + "\n" +
+            other.name + " -> " + pressure.name + "\n3 -> " + count.name,
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        control,
+        nlohmann::json::object(),
+        {{.channel = pressure.key, .unit = 0}, {.channel = count.key, .unit = 0}}
+    );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_EQ(control->units().size(), 1);
+    wait_out_open_reload();
+    const auto streamed_in = [&](const synnax::channel::Channel &ch,
+                                 const synnax::channel::UnitKey unit) {
+        return std::ranges::any_of(control->units(), [&](const auto &units) {
+            const auto it = units.find(ch.key);
+            return it != units.end() && it->second.key == unit;
+        });
+    };
+    this->set_expression(a, pressure.name + " * 2");
+    ASSERT_EVENTUALLY_TRUE(streamed_in(pressure, 0));
+    this->set_expression(b, "f32(" + count.name + ")");
+    ASSERT_EVENTUALLY_TRUE(streamed_in(count, now));
+}
+
 /// @brief it should read a sample that another local task publishes in the unit that
 /// the automation names.
 TEST_F(OutageTest, KeepsTheUnitsOfTheProgramOnTheBus) {
