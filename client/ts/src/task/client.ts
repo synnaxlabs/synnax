@@ -32,7 +32,6 @@ import { actions } from "@/actions";
 import type { channel } from "@/channel";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
-import type { group } from "@/group";
 import type { project } from "@/project";
 import { query } from "@/query";
 import { rack } from "@/rack";
@@ -252,8 +251,6 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
   readonly handle: string;
   readonly rack?: rack.Key;
   readonly project?: project.Key;
-  /** The folder of the channels that a deploy creates. */
-  readonly channelGroup?: group.Key;
   name: string;
   internal: boolean;
   type: z.infer<S["type"]>;
@@ -278,7 +275,6 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
       handle,
       rack,
       project,
-      channelGroup,
       type,
       name,
       config,
@@ -295,7 +291,6 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
     this.handle = handle;
     this.rack = rack;
     this.project = project;
-    this.channelGroup = channelGroup;
     this.name = name;
     this.type = type;
     this.config = config;
@@ -320,7 +315,6 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
       handle: this.handle,
       rack: this.rack,
       project: this.project,
-      channelGroup: this.channelGroup,
       name: this.name,
       type: this.type,
       config: this.config,
@@ -958,7 +952,7 @@ export class Client extends query.Retriever<
         if ((await this.retrieveStored(task.key)) == null) throw errors.fromUnknown(e);
         return await this.save(task, schemas);
       }
-    const { name, rack, channelGroup } = task;
+    const { name, rack } = task;
     const config =
       schemas == null ? task.config : zod.parse(schemas.config, task.config);
     const actions: Action[] = [
@@ -966,9 +960,6 @@ export class Client extends query.Retriever<
       set({ path: ["config"], value: config }),
     ];
     if (rack != null) actions.push(set({ path: ["rack"], value: rack }));
-    // A Task holds the folder it was read with, which a user can have changed since.
-    if (channelGroup != null && !(task instanceof Task))
-      actions.push(set({ path: ["channelGroup"], value: channelGroup }));
     return (await this.provision(stored.key, actions)).key;
   }
 
@@ -1397,7 +1388,7 @@ export class Client extends query.Retriever<
           // The Core gives the hash, so a config edit counts once the Core stores it.
           const isSame =
             value?.configHash === stored?.configHash &&
-            value?.channelGroup === stored?.channelGroup;
+            value?.project === stored?.project;
           stored = value;
           if (isSame || value == null) return;
           named = namedIn(value.config);

@@ -1299,97 +1299,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("The channel folder of a task", func() {
-		It("Should take the new channels, and leave the others", func(
-			ctx SpecContext,
-		) {
-			p := createProject(ctx)
-			folder := createFolder(ctx, p)
-			kept := createChannel(ctx, channel.Channel{})
-			t := readTask(
-				createDevice(ctx, newIdentifier()),
-				analog("a", "AIN0"),
-				analog("b", "AIN2", entry{"channel": kept.Key()}),
-			)
-			t.Project, t.ChannelGroup = p, folder
-			Expect(create(ctx, &t)).To(Succeed())
-			made := retrieveChannel(ctx, keyAt(t, "a", "channel"))
-			Expect(made.Group).To(Equal(folder))
-			Expect(made.Project).To(Equal(p))
-			Expect(retrieveChannel(ctx, kept.Key())).To(Equal(kept))
-		})
-
-		It(
-			"Should number only a name that its own folder holds",
-			func(ctx SpecContext) {
-				id := newIdentifier()
-				dev := createDevice(ctx, id)
-				ours, theirs := createProject(ctx), createProject(ctx)
-				ourFolder, theirFolder := createFolder(
-					ctx,
-					ours,
-				), createFolder(
-					ctx,
-					theirs,
-				)
-				nameIn := func(p *project.Key, folder *group.Key) string {
-					GinkgoHelper()
-					t := readTask(dev, analog("a", "AIN0"))
-					t.Project, t.ChannelGroup = p, folder
-					Expect(create(ctx, &t)).To(Succeed())
-					return retrieveChannel(ctx, keyAt(t, "a", "channel")).Name
-				}
-				Expect(nameIn(ours, ourFolder)).To(Equal(id + "_AIN0"))
-				Expect(nameIn(theirs, theirFolder)).To(Equal(id + "_AIN0"))
-				Expect(nameIn(ours, ourFolder)).To(Equal(id + "_AIN0_2"))
-			},
-		)
-
-		It("Should allow a Core-wide folder for a task in a project", func(
-			ctx SpecContext,
-		) {
-			folder := createFolder(ctx, nil)
-			t := readTask(createDevice(ctx, newIdentifier()), analog("a", "AIN0"))
-			t.Project, t.ChannelGroup = createProject(ctx), folder
-			Expect(create(ctx, &t)).To(Succeed())
-			made := retrieveChannel(ctx, keyAt(t, "a", "channel"))
-			Expect(made.Group).To(Equal(folder))
-			Expect(made.Project).To(BeNil())
-		})
-
-		Describe("A folder that moved to another project", func() {
-			moved := func(ctx SpecContext, entries ...entry) task.Task {
-				GinkgoHelper()
-				folder := createFolder(ctx, nil)
-				t := readTask(createDevice(ctx, newIdentifier()), entries...)
-				t.ChannelGroup = folder
-				Expect(create(ctx, &t)).To(Succeed())
-				other := project.ResourceID(*createProject(ctx))
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groups.NewWriter(tx).SetParent(ctx, &other, *folder)
-				})).To(Succeed())
-				return t
-			}
-
-			It("Should refuse a new channel", func(ctx SpecContext) {
-				t := moved(ctx)
-				Expect(apply(
-					ctx, t.Key, setAt([]entry{analog("a", "AIN0")}, "channels"),
-				)).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("channel_group: the folder belongs")),
-				))
-			})
-
-			It("Should keep the channels that the task has", func(ctx SpecContext) {
-				ch := createChannel(ctx, channel.Channel{})
-				t := moved(ctx, analog("a", "AIN0", entry{"channel": ch.Key()}))
-				after := MustSucceed(apply(ctx, t.Key, setAt(25, "sample_rate")))
-				Expect(keyAt(after, "a", "channel")).To(Equal(ch.Key()))
-			})
-		})
-	})
-
 	Describe("The folder in a name", func() {
 		var (
 			id   string
@@ -1524,33 +1433,45 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		It("Should use the channel folder of the task only for a name with no folder",
-			func(ctx SpecContext) {
-				t := inProject(readTask(
-					dev,
-					analog("a", "AIN0", entry{"name": "engine.level"}),
-					analog("b", "AIN2", entry{"name": "level"}),
-				))
-				t.ChannelGroup = createFolder(ctx, unit)
+		It("Should put a name with no folder at the Core-wide top level", func(
+			ctx SpecContext,
+		) {
+			t := inProject(readTask(
+				dev,
+				analog("a", "AIN0", entry{"name": "engine.level"}),
+				analog("b", "AIN2"),
+			))
+			Expect(create(ctx, &t)).To(Succeed())
+			b := retrieveChannel(ctx, keyAt(t, "b", "channel"))
+			Expect(b.Name).To(Equal(id + "_AIN2"))
+			Expect(b.Group).To(BeNil())
+			Expect(b.Project).To(BeNil())
+		})
+
+		It("Should number only a name that its own folder holds", func(
+			ctx SpecContext,
+		) {
+			other := createProject(ctx)
+			nameIn := func(p *project.Key) string {
+				GinkgoHelper()
+				t := readTask(dev, analog("a", "AIN0", entry{"name": "engine."}))
+				t.Project = p
 				Expect(create(ctx, &t)).To(Succeed())
-				a := retrieveChannel(ctx, keyAt(t, "a", "channel"))
-				Expect(path(ctx, a.Key())).To(Equal("engine.level"))
-				Expect(a.Project).To(Equal(unit))
-				Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).Group).
-					To(Equal(t.ChannelGroup))
-			},
-		)
+				return path(ctx, keyAt(t, "a", "channel"))
+			}
+			Expect(nameIn(unit)).To(Equal("engine." + id + "_AIN0"))
+			Expect(nameIn(other)).To(Equal("engine." + id + "_AIN0"))
+			Expect(nameIn(unit)).To(Equal("engine." + id + "_AIN0_2"))
+		})
 
 		It("Should number a name past each path to one folder", func(ctx SpecContext) {
 			t := inProject(readTask(dev))
-			t.ChannelGroup = createFolder(ctx, unit)
-			at := retrieveFolder(ctx, t.ChannelGroup).Name
-			held := createChannel(ctx, channel.Channel{
-				Name: "level", Group: t.ChannelGroup,
-			})
+			folder := createFolder(ctx, unit)
+			at := retrieveFolder(ctx, folder).Name
+			held := createChannel(ctx, channel.Channel{Name: "level", Group: folder})
 			t.Config["channels"] = []entry{
 				analog("a", "AIN0", entry{"name": at + ".temp"}),
-				analog("b", "AIN2", entry{"name": "temp"}),
+				analog("b", "AIN2", entry{"name": at + ".temp"}),
 				analog("c", "AIN4", entry{"name": at + ".level_raw"}),
 				analog("d", "AIN6", entry{
 					"channel": held.Key(), "raw": entry{"channel": 0},
@@ -1858,12 +1779,14 @@ var _ = Describe("Service", func() {
 		It("Should keep the slots with no names when the folder takes no channel", func(
 			ctx SpecContext,
 		) {
+			folder := retrieveFolder(ctx, createFolder(ctx, createProject(ctx)))
+			at := folder.Name + "."
 			t := readTask(
 				createDevice(ctx, newIdentifier()),
-				analog("a", "AIN0"), analog("b", "AIN1", entry{"disabled": true}),
+				analog("a", "AIN0", entry{"name": at}),
+				analog("b", "AIN1", entry{"name": at, "disabled": true}),
 			)
 			store(ctx, &t)
-			t.ChannelGroup = createFolder(ctx, createProject(ctx))
 			Expect(answers(ctx, t)).To(Equal([]answer{{}, {}}))
 		})
 

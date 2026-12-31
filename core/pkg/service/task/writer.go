@@ -100,9 +100,6 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	if err := t.Validate(); err != nil {
 		return err
 	}
-	if _, err := ChannelProject(ctx, w.tx, *t); err != nil {
-		return err
-	}
 	store, ok := w.configs.Store(t.Type)
 	if !ok {
 		return errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
@@ -214,8 +211,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 // apply applies the actions to the task with the given key and stores the result. It
 // returns the actions that only the Core computes for an edit of the config: a set of
 // the stored config when storing changed it, such as by filling a default, then a set
-// of the new config hash, then a set of the rack when the task moves to another one,
-// then a remove of the channel folder when the new project of the task cannot use it.
+// of the new config hash, then a set of the rack when the task moves to another one.
 func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, error) {
 	var prev Task
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -237,17 +233,13 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	if err := next.Validate(); err != nil {
 		return nil, err
 	}
-	added, err := w.settleChannelGroup(ctx, prev, &next)
-	if err != nil {
-		return nil, err
-	}
+	var added []Action
 	if len(cursors) > 0 {
 		moved := !sameKey(prev.Project, next.Project)
-		computed, err := w.applyConfig(ctx, &next, cursors, moved)
+		added, err = w.applyConfig(ctx, &next, cursors, moved)
 		if err != nil {
 			return nil, err
 		}
-		added = slices.Concat(computed, added)
 	}
 	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)

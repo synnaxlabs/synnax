@@ -861,11 +861,10 @@ func (m *mover) write(ctx context.Context, out *edits) error {
 			return err
 		}
 		t := task.Task{
-			Name:         lo.CoalesceOrEmpty(names[0], n.like.Name),
-			Type:         n.like.Type,
-			Config:       cfg,
-			Project:      n.like.Project,
-			ChannelGroup: n.like.ChannelGroup,
+			Name:    lo.CoalesceOrEmpty(names[0], n.like.Name),
+			Type:    n.like.Type,
+			Config:  cfg,
+			Project: n.like.Project,
 		}
 		if err = tasks.WithRenameIfTaken(true).Create(ctx, &t); err != nil {
 			return err
