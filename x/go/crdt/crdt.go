@@ -320,9 +320,6 @@ func (t *Text) charAt(index int) (*element, int, bool) {
 	return nil, 0, false
 }
 
-// Len returns the number of live characters in the document.
-func (t *Text) Len() int { return t.live }
-
 // Collectable returns the ids of the tombstoned characters that may be dropped from the
 // document without changing its value or orphaning a surviving character: those whose
 // entire subtree is also tombstoned, so no live character anchors to them, directly or
@@ -391,16 +388,6 @@ func (t *Text) String() string {
 	t.str = string(runes)
 	t.strValid = true
 	return t.str
-}
-
-// IndexToID returns the id of the character at the given live index. The second return
-// is false if the index is out of range.
-func (t *Text) IndexToID(index int) (ID, bool) {
-	e, off, ok := t.charAt(index)
-	if !ok {
-		return ID{}, false
-	}
-	return e.charID(off), true
 }
 
 // liveAfter reports whether a live character follows offset off in the subtree of e:

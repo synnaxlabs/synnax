@@ -54,19 +54,11 @@ func (pr *pair) applyDelete(ops ...crdt.Delete) {
 }
 
 // expectEquivalent asserts that the production document is observably identical to the
-// reference model: value, length, per-index ids, collectable set, and snapshots that
-// round-trip across the two implementations in both directions.
+// reference model: value, collectable set, and snapshots that round-trip across the two
+// implementations in both directions with the same id for each live character.
 func expectEquivalent(pr *pair) {
 	GinkgoHelper()
 	Expect(pr.p.String()).To(Equal(pr.r.String()))
-	Expect(pr.p.Len()).To(Equal(pr.r.Len()))
-	for i := range pr.p.Len() {
-		pid, pok := pr.p.IndexToID(i)
-		rid, rok := pr.r.IndexToID(i)
-		Expect(pok).To(BeTrue())
-		Expect(rok).To(BeTrue())
-		Expect(pid).To(Equal(rid))
-	}
 	Expect(set.New(pr.p.Collectable()...)).To(Equal(set.New(pr.r.Collectable()...)))
 	inserts, deletes := pr.p.Snapshot()
 	intoRef := newRef(99)
@@ -76,6 +68,8 @@ func expectEquivalent(pr *pair) {
 	intoProd := crdt.New(99)
 	intoProd.Load(refInserts, refDeletes)
 	Expect(intoProd.String()).To(Equal(pr.p.String()))
+	n := length(pr.p)
+	Expect(intoProd.Delete(0, n)).To(Equal(intoRef.Delete(0, n)))
 }
 
 // recorded is an operation batch owned by one replica, replayable against any pair.
@@ -107,7 +101,7 @@ var _ = Describe("Differential against the per-character reference", func() {
 			for round := range rounds {
 				var roundOps []recorded
 				for i, pr := range pairs {
-					n := pr.p.Len()
+					n := length(pr.p)
 					if n > 0 && rng.IntN(3) == 0 {
 						index := rng.IntN(n)
 						length := 1 + rng.IntN(min(n-index, 5))
