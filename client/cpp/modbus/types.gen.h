@@ -55,7 +55,9 @@ struct RegisterValue {
 struct BaseReadChannel {
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
-    /// @brief name is the human-readable channel name.
+    /// @brief name is the path of the channel that a deploy creates, such as
+    /// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in
+    /// a dot, gives the channel its default name.
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from acquisition.
     bool disabled = false;
@@ -72,7 +74,9 @@ struct BaseReadChannel {
 struct BaseWriteChannel {
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
-    /// @brief name is the human-readable channel name.
+    /// @brief name is the path of the channel that a deploy creates, such as
+    /// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in
+    /// a dot, gives the channel its default name.
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from the task.
     bool disabled = false;
