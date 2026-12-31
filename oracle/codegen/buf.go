@@ -13,6 +13,7 @@
 package codegen
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -292,7 +293,7 @@ func formatBufOutputs(
 	}
 
 	for i, f := range formatted {
-		if string(batch[i].Content) == string(f.Content) {
+		if bytes.Equal(batch[i].Content, f.Content) {
 			continue
 		}
 		if err := os.WriteFile(files[i], f.Content, 0o644); err != nil {
