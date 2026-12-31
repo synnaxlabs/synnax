@@ -16,7 +16,7 @@ import { configDefaults, type ViteUserConfigFn } from "vitest/config";
 
 import { CDN } from "./src/cdn";
 
-const BROWSER_SPECS = "src/**/*.browser.spec.tsx";
+const BROWSER_SPECS = "src/**/*.browser.spec.{ts,tsx}";
 
 const config: ViteUserConfigFn = getViteConfig(
   {
