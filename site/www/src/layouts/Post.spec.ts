@@ -131,6 +131,33 @@ describe("Post", () => {
     );
   });
 
+  describe("title", () => {
+    const COVER = {
+      image: "blog/a-post/cover",
+      extension: "jpg",
+      alt: "A control room",
+      credit: "A credit.",
+      lines: ["A post"],
+    } satisfies Frontmatter["cover"];
+
+    const titles = (doc: Document): string[] =>
+      [...doc.querySelectorAll("h1")].map((h) => h.textContent.trim());
+
+    it("should be the only h1 of the page", async () => {
+      expect(titles(await render())).toEqual(["A post"]);
+    });
+
+    it("should be the only h1 of a page with a cover", async () => {
+      expect(titles(await render({ cover: COVER }))).toEqual(["A post"]);
+    });
+
+    it("should stay a heading in the Markdown copy of a post with a cover", async () => {
+      const doc = await render({ cover: COVER });
+      const url = new URL("https://www.synnaxlabs.com/blog/a-post");
+      expect(fromPage(doc.documentElement.outerHTML, url)).toContain("# A post\n");
+    });
+  });
+
   it("should give the outline no heading for the download", async () => {
     const headings = (await render()).querySelectorAll("article :is(h1, h2, h3)");
     expect([...headings].map((h) => h.textContent.trim())).toEqual(["A post"]);

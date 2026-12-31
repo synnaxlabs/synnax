@@ -16,6 +16,7 @@ import { CDN } from "@synnaxlabs/site-common/cdn";
 import { jitless, policy } from "@synnaxlabs/site-common/csp";
 import { integration } from "@synnaxlabs/site-common/integration";
 import { symbols, theme } from "@synnaxlabs/site-common/shiki";
+import { headingLevels } from "@synnaxlabs/site-common/util/headingLevels";
 import { inlineCode } from "@synnaxlabs/site-common/util/inlineCode";
 import { outline } from "@synnaxlabs/site-common/util/outline";
 import { quantities } from "@synnaxlabs/site-common/util/quantities";
@@ -49,7 +50,9 @@ export default defineConfig({
   // the Content Security Policy, so a browser would block them.
   build: { inlineStylesheets: "never" },
   markdown: {
-    processor: satteri({ hastPlugins: [outline, inlineCode, quantities] }),
+    processor: satteri({
+      hastPlugins: [outline, headingLevels, inlineCode, quantities],
+    }),
     shikiConfig: { theme, langs: [grammar], transformers: [symbols] },
   },
   site: "https://www.synnaxlabs.com",

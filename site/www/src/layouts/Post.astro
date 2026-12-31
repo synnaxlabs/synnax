@@ -103,7 +103,7 @@ const posting = {
             </div>
             <Text.Text
                 className="article-title"
-                el="h1"
+                el={cover == null ? "h1" : "p"}
                 level={headline.length > 30 ? "h2" : "h1"}
             >
                 <span>
