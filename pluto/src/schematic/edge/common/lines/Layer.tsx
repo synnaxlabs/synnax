@@ -11,7 +11,7 @@ import "@/schematic/edge/common/lines/Lines.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { useMemoEach } from "@synnaxlabs/lyra/memo";
-import type { color, xy } from "@synnaxlabs/x";
+import type { xy } from "@synnaxlabs/x";
 import { EdgeLabelRenderer, type EdgesStore, useEdgesStore } from "@xyflow/react";
 import { type ReactElement, useId, useSyncExternalStore } from "react";
 
@@ -65,7 +65,7 @@ const selectSelected = (s: EdgesStore): string =>
     .join(",");
 
 interface Look {
-  /** tinted is true when the line shows its medium, in the color of its walls. */
+  /** tinted is whether the bore of a tube shows its medium, in its walls' color. */
   tinted: boolean;
   stroke: string;
   /** label is the color of the line's label. */

@@ -70,10 +70,6 @@ class Writer {
     return true;
   }
 
-  get magnified(): boolean {
-    return this.zoom > 1;
-  }
-
   /** settle gives the last step to the elements that are not live. */
   settle(): void {
     if (this.root != null) this.writeInside(this.root, MARKED);
@@ -110,9 +106,9 @@ export const useWriteZoom = (
   const [writer] = useState(() => new Writer());
   const [magnified, setMagnified] = useState(false);
   const settle = useDebouncedCallback(
-    () => {
+    (zoom: number) => {
       writer.settle();
-      setMagnified(writer.magnified);
+      setMagnified(zoom > 1);
     },
     SETTLE,
     [writer],
@@ -120,7 +116,7 @@ export const useWriteZoom = (
   const writeZoom = (zoom: number, last: boolean): void => {
     const root = rootRef.current;
     if (root == null || !writer.step(root, zoom)) return;
-    settle();
+    settle(zoom);
     if (last) settle.flush();
   };
   return { magnified, writeZoom };

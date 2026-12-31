@@ -930,9 +930,14 @@ describe("Schematic editing", () => {
           },
         },
       };
-      await renderSchematic([valve("a", { x: 100, y: 100 }), container]);
+      const select: NewNode = {
+        key: "s",
+        position: { x: 100, y: 300 },
+        config: { variant: "select" },
+      };
+      await renderSchematic([valve("a", { x: 100, y: 100 }), container, select]);
       await opened();
-      tap(body("c"));
+      await tap(body("c"));
       await waitFor(() => expect(selectedKeys()).toEqual(["c"]));
       const layers = (): Element[] =>
         [...document.querySelectorAll(".react-flow__viewport *")].filter(
