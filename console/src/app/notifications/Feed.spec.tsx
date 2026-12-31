@@ -379,6 +379,44 @@ describe("Notifications.useForward", () => {
     expect(screen.queryByText(info)).toBeNull();
   });
 
+  it("should notify one outage of a link once, however its reason changes", async () => {
+    const { key } = await createWaitingLink(client, uniqueName("Central"));
+    const message = uniqueName("Not connected");
+    const report = async (
+      variant: "warning" | "error" | "success",
+      description: string,
+    ): Promise<void> => {
+      await client.statuses.set({
+        owner: link.resourceID(key),
+        name: "Central",
+        variant,
+        message,
+        description,
+        time: TimeStamp.now(),
+      });
+      await settleWrites(client);
+    };
+    const advance = (span: TimeSpan): void =>
+      act(() => void vi.advanceTimersByTime(span.milliseconds));
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    await report("warning", "The connection was lost.");
+    advance(TimeSpan.seconds(5));
+    expect(await screen.findByText(message)).toBeTruthy();
+    advance(TimeSpan.seconds(7));
+    await report("warning", "Nothing answers.");
+    expect(screen.queryByText(message)).toBeNull();
+    await report("error", "Nothing answers.");
+    expect(screen.getByText(message)).toBeTruthy();
+    advance(TimeSpan.seconds(7));
+    await report("success", "");
+    await report("error", "Nothing answers.");
+    expect(screen.getByText(message)).toBeTruthy();
+  });
+
   it.each([
     ["channels", CoreLink.Task.PROGRESS_KEY_PREFIX],
     ["ranges", CoreLink.Task.RANGES_PROGRESS_KEY_PREFIX],
