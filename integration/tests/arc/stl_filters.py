@@ -26,7 +26,7 @@ FIRST_FRAME = 3
 """The number of samples in the first of the two frames of an input. A filter keeps its
 state between frames."""
 TOLERANCE = 1e-9
-VECTORS = Path(__file__).parents[3] / "x/testdata/filter/butterworth.json"
+VECTORS = Path(__file__).resolve().parents[3] / "x/testdata/filter/butterworth.json"
 """The vectors for orders above 1, which the specs of both runtimes share."""
 
 
